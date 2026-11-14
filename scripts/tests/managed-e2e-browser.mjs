@@ -346,7 +346,9 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism, constants, loadavg } from "node:os";
+import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
+import { mkdtemp } from "node:fs/promises";
+import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -357,6 +359,7 @@ import { rerunArgs, WALK_FAILED_STEPS } from "../gate-plan.mjs";
 import { holdHeavyLock, refuseProofRun } from "../heavy-lock.mjs";
 import { IMAGE_REFUSALS } from "../../server/managed/asset-validation.mjs";
 import { BASE_LINE_ICON_SET } from "../../server/catalog-hierarchy.mjs";
+import { parseColour } from "../../src/spec/colour-contrast.mjs";
 import { DIALECT_EXAMPLE } from "../../server/managed/mcp/dialect-guide.mjs";
 import {
   announcementBatches,
@@ -412,8 +415,102 @@ const VENDOR = basename(PACK.manifest.catalog?.vendors?.[0] ?? "", ".yaml");
 const packYaml = (path) =>
   path ? parseYaml(readFileSync(join(PACK.directory, path), "utf8")) : null;
 const VENDOR_LABEL = packYaml(PACK.manifest.catalog?.layout)?.labels?.[VENDOR];
-/** The pack vendor file's entries, by slug. */
-const VENDOR_ENTRIES = packYaml(PACK.manifest.catalog?.vendors?.[0]) ?? {};
+/**
+ * The light illustration palette of the pack's content theme fallback (`theme/themes.css`,
+ * `--atlas-brand-illustration-<role>`), the values a figure takes in the light theme.
+ */
+const PACK_ILLUSTRATION = Object.fromEntries(
+  [
+    ...readFileSync(join(PACK.directory, "theme/themes.css"), "utf8").matchAll(
+      /--atlas-brand-illustration-([a-z0-9-]+):\s*([^;]+);/g,
+    ),
+  ].map(([, role, value]) => [role, value.trim()]),
+);
+/**
+ * The dark illustration palette of the pack's content theme (`theme/content-theme.json`,
+ * `illustration.<role>.dark`), a `var(--token)` read from the pack's dark theme.
+ */
+const PACK_ILLUSTRATION_DARK = (() => {
+  const content = JSON.parse(
+    readFileSync(join(PACK.directory, "theme/content-theme.json"), "utf8"),
+  );
+  const dark = readFileSync(join(PACK.directory, "theme/dark.css"), "utf8");
+  const resolve = (value) => {
+    const name = /^var\((--[a-z0-9-]+)\)$/.exec(String(value).trim())?.[1];
+    if (!name) return value;
+    return new RegExp(`${name}:\\s*([^;]+);`).exec(dark)?.[1]?.trim() ?? value;
+  };
+  return Object.fromEntries(
+    Object.entries(content.illustration ?? {}).map(([role, value]) => [
+      role,
+      resolve(typeof value === "string" ? value : value?.dark),
+    ]),
+  );
+})();
+/** Whether a computed custom property is the pack's illustration `role` value. */
+const isIllustration = (value, role, palette = PACK_ILLUSTRATION) =>
+  String(value ?? "")
+    .trim()
+    .toLowerCase() === String(palette[role]).toLowerCase();
+/**
+ * The catalog vendor the product walks take entries from: the pack's own vendor, or, under a
+ * pack without one, the base AWS catalog (DG-359).
+ */
+const PRODUCT_VENDOR = VENDOR || "aws";
+/**
+ * The entries productBindingWalk and elementEditProductIdentityWalk bind (from opposite ends),
+ * which productFromCatalogWalk keeps out of its way.
+ */
+const BINDING_SLUGS = VENDOR
+  ? [
+      "trust-score",
+      "geooperations",
+      "insight-bot",
+      "lineage-connectors",
+      "forts",
+      "gold-client-data-protection",
+    ]
+  : ["athena", "aurora", "appsync", "batch", "backup", "braket"];
+/**
+ * The vendor the icon browser switches to from AWS: the pack's own, or, under a pack without
+ * one, the base Azure catalog, with the label its catalog layout gives it (DG-359).
+ */
+const OTHER_VENDOR = VENDOR || "azure";
+const OTHER_VENDOR_LABEL = VENDOR
+  ? VENDOR_LABEL
+  : parseYaml(readFileSync(join(root, "catalog/.folders.yaml"), "utf8")).labels
+      .azure;
+/**
+ * The vendor whose Analytics folder the catalog upload walk adds an item to: the pack's own, or,
+ * under a pack without one, the base AWS catalog (DG-359).
+ */
+const UPLOAD_VENDOR = VENDOR || "aws";
+const UPLOAD_VENDOR_LABEL = VENDOR
+  ? VENDOR_LABEL
+  : parseYaml(readFileSync(join(root, "catalog/.folders.yaml"), "utf8")).labels
+      .aws;
+/**
+ * Whether the release stages a logo for the Atlas project: the pack's light slide logo
+ * (`decorations.logo.light`, DG-348); a pack that names none stages no logo.
+ */
+const ATLAS_PROJECT_LOGO = Boolean(PACK.manifest.decorations?.logo?.light);
+/**
+ * The presenter pointer's colours, as computed style reads them: the pack's slide accent, and on
+ * the accent surface its inverse ink (`theme/themes.css`, `--atlas-brand-slide-<role>`).
+ */
+const SLIDE_POINTER = (() => {
+  const css = readFileSync(join(PACK.directory, "theme/themes.css"), "utf8");
+  const rgb = (role) => {
+    const value = new RegExp(`--atlas-brand-slide-${role}:\\s*([^;]+);`).exec(
+      css,
+    )?.[1];
+    const colour = value ? parseColour(value.trim()) : null;
+    return colour
+      ? `rgb(${[colour.r, colour.g, colour.b].map((c) => Math.round(c * 255)).join(", ")})`
+      : null;
+  };
+  return { accent: rgb("accent"), contrast: rgb("ink-inverse") };
+})();
 /** The pack's starter folder (`starters.folder`), and the icon set its documents' blocks draw. */
 const PACK_STARTERS = join(
   PACK.directory,
@@ -4931,8 +5028,14 @@ async function parityWalk(origin, { bea, admin, adminName }) {
 // Step 10: starter content and the "everyone signed in" grant (DG-109 step 2b).
 // ---------------------------------------------------------------------------
 
-/** The starter YAML a hosted image carries (`starter-content/<group>/`), from its source. */
-const STARTER_SOURCE = resolve(root, "workspace");
+/**
+ * The starter YAML a hosted image carries (`starter-content/<group>/`): the base starters
+ * layered with the active pack's, at their keys, as scripts/build-managed.mjs stages them.
+ */
+const STARTER_SOURCE = await layeredStarterRoot(
+  await mkdtemp(join(tmpdir(), "atlas-walk-starters-")),
+  PACK,
+);
 /** The first diagram template among the layered starters (a story template is not one). */
 const STARTER_TEMPLATE = (() => {
   const item = LAYERED_STARTERS.find(
@@ -5303,11 +5406,11 @@ async function addStarterContent(
   ];
   const atlas = adminAtlas[0];
   check(
-    `${who}: the starter content puts the Atlas project on the Projects board once, released, with its logo and newest release; ${other} sees it too`,
+    `${who}: the starter content puts the Atlas project on the Projects board once, released, ${ATLAS_PROJECT_LOGO ? "with its logo" : "without a logo (the pack names none)"} and newest release; ${other} sees it too`,
     adminAtlas.length === 1 &&
       atlas.stage === "released" &&
       atlas.draft === false &&
-      Boolean(atlas.iconDocumentId) &&
+      Boolean(atlas.iconDocumentId) === ATLAS_PROJECT_LOGO &&
       Boolean(atlas.lastRelease?.version) &&
       colleagueAtlas.length === 1 &&
       colleagueAtlas[0].documentId === atlas.documentId,
@@ -5458,8 +5561,12 @@ async function addStarterContent(
     `${who}: Published versions shows the starter proposed and approved by ${who}`,
     async () => {
       await expect(publication).toHaveCount(1, { timeout: 30000 });
+      // Each person on their own line with their avatar (the shared avatar rule).
       await expect(publication.first()).toContainText(
-        `Proposed by ${adminName}, approved by ${adminName}`,
+        `Proposed by ${adminName}`,
+      );
+      await expect(publication.first()).toContainText(
+        `approved by ${adminName}`,
       );
     },
   );
@@ -10947,14 +11054,25 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
       ).toBeVisible({ timeout: 10000 });
     },
   );
+  // Open docs is offered for an entry that records its documentation link.
+  const entryName = await entryTile.getAttribute("data-explorer-item");
+  const entryRecord = (
+    (await api(admin, "GET", "/api/catalog/all")).body?.entries ?? []
+  ).find((one) => one.name === entryName);
+  const entryItems = [
+    "Copy reference",
+    ...(entryRecord?.docs ? ["Open docs"] : []),
+    "Delete entry",
+  ];
   await entryActions.locator('[data-slot="item-actions"]').click();
   const entryMenu = await openedMenuItems(admin);
   check(
-    `${who} (explorer): the entry's "..." menu has Copy reference, Open docs and Delete entry`,
-    ["Copy reference", "Open docs", "Delete entry"].every((item) =>
-      entryMenu.some((shown) => shown.startsWith(item)),
-    ),
-    entryMenu.join("|"),
+    `${who} (explorer): the entry's "..." menu has ${entryItems.join(", ")}`,
+    Boolean(entryRecord) &&
+      entryItems.every((item) =>
+        entryMenu.some((shown) => shown.startsWith(item)),
+      ),
+    `${entryName}: ${entryMenu.join("|")}`,
   );
   await admin.keyboard.press("Escape");
   await expect(admin.getByRole("menu")).toHaveCount(0);
@@ -16811,12 +16929,13 @@ async function reviewWalk(browser, origin, { ownerName, authorName }) {
   await verify(
     `${who}: the published versions list shows author and approver for the self-approved version`,
     async () => {
-      await expect(
-        owner
-          .locator('[data-slot="managed-publication"]')
-          .getByText(`Proposed by ${ownerName}, approved by ${ownerName}`)
-          .first(),
-      ).toBeVisible({ timeout: 30000 });
+      // Each person on their own line with their avatar (the shared avatar rule).
+      const self = owner
+        .locator('[data-slot="managed-publication"]')
+        .filter({ hasText: `Proposed by ${ownerName}` })
+        .filter({ hasText: `approved by ${ownerName}` })
+        .first();
+      await expect(self).toBeVisible({ timeout: 30000 });
     },
   );
   await shot(owner, "review-self-approved-versions");
@@ -18076,19 +18195,11 @@ async function referencePopupWalk(origin, { admin, adminName }) {
  */
 async function detailLevelWalk(origin, { admin, adminName }) {
   const who = `${adminName}: detail level`;
-  const titles = {
-    "catalog/sap/applications/s4hana": "SAP S/4HANA",
-    "catalog/microsoft/databases/sql-server": "SQL Server",
-    // The pack vendor's analytics entry, by the name its catalog file gives it.
-    [`catalog/${VENDOR}/analytics/cloud`]: VENDOR_ENTRIES.cloud?.name,
-  };
-  // The gateway example: the first example the seed imports.
-  const yaml = readFileSync(SEED_IMPORTS[0]?.file, "utf8").replace(
-    /^(\s*)ref: (\S+)$/gm,
-    (_, indent, ref) =>
-      titles[ref]
-        ? `${indent}title: ${titles[ref]}`
-        : `${indent}icon: lucide/server`,
+  // The gateway diagram: a test fixture of its own, so the walk reads the same nodes and labels
+  // whichever organization pack is active (DG-359).
+  const yaml = readFileSync(
+    join(root, "tests/fixtures/story-player/detail-level-gateway.yaml"),
+    "utf8",
   );
   const created = await apiAgain(admin, "POST", "/api/v1/documents", {
     folderId: await personalRootId(admin),
@@ -20360,9 +20471,11 @@ async function documentWalk(origin, { admin, adminName }) {
     },
   );
   const head1 = await headOf(admin, docId);
+  // DG-329: Create names the chosen document design in front matter when one is available.
+  const body1 = head1.yaml.replace(/^---\ndesign: [^\n]+\n---\n/, "");
   check(
     `${who}: the saved text is the typed Markdown after its starting heading`,
-    head1.yaml.startsWith(`# ${DOCUMENT_TITLE}`) &&
+    body1.startsWith(`# ${DOCUMENT_TITLE}`) &&
       head1.yaml.includes("## Overview") &&
       head1.yaml.includes("First paragraph.") &&
       head1.yaml.includes("- alpha\n- beta"),
@@ -28809,18 +28922,12 @@ async function productBindingWalk(
     return {
       status: all.status,
       entries: (all.body?.entries ?? []).filter(
-        (entry) => entry.vendor === VENDOR && !entry.part && wanted(entry),
+        (entry) =>
+          entry.vendor === PRODUCT_VENDOR && !entry.part && wanted(entry),
       ),
     };
   };
-  const SLUGS = [
-    "trust-score",
-    "geooperations",
-    "insight-bot",
-    "lineage-connectors",
-    "forts",
-    "gold-client-data-protection",
-  ];
+  const SLUGS = BINDING_SLUGS;
   const free = await vendorEntry(
     (entry) => SLUGS.includes(entry.slug) && entry.product === undefined,
   );
@@ -28934,7 +29041,7 @@ async function productBindingWalk(
   try {
     // 4. The entry's Catalog page names the product and draws the new icon.
     await admin.goto(
-      `${origin}/#catalog/${VENDOR}/${encodeURIComponent(entry.slug)}`,
+      `${origin}/#catalog/${PRODUCT_VENDOR}/${encodeURIComponent(entry.slug)}`,
       { waitUntil: "domcontentloaded" },
     );
     await admin.reload({ waitUntil: "domcontentloaded" });
@@ -31311,7 +31418,7 @@ async function profileRowsAndProjectLinksWalk(origin, { admin, adminName }) {
   const entries = (all.body?.entries ?? [])
     .filter(
       (one) =>
-        one.vendor === VENDOR &&
+        one.vendor === PRODUCT_VENDOR &&
         !one.part &&
         one.product === undefined &&
         /^[a-z0-9][a-z0-9-]*$/.test(one.slug ?? "") &&
@@ -31592,14 +31699,7 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
   // product binding walk's (DG-258) stay out of this walk's way.
   const RESERVED = new Set([
     ...(PACK.manifest.starters?.products ?? []).map(({ entry }) => entry),
-    ...[
-      "trust-score",
-      "geooperations",
-      "insight-bot",
-      "lineage-connectors",
-      "forts",
-      "gold-client-data-protection",
-    ].map((slug) => `${VENDOR}/${slug}`),
+    ...BINDING_SLUGS.map((slug) => `${PRODUCT_VENDOR}/${slug}`),
   ]);
   const all = await api(admin, "GET", "/api/catalog/all");
   // Entry names carry the catalog's folder path (`<vendor>/analytics/reporting/alerting`); the
@@ -31608,7 +31708,7 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
   const entry = (all.body?.entries ?? [])
     .filter(
       (one) =>
-        one.vendor === VENDOR &&
+        one.vendor === PRODUCT_VENDOR &&
         !one.part &&
         one.product === undefined &&
         /^[a-z0-9][a-z0-9-]*$/.test(one.slug ?? "") &&
@@ -44919,7 +45019,9 @@ async function iconBrowserWalk(origin, { admin, adminName }) {
     );
     await shot(admin, "icon-browser-explorer");
     await vendorSelect.click();
-    await admin.locator(`[role="option"][data-vendor="${VENDOR}"]`).click();
+    await admin
+      .locator(`[role="option"][data-vendor="${OTHER_VENDOR}"]`)
+      .click();
     await verify(
       `${who} (explorer): the vendor filter goes to that vendor, the search left behind`,
       async () => {
@@ -44927,7 +45029,7 @@ async function iconBrowserWalk(origin, { admin, adminName }) {
           .poll(() => explorerPath(admin), { timeout: 30000 })
           .not.toBe(awsPath);
         await expect(iconSearch).toHaveValue("");
-        await expect(vendorSelect).toContainText(VENDOR_LABEL);
+        await expect(vendorSelect).toContainText(OTHER_VENDOR_LABEL);
       },
     );
     await vendorSelect.click();
@@ -45119,7 +45221,7 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
   const suffix = randomUUID().slice(0, 8);
   const label = `Walk Icon ${suffix}`;
   const slug = `walk-icon-${suffix}`;
-  const FOLDER = `${VENDOR}/analytics`;
+  const FOLDER = `${UPLOAD_VENDOR}/analytics`;
   const area = await apiAgain(admin, "GET", "/api/v1/catalog-area?limit=50");
   const publicCatalog = area.body?.root;
   const newButton = admin
@@ -45155,7 +45257,7 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
     await admin.keyboard.press("Escape");
     await expect(admin.getByRole("menu")).toHaveCount(0);
 
-    const vendorItem = explorerItem(admin, VENDOR);
+    const vendorItem = explorerItem(admin, UPLOAD_VENDOR);
     await expect(vendorItem).toBeVisible({ timeout: 30000 });
     await vendorItem.focus();
     await admin.keyboard.press("Enter");
@@ -45164,11 +45266,11 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
     await analytics.focus();
     await admin.keyboard.press("Enter");
     await verify(
-      `${who}: inside ${VENDOR_LABEL} / Analytics New stays and offers New folder… and Upload icon…`,
+      `${who}: inside ${UPLOAD_VENDOR_LABEL} / Analytics New stays and offers New folder… and Upload icon…`,
       async () => {
         await expect
           .poll(() => explorerPath(admin), { timeout: 30000 })
-          .toBe(`Catalog / ${VENDOR_LABEL} / Analytics`);
+          .toBe(`Catalog / ${UPLOAD_VENDOR_LABEL} / Analytics`);
         await expect(newButton).toBeVisible({ timeout: 30000 });
         await newButton.click();
         const items = await openedMenuItems(admin);
@@ -45196,7 +45298,7 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
     await dialog.getByRole("button", { name: "Upload", exact: true }).click();
     const entry = explorerItem(admin, `${FOLDER}/${slug}`);
     await verify(
-      `${who}: Upload icon… adds "${label}" to ${VENDOR_LABEL} / Analytics, listed there at once`,
+      `${who}: Upload icon… adds "${label}" to ${UPLOAD_VENDOR_LABEL} / Analytics, listed there at once`,
       async () => {
         await expect(dialog).toHaveCount(0, { timeout: 30000 });
         created = true;
@@ -45213,7 +45315,7 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
     await admin.keyboard.press("Escape").catch(() => {});
     if (created) {
       const removed = await apiAgain(admin, "DELETE", "/api/catalog/entry", {
-        vendor: VENDOR,
+        vendor: UPLOAD_VENDOR,
         slug,
         part: false,
       });
@@ -48810,9 +48912,15 @@ async function illustrationAuthoringWalk(origin, { admin, adminName }) {
       ).toHaveCount(0);
       await shot(admin, `illustration-authoring-${theme}`);
     }
+    // The accent follows each theme's own value: it changes with the theme exactly when the two
+    // themes' values differ (a pack may keep one accent in both, DG-359).
+    const [lightMark, darkMark] = themeColours.map((c) => c.marks[0]);
     check(
-      "Illustration authoring: changing theme changes computed brand accents",
-      themeColours[0].marks[0].actual !== themeColours[1].marks[0].actual,
+      "Illustration authoring: changing theme makes the brand accent follow the theme's own value",
+      [lightMark, darkMark].every((m) => m.actual && m.actual === m.expected) &&
+        (lightMark.expected !== darkMark.expected) ===
+          (lightMark.actual !== darkMark.actual),
+      JSON.stringify([lightMark, darkMark]),
     );
     const pulse = drawing.locator('[data-motion-play="pulse"]').first();
     await expect(drawing).toHaveAttribute("data-motion-ready", "");
@@ -49391,10 +49499,10 @@ async function illustrationAssetWalk(origin, { admin, adminName }) {
   await openIn(LIGHT);
   const light = await colours();
   check(
-    `${who} (${LIGHT}): the drawing takes the light palette (paper #FFFFFF, accent #009845, accent-2 #0A8F8B)`,
-    /^#ffffff$/i.test(light.paper) &&
-      /^#009845$/i.test(light.accent) &&
-      /^#0a8f8b$/i.test(light.accent2),
+    `${who} (${LIGHT}): the drawing takes the light palette (paper ${PACK_ILLUSTRATION.paper}, accent ${PACK_ILLUSTRATION.accent}, accent-2 ${PACK_ILLUSTRATION["accent-2"]})`,
+    isIllustration(light.paper, "paper") &&
+      isIllustration(light.accent, "accent") &&
+      isIllustration(light.accent2, "accent-2"),
     JSON.stringify(light),
   );
   const part = (id) => drawing.locator(`[data-part="${id}"]`);
@@ -49424,12 +49532,12 @@ async function illustrationAssetWalk(origin, { admin, adminName }) {
   await openIn(DARK);
   const dark = await colours();
   check(
-    `${who} (${DARK}): the drawing's paper and ink are the page's background and foreground, its accents #2BB463 and #10CFC9`,
+    `${who} (${DARK}): the drawing's paper and ink are the page's background and foreground, its accents ${PACK_ILLUSTRATION_DARK.accent} and ${PACK_ILLUSTRATION_DARK["accent-2"]}`,
     dark.paper !== "" &&
       dark.paper === dark.pageBackground &&
       dark.ink === dark.pageForeground &&
-      /^#2bb463$/i.test(dark.accent) &&
-      /^#10cfc9$/i.test(dark.accent2) &&
+      isIllustration(dark.accent, "accent", PACK_ILLUSTRATION_DARK) &&
+      isIllustration(dark.accent2, "accent-2", PACK_ILLUSTRATION_DARK) &&
       dark.paper !== light.paper,
     JSON.stringify(dark),
   );
@@ -49680,8 +49788,8 @@ async function solidIllustrationWalk(origin, { admin, adminName }) {
   await openIn(LIGHT);
   const light = await shade();
   check(
-    `${who} (${LIGHT}): the right faces take the light side shade #E3E8E7`,
-    /^#e3e8e7$/i.test(light),
+    `${who} (${LIGHT}): the right faces take the light side shade ${PACK_ILLUSTRATION.shade}`,
+    isIllustration(light, "shade"),
     light,
   );
   const part = (id) => drawing.locator(`[data-part="${id}"]`);
@@ -49867,8 +49975,9 @@ async function illustrationKindWalk(origin, { admin, adminName }) {
     await openIn(LIGHT);
     const light = await colours();
     check(
-      `${who} (${LIGHT}): the figure takes the light palette (paper #FFFFFF, accent #009845)`,
-      /^#ffffff$/i.test(light.paper) && /^#009845$/i.test(light.accent),
+      `${who} (${LIGHT}): the figure takes the light palette (paper ${PACK_ILLUSTRATION.paper}, accent ${PACK_ILLUSTRATION.accent})`,
+      isIllustration(light.paper, "paper") &&
+        isIllustration(light.accent, "accent"),
       JSON.stringify(light),
     );
     await shot(admin, `illustration-${figure.projection}-light`);
@@ -49948,11 +50057,11 @@ async function illustrationKindWalk(origin, { admin, adminName }) {
     await openIn(DARK);
     const dark = await colours();
     check(
-      `${who} (${DARK}): the figure's paper and ink are the page's background and foreground, its accent #2BB463`,
+      `${who} (${DARK}): the figure's paper and ink are the page's background and foreground, its accent ${PACK_ILLUSTRATION_DARK.accent}`,
       dark.paper !== "" &&
         dark.paper === dark.pageBackground &&
         dark.ink === dark.pageForeground &&
-        /^#2bb463$/i.test(dark.accent),
+        isIllustration(dark.accent, "accent", PACK_ILLUSTRATION_DARK),
       JSON.stringify(dark),
     );
     await shot(admin, `illustration-${figure.projection}-dark`);
@@ -58825,19 +58934,12 @@ async function elementEditProductIdentityWalk(origin, { admin, adminName }) {
   const linked = await makeProduct("linked product");
   const unlinked = await makeProduct("unlinked product");
   // An entry no product holds: from the end of the list productBindingWalk takes from the start.
-  const SLUGS = [
-    "trust-score",
-    "geooperations",
-    "insight-bot",
-    "lineage-connectors",
-    "forts",
-    "gold-client-data-protection",
-  ];
+  const SLUGS = BINDING_SLUGS;
   const all = await api(admin, "GET", "/api/catalog/all");
   const entry = (all.body?.entries ?? [])
     .filter(
       (one) =>
-        one.vendor === VENDOR &&
+        one.vendor === PRODUCT_VENDOR &&
         !one.part &&
         SLUGS.includes(one.slug) &&
         one.product === undefined,
@@ -65777,7 +65879,14 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
     earlierAsked.push(route.request().url());
     return route.fulfill({ status: 404, body: "" });
   };
-  await context.route(`${earlier}/**`, earlierHost);
+  // A pack that never moved names no earlier address: the DG-318 earlier-address checks have
+  // nothing to read and are left out, said so once (DG-359).
+  if (earlier) await context.route(`${earlier}/**`, earlierHost);
+  else {
+    const msg = `${who}: DG-318 earlier address (the active pack, ${PACK.id}, names none)`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+  }
   // DG-318: the refusing site's details, long enough to wrap and be cut short in the card.
   const refusedTitle =
     "A site that refuses frames, with a title long enough to need more than two lines in the link card on a phone and on a wide screen alike";
@@ -65884,8 +65993,9 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
     "",
     `Elsewhere: [${names.outside}](https://example.test/dg283-${suffix}) and [${names.refuse}](https://refuse.example.test/dg283).`,
     "",
-    `Moved: [${names.earlier}](${earlier}/#m/doc/${targetId}).`,
-    "",
+    ...(earlier
+      ? [`Moved: [${names.earlier}](${earlier}/#m/doc/${targetId}).`, ""]
+      : []),
     `Pages: [${names.board}](#m/projects) and [${names.product}](#m/doc/${productId}).`,
     "",
     `Quiet: [${names.bare}](https://refuse.example.test/bare-${suffix}).`,
@@ -66370,21 +66480,23 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
       await expect(dialog).toHaveCount(0, { timeout: 10000 });
 
       // DG-318: the earlier Atlas address is an Atlas link of this Atlas.
-      await verify(
-        `${who} (${at}): DG-318: a link to Atlas's earlier address shows the document icon`,
-        () =>
-          expect(icon(names.earlier)).toHaveAttribute(
-            "data-link-icon",
-            "asset",
-            { timeout: 30000 },
-          ),
-      );
-      check(
-        `${who} (${at}): DG-318: the earlier address's link points at this Atlas`,
-        (await link(names.earlier).getAttribute("href")) ===
-          `${origin}/#m/doc/${targetId}`,
-        await link(names.earlier).getAttribute("href"),
-      );
+      if (earlier)
+        await verify(
+          `${who} (${at}): DG-318: a link to Atlas's earlier address shows the document icon`,
+          () =>
+            expect(icon(names.earlier)).toHaveAttribute(
+              "data-link-icon",
+              "asset",
+              { timeout: 30000 },
+            ),
+        );
+      if (earlier)
+        check(
+          `${who} (${at}): DG-318: the earlier address's link points at this Atlas`,
+          (await link(names.earlier).getAttribute("href")) ===
+            `${origin}/#m/doc/${targetId}`,
+          await link(names.earlier).getAttribute("href"),
+        );
 
       // DG-318: the Projects board's Preview is the board, only read.
       await admin.evaluate(() => document.activeElement?.blur?.());
@@ -66469,22 +66581,24 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
 
   // DG-318: a plain click on the earlier address opens the target here; Ctrl/Cmd-click opens
   // this Atlas in a browser tab; the browser never asked the earlier host.
-  await openHost(LIGHT, VIEWPORT);
-  await opensTargetHere("reading view, earlier address", link(names.earlier));
-  await openHost(LIGHT, VIEWPORT);
-  await opensBrowserTab(
-    "reading view: Ctrl/Cmd-click on the earlier-address link",
-    link(names.earlier),
-    new RegExp(
-      `^${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/#m/doc/${targetId}$`,
-    ),
-    ["ControlOrMeta"],
-  );
-  check(
-    `${who}: DG-318: the browser never asked Atlas's earlier address for anything`,
-    earlierAsked.length === 0,
-    earlierAsked.join(", "),
-  );
+  if (earlier) {
+    await openHost(LIGHT, VIEWPORT);
+    await opensTargetHere("reading view, earlier address", link(names.earlier));
+    await openHost(LIGHT, VIEWPORT);
+    await opensBrowserTab(
+      "reading view: Ctrl/Cmd-click on the earlier-address link",
+      link(names.earlier),
+      new RegExp(
+        `^${origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/#m/doc/${targetId}$`,
+      ),
+      ["ControlOrMeta"],
+    );
+    check(
+      `${who}: DG-318: the browser never asked Atlas's earlier address for anything`,
+      earlierAsked.length === 0,
+      earlierAsked.join(", "),
+    );
+  }
 
   // Open in the Atlas card follows the link in this window.
   await openHost(LIGHT, VIEWPORT);
@@ -66614,7 +66728,7 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
   await context.unroute(picture, outsidePicture);
   await context.unroute("https://example.test/**", outsidePage);
   await context.unroute("https://refuse.example.test/**", outsidePage);
-  await context.unroute(`${earlier}/**`, earlierHost);
+  if (earlier) await context.unroute(`${earlier}/**`, earlierHost);
   await admin.setViewportSize(VIEWPORT);
   await trashMade(admin, who, made);
   await admin.evaluate(
@@ -70285,9 +70399,9 @@ A customer
             ),
           );
         const expected =
-          scene === "s-green" ? "rgb(255, 255, 255)" : "rgb(0, 152, 69)";
+          scene === "s-green" ? SLIDE_POINTER.contrast : SLIDE_POINTER.accent;
         check(
-          `${theme} ${scene}: both windows use ${scene === "s-green" ? "white contrast" : "the brand green"}`,
+          `${theme} ${scene}: both windows use ${scene === "s-green" ? "the contrast ink" : "the slide accent"} (${expected})`,
           colours.every((colour) => colour === expected),
           colours.join(", "),
         );

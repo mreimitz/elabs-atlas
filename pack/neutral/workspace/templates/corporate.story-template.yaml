@@ -197,10 +197,10 @@ layouts:
     regions:
       image: { type: image, required: true, at: { x: 0, y: 0, w: 1920, h: 1080 } }
   quote:
-    description: One quotation in large type with attribution, on the highlight, the dark or the light surface.
+    description: One quotation in large type with attribution, on the highlight, the dark, the light or the accent surface.
     density: [light]
     surface: highlight
-    surfaces: [highlight, dark, light]
+    surfaces: [highlight, dark, light, accent]
     main: quote
     regions:
       quote: { type: inline, required: true, max: 180, lines: 4, at: { x: 360, y: 256, w: 1200, h: 448 } }

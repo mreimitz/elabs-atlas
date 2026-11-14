@@ -33,6 +33,7 @@ import { eligibilityVersion } from "../../server/managed/directory.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createStarterContentServices } from "../../server/managed/starter-content-services.mjs";
 import {
+  FIRST_RELEASE_STARTERS,
   readStarterContent,
   republishStarterTemplates,
   republishSummary,
@@ -92,6 +93,41 @@ const EXPECT = packExpectations("managed-starter-content");
 const PRODUCTS = EXPECT?.products;
 const UPGRADE = EXPECT?.entryUpgrade;
 const PRODUCTS_AND_UPGRADE = PRODUCTS && UPGRADE ? EXPECT : null;
+// The corporate story design the active pack ships, whichever pack is active.
+const versionOf = (text) => text.match(/^version: (\S+)$/m)?.[1];
+const withVersion = (text, version) =>
+  text.replace(/^version: \S+$/m, `version: ${version}`);
+const SHIPPED = versionOf(
+  await readFile(
+    starterContentFile("templates/corporate.story-template.yaml"),
+    "utf8",
+  ),
+);
+// The upgrade cases replay the release after the shipped one: the tenant holds the shipped
+// design (or an administrator's patch or a later minor of it, all in its major, as the theme
+// of the same name is), and the next release ships NEXT.
+const [MAJOR, MINOR, PATCH] = SHIPPED.split(/[.+-]/).map(Number);
+const EARLIER = SHIPPED;
+const EARLIER_PATCH = `${MAJOR}.${MINOR}.${PATCH + 1}`;
+const EARLIER_MINOR = `${MAJOR}.${MINOR + 1}.1`;
+const NEXT = `${MAJOR}.${MINOR + 2}.0`;
+const nextRelease = (text) => withVersion(text, NEXT);
+// The Atlas project's tags, as the release stages them (DG-263).
+const ATLAS_PROJECT_TAGS = parseYaml(
+  await readFile(
+    new URL("../../src/settings/atlas-project/project.yaml", import.meta.url),
+    "utf8",
+  ),
+).tags;
+// Whether the release stages a logo for the Atlas project: the pack's light slide logo
+// (`decorations.logo.light`, DG-348).
+const ATLAS_PROJECT_LOGO = Boolean(
+  activePack.manifest.decorations?.logo?.light,
+);
+// A first-release example of the active pack (`starters.firstRelease`), or null when the
+// pack has no hosted history before deliveries were recorded.
+const FIRST_RELEASE_EXAMPLE =
+  FIRST_RELEASE_STARTERS.find((key) => key.startsWith("examples/")) ?? null;
 
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -1591,7 +1627,7 @@ test("DG-140: the solution-design Markdown template is seeded as a published doc
 // content. The seed tells it from a diagram by its shape, creates it as a
 // `story-template` through the template create and publishes it through
 // the normal approval, so the published template is the manifest's version.
-test("DG-222: the corporate brand template manifest is seeded as a story template and published at its shipped version (1.2.0), once", async (t) => {
+test("DG-222: the corporate brand template manifest is seeded as a story template and published at its shipped version, once", async (t) => {
   const summaries = [];
   const { root, db, pgStore, employee, drive, adminGroup } = await stack(t, {
     batchItems: 1,
@@ -1665,13 +1701,13 @@ test("DG-222: the corporate brand template manifest is seeded as a story templat
   );
   assert.equal(Buffer.from(row.source_bytes).toString("utf8"), text);
   assert.equal(row.publications, 1);
-  // The template resolution sees exactly one publication of `corporate`: the shipped 1.2.0.
+  // The template resolution sees exactly one publication of `corporate`: the shipped version.
   const published = await pgStore.read((tx) =>
     publishedTemplates(tx, "corporate"),
   );
   assert.deepEqual(
     published.map((p) => [p.publicationId, p.documentId, p.version, p.current]),
-    [[row.publication_id, row.id, "1.2.0", true]],
+    [[row.publication_id, row.id, SHIPPED, true]],
   );
   assert.equal(
     (await deliveries(db))[path],
@@ -1804,10 +1840,22 @@ test("2026-10-19: a server whose starter content completed before the document t
   // The release now also carries the two templates and a first-release
   // starter (by its key) this tenant no longer holds.
   await addReleaseTemplates(root);
-  await writeFile(
-    join(root, "examples/lakehouse-aws.yaml"),
-    yamlOf("Lakehouse fixture"),
-  );
+  // A pack with no first-release starters has no such history to replay.
+  if (FIRST_RELEASE_EXAMPLE)
+    await writeFile(
+      join(root, FIRST_RELEASE_EXAMPLE),
+      yamlOf("Lakehouse fixture"),
+    );
+  const expected = {
+    "components/base.yaml": "delivered:existing",
+    ...(FIRST_RELEASE_EXAMPLE
+      ? { [FIRST_RELEASE_EXAMPLE]: "delivered:baseline" }
+      : {}),
+    "examples/plain.yaml": "delivered:existing",
+    "templates/solution-design.md": "delivered:published",
+    "templates/uses-base.yaml": "delivered:existing",
+    "templates/whitepaper.md": "delivered:published",
+  };
 
   const gail = await employee("Gail Admin", [groupId, adminGroup]),
     bob = await employee("Bob");
@@ -1824,19 +1872,16 @@ test("2026-10-19: a server whose starter content completed before the document t
 
   // The administrator's Public read delivers (more reads when one request's
   // budget ends first).
-  for (let visit = 0; Object.keys(await deliveries(db)).length < 6; visit++) {
+  for (
+    let visit = 0;
+    Object.keys(await deliveries(db)).length < Object.keys(expected).length;
+    visit++
+  ) {
     assert.ok(visit < 10, JSON.stringify(await deliveries(db)));
     const area = await get(gail, "/api/v1/public");
     assert.equal(area.status, 200, area.body);
   }
-  assert.deepEqual(await deliveries(db), {
-    "components/base.yaml": "delivered:existing",
-    "examples/lakehouse-aws.yaml": "delivered:baseline",
-    "examples/plain.yaml": "delivered:existing",
-    "templates/solution-design.md": "delivered:published",
-    "templates/uses-base.yaml": "delivered:existing",
-    "templates/whitepaper.md": "delivered:published",
-  });
+  assert.deepEqual(await deliveries(db), expected);
   for (const title of ["Whitepaper", "Solution design"]) {
     const rows = await documentsTitled(db, title);
     assert.equal(rows.length, 1, title);
@@ -1990,7 +2035,7 @@ test("2026-10-19: a new server's seed records every starter it publishes as deli
 // template shipped (a live server's path): an administrator's Public read
 // delivers it once, as a presentation template published at the manifest's
 // version, through the same template create and approval as the seed.
-test("DG-222: a server seeded before the brand template shipped gets corporate (its shipped 1.2.0) once, on an administrator's Public read", async (t) => {
+test("DG-222: a server seeded before the brand template shipped gets corporate (its shipped version) once, on an administrator's Public read", async (t) => {
   const holder = {};
   const s = await stack(t, { seed: legacySeed(holder) });
   const { db, root, dir, get, employee, drive, adminGroup, pgStore } = s;
@@ -2017,7 +2062,7 @@ test("DG-222: a server seeded before the brand template shipped gets corporate (
   );
   assert.deepEqual(
     published.map((p) => [p.publicationId, p.documentId, p.version]),
-    [[row.publication_id, row.id, "1.2.0"]],
+    [[row.publication_id, row.id, SHIPPED]],
   );
   // Another read adds nothing.
   const before = await contentCounts(db);
@@ -2115,27 +2160,27 @@ test("DG-287: an upgraded server that holds the corporate template under its for
   );
   assert.deepEqual(
     published.map((p) => [p.publicationId, p.documentId, p.version]),
-    [[held.publication_id, held.id, "1.2.0"]],
+    [[held.publication_id, held.id, SHIPPED]],
   );
   // A later read adds nothing either.
   assert.equal((await get(gail, "/api/v1/public")).status, 200);
   assert.deepEqual(await contentCounts(db), recorded);
 });
 
-// DG-228 D3: a server seeded with corporate 1.0.0 (the release before the pilot's minor
-// republish) starts the release that ships 1.2.0. The first administrator's delivery appends
-// 1.2.0 to the same document (one new revision and publication; 1.0.0 and its text stay as
+// DG-228 D3: a server seeded with an earlier corporate (the release before the shipped
+// republish) starts the release that ships the current version. The first administrator's delivery appends
+// the shipped version to the same document (one new revision and publication; the earlier version and its text stay as
 // they were); every later delivery, in this process or after another restart, adds nothing.
-test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 appended exactly once", async (t) => {
+test("DG-228: a server seeded with an earlier corporate gets the shipped version appended exactly once", async (t) => {
   const holder = {};
   const s = await stack(t, { seed: legacySeed(holder) });
   const { db, root, dir, get, employee, drive, adminGroup, identity, pgStore } =
     s;
   holder.root = await legacyRelease(root, dir);
   const path = "templates/corporate.story-template.yaml";
-  const shipped = await readFile(starterContentFile(path), "utf8");
-  assert.match(shipped, /^version: 1\.2\.0$/m);
-  const older = shipped.replace(/^version: 1\.2\.0$/m, "version: 1.0.0");
+  const shipped = nextRelease(await readFile(starterContentFile(path), "utf8"));
+  assert.equal(versionOf(shipped), NEXT);
+  const older = withVersion(shipped, EARLIER);
   await writeFile(join(root, path), older);
   // DG-228 D5: a starter story of the same release, which follows the corporate template.
   const deck = "templates/linear-deck.story.md";
@@ -2160,7 +2205,7 @@ test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 append
         rows.map((p) => [p.publicationId, p.documentId, p.version, p.current]),
       );
   assert.deepEqual(await versions(), [
-    [held.publication_id, held.id, "1.0.0", true],
+    [held.publication_id, held.id, EARLIER, true],
   ]);
   const [story, ...moreStories] = await documentsTitled(db, "Linear deck");
   assert.deepEqual(moreStories, []);
@@ -2174,9 +2219,9 @@ test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 append
       answer.json.latest?.version,
     ];
   };
-  assert.deepEqual(await panel(), ["latest", "1.0.0", "1.0.0"]);
+  assert.deepEqual(await panel(), ["latest", EARLIER, EARLIER]);
 
-  // The release that ships 1.2.0.
+  // The release that ships the current version.
   await writeFile(join(root, path), shipped);
   const before = await contentCounts(db);
   const actor = await identity.authenticate({ sessionToken: gail.token });
@@ -2208,8 +2253,8 @@ test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 append
   assert.equal(row.id, held.id);
   assert.notEqual(row.publication_id, held.publication_id);
   assert.deepEqual(await versions(), [
-    [held.publication_id, held.id, "1.0.0", false],
-    [row.publication_id, held.id, "1.2.0", true],
+    [held.publication_id, held.id, EARLIER, false],
+    [row.publication_id, held.id, NEXT, true],
   ]);
   // Each publication carries its own release's text.
   const texts = (
@@ -2223,8 +2268,8 @@ test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 append
     [row.publication_id]: shipped,
   });
 
-  // The seeded starter story follows: it now resolves the appended 1.2.0, with no edit of its own.
-  assert.deepEqual(await panel(), ["latest", "1.2.0", "1.2.0"]);
+  // The seeded starter story follows: it now resolves the appended shipped version, with no edit of its own.
+  assert.deepEqual(await panel(), ["latest", NEXT, NEXT]);
 
   // Exactly once: the same process, another restart and a Public read add nothing.
   assert.deepEqual(await restarted.deliverNew({ actor }), {
@@ -2239,8 +2284,8 @@ test("DG-228: a server seeded with corporate 1.0.0 gets the shipped 1.2.0 append
   assert.deepEqual(await contentCounts(db), after);
 });
 
-// DG-228 D3: a server whose Templates folder holds the starter's corporate 1.0.0 (delivered by
-// the release before 1.2.0), with what the republish tests act with: Gail (an administrator)
+// DG-228 D3: a server whose Templates folder holds the starter's earlier corporate (delivered by
+// an earlier release), with what the republish tests act with: Gail (an administrator)
 // and her session actor, her content and review services, and a restart of the delivery.
 async function corporateAt100(t) {
   const holder = {};
@@ -2250,9 +2295,9 @@ async function corporateAt100(t) {
     s;
   holder.root = await legacyRelease(root, dir);
   const path = "templates/corporate.story-template.yaml";
-  const shipped = await readFile(starterContentFile(path), "utf8");
-  assert.match(shipped, /^version: 1\.2\.0$/m);
-  const older = shipped.replace(/^version: 1\.2\.0$/m, "version: 1.0.0");
+  const shipped = nextRelease(await readFile(starterContentFile(path), "utf8"));
+  assert.equal(versionOf(shipped), NEXT);
+  const older = withVersion(shipped, EARLIER);
   await writeFile(join(root, path), older);
   const gail = await employee("Gail Admin", [groupId, adminGroup]);
   assert.equal((await drive(gail)).at(-1).json.state, "complete");
@@ -2341,11 +2386,11 @@ async function corporateAt100(t) {
 }
 
 // DG-228 D3: an administrator who customized the starter's corporate template and published it
-// as 1.0.1 keeps it: the release that ships 1.2.0 appends nothing over it.
-test("DG-228: an administrator's published 1.0.1 of the corporate template is not replaced by the shipped 1.2.0", async (t) => {
+// as a patch keeps it: the release that ships the current version appends nothing over it.
+test("DG-228: an administrator's published patch of the corporate template is not replaced by the shipped version", async (t) => {
   const r = await corporateAt100(t);
   const { db, root } = r.s;
-  const custom = `${r.older.replace(/^version: 1\.0\.0$/m, "version: 1.0.1")}# Our colours.\n`;
+  const custom = `${withVersion(r.older, EARLIER_PATCH)}# Our colours.\n`;
   const draft = await r.save(custom, "Our colours.");
   await proposeAndApprove(r.review, r.actor, draft);
   const published = await r.record();
@@ -2353,12 +2398,12 @@ test("DG-228: an administrator's published 1.0.1 of the corporate template is no
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
     [
-      ["1.0.0", false],
-      ["1.0.1", true],
+      [EARLIER, false],
+      [EARLIER_PATCH, true],
     ],
   );
 
-  // The release that ships 1.2.0.
+  // The release that ships the current version.
   await writeFile(join(root, r.path), r.shipped);
   const before = await contentCounts(db);
   assert.deepEqual(await r.republish(), [{ path: r.path, result: "edited" }]);
@@ -2373,15 +2418,15 @@ test("DG-228: an administrator's published 1.0.1 of the corporate template is no
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
     [
-      ["1.0.0", false],
-      ["1.0.1", true],
+      [EARLIER, false],
+      [EARLIER_PATCH, true],
     ],
   );
 });
 
-// DG-228 D3: an unpublished draft someone saved over the starter's 1.0.0 stays the head; the
-// shipped 1.2.0 is not appended over it.
-test("DG-228: a draft over the starter's corporate 1.0.0 is edited, nothing is appended", async (t) => {
+// DG-228 D3: an unpublished draft someone saved over the starter's earlier version stays the head; the
+// shipped version is not appended over it.
+test("DG-228: a draft over the starter's earlier corporate is edited, nothing is appended", async (t) => {
   const r = await corporateAt100(t);
   const { db, root } = r.s;
   const draft = await r.save(`${r.older}# Work in progress.\n`, "");
@@ -2398,7 +2443,7 @@ test("DG-228: a draft over the starter's corporate 1.0.0 is edited, nothing is a
   assert.equal(after.publicationId, r.held.publication_id);
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
-    [["1.0.0", true]],
+    [[EARLIER, true]],
   );
 });
 
@@ -2408,7 +2453,7 @@ test("DG-228: a draft over the starter's corporate 1.0.0 is edited, nothing is a
 test("DG-228: an interrupted republish of the corporate template is resumed by the next run", async (t) => {
   const r = await corporateAt100(t);
   const { db, root } = r.s;
-  const draft = await r.save(r.shipped, republishSummary("1.2.0"));
+  const draft = await r.save(r.shipped, republishSummary(NEXT));
   const proposal = await r.review.submit({
     actor: r.actor,
     input: {
@@ -2416,7 +2461,7 @@ test("DG-228: an interrupted republish of the corporate template is resumed by t
       submittedDocumentId: draft.id,
       submittedRevisionId: draft.headRevisionId,
       expectedPublicationId: draft.publicationId,
-      summary: republishSummary("1.2.0"),
+      summary: republishSummary(NEXT),
     },
     requestId: `it-${randomUUID()}`,
   });
@@ -2446,8 +2491,8 @@ test("DG-228: an interrupted republish of the corporate template is resumed by t
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
     [
-      ["1.0.0", false],
-      ["1.2.0", true],
+      [EARLIER, false],
+      [NEXT, true],
     ],
   );
   // A further run adds nothing.
@@ -2456,12 +2501,12 @@ test("DG-228: an interrupted republish of the corporate template is resumed by t
 });
 
 // DG-228 D5: a republish draft whose proposal a person decided (here rejected) is not resumed:
-// the next run neither resubmits nor approves it, so the shipped 1.2.0 never overrides the
-// decision; the template stays at 1.0.0 with the rejected draft as its head.
+// the next run neither resubmits nor approves it, so the shipped version never overrides the
+// decision; the template stays at its earlier version with the rejected draft as its head.
 test("DG-228: a rejected republish of the corporate template is left alone, not resumed", async (t) => {
   const r = await corporateAt100(t);
   const { db, root } = r.s;
-  const draft = await r.save(r.shipped, republishSummary("1.2.0"));
+  const draft = await r.save(r.shipped, republishSummary(NEXT));
   const proposal = await r.review.submit({
     actor: r.actor,
     input: {
@@ -2469,7 +2514,7 @@ test("DG-228: a rejected republish of the corporate template is left alone, not 
       submittedDocumentId: draft.id,
       submittedRevisionId: draft.headRevisionId,
       expectedPublicationId: draft.publicationId,
-      summary: republishSummary("1.2.0"),
+      summary: republishSummary(NEXT),
     },
     requestId: `it-${randomUUID()}`,
   });
@@ -2507,7 +2552,7 @@ test("DG-228: a rejected republish of the corporate template is left alone, not 
   );
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
-    [["1.0.0", true]],
+    [[EARLIER, true]],
   );
 });
 
@@ -2554,7 +2599,7 @@ test("DG-228: with no template waiting, a non-administrator's delivery check end
 
 // DG-323: the release's designs (designs/, staged by the managed build from
 // src/themes/corporate/) copied into the suite's starter root, and with `story`
-// the corporate story design 1.2.0 that names theme corporate.
+// the corporate story design that names theme corporate.
 async function addStarterDesigns(root, dir, { story = false } = {}) {
   const staged = join(dir, "staged-designs");
   await stageStarterContent({
@@ -2731,11 +2776,11 @@ test("DG-323: the release designs are seeded once per process by the first admin
   assert.deepEqual(await designCounts(s.db), { published: 3, defaults: 3 });
 });
 
-// DG-323 A2: a server holding the corporate story design 1.0.0 starts the release that ships
-// 1.2.0 (naming theme corporate) and the theme. While the theme is not published (the design
+// DG-323 A2: a server holding the corporate story design at an earlier version starts the release that ships
+// the shipped version (naming theme corporate) and the theme. While the theme is not published (the design
 // seed failed, or it left the theme unpublished), the process does not republish the story
 // design, whose theme record would be sealed without the theme; the next start publishes the
-// theme and then appends 1.2.0 with its theme record.
+// theme and then appends the shipped version with its theme record.
 test("DG-323: the shipped story design is republished only once its theme is published", async (t) => {
   const r = await corporateAt100(t);
   const { db, root, dir, pgStore } = r.s;
@@ -2772,7 +2817,7 @@ test("DG-323: the shipped story design is republished only once its theme is pub
   ]);
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
-    [["1.0.0", true]],
+    [[EARLIER, true]],
   );
   // The seed runs but leaves the theme unpublished: held as well.
   const unpublishedLogs = [];
@@ -2787,10 +2832,10 @@ test("DG-323: the shipped story design is republished only once its theme is pub
   assert.deepEqual(held(unpublishedLogs), ["starter-templates-held"]);
   assert.deepEqual(
     (await r.versions()).map(([, , version, current]) => [version, current]),
-    [["1.0.0", true]],
+    [[EARLIER, true]],
   );
 
-  // The next start publishes the theme, then appends 1.2.0, which records it.
+  // The next start publishes the theme, then appends the shipped version, which records it.
   const nextLogs = [];
   assert.deepEqual(await restart(nextLogs).deliverNew({ actor: r.actor }), {
     added: 0,
@@ -2801,8 +2846,8 @@ test("DG-323: the shipped story design is republished only once its theme is pub
   assert.deepEqual(
     versions.map(([, , version, current]) => [version, current]),
     [
-      ["1.0.0", false],
-      ["1.2.0", true],
+      [EARLIER, false],
+      [NEXT, true],
     ],
   );
   assert.deepEqual(await themeRecordOf(db, versions[1][0]), {
@@ -2845,18 +2890,25 @@ async function assertAtlasOnBoard(s, who, releases, ownerId) {
   assert.equal(atlas.stage, "released");
   assert.equal(atlas.draft, false);
   assert.ok(atlas.publicationId, "the project is published");
-  assert.deepEqual(atlas.tags, ["platform", "presales"]);
+  assert.deepEqual(atlas.tags, ATLAS_PROJECT_TAGS);
   assert.ok(atlas.lastRelease, "a newest release");
   assert.deepEqual(atlas.lastRelease, firstRelease(releases));
-  assert.ok(atlas.iconDocumentId, "the logo");
-  const logo = await s.get(
-    who,
-    `/api/v1/documents/${atlas.iconDocumentId}/published`,
-  );
-  assert.equal(logo.status, 200, logo.body);
+  // The logo is the pack's light slide logo; a pack that names none stages no logo.
+  if (ATLAS_PROJECT_LOGO) {
+    assert.ok(atlas.iconDocumentId, "the logo");
+    const logo = await s.get(
+      who,
+      `/api/v1/documents/${atlas.iconDocumentId}/published`,
+    );
+    assert.equal(logo.status, 200, logo.body);
+  } else assert.equal(atlas.iconDocumentId ?? null, null, "no logo");
   const resolved = await s.get(who, `/api/v1/projects/${atlas.documentId}`);
   assert.equal(resolved.status, 200, resolved.body);
-  for (const title of ["About Atlas", "Atlas releases", "Atlas logo"]) {
+  for (const title of [
+    "About Atlas",
+    "Atlas releases",
+    ...(ATLAS_PROJECT_LOGO ? ["Atlas logo"] : []),
+  ]) {
     const rows = await documentsTitled(s.db, title);
     assert.equal(rows.length, 1, title);
     assert.ok(rows[0].publication_id, `${title} is published`);
@@ -3842,10 +3894,10 @@ test("DG-259: a product whose icon differs from the one its entry draws still pr
   );
 });
 
-// DG-323: a server whose corporate story design 1.1.1 was published into Public › Templates (the
-// releases before DG-323) starts the release that ships 1.2.0. The first administrator's delivery
+// DG-323: a server whose corporate story design at an earlier version was published into Public › Templates (the
+// releases before DG-323) starts the release that ships the current version. The first administrator's delivery
 // moves that same document into Design › Story designs (its id, revisions and publications kept,
-// never a new document), records the marker audit row once, and appends 1.2.0. The starter story
+// never a new document), records the marker audit row once, and appends the shipped version. The starter story
 // follows with no edit of its own. A second start does nothing, and a person who moves the design
 // back to Templates afterwards is never overruled.
 test("DG-323: an existing tenant's corporate story design is moved from Public > Templates to Design > Story designs, history kept, once", async (t) => {
@@ -3855,9 +3907,9 @@ test("DG-323: an existing tenant's corporate story design is moved from Public >
     s;
   holder.root = await legacyRelease(root, dir);
   const path = "templates/corporate.story-template.yaml";
-  const shipped = await readFile(starterContentFile(path), "utf8");
-  assert.match(shipped, /^version: 1\.2\.0$/m);
-  const older = shipped.replace(/^version: 1\.2\.0$/m, "version: 1.1.1");
+  const shipped = nextRelease(await readFile(starterContentFile(path), "utf8"));
+  assert.equal(versionOf(shipped), NEXT);
+  const older = withVersion(shipped, EARLIER_MINOR);
   await writeFile(join(root, path), older);
   const deck = "templates/linear-deck.story.md";
   await copyFile(starterContentFile(deck), join(root, deck));
@@ -3901,16 +3953,16 @@ test("DG-323: an existing tenant's corporate story design is moved from Public >
     pgStore
       .read((tx) => publishedTemplates(tx, "corporate"))
       .then((rows) => rows.map((p) => [p.documentId, p.version, p.current]));
-  assert.deepEqual(await versions(), [[held.id, "1.1.1", true]]);
+  assert.deepEqual(await versions(), [[held.id, EARLIER_MINOR, true]]);
   const [story] = await documentsTitled(db, "Linear deck");
   const panel = async () => {
     const answer = await get(gail, `/api/v1/stories/${story.id}/template`);
     assert.equal(answer.status, 200, answer.body);
     return [answer.json.resolved?.version, answer.json.latest?.version];
   };
-  assert.deepEqual(await panel(), ["1.1.1", "1.1.1"]);
+  assert.deepEqual(await panel(), [EARLIER_MINOR, EARLIER_MINOR]);
 
-  // The release that ships 1.2.0.
+  // The release that ships the current version.
   await writeFile(join(root, path), shipped);
   const before = await contentCounts(db);
   const actor = await identity.authenticate({ sessionToken: gail.token });
@@ -3953,8 +4005,8 @@ test("DG-323: an existing tenant's corporate story design is moved from Public >
     "earlier publications kept",
   );
   assert.deepEqual(await versions(), [
-    [held.id, "1.1.1", false],
-    [held.id, "1.2.0", true],
+    [held.id, EARLIER_MINOR, false],
+    [held.id, NEXT, true],
   ]);
   const [marker, ...moreMarkers] = await markers();
   assert.deepEqual(moreMarkers, []);
@@ -3965,7 +4017,7 @@ test("DG-323: an existing tenant's corporate story design is moved from Public >
     fromFolderId: templatesId,
     toFolderId: await folderOf("design-stories"),
   });
-  assert.deepEqual(await panel(), ["1.2.0", "1.2.0"]);
+  assert.deepEqual(await panel(), [NEXT, NEXT]);
 
   // A second start and another read change nothing.
   assert.deepEqual(await restart().deliverNew({ actor }), {
@@ -3991,9 +4043,9 @@ test("DG-323: an existing tenant's corporate story design is moved from Public >
 });
 
 // DG-323, ruled for live tenants: the corporate design delivered under its pre-rename key, at an
-// older version, in Public › Templates. The start that ships 1.2.0 records the current key as
+// older version, in Public › Templates. The start that ships the current version records the current key as
 // existing, moves the same document to Design › Story designs (revisions and publications kept),
-// marks it once and appends 1.2.0. A later start does nothing, and a manual move back stands.
+// marks it once and appends the shipped version. A later start does nothing, and a manual move back stands.
 test("DG-323: a live tenant's pre-rename corporate design is moved to Design > Story designs and patched, history kept, once", async (t) => {
   const holder = {};
   const s = await stack(t, { seed: legacySeed(holder) });
@@ -4002,8 +4054,8 @@ test("DG-323: a live tenant's pre-rename corporate design is moved to Design > S
   holder.root = await legacyRelease(root, dir);
   const formerPath = "templates/corporate.presentation-template.yaml";
   const path = "templates/corporate.story-template.yaml";
-  const shipped = await readFile(starterContentFile(path), "utf8");
-  const older = shipped.replace(/^version: 1\.2\.0$/m, "version: 1.1.1");
+  const shipped = nextRelease(await readFile(starterContentFile(path), "utf8"));
+  const older = withVersion(shipped, EARLIER_MINOR);
   assert.notEqual(older, shipped);
   await writeFile(join(root, formerPath), older);
   const gail = await employee("Gail Admin", [groupId, adminGroup]);
@@ -4037,9 +4089,9 @@ test("DG-323: a live tenant's pre-rename corporate design is moved to Design > S
     pgStore
       .read((tx) => publishedTemplates(tx, "corporate"))
       .then((rows) => rows.map((p) => [p.documentId, p.version, p.current]));
-  assert.deepEqual(await versions(), [[held.id, "1.1.1", true]]);
+  assert.deepEqual(await versions(), [[held.id, EARLIER_MINOR, true]]);
 
-  // The release that renamed the file and ships 1.2.0.
+  // The release that renamed the file and ships the current version.
   await rm(join(root, formerPath));
   await writeFile(join(root, path), shipped);
   const before = await contentCounts(db);
@@ -4072,8 +4124,8 @@ test("DG-323: a live tenant's pre-rename corporate design is moved to Design > S
   assert.deepEqual(kept.revisions.slice(0, -1), earlier.revisions);
   assert.deepEqual(kept.publications.slice(0, -1), earlier.publications);
   assert.deepEqual(await versions(), [
-    [held.id, "1.1.1", false],
-    [held.id, "1.2.0", true],
+    [held.id, EARLIER_MINOR, false],
+    [held.id, NEXT, true],
   ]);
   const [marker, ...moreMarkers] = await markers();
   assert.deepEqual(moreMarkers, []);

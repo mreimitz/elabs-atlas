@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-14T18:35:33Z"
+timestamp: "2026-11-14T23:44:54Z"
 status: "active"
 ---
 
@@ -17,7 +17,7 @@ This concept is the live project-level index of roadmap items and research topic
 
 ## Roadmap Items
 
-* [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `planned`
+* [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 
 ## Completed Roadmap Items
 

@@ -28,6 +28,7 @@ import {
 import { stageStarterContent } from "../build-managed.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { starterContentFile } from "./helpers/active-pack.mjs";
 
 /**
  * DG-323 A2: the release seed of the shipped designs on PostgreSQL. On a fresh tenant whose
@@ -380,7 +381,7 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
 });
 
 // DG-323 A2, fresh-tenant order: the initial starter run publishes the shipped theme and document
-// designs before the templates group, so the corporate story design 1.2.0, which names theme
+// designs before the templates group, so the corporate story design, which names theme
 // corporate, seals the corporate theme record at its approval. This run has no completion marker,
 // so it records no default (a completed run does: managed-starter-content); the deliver-side seed,
 // the fallback for an upgraded tenant or a restart, writes them over the published designs.
@@ -446,7 +447,14 @@ test("DG-323: a fresh tenant's starter run publishes the theme before the story 
   assert.ok(story[0].publication_id, "the story design is published");
   // DG-323: seeded into Design › Story designs at its shipped patch, naming theme corporate.
   assert.equal(story[0].slot, "design-stories");
-  assert.match(story[0].text, /^version: 1\.2\.0$/m);
+  const shipped = await readFile(
+    starterContentFile("templates/corporate.story-template.yaml"),
+    "utf8",
+  );
+  assert.equal(
+    story[0].text.match(/^version: (\S+)$/m)?.[1],
+    shipped.match(/^version: (\S+)$/m)?.[1],
+  );
   assert.match(story[0].text, /^theme: corporate$/m);
   // The story design's publication sealed the corporate theme it reached at approval.
   assert.deepEqual(await themeRecord(db, story[0].publication_id), {

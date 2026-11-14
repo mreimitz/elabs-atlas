@@ -1,0 +1,80 @@
+# The detail-level walk's diagram (detailLevelWalk in scripts/tests/managed-e2e-browser.mjs):
+# a gateway in the customer's cloud account reaches on-premises sources, lands changes in a
+# warehouse and takes its tasks from an integration service. The walk reads the node ids,
+# the gateway's subtitle and the flow labels below; keep them when editing.
+diagram: "1"
+title: A customer-hosted gateway with on-premises sources
+description: How a customer-hosted gateway reaches on-premises sources and lands change data in a warehouse without opening an inbound port.
+direction: LR
+nodeStyle: icon
+legend: auto
+
+zones:
+  - id: customer
+    owner: customer
+    title: Customer estate
+    children:
+      - id: dc
+        kind: on-prem
+        title: On-premises data center (Vienna)
+        children:
+          - id: erp
+            icon: lucide/building-2
+            title: ERP system
+            subtitle: ERP
+          - id: mssql
+            type: datastore
+            icon: lucide/database
+            title: SQL database
+            class: [pii]
+      - id: azure
+        kind: cloud-account
+        provider: azure
+        title: Azure subscription
+        children:
+          - id: gateway
+            icon: lucide/server
+            title: Data gateway
+            subtitle: Linux VM, outbound only
+  - id: service
+    owner: saas
+    title: Analytics service (EU region)
+    direction: LR
+    children:
+      - id: qca
+        icon: lucide/bar-chart
+        title: Analytics
+      - id: qtdi
+        icon: lucide/workflow
+        title: Data integration
+  - id: warehouse
+    owner: saas
+    title: Data warehouse
+    children:
+      - id: wh
+        type: datastore
+        icon: lucide/warehouse
+        title: ANALYTICS_WH
+
+flows:
+  - erp -> gateway: { label: CDC, step: 1 }
+  - mssql -> gateway
+  - gateway -> wh:
+      { label: Land changes, protocol: HTTPS 443, secure: tls, kind: data, animated: true, step: 2 }
+  - gateway <-> qtdi: { label: Tasks and status, protocol: HTTPS 443, secure: tls, kind: control }
+  - wh <- qtdi: { label: Transform in the warehouse, kind: control, schedule: hourly, step: 3 }
+  - wh -> qca:
+      label: Direct Query / reload
+      kind: data
+      style: dashed
+      protocol: ODBC
+      secure: tls
+      step: 5
+  - qtdi -> qca: { label: Publish to catalog, kind: control, step: 4 }
+
+styles:
+  pii: { tone: warning, badge: PII }
+
+notes:
+  - at: gateway
+    text: No inbound ports; the gateway dials out to the service and the warehouse.

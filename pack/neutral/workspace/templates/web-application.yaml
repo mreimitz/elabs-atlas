@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v1.schema.json
+# Template: a web application in one cloud account (the neutral pack's diagram template).
+# People reach the application through a load balancer; the application servers read and
+# write a managed database and keep files in object storage; a queue hands slow work to a
+# worker. Rename the zones and swap the parts for your own.
+diagram: "1"
+title: Web application
+description: A web application in one cloud account, with its load balancer, application servers, database, file storage and a background worker.
+direction: LR
+nodeStyle: icon
+legend: auto
+
+nodes:
+  - id: users
+    type: actor
+    icon: lucide/users
+    title: Users
+    description: The people who use the application in a browser.
+
+zones:
+  - id: account
+    kind: cloud-account
+    provider: aws
+    owner: customer
+    title: Cloud account
+    description: The account that hosts the application.
+    children:
+      - id: edge
+        kind: vnet
+        title: Public subnet
+        description: The only part of the network reachable from the internet.
+        children:
+          - id: lb
+            icon: aws/elastic-load-balancing
+            title: Load balancer
+            description: Spreads requests over the application servers and ends TLS.
+      - id: private
+        kind: vnet
+        title: Private subnet
+        description: The application and its data, unreachable from the internet.
+        children:
+          - id: app
+            icon: lucide/server
+            title: Application servers
+            description: Serve the web application and its API.
+          - id: worker
+            icon: lucide/server-cog
+            title: Worker
+            description: Runs slow jobs off the request path.
+          - id: queue
+            icon: aws/simple-queue-service
+            title: Job queue
+            description: Holds jobs until the worker takes them.
+          - id: db
+            type: datastore
+            icon: aws/rds
+            title: Database
+            description: The managed relational database of record.
+          - id: files
+            type: datastore
+            icon: aws/simple-storage-service
+            title: File storage
+            description: Uploaded files and exports.
+
+flows:
+  - users -> lb: { label: HTTPS, secure: tls }
+  - lb -> app
+  - app -> db: { label: Reads and writes, kind: data }
+  - app -> files: { label: Files, kind: data }
+  - app -> queue: { label: Jobs }
+  - queue -> worker
+  - worker -> db: { kind: data }

@@ -1,0 +1,17 @@
+{
+  "description": "Delete a box and its nested card, from :::box to its closing :::.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "deleteBox",
+      "slideId": "s-layer",
+      "boxId": "b-right"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/box-delete.after.md",
+  "previews": [
+    "Slide s-layer: box b-right deleted."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-id"
+}

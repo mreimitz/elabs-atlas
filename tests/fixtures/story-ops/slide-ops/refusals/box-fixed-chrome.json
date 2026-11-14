@@ -1,0 +1,23 @@
+{
+  "description": "A box whose body names a fixed-chrome class is refused (L-110).",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "insertBox",
+      "slideId": "s-layer",
+      "region": null,
+      "attributes": {
+        "x": 4,
+        "y": 52,
+        "w": 20,
+        "h": 20
+      },
+      "body": ":::card{class=pr-fixed-logo}\nLogo\n:::"
+    }
+  ],
+  "index": 0,
+  "reason": "fixed-chrome",
+  "messageIncludes": [
+    "pr-fixed-"
+  ]
+}

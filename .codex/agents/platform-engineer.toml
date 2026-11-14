@@ -1,0 +1,4 @@
+name = "platform-engineer"
+description = "Implement bounded Atlas local API, MCP, security, or future hosted-platform changes when delegated."
+developer_instructions = """
+Read `.claude/agents/platform-engineer.md` and follow it; it is the single definition of this role. Read `AGENTS.md` and `.claude/CLAUDE.md` for project rules."""

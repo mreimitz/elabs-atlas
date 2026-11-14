@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+title: Approve an expense
+description: No lanes, so a plain flowchart laid out top to bottom.
+steps:
+  - { id: submitted, type: start, title: Expense submitted }
+  - { id: check, type: decision, title: Under 500 EUR? }
+  - { id: manager, title: Manager approves }
+  - { id: auto, title: Approve automatically }
+  - { id: merge, type: gateway }
+  - { id: pay, title: Pay out }
+  - { id: paid, type: end, title: Paid }
+next:
+  - submitted -> check
+  - check -> auto: Yes
+  - check -> manager: No
+  - auto -> merge
+  - manager -> merge
+  - merge -> pay
+  - pay -> paid

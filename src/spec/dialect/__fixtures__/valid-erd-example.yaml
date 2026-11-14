@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: Order to cash
+direction: LR
+detail: columns
+arrangement: layered
+schemas:
+  - name: sales
+    title: Sales
+    description: Orders and what they contain.
+entities:
+  - name: customers
+    schema: sales
+    title: Customers
+    description: Everyone who ever ordered.
+    rows: 120000
+    columns:
+      - id uuid pk
+      - name: Customer Name
+        type: text
+        pii: true
+        nullable: true
+        description: As written on the first order.
+      - name: Customer ID
+        type: text
+  - name: orders
+    schema: sales
+    columns:
+      - id uuid pk
+      - customer_id uuid fk
+      - ordered_at timestamptz
+  - name: order_lines
+    schema: sales
+    columns: [order_id uuid pk fk, line_no int pk, quantity int]
+  - name: Sales Facts
+    columns:
+      - name: Customer ID
+        type: text
+        fk: true
+views:
+  - name: active_customers
+    schema: sales
+    columns: [id uuid pk, name text]
+relations:
+  - orders.customer_id -> customers.id: many-one
+  - orders.customer_id -> customers.id
+  - id: order-lines
+    from: order_lines.order_id
+    to: orders.id
+    cardinality: zero-many-one
+    identifying: true
+    label: contains
+    description: An order line belongs to one order.
+  - from: { entity: "Sales Facts", column: "Customer ID" }
+    to: { entity: customers, column: "Customer ID" }
+  - active_customers.id -> customers.id: one-one
+notes:
+  - at: orders
+    text: One row per checkout.
+story:
+  steps:
+    - title: Orders
+      targets: [orders, order-lines, sales]

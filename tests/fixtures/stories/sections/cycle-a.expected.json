@@ -1,0 +1,33 @@
+{
+  "instances": [
+    {
+      "path": "in-b",
+      "id": "in-b",
+      "link": "cycle-b#se-b",
+      "parent": null,
+      "depth": 1,
+      "title": "Cycle b",
+      "scenes": [
+        "in-b/s-b",
+        "in-b/in-a"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    }
+  ],
+  "scenes": [
+    "in-b/s-b"
+  ],
+  "diagnostics": [
+    {
+      "code": "L-312",
+      "severity": "error",
+      "stage": "references",
+      "message": "Section instance in-b/in-a links cycle-a, which is already on its link path: cycle-a → cycle-b → cycle-a.",
+      "line": 11,
+      "sectionId": "in-b",
+      "repair": "Remove one link of the cycle named."
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+deck-cover-arcs:
+  name: Deck cover, arcs
+  description: Concentric arcs around a solid disc, centred on the right page edge; the cover and closing artwork of the neutral story design.
+  family: background
+  anchor: right-middle
+  bleed: true
+  size: 0.47
+  tone: light
+  tags: [slide, cover, end]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-cover-tiles:
+  name: Deck cover, tiles
+  description: A loose grid of rounded tiles, a few of them filled and joined, on the right half of a cover.
+  family: background
+  anchor: right-middle
+  bleed: true
+  size: 0.42
+  tone: light
+  tags: [slide, cover, end]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-section-bars:
+  name: Deck section, bars
+  description: Rounded bars of varied length hanging from the top edge, on the right of a section divider.
+  family: background
+  anchor: right-middle
+  bleed: true
+  size: 0.38
+  tone: light
+  tags: [slide, divider]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-section-ring:
+  name: Deck section, ring
+  description: A ring of small nodes around a solid disc, centred on the right page edge of a section divider.
+  family: background
+  anchor: right-middle
+  bleed: true
+  size: 0.4
+  tone: light
+  tags: [slide, divider]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-agenda-band:
+  name: Deck agenda band
+  description: The dark band down the left edge of the agenda, with a thin light edge and a dot field.
+  family: background
+  anchor: left-middle
+  bleed: true
+  size: 0.29
+  tone: dark
+  tags: [slide, agenda]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-corner-ticks:
+  name: Deck corner ticks
+  description: Three short ticks in the top-right corner of the content slides.
+  family: streak
+  anchor: top-right
+  bleed: false
+  size: 0.11
+  tone: light
+  tags: [slide, corner]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true
+deck-appendix-lines:
+  name: Deck appendix lines
+  description: Horizontal lines with staggered starts that run off the right page edge, above the appendix title.
+  family: background
+  anchor: right-middle
+  bleed: true
+  size: 0.63
+  tone: light
+  tags: [slide, appendix]
+  source: "Atlas, drawn for the neutral story design on the default component theme (DG-357, 2026-11-14)"
+  curated: true

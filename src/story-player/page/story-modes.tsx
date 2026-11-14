@@ -1,0 +1,683 @@
+import {
+  ensurePresentationSession,
+  presentationSessionFromHash,
+  withPresentationSession,
+} from "../present/session-identity";
+import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
+/**
+ * The hosted story page's mode surfaces: what `#story/<id>…` shows once the route has read the
+ * manifest (`story-route.tsx`). Each mode mounts its own built surface over its own session, the
+ * way its harness does, with the app's adapter registry and the manifest route as data source:
+ *
+ * - Present (DG-291), `…&present`: `createPresenterSession` and `PresenterView`. "Open audience
+ *   window" opens `#story/<id>&present=audience&session=<uuid>` (`audienceHref`) on the same origin with
+ *   `noopener`: the existing `present` hash part with a value, so the app's route stays Present
+ *   (full viewport, outside the shell) and no second mode switch exists.
+ * - Audience window (DG-291), `…&present=audience`: `createAudienceFollower` and
+ *   `AudienceWindow` over its own manifest read (`mode=explore`, so no presenter note is ever
+ *   fetched); a read refused with 403 or 404 shows the window's own "unavailable" state.
+ * - Rehearse (DG-291 scope 10), `…&rehearse`: the same presenter session and view with
+ *   `rehearse` (stage inline, no audience window, no channel); ending it returns to the story
+ *   page. It reads nothing beyond the manifest and scene reads Present makes.
+ * - Explore (DG-292), no `present`: `createExploreSession` and `ExploreMode`, under the page's
+ *   own bar: the Present button (DG-291 "Before Present", for everyone who may read, P37;
+ *   disabled with "Nothing to present" on a story without scenes) and the story menu with
+ *   Present and Rehearse. Both keep the current scene: they append the mode to the hash
+ *   Explore keeps current (`modeHref`).
+ *
+ * Presenter notes go through the story text renderer (`StoryMarkdown`: paragraphs, emphasis,
+ * code and links; raw HTML stays text). "End story" ends the session (the audience window shows
+ * its ending card) and leaves the presenter in the ended state over the same session, with
+ * "Review follow-up" beside the end control, which now reads "Close" (at phone width both sit in
+ * an ending sheet). Close leaves Present (`closeToStoryPage`): a new history entry
+ * to its explicit launch destination, with Storyline as the direct-link fallback, no reload.
+ *
+ * Explore's standalone bar shows "Edit story" (`#m/doc/<id>&edit-story`) only when the person's own read of the
+ * story's document says they may edit it (`story-studio-link.ts`); the same address goes to
+ * Explore's empty-story opening.
+ *
+ * "Review follow-up" (DG-296) keeps its default, the hosted save
+ * (`src/managed/story-follow-up-hosted.ts`), in both modes: nothing here replaces it.
+ *
+ * These surfaces replace the page's own session (`story-page.tsx`) rather than filling its
+ * slots: Present and Explore each own their controller, scene runtime, keys and control strip,
+ * and a second session under them would load every scene twice and step on every key twice.
+ * The outer element keeps the story page's contract (`[data-slot="story-page"]` with
+ * `data-story-mode` and `data-story-ready`).
+ */
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  Button,
+  StatePanel,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  TooltipProvider,
+  toast,
+} from "@elabs-ai/components-ui";
+import { MoreHorizontal } from "lucide-react";
+import { WithTooltip } from "../../shell/with-tooltip";
+import type { SceneSources, PresenterStructure } from "./scene-sources";
+import { StaticScene } from "../present/presenter-previews";
+import { PresenterStoryMap } from "../present/presenter-story-map";
+import { StoryMarkdown } from "../../story/story-markdown";
+import type { LoadedSlide } from "../slide/slide-adapter";
+import type { SceneAdapter, SceneSignals } from "../adapter";
+import { ExploreMode } from "../explore/explore";
+import { hostedScenePicture } from "./scene-picture";
+import { EXPLORE_LABELS } from "../explore/explore-model";
+import { type ExploreSession } from "../explore/explore-session";
+import { createStoryReaderSession } from "../../shell/story-reader-session";
+import type { ReadableScene, StoryManifest } from "../manifest";
+import {
+  AudienceWindow,
+  createAudienceFollower,
+  createPresenterSession,
+  PRESENT_PARAM,
+  PresenterView,
+  REHEARSE_PARAM,
+  type AudienceFollower,
+  type PresenterSession,
+} from "../present";
+import { DEEP_LINK_PREFIX } from "../navigation";
+import type { ManifestView, StoryMode } from "./manifest-client";
+import {
+  launchStory,
+  registerStoryPreparation,
+  returnFromStory,
+  restoreStoryReturn,
+  storyLaunchState,
+  withStoryVersion,
+  refreshStory,
+} from "./story-launch";
+import { isStoryVersionChanged } from "./story-version";
+import { markPresented } from "../../interaction/presentation-mode";
+import type { ExploreStoryInfo } from "../explore/explore-model";
+import type { AdaptersFor } from "./story-session";
+
+/** The hash part that makes a Present tab the audience window. */
+export const AUDIENCE_PART = `${PRESENT_PARAM}=audience`;
+
+/** Audience address scoped to one presentation instance (same origin, same browser). */
+export function audienceHref(
+  storyId: string,
+  base = window.location.href,
+  view?: ManifestView,
+  revisionId?: string,
+  sessionId?: string,
+) {
+  const hash = `${DEEP_LINK_PREFIX}${storyId}&${AUDIENCE_PART}`;
+  const scoped = sessionId ? withPresentationSession(hash, sessionId) : hash;
+  return new URL(
+    view ? withStoryVersion(scoped, { view, revisionId }) : scoped,
+    base,
+  ).href;
+}
+
+/** Whether a location hash names the audience window. */
+export function isAudienceHash(hash: string): boolean {
+  return hash.replace(/^#/, "").split("&").includes(AUDIENCE_PART);
+}
+
+/** Whether a location hash asks for Rehearse (`#story/<id>[/<scene>[/<beat>]]&rehearse`). */
+export function isRehearseHash(hash: string): boolean {
+  return hash.replace(/^#/, "").split("&").slice(1).includes(REHEARSE_PARAM);
+}
+
+/** Whether a location hash asks for a presenter tab: `&present` or `&rehearse`. */
+export function asksForPresenter(hash: string): boolean {
+  return hash
+    .replace(/^#/, "")
+    .split("&")
+    .slice(1)
+    .some((part) => part === PRESENT_PARAM || part === REHEARSE_PARAM);
+}
+
+/** The story part of a hash (`#story/<id>[/<scene>[/<beat>]]`), every `&` part dropped. */
+function storyPart(hash: string, storyId: string): string {
+  const [head = ""] = hash.replace(/^#/, "").split("&");
+  return head.startsWith(`story/${storyId}`)
+    ? `#${head}`
+    : `${DEEP_LINK_PREFIX}${storyId}`;
+}
+
+/** The hash of Present or Rehearse at the scene the hash names (the scene is kept). */
+export function modeHref(
+  hash: string,
+  storyId: string,
+  part: typeof PRESENT_PARAM | typeof REHEARSE_PARAM,
+): string {
+  return `${storyPart(hash, storyId)}&${part}`;
+}
+
+/** Leaves Present or Rehearse for its launch context, or Storyline for a direct link. */
+export function closeToStoryPage(storyId: string): void {
+  markPresented();
+  returnFromStory(storyId);
+}
+
+export const STORY_MODE_LABELS = {
+  present: "Present",
+  rehearse: "Rehearse",
+  nothingToPresent: "Nothing to present",
+  storyMenu: "Story menu",
+  bar: "Story actions",
+} as const;
+
+/** Presenter notes in the story text dialect (raw HTML and scripts stay text). */
+const renderNotes = (markdown: string) => (
+  <StoryMarkdown
+    text={markdown}
+    textVariant="lead"
+    paragraphClassName="text-title font-normal leading-relaxed"
+  />
+);
+
+export interface StorySurfaceProps {
+  readonly storyId: string;
+  readonly manifest: StoryManifest;
+  readonly view?: ManifestView;
+  readonly embedded?: boolean;
+  /** The app's adapter registry, given a session's signals. */
+  readonly adapters: AdaptersFor;
+  readonly previewAdapters?: AdaptersFor;
+  readonly prepareSources?: (manifest: StoryManifest) => Promise<SceneSources>;
+  readWaitingScreen?(
+    manifest: StoryManifest,
+    signal?: AbortSignal,
+  ): Promise<LoadedSlide | null>;
+  readonly readStructure?: (
+    signal?: AbortSignal,
+  ) => Promise<PresenterStructure | null>;
+  /** The hash the page opened with. */
+  readonly hash: string;
+  /** Reads the manifest again; a refusal rejects with the server's status. */
+  refetch(): Promise<StoryManifest>;
+  /** Reads it again, and ends the page in the route's error panel when the story is lost. */
+  reread(): Promise<StoryManifest>;
+  onAdapterError?(key: string): void;
+  /** "Open in studio" address when the person may edit the story (read once by the route). */
+  readonly studioHref?: string | null;
+  /** Present without an audience window (`&rehearse`); Present surfaces only. */
+  readonly rehearse?: boolean;
+}
+
+export interface AudienceSurfaceProps extends Omit<
+  StorySurfaceProps,
+  "manifest"
+> {
+  /** Null when this window's own session may not read the story. */
+  readonly manifest: StoryManifest | null;
+}
+
+/** What the story route mounts per mode; the app passes `HOSTED_STORY_MODES`. */
+export interface StoryModeSurfaces {
+  present(props: StorySurfaceProps): ReactNode;
+  explore(props: StorySurfaceProps): ReactNode;
+  audience(props: AudienceSurfaceProps): ReactNode;
+}
+
+const sceneAdapter =
+  (adapters: AdaptersFor) =>
+  (scene: ReadableScene, signals: SceneSignals): SceneAdapter =>
+    adapters(signals)(scene);
+
+function PageFrame({
+  mode,
+  ready,
+  title,
+  children,
+}: {
+  mode: StoryMode;
+  ready: boolean;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="story-page"
+      data-story-mode={mode}
+      data-story-ready={ready ? "true" : "false"}
+      aria-label={title || undefined}
+      className={
+        mode === "present"
+          ? "flex h-dvh w-full flex-col bg-background text-foreground"
+          : "flex h-full min-h-0 w-full flex-col bg-background text-foreground"
+      }
+    >
+      {children}
+    </div>
+  );
+}
+
+const NO_SUBSCRIBE = () => () => undefined;
+
+function HostedPresent(props: StorySurfaceProps) {
+  const [session, setSession] = useState<PresenterSession | null>(null);
+  const [started, setStarted] = useState(false);
+  // A session keeps the inputs it opened with (S14), as the story page does.
+  const [opened] = useState(props);
+  const [instance] = useState(() =>
+    opened.rehearse
+      ? null
+      : ensurePresentationSession(opened.storyId, opened.hash),
+  );
+  useEffect(() => {
+    const versioned = instance
+      ? withStoryVersion(opened.hash, {
+          view: opened.view ?? "publication-live",
+          revisionId: opened.manifest.revisionId,
+        })
+      : opened.hash;
+    const openedHash = instance
+      ? withPresentationSession(versioned, instance)
+      : versioned;
+    if (instance)
+      window.history.replaceState(window.history.state, "", openedHash);
+    const created = createPresenterSession({
+      manifest: opened.manifest,
+      adapterFor: sceneAdapter(opened.adapters),
+      hash: openedHash,
+      sessionId: instance ?? undefined,
+      initialState: storyLaunchState(opened.storyId),
+      refetch: opened.refetch,
+      rehearse: Boolean(opened.rehearse),
+      ...(opened.onAdapterError
+        ? { onAdapterError: opened.onAdapterError }
+        : {}),
+    });
+    let live = true;
+    setSession(created);
+    void created.start().then(() => {
+      if (live) setStarted(true);
+    });
+    return () => {
+      live = false;
+      setStarted(false);
+      created.dispose();
+    };
+  }, [opened, instance]);
+  // Ending a rehearsal returns to the story page at once (DG-291 scope 10). Ending Present
+  // stays in the ended state, same session (Review follow-up keeps its coverage); Close leaves.
+  const onEnd = useCallback(() => {
+    if (opened.rehearse) closeToStoryPage(opened.storyId);
+  }, [opened]);
+  const onClose = useCallback(() => closeToStoryPage(opened.storyId), [opened]);
+  return (
+    <PageFrame
+      mode="present"
+      ready={Boolean(session) && started}
+      title={plainSlideText(opened.manifest.title)}
+    >
+      <div className="min-h-0 flex-1">
+        {session ? (
+          <PresenterView
+            session={session}
+            audienceUrl={audienceHref(
+              opened.storyId,
+              window.location.href,
+              opened.view ?? "publication-live",
+              opened.manifest.revisionId,
+              session.sessionId,
+            )}
+            renderNotes={renderNotes}
+            map={
+              <PresenterStoryMap
+                session={session}
+                readStructure={opened.readStructure}
+                scenePicture={hostedScenePicture(
+                  opened.manifest.story,
+                  opened.manifest.revisionId,
+                )}
+              />
+            }
+            previewAdapterFor={(opened.previewAdapters ?? opened.adapters)({
+              continue: () => {},
+            })}
+            scenePicture={hostedScenePicture(
+              opened.manifest.story,
+              opened.manifest.revisionId,
+            )}
+            onEnd={onEnd}
+            onClose={onClose}
+          />
+        ) : null}
+      </div>
+    </PageFrame>
+  );
+}
+
+function HostedExplore(props: StorySurfaceProps) {
+  const [session, setSession] = useState<ExploreSession | null>(null);
+  const [opened] = useState(props);
+  const returning = useRef<ReturnType<typeof restoreStoryReturn>>(undefined);
+  const [info, setInfo] = useState<ExploreStoryInfo>({});
+  useEffect(() => {
+    let live = true;
+    void opened
+      .readStructure?.()
+      .then((structure) => {
+        if (!live || !structure?.story) return;
+        setInfo({
+          routes: Object.fromEntries(
+            structure.story.routes.flatMap((route) =>
+              route.id && route.audience
+                ? [[route.id, { audience: route.audience }]]
+                : [],
+            ),
+          ),
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [opened]);
+  useEffect(() => {
+    const created = createStoryReaderSession({
+      manifest: opened.manifest,
+      adapterFor: sceneAdapter(opened.adapters),
+      hash: opened.hash,
+      refetchManifest: opened.reread,
+      ...(opened.onAdapterError
+        ? { onAdapterError: opened.onAdapterError }
+        : {}),
+    });
+    returning.current ??= restoreStoryReturn(opened.storyId);
+    if (returning.current?.routeId)
+      created.selectRoute(returning.current.routeId);
+    setSession(created);
+    return () => created.dispose();
+  }, [opened]);
+  // The descendant stage ref attaches during this commit and queues its asynchronous entry.
+  // Waiting before that commit would observe an empty queue and restore before load/focus.
+  useLayoutEffect(() => {
+    if (!session || !returning.current) return;
+    let frame = 0;
+    let live = true;
+    void session.idle().then(() => {
+      if (!live) return;
+      frame = requestAnimationFrame(() => {
+        if (returning.current) {
+          const restore = returning.current;
+          const target =
+            (restore.focusSelector
+              ? document.querySelector<HTMLElement>(restore.focusSelector)
+              : null) ??
+            document.querySelector<HTMLElement>(
+              '[data-story-action="present"], button[aria-label="Present (P)"]',
+            );
+          target?.focus({ preventScroll: true });
+          const opening = document.querySelector<HTMLElement>(
+            '[data-slot="explore-opening"]',
+          );
+          if (opening && restore.scrollTop !== undefined)
+            opening.scrollTop = restore.scrollTop;
+          for (const position of restore.scrollPositions ?? []) {
+            const container = document.querySelector<HTMLElement>(
+              `[data-story-scroll="${CSS.escape(position.name)}"]`,
+            );
+            if (container) {
+              container.scrollTop = position.top;
+              container.scrollLeft = position.left;
+            }
+          }
+          returning.current = undefined;
+        }
+      });
+    });
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+    };
+  }, [session]);
+  const state = useSyncExternalStore(
+    session ? session.subscribe : NO_SUBSCRIBE,
+    () => session?.snapshot().state ?? null,
+  );
+  useEffect(() => {
+    if (!session) return;
+    return registerStoryPreparation(opened.storyId, () => {
+      const snapshot = session.snapshot();
+      return {
+        view: opened.view ?? "publication-live",
+        revisionId: opened.manifest.revisionId,
+        publicationId: opened.manifest.publicationId,
+        manifest: snapshot.manifest,
+        state: snapshot.view === "scene" ? snapshot.state : null,
+        routeId: snapshot.selectedRoute ?? undefined,
+        prepareSources: opened.prepareSources,
+      };
+    });
+  }, [session, opened]);
+  // Not from `opened`: the route's read answers after the surface mounts.
+  const studioHref = props.studioHref ?? null;
+  // The opening's scene pictures, of the revision this page reads (one source per page).
+  const picture = useMemo(() => {
+    const fallback = hostedScenePicture(
+      opened.manifest.story,
+      opened.manifest.revisionId,
+    );
+    const adapterFor = opened.previewAdapters?.({ continue: () => {} });
+    return (key: string, width: number) => {
+      const scene = opened.manifest.scenes.find(
+        (candidate) => candidate.id === key,
+      );
+      if (!scene || scene.status !== "ok") return null;
+      if (adapterFor && (scene.type === "slide" || scene.type === "image"))
+        return <StaticScene scene={scene} adapterFor={adapterFor} />;
+      return fallback?.(key, width) ?? null;
+    };
+  }, [opened]);
+  return (
+    <PageFrame
+      mode="explore"
+      ready={state !== null}
+      title={plainSlideText(opened.manifest.title)}
+    >
+      {opened.embedded ? (
+        <div
+          data-slot="story-version"
+          className="shrink-0 border-b border-border px-4 py-1 text-caption text-muted-foreground"
+        >
+          {opened.view?.startsWith("revision")
+            ? "Current saved version"
+            : "Published version"}
+        </div>
+      ) : (
+        <ExploreBar
+          storyId={opened.storyId}
+          empty={opened.manifest.scenes.length === 0}
+          studioHref={studioHref}
+          session={session}
+          view={opened.view ?? "publication-live"}
+          manifest={opened.manifest}
+          prepareSources={opened.prepareSources}
+        />
+      )}
+      <div className="min-h-0 flex-1">
+        {session ? (
+          <ExploreMode
+            session={session}
+            studioHref={studioHref}
+            picture={picture}
+            info={info}
+          />
+        ) : null}
+      </div>
+    </PageFrame>
+  );
+}
+
+/**
+ * The story page's own actions above Explore: Present, and the story menu with Present and
+ * Rehearse. Everyone who may read may present (P37), so nothing here asks for a permission.
+ * The hash Explore keeps current names the scene, so either mode opens where the reader is.
+ * "Open in studio" shows only when the person's own document read says they may edit
+ * (`useStudioHref`, read once by the route).
+ */
+function ExploreBar({
+  storyId,
+  empty,
+  studioHref,
+  session,
+  view,
+  manifest,
+  prepareSources,
+}: {
+  storyId: string;
+  empty: boolean;
+  studioHref: string | null;
+  session: ExploreSession | null;
+  view: ManifestView;
+  manifest: StoryManifest;
+  prepareSources?: (manifest: StoryManifest) => Promise<SceneSources>;
+}) {
+  const [launching, setLaunching] = useState(false);
+  const go = async (part: typeof PRESENT_PARAM | typeof REHEARSE_PARAM) => {
+    if (launching) return;
+    setLaunching(true);
+    try {
+      const snapshot = session?.snapshot();
+      await launchStory(storyId, {
+        preparation: {
+          view,
+          revisionId: manifest.revisionId,
+          publicationId: manifest.publicationId,
+          prepareSources,
+        },
+        expected: snapshot?.manifest ?? manifest,
+        state: snapshot?.view === "scene" ? snapshot.state : null,
+        selectedRoute: snapshot?.selectedRoute,
+        mode: part,
+      });
+    } catch (error) {
+      toast.error("Presentation could not start", {
+        description: error instanceof Error ? error.message : "Try again.",
+        ...(isStoryVersionChanged(error)
+          ? { action: { label: "Refresh story", onClick: refreshStory } }
+          : {}),
+      });
+    } finally {
+      setLaunching(false);
+    }
+  };
+  return (
+    <div
+      role="toolbar"
+      aria-label={STORY_MODE_LABELS.bar}
+      data-slot="story-page-bar"
+      className="flex shrink-0 items-center justify-end gap-2 border-b border-border px-4 py-1.5"
+    >
+      <span
+        data-slot="story-version"
+        className="mr-auto text-caption text-muted-foreground"
+      >
+        {view.startsWith("revision")
+          ? "Current saved version"
+          : "Published version"}
+      </span>
+      {studioHref && !empty ? (
+        <Button asChild type="button" size="sm" variant="outline">
+          <a href={studioHref} data-story-action="studio">
+            {EXPLORE_LABELS.openInStudio}
+          </a>
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        data-story-action="present"
+        disabled={empty || launching}
+        onClick={() => void go(PRESENT_PARAM)}
+      >
+        {empty ? STORY_MODE_LABELS.nothingToPresent : STORY_MODE_LABELS.present}
+      </Button>
+      <DropdownMenu>
+        <TooltipProvider>
+          <WithTooltip label={STORY_MODE_LABELS.storyMenu}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-story-action="menu"
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+          </WithTooltip>
+        </TooltipProvider>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            data-story-menu="present"
+            disabled={empty || launching}
+            onSelect={() => void go(PRESENT_PARAM)}
+          >
+            {STORY_MODE_LABELS.present}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            data-story-menu="rehearse"
+            disabled={empty || launching}
+            onSelect={() => void go(REHEARSE_PARAM)}
+          >
+            {STORY_MODE_LABELS.rehearse}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function HostedAudience(props: AudienceSurfaceProps) {
+  const [follower, setFollower] = useState<AudienceFollower | null>(null);
+  const [opened] = useState(props);
+  const sessionId = presentationSessionFromHash(opened.hash);
+  useEffect(() => {
+    if (!sessionId) return;
+    const created = createAudienceFollower({
+      storyId: opened.storyId,
+      sessionId,
+      manifest: opened.manifest,
+      adapterFor: sceneAdapter(opened.adapters),
+      refetch: opened.refetch,
+      readWaitingScreen: opened.readWaitingScreen,
+    });
+    setFollower(created);
+    // Closing the window tells the presenter at once (as `mountAudienceWindow` does).
+    const bye = () => created.link?.close();
+    window.addEventListener("pagehide", bye);
+    return () => {
+      window.removeEventListener("pagehide", bye);
+      created.dispose();
+    };
+  }, [opened, sessionId]);
+  if (!sessionId)
+    return (
+      <div data-slot="audience-session-unavailable">
+        <StatePanel
+          kind="error"
+          title="Presentation session unavailable"
+          description="Open an audience window from the presenter to join its presentation."
+        />
+      </div>
+    );
+  return follower ? <AudienceWindow follower={follower} /> : null;
+}
+
+/** The hosted app's story modes (`src/app.tsx`). */
+export const HOSTED_STORY_MODES: StoryModeSurfaces = {
+  present: (props) => <HostedPresent {...props} />,
+  explore: (props) => <HostedExplore {...props} />,
+  audience: (props) => <HostedAudience {...props} />,
+};

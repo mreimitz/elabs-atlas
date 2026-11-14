@@ -1,0 +1,20 @@
+{
+  "description": "Insert a slide with the caller's id after s-open in an envelope story: the slide joins the default route after s-open.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "insertSlide",
+      "after": "s-open",
+      "layout": "title-content",
+      "id": "s-agenda",
+      "title": "Agenda",
+      "body": "The two routes and what each one shows."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slide-insert-envelope.after.md",
+  "previews": [
+    "Slide s-agenda inserted after s-open, layout title-content."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

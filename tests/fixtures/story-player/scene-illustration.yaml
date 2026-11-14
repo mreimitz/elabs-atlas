@@ -1,0 +1,43 @@
+# DG-290 fixture: a flat illustration (DG-174) with a story of four steps, each with an authored
+# id, so the illustration scene has beats with ids and callouts. No catalog or icon references:
+# it draws without an icon index or art. Modelled on the whitepaper RAG figure
+# (illustration/rag.yaml among the dialect fixtures).
+diagram: "2"
+kind: illustration
+projection: flat
+title: Grounded answers
+description: A question finds the relevant passages first, so the model answers from the team's own documents.
+elements:
+  - { id: user, type: screen, at: [32, 64] }
+  - { id: retriever, type: card, title: Retriever, at: [240, 64], size: [144, 96] }
+  - { id: model, type: card, title: Language model, at: [464, 64], size: [160, 96], emphasis: subject }
+  - { id: vectors, type: disc-stack, at: [312, 320] }
+  - { id: vectors-name, type: label, text: Vector index, anchor: middle, at: [312, 360], for: vectors }
+  - { id: documents, type: card, title: Documents, at: [32, 256], size: [144, 96] }
+  - { id: answer, type: card, title: Answer, at: [464, 256], size: [160, 96] }
+arrows:
+  - user -> retriever: { id: ask, label: question }
+  - retriever -> vectors: { id: search, label: nearest passages }
+  - documents -> vectors: { id: embed, label: embed }
+  - retriever -> model: { id: prompt, label: context }
+  - model -> answer: { id: respond, label: grounded answer }
+story:
+  steps:
+    - title: Ask
+      id: st-ask
+      targets: [user, ask]
+      text: The person asks a question in plain words.
+    - title: Search
+      id: st-search
+      targets: [search, vectors]
+      text: The retriever finds the nearest passages in the vector index.
+      callouts: [{ at: vectors, text: Built from the documents ahead of time }]
+    - title: Prompt
+      id: st-prompt
+      targets: [prompt, model]
+      text: The passages travel with the question as context.
+    - title: Answer
+      id: st-answer
+      targets: [respond, answer]
+      text: The model answers from those passages.
+      callouts: [{ at: answer, text: Every sentence points back to a source document }]

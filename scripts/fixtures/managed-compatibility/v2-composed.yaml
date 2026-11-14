@@ -1,0 +1,8 @@
+diagram: "2"
+kind: architecture
+title: Pinned v2 composition
+nodes:
+  - {id: service, ref: "ws/components/Service.yml", expand: true}
+  - {id: user, type: actor, title: User}
+flows:
+  - user -> service.storage.db: {label: Write, protocol: HTTPS}

@@ -1,0 +1,26 @@
+diagram: "2"
+kind: illustration
+projection: iso
+title: Inside the device
+description: A device taken apart vertically, from its circuit board through three module layers to the cloud services it talks to; the runtime is the subject.
+elements:
+  - { id: board, type: slab, at: [0, 0, 0], size: [6, 4], texture: true }
+  - { id: chip-1, type: cube, at: [5, 0, 0] }
+  - { id: chip-2, type: cube, at: [5, 3, 0] }
+  - id: modules
+    type: stack
+    at: [1, 0, 3]
+    size: [4, 4]
+    gap: 3
+    layers:
+      - { id: firmware }
+      - { id: runtime, emphasis: subject }
+      - { id: applications }
+  - { id: cloud, type: tile, label: Cloud services, at: [2, 1, 15], size: [2, 2] }
+  - { id: board-note, type: leader, at: [6, 2, 0], to: [8, 0, 0], text: Circuit board, for: board }
+  - { id: firmware-note, type: leader, at: [5, 1, 3], to: [7, -1, 3], text: Firmware, for: modules }
+  - { id: runtime-note, type: leader, at: [5, 1, 6], to: [7, -1, 6], text: Runtime, for: modules }
+  - { id: applications-note, type: leader, at: [5, 1, 9], to: [7, -1, 9], text: Applications, for: modules }
+  - { id: cloud-note, type: leader, at: [4, 2, 17], to: [7, -1, 17], text: Updates and telemetry, for: cloud }
+arrows:
+  - modules -> cloud: { line: dashed }

@@ -1,0 +1,1527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "brand-ui architecture diagram (dialect v1)",
+  "description": "brand-ui architecture diagram, dialect v1.",
+  "type": "object",
+  "properties": {
+    "acts": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1
+      },
+      "description": "Groups top-level zones into story acts, in reading order: each act is one band along the main flow, its zones stacked across it, with a wider gap between acts. Omitted: inferred from story steps whose targets are all top-level zones. [] switches acts off."
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "catalog": {
+          "type": "string",
+          "description": "Full source catalog reference for this component."
+        },
+        "description": {
+          "type": "string",
+          "description": "One sentence about this diagram (Home, the collapsed reference)."
+        },
+        "extensionPoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true
+          }
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon (vendor/name) of this diagram when another diagram references it."
+        },
+        "state": {
+          "enum": ["draft", "published"],
+          "description": "Resolved publication state; managed by the component service."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Describes this diagram as a reusable part (it usually lives under components/)."
+    },
+    "description": {
+      "type": "string",
+      "description": "One-sentence summary of the diagram, under the title on the canvas."
+    },
+    "diagram": {
+      "enum": ["1", 1, "0", 0],
+      "description": "Dialect version: \"1\". Files that say \"0\" still open."
+    },
+    "direction": {
+      "enum": ["LR", "TB"],
+      "description": "Main flow axis of the whole diagram: LR (left to right, the default) or TB (top to bottom); a zone's own direction overrides it inside that zone.",
+      "default": "LR"
+    },
+    "documentation": {
+      "type": "string",
+      "maxLength": 100000,
+      "description": "Optional long-form Markdown documentation; raw HTML is not rendered."
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/flowItem"
+      }
+    },
+    "labelMode": {
+      "enum": ["inline", "short", "numbered"],
+      "description": "How connection labels are drawn: inline (the default) draws the whole text; short wraps it to two lines of at most 16 characters with an ellipsis, the full text on hover; numbered draws a circled number on the line and lists the text in the legend. A flow's own labelMode wins.",
+      "default": "inline"
+    },
+    "labelPlacement": {
+      "enum": ["center", "beside", "turn"],
+      "description": "Where connection labels sit: beside (the default) puts the words next to the line, with a modest gap kept for them; center between the ranks, the earlier look; turn at a bend of the line. When no free spot exists the label becomes a numbered marker listed in the legend. A flow's own labelPlacement wins.",
+      "default": "beside"
+    },
+    "layout": {
+      "enum": ["auto", "manual"],
+      "description": "auto (the default) places everything from the flows and hints; manual uses the written position of every zone and node.",
+      "default": "auto"
+    },
+    "legend": {
+      "anyOf": [
+        {
+          "enum": ["auto", "none"]
+        },
+        {
+          "type": "array",
+          "items": {
+            "enum": ["owners", "providers", "edges"]
+          }
+        }
+      ],
+      "default": "auto"
+    },
+    "nodeStyle": {
+      "enum": ["icon", "card"],
+      "default": "icon"
+    },
+    "nodes": {
+      "type": "array"
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["at", "text"],
+        "additionalProperties": false
+      }
+    },
+    "overview": {
+      "type": "object",
+      "properties": {
+        "focal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The node or zone id the balanced and simplified detail levels mark focal (drawn in the accent, its flows too), instead of any written emphasis: focal."
+        },
+        "fold": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Zone ids the balanced and simplified detail levels fold to a chip, instead of folding the deepest zones automatically to the leaf budget (12 balanced, 7 simplified)."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Architecture only. How the reader's balanced and simplified detail levels of the technical lens show this diagram: which zones fold and which element is focal. The detail level is view state, never written here; the faithful level ignores this hint. Other kinds report not-for-kind."
+    },
+    "stages": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "maxItems": 50
+        },
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      ],
+      "description": "Architecture only. The phases of the whole diagram, in flow order: a list of stage names, or a count. Draws a band of chevrons across the flow (above it in LR, beside it in TB) and puts every top-level node and zone in a stage column: its written stage, else its place along the flows. Other kinds report not-for-kind."
+    },
+    "story": {
+      "type": "object",
+      "properties": {
+        "autoplay": {
+          "type": "boolean",
+          "description": "Reserved preference. Start playback with Play; stories never start automatically."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "callouts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Node or zone endpoint id, including qualified inner ids."
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["at", "text"],
+                  "additionalProperties": false
+                },
+                "maxItems": 20
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 300,
+                "default": 8
+              },
+              "id": {
+                "type": "string",
+                "description": "Stable id a document references this step by: \"st-\" and 3 to 8 lowercase letters or digits, unique in the story. Omitted: the hosted editor and MCP add one on save.",
+                "pattern": "^st-[a-z0-9]{3,8}$"
+              },
+              "targets": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "description": "Node, zone, diagram instance, qualified inner id, or an existing flow expression."
+              },
+              "text": {
+                "type": "string",
+                "description": "Markdown narration; raw HTML and images are not rendered."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["targets", "title"],
+            "additionalProperties": false
+          },
+          "maxItems": 100
+        }
+      },
+      "required": ["steps"],
+      "additionalProperties": false
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "technical": {
+          "enum": ["inherit", "atlas-clean"],
+          "description": "Technical drawing profile; inherit uses the workspace or theme selection."
+        },
+        "visual": {
+          "enum": ["inherit", "marketecture"],
+          "description": "Visual drawing profile; inherit uses the workspace or theme selection."
+        }
+      },
+      "additionalProperties": false
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/style"
+      }
+    },
+    "theme": {
+      "type": "string",
+      "description": "Brand theme family for the canvas."
+    },
+    "title": {
+      "type": "string"
+    },
+    "visual": {
+      "type": "object",
+      "properties": {
+        "boxes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "aside": {
+                "type": "boolean"
+              },
+              "boundary": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Exact technical zone or component represented by this box."
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "lane": {
+                "type": "string",
+                "minLength": 1
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 1000
+              },
+              "processes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 20
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "Stable row index shared by comparable boxes across lanes."
+              },
+              "sub": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 1000
+              },
+              "summary": {
+                "type": "boolean",
+                "description": "Show the capability title while retaining all members for drill-down."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["id", "lane", "members", "title"],
+            "additionalProperties": false
+          },
+          "maxItems": 1000
+        },
+        "composition": {
+          "enum": ["deployment", "process"],
+          "description": "Deployment separates a control plane; process lays out a compact stage journey."
+        },
+        "controlPlane": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 1000
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string"
+              },
+              "process": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          },
+          "maxItems": 2000
+        },
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 1000
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "of": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 1000
+              },
+              "role": {
+                "enum": [
+                  "sources",
+                  "customer-managed",
+                  "customer-vpc",
+                  "vendor-cloud",
+                  "targets"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["id", "role", "title"],
+            "additionalProperties": false
+          },
+          "maxItems": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "zones": {
+      "type": "array"
+    }
+  },
+  "required": ["diagram"],
+  "additionalProperties": false,
+  "if": {
+    "required": ["layout"],
+    "properties": {
+      "layout": {
+        "const": "manual"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "zones": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/zone"
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/node"
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "zones": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/zoneAuto"
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/nodeAuto"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "zone": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "enum": ["start", "center"],
+          "description": "Where direct children sit across the flow in a written or inferred arrangement: start or center. Has no effect without an arrangement."
+        },
+        "arrangement": {
+          "enum": ["sequence", "parallel"],
+          "description": "How direct children are placed: sequence (one after another along the zone's flow, in authored order) or parallel (branches stacked across the flow). Omitted: inferred from flows between two child zones, else free layout."
+        },
+        "audience": {
+          "enum": ["internal", "customer"],
+          "description": "Who may see this element in exported output: internal elements carry an Internal mark and are left out of customer output with everything inside them, every flow touching them (a chain of flows is cut there, never bridged), every zone left empty, and every note, supports entry, story target and callout naming them, and every story step left with no target; the customer figure is then laid out again. customer (or absent) is shown to everyone."
+        },
+        "badge": {
+          "type": "string",
+          "description": "Optional chip after the zone title, any short text, e.g. Customer managed. Omitted: no chip."
+        },
+        "children": {
+          "type": "array",
+          "description": "Nested zones and nodes.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/zone"
+              },
+              {
+                "$ref": "#/$defs/node"
+              }
+            ]
+          }
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "Draw the zone as one folded box; its children are hidden and it takes no part in peer sizing.",
+          "default": false
+        },
+        "crosscut": {
+          "enum": ["before", "after"],
+          "description": "Only with layoutRole: crosscut. Which side of its parent's content the bar sits on, across the parent's flow: before (above in LR, left in TB; orchestration) or after (below in LR, right in TB; identity, logging).",
+          "default": "after"
+        },
+        "description": {
+          "type": "string",
+          "description": "Longer supporting text."
+        },
+        "direction": {
+          "enum": ["LR", "TB"],
+          "description": "Legacy absolute flow axis inside this zone, LR or TB; it does not turn with the diagram's direction. Prefer flow. Ignored when flow is written. Omitted: the parent's flow."
+        },
+        "docs": {
+          "type": "string",
+          "description": "Link to the product's documentation (https://…), or to one section of a hosted document: ws/<document id>#section:<heading id>, or ws/<document id>#part:<part path>/section:<heading id> in a research document."
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "flow": {
+          "enum": ["along", "across"],
+          "description": "Flow axis inside this zone, relative to its parent's: along (the same axis, the default) or across (the other one). Turns with the diagram's direction. Use it instead of a zone direction."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon name vendor/name."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+        },
+        "kind": {
+          "enum": [
+            "cloud-account",
+            "region",
+            "vnet",
+            "subnet",
+            "cluster",
+            "on-prem",
+            "datacenter",
+            "trust-boundary",
+            "generic"
+          ],
+          "default": "generic"
+        },
+        "layoutRole": {
+          "enum": [
+            "auto",
+            "source",
+            "process",
+            "consumer",
+            "support",
+            "crosscut"
+          ],
+          "description": "Contextual layout role. support: placed as a tier beside the siblings it connects to (below them in LR, right of them in TB), unless it has written supports; crosscut (zones only): a bar as long as its parent's content along the flow, before or after it (crosscut), whose flows to that content are drawn once, to the content's border; source: never taken as the thing a support serves; process and consumer name the role without moving it; auto (the default) ignores a catalog entry's role."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 50,
+          "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "notes": {
+          "enum": ["inside", "margin"],
+          "description": "Where notes on this zone's direct children are drawn. inside: in the zone, beside their node, with room reserved in the zone's flow (it can widen the zone). margin: outside the zone's box, beside its leading border (left when the parent flows LR, above when TB), so the zone stays as small as its children. Notes written on the zone itself follow its parent's setting.",
+          "default": "inside"
+        },
+        "owner": {
+          "enum": ["customer", "saas", "hosted", "partner"]
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent zone id (alternative to nesting)."
+        },
+        "peers": {
+          "enum": ["equal", "compare", "free"],
+          "description": "How this zone's direct child zones compare along its flow. equal: they take one extent and share a leading border, under any arrangement; compare: equal, and their steps line up in shared stage columns with first and last nodes aligned (pin a node with stage); free: each keeps its own extent. Omitted: unconnected child zones of a zone with no arrangement or arrangement: parallel are treated as equal."
+        },
+        "position": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          },
+          "required": ["x", "y"],
+          "additionalProperties": false,
+          "description": "Top-left position; only under layout: manual."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Vendor key, e.g. aws, azure, gcp."
+        },
+        "role": {
+          "enum": [
+            "sources",
+            "customer-managed",
+            "customer-vpc",
+            "vendor-cloud",
+            "targets"
+          ],
+          "description": "Visual lane role; inherited by nested zones."
+        },
+        "size": {
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "number",
+              "minimum": 1
+            },
+            "width": {
+              "type": "number",
+              "minimum": 1
+            }
+          },
+          "required": ["height", "width"],
+          "additionalProperties": false,
+          "description": "Width and height of a zone resized by hand; only under layout: manual. Omit to size it around its children."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "Only on a top-level zone, with root stages: the stage column the zone sits in, a number from 1 or a name from the root stages. Omitted: its place along the flows decides."
+        },
+        "stages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          ],
+          "description": "Only with peers: compare. The shared stage columns of the compared child zones: a list of stage names in order, or a count. A node of a compared zone names its column with stage. Omitted: as many columns as the longest child has steps."
+        },
+        "status": {
+          "enum": ["ok", "degraded", "down", "planned"],
+          "description": "Run state: ok, degraded, down or planned. Shown on the details card (DG-25)."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Secondary line under the title."
+        },
+        "supports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sibling node/zone IDs this item supports (shared infrastructure). Places it below them in LR, to their right in TB; adds no flow; an arrangement written on the parent turns it off."
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary label."
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "zoneAuto": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "enum": ["start", "center"],
+          "description": "Where direct children sit across the flow in a written or inferred arrangement: start or center. Has no effect without an arrangement."
+        },
+        "arrangement": {
+          "enum": ["sequence", "parallel"],
+          "description": "How direct children are placed: sequence (one after another along the zone's flow, in authored order) or parallel (branches stacked across the flow). Omitted: inferred from flows between two child zones, else free layout."
+        },
+        "audience": {
+          "enum": ["internal", "customer"],
+          "description": "Who may see this element in exported output: internal elements carry an Internal mark and are left out of customer output with everything inside them, every flow touching them (a chain of flows is cut there, never bridged), every zone left empty, and every note, supports entry, story target and callout naming them, and every story step left with no target; the customer figure is then laid out again. customer (or absent) is shown to everyone."
+        },
+        "badge": {
+          "type": "string",
+          "description": "Optional chip after the zone title, any short text, e.g. Customer managed. Omitted: no chip."
+        },
+        "children": {
+          "type": "array",
+          "description": "Nested zones and nodes.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/zoneAuto"
+              },
+              {
+                "$ref": "#/$defs/nodeAuto"
+              }
+            ]
+          }
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "collapsed": {
+          "type": "boolean",
+          "description": "Draw the zone as one folded box; its children are hidden and it takes no part in peer sizing.",
+          "default": false
+        },
+        "crosscut": {
+          "enum": ["before", "after"],
+          "description": "Only with layoutRole: crosscut. Which side of its parent's content the bar sits on, across the parent's flow: before (above in LR, left in TB; orchestration) or after (below in LR, right in TB; identity, logging).",
+          "default": "after"
+        },
+        "description": {
+          "type": "string",
+          "description": "Longer supporting text."
+        },
+        "direction": {
+          "enum": ["LR", "TB"],
+          "description": "Legacy absolute flow axis inside this zone, LR or TB; it does not turn with the diagram's direction. Prefer flow. Ignored when flow is written. Omitted: the parent's flow."
+        },
+        "docs": {
+          "type": "string",
+          "description": "Link to the product's documentation (https://…), or to one section of a hosted document: ws/<document id>#section:<heading id>, or ws/<document id>#part:<part path>/section:<heading id> in a research document."
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "flow": {
+          "enum": ["along", "across"],
+          "description": "Flow axis inside this zone, relative to its parent's: along (the same axis, the default) or across (the other one). Turns with the diagram's direction. Use it instead of a zone direction."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon name vendor/name."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+        },
+        "kind": {
+          "enum": [
+            "cloud-account",
+            "region",
+            "vnet",
+            "subnet",
+            "cluster",
+            "on-prem",
+            "datacenter",
+            "trust-boundary",
+            "generic"
+          ],
+          "default": "generic"
+        },
+        "layoutRole": {
+          "enum": [
+            "auto",
+            "source",
+            "process",
+            "consumer",
+            "support",
+            "crosscut"
+          ],
+          "description": "Contextual layout role. support: placed as a tier beside the siblings it connects to (below them in LR, right of them in TB), unless it has written supports; crosscut (zones only): a bar as long as its parent's content along the flow, before or after it (crosscut), whose flows to that content are drawn once, to the content's border; source: never taken as the thing a support serves; process and consumer name the role without moving it; auto (the default) ignores a catalog entry's role."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 50,
+          "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "notes": {
+          "enum": ["inside", "margin"],
+          "description": "Where notes on this zone's direct children are drawn. inside: in the zone, beside their node, with room reserved in the zone's flow (it can widen the zone). margin: outside the zone's box, beside its leading border (left when the parent flows LR, above when TB), so the zone stays as small as its children. Notes written on the zone itself follow its parent's setting.",
+          "default": "inside"
+        },
+        "owner": {
+          "enum": ["customer", "saas", "hosted", "partner"]
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent zone id (alternative to nesting)."
+        },
+        "peers": {
+          "enum": ["equal", "compare", "free"],
+          "description": "How this zone's direct child zones compare along its flow. equal: they take one extent and share a leading border, under any arrangement; compare: equal, and their steps line up in shared stage columns with first and last nodes aligned (pin a node with stage); free: each keeps its own extent. Omitted: unconnected child zones of a zone with no arrangement or arrangement: parallel are treated as equal."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Vendor key, e.g. aws, azure, gcp."
+        },
+        "role": {
+          "enum": [
+            "sources",
+            "customer-managed",
+            "customer-vpc",
+            "vendor-cloud",
+            "targets"
+          ],
+          "description": "Visual lane role; inherited by nested zones."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "Only on a top-level zone, with root stages: the stage column the zone sits in, a number from 1 or a name from the root stages. Omitted: its place along the flows decides."
+        },
+        "stages": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 50
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          ],
+          "description": "Only with peers: compare. The shared stage columns of the compared child zones: a list of stage names in order, or a count. A node of a compared zone names its column with stage. Omitted: as many columns as the longest child has steps."
+        },
+        "status": {
+          "enum": ["ok", "degraded", "down", "planned"],
+          "description": "Run state: ok, degraded, down or planned. Shown on the details card (DG-25)."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Secondary line under the title."
+        },
+        "supports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sibling node/zone IDs this item supports (shared infrastructure). Places it below them in LR, to their right in TB; adds no flow; an arrangement written on the parent turns it off."
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary label."
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "art": {
+          "type": "string",
+          "description": "Drawing reference: design/<slug> (a bundled illustration), catalog/illustration-primitives/<slug> (a drawing of the catalog's Illustration Primitives) or ws/<id> (an uploaded Image asset). Drawn in place of the icon; the icon stays as the fallback."
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["name", "version"],
+            "additionalProperties": false
+          },
+          "maxItems": 8,
+          "description": "What is installed on this node: a list of { name, version } drawn as chips inside the node (name left, version in mono on the right). Not for a note."
+        },
+        "audience": {
+          "enum": ["internal", "customer"],
+          "description": "Who may see this element in exported output: internal elements carry an Internal mark and are left out of customer output with everything inside them, every flow touching them (a chain of flows is cut there, never bridged), every zone left empty, and every note, supports entry, story target and callout naming them, and every story step left with no target; the customer figure is then laid out again. customer (or absent) is shown to everyone."
+        },
+        "badges": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "description": {
+          "type": "string",
+          "description": "Longer supporting text."
+        },
+        "docs": {
+          "type": "string",
+          "description": "Link to the product's documentation (https://…), or to one section of a hosted document: ws/<document id>#section:<heading id>, or ws/<document id>#part:<part path>/section:<heading id> in a research document."
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram: false draws it as one node, true draws its content inline as a zone.",
+          "default": false
+        },
+        "href": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon name vendor/name."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+        },
+        "layoutRole": {
+          "enum": [
+            "auto",
+            "source",
+            "process",
+            "consumer",
+            "support",
+            "crosscut"
+          ],
+          "description": "Contextual layout role. support: placed as a tier beside the siblings it connects to (below them in LR, right of them in TB), unless it has written supports; crosscut (zones only): a bar as long as its parent's content along the flow, before or after it (crosscut), whose flows to that content are drawn once, to the content's border; source: never taken as the thing a support serves; process and consumer name the role without moving it; auto (the default) ignores a catalog entry's role."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 50,
+          "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent zone id (alternative to nesting)."
+        },
+        "position": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          },
+          "required": ["x", "y"],
+          "additionalProperties": false,
+          "description": "Top-left position; only under layout: manual."
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (catalog/aws/databases/rds), or ws/<folder>/<file name> for another diagram. Keys written beside it override what it supplies.",
+          "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999,
+          "description": "How many replicas run: drawn as an xN badge in the node's top-right corner. Omitted: no badge. Not for a note."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "The stage column this node sits in: a number from 1, or a stage name. A top-level node takes a column of the diagram's root stages banner; a node of a zone compared by its parent's peers: compare takes one of that parent's stages. Omitted: its place along the flow decides."
+        },
+        "status": {
+          "enum": ["ok", "degraded", "down", "planned"],
+          "description": "Run state: ok, degraded, down or planned. Shown on the details card (DG-25)."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Secondary line under the title."
+        },
+        "supports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sibling node/zone IDs this item supports (shared infrastructure). Places it below them in LR, to their right in TB; adds no flow; an arrangement written on the parent turns it off."
+        },
+        "text": {
+          "type": "string",
+          "description": "Body text of a note node."
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary label."
+        },
+        "tone": {
+          "enum": ["neutral", "info", "success", "warning", "destructive"]
+        },
+        "type": {
+          "enum": [
+            "service",
+            "actor",
+            "datastore",
+            "queue",
+            "external",
+            "note"
+          ],
+          "default": "service"
+        },
+        "variant": {
+          "enum": ["icon", "card"]
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "nodeAuto": {
+      "type": "object",
+      "properties": {
+        "art": {
+          "type": "string",
+          "description": "Drawing reference: design/<slug> (a bundled illustration), catalog/illustration-primitives/<slug> (a drawing of the catalog's Illustration Primitives) or ws/<id> (an uploaded Image asset). Drawn in place of the icon; the icon stays as the fallback."
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["name", "version"],
+            "additionalProperties": false
+          },
+          "maxItems": 8,
+          "description": "What is installed on this node: a list of { name, version } drawn as chips inside the node (name left, version in mono on the right). Not for a note."
+        },
+        "audience": {
+          "enum": ["internal", "customer"],
+          "description": "Who may see this element in exported output: internal elements carry an Internal mark and are left out of customer output with everything inside them, every flow touching them (a chain of flows is cut there, never bridged), every zone left empty, and every note, supports entry, story target and callout naming them, and every story step left with no target; the customer figure is then laid out again. customer (or absent) is shown to everyone."
+        },
+        "badges": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "description": {
+          "type": "string",
+          "description": "Longer supporting text."
+        },
+        "docs": {
+          "type": "string",
+          "description": "Link to the product's documentation (https://…), or to one section of a hosted document: ws/<document id>#section:<heading id>, or ws/<document id>#part:<part path>/section:<heading id> in a research document."
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram: false draws it as one node, true draws its content inline as a zone.",
+          "default": false
+        },
+        "href": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon name vendor/name."
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?$"
+        },
+        "layoutRole": {
+          "enum": [
+            "auto",
+            "source",
+            "process",
+            "consumer",
+            "support",
+            "crosscut"
+          ],
+          "description": "Contextual layout role. support: placed as a tier beside the siblings it connects to (below them in LR, right of them in TB), unless it has written supports; crosscut (zones only): a bar as long as its parent's content along the flow, before or after it (crosscut), whose flows to that content are drawn once, to the content's border; source: never taken as the thing a support serves; process and consumer name the role without moving it; auto (the default) ignores a catalog entry's role."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["to"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "maxItems": 50,
+          "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent zone id (alternative to nesting)."
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (catalog/aws/databases/rds), or ws/<folder>/<file name> for another diagram. Keys written beside it override what it supplies.",
+          "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999,
+          "description": "How many replicas run: drawn as an xN badge in the node's top-right corner. Omitted: no badge. Not for a note."
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            {
+              "type": "string",
+              "minLength": 1
+            }
+          ],
+          "description": "The stage column this node sits in: a number from 1, or a stage name. A top-level node takes a column of the diagram's root stages banner; a node of a zone compared by its parent's peers: compare takes one of that parent's stages. Omitted: its place along the flow decides."
+        },
+        "status": {
+          "enum": ["ok", "degraded", "down", "planned"],
+          "description": "Run state: ok, degraded, down or planned. Shown on the details card (DG-25)."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Secondary line under the title."
+        },
+        "supports": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Sibling node/zone IDs this item supports (shared infrastructure). Places it below them in LR, to their right in TB; adds no flow; an arrangement written on the parent turns it off."
+        },
+        "text": {
+          "type": "string",
+          "description": "Body text of a note node."
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary label."
+        },
+        "tone": {
+          "enum": ["neutral", "info", "success", "warning", "destructive"]
+        },
+        "type": {
+          "enum": [
+            "service",
+            "actor",
+            "datastore",
+            "queue",
+            "external",
+            "note"
+          ],
+          "default": "service"
+        },
+        "variant": {
+          "enum": ["icon", "card"]
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "flowItem": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\s*([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\\.[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*)\\s*(<->|->|<-)\\s*([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\\.[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*)\\s*$",
+          "description": "a -> b, a <- b, a <-> b"
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "patternProperties": {
+            "^\\s*([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\\.[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*)\\s*(<->|->|<-)\\s*([A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\\.[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*)\\s*$": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/flowShorthandValue"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/flowObject"
+        }
+      ]
+    },
+    "flowObject": {
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": "boolean",
+          "description": "Older alias of animation: true is animation: continuous, false is animation: none; animation wins when both are written.",
+          "default": false
+        },
+        "animation": {
+          "enum": ["none", "pulse", "continuous"],
+          "description": "How the flow moves: none (still), pulse (one short beam now and then) or continuous (a steady, softly pulsing stream). Omitted: a data flow pulses and every other kind stays still. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "direction": {
+          "enum": ["forward", "back", "both"],
+          "description": "forward (the default): the layout follows from to to; back: the layout treats it as running from the `to` side to the `from` side; both: a two-way relationship.",
+          "default": "forward"
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "frequency": {
+          "enum": ["slow", "medium", "fast"],
+          "description": "How often the beam travels: slow, medium or fast. Omitted: read from schedule (real-time or stream fast, hourly medium, nightly, daily or batch slow, anything else medium). Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": ["data", "request", "access", "control", "network"],
+          "default": "data"
+        },
+        "label": {
+          "type": "string"
+        },
+        "labelMode": {
+          "enum": ["inline", "short", "numbered"],
+          "description": "How this flow's label is drawn; overrides the diagram's labelMode. inline: the whole text; short: two lines of at most 16 characters with an ellipsis, the full text on hover; numbered: a circled number on the line, the text in the legend."
+        },
+        "labelPlacement": {
+          "enum": ["center", "beside", "turn"],
+          "description": "Where this flow's label sits; overrides the diagram's labelPlacement. center: between the ranks; beside: next to the line; turn: at a bend. With no free spot it becomes a numbered marker."
+        },
+        "layoutRole": {
+          "enum": ["primary", "secondary"],
+          "description": "primary keeps the strongest pull along the flow; secondary gives way to the main flow when a cycle is broken (the relationship still renders); omitted: normal pull."
+        },
+        "protocol": {
+          "type": "string",
+          "description": "Mono badge, e.g. HTTPS 443, JDBC, Kafka."
+        },
+        "protocolRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "catalog/<vendor>/<entry> for any catalog item, or ws/<folder>/…/<diagram> for a workspace diagram of any kind; the chip shows its icon and name; an explicit protocol label wins.",
+          "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
+        },
+        "schedule": {
+          "type": "string",
+          "description": "e.g. real-time, hourly, nightly batch."
+        },
+        "secure": {
+          "enum": ["tls", "vpn", "private-link", "sso", "none"]
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "style": {
+          "enum": ["solid", "dashed", "dotted"]
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["from", "to"],
+      "additionalProperties": false
+    },
+    "flowShorthandValue": {
+      "type": "object",
+      "properties": {
+        "animated": {
+          "type": "boolean",
+          "description": "Older alias of animation: true is animation: continuous, false is animation: none; animation wins when both are written.",
+          "default": false
+        },
+        "animation": {
+          "enum": ["none", "pulse", "continuous"],
+          "description": "How the flow moves: none (still), pulse (one short beam now and then) or continuous (a steady, softly pulsing stream). Omitted: a data flow pulses and every other kind stays still. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "class": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Names of style classes defined in the diagram’s styles section."
+        },
+        "emphasis": {
+          "enum": ["focal"],
+          "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "frequency": {
+          "enum": ["slow", "medium", "fast"],
+          "description": "How often the beam travels: slow, medium or fast. Omitted: read from schedule (real-time or stream fast, hourly medium, nightly, daily or batch slow, anything else medium). Architecture diagrams only: any other kind reports not-for-kind."
+        },
+        "kind": {
+          "enum": ["data", "request", "access", "control", "network"],
+          "default": "data"
+        },
+        "label": {
+          "type": "string"
+        },
+        "labelMode": {
+          "enum": ["inline", "short", "numbered"],
+          "description": "How this flow's label is drawn; overrides the diagram's labelMode. inline: the whole text; short: two lines of at most 16 characters with an ellipsis, the full text on hover; numbered: a circled number on the line, the text in the legend."
+        },
+        "labelPlacement": {
+          "enum": ["center", "beside", "turn"],
+          "description": "Where this flow's label sits; overrides the diagram's labelPlacement. center: between the ranks; beside: next to the line; turn: at a bend. With no free spot it becomes a numbered marker."
+        },
+        "layoutRole": {
+          "enum": ["primary", "secondary"],
+          "description": "primary keeps the strongest pull along the flow; secondary gives way to the main flow when a cycle is broken (the relationship still renders); omitted: normal pull."
+        },
+        "protocol": {
+          "type": "string",
+          "description": "Mono badge, e.g. HTTPS 443, JDBC, Kafka."
+        },
+        "protocolRef": {
+          "type": "string",
+          "minLength": 1,
+          "description": "catalog/<vendor>/<entry> for any catalog item, or ws/<folder>/…/<diagram> for a workspace diagram of any kind; the chip shows its icon and name; an explicit protocol label wins.",
+          "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
+        },
+        "schedule": {
+          "type": "string",
+          "description": "e.g. real-time, hourly, nightly batch."
+        },
+        "secure": {
+          "enum": ["tls", "vpn", "private-link", "sso", "none"]
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "style": {
+          "enum": ["solid", "dashed", "dotted"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "badge": {
+          "type": "string"
+        },
+        "tone": {
+          "enum": ["neutral", "info", "success", "warning", "destructive"]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

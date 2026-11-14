@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-407",
+    "severity": "error",
+    "stage": "story",
+    "message": "Section in-gov maps exit later; lib#se-gov declares done, deep.",
+    "line": 13,
+    "sectionId": "in-gov",
+    "repair": "Name only exits the section declares under exits, or declare the exit there."
+  }
+]

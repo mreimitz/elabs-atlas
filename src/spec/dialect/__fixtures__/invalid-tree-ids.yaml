@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+nodes:
+  - id: hub
+    title: Hub
+    children:
+      - { id: spoke, title: Spoke }
+      - id: hub
+        title: Second hub
+        children:
+          - { id: hidden, title: Not drawn }
+          - { id: spoke, title: Not drawn either, icon: nope/nope }
+  - Spoke
+cross:
+  - hub -> hidden
+  - spoke -> spoke-2
+notes:
+  - { at: ghost, text: Nothing here. }
+  - { at: hidden, text: Inside the dropped subtree so not reported again. }
+story:
+  steps:
+    - title: Walk
+      targets: [hub, spoke-2, spoke->spoke-2, nobody, hidden, hub->hidden]
+      callouts:
+        - { at: spoke->spoke-2, text: A cross link is not a callout target. }
+        - { at: hidden, text: Quiet as well. }
+# expect: duplicate-id @ 9:13
+# expect: unknown-note-target @ 19:11
+# expect: unknown-story-target @ 24:47
+# expect: unknown-story-target @ 26:17

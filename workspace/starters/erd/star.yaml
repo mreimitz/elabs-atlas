@@ -1,0 +1,48 @@
+# starter-label: Star schema
+# starter-summary: One sales fact table surrounded by five dimensions.
+diagram: "2"
+kind: erd
+title: Retail sales star schema
+description: A fact table of sales lines with the dimensions it is analysed by.
+arrangement: star
+center: fact_sales
+detail: keys
+entities:
+  - name: fact_sales
+    description: One row per sold product line.
+    rows: 4800000
+    columns:
+      - sale_id bigint pk
+      - date_id int fk
+      - product_id int fk
+      - store_id int fk
+      - customer_id int fk nullable
+      - promotion_id int fk nullable
+      - quantity int
+      - net_amount numeric(12,2)
+  - name: dim_date
+    rows: 3650
+    columns: [date_id int pk, day date, month int, quarter int, year int]
+  - name: dim_product
+    rows: 18000
+    columns: [product_id int pk, name text, category text, brand text]
+  - name: dim_store
+    rows: 240
+    columns: [store_id int pk, name text, city text, region text]
+  - name: dim_customer
+    rows: 350000
+    columns:
+      - customer_id int pk
+      - name: Customer Name
+        type: text
+        pii: true
+      - segment text
+  - name: dim_promotion
+    rows: 90
+    columns: [promotion_id int pk, name text, discount_pct numeric(5,2)]
+relations:
+  - fact_sales.date_id -> dim_date.date_id
+  - fact_sales.product_id -> dim_product.product_id
+  - fact_sales.store_id -> dim_store.store_id
+  - fact_sales.customer_id -> dim_customer.customer_id: zero-many-one
+  - fact_sales.promotion_id -> dim_promotion.promotion_id: zero-many-zero-one

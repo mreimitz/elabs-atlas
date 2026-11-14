@@ -1,0 +1,19 @@
+# A template published by the hosted end-to-end browser proof (DG-109 step 3).
+# "Create from template" must copy this text byte for byte, comments included.
+diagram: "1"
+title: E2E starter landscape
+description: A small catalog-free landscape to start from.
+direction: LR
+
+zones:
+  - id: site
+    owner: customer
+    title: Customer site
+    children:
+      - id: app
+        title: Line-of-business app # replace with your system
+      - id: store
+        type: datastore
+        title: Operational database
+flows:
+  - app -> store: { label: Reads and writes }

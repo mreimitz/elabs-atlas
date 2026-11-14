@@ -1,0 +1,108 @@
+{
+  "$comment": "The content theme (docs/organization-pack.md, theme.content): the seeded theme corporate this pack draws stories, documents, diagrams and illustrations with. Every colour is a value of the default light or dark theme of @elabs-ai/components-tokens (dist/themes/light.css, dark.css), named in $tokens: lime primary for fills on dark grounds, primary-text wherever an accent has to read on a light surface.",
+  "$tokens": {
+    "oklch(1 0 0)": "light --card",
+    "oklch(0.96 0.003 257)": "light --surface-muted",
+    "oklch(0.3 0.021 257)": "light --foreground (and --sidebar)",
+    "oklch(0.4 0.021 257)": "light --foreground-2",
+    "oklch(0.5 0.012 257)": "light --muted-foreground",
+    "oklch(0.95 0.004 257)": "light --sidebar-foreground (dark --foreground)",
+    "oklch(0.875 0.148 116.5)": "--primary (lime)",
+    "oklch(0.44 0.14 116.5)": "light --primary-text (and --link)",
+    "oklch(0.482 0.114 237.3)": "light --info-text",
+    "oklch(0.545 0.12 237.3)": "light --info",
+    "oklch(0.705 0.009 247.7)": "--chart-3 (grey)",
+    "oklch(0.88 0.004 257)": "light --border",
+    "oklch(0.21 0.012 257)": "dark --background",
+    "oklch(0.27 0.012 257)": "dark --muted",
+    "oklch(0.72 0.01 257)": "dark --muted-foreground",
+    "oklch(0.715 0.084 241.8)": "--chart-2 (blue)",
+    "oklch(0.895 0.058 239.4)": "--chart-5 (pale blue)",
+    "oklch(0.745 0.13 237.3)": "dark --info-text"
+  },
+  "label": "Corporate",
+  "description": "The default look: the shared interface theme's lime and blue on its neutral greys, for slides, documents, diagrams and illustrations. Every unwritten key follows the shipped base theme.",
+  "brand": {
+    "surface": "oklch(1 0 0)",
+    "surface-alt": "oklch(0.96 0.003 257)",
+    "surface-dark": "oklch(0.3 0.021 257)",
+    "surface-dark-deep": "oklch(0.21 0.012 257)",
+    "ink": "oklch(0.4 0.021 257)",
+    "ink-strong": "oklch(0.3 0.021 257)",
+    "ink-inverse": "oklch(0.95 0.004 257)",
+    "muted": "oklch(0.5 0.012 257)",
+    "accent": "oklch(0.44 0.14 116.5)",
+    "accent-strong": "oklch(0.44 0.14 116.5)",
+    "accent-2": "oklch(0.482 0.114 237.3)",
+    "accent-2-ink": "oklch(0.482 0.114 237.3)",
+    "highlight": "oklch(0.875 0.148 116.5)",
+    "contrast": "oklch(0.545 0.12 237.3)",
+    "link": "oklch(0.44 0.14 116.5)",
+    "link-visited": "oklch(0.4 0.021 257)"
+  },
+  "slide": {
+    "surface": "oklch(1 0 0)",
+    "surface-alt": "oklch(0.96 0.003 257)",
+    "surface-dark": "oklch(0.3 0.021 257)",
+    "surface-dark-deep": "oklch(0.21 0.012 257)",
+    "ink": "oklch(0.4 0.021 257)",
+    "ink-strong": "oklch(0.3 0.021 257)",
+    "ink-inverse": "oklch(0.95 0.004 257)",
+    "accent": "oklch(0.44 0.14 116.5)",
+    "accent-2": "oklch(0.482 0.114 237.3)",
+    "highlight": "oklch(0.875 0.148 116.5)",
+    "contrast": "oklch(0.545 0.12 237.3)",
+    "muted": "oklch(0.5 0.012 257)",
+    "link": "oklch(0.44 0.14 116.5)",
+    "link-visited": "oklch(0.4 0.021 257)"
+  },
+  "document": {
+    "heading-2": "oklch(0.44 0.14 116.5)",
+    "heading-3": "oklch(0.3 0.021 257)",
+    "table-header": "oklch(0.44 0.14 116.5)",
+    "bullet": "oklch(0.44 0.14 116.5)",
+    "band": "oklch(0.3 0.021 257)"
+  },
+  "diagram": {
+    "ground": "oklch(0.21 0.012 257)",
+    "hero": "oklch(0.875 0.148 116.5)",
+    "other": "oklch(0.715 0.084 241.8)",
+    "zone": "oklch(0.27 0.012 257)",
+    "pill": "oklch(0.895 0.058 239.4)",
+    "pill-ink": "oklch(0.21 0.012 257)",
+    "typography": "oklch(0.95 0.004 257)",
+    "muted": "oklch(0.72 0.01 257)",
+    "zone-vendor-cloud": "oklch(0.875 0.148 116.5)",
+    "zone-sources": "oklch(0.72 0.01 257)",
+    "zone-customer-managed": "oklch(0.715 0.084 241.8)",
+    "zone-customer-vpc": "oklch(0.895 0.058 239.4)",
+    "zone-targets": "oklch(0.895 0.058 239.4)"
+  },
+  "illustration": {
+    "paper": { "light": "oklch(1 0 0)", "dark": "var(--background)" },
+    "wash": {
+      "light": "oklch(0.96 0.003 257)",
+      "dark": "var(--surface-muted)"
+    },
+    "ink": { "light": "oklch(0.4 0.021 257)", "dark": "var(--foreground)" },
+    "ink-faint": {
+      "light": "oklch(0.705 0.009 247.7)",
+      "dark": "var(--muted-foreground)"
+    },
+    "accent": { "light": "oklch(0.44 0.14 116.5)", "dark": "var(--primary)" },
+    "accent-2": {
+      "light": "oklch(0.482 0.114 237.3)",
+      "dark": "oklch(0.745 0.13 237.3)"
+    },
+    "shade": { "light": "oklch(0.88 0.004 257)", "dark": "var(--muted)" }
+  },
+  "confirmWithBrand": [],
+  "documentDesigns": {
+    "plain": {
+      "description": "The shared layout: the logo and the customer logo, the title and the document's fields on the cover, then a contents page."
+    },
+    "whitepaper": {
+      "description": "The whitepaper look: a cover with the light streak, accent headings, dark bands and data lines on every other chapter opener."
+    }
+  }
+}

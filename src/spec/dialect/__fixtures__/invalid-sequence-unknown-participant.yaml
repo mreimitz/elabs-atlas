@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+participants:
+  - id: client
+  - id: server
+messages:
+  - client -> sever: hello
+  - server --> client: hi
+notes:
+  - at: cleint
+    text: typo
+# expect: unknown-participant @ 8:15
+# expect: unknown-participant @ 11:9
+# expect-suggestion: unknown-participant @ 8:15 = server

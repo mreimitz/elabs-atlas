@@ -1,0 +1,123 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 32,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-mid",
+        "type": "slide",
+        "title": "Between the sections",
+        "line": 35,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 38,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-live",
+        "type": "slide",
+        "title": "Live demo",
+        "line": 41,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-brief",
+        "kind": "linked",
+        "title": null,
+        "line": 7,
+        "link": "brief#se-brief",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-close"
+          }
+        ],
+        "inputs": {
+          "customer": "Acme Retail",
+          "logo": "ws/assets/acme-logo.png"
+        }
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-on",
+        "from": "s-open",
+        "to": "s-mid",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 16
+      },
+      {
+        "id": "cn-demo",
+        "from": "s-close",
+        "to": "s-live",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 20
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-mid",
+          "in-brief",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 26
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

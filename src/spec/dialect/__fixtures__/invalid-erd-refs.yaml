@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+entities:
+  - name: people
+    ref: generic/data-engineer
+    columns: [id int pk]
+# expect: bad-ref @ 6:10

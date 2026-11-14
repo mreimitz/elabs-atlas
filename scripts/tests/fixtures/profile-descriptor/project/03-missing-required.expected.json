@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "missing-field",
+      "path": "type"
+    },
+    {
+      "code": "missing-field",
+      "path": "stage"
+    },
+    {
+      "code": "missing-field",
+      "path": "owner.subject"
+    }
+  ],
+  "references": []
+}

@@ -1,0 +1,10 @@
+# Synthetic v2 marketecture fixture.
+diagram: "2"
+kind: marketecture
+title: Three pillars
+regions:
+  - type: row
+    children:
+      - Ingest
+      - Analyze
+      - Act

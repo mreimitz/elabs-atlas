@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+regions:
+  - id: main
+    type: row
+    children:
+      - { label: Big, size: huge }
+      - { label: Heavy, weight: -1 }
+      - { label: Listed, members: [a, b] }
+      - { caption: No label }
+      - { label: Typo, icon: lucide/userz }
+# expect: not-in-enum @ 8:29
+# expect: out-of-range @ 9:33
+# expect: bad-tile @ 10:26
+# expect: missing-prop @ 11:9
+# expect: unknown-icon @ 12:30

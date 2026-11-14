@@ -1,0 +1,54 @@
+diagram: "2"
+kind: marketecture
+title: Commerce capabilities
+description: Three operation pillars between a channel layer and a commerce platform, written with region roles only (RS-09 1.3). No weight, justify, slot or sheet is written; the roles and the default 16:9 sheet decide the layout.
+regions:
+  - id: channels
+    type: band
+    role: layer
+    title: Channels
+    children:
+      - { label: Web storefront, icon: lucide/globe }
+      - { label: Mobile app, icon: lucide/smartphone }
+      - { label: Marketplaces, icon: lucide/store }
+      - { label: Stores, icon: lucide/building }
+  - id: operations
+    type: row
+    children:
+      - id: orders
+        type: column
+        role: pillar
+        title: Order management
+        children:
+          - { label: Cart and checkout, size: card }
+          - { label: Order capture, size: card, emphasis: hero }
+          - { label: Returns, size: card }
+      - id: fulfilment
+        type: column
+        role: pillar
+        title: Fulfilment
+        children:
+          - { label: Inventory, size: card }
+          - { label: Warehousing, size: card }
+          - { label: Delivery, size: card }
+      - id: service
+        type: column
+        role: pillar
+        title: Customer service
+        children:
+          - { label: Support desk, size: card }
+          - { label: Loyalty, size: card }
+          - { label: Reviews, size: card }
+  - id: platform
+    type: band
+    role: platform
+    title: Commerce platform
+    children:
+      - { label: Product catalog, icon: lucide/book-open }
+      - { label: Pricing, icon: lucide/shopping-cart }
+      - { label: Payments, icon: lucide/package }
+      - { label: Customer identity, icon: lucide/user }
+arrows:
+  - channels -> orders: Orders
+  - channels -> fulfilment: Pick-ups
+  - channels -> service: Requests

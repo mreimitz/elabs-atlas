@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+direction: TB
+nodes:
+  - id: client
+# expect: not-for-kind @ 4:1
+# expect: not-for-kind @ 5:1

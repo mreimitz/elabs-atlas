@@ -1,0 +1,26 @@
+# Atlas — project file (fixture 01)
+name: Atlas
+slug: atlas
+type: software
+stage: building
+summary: Architecture diagrams, documents and decks from YAML, governed in one place.
+image: ws/00000001-0000-4000-8000-000000000000
+about: ws/00000002-0000-4000-8000-000000000000
+releases: ws/00000003-0000-4000-8000-000000000000
+gallery:
+  - ws/00000004-0000-4000-8000-000000000000
+  - ws/00000005-0000-4000-8000-000000000000
+  - ws/00000001-0000-4000-8000-000000000000     # the logo may also be a screenshot; deduplicated in references
+owner: {subject: 00000001-0000-4000-8000-000000000001}
+contributors:
+  - {subject: 00000002-0000-4000-8000-000000000002, since: 2026-09-12}
+  - {subject: 00000003-0000-4000-8000-000000000003, since: 2026-10-01}
+links:
+  - {label: GitHub, url: https://github.com/example/atlas, kind: github}
+  - {label: Design review, url: https://example.sharepoint.com/sites/atlas, kind: sharepoint}
+tags: [platform, presales, acme-cloud]
+products: [ws/00000006-0000-4000-8000-000000000000]
+related: [ws/00000007-0000-4000-8000-000000000000, ws/00000008-0000-4000-8000-000000000000]
+attributes:
+  team: Strategic Presales EMEA
+  since: 2026

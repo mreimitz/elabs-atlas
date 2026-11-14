@@ -1,0 +1,1125 @@
+/**
+ * The brand template manifest of a `story-template` document (DG-222; RS-18 template
+ * contract §1-§6, concept §3 and §5). Shared by the server and the client bundle like
+ * story-compile.mjs: no Node APIs, no I/O, and it never throws on user input.
+ *
+ * Exports
+ * - `TEMPLATE_SCHEMA` the published contract (story-template-schema.mjs, which
+ *   `pnpm schema:build` writes to schema/story-template.v1.json).
+ * - `SCHEMA_KEYWORDS` the JSON Schema keywords the built-in validator implements; the schema
+ *   uses no other (a test holds both to this list, and to ajv on the same manifests).
+ * - `parseTemplate(text)` `{ manifest, diagnostics }`: YAML text to the validated manifest
+ *   (null when any error is reported).
+ * - `validateTemplate(value)` the diagnostics of a parsed manifest: the schema, then the cross
+ *   references the schema cannot state (a layout's artwork, a primitive's parents, …).
+ * - `contractFromManifest(manifest, { icons })` the compiler contract (the shape
+ *   story-compile.mjs reads), or null for an invalid manifest. `icons` is the catalog's
+ *   icon inventory by set id (`{ [set]: string[] }`); the manifest names sets, never icons.
+ * - `templateVocabulary(manifest)` the generated class vocabulary: `{ pattern, issued, ink,
+ *   fill, css }`, `css` one text whose every rule sits inside `@layer content`.
+ * - `compareVersions(a, b)`, `requiredBump(previous, next)` and `checkPublication(previous,
+ *   next)`: the semver rules of a template publication (concept §5). Removing or narrowing
+ *   anything requires a major release, every other change at least a patch.
+ *
+ * Diagnostic: `{ code, severity: "error", path, message, keyword? }`, `path` a JSON pointer into
+ * the manifest. Codes: `template-yaml` (not readable YAML), `template-schema` (with the failing
+ * schema `keyword`), `template-reference` (a name that does not exist or collides),
+ * `template-literal` (a colour literal in a part: parts use role tokens only).
+ */
+import { parseDocument } from "yaml";
+import {
+  validateWaitingScreen,
+  waitingScreenDocument,
+} from "./story-waiting.mjs";
+import { compilePresentation } from "./story-compile.mjs";
+import schema from "./story-template-schema.mjs";
+import {
+  createSchemaCheck,
+  describeValue,
+  isObject,
+  pointer,
+  same,
+} from "./schema-check.mjs";
+import { colourLiteralIn } from "./story-html.mjs";
+import { compareVersions, parseVersion } from "../../src/spec/semver.mjs";
+
+export const TEMPLATE_SCHEMA = schema;
+export const MAX_TEMPLATE_LENGTH = 512 * 1024;
+const MAX_DIAGNOSTICS = 200;
+export const CLASS_PATTERN = "^(t-|u-|ic-|pr-)[a-z0-9-]+$";
+// Utilities every template issues; they set layout, never colour or size from the brand.
+const FIXED_UTILITIES = [
+  ["u-row", "display: flex; flex-direction: row;"],
+  ["u-col", "display: flex; flex-direction: column;"],
+];
+const ALIGN_UTILITIES = [
+  ["u-center", "text-align: center;"],
+  ["u-left", "text-align: left;"],
+  ["u-right", "text-align: right;"],
+  ["u-nowrap", "white-space: nowrap;"],
+];
+// Panel names that would collide with the generated `pr-` families or address fixed chrome.
+const RESERVED_PANEL = /^(?:fill|surface|fixed)(?:-|$)/;
+
+export const SCHEMA_KEYWORDS = Object.freeze([
+  "$schema",
+  "$defs",
+  "$ref",
+  "title",
+  "description",
+  "type",
+  "const",
+  "enum",
+  "anyOf",
+  "oneOf",
+  "properties",
+  "required",
+  "additionalProperties",
+  "propertyNames",
+  "minProperties",
+  "maxProperties",
+  "items",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "minimum",
+  "maximum",
+]);
+
+// ---------------------------------------------------------------------------------------------
+// Schema validation: a small interpreter of the keywords above over the published schema, so
+// the schema file is the single source of the manifest's shape.
+
+/** Appends the schema problems of `value` at `path` to `out` (schema-check.mjs). */
+const checkNode = createSchemaCheck(schema, "template-schema");
+
+// ---------------------------------------------------------------------------------------------
+// Cross references.
+
+function referenceProblems(manifest) {
+  const out = [];
+  const fail = (path, message) =>
+    out.push({ code: "template-reference", severity: "error", path, message });
+  // DG-320: the schema lets a story design that names a theme leave its fonts, tokens and
+  // artwork to the theme. Until theme resolution lands (DG-321) nothing fills them in, so a
+  // manifest still carries its own; this check goes when the resolver does.
+  const unresolved = ["fonts", "tokens", "artwork"].filter(
+    (key) => !Object.hasOwn(manifest, key),
+  );
+  if (unresolved.length) {
+    for (const key of unresolved)
+      fail(
+        `/${key}`,
+        `${key} is required for now: a story design that names a theme still carries its own fonts, tokens and artwork until themes resolve (DG-321).`,
+      );
+    return out;
+  }
+  for (const [name, zone] of Object.entries(manifest.zones ?? {})) {
+    const layout = zone.on.startsWith("layout:") ? zone.on.slice(7) : null;
+    if (layout && !Object.hasOwn(manifest.layouts, layout))
+      fail(
+        `/zones/${name}/on`,
+        `Zone ${name}: layout ${layout} is not defined.`,
+      );
+    if (zone.content.art && !Object.hasOwn(manifest.artwork, zone.content.art))
+      fail(
+        `/zones/${name}/content/art`,
+        `Zone ${name}: artwork ${zone.content.art} is not defined.`,
+      );
+  }
+  const surfaces = new Set(Object.keys(manifest.surfaces));
+  const artwork = new Set(Object.keys(manifest.artwork));
+  if (
+    manifest.stage?.background?.kind === "image" &&
+    !artwork.has(manifest.stage.background.artwork)
+  )
+    fail(
+      "/stage/background/artwork",
+      `Artwork ${manifest.stage.background.artwork} is not defined.`,
+    );
+  const layouts = new Set(Object.keys(manifest.layouts));
+  const primitives = new Set(Object.keys(manifest.primitives));
+  const spacing = new Set(Object.keys(manifest.vocabulary.spacing));
+  if (!surfaces.has(manifest.defaultSurface))
+    fail(
+      "/defaultSurface",
+      `Surface ${manifest.defaultSurface} is not defined.`,
+    );
+  for (const [zone, spec] of Object.entries(manifest.fixed)) {
+    const at = pointer("/fixed", zone);
+    if (spec.artwork !== undefined && !artwork.has(spec.artwork))
+      fail(`${at}/artwork`, `Artwork ${spec.artwork} is not defined.`);
+    for (const [surface, piece] of Object.entries(spec.logo ?? {})) {
+      if (!surfaces.has(surface))
+        fail(
+          pointer(`${at}/logo`, surface),
+          `Surface ${surface} is not defined.`,
+        );
+      if (!artwork.has(piece))
+        fail(
+          pointer(`${at}/logo`, surface),
+          `Artwork ${piece} is not defined.`,
+        );
+    }
+  }
+  for (const [id, piece] of Object.entries(manifest.artwork)) {
+    if (piece.width === undefined) continue;
+    const at = pointer("/artwork", id);
+    if (piece.anchor === "full")
+      fail(`${at}/width`, `Artwork ${id} is full bleed and takes no width.`);
+    if (piece.width > manifest.canvas.width)
+      fail(`${at}/width`, `Artwork ${id} is wider than the canvas.`);
+  }
+  for (const [id, layout] of Object.entries(manifest.layouts)) {
+    const at = pointer("/layouts", id);
+    for (const [zone, change] of Object.entries(layout.fixed ?? {})) {
+      // `false` leaves the zone out on this layout; only a zone that exists can be left out.
+      const here = pointer(`${at}/fixed`, zone);
+      if (!Object.hasOwn(manifest.fixed, zone))
+        fail(here, `Fixed zone ${zone} is not defined.`);
+      else if (change && change.logo && !manifest.fixed[zone].logo)
+        fail(`${here}/logo`, `Fixed zone ${zone} draws no logo.`);
+      for (const [surface, piece] of Object.entries(change?.logo ?? {})) {
+        if (!layout.surfaces.includes(surface))
+          fail(
+            pointer(`${here}/logo`, surface),
+            `Surface ${surface} is not in surfaces.`,
+          );
+        if (!artwork.has(piece))
+          fail(
+            pointer(`${here}/logo`, surface),
+            `Artwork ${piece} is not defined.`,
+          );
+      }
+    }
+    layout.surfaces.forEach((surface, index) => {
+      if (!surfaces.has(surface))
+        fail(`${at}/surfaces/${index}`, `Surface ${surface} is not defined.`);
+    });
+    if (!layout.surfaces.includes(layout.surface))
+      fail(`${at}/surface`, `Surface ${layout.surface} is not in surfaces.`);
+    (layout.artwork ?? []).forEach((piece, index) => {
+      if (!artwork.has(piece))
+        fail(`${at}/artwork/${index}`, `Artwork ${piece} is not defined.`);
+    });
+    (layout.retiredArtwork ?? []).forEach((piece, index) => {
+      if (!artwork.has(piece))
+        fail(
+          `${at}/retiredArtwork/${index}`,
+          `Artwork ${piece} is not defined.`,
+        );
+      else if ((layout.artwork ?? []).includes(piece))
+        fail(
+          `${at}/retiredArtwork/${index}`,
+          `Artwork ${piece} is both offered and retired.`,
+        );
+    });
+    if (
+      layout.main !== undefined &&
+      layout.main !== null &&
+      !Object.hasOwn(layout.regions, layout.main)
+    )
+      fail(`${at}/main`, `Region ${layout.main} is not defined.`);
+  }
+  for (const [id, primitive] of Object.entries(manifest.primitives)) {
+    const at = pointer("/primitives", id);
+    (primitive.children?.of ?? []).forEach((child, index) => {
+      if (!primitives.has(child))
+        fail(
+          `${at}/children/of/${index}`,
+          `Primitive ${child} is not defined.`,
+        );
+    });
+    primitive.parents.forEach((parent, index) => {
+      if (parent !== "@region" && parent !== "box" && !primitives.has(parent))
+        fail(`${at}/parents/${index}`, `Primitive ${parent} is not defined.`);
+    });
+    if (primitive.countsAs !== undefined && !primitives.has(primitive.countsAs))
+      fail(`${at}/countsAs`, `Primitive ${primitive.countsAs} is not defined.`);
+  }
+  manifest.vocabulary.surfaces.forEach((surface, index) => {
+    if (!surfaces.has(surface))
+      fail(
+        `/vocabulary/surfaces/${index}`,
+        `Surface ${surface} is not defined.`,
+      );
+  });
+  for (const [panel, spec] of Object.entries(manifest.vocabulary.panels)) {
+    const at = pointer("/vocabulary/panels", panel);
+    if (RESERVED_PANEL.test(panel))
+      fail(at, `Panel ${panel} collides with a generated class family.`);
+    for (const key of ["padding", "gap"])
+      if (!spacing.has(String(spec[key])))
+        fail(`${at}/${key}`, `Spacing step ${spec[key]} is not defined.`);
+  }
+  for (const [id, kind] of Object.entries(manifest.kinds)) {
+    const at = pointer("/kinds", id);
+    if (!layouts.has(kind.defaultLayout))
+      fail(
+        `${at}/defaultLayout`,
+        `Layout ${kind.defaultLayout} is not defined.`,
+      );
+    (kind.outline ?? []).forEach((layout, index) => {
+      if (!layouts.has(layout))
+        fail(`${at}/outline/${index}`, `Layout ${layout} is not defined.`);
+    });
+  }
+  for (const [part, files] of Object.entries(manifest.parts ?? {})) {
+    const at = pointer("/parts", part);
+    if (part !== "master" && !layouts.has(part))
+      fail(
+        at,
+        `Layout ${part} is not defined (a part belongs to a layout or the master).`,
+      );
+    for (const [file, text] of Object.entries(files)) {
+      const literal = colourLiteralIn(text);
+      if (literal)
+        out.push({
+          code: "template-literal",
+          severity: "error",
+          path: `${at}/${file}`,
+          message: `Colour literal ${literal}: a part uses role tokens (var(--pr-<role>)) only.`,
+        });
+    }
+  }
+  return out;
+}
+
+/** The diagnostics of a parsed manifest; an empty list means valid. */
+export function validateTemplate(value) {
+  const out = [];
+  try {
+    checkNode(value, schema, "", out);
+    // A generated class cannot repeat: each family has its own prefix and takes its names from
+    // mapping keys or uniqueItems lists, and panel names avoid the reserved prefixes (above).
+    if (!out.length) out.push(...referenceProblems(value));
+    if (!out.length && value.waitingScreen !== undefined) {
+      const problem = validateWaitingScreen(value.waitingScreen);
+      // The recursive contract validation sees a manifest without a waiting screen.
+      const { waitingScreen, ...plain } = value;
+      const contract = problem ? null : contractFromManifest(plain);
+      const errors = contract
+        ? compilePresentation(
+            waitingScreenDocument(waitingScreen.source, plain),
+            contract,
+            null,
+            { purpose: "approve", iconNamesAvailable: false },
+          ).diagnostics.filter((d) => d.severity === "error")
+        : [];
+      if (problem || errors.length)
+        out.push({
+          code: "template-reference",
+          severity: "error",
+          path: "/waitingScreen/source",
+          message: problem ?? `Waiting screen: ${errors[0].message}`,
+        });
+    }
+  } catch (error) {
+    // A defensive net: user input must never throw out of this module.
+    out.push({
+      code: "template-schema",
+      severity: "error",
+      keyword: "internal",
+      path: "",
+      message: `The manifest could not be checked: ${error?.message ?? error}`,
+    });
+  }
+  return out.slice(0, MAX_DIAGNOSTICS);
+}
+
+/** Parses and validates a manifest's YAML text. */
+export function parseTemplate(text) {
+  const yamlProblem = (message, path = "") => ({
+    manifest: null,
+    diagnostics: [{ code: "template-yaml", severity: "error", path, message }],
+  });
+  if (typeof text !== "string") return yamlProblem("The manifest is not text.");
+  if (text.length > MAX_TEMPLATE_LENGTH)
+    return yamlProblem(
+      `The manifest is longer than ${MAX_TEMPLATE_LENGTH} characters.`,
+    );
+  let value;
+  try {
+    const document = parseDocument(text, {
+      uniqueKeys: true,
+      prettyErrors: true,
+    });
+    if (document.errors.length)
+      return yamlProblem(document.errors[0].message.split("\n")[0]);
+    value = document.toJS({ maxAliasCount: 100 });
+  } catch (error) {
+    return yamlProblem(String(error?.message ?? error).split("\n")[0]);
+  }
+  const diagnostics = validateTemplate(value);
+  return { manifest: diagnostics.length ? null : value, diagnostics };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Class vocabulary (contract §4 layer 5, §6 custom HTML).
+
+/** The icon stroke roles a surface declares, as the custom properties its icons read (contract §2). */
+function iconVariables(surface) {
+  let css = "";
+  if (surface.iconBase)
+    css += ` --pr-icon-base: var(--pr-${surface.iconBase});`;
+  if (surface.iconAccent)
+    css += ` --pr-icon-accent: var(--pr-${surface.iconAccent});`;
+  return css;
+}
+
+function buildVocabulary(manifest) {
+  const { scale, surfaces, vocabulary, icons, fonts } = manifest;
+  const rules = [];
+  const ink = {};
+  const fill = {};
+  const add = (name, body) => rules.push([name, body]);
+  for (const [step, px] of Object.entries(scale))
+    add(`t-${step}`, `font-size: ${px}px;`);
+  for (const role of vocabulary.ink) {
+    add(`u-ink-${role}`, `color: var(--pr-${role});`);
+    ink[`u-ink-${role}`] = role;
+  }
+  for (const [role, implied] of Object.entries(vocabulary.fills)) {
+    add(
+      `pr-fill-${role}`,
+      `background-color: var(--pr-${role}); color: var(--pr-${implied});`,
+    );
+    fill[`pr-fill-${role}`] = { background: role, ink: implied };
+  }
+  for (const id of vocabulary.surfaces) {
+    const surface = surfaces[id];
+    add(
+      `pr-surface-${id}`,
+      `background-color: var(--pr-${surface.background}); color: var(--pr-${surface.ink});${iconVariables(surface)}`,
+    );
+    fill[`pr-surface-${id}`] = {
+      background: surface.background,
+      ink: surface.ink,
+    };
+  }
+  for (const [panel, spec] of Object.entries(vocabulary.panels))
+    add(
+      `pr-${panel}`,
+      `display: flex; flex-direction: column; gap: ${vocabulary.spacing[spec.gap]}px; padding: ${vocabulary.spacing[spec.padding]}px; border-radius: ${spec.radius}px;`,
+    );
+  for (const [name, body] of FIXED_UTILITIES) add(name, body);
+  for (const count of vocabulary.grid)
+    add(
+      `u-grid-${count}`,
+      `display: grid; grid-template-columns: repeat(${count}, minmax(0, 1fr));`,
+    );
+  for (const [step, px] of Object.entries(vocabulary.spacing))
+    add(`u-gap-${step}`, `gap: ${px}px;`);
+  for (const [name, body] of ALIGN_UTILITIES) add(name, body);
+  add("u-bold", `font-weight: ${fonts.weights.bold};`);
+  for (const [size, px] of Object.entries(icons.sizes))
+    add(`ic-${size}`, `width: ${px}px; height: ${px}px;`);
+  const css = `@layer content {\n${rules.map(([name, body]) => `  .${name} { ${body} }`).join("\n")}\n}\n`;
+  return {
+    pattern: CLASS_PATTERN,
+    issued: rules.map(([name]) => name),
+    ink,
+    fill,
+    css,
+  };
+}
+
+/** The class vocabulary a manifest issues, or null for an invalid manifest. */
+export function templateVocabulary(manifest) {
+  if (validateTemplate(manifest).length) return null;
+  const { pattern, issued, ink, fill, css } = buildVocabulary(manifest);
+  return { pattern, issued, ink, fill, css };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The compiler contract.
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const dropFalse = (object, keys) => {
+  const copy = clone(object);
+  for (const key of keys) if (copy[key] === false) delete copy[key];
+  return copy;
+};
+
+/**
+ * The compiled contract of a manifest (what story-compile.mjs and, later,
+ * `story_contract` read), or null when the manifest is invalid.
+ */
+export function contractFromManifest(manifest, { icons = {} } = {}) {
+  if (validateTemplate(manifest).length) return null;
+  const vocabulary = buildVocabulary(manifest);
+  return {
+    template: { name: manifest.template, version: manifest.version },
+    canvas: { ...manifest.canvas },
+    tokens: { ...manifest.tokens },
+    scale: { ...manifest.scale },
+    surfaces: Object.fromEntries(
+      Object.entries(manifest.surfaces).map(([id, s]) => [
+        id,
+        { background: s.background, ink: s.ink },
+      ]),
+    ),
+    defaultSurface: manifest.defaultSurface,
+    contrast: clone(manifest.contrast),
+    fixed: Object.entries(manifest.fixed).map(([zone, spec]) => {
+      const entry = { zone, x: spec.x, y: spec.y, w: spec.w, h: spec.h };
+      if (spec.artwork !== undefined) {
+        const piece = manifest.artwork[spec.artwork];
+        entry.anchor = piece.anchor;
+        entry.flip = piece.flip;
+      }
+      return entry;
+    }),
+    layouts: Object.entries(manifest.layouts).map(([id, layout]) => ({
+      id,
+      surfaces: [...layout.surfaces],
+      surface: layout.surface,
+      ...(layout.artwork ? { artwork: [...layout.artwork] } : {}),
+      ...(layout.retiredArtwork
+        ? { retiredArtwork: [...layout.retiredArtwork] }
+        : {}),
+      main: layout.main ?? null,
+      regions: Object.entries(layout.regions).map(([name, spec]) => {
+        const { at: _at, ...slot } = dropFalse(spec, [
+          "required",
+          "positionable",
+        ]);
+        return { name, ...slot };
+      }),
+    })),
+    primitives: Object.entries(manifest.primitives).map(([id, primitive]) => {
+      const { description: _description, ...rest } = clone(primitive);
+      rest.attributes = Object.fromEntries(
+        Object.entries(rest.attributes).map(([name, attribute]) => [
+          name,
+          dropFalse(attribute, ["required"]),
+        ]),
+      );
+      return { id, ...rest };
+    }),
+    classes: {
+      pattern: vocabulary.pattern,
+      issued: vocabulary.issued,
+      ink: vocabulary.ink,
+      fill: vocabulary.fill,
+    },
+    icons: {
+      sets: Object.keys(manifest.icons.sets).map((id) => ({
+        id,
+        icons: Array.isArray(icons[id]) ? [...icons[id]] : [],
+      })),
+    },
+    ...(manifest.stage ? { stage: clone(manifest.stage) } : {}),
+    ...(manifest.waitingScreen
+      ? { waitingScreen: clone(manifest.waitingScreen) }
+      : {}),
+    motion: clone(manifest.motion),
+    tones: clone(manifest.tones),
+    kinds: Object.entries(manifest.kinds).map(([id, kind]) => ({
+      id,
+      fields: [...kind.fields],
+      defaultLayout: kind.defaultLayout,
+      ...(kind.outline ? { outline: [...kind.outline] } : {}),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Version rules (concept §5).
+
+const RANK = { patch: 1, minor: 2, major: 3 };
+
+// DG-321: the semver parsing and precedence live in src/spec/semver.mjs, shared with the theme
+// resolver; `compareVersions` stays exported here for its callers.
+export { compareVersions };
+
+/** The release level a version step declares, or null when `next` is not greater. */
+function declaredBump(previous, next) {
+  if (compareVersions(next, previous) !== 1) return null;
+  const x = parseVersion(previous).numbers;
+  const y = parseVersion(next).numbers;
+  if (y[0] !== x[0]) return "major";
+  if (y[1] !== x[1]) return "minor";
+  return "patch";
+}
+
+/**
+ * The minimum release level `next` needs after `previous` (both valid manifests) and why:
+ * `{ bump, suggested, reasons: [{ bump, path, message }] }`. Removing or narrowing anything
+ * (a layout, region, region budget, primitive, attribute, enum value, token role, fixed zone,
+ * issued class, …) needs a major release; anything else needs at least a patch, so `bump` is
+ * `major` or `patch`. Each reason names the level its change suggests (additions `minor`,
+ * value, geometry and CSS changes `patch`); `suggested` is the highest of them.
+ */
+export function requiredBump(previous, next) {
+  const reasons = [];
+  const need = (bump, path, message) => reasons.push({ bump, path, message });
+  const keysOf = (value) => (isObject(value) ? Object.keys(value) : []);
+  /** Removed keys → major, added → minor, kept ones handed to `each`. */
+  const diffMap = (a, b, path, label, each) => {
+    for (const key of keysOf(a))
+      if (!Object.hasOwn(b ?? {}, key))
+        need("major", pointer(path, key), `${label} ${key} was removed.`);
+      else each?.(a[key], b[key], pointer(path, key), key);
+    for (const key of keysOf(b))
+      if (!Object.hasOwn(a ?? {}, key))
+        need("minor", pointer(path, key), `${label} ${key} was added.`);
+  };
+  const diffList = (a = [], b = [], path, label) => {
+    for (const item of a)
+      if (!b.includes(item))
+        need("major", path, `${label} ${item} was removed.`);
+    for (const item of b)
+      if (!a.includes(item)) need("minor", path, `${label} ${item} was added.`);
+  };
+  const changed = (a, b, path, message) => {
+    if (!same(a, b)) need("patch", path, message);
+  };
+  /** An upper bound: lowered or newly set narrows; raised or dropped widens. */
+  const upper = (a, b, path, label) => {
+    if (a === b) return;
+    if (b !== undefined && (a === undefined || b < a))
+      need(
+        "major",
+        path,
+        `${label} was lowered from ${a ?? "unbounded"} to ${b}.`,
+      );
+    else
+      need(
+        "minor",
+        path,
+        `${label} was raised from ${a} to ${b ?? "unbounded"}.`,
+      );
+  };
+  /** A lower bound: raised or newly set narrows. */
+  const lower = (a, b, path, label) => {
+    if ((a ?? 0) === (b ?? 0)) return;
+    if ((b ?? 0) > (a ?? 0))
+      need("major", path, `${label} was raised from ${a ?? 0} to ${b}.`);
+    else need("minor", path, `${label} was lowered from ${a} to ${b ?? 0}.`);
+  };
+  const flag = (a, b, path, label, narrowWhen) => {
+    if (Boolean(a) === Boolean(b)) return;
+    need(
+      Boolean(b) === narrowWhen ? "major" : "minor",
+      path,
+      `${label} changed from ${Boolean(a)} to ${Boolean(b)}.`,
+    );
+  };
+  const value = (a, b, path, label) => {
+    if (!same(a, b))
+      need(
+        "minor",
+        path,
+        `${label} changed from ${describeValue(a)} to ${describeValue(b)}.`,
+      );
+  };
+
+  if (previous.template !== next.template)
+    need(
+      "major",
+      "/template",
+      `The template was renamed from ${previous.template} to ${next.template}.`,
+    );
+  diffMap(
+    previous.tokens,
+    next.tokens,
+    "/tokens",
+    "Token role",
+    (a, b, path, key) => changed(a, b, path, `Token ${key} changed value.`),
+  );
+  diffMap(
+    previous.scale,
+    next.scale,
+    "/scale",
+    "Scale step",
+    (a, b, path, key) => changed(a, b, path, `Scale step ${key} changed size.`),
+  );
+  diffMap(
+    previous.surfaces,
+    next.surfaces,
+    "/surfaces",
+    "Surface",
+    (a, b, path, key) => changed(a, b, path, `Surface ${key} changed roles.`),
+  );
+  value(
+    previous.defaultSurface,
+    next.defaultSurface,
+    "/defaultSurface",
+    "The default surface",
+  );
+  changed(previous.fonts, next.fonts, "/fonts", "Fonts changed.");
+  changed(
+    previous.waitingScreen,
+    next.waitingScreen,
+    "/waitingScreen",
+    "The Atlas waiting screen changed.",
+  );
+  changed(
+    previous.stage,
+    next.stage,
+    "/stage",
+    "The audience background or slide transition changed.",
+  );
+  changed(
+    previous.title,
+    next.title,
+    "/title",
+    "The title convention changed.",
+  );
+  changed(
+    previous.description,
+    next.description,
+    "/description",
+    "The description changed.",
+  );
+
+  // Contrast: a stricter minimum, a pair no longer allowed or a newly forbidden pair narrows.
+  const pairs = (list) =>
+    new Set(
+      list.flatMap((p) =>
+        p.ink.flatMap((ink) => p.on.map((on) => `${ink} on ${on}`)),
+      ),
+    );
+  if (next.contrast.minimum > previous.contrast.minimum)
+    need(
+      "major",
+      "/contrast/minimum",
+      `The contrast minimum was raised to ${next.contrast.minimum}.`,
+    );
+  else if (next.contrast.minimum < previous.contrast.minimum)
+    need(
+      "minor",
+      "/contrast/minimum",
+      `The contrast minimum was lowered to ${next.contrast.minimum}.`,
+    );
+  const [allowedA, allowedB] = [
+    pairs(previous.contrast.allowed),
+    pairs(next.contrast.allowed),
+  ];
+  const [forbiddenA, forbiddenB] = [
+    pairs(previous.contrast.forbidden),
+    pairs(next.contrast.forbidden),
+  ];
+  for (const pair of allowedA)
+    if (!allowedB.has(pair))
+      need("major", "/contrast/allowed", `${pair} is no longer allowed.`);
+  for (const pair of allowedB)
+    if (!allowedA.has(pair))
+      need("minor", "/contrast/allowed", `${pair} is now allowed.`);
+  for (const pair of forbiddenB)
+    if (!forbiddenA.has(pair))
+      need("major", "/contrast/forbidden", `${pair} is now forbidden.`);
+  for (const pair of forbiddenA)
+    if (!forbiddenB.has(pair))
+      need("minor", "/contrast/forbidden", `${pair} is no longer forbidden.`);
+
+  diffMap(
+    previous.fixed,
+    next.fixed,
+    "/fixed",
+    "Fixed zone",
+    (a, b, path, key) => changed(a, b, path, `Fixed zone ${key} changed.`),
+  );
+  diffMap(
+    previous.artwork,
+    next.artwork,
+    "/artwork",
+    "Artwork",
+    (a, b, path, key) => changed(a, b, path, `Artwork ${key} changed.`),
+  );
+
+  diffMap(
+    previous.layouts,
+    next.layouts,
+    "/layouts",
+    "Layout",
+    (a, b, path, id) => {
+      diffList(
+        a.surfaces,
+        b.surfaces,
+        `${path}/surfaces`,
+        `Layout ${id}: surface`,
+      );
+      value(
+        a.surface,
+        b.surface,
+        `${path}/surface`,
+        `Layout ${id}: the default surface`,
+      );
+      // A piece moved to `retiredArtwork` still draws for the stories that name it: it is no
+      // removal. A changed order is a changed default variant.
+      diffList(
+        [...(a.artwork ?? []), ...(a.retiredArtwork ?? [])],
+        [...(b.artwork ?? []), ...(b.retiredArtwork ?? [])],
+        `${path}/artwork`,
+        `Layout ${id}: artwork`,
+      );
+      changed(
+        a.artwork ?? [],
+        b.artwork ?? [],
+        `${path}/artwork`,
+        `Layout ${id}: the artwork offered changed.`,
+      );
+      if ((a.main ?? null) !== (b.main ?? null))
+        need(
+          "major",
+          `${path}/main`,
+          `Layout ${id}: the main region changed from ${a.main ?? "none"} to ${b.main ?? "none"}.`,
+        );
+      changed(
+        a.description,
+        b.description,
+        `${path}/description`,
+        `Layout ${id}: the description changed.`,
+      );
+      changed(
+        a.density,
+        b.density,
+        `${path}/density`,
+        `Layout ${id}: the density changed.`,
+      );
+      changed(
+        a.fixed,
+        b.fixed,
+        `${path}/fixed`,
+        `Layout ${id}: its fixed zones changed.`,
+      );
+      for (const name of keysOf(a.regions))
+        if (!Object.hasOwn(b.regions, name))
+          need(
+            "major",
+            pointer(`${path}/regions`, name),
+            `Layout ${id}: region ${name} was removed.`,
+          );
+      for (const name of keysOf(b.regions)) {
+        const at = pointer(`${path}/regions`, name);
+        const label = `Layout ${id}, region ${name}:`;
+        const y = b.regions[name];
+        if (!Object.hasOwn(a.regions, name)) {
+          need(
+            y.required ? "major" : "minor",
+            at,
+            `Layout ${id}: ${y.required ? "required " : ""}region ${name} was added.`,
+          );
+          continue;
+        }
+        const x = a.regions[name];
+        if (x.type !== y.type)
+          need(
+            "major",
+            `${at}/type`,
+            `${label} the type changed from ${x.type} to ${y.type}.`,
+          );
+        flag(
+          x.required,
+          y.required,
+          `${at}/required`,
+          `${label} required`,
+          true,
+        );
+        flag(
+          x.positionable,
+          y.positionable,
+          `${at}/positionable`,
+          `${label} positionable`,
+          false,
+        );
+        upper(x.max, y.max, `${at}/max`, `${label} the budget`);
+        upper(x.lines, y.lines, `${at}/lines`, `${label} the line budget`);
+        upper(x.each, y.each, `${at}/each`, `${label} the per-line budget`);
+        upper(
+          x.maxBoxes,
+          y.maxBoxes,
+          `${at}/maxBoxes`,
+          `${label} the box budget`,
+        );
+        lower(x.min, y.min, `${at}/min`, `${label} the minimum`);
+        diffList(x.allow, y.allow, `${at}/allow`, `${label} allowed content`);
+        if (x.mark !== y.mark)
+          need(
+            y.mark === undefined ? "major" : "minor",
+            `${at}/mark`,
+            `${label} the mark changed from ${x.mark ?? "none"} to ${y.mark ?? "none"}.`,
+          );
+        changed(x.at, y.at, `${at}/at`, `${label} the geometry changed.`);
+      }
+    },
+  );
+
+  diffMap(
+    previous.primitives,
+    next.primitives,
+    "/primitives",
+    "Primitive",
+    (a, b, path, id) => {
+      if (a.form !== b.form)
+        need(
+          "major",
+          `${path}/form`,
+          `Primitive ${id}: the form changed from ${a.form} to ${b.form}.`,
+        );
+      changed(
+        a.description,
+        b.description,
+        `${path}/description`,
+        `Primitive ${id}: the description changed.`,
+      );
+      for (const name of keysOf(a.attributes))
+        if (!Object.hasOwn(b.attributes, name))
+          need(
+            "major",
+            pointer(`${path}/attributes`, name),
+            `Primitive ${id}: attribute ${name} was removed.`,
+          );
+      for (const name of keysOf(b.attributes)) {
+        const at = pointer(`${path}/attributes`, name);
+        const label = `Primitive ${id}, attribute ${name}:`;
+        const y = b.attributes[name];
+        if (!Object.hasOwn(a.attributes, name)) {
+          need(
+            y.required ? "major" : "minor",
+            at,
+            `Primitive ${id}: ${y.required ? "required " : ""}attribute ${name} was added.`,
+          );
+          continue;
+        }
+        const x = a.attributes[name];
+        if (x.type !== y.type) {
+          need(
+            "major",
+            `${at}/type`,
+            `${label} the type changed from ${x.type} to ${y.type}.`,
+          );
+          continue;
+        }
+        flag(
+          x.required,
+          y.required,
+          `${at}/required`,
+          `${label} required`,
+          true,
+        );
+        if (x.type === "enum")
+          diffList(x.values, y.values, `${at}/values`, `${label} value`);
+        if (x.type === "int") {
+          lower(x.min, y.min, `${at}/min`, `${label} the minimum`);
+          upper(x.max, y.max, `${at}/max`, `${label} the maximum`);
+        } else upper(x.max, y.max, `${at}/max`, `${label} the budget`);
+        value(x.default, y.default, `${at}/default`, `${label} the default`);
+      }
+      upper(
+        a.body?.max,
+        b.body?.max,
+        `${path}/body/max`,
+        `Primitive ${id}: the body budget`,
+      );
+      upper(
+        a.body?.bullets,
+        b.body?.bullets,
+        `${path}/body/bullets`,
+        `Primitive ${id}: the bullet budget`,
+      );
+      diffList(
+        a.children?.of,
+        b.children?.of,
+        `${path}/children/of`,
+        `Primitive ${id}: child`,
+      );
+      lower(
+        a.children?.min,
+        b.children?.min,
+        `${path}/children/min`,
+        `Primitive ${id}: the minimum children`,
+      );
+      upper(
+        a.children?.max,
+        b.children?.max,
+        `${path}/children/max`,
+        `Primitive ${id}: the maximum children`,
+      );
+      upper(
+        a.perSlide,
+        b.perSlide,
+        `${path}/perSlide`,
+        `Primitive ${id}: the per-slide budget`,
+      );
+      value(
+        a.crowd,
+        b.crowd,
+        `${path}/crowd`,
+        `Primitive ${id}: the crowding warning`,
+      );
+      value(
+        a.countsAs,
+        b.countsAs,
+        `${path}/countsAs`,
+        `Primitive ${id}: counts as`,
+      );
+      diffList(
+        a.parents,
+        b.parents,
+        `${path}/parents`,
+        `Primitive ${id}: parent`,
+      );
+    },
+  );
+
+  diffMap(
+    previous.icons.sets,
+    next.icons.sets,
+    "/icons/sets",
+    "Icon set",
+    (a, b, path, key) =>
+      changed(a, b, path, `Icon set ${key} changed its stroke colours.`),
+  );
+  changed(
+    previous.icons.sizes,
+    next.icons.sizes,
+    "/icons/sizes",
+    "Icon sizes changed.",
+  );
+  diffList(
+    previous.motion.transitions,
+    next.motion.transitions,
+    "/motion/transitions",
+    "Transition",
+  );
+  diffList(
+    previous.motion.animations,
+    next.motion.animations,
+    "/motion/animations",
+    "Animation",
+  );
+  diffList(
+    previous.tones.accents,
+    next.tones.accents,
+    "/tones/accents",
+    "Accent tone",
+  );
+
+  const before = buildVocabulary(previous);
+  const after = buildVocabulary(next);
+  diffList(before.issued, after.issued, "/vocabulary", "Class");
+  for (const name of before.issued)
+    if (after.issued.includes(name)) {
+      const kind = (vocabulary, map) => JSON.stringify(vocabulary[map][name]);
+      if (
+        kind(before, "ink") !== kind(after, "ink") ||
+        kind(before, "fill") !== kind(after, "fill")
+      )
+        need("minor", "/vocabulary", `Class ${name} sets other roles.`);
+    }
+  if (before.css !== after.css)
+    need("patch", "/vocabulary", "The generated class CSS changed.");
+
+  diffMap(previous.kinds, next.kinds, "/kinds", "Kind", (a, b, path, id) => {
+    for (const field of b.fields)
+      if (!a.fields.includes(field))
+        need(
+          "major",
+          `${path}/fields`,
+          `Kind ${id}: field ${field} is now required.`,
+        );
+    for (const field of a.fields)
+      if (!b.fields.includes(field))
+        need(
+          "minor",
+          `${path}/fields`,
+          `Kind ${id}: field ${field} is no longer required.`,
+        );
+    value(
+      a.defaultLayout,
+      b.defaultLayout,
+      `${path}/defaultLayout`,
+      `Kind ${id}: the default layout`,
+    );
+    value(a.outline, b.outline, `${path}/outline`, `Kind ${id}: the outline`);
+    changed(
+      a.description,
+      b.description,
+      `${path}/description`,
+      `Kind ${id}: the description changed.`,
+    );
+  });
+  for (const part of new Set([
+    ...keysOf(previous.parts),
+    ...keysOf(next.parts),
+  ]))
+    changed(
+      previous.parts?.[part],
+      next.parts?.[part],
+      pointer("/parts", part),
+      `Part ${part} changed.`,
+    );
+
+  if (!reasons.length && !same(previous, next))
+    need("patch", "", "The manifest changed.");
+  const suggested = reasons.reduce(
+    (top, reason) => (RANK[reason.bump] > RANK[top] ? reason.bump : top),
+    "patch",
+  );
+  // Only a major change constrains the step; additions may ship as minor or patch.
+  return {
+    bump: suggested === "major" ? "major" : "patch",
+    suggested,
+    reasons,
+  };
+}
+
+/**
+ * Whether `next` may be published after `previous` (null for a first publication):
+ * `{ ok, declared, required, reasons, problems: [{ code, message }] }`. The version must be
+ * greater (`version-not-greater`) and its step at least the required one
+ * (`version-bump-too-small`, naming the reasons that need the larger step).
+ */
+export function checkPublication(previous, next) {
+  if (!previous)
+    return {
+      ok: true,
+      declared: null,
+      required: null,
+      reasons: [],
+      problems: [],
+    };
+  return checkPublicationStep(
+    previous.version,
+    next.version,
+    requiredBump(previous, next),
+  );
+}
+
+/**
+ * DG-321: the version-step half of `checkPublication`, for any design kind: whether `version`
+ * may follow `previousVersion` given the `{ bump, reasons }` its change requires
+ * (server/managed/design-versions.mjs passes the bump of effective manifests). Same result shape
+ * and problem codes as `checkPublication`.
+ */
+export function checkPublicationStep(
+  previousVersion,
+  version,
+  { bump: required, reasons },
+) {
+  const previous = { version: previousVersion };
+  const next = { version };
+  const declared = declaredBump(previous.version, next.version);
+  const problems = [];
+  if (!declared)
+    problems.push({
+      code: "version-not-greater",
+      message: `Version ${next.version} is not greater than the published ${previous.version}.`,
+    });
+  else if (RANK[declared] < RANK[required]) {
+    const why = reasons
+      .filter((reason) => RANK[reason.bump] > RANK[declared])
+      .map((reason) => reason.message);
+    problems.push({
+      code: "version-bump-too-small",
+      message: `Version ${next.version} is a ${declared} release after ${previous.version}, but the change needs a ${required} release: ${why.join(" ")}`,
+    });
+  }
+  return { ok: problems.length === 0, declared, required, reasons, problems };
+}

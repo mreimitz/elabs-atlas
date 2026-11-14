@@ -1,0 +1,133 @@
+# Atlas parts — connectivity. The universal-connectivity strip of a platform overview (a marketecture): the kinds of
+# source a platform reads from and the kinds of target it delivers to. Vendor-neutral, Lucide glyphs; `tile.short` is
+# the label a tile shows, `tile.caption` the sentence a card shows. Folders live in catalog/.folders.yaml
+# (connectivity/sources, connectivity/targets).
+rdbms:
+  name: Relational databases
+  icon: lucide/database
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "RDBMS", caption: "Row-oriented SQL databases that run business applications." }
+  description: Row-oriented SQL databases that run business applications.
+  tags: [source, database]
+data-warehouse:
+  name: Data warehouses
+  icon: lucide/warehouse
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Data warehouse", caption: "Central stores of modelled, historical data built for analysis." }
+  description: Central stores of modelled, historical data built for analysis.
+  tags: [source, warehouse]
+data-lake:
+  name: Data lakes
+  icon: lucide/waves
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Data lake", caption: "Object storage that holds raw and semi-structured data in open file formats." }
+  description: Object storage that holds raw and semi-structured data in open file formats.
+  tags: [source, lake]
+sap:
+  name: SAP systems
+  icon: lucide/building-2
+  kind: external
+  usableIn: [marketecture, architecture]
+  tile: { short: "SAP", caption: "SAP business applications and their data, read through supported extractors." }
+  description: SAP business applications and their data.
+  tags: [source, erp, sap]
+saas:
+  name: SaaS applications
+  icon: lucide/cloud
+  kind: external
+  usableIn: [marketecture, architecture]
+  tile: { short: "SaaS", caption: "Hosted business applications such as CRM, finance and HR, read through their APIs." }
+  description: Hosted business applications such as CRM, finance and HR.
+  tags: [source, saas]
+apps:
+  name: Applications
+  icon: lucide/app-window
+  kind: external
+  usableIn: [marketecture, architecture]
+  tile: { short: "Apps", caption: "Custom and packaged applications that expose data through APIs or databases." }
+  description: Custom and packaged applications that expose data through APIs or databases.
+  tags: [source, application]
+mainframe:
+  name: Mainframe
+  icon: lucide/server
+  kind: external
+  usableIn: [marketecture, architecture]
+  tile: { short: "Mainframe", caption: "Large-scale transaction systems whose data is often reached through replication." }
+  description: Large-scale transaction systems whose data is often reached through replication.
+  tags: [source, legacy, mainframe]
+stream:
+  name: Event streams
+  icon: lucide/radio
+  kind: queue
+  usableIn: [marketecture, architecture]
+  tile: { short: "Stream", caption: "Continuous feeds of events from message brokers and streaming platforms." }
+  description: Continuous feeds of events from message brokers and streaming platforms.
+  tags: [source, streaming]
+files:
+  name: Files
+  icon: lucide/file-spreadsheet
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Files", caption: "Spreadsheets, CSV and other files on shares or in object storage." }
+  description: Spreadsheets, CSV and other files on shares or in object storage.
+  tags: [source, file]
+iceberg:
+  name: Apache Iceberg
+  icon: lucide/layers
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Iceberg", caption: "An open table format for large analytic tables in object storage." }
+  docs: https://iceberg.apache.org/
+  description: An open table format for large analytic tables in object storage.
+  tags: [target, lakehouse, open-format]
+database:
+  name: Database target
+  icon: lucide/cylinder
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Database", caption: "A relational database that receives replicated or prepared data." }
+  description: A relational database that receives replicated or prepared data.
+  tags: [target, database]
+lakehouse:
+  name: Lakehouse
+  icon: lucide/boxes
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Lakehouse", caption: "Lake storage with table management and SQL access on top." }
+  description: Lake storage with table management and SQL access on top.
+  tags: [target, lakehouse]
+warehouse:
+  name: Warehouse target
+  icon: lucide/table
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Warehouse", caption: "A data warehouse that receives modelled data for analysis." }
+  description: A data warehouse that receives modelled data for analysis.
+  tags: [target, warehouse]
+streaming:
+  name: Streaming target
+  icon: lucide/waypoints
+  kind: queue
+  usableIn: [marketecture, architecture]
+  tile: { short: "Streaming", caption: "A topic or stream that receives change events as they happen." }
+  description: A topic or stream that receives change events as they happen.
+  tags: [target, streaming]
+vector:
+  name: Vector store
+  icon: lucide/network
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "Vector", caption: "A store of embeddings that supports similarity search for AI retrieval." }
+  description: A store of embeddings that supports similarity search for AI retrieval.
+  tags: [target, vector, ai]
+file:
+  name: File target
+  icon: lucide/file-text
+  kind: datastore
+  usableIn: [marketecture, architecture]
+  tile: { short: "File", caption: "Files written to a share or to object storage." }
+  description: Files written to a share or to object storage.
+  tags: [target, file]

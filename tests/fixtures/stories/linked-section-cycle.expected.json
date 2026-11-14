@@ -1,0 +1,66 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-l",
+        "type": "slide",
+        "title": "Loop",
+        "line": 22,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-loop",
+        "kind": "owned",
+        "title": "Loop",
+        "line": 7,
+        "link": null,
+        "scenes": [
+          "s-l",
+          "in-again"
+        ],
+        "details": [],
+        "exits": [],
+        "inputs": {}
+      },
+      {
+        "id": "in-again",
+        "kind": "linked",
+        "title": "Again",
+        "line": 11,
+        "link": "loop#se-loop",
+        "scenes": [],
+        "details": [],
+        "exits": [],
+        "inputs": {}
+      }
+    ],
+    "connections": [],
+    "routes": [
+      {
+        "id": "rt-l",
+        "title": "All",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "se-loop"
+        ],
+        "optional": [],
+        "line": 16
+      }
+    ],
+    "defaultRoute": "rt-l",
+    "layout": {}
+  },
+  "diagnostics": []
+}

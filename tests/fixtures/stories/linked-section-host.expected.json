@@ -1,0 +1,112 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 31,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 34,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-first",
+        "kind": "linked",
+        "title": "Governance (first pass)",
+        "line": 7,
+        "link": "lib#se-gov",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-close"
+          }
+        ],
+        "inputs": {}
+      },
+      {
+        "id": "in-recap",
+        "kind": "linked",
+        "title": "Governance (recap)",
+        "line": 12,
+        "link": "lib#se-gov",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-close"
+          }
+        ],
+        "inputs": {}
+      },
+      {
+        "id": "in-loop",
+        "kind": "linked",
+        "title": "A cycle",
+        "line": 17,
+        "link": "loop#se-loop",
+        "scenes": [],
+        "details": [],
+        "exits": [],
+        "inputs": {}
+      }
+    ],
+    "connections": [],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "in-first",
+          "s-close",
+          "in-recap"
+        ],
+        "optional": [],
+        "line": 22
+      },
+      {
+        "id": "rt-cycle",
+        "title": "Cycle",
+        "audience": null,
+        "default": false,
+        "implicit": false,
+        "stops": [
+          "in-loop"
+        ],
+        "optional": [],
+        "line": 26
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

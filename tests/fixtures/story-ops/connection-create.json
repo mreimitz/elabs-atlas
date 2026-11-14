@@ -1,0 +1,20 @@
+{
+  "description": "Create a labelled Go-to connection.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "createConnection",
+      "id": "cn-back",
+      "from": "sc-detail",
+      "to": "sc-arch",
+      "meaning": "goto",
+      "label": "Back to the architecture"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-create.after.md",
+  "previews": [
+    "New Go to connection cn-back from \"Detail: lineage\" (sc-detail) to \"The architecture\" (sc-arch), labelled \"Back to the architecture\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

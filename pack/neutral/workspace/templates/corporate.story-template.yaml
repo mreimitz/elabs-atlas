@@ -1,0 +1,473 @@
+# Atlas story design `corporate` of the neutral organization pack (DG-357): the slide look an
+# installation without an organization pack starts with. Its colours are the default light and
+# dark themes of the shared component tokens (the token package's light and dark schemes,
+# converted from oklch to hex); its artwork is drawn for it (pack/neutral/decorations/). The file
+# keeps the key and name `corporate`, the design every pack seeds as its default story design
+# (scripts/build-managed.mjs STARTER_DEFAULT_STORY_DESIGN), so a story naming `template:
+# corporate` opens on either pack. Schema: schema/story-template.v1.json. Role names are fixed by
+# Atlas; the values are this design's.
+template: corporate
+version: 1.0.0
+theme: corporate
+description: The neutral slide look on the default light and dark component theme.
+canvas: { width: 1920, height: 1080 }
+fonts:
+  family: Inter
+  weights: { light: 300, regular: 400, medium: 500, bold: 600 }
+
+# One token set from the component theme; the dark layouts are a second surface on the same roles.
+tokens:
+  surface: "#F9FAFB" # light background
+  surface-alt: "#F0F2F4" # light surface-muted
+  surface-dark: "#15191E" # dark background
+  surface-dark-deep: "#0E1217" # dark sidebar
+  ink: "#414853" # light foreground-2
+  ink-strong: "#272E38" # light foreground
+  ink-inverse: "#EDEFF1" # dark foreground
+  accent: "#4F5A00" # light primary-text
+  accent-2: "#006696" # light info-text
+  highlight: "#D0E268" # primary
+  contrast: "#73AAD3" # chart-2
+  muted: "#5F646A" # light muted-foreground
+  link: "#006696" # light info-text
+  link-visited: "#414853" # light foreground-2
+
+# Canvas px.
+scale:
+  display: 88
+  title: 64
+  subtitle: 44
+  lead: 44
+  body: 34
+  card-title: 32
+  card-body: 28
+  small: 24
+  micro: 22
+  stat: 88
+
+surfaces:
+  dark:
+    { background: surface-dark, ink: ink-inverse, title: ink-inverse, subtitle: contrast, iconBase: ink-inverse, iconAccent: highlight, keyPhrase: highlight }
+  light:
+    { background: surface, ink: ink, title: ink-strong, subtitle: accent, iconBase: muted, iconAccent: accent }
+  accent: { background: accent, ink: ink-inverse, keyPhrase: ink-inverse }
+  accent-2: { background: accent-2, ink: ink-inverse, keyPhrase: ink-inverse }
+  highlight: { background: highlight, ink: surface-dark, title: surface-dark, keyPhrase: surface-dark }
+defaultSurface: dark
+
+# Every text pair holds 4.5:1. The lime highlight and the chart blue are for the dark surface and
+# take dark ink as a fill; the olive accent and the muted grey are for the light surface only.
+contrast:
+  minimum: 4.5
+  allowed:
+    - { ink: [ink-inverse], on: [accent, accent-2, muted, surface-dark, surface-dark-deep] }
+    - { ink: [highlight, contrast], on: [surface-dark, surface-dark-deep] }
+    - { ink: [surface-dark], on: [highlight, contrast] }
+  forbidden:
+    - { ink: [ink, muted], on: [accent, accent-2] }
+    - { ink: [accent, muted], on: [surface-dark, surface-dark-deep] }
+    - { ink: [highlight, contrast], on: [surface, surface-alt] }
+    - { ink: [ink-inverse], on: [highlight, contrast] }
+
+# Fixed zones, canvas px: three corner ticks top right, the footers and the page number on the
+# 112 px margin. No logo: the neutral pack names none.
+fixed:
+  ticks: { x: 1592, y: 56, w: 216, h: 24, artwork: corner-ticks }
+  footnote: { x: 112, y: 1012, w: 1180, h: 30, text: footnote }
+  confidentiality: { x: 112, y: 1044, w: 1180, h: 24, text: confidentiality }
+  page-number: { x: 1568, y: 1012, w: 240, h: 48, text: page-number }
+
+# The artwork of pack/neutral/decorations/design.yaml. `width` is a panel's drawn width, its
+# file's own shape at the canvas height; `clearOfFooter` fades a piece out above the footer band;
+# `clearOfCustomerLogo` fades a cover's art out under a customer logo, only on a slide that has one.
+artwork:
+  corner-ticks: { ref: design/deck-corner-ticks, anchor: right, flip: false, description: "Three short ticks in the top-right corner." }
+  cover-arcs: { ref: design/deck-cover-arcs, anchor: right, flip: false, width: 900, clearOfFooter: true, clearOfCustomerLogo: true }
+  cover-tiles: { ref: design/deck-cover-tiles, anchor: right, flip: false, width: 800, clearOfFooter: true, clearOfCustomerLogo: true }
+  section-bars: { ref: design/deck-section-bars, anchor: right, flip: false, width: 720, clearOfFooter: true }
+  section-ring: { ref: design/deck-section-ring, anchor: right, flip: false, width: 760, clearOfFooter: true }
+  agenda-band: { ref: design/deck-agenda-band, anchor: left, flip: false, width: 560 }
+  end-arcs: { ref: design/deck-cover-arcs, anchor: right, flip: false, width: 900, clearOfFooter: true }
+  end-tiles: { ref: design/deck-cover-tiles, anchor: right, flip: false, width: 800, clearOfFooter: true }
+  appendix-lines: { ref: design/deck-appendix-lines, anchor: right, flip: false, width: 1200, clearOfFooter: true }
+
+# Regions with their slot schema and geometry (`at`, canvas px). Text starts on the 112 px margin.
+layouts:
+  cover:
+    description: Opening slide with the presentation title, optional subtitle, presenter and date; customer logo top right.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    artwork: [cover-arcs, cover-tiles]
+    # The art runs the top edge, so no corner ticks.
+    fixed:
+      ticks: false
+    main: null
+    regions:
+      # Four display lines: a title of 70 characters wraps to four at this width.
+      title: { type: inline, required: true, max: 70, lines: 4, at: { x: 112, y: 260, w: 880, h: 408 } }
+      subtitle: { type: inline, max: 80, at: { x: 112, y: 692, w: 880, h: 60 } }
+      presenter: { type: lines, max: 2, each: 40, at: { x: 112, y: 820, w: 880, h: 88 } }
+      date: { type: inline, max: 30, at: { x: 112, y: 928, w: 880, h: 44 } }
+      customer-logo: { type: image, at: { x: 1388, y: 64, w: 420, h: 120 } }
+  section:
+    description: Section divider with a large title and a short kicker.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    artwork: [section-bars, section-ring]
+    fixed:
+      ticks: false
+    main: kicker
+    regions:
+      title: { type: inline, required: true, max: 50, at: { x: 112, y: 400, w: 960, h: 232 } }
+      kicker: { type: inline, max: 120, at: { x: 112, y: 656, w: 960, h: 140 } }
+  agenda:
+    description: Three to six numbered agenda entries beside the agenda band.
+    density: [light, medium]
+    surface: light
+    surfaces: [light]
+    artwork: [agenda-band]
+    # The footers start past the band.
+    fixed:
+      footnote: { x: 688, w: 840 }
+      confidentiality: { x: 688, w: 840 }
+    main: items
+    regions:
+      items: { type: list, required: true, min: 3, max: 6, at: { x: 688, y: 136, w: 1120, h: 760 } }
+  title-content:
+    description: Title, one-line subtitle and a content area; the default for almost every slide.
+    density: [light, medium, heavy]
+    surface: dark
+    surfaces: [dark, light]
+    main: content
+    regions: &title-content-regions
+      title: { type: inline, required: true, max: 60, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 1696, h: 100 } }
+      subtitle: { type: inline, max: 90, lines: 1, at: { x: 112, y: 196, w: 1696, h: 64 } }
+      content:
+        type: blocks
+        required: true
+        positionable: true
+        allow: [markdown, primitives, embeds, html, box]
+        maxBoxes: 8
+        at: { x: 112, y: 296, w: 1696, h: 664 }
+  title-content-light:
+    description: The title-content layout on the light surface.
+    density: [light, medium, heavy]
+    surface: light
+    surfaces: [light]
+    main: content
+    regions: *title-content-regions
+  title-2-content:
+    description: Title, subtitle and two content columns of equal width.
+    density: [medium, heavy]
+    surface: dark
+    surfaces: [dark, light]
+    main: null
+    regions:
+      title: { type: inline, required: true, max: 60, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 1696, h: 100 } }
+      subtitle: { type: inline, max: 90, lines: 1, at: { x: 112, y: 196, w: 1696, h: 64 } }
+      left:
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 8, at: { x: 112, y: 296, w: 800, h: 664 } }
+      right:
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 8, at: { x: 1008, y: 296, w: 800, h: 664 } }
+  title-content-image:
+    description: Title, subtitle and content on the left, one full-bleed image or diagram figure on the right.
+    density: [light, medium]
+    surface: dark
+    surfaces: [dark, light]
+    # The image fills the right half, where the ticks would sit.
+    fixed:
+      ticks: false
+    main: content
+    regions:
+      title: { type: inline, required: true, max: 40, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 800, h: 180 } }
+      subtitle: { type: inline, max: 110, lines: 1, at: { x: 112, y: 276, w: 800, h: 120 } }
+      content:
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 8, at: { x: 112, y: 440, w: 800, h: 520 } }
+      image: { type: image, required: true, at: { x: 1008, y: 0, w: 912, h: 1080 } }
+  image:
+    description: One full-bleed figure or screenshot.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    fixed:
+      ticks: false
+    main: image
+    regions:
+      image: { type: image, required: true, at: { x: 0, y: 0, w: 1920, h: 1080 } }
+  quote:
+    description: One quotation in large type with attribution, on the highlight, the dark or the light surface.
+    density: [light]
+    surface: highlight
+    surfaces: [highlight, dark, light]
+    main: quote
+    regions:
+      quote: { type: inline, required: true, max: 180, lines: 4, at: { x: 360, y: 256, w: 1200, h: 448 } }
+      attribution: { type: inline, required: true, max: 80, at: { x: 360, y: 736, w: 1200, h: 64 } }
+  end:
+    description: Closing slide with a call to action and a contact line.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    artwork: [end-arcs, end-tiles]
+    fixed:
+      ticks: false
+    main: null
+    regions:
+      cta: { type: inline, required: true, max: 50, at: { x: 112, y: 640, w: 880, h: 80 } }
+      contact: { type: inline, max: 60, at: { x: 112, y: 744, w: 880, h: 64 } }
+  appendix:
+    description: Appendix divider with one title under the appendix lines.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    artwork: [appendix-lines]
+    fixed:
+      ticks: false
+    main: null
+    regions:
+      title: { type: inline, required: true, max: 50, at: { x: 112, y: 640, w: 880, h: 180 } }
+  freeform:
+    description: Title and a free canvas for hub illustrations and hand-composed slides; no subtitle.
+    density: [medium, heavy]
+    surface: dark
+    surfaces: [dark, light]
+    main: canvas
+    regions:
+      title: { type: inline, required: true, max: 60, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 1696, h: 100 } }
+      canvas:
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 16, at: { x: 112, y: 216, w: 1696, h: 744 } }
+
+# The primitives Atlas's story compiler knows; tones name roles. `parents`: primitive ids,
+# @region (directly in a region) or box.
+primitives:
+  card:
+    form: container
+    attributes:
+      title: { type: string, max: 48 }
+      icon: { type: icon }
+      tone: { type: enum, values: [accent-2, accent, contrast, neutral], default: accent-2 }
+    body: { max: 220, bullets: 5 }
+    parents: [card-row, "@region", column, box]
+  card-row:
+    form: container
+    attributes:
+      cols: { type: int, min: 2, max: 4 }
+      band: { type: string, max: 60 }
+    children: { of: [card], min: 2 }
+    crowd: 4
+    parents: ["@region", column, box]
+  stat:
+    form: leaf
+    attributes:
+      value: { type: string, max: 12, required: true }
+      label: { type: string, max: 60 }
+      kicker: { type: string, max: 12 }
+      sublabel: { type: string, max: 50 }
+      icon: { type: icon }
+      tone: { type: enum, values: [accent, highlight, contrast], default: accent }
+    perSlide: 6
+    parents: [stat-grid, "@region", column, box]
+  stat-card:
+    form: container
+    attributes:
+      value: { type: string, max: 12, required: true }
+      label: { type: string, max: 60 }
+      kicker: { type: string, max: 12 }
+      sublabel: { type: string, max: 50 }
+      icon: { type: icon }
+      logo: { type: image }
+      tone: { type: enum, values: [accent, highlight, contrast], default: accent }
+    body: { max: 120 }
+    perSlide: 6
+    countsAs: stat
+    parents: [stat-grid]
+  stat-grid:
+    form: container
+    attributes:
+      cols: { type: int, min: 2, max: 3 }
+      rows: { type: int, min: 1, max: 2 }
+    children: { of: [stat, stat-card], min: 2, max: 6 }
+    parents: ["@region", column, box]
+  feature-list:
+    form: container
+    attributes:
+      columns: { type: int, min: 1, max: 2 }
+    children: { of: [feature], min: 2, max: 5 }
+    parents: ["@region", column, box]
+  feature:
+    form: container
+    attributes:
+      title: { type: string, max: 60 }
+      icon: { type: icon }
+    body: { max: 160 }
+    parents: [feature-list]
+  quote-panel:
+    form: container
+    attributes:
+      logo: { type: image }
+      name: { type: string, max: 40 }
+      role: { type: string, max: 60 }
+      tone: { type: enum, values: [accent, accent-2, dark], default: accent }
+    body: { max: 220 }
+    parents: ["@region", column, box]
+  comparison:
+    form: container
+    attributes:
+      left: { type: string, max: 32 }
+      right: { type: string, max: 32 }
+      highlight: { type: string, max: 72 }
+    children: { of: [side], min: 2, max: 2 }
+    parents: ["@region", column, box]
+  side:
+    form: container
+    attributes: {}
+    body: { bullets: 4 }
+    parents: [comparison]
+  logo-grid:
+    form: leaf
+    attributes:
+      cols: { type: int, min: 3, max: 7 }
+      logos: { type: image-list, max: 28 }
+    parents: ["@region", column, box]
+  step-list:
+    form: container
+    attributes:
+      direction: { type: enum, values: [row, column], default: row }
+    children: { of: [step], min: 3, max: 6 }
+    parents: ["@region", column, box]
+  step:
+    form: container
+    attributes:
+      title: { type: string, max: 40 }
+    body: { max: 120 }
+    parents: [step-list]
+  badge-list:
+    form: container
+    attributes:
+      separator: { type: enum, values: [none, plus], default: none }
+      labels: { type: boolean }
+    children: { of: [badge], min: 2, max: 5 }
+    parents: ["@region", column, box]
+  badge:
+    form: leaf
+    attributes:
+      icon: { type: icon }
+      title: { type: string, max: 40 }
+      text: { type: string, max: 90 }
+      label: { type: string, max: 12 }
+    parents: [badge-list]
+  timeline:
+    form: container
+    attributes: {}
+    children: { of: [milestone], min: 3, max: 6 }
+    parents: ["@region", column, box]
+  milestone:
+    form: container
+    attributes:
+      label: { type: string, max: 30 }
+      date: { type: string, max: 20 }
+    body: { max: 100 }
+    parents: [timeline]
+  columns:
+    form: container
+    attributes:
+      ratio: { type: enum, values: ["1:1", "2:1", "1:2", "3:2", "1:1:1"], default: "1:1" }
+    children: { of: [column], min: 2, max: 3 }
+    parents: ["@region", box]
+  column:
+    form: container
+    attributes: {}
+    parents: [columns]
+  callout:
+    form: container
+    attributes:
+      tone: { type: enum, values: [info, success, warning], default: info }
+      icon: { type: icon }
+    body: { max: 200 }
+    parents: ["@region", column, box]
+  band:
+    form: leaf
+    attributes:
+      text: { type: string, max: 70 }
+      tone: { type: enum, values: [accent], default: accent }
+    parents: ["@region", column, box]
+
+# The icon set a slide's icons come from and the source stroke colours of its two strokes: the
+# base stroke becomes --pr-icon-base, the accent stroke --pr-icon-accent.
+icons:
+  sets:
+    lucide:
+      strokes: { base: "#414853", accent: "#4F5A00" }
+  sizes: { sm: 32, md: 48, lg: 64 }
+
+motion:
+  transitions: [none, fade, slide, zoom]
+  animations: [appear, slide-up, grow]
+
+tones:
+  accents: [accent, accent-2, highlight, contrast]
+
+# Inputs of the generated class vocabulary. A fill takes the ink that holds 4.5:1 on it.
+vocabulary:
+  ink: [ink, ink-strong, ink-inverse, accent, accent-2, highlight, contrast, muted]
+  fills: { accent: ink-inverse, accent-2: ink-inverse, highlight: surface-dark, contrast: surface-dark, muted: ink-inverse }
+  surfaces: [dark, light]
+  panels:
+    card: { padding: 3, gap: 2, radius: 12 }
+  spacing: { 1: 8, 2: 16, 3: 24, 4: 32 }
+  grid: [2, 3]
+
+# The generic kinds Atlas ships: `outline` is the slides a new story of the kind starts with,
+# `fields` the front-matter fields it requires, `keyPhrase` the role of the title's ==key phrase==
+# and `pdf` its PDF style (customer drops internal parts).
+kinds:
+  customer-pitch:
+    description: A pitch to one customer; the customer's name is required.
+    fields: [customer]
+    defaultLayout: title-content
+    outline: [cover, agenda, title-content, title-content, title-content, end]
+    keyPhrase: accent
+    pdf: customer
+  solution-walkthrough:
+    description: A walk through one solution, how it is built and how it runs; the customer's name is required.
+    fields: [customer]
+    defaultLayout: title-content
+    outline: [cover, agenda, section, title-content, title-2-content, end]
+    keyPhrase: accent
+    pdf: customer
+  internal-update:
+    description: An update for colleagues; the team that gives it is required.
+    fields: [team]
+    defaultLayout: title-content-light
+    outline: [cover, agenda, title-content-light, title-content-light, title-content-light, end]
+    keyPhrase: accent
+    pdf: internal
+  from-document:
+    description: Slides drawn from one Markdown document; the source document is required.
+    fields: [source]
+    defaultLayout: title-content
+    outline: [cover, title-content, title-content, title-content, end]
+    keyPhrase: accent
+    pdf: customer
+
+# Inline parts: CSS a layout needs beyond its region geometry. Roles only.
+parts:
+  master:
+    css: |
+      p + ul, p + ol { margin-top: 8px; }
+  cover:
+    css: |
+      [data-region="title"] { font-weight: 600; letter-spacing: -0.01em; }
+  section:
+    css: |
+      [data-region="title"] { font-weight: 600; }
+      [data-region="kicker"] { line-height: 1.25; }
+  quote:
+    css: |
+      [data-region="quote"] { font-weight: 300; line-height: 1.25; }
+      [data-region="attribution"] { font-weight: 500; }
+  end:
+    css: |
+      [data-region="cta"] { color: var(--pr-r-title); font-weight: 600; }

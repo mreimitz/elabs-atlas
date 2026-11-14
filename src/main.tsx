@@ -1,0 +1,76 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { ThemeProvider } from "@elabs-ai/components-tokens";
+import {
+  LIGHT_THEME,
+  THEME_STORAGE_KEY,
+  appThemes,
+  installSchemeMarker,
+} from "./themes/app-theme";
+// Monaco's web workers for Vite (editor README); without it Monaco falls back to the main thread.
+import "./compat/monaco-environment";
+import "./index.css";
+import "./illustration/runtime/illustration-runtime.css"; // DG-173
+import "./illustration/runtime/illustration-motion.css"; // DG-183
+import { App } from "./app";
+import { SessionGate } from "./shell/sign-in-screen";
+import { ThemePreferenceSync } from "./shell/theme-preference";
+// DG-04: registers every vendored icon (public/icons/index.json) as a ServiceLogo mark.
+import { registerIconPacks } from "./icons/register-packs";
+import { AtlasAwareLink } from "./links";
+import { provideLinkLayer } from "./interaction/surface-link";
+import { parseRoute } from "./routes/use-hash";
+// DG-16: the text history, the unload guard and share links.
+import { guardUnload } from "./io/files";
+import { managedEditsUnsaved } from "./managed/editing/use-managed-editing";
+import { signInMoveKept } from "./managed/session-end";
+import { PageCacheProvider } from "./managed/page-cache";
+import { loadSharedDoc } from "./io/share-url";
+import { diagramStore } from "./state/diagram-store";
+import { installHistory, onHistoryKeyDown } from "./state/history";
+
+registerIconPacks();
+// The neutral `data-color-scheme` marker core CSS keys light and dark on follows the applied theme.
+installSchemeMarker();
+// DG-283: the Atlas surfaces draw the shared link layer (the published view hands in nothing).
+provideLinkLayer(AtlasAwareLink);
+
+function render() {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <ThemeProvider
+        themes={appThemes}
+        defaultTheme={LIGHT_THEME}
+        storageKey={THEME_STORAGE_KEY}
+      >
+        <ThemePreferenceSync />
+        <PageCacheProvider>
+          <SessionGate>
+            <App />
+          </SessionGate>
+        </PageCacheProvider>
+      </ThemeProvider>
+    </StrictMode>,
+  );
+}
+
+// DG-16: a share link (`#doc=…`) replaces the seed before the first render; the history
+// starts after it, so the shared document is where Undo stops.
+void loadSharedDoc().then(() => {
+  installHistory();
+  window.addEventListener("keydown", (event) => {
+    if (parseRoute(window.location.hash).kind !== "view")
+      onHistoryKeyDown(event);
+  });
+  guardUnload(() => {
+    // A standalone picture is clean, but opening one must not discard retained unsaved text.
+    const { text, loadedText } = diagramStore.get();
+    // A managed document whose edits could not be saved holds them in memory only, even
+    // while another document is shown.
+    // A Markdown document's edits are not in this store: its session status says if they are
+    // pending, in flight or failed (`managedEditsUnsaved`).
+    return text !== loadedText || managedEditsUnsaved();
+    // DG-278: the sign-in after a session ended, every unsaved text kept in this tab.
+  }, signInMoveKept);
+  render();
+});

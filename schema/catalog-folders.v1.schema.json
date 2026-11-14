@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas catalog folder contracts v1",
+  "$ref": "#/$defs/hierarchy",
+  "$defs": {
+    "path": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?:/[a-z0-9][a-z0-9-]{0,63}){0,7}$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[^/\\\\\\u0000-\\u001f]+$"
+    },
+    "hierarchy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "folders", "entries"],
+      "properties": {
+        "version": { "const": 1 },
+        "folders": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/path" },
+          "additionalProperties": { "$ref": "#/$defs/label" }
+        },
+        "entries": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/path" }
+        },
+        "roots": {
+          "description": "Top-level catalog folders in display order. A root with group: true names no vendor and holds every vendor not listed as a root. Display only: reference paths stay catalog/<vendor>/...",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+              },
+              "label": { "$ref": "#/$defs/label" },
+              "group": { "type": "boolean" }
+            }
+          }
+        },
+        "labels": {
+          "description": "Display names of vendor roots.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+          },
+          "additionalProperties": { "$ref": "#/$defs/label" }
+        }
+      }
+    },
+    "createRequest": {
+      "type": "object",
+      "required": ["parent", "name", "revision"],
+      "additionalProperties": false,
+      "properties": {
+        "parent": { "$ref": "#/$defs/path" },
+        "name": { "$ref": "#/$defs/label" },
+        "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "createResponse": {
+      "type": "object",
+      "required": ["path", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "label": { "$ref": "#/$defs/label" }
+      }
+    }
+  }
+}

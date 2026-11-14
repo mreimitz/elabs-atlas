@@ -1,0 +1,18 @@
+{
+  "description": "Pin a template version in an envelope story: the new key goes before story:, nothing else changes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setFrontmatter",
+      "set": {
+        "templateVersion": "0.1.0-fixture"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/frontmatter-pin-envelope.after.md",
+  "previews": [
+    "Front matter: template-version set."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

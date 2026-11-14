@@ -1,0 +1,7 @@
+name: Bad Slug
+slug: Acme_Cloud
+people:
+  Product Manager:
+    - subject: 8f3a0000-0000-4000-8000-000000000001
+attributes:
+  Life Cycle: GA

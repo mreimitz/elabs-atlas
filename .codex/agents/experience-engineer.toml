@@ -1,0 +1,4 @@
+name = "experience-engineer"
+description = "Implement bounded Atlas UI, canvas, lens, story, accessibility, or offline viewer changes when delegated."
+developer_instructions = """
+Read `.claude/agents/experience-engineer.md` and follow it; it is the single definition of this role. Read `AGENTS.md` and `.claude/CLAUDE.md` for project rules."""

@@ -1,0 +1,1153 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildManaged,
+  checkEngineImports,
+  managedBuildBoundary,
+  BACKUP_ONLY_MODULES,
+  DEVELOPMENT_ONLY_MODULES,
+  OPS_DATA_FILES,
+  OPS_DEPENDENCIES,
+  OPS_SCRIPTS,
+  RUNTIME_ALLOWLIST,
+  RUNTIME_DEPENDENCIES,
+  assertSafeRuntimeOutput,
+  opsImportAllowed,
+  runtimeImportGraph,
+  runtimePackageClosure,
+  runtimePackageFile,
+  stageManagedOps,
+  stageManagedRuntime,
+} from "../build-managed.mjs";
+import { loadAssets } from "../../server/managed/assets.mjs";
+
+const root = new URL("../../", import.meta.url);
+test("managed build ships the release catalog and starters and still refuses other private documents", () => {
+  const boundary = managedBuildBoundary();
+  const importer = fileURLToPath(new URL("src/state/diagram-store.ts", root));
+  const seed = boundary.resolveId(
+    "../../workspace/examples/lakehouse-aws.yaml?raw",
+    importer,
+  );
+  assert.match(boundary.load(seed), /Untitled/);
+  assert.doesNotMatch(boundary.load(seed), /Lakehouse on AWS/);
+  const catalogImporter = fileURLToPath(
+    new URL("src/catalog/release-catalog.ts", root),
+  );
+  // Release sources resolve normally (undefined = Vite's own resolution).
+  for (const source of [
+    "../../catalog/aws.yaml?raw",
+    "../../catalog/parts/generic.yaml?raw",
+    "../../catalog/.folders.yaml?raw",
+    "../../workspace/starters/process/approval.yaml?raw",
+  ])
+    assert.equal(
+      boundary.resolveId(source, catalogImporter),
+      undefined,
+      source,
+    );
+  // The catalog bundle is no longer replaced by an empty stub.
+  assert.equal(
+    boundary.resolveId("../catalog/catalog-bundle", importer),
+    undefined,
+  );
+  for (const source of [
+    "../../workspace/custom-secret.yaml?raw",
+    // A pack's own starter files are its check's (pack/<id>/checks/managed-packaging.test.mjs).
+    "../../catalog/README.md?raw",
+    "../../catalog/images/logo.png",
+    "../../catalog/parts/nested/x.yaml?raw",
+  ])
+    assert.throws(
+      () => boundary.resolveId(source, catalogImporter),
+      /private document/,
+      source,
+    );
+});
+
+test("managed module graph admits release sources only", () => {
+  const boundary = managedBuildBoundary();
+  for (const path of [
+    "workspace/secret.yaml",
+    "workspace/examples/lakehouse-aws.yaml",
+    "catalog/private.md",
+    "src/spec/__fixtures__/secret.yaml",
+  ])
+    assert.throws(
+      () =>
+        boundary.generateBundle.call({
+          getModuleIds: () => [fileURLToPath(new URL(path, root))],
+        }),
+      /private\/test module/,
+      path,
+    );
+  boundary.generateBundle.call({
+    getModuleIds: () =>
+      [
+        "src/style/profiles/atlas-clean.yaml",
+        "src/catalog/catalog-bundle.ts",
+        "catalog/aws.yaml",
+        "catalog/parts/generic.yaml",
+        "catalog/.folders.yaml",
+        "workspace/starters/erd/star.yaml",
+      ].map((path) => fileURLToPath(new URL(path, root)) + "?raw"),
+  });
+});
+
+test("failed managed rebuild invalidates prior provenance before viewer work", async () => {
+  const output = await mkdtemp(join(tmpdir(), "atlas-managed-build-test-"));
+  const marker = join(output, ".atlas-managed-build.json");
+  try {
+    await writeFile(marker, JSON.stringify({ version: 1, mode: "managed" }));
+    await assert.rejects(
+      buildManaged({
+        outDir: output,
+        viewerBuild: async () => {
+          await assert.rejects(readFile(marker), { code: "ENOENT" });
+          throw new Error("viewer-build-failed");
+        },
+      }),
+      /viewer-build-failed/,
+    );
+    await assert.rejects(readFile(marker), { code: "ENOENT" });
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+test("ordinary build output is refused before its local data can be served", async () => {
+  const output = await mkdtemp(join(tmpdir(), "atlas-local-build-test-"));
+  try {
+    await writeFile(join(output, "index.html"), '<div id="root"></div>');
+    await writeFile(
+      join(output, "local.js"),
+      'export const text="private-local-workspace-data";',
+    );
+    await assert.rejects(
+      loadAssets(output),
+      /Managed build marker is unavailable or invalid/,
+    );
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+const pathOf = (path) => fileURLToPath(new URL(path, root));
+// Every runtime module: the managed tree without the development-only and
+// backup-only modules.
+const managedModules = async () =>
+  (await readdir(pathOf("server/managed"), { recursive: true }))
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => join("server/managed", file))
+    .filter(
+      (file) =>
+        !DEVELOPMENT_ONLY_MODULES.includes(file) &&
+        !BACKUP_ONLY_MODULES.includes(file),
+    );
+const allowlisted = (file) =>
+  RUNTIME_ALLOWLIST.some((pattern) =>
+    pattern.endsWith("/")
+      ? file.startsWith(pattern)
+      : new RegExp(
+          "^" +
+            pattern
+              .split("**/")
+              .map((part) => part.replace(/\./g, "\\.").replace(/\*/g, "[^/]+"))
+              .join("(?:[^/]+/)*") +
+            "$",
+        ).test(file),
+  );
+
+test("runtime dependency allowlist matches the managed server imports and is production-only", async () => {
+  // The content engine is a gitignored build output: CI runs tests before
+  // any managed build, so the source graph records it as an artifact.
+  // stageManagedRuntime passes no artifacts and requires the built engine.
+  const engine = ".managed/content-engine.mjs";
+  const graph = await runtimeImportGraph(pathOf("./"), await managedModules(), {
+    artifacts: [engine],
+  });
+  assert.deepEqual(graph.artifacts, [engine]);
+  assert.ok(allowlisted(engine));
+  assert.ok(!graph.files.includes(engine));
+  assert.deepEqual(graph.packages, [...RUNTIME_DEPENDENCIES].sort());
+  assert.ok(graph.files.includes("schema/managed-api.v1.json"));
+  assert.ok(graph.files.includes("server/catalog-core.mjs"));
+  assert.ok(graph.files.includes("server/catalog-hierarchy.mjs"));
+  for (const file of graph.files)
+    assert.ok(allowlisted(file), `${file} is reached but not allowlisted`);
+  const manifest = JSON.parse(await readFile(pathOf("package.json"), "utf8"));
+  for (const name of RUNTIME_DEPENDENCIES) {
+    assert.ok(manifest.dependencies[name], name);
+    assert.equal(manifest.devDependencies?.[name], undefined, name);
+  }
+});
+
+test("development-only modules exist, are never staged and no runtime module reaches them", async () => {
+  assert.deepEqual(DEVELOPMENT_ONLY_MODULES, [
+    "server/managed/dev-identity.mjs",
+  ]);
+  for (const file of DEVELOPMENT_ONLY_MODULES) {
+    await readFile(pathOf(file), "utf8");
+    // Matched by the managed glob, so only the explicit exclusion keeps it out.
+    assert.ok(allowlisted(file), file);
+  }
+  const graph = await runtimeImportGraph(pathOf("./"), await managedModules(), {
+    artifacts: [".managed/content-engine.mjs"],
+  });
+  for (const file of DEVELOPMENT_ONLY_MODULES)
+    assert.ok(!graph.files.includes(file), `${file} is reached at runtime`);
+  // The development provider itself needs no package beyond the runtime set.
+  const development = await runtimeImportGraph(
+    pathOf("./"),
+    DEVELOPMENT_ONLY_MODULES,
+    { artifacts: [".managed/content-engine.mjs"] },
+  );
+  for (const name of development.packages)
+    assert.ok(RUNTIME_DEPENDENCIES.includes(name), name);
+});
+
+test("backup-only modules exist, are never staged and no runtime module reaches them", async () => {
+  assert.deepEqual(BACKUP_ONLY_MODULES, [
+    "server/managed/backup-export-services.mjs",
+    "server/managed/backup-store.mjs",
+  ]);
+  for (const file of BACKUP_ONLY_MODULES) {
+    await readFile(pathOf(file), "utf8");
+    // Matched by the managed glob, so only the explicit exclusion keeps it out.
+    assert.ok(allowlisted(file), file);
+  }
+  const graph = await runtimeImportGraph(pathOf("./"), await managedModules(), {
+    artifacts: [".managed/content-engine.mjs"],
+  });
+  for (const file of BACKUP_ONLY_MODULES)
+    assert.ok(!graph.files.includes(file), `${file} is reached at runtime`);
+  // The backup modules need no package beyond the runtime set.
+  const backup = await runtimeImportGraph(pathOf("./"), BACKUP_ONLY_MODULES, {
+    artifacts: [".managed/content-engine.mjs"],
+  });
+  for (const name of backup.packages)
+    assert.ok(RUNTIME_DEPENDENCIES.includes(name), name);
+});
+
+test("runtime import graph refuses missing or escaping modules", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-runtime-graph-"));
+  try {
+    await mkdir(join(base, "server"), { recursive: true });
+    await writeFile(join(base, "server/a.mjs"), 'import "./missing.mjs";\n');
+    await assert.rejects(
+      runtimeImportGraph(base, ["server/a.mjs"]),
+      /import is missing: server\/missing\.mjs/,
+    );
+    await writeFile(
+      join(base, "server/a.mjs"),
+      'export { x } from "../../outside.mjs";\n',
+    );
+    await assert.rejects(
+      runtimeImportGraph(base, ["server/a.mjs"]),
+      /leaves the runtime/,
+    );
+    await writeFile(
+      join(base, "server/a.mjs"),
+      [
+        'import pg from "pg";',
+        'import A from "ajv/dist/2020.js";',
+        'import "node:fs";',
+        'import process from "process";',
+        'const load = () => import("./b.mjs");',
+        "",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(base, "server/b.mjs"),
+      'export * from "@scope/x/y";\n',
+    );
+    assert.deepEqual(await runtimeImportGraph(base, ["server/a.mjs"]), {
+      files: ["server/a.mjs", "server/b.mjs"],
+      packages: ["@scope/x", "ajv", "pg"],
+      artifacts: [],
+    });
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("managed build refuses a content engine that names a module it does not carry", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-engine-graph-"));
+  const engine = join(base, ".managed/content-engine.mjs");
+  try {
+    await mkdir(dirname(engine), { recursive: true });
+    // React's development build quotes this line in a warning; staging reads
+    // it as a literal dynamic import, so the managed build must refuse it.
+    await writeFile(
+      engine,
+      "const hint = \"const MyComponent = lazy(() => import('./MyComponent'))\";\n",
+    );
+    await assert.rejects(
+      checkEngineImports(base),
+      /import is missing: \.managed\/MyComponent/,
+    );
+    await writeFile(engine, 'import "jsdom";\n');
+    await assert.rejects(
+      checkEngineImports(base),
+      /Content engine imports undeclared packages: jsdom/,
+    );
+    await writeFile(engine, 'import { Buffer } from "node:buffer";\n');
+    assert.deepEqual((await checkEngineImports(base)).files, [
+      ".managed/content-engine.mjs",
+    ]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("runtime package copy drops nested installs, dotfiles and test directories", () => {
+  for (const path of [
+    "",
+    "package.json",
+    "dist/index.js",
+    "lib/test.js",
+    "src/testing/x.js",
+  ])
+    assert.equal(runtimePackageFile(path), true, path);
+  for (const path of [
+    ".github",
+    ".github/workflows/ci.yml",
+    ".env",
+    "lib/.secret",
+    "node_modules/x/index.js",
+    "test/index.js",
+    "tests",
+    "spec/a.js",
+    "benchmark/run.js",
+  ])
+    assert.equal(runtimePackageFile(path), false, path);
+});
+
+async function writeTree(base, files) {
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(dirname(join(base, file)), { recursive: true });
+    await writeFile(join(base, file), text);
+  }
+}
+const listTree = async (base) =>
+  (await readdir(base, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(base, join(entry.parentPath, entry.name)))
+    .sort();
+const pkg = (name, extra = {}) =>
+  JSON.stringify({ name, version: "1.0.0", ...extra });
+
+test("staged runtime contains only the allowlist and the runtime package closure", async () => {
+  const source = await mkdtemp(join(tmpdir(), "atlas-runtime-source-"));
+  const output = await mkdtemp(join(tmpdir(), "atlas-runtime-output-"));
+  // The staging reads ATLAS_PACK; this tree's pack is the made-up "acme", whatever pack the run has.
+  const outerPack = process.env.ATLAS_PACK;
+  process.env.ATLAS_PACK = "acme";
+  try {
+    await writeTree(source, {
+      "package.json": JSON.stringify({
+        dependencies: Object.fromEntries(
+          RUNTIME_DEPENDENCIES.map((name) => [name, "1.0.0"]),
+        ),
+        devDependencies: { vite: "1.0.0" },
+      }),
+      "dist/.atlas-managed-build.json": '{"version":1,"mode":"managed"}\n',
+      "dist/index.html": '<div id="root"></div>',
+      // DG-357: a pack piece over a base slug, as the managed build wrote it (writeReleaseIcons);
+      // the image ships the built file, never the base one in public/.
+      "dist/icons/design/swoosh.svg": "<svg id='pack'/>\n",
+      "public/icons/design/swoosh.svg": "<svg id='base'/>\n",
+      ".managed/content-engine.mjs": 'import b from "buffer";\n',
+      "schema/managed-api.v1.json": "{}",
+      "schema/arch-diagram.v1.schema.json": "{}",
+      "server/authoring-guidance.mjs":
+        "export const AUTHORING_RULES = 'test';\n",
+      "server/catalog-core.mjs": "export const c = 1;\n",
+      "server/catalog-hierarchy.mjs": "export const h = 1;\n",
+      "server/compose-edits.mjs": "export const e = 1;\n",
+      "server/tables-and-keys-erd.mjs": "export const q = 1;\n",
+      "server/session.mjs": "export const local = 1;\n",
+      "server/managed/start.mjs": [
+        'import "./routes/index.mjs";',
+        'import c from "../../schema/managed-api.v1.json" with { type: "json" };',
+        'import "../catalog-hierarchy.mjs";',
+        "",
+      ].join("\n"),
+      "server/managed/routes/index.mjs": [
+        'import pg from "pg";',
+        'import "yaml";',
+        'import "openid-client";',
+        'import "ajv/dist/2020.js";',
+        'import "ajv-formats";',
+        "",
+      ].join("\n"),
+      "server/managed/migrations/001-foundation.sql": "select 1;\n",
+      "server/managed/migrations/notes.md": "private\n",
+      "server/managed/content-engine-entry.ts": "export {};\n",
+      "server/managed/start.test.mjs": "private\n",
+      // Development-only: present in the source tree, never staged.
+      "server/managed/dev-identity.mjs":
+        'import "./routes/index.mjs";\nexport const flag = "ATLAS_DEV_IDENTITY";\n',
+      "server/managed/.env": "SECRET=1\n",
+      "workspace/secret.yaml": "secret\n",
+      // DG-109: starter YAML (and DG-140 template Markdown) is staged; thumbnails,
+      // dot files, other text and every other workspace directory are not.
+      "workspace/examples/lakehouse.yaml": "title: Lakehouse\n",
+      "workspace/examples/lakehouse.thumb.png": "png\n",
+      "workspace/examples/.hidden.yaml": "title: Hidden\n",
+      "workspace/examples/notes.md": "private\n",
+      "workspace/templates/landscape.yaml": "title: Landscape\n",
+      // DG-140: the templates group also stages Markdown document templates.
+      "workspace/templates/design.md": "# Design\n",
+      "workspace/templates/.hidden.md": "private\n",
+      "workspace/components/Quark/SaaS/answers.yaml": "title: Answers\n",
+      "workspace/components/.gitkeep": "",
+      "workspace/diagrams/mine.yaml": "title: Mine\n",
+      "workspace/starters/erd/star.yaml": "title: Star\n",
+      // DG-263: the Atlas project is staged from its sources: the project file
+      // and about text, the releases written from the release notes, the logo,
+      // and gallery pictures only; nothing else under src/ or public/.
+      "src/settings/atlas-project/project.yaml": "name: Atlas\nslug: atlas\n",
+      "src/settings/atlas-project/about.md": "About\n",
+      "src/settings/atlas-project/gallery/board.png": "png\n",
+      "src/settings/atlas-project/gallery/notes.txt": "private\n",
+      "src/settings/atlas-project/gallery/.hidden.png": "private\n",
+      "src/settings/atlas-project/notes.md": "private\n",
+      "src/settings/release-notes.ts":
+        'export const RELEASE_NOTES = [{ version: "1.0.0", date: "2026-01-02", title: "First", changes: [{ type: "new", text: "A thing" }] }];\n',
+      "src/settings/release-notes-document.ts": await readFile(
+        new URL("src/settings/release-notes-document.ts", root),
+        "utf8",
+      ),
+      // DG-309: the release document's labels (shared with the About tab).
+      "src/settings/release-timeline-labels.ts": await readFile(
+        new URL("src/settings/release-timeline-labels.ts", root),
+        "utf8",
+      ),
+      "src/settings/secret.ts": "export const s = 1;\n",
+      // DG-348: the starter project's logo is the active pack's light logo piece.
+      ...Object.fromEntries(
+        ["neutral", "acme"].map((id) => [
+          `pack/${id}/pack.json`,
+          JSON.stringify({
+            contract: 1,
+            id,
+            organization: { name: id, shortName: id },
+            product: { name: "Atlas", wording: {} },
+            theme: {
+              schemes: { light: "light", dark: "dark" },
+              storagePrefix: id,
+            },
+            // DG-348: the starter products are the active pack's data.
+            starters:
+              id === "acme"
+                ? {
+                    productGroups: {
+                      analytics: "Analytics",
+                      "data-integration": "Data Integration",
+                    },
+                    products: [
+                      {
+                        path: "analytics/quark-cloud",
+                        // The pack's catalog.entryUpgrade: the one entry that
+                        // stages entry.yaml (starterCatalogEntries).
+                        entry: "acme/acme-cloud",
+                      },
+                      {
+                        path: "analytics/quark-cloud/quark-answers",
+                        entry: "quark/answers",
+                      },
+                      {
+                        path: "analytics/quark-cloud/quark-analytics",
+                        entry: "quark/cloud",
+                        name: "Quark Analytics",
+                      },
+                      {
+                        path: "analytics/quark-cloud/quark-automate",
+                        entry: "quark/automate",
+                      },
+                      {
+                        path: "data-integration/quark-flow-cloud",
+                        entry: "quark/flow-cloud",
+                      },
+                    ],
+                  }
+                : {},
+            // The starter products' entry.yaml list comes from this, not from core.
+            catalog:
+              id === "acme"
+                ? { entryUpgrade: { vendor: "acme", entry: "acme-cloud" } }
+                : {},
+            decorations:
+              id === "acme"
+                ? {
+                    catalog: "decorations/design.yaml",
+                    artwork: "decorations/artwork",
+                    logo: { light: "slide-logo" },
+                  }
+                : {},
+          }),
+        ]),
+      ),
+      "pack/acme/decorations/design.yaml": "slide-logo:\n  name: Logo\n",
+      "pack/acme/decorations/artwork/slide-logo.svg": "<svg/>\n",
+      "public/icons/design/other.svg": "<svg/>\n",
+      // DG-259: the starter products are staged from the release catalog's entries and
+      // their shipped icons; `entry.yaml` only for an entry the seed may add.
+      "catalog/acme.yaml": [
+        "# The vendor of the pack's catalog.entryUpgrade entry",
+        "acme-cloud:",
+        "  name: Quark Cloud",
+        "  description: The platform.",
+        "  icon: quark/logo",
+        "  docs: https://help.example/cloud",
+        "",
+      ].join("\n"),
+      "catalog/quark.yaml": [
+        "# Quark",
+        "answers:",
+        "  name: Quark Answers",
+        "  description: Answers.",
+        "cloud:",
+        "  name: Quark Cloud Analytics",
+        "  description: Analytics.",
+        "automate:",
+        "  name: Quark Automate",
+        "  description: Automation.",
+        "flow-cloud:",
+        "  name: Quark Flow Cloud",
+        "  description: Integration.",
+        "",
+      ].join("\n"),
+      "public/icons/quark/logo.svg": "<svg>logo</svg>\n",
+      "public/icons/quark/answers.svg": "<svg/>\n",
+      "public/icons/quark/cloud.svg": "<svg/>\n",
+      "public/icons/quark/automate.svg": "<svg/>\n",
+      "public/icons/quark/flow-cloud.svg": "<svg/>\n",
+      ".env": "SECRET=1\n",
+      "node_modules/vite/package.json": pkg("vite"),
+      "node_modules/pg/package.json": pkg("pg", {
+        dependencies: { "pg-types": "1" },
+        peerDependencies: { "pg-native": "1" },
+      }),
+      "node_modules/pg/index.js": "",
+      "node_modules/pg/.github/ci.yml": "",
+      "node_modules/pg/test/a.js": "",
+      "node_modules/pg-types/package.json": pkg("pg-types"),
+      "node_modules/yaml/package.json": pkg("yaml"),
+      "node_modules/openid-client/package.json": pkg("openid-client", {
+        dependencies: { jose: "1" },
+      }),
+      "node_modules/jose/package.json": pkg("jose"),
+      "node_modules/ajv/package.json": pkg("ajv"),
+      "node_modules/ajv-formats/package.json": pkg("ajv-formats", {
+        peerDependencies: { ajv: "1" },
+      }),
+    });
+    const result = await stageManagedRuntime({ outDir: output, from: source });
+    assert.deepEqual(
+      [...result.packages].sort(),
+      [
+        "ajv-formats@1.0.0",
+        "ajv@1.0.0",
+        "jose@1.0.0",
+        "openid-client@1.0.0",
+        "pg-types@1.0.0",
+        "pg@1.0.0",
+        "yaml@1.0.0",
+      ].sort(),
+    );
+    assert.deepEqual(await listTree(output), [
+      ".managed/content-engine.mjs",
+      "dist/.atlas-managed-build.json",
+      "dist/icons/design/swoosh.svg",
+      "dist/index.html",
+      "node_modules/ajv-formats/package.json",
+      "node_modules/ajv/package.json",
+      "node_modules/jose/package.json",
+      "node_modules/openid-client/package.json",
+      "node_modules/pg-types/package.json",
+      "node_modules/pg/index.js",
+      "node_modules/pg/package.json",
+      "node_modules/yaml/package.json",
+      "schema/managed-api.v1.json",
+      "server/authoring-guidance.mjs",
+      "server/catalog-core.mjs",
+      "server/catalog-hierarchy.mjs",
+      "server/compose-edits.mjs",
+      "server/managed/migrations/001-foundation.sql",
+      "server/managed/routes/index.mjs",
+      "server/managed/start.mjs",
+      "server/tables-and-keys-erd.mjs",
+      "starter-content/components/Quark/SaaS/answers.yaml",
+      // DG-323 A2: the shipped designs, generated from src/themes/corporate/.
+      "starter-content/designs/defaults.yaml",
+      "starter-content/designs/document-designs/plain.yaml",
+      "starter-content/designs/document-designs/whitepaper.yaml",
+      "starter-content/designs/themes/corporate.yaml",
+      "starter-content/examples/lakehouse.yaml",
+      "starter-content/products/analytics/group.yaml",
+      "starter-content/products/analytics/quark-cloud/entry.yaml",
+      "starter-content/products/analytics/quark-cloud/icon.svg",
+      "starter-content/products/analytics/quark-cloud/product.yaml",
+      "starter-content/products/analytics/quark-cloud/quark-analytics/icon.svg",
+      "starter-content/products/analytics/quark-cloud/quark-analytics/product.yaml",
+      "starter-content/products/analytics/quark-cloud/quark-answers/icon.svg",
+      "starter-content/products/analytics/quark-cloud/quark-answers/product.yaml",
+      "starter-content/products/analytics/quark-cloud/quark-automate/icon.svg",
+      "starter-content/products/analytics/quark-cloud/quark-automate/product.yaml",
+      "starter-content/products/data-integration/group.yaml",
+      "starter-content/products/data-integration/quark-flow-cloud/icon.svg",
+      "starter-content/products/data-integration/quark-flow-cloud/product.yaml",
+      "starter-content/projects/atlas/about.md",
+      "starter-content/projects/atlas/gallery/board.png",
+      "starter-content/projects/atlas/logo.svg",
+      "starter-content/projects/atlas/project.yaml",
+      "starter-content/projects/atlas/releases.md",
+      "starter-content/templates/design.md",
+      "starter-content/templates/landscape.yaml",
+    ]);
+    assert.equal(
+      await readFile(join(output, "dist/icons/design/swoosh.svg"), "utf8"),
+      "<svg id='pack'/>\n",
+    );
+    assert.equal(
+      await readFile(
+        join(output, "starter-content/projects/atlas/releases.md"),
+        "utf8",
+      ),
+      '---\nkind: release-notes\ntitle: "Atlas releases"\n---\n\n## 1.0.0 — 2026-01-02\n\nFirst\n\n- **New** A thing\n',
+      "the releases document written from the release notes",
+    );
+    assert.equal(
+      await readFile(
+        join(output, "starter-content/projects/atlas/logo.svg"),
+        "utf8",
+      ),
+      "<svg/>\n",
+    );
+    assert.equal(
+      await readFile(
+        join(
+          output,
+          "starter-content/products/analytics/quark-cloud/product.yaml",
+        ),
+        "utf8",
+      ),
+      "name: Quark Cloud\nslug: quark-cloud\nsummary: The platform.\ncatalog: catalog/acme/acme-cloud\nhelp: https://help.example/cloud\n",
+      "the product file written from the entry",
+    );
+    assert.equal(
+      await readFile(
+        join(
+          output,
+          "starter-content/products/analytics/quark-cloud/entry.yaml",
+        ),
+        "utf8",
+      ),
+      "acme-cloud:\n  name: Quark Cloud\n  description: The platform.\n  icon: quark/logo\n  docs: https://help.example/cloud\n",
+      "the entry's exact release text",
+    );
+    assert.equal(
+      await readFile(
+        join(output, "starter-content/products/analytics/quark-cloud/icon.svg"),
+        "utf8",
+      ),
+      "<svg>logo</svg>\n",
+      "the entry's own icon",
+    );
+    assert.equal(
+      await readFile(
+        join(output, "starter-content/examples/lakehouse.yaml"),
+        "utf8",
+      ),
+      "title: Lakehouse\n",
+      "staged byte for byte",
+    );
+
+    // A runtime module that imports a development-only module cannot be staged.
+    await writeTree(source, {
+      "server/managed/extra.mjs": 'import "./dev-identity.mjs";\n',
+    });
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /import is missing: server\/managed\/dev-identity\.mjs/,
+    );
+    await writeTree(source, {
+      "server/managed/extra.mjs":
+        'const load = () => import("./dev-identity.mjs");\n',
+    });
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /import is missing: server\/managed\/dev-identity\.mjs/,
+    );
+
+    // Backup-only modules are never staged, and a runtime module that
+    // imports one (statically or by a literal dynamic import) is refused
+    // with a clear message.
+    await writeTree(source, {
+      "server/managed/backup-export-services.mjs":
+        'import "./backup-store.mjs";\nexport const everyone = true;\n',
+      "server/managed/backup-store.mjs": 'import pg from "pg";\n',
+    });
+    await rm(join(source, "server/managed/extra.mjs"));
+    await stageManagedRuntime({ outDir: output, from: source });
+    for (const file of BACKUP_ONLY_MODULES)
+      assert.ok(!(await listTree(output)).includes(file), file);
+    for (const extra of [
+      'import { x } from "./backup-export-services.mjs";\n',
+      'const load = () => import("./backup-store.mjs");\n',
+    ]) {
+      await writeTree(source, { "server/managed/extra.mjs": extra });
+      await assert.rejects(
+        stageManagedRuntime({ outDir: output, from: source }),
+        /imports a backup-only module: server\/managed\/extra\.mjs -> server\/managed\/backup-/,
+      );
+    }
+    await writeTree(source, {
+      "server/managed/routes/extra.mjs":
+        'export * from "../backup-export-services.mjs";\n',
+    });
+    await rm(join(source, "server/managed/extra.mjs"));
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /imports a backup-only module: server\/managed\/routes\/extra\.mjs -> server\/managed\/backup-export-services\.mjs/,
+    );
+    await rm(join(source, "server/managed/routes/extra.mjs"));
+
+    // Undeclared runtime imports and incomplete builds are refused.
+    await writeTree(source, {
+      "server/managed/extra.mjs": 'import "left-pad";\n',
+    });
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /undeclared packages: left-pad/,
+    );
+    await rm(join(source, "server/managed/extra.mjs"));
+    await writeTree(source, {
+      "dist/.atlas-managed-build.json": '{"version":1,"mode":"local"}',
+    });
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /complete pnpm build:managed/,
+    );
+    await rm(join(source, "dist/.atlas-managed-build.json"));
+    await assert.rejects(
+      stageManagedRuntime({ outDir: output, from: source }),
+      /ENOENT/,
+    );
+  } finally {
+    if (outerPack === undefined) delete process.env.ATLAS_PACK;
+    else process.env.ATLAS_PACK = outerPack;
+    await rm(source, { recursive: true, force: true });
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+test("runtime package closure refuses a missing required dependency", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-runtime-closure-"));
+  try {
+    await writeTree(base, {
+      "node_modules/pg/package.json": pkg("pg", {
+        dependencies: { "pg-types": "1" },
+      }),
+    });
+    await assert.rejects(
+      runtimePackageClosure(["pg"], { from: base }),
+      /not installed: pg-types/,
+    );
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("runtime package lookup never leaves the source root", async () => {
+  const parent = await mkdtemp(join(tmpdir(), "atlas-runtime-parent-"));
+  const outside = await mkdtemp(join(tmpdir(), "atlas-runtime-outside-"));
+  const source = join(parent, "nested-checkout");
+  try {
+    // A parent checkout's installs must never satisfy the nested source.
+    await writeTree(parent, {
+      "node_modules/pg/package.json": pkg("pg"),
+      "node_modules/pg-types/package.json": pkg("pg-types"),
+      "nested-checkout/node_modules/pg/package.json": pkg("pg", {
+        dependencies: { "pg-types": "1" },
+      }),
+    });
+    await assert.rejects(
+      runtimePackageClosure(["pg"], { from: source }),
+      /not installed: pg-types/,
+    );
+    await assert.rejects(
+      runtimePackageClosure(["pg-types"], { from: source }),
+      /not installed: pg-types/,
+    );
+    // A package whose real location is outside the root is refused.
+    await writeTree(outside, { "yaml/package.json": pkg("yaml") });
+    await symlink(
+      join(outside, "yaml"),
+      join(source, "node_modules/yaml"),
+      "dir",
+    );
+    await assert.rejects(
+      runtimePackageClosure(["yaml"], { from: source }),
+      /resolves outside the source root: yaml/,
+    );
+  } finally {
+    await rm(parent, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("runtime staging refuses outputs that could delete the source, root or home", async () => {
+  const source = await mkdtemp(join(tmpdir(), "atlas-runtime-guard-"));
+  const sibling = await mkdtemp(join(tmpdir(), "atlas-runtime-sibling-"));
+  try {
+    await writeTree(source, { "keep.txt": "keep\n", "out/keep.txt": "x\n" });
+    for (const [output, message] of [
+      ["/", /filesystem root/],
+      [homedir(), /home directory/],
+      [dirname(homedir()), /home directory/],
+      [source, /outside the source root/],
+      [join(source, "out"), /outside the source root/],
+      [join(source, "new/deeper"), /outside the source root/],
+      [dirname(source), /outside the source root/],
+    ])
+      await assert.rejects(
+        assertSafeRuntimeOutput(output, source),
+        message,
+        output,
+      );
+    await assertSafeRuntimeOutput(join(sibling, "runtime"), source);
+    // Staging checks before deleting anything.
+    await assert.rejects(
+      stageManagedRuntime({ outDir: join(source, "out"), from: source }),
+      /outside the source root/,
+    );
+    assert.equal(await readFile(join(source, "out/keep.txt"), "utf8"), "x\n");
+    assert.equal(await readFile(join(source, "keep.txt"), "utf8"), "keep\n");
+  } finally {
+    await rm(source, { recursive: true, force: true });
+    await rm(sibling, { recursive: true, force: true });
+  }
+});
+
+// --- atlas-ops (the Dockerfile's ops target) ---------------------------------
+
+test("ops CLIs: the import closure stays in the ops allowlist and needs exactly the runtime packages", async () => {
+  const engine = ".managed/content-engine.mjs";
+  const graph = await runtimeImportGraph(pathOf("./"), OPS_SCRIPTS, {
+    artifacts: [engine],
+  });
+  // The import CLI reaches the private content engine of the managed build.
+  assert.deepEqual(graph.artifacts, [engine]);
+  assert.ok(opsImportAllowed(engine));
+  for (const file of graph.files)
+    assert.ok(opsImportAllowed(file), `${file} is reached but not allowed`);
+  assert.deepEqual(graph.packages, [...OPS_DEPENDENCIES].sort());
+  for (const file of OPS_SCRIPTS) assert.ok(graph.files.includes(file), file);
+  // The backup export ships here and only here; the development identity never.
+  for (const file of BACKUP_ONLY_MODULES)
+    assert.ok(graph.files.includes(file), file);
+  for (const file of DEVELOPMENT_ONLY_MODULES) {
+    assert.ok(!graph.files.includes(file), file);
+    assert.equal(opsImportAllowed(file), false, file);
+  }
+  for (const file of [
+    "scripts/build-managed.mjs",
+    "scripts/dev-managed.mjs",
+    "scripts/tests/helpers/runtime-grants.mjs",
+    "server/session.mjs",
+    "src/spec/index.ts",
+    "workspace/examples/x.yaml",
+  ])
+    assert.equal(opsImportAllowed(file), false, file);
+  // Every job command is an ops CLI.
+  const jobs = await readFile(pathOf("infra/azure/modules/jobs.bicep"), "utf8");
+  const commands = [...jobs.matchAll(/'(scripts\/[a-z-]+\.mjs)'/g)].map(
+    (m) => m[1],
+  );
+  assert.ok(commands.length >= 4);
+  for (const command of commands) assert.ok(OPS_SCRIPTS.includes(command));
+});
+
+test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; runtime stays last", async () => {
+  const dockerfile = await readFile(pathOf("Dockerfile"), "utf8");
+  const stages = [...dockerfile.matchAll(/^FROM (\S+) AS ([a-z-]+)$/gm)].map(
+    (m) => [m[1].split("@")[0], m[2]],
+  );
+  assert.deepEqual(stages, [
+    ["node:22-bookworm-slim", "build"],
+    ["build", "ops-build"],
+    ["node:22-bookworm-slim", "ops"],
+    ["node:22-bookworm-slim", "runtime"],
+  ]);
+  const digests = new Set(
+    [
+      ...dockerfile.matchAll(
+        /^FROM node:22-bookworm-slim@(sha256:[a-f0-9]{64}) /gm,
+      ),
+    ].map((m) => m[1]),
+  );
+  assert.equal(digests.size, 1, "one pinned base image");
+  const section = (name) => {
+    const from = dockerfile.indexOf(` AS ${name}\n`);
+    const next = dockerfile.indexOf("\nFROM ", from);
+    return dockerfile.slice(from, next === -1 ? undefined : next);
+  };
+  const copied = [
+    ...section("ops-build").matchAll(/^COPY (.+) \.\/scripts\/$/gm),
+  ]
+    .flatMap((m) => m[1].split(" "))
+    .sort();
+  assert.deepEqual(copied, [...OPS_SCRIPTS].sort());
+  assert.match(
+    section("ops-build"),
+    /^COPY infra\/azure\/sql\/ \.\/infra\/azure\/sql\/$/m,
+  );
+  assert.match(section("ops-build"), /--stage-ops \/ops$/m);
+  const ops = section("ops");
+  assert.match(
+    ops,
+    /apt-get install --yes --no-install-recommends git openssh-client/,
+  );
+  assert.match(ops, /rm -rf \/var\/lib\/apt\/lists\/\*/);
+  assert.match(ops, /^COPY --from=ops-build \/ops\/ \.\/$/m);
+  assert.match(ops, /^USER node$/m);
+  // The runtime stage: unchanged, copying only the staged runtime tree.
+  const runtime = section("runtime");
+  assert.deepEqual(
+    [...runtime.matchAll(/^(COPY|RUN|USER|CMD|ENV|WORKDIR|EXPOSE) .*$/gm)].map(
+      (m) => m[0],
+    ),
+    [
+      "WORKDIR /app",
+      "ENV NODE_ENV=production ATLAS_HOST=0.0.0.0 PORT=8080 ATLAS_DIST_DIR=/app/dist",
+      "COPY --from=build /runtime/ ./",
+      "USER node",
+      "EXPOSE 8080",
+      'CMD ["node", "server/managed/start.mjs"]',
+    ],
+  );
+  // DG-103: the build stage receives exactly the release sources; the runtime stage is unchanged.
+  const build = section("build");
+  assert.match(
+    build,
+    /^COPY scripts\/managed-release-sources\.mjs \.\/scripts\/$/m,
+  );
+  assert.doesNotMatch(build, /managed-catalog\.mjs/);
+  assert.match(
+    build,
+    /^COPY catalog\/\*\.yaml catalog\/\.folders\.yaml \.\/catalog\/$/m,
+  );
+  assert.match(build, /^COPY catalog\/parts\/ \.\/catalog\/parts\/$/m);
+  assert.match(
+    build,
+    /^COPY workspace\/starters\/ \.\/workspace\/starters\/$/m,
+  );
+  // DG-109: the starter Examples and Templates reach the build stage, which stages
+  // only their YAML (starter-content/); no other workspace directory is copied.
+  // DG-348: the base has no Components (a pack adds them through COPY pack/).
+  for (const group of ["examples", "templates"])
+    assert.match(
+      build,
+      new RegExp(`^COPY workspace/${group}/ \\./workspace/${group}/$`, "m"),
+    );
+  assert.deepEqual(
+    [...build.matchAll(/^COPY (workspace\/[^ ]*)/gm)].map((m) => m[1]).sort(),
+    ["workspace/examples/", "workspace/starters/", "workspace/templates/"],
+  );
+  const ignore = await readFile(pathOf(".dockerignore"), "utf8");
+  const allowedScripts = [
+    ...ignore.matchAll(/^!(scripts\/[a-z-]+\.mjs)$/gm),
+  ].map((m) => m[1]);
+  for (const file of OPS_SCRIPTS)
+    assert.ok(allowedScripts.includes(file), file);
+  for (const line of [
+    "!scripts/managed-release-sources.mjs",
+    "!catalog/",
+    "!catalog/*.yaml",
+    "!catalog/.folders.yaml",
+    "!catalog/parts/",
+    "!catalog/parts/*.yaml",
+  ])
+    assert.ok(ignore.split("\n").includes(line), line);
+  assert.doesNotMatch(ignore, /managed-catalog/);
+  // Workspace exceptions name YAML files only: an exception for a directory (such as
+  // !workspace/) re-includes every file below it, thumbnails and private files too.
+  assert.deepEqual(
+    ignore.split("\n").filter((line) => line.startsWith("!workspace")),
+    [
+      "!workspace/starters/*/*.yaml",
+      "!workspace/examples/**/*.yaml",
+      "!workspace/templates/**/*.yaml",
+      "!workspace/templates/**/*.md",
+      "!workspace/components/**/*.yaml",
+    ],
+  );
+  assert.match(ignore, /^!infra\/azure\/sql\/\*\.sql$/m);
+  assert.match(ignore, /^\*\*$/m, "deny by default");
+  const manifest = JSON.parse(await readFile(pathOf("package.json"), "utf8"));
+  assert.equal(
+    manifest.scripts["image:ops"],
+    "docker build --target ops --tag atlas-ops-test .",
+  );
+  assert.equal(
+    manifest.scripts["image:managed"],
+    "docker build --tag atlas-internal-v1-test .",
+  );
+});
+
+test("staged ops tree holds only the CLIs, their imports, the data files and the package closure", async () => {
+  const source = await mkdtemp(join(tmpdir(), "atlas-ops-source-"));
+  const output = await mkdtemp(join(tmpdir(), "atlas-ops-output-"));
+  try {
+    const scripts = Object.fromEntries(
+      OPS_SCRIPTS.map((file) => [file, "export const cli = 1;\n"]),
+    );
+    await writeTree(source, {
+      "package.json": JSON.stringify({
+        dependencies: Object.fromEntries(
+          OPS_DEPENDENCIES.map((name) => [name, "1.0.0"]),
+        ),
+        devDependencies: { vite: "1.0.0" },
+      }),
+      "dist/.atlas-managed-build.json": '{"version":1,"mode":"managed"}\n',
+      "dist/index.html": '<div id="root"></div>',
+      ".managed/content-engine.mjs": 'import "yaml";\n',
+      "schema/managed-api.v1.json": "{}",
+      ...scripts,
+      "scripts/migrate-managed.mjs":
+        'import pg from "pg";\nimport "../server/managed/store-errors.mjs";\n',
+      "scripts/backup-managed.mjs":
+        'import "../server/managed/backup-store.mjs";\nimport "./managed-output.mjs";\n',
+      "scripts/import-managed.mjs":
+        'import "../server/managed/import-services.mjs";\n',
+      "scripts/build-managed.mjs": "export const build = 1;\n",
+      "scripts/tests/x.test.mjs": "private\n",
+      "server/managed/store-errors.mjs": "export const e = 1;\n",
+      "server/managed/backup-store.mjs": 'import pg from "pg";\n',
+      "server/managed/import-services.mjs":
+        'const engine = () => import("../../.managed/content-engine.mjs");\nimport "openid-client";\nimport "ajv/dist/2020.js";\nimport "ajv-formats";\n',
+      "server/managed/routes/index.mjs": "export const notReached = 1;\n",
+      "server/managed/dev-identity.mjs": "export const dev = 1;\n",
+      "server/managed/migrations/001-foundation.sql": "select 1;\n",
+      "server/managed/migrations/002-next.sql": "select 2;\n",
+      "infra/azure/sql/10-database-and-schema.sql": "select 10;\n",
+      "infra/azure/sql/20-runtime-grants.sql": "select 20;\n",
+      "infra/azure/main.bicep": "private\n",
+      "workspace/secret.yaml": "secret\n",
+      ".env": "SECRET=1\n",
+      "node_modules/vite/package.json": pkg("vite"),
+      "node_modules/pg/package.json": pkg("pg", {
+        dependencies: { "pg-types": "1" },
+      }),
+      "node_modules/pg/index.js": "",
+      "node_modules/pg-types/package.json": pkg("pg-types"),
+      "node_modules/yaml/package.json": pkg("yaml"),
+      "node_modules/openid-client/package.json": pkg("openid-client"),
+      "node_modules/ajv/package.json": pkg("ajv"),
+      "node_modules/ajv-formats/package.json": pkg("ajv-formats"),
+    });
+    const result = await stageManagedOps({ outDir: output, from: source });
+    assert.deepEqual(result.data, [
+      "infra/azure/sql/10-database-and-schema.sql",
+      "infra/azure/sql/20-runtime-grants.sql",
+      "server/managed/migrations/001-foundation.sql",
+      "server/managed/migrations/002-next.sql",
+    ]);
+    assert.deepEqual(
+      await listTree(output),
+      [
+        ".managed/content-engine.mjs",
+        "infra/azure/sql/10-database-and-schema.sql",
+        "infra/azure/sql/20-runtime-grants.sql",
+        "node_modules/ajv-formats/package.json",
+        "node_modules/ajv/package.json",
+        "node_modules/openid-client/package.json",
+        "node_modules/pg-types/package.json",
+        "node_modules/pg/index.js",
+        "node_modules/pg/package.json",
+        "node_modules/yaml/package.json",
+        ...[
+          ...OPS_SCRIPTS,
+          "server/managed/backup-store.mjs",
+          "server/managed/import-services.mjs",
+          "server/managed/migrations/001-foundation.sql",
+          "server/managed/migrations/002-next.sql",
+          "server/managed/store-errors.mjs",
+        ].sort(),
+      ].sort(),
+    );
+
+    const refuses = async (files, message, remove = []) => {
+      await writeTree(source, files);
+      for (const file of remove) await rm(join(source, file));
+      await assert.rejects(
+        stageManagedOps({ outDir: output, from: source }),
+        message,
+      );
+    };
+    const restore = (file) => writeTree(source, { [file]: scripts[file] });
+    // A CLI that imports something outside the ops allowlist, the
+    // development identity, a missing module or an undeclared package fails.
+    for (const [text, message] of [
+      [
+        'import "./build-managed.mjs";\n',
+        /outside the ops allowlist: scripts\/build-managed\.mjs/,
+      ],
+      [
+        'import "./tests/x.test.mjs";\n',
+        /outside the ops allowlist: scripts\/tests\/x\.test\.mjs/,
+      ],
+      [
+        'import "../server/managed/dev-identity.mjs";\n',
+        /outside the ops allowlist: server\/managed\/dev-identity\.mjs/,
+      ],
+      [
+        'import "../server/managed/missing.mjs";\n',
+        /import is missing: server\/managed\/missing\.mjs/,
+      ],
+      ['import "left-pad";\n', /undeclared packages: left-pad/],
+    ]) {
+      await refuses({ "scripts/export-managed.mjs": text }, message);
+      await restore("scripts/export-managed.mjs");
+    }
+    // A stray file in a data directory fails instead of shipping.
+    await refuses(
+      { "infra/azure/sql/notes.md": "x\n" },
+      /must hold only its numbered files/,
+    );
+    await rm(join(source, "infra/azure/sql/notes.md"));
+    await stageManagedOps({ outDir: output, from: source });
+    // An incomplete managed build is refused.
+    await refuses(
+      { "dist/.atlas-managed-build.json": '{"version":1,"mode":"local"}' },
+      /complete pnpm build:managed/,
+    );
+    // The staging output is guarded like the runtime's.
+    await assert.rejects(
+      stageManagedOps({ outDir: join(source, "ops"), from: source }),
+      /outside the source root/,
+    );
+    assert.deepEqual(
+      OPS_DATA_FILES.map((d) => d.directory),
+      ["server/managed/migrations", "infra/azure/sql"],
+    );
+  } finally {
+    await rm(source, { recursive: true, force: true });
+    await rm(output, { recursive: true, force: true });
+  }
+});

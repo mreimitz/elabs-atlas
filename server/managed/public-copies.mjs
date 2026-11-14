@@ -1,0 +1,193 @@
+import { StoreError } from "./store-errors.mjs";
+
+/**
+ * DG-181: the revision a Public copy publishes. A folder publication copies
+ * each document of a Personal folder to Public; the copies must name each
+ * other's copies, never the Personal drafts no Public reader may open. Both
+ * the folder publication and a later single-document proposal of one of
+ * those documents (owner decision 4) publish such a revision: the source's
+ * exact bytes with every `ws/<source id>` reference of a switched source
+ * rewritten to `ws/<copy id>`, its pins on those sources re-pointed to the
+ * copy's publication, and its override bases following the same rewrite.
+ * Nothing here reads the store; the callers supply the copies.
+ */
+
+const authorityType = (pin) => pin?.authority?.type ?? "direct";
+
+/** The publication authority of a pin on `copy`'s current publication. */
+export function copyAuthority(copy) {
+  return {
+    type: "publication",
+    publicationId: copy.publicationId,
+    targetDocumentId: copy.publicDocumentId,
+  };
+}
+
+/**
+ * The pin `pin` becomes in a Public revision when its document has the
+ * Public copy `copy`, or null when it cannot switch: the copy is in the
+ * trash, not shared or never published, or the pin names a revision the
+ * copy's current publication does not stand for. Two revisions qualify:
+ * the publication's own revision (a single-document proposal published the
+ * source's revision as is), kept and given publication authority; and the
+ * source revision the copy's current publication was made from
+ * (`publishedSourceRevisionId`, a folder publication's snapshot), replaced
+ * by the publication's revision of the copy.
+ */
+export function switchedPin(pin, copy) {
+  if (
+    !copy ||
+    copy.deleted ||
+    copy.visibility !== "shared" ||
+    !copy.publicationId ||
+    authorityType(pin) !== "direct" ||
+    pin.documentId !== copy.sourceDocumentId
+  )
+    return null;
+  if (
+    pin.documentId === copy.publicationRevisionDocumentId &&
+    pin.revisionId === copy.publicationRevisionId
+  )
+    return { ...pinFields(pin), authority: copyAuthority(copy) };
+  if (
+    copy.publishedSourceRevisionId &&
+    pin.revisionId === copy.publishedSourceRevisionId
+  )
+    return {
+      ...pinFields(pin),
+      documentId: copy.publicationRevisionDocumentId,
+      revisionId: copy.publicationRevisionId,
+      contentHash: copy.publicationContentHash,
+      authority: copyAuthority(copy),
+    };
+  return null;
+}
+
+/** The stored fields of a pin (a listed pin also carries `hashMeaning`). */
+export function pinFields(pin) {
+  return {
+    reference: pin.reference,
+    kind: pin.kind,
+    documentId: pin.documentId,
+    revisionId: pin.revisionId,
+    contentHash: pin.contentHash,
+    authority:
+      authorityType(pin) === "direct"
+        ? { type: "direct" }
+        : {
+            type: "publication",
+            publicationId: pin.authority.publicationId,
+            targetDocumentId: pin.authority.targetDocumentId,
+          },
+  };
+}
+
+/**
+ * The switch plan of a revision's `pins` over the Public `copies` of their
+ * documents: `ids` maps each switched source document to its copy, `pins`
+ * maps each pin's reference to its switched pin. A source switches only
+ * when every one of its pins does, so text and pins never disagree about
+ * it; a source with any other pin stays as it is (and the approval's own
+ * checks then refuse an unpublished one).
+ */
+export function switchPlan(pins, copies) {
+  const bySource = new Map(copies.map((copy) => [copy.sourceDocumentId, copy]));
+  const groups = new Map();
+  for (const pin of pins) {
+    if (!bySource.has(pin.documentId)) continue;
+    if (!groups.has(pin.documentId)) groups.set(pin.documentId, []);
+    groups.get(pin.documentId).push(pin);
+  }
+  const ids = new Map(),
+    switched = new Map();
+  for (const [sourceId, group] of groups) {
+    const copy = bySource.get(sourceId),
+      next = group.map((pin) => switchedPin(pin, copy));
+    if (next.some((pin) => pin === null)) continue;
+    ids.set(sourceId, copy.publicDocumentId);
+    group.forEach((pin, i) => switched.set(pin.reference, next[i]));
+  }
+  return { ids, pins: switched };
+}
+
+/**
+ * DG-315 (migration 072): refuses, as an internal failure that writes
+ * nothing, a Public revision's bytes (`rewritten`) that are not the
+ * submitted bytes (`original`) with only the `ws/` references of `ids`
+ * (source document to the Public document standing for it) rewritten: every
+ * rewritten reference mapped back to its original must give `original`
+ * exactly (the ids of `ids` compared in lower case, as the rewrite writes
+ * them). Two sources standing for one document, or a text that already
+ * named a Public document it maps to, cannot be told apart and are refused.
+ */
+export function assertRewriteOnly(engine, original, rewritten, ids) {
+  if (typeof engine?.rewriteWsRefs !== "function")
+    throw new StoreError("unavailable");
+  const back = {},
+    same = {};
+  for (const [from, to] of ids) {
+    const source = from.toLowerCase(),
+      copy = to.toLowerCase();
+    if (Object.hasOwn(back, copy) || Object.hasOwn(same, copy))
+      throw new StoreError("unavailable");
+    back[copy] = source;
+    same[source] = source;
+  }
+  const text = (bytes) => Buffer.from(bytes).toString("utf8");
+  const submitted = text(original);
+  if (
+    Object.keys(back).some(
+      (copy) => engine.rewriteWsRefs(submitted, { [copy]: copy }).count,
+    ) ||
+    engine.rewriteWsRefs(text(rewritten), back).text !==
+      engine.rewriteWsRefs(submitted, same).text
+  )
+    throw new StoreError("unavailable");
+}
+
+/**
+ * The Public revision of source revision `r` under `plan` (`ids`: source
+ * document to copy; `pins`: reference to replacement pin, from `switchPlan`
+ * or a folder publication's own map). `engine` is the content engine
+ * (`rewriteWsRefs`). Returns the rewritten `sourceBytes`, `dependencies` and
+ * `overrideBases`; the bytes keep everything but the rewritten ids, so a
+ * comment or a line never moves. An override basis that named a re-pointed
+ * pin's revision names its replacement.
+ */
+export function publicRevision(engine, r, overrideBases, plan) {
+  // An empty plan (DG-315: an approved change written into its Public
+  // document) keeps the bytes exactly as they are.
+  if (plan.ids.size && typeof engine?.rewriteWsRefs !== "function")
+    throw new StoreError("unavailable");
+  const map = Object.fromEntries(plan.ids);
+  const rewrite = plan.ids.size
+    ? (text) => engine.rewriteWsRefs(text, map).text
+    : (text) => text;
+  const text = Buffer.from(r.sourceBytes).toString("utf8");
+  const revisions = new Map();
+  const dependencies = (r.dependencies ?? []).map((pin) => {
+    const next = plan.pins.get(pin.reference) ?? pinFields(pin);
+    if (next.revisionId !== pin.revisionId)
+      revisions.set(pin.revisionId, next.revisionId);
+    return { ...next, reference: rewrite(pin.reference) };
+  });
+  const references = new Set(dependencies.map((pin) => pin.reference));
+  if (references.size !== dependencies.length)
+    throw new StoreError("invalid-input");
+  return {
+    sourceBytes: new Uint8Array(Buffer.from(rewrite(text), "utf8")),
+    dependencies,
+    overrideBases: overrideBases.map((base) => ({
+      directive: base.directive,
+      reference: rewrite(base.reference),
+      fragment: base.fragment,
+      occurrence: base.occurrence,
+      bodyHash: base.bodyHash,
+      sourceHash: base.sourceHash ?? null,
+      basisRevisionId:
+        base.basisRevisionId === null || base.basisRevisionId === undefined
+          ? null
+          : (revisions.get(base.basisRevisionId) ?? base.basisRevisionId),
+    })),
+  };
+}

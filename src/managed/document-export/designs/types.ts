@@ -1,0 +1,104 @@
+/**
+ * DG-166: what a document design is. A design is data: its name and label, the print CSS it adds
+ * to the shared page frame (`../print.css`), the palette that CSS reads, its cover, whether it
+ * has a contents page, the running boxes of its page frame, and where its artwork goes. The paged
+ * view and the PDF read the same design (`print-document.tsx` lays both out), so they match.
+ *
+ * Every rule of a design's CSS is scoped under `[data-slot="document-print"][data-design="<id>"]`
+ * (the print view's root carries the attribute) except its page-box rules, which are handed to
+ * Paged.js only for a document of that design. Paged.js splits a selector list on every comma,
+ * so no selector may hold one inside parentheses (no `:is(a, b)`).
+ */
+import type { ComponentType } from "react";
+import type { DocumentDesignId } from "../../../../server/managed/document-kinds.mjs";
+import type { CoverFields } from "../cover-fields";
+
+export type { DocumentDesignId };
+
+/** A page-margin box a design can write into. */
+export type RunningBoxName =
+  "top-center" | "bottom-left" | "bottom-center" | "bottom-right";
+
+/**
+ * What a running box shows: the document title (`--atlas-print-title`), the page number
+ * (`--atlas-page-label`), the footer mark ("Internal", `--atlas-print-mark`), or the title and
+ * the number as `title | n`.
+ */
+export type RunningContent = "title" | "page" | "mark" | "title-page";
+
+export interface RunningBox {
+  box: RunningBoxName;
+  content: RunningContent;
+  /** The font size, a CSS length (default `8.5pt`). */
+  size?: string;
+  /** The font weight (default: the page's). */
+  weight?: number;
+  /** The text colour, a CSS colour or `var()` (default `var(--muted-foreground)`). */
+  color?: string;
+  /** A hairline above the box (default none). */
+  rule?: boolean;
+}
+
+/**
+ * Where a decoration sits on its page (`page-art.ts`): a corner, the middle of a side, the middle
+ * of the top or bottom edge, or `behind-next` (full page width, centred on the next figure or
+ * card on that page).
+ */
+export type DecorationAnchor =
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right"
+  | "left-middle"
+  | "right-middle"
+  | "top"
+  | "bottom"
+  | "behind-next";
+
+/** A design's artwork: `design/<slug>`, drawn from its release file (`designSrc`). */
+export type DesignArt = `design/${string}`;
+
+/**
+ * A placement rule: the design puts `art` at `at` on the cover, or on chapter openers (the
+ * headings of the body's top level). `every` places it on every n-th opener (default 1, all);
+ * `alternate` swaps a left anchor for its right one (and back) on every other placed opener.
+ */
+export interface DesignPlacement {
+  on: "cover" | "chapter";
+  art: DesignArt;
+  at: DecorationAnchor;
+  /** The art's width as a share of the page width, 0.05 to 1. */
+  size: number;
+  /** Runs off the page edge (true) or stays inside the page margins (false). */
+  bleed: boolean;
+  every?: number;
+  alternate?: boolean;
+  /**
+   * DG-178: moved by hand: the art's centre as shares of the page width and height (-0.5 to
+   * 1.5), always together. The art then sits there; `at` names the side `alternate` mirrors.
+   */
+  x?: number;
+  y?: number;
+}
+
+export interface DocumentDesign {
+  id: DocumentDesignId;
+  /** The design's name for people, such as "Whitepaper". */
+  label: string;
+  /** The print CSS the design adds to the shared page frame. */
+  css: string;
+  /** The palette its CSS reads: custom properties set on the element the pages are drawn in. */
+  variables: Readonly<Record<string, string>>;
+  /** The cover: the first page. */
+  Cover: ComponentType<{
+    fields: CoverFields;
+    /** The placements the document is laid out with (DG-178: the tenant's layout, if stored). */
+    placements: readonly DesignPlacement[];
+  }>;
+  /** Whether the document gets a contents page after the cover. */
+  contents: boolean;
+  /** The running boxes of every page after the cover; the cover has none. */
+  running: readonly RunningBox[];
+  /** Where the design's artwork goes. */
+  placements: readonly DesignPlacement[];
+}

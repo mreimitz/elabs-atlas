@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "brand-ui": {
+      "type": "http",
+      "url": "https://elabs-ai.com/mcp"
+    },
+    "atlas": {
+      "type": "http",
+      "url": "http://localhost:5181/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ATLAS_API_KEY}"
+      }
+    }
+  }
+}

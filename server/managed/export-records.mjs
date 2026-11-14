@@ -1,0 +1,552 @@
+import { randomUUID } from "node:crypto";
+import { StoreError } from "./store-errors.mjs";
+import { commandAudit, createServiceContext } from "./service-context.mjs";
+import { requireUuid } from "./facts.mjs";
+import { assetKind } from "./asset-kinds.mjs";
+import { createSourceSelection } from "./source-selection.mjs";
+import { createDocumentResolution } from "./document-resolution.mjs";
+import { frontMatterOf } from "./document-inspection.mjs";
+import { safeYaml } from "./safe-yaml.mjs";
+import { validateManagedModel } from "./projections.mjs";
+import {
+  exportPartList,
+  exportPartSet,
+  samePartSet,
+} from "./export-record-parts.mjs";
+
+/**
+ * DG-141 step 1: the export record. Before the browser hands over a branded
+ * PDF or a flattened Markdown file it asks the server to record the export;
+ * no record, no file. The record is audit evidence, not a control: downloads
+ * stay ungoverned, and only operators read records (database and backups;
+ * there is no read or list API).
+ *
+ * `record({actor, documentId, input, requestId})`:
+ *
+ * - `input` is exactly `{acknowledgeUngoverned: true, format, audience,
+ *   revisionId | publicationId, parts, partsView?}`; anything else is
+ *   `invalid-input`. `partsView` is the references view the browser rendered
+ *   (`live` by default; `pinned` for a revision, `approved` for a
+ *   publication).
+ * - The document is resolved again as the person, with the DG-137 resolver
+ *   exactly as the references routes resolve it (outside the write
+ *   transaction, as the visit route does). A document or publication the
+ *   person cannot read, or a publication of another document, is
+ *   `not-found`.
+ * - Inside one write transaction: the session is rechecked (a read-only
+ *   session is refused), the `export.create` policy decides (acknowledged as
+ *   ungoverned, read scope as the person: the revision directly, or the
+ *   publication's revision through the publication), and the exported
+ *   revision's front matter gives the audience (`customer`, otherwise
+ *   `internal`) and the customer it names. An `audience` that differs from
+ *   the front matter is `invalid-input`. The server's own part set
+ *   (`exportPartSet` of the embeds and, DG-145, the `ws/` images; the same
+ *   set for both audiences) must equal `parts`;
+ *   otherwise `export-parts-changed` and nothing is written. A resolution of
+ *   more than 2000 parts is `invalid-input`. Then the record row, its parts and one
+ *   `export.record` audit row are written together.
+ *
+ * DG-58: a diagram download (`png`, `svg`, `html`: the picture, Copy as
+ * PNG, the interactive page) is recorded the same way, with
+ * `{acknowledgeUngoverned: true, format, revisionId | publicationId}` and
+ * nothing else. Its document is a `closure` kind (diagram, component,
+ * catalog entry; any other kind is `invalid-input`); it draws from its
+ * revision's own pins, so the record is `pinned` (a revision) or `approved`
+ * (a publication), `internal`, and lists no parts. The browser does not wait
+ * for it: a failed record never holds the download back (owner decision
+ * 2026-10-27).
+ *
+ * Browser sessions only: a personal API key is `not-found`.
+ */
+export const EXPORT_RECORD_AUDIT_ACTION = "export.record";
+const FORMATS = ["pdf", "markdown"],
+  PICTURE_FORMATS = ["png", "svg", "html"],
+  PICTURE_KEYS = new Set([
+    "acknowledgeUngoverned",
+    "format",
+    "revisionId",
+    "publicationId",
+  ]),
+  AUDIENCES = ["internal", "customer"],
+  PART_VIEWS = {
+    revision: ["live", "pinned"],
+    publication: ["live", "approved"],
+  },
+  INPUT_KEYS = new Set([
+    "acknowledgeUngoverned",
+    "format",
+    "audience",
+    "revisionId",
+    "publicationId",
+    "parts",
+    "partsView",
+  ]),
+  MAX_CUSTOMER = 256;
+
+const invalidInput = () => new StoreError("invalid-input");
+
+function plain(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  );
+}
+
+/** The strict request body, normalized. */
+export function exportRecordInput(input) {
+  if (!plain(input)) throw invalidInput();
+  for (const key of Object.keys(input))
+    if (!INPUT_KEYS.has(key)) throw invalidInput();
+  if (input.acknowledgeUngoverned !== true) throw invalidInput();
+  const picture = PICTURE_FORMATS.includes(input.format);
+  if (picture) {
+    for (const key of Object.keys(input))
+      if (!PICTURE_KEYS.has(key)) throw invalidInput();
+  } else if (
+    !FORMATS.includes(input.format) ||
+    !AUDIENCES.includes(input.audience)
+  )
+    throw invalidInput();
+  const byRevision = Object.hasOwn(input, "revisionId"),
+    byPublication = Object.hasOwn(input, "publicationId");
+  if (byRevision === byPublication) throw invalidInput();
+  const kind = byRevision ? "revision" : "publication";
+  let sourceId;
+  try {
+    sourceId = requireUuid(byRevision ? input.revisionId : input.publicationId);
+  } catch {
+    throw invalidInput();
+  }
+  if (picture)
+    return {
+      format: input.format,
+      audience: "internal",
+      picture: true,
+      kind,
+      revisionId: byRevision ? sourceId.toLowerCase() : null,
+      publicationId: byPublication ? sourceId.toLowerCase() : null,
+      partsView: byRevision ? "pinned" : "approved",
+      parts: [],
+    };
+  // An absent partsView is `live`; a present one is one of the view's names
+  // (null included is refused).
+  const partsView = Object.hasOwn(input, "partsView")
+    ? input.partsView
+    : "live";
+  if (!PART_VIEWS[kind].includes(partsView)) throw invalidInput();
+  let parts;
+  try {
+    parts = exportPartList(input.parts);
+  } catch {
+    throw invalidInput();
+  }
+  return {
+    format: input.format,
+    audience: input.audience,
+    picture: false,
+    kind,
+    revisionId: byRevision ? sourceId.toLowerCase() : null,
+    publicationId: byPublication ? sourceId.toLowerCase() : null,
+    partsView,
+    parts,
+  };
+}
+
+/**
+ * Audience and customer from a revision's text. A missing, unreadable or
+ * unknown `audience` is `internal`; `customer` is the front matter's text,
+ * trimmed and cut to 256 characters, or null when it is absent, not text,
+ * empty or holds a control character.
+ */
+export function exportFrontMatter(text) {
+  const front = typeof text === "string" ? frontMatterOf(text) : null;
+  const read = front?.yaml != null ? safeYaml(front.yaml) : null;
+  const value = read?.ok && plain(read.value) ? read.value : {};
+  const audience = value.audience === "customer" ? "customer" : "internal";
+  let customer = null;
+  if (typeof value.customer === "string") {
+    const trimmed = value.customer.trim();
+    // eslint-disable-next-line no-control-regex
+    if (trimmed && !/[\u0000-\u001f\u007f-\u009f]/u.test(trimmed))
+      customer = [...trimmed].slice(0, MAX_CUSTOMER).join("").trimEnd();
+  }
+  return { audience, customer: customer || null };
+}
+
+/** Placeholder statuses an export part keeps; any other placeholder is `restricted`. */
+const KEPT_PLACEHOLDER_STATUSES = new Set(["cycle", "too-deep", "over-budget"]);
+
+/**
+ * DG-226: the parts of a story PDF, one per planned page in page order (render-jobs.mjs
+ * `planRenderPages`), depth 0, named `story`. A drawn scene is `published` with the publication
+ * it was read through, or `draft` with its revision when it was read without one; a placeholder
+ * page carries only its status (`restricted`, or `cycle`, `too-deep`, `over-budget` as the
+ * resolution named it), never an id.
+ */
+export function storyPdfParts(plan) {
+  if (!Array.isArray(plan) || plan.length > 2000) throw invalidInput();
+  return plan.map((page) => {
+    if (page.page === "placeholder")
+      return {
+        depth: 0,
+        name: "story",
+        status: KEPT_PLACEHOLDER_STATUSES.has(page.status)
+          ? page.status
+          : "restricted",
+        documentId: null,
+        revisionId: null,
+        publicationId: null,
+      };
+    const entry = page.entry ?? {};
+    let documentId, revisionId;
+    try {
+      documentId = requireUuid(entry.documentId).toLowerCase();
+      revisionId = requireUuid(entry.revisionId).toLowerCase();
+    } catch {
+      throw invalidInput();
+    }
+    let publicationId = null;
+    if (entry.publicationId != null)
+      try {
+        publicationId = requireUuid(entry.publicationId).toLowerCase();
+      } catch {
+        throw invalidInput();
+      }
+    return {
+      depth: 0,
+      name: "story",
+      status: publicationId ? "published" : "draft",
+      documentId,
+      revisionId,
+      publicationId,
+    };
+  });
+}
+
+export function createExportRecords(config) {
+  const c = config.context ?? createServiceContext(config),
+    sources =
+      config.sources ?? createSourceSelection({ ...config, context: c }),
+    resolution =
+      config.resolution ??
+      createDocumentResolution({ ...config, context: c, sources });
+
+  /** The references the browser rendered, resolved again as the person. */
+  async function resolve(actor, documentId, request) {
+    const references =
+      request.kind === "publication"
+        ? await resolution.publicationReferences({
+            actor,
+            publicationId: request.publicationId,
+            view: request.partsView,
+          })
+        : await resolution.revisionReferences({
+            actor,
+            documentId,
+            revisionId: request.revisionId,
+            view: request.partsView,
+          });
+    if (references.documentId !== documentId) throw new StoreError("not-found");
+    return references;
+  }
+
+  return Object.freeze({
+    async record({ actor, documentId, input, requestId } = {}) {
+      if (actor?.credential !== undefined) throw new StoreError("not-found");
+      try {
+        requireUuid(documentId);
+      } catch {
+        throw new StoreError("not-found");
+      }
+      documentId = documentId.toLowerCase();
+      const request = exportRecordInput(input);
+      const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
+      // A picture lists no parts: nothing to resolve.
+      const references = request.picture
+        ? null
+        : await resolve(actor, documentId, request);
+      return c.store.transaction(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        // The facts loader takes no `acknowledgeUngoverned` (a decision
+        // input only); the policy gets it from `decision` below.
+        let resource,
+          operation = { render: true };
+        if (request.kind === "publication") {
+          // The publication's exact source; policy reads the publication's
+          // revision through the publication (readScope view "publication").
+          const { rows } = await tx.query(
+            `SELECT p.revision_document_id, p.revision_id
+               FROM public.publications p
+              WHERE p.id=$1 AND p.document_id=$2`,
+            [request.publicationId, documentId],
+          );
+          if (rows.length !== 1) throw new StoreError("not-found");
+          resource = {
+            kind: "document",
+            id: rows[0].revision_document_id,
+            revisionId: rows[0].revision_id,
+          };
+          operation = {
+            ...operation,
+            view: "publication",
+            publicationId: request.publicationId,
+          };
+        } else
+          resource = {
+            kind: "document",
+            id: documentId,
+            revisionId: request.revisionId,
+          };
+        const facts = await c.load(
+          tx,
+          actor,
+          state,
+          "export.create",
+          resource,
+          operation,
+        );
+        const decision = { ...operation, acknowledgeUngoverned: true };
+        c.decide(facts, actor, state.now, "export.create", resource, decision);
+        const revision = facts.revisions[resource.revisionId];
+        if (
+          !revision ||
+          revision.documentId !== resource.id ||
+          (references && references.revisionId !== resource.revisionId)
+        )
+          throw new StoreError("not-found");
+        let front, parts;
+        if (request.picture) {
+          // DG-58: a drawn kind only; its front matter is not read.
+          const { rows } = await tx.query(
+            `SELECT kind FROM public.documents WHERE id=$1`,
+            [documentId],
+          );
+          if (rows.length !== 1) throw new StoreError("not-found");
+          if (assetKind(rows[0].kind)?.references !== "closure")
+            throw invalidInput();
+          front = { audience: "internal", customer: null };
+          parts = [];
+        } else {
+          front = exportFrontMatter(revision.yaml);
+          if (front.audience !== request.audience) throw invalidInput();
+          // A private draft may hold up to 2000 directives and include more
+          // parts below them: a resolution past MAX_EXPORT_PARTS cannot be
+          // recorded (the browser's own exportPartSet refuses it first).
+          try {
+            parts = exportPartSet(references, { audience: front.audience });
+          } catch (error) {
+            if (error instanceof RangeError) throw invalidInput();
+            throw error;
+          }
+          if (!samePartSet(parts, request.parts))
+            throw new StoreError("export-parts-changed");
+        }
+        const id = randomUUID(),
+          createdAt = new Date(state.now);
+        await tx.query(
+          `INSERT INTO public.exports
+                  (id, document_id, revision_id, subject_id, format, audience,
+                   source_kind, parts_view, publication_id,
+                   publication_document_id, customer, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+          [
+            id,
+            resource.id,
+            resource.revisionId,
+            actor.id,
+            request.format,
+            front.audience,
+            request.kind,
+            request.partsView,
+            request.publicationId,
+            request.kind === "publication" ? documentId : null,
+            front.customer,
+            createdAt,
+          ],
+        );
+        if (parts.length)
+          await tx.query(
+            `INSERT INTO public.export_parts
+                    (export_id, ordinal, depth, name, status, document_id,
+                     revision_id, publication_id)
+             SELECT $1, p.ordinal, p.depth, p.name, p.status, p.part,
+                    p.revision, p.publication
+               FROM unnest($2::int[], $3::int[], $4::text[], $5::text[],
+                           $6::uuid[], $7::uuid[], $8::uuid[])
+                    AS p(ordinal, depth, name, status, part, revision, publication)`,
+            [
+              id,
+              parts.map((_, i) => i),
+              parts.map((p) => p.depth),
+              parts.map((p) => p.name),
+              parts.map((p) => p.status),
+              parts.map((p) => p.documentId),
+              parts.map((p) => p.revisionId),
+              parts.map((p) => p.publicationId),
+            ],
+          );
+        await tx.audit.append({
+          ...audit,
+          resourceId: id,
+          details: {
+            documentId,
+            format: request.format,
+            audience: front.audience,
+            view: request.kind,
+            partsView: request.partsView,
+            revisionId: resource.revisionId,
+            publicationId: request.publicationId,
+            parts: parts.length,
+          },
+        });
+        return validateManagedModel("ExportRecord", {
+          id,
+          documentId,
+          format: request.format,
+          audience: front.audience,
+          view: request.kind,
+          partsView: request.partsView,
+          revisionId: resource.revisionId,
+          publicationId: request.publicationId,
+          customer: front.customer,
+          createdAt: createdAt.toISOString(),
+          parts,
+        });
+      });
+    },
+
+    /**
+     * DG-226: the record of one story PDF the render service drew of the default route of
+     * the story's current publication. `manifest` is the requester's own manifest the PDF was
+     * drawn from (`publication-live`) and `plan` its pages. In one write transaction: the
+     * session is rechecked, `export.create` decides on the publication's revision through the
+     * publication (acknowledged as ungoverned), and the publication must still be the one the
+     * manifest named (else `export-parts-changed`: render again). The audience and customer
+     * come from the story revision's front matter. The record is `pdf`, view `publication`,
+     * parts view `live`, route `default`; its parts are `storyPdfParts(plan)`.
+     */
+    async recordStoryPdf({ actor, storyId, manifest, plan, requestId } = {}) {
+      if (actor?.credential !== undefined) throw new StoreError("not-found");
+      let documentId, publicationId;
+      try {
+        documentId = requireUuid(storyId).toLowerCase();
+        publicationId = requireUuid(manifest?.publicationId).toLowerCase();
+        requireUuid(manifest?.revisionId);
+      } catch {
+        throw new StoreError("not-found");
+      }
+      if (String(manifest.story).toLowerCase() !== documentId)
+        throw new StoreError("not-found");
+      const parts = storyPdfParts(plan);
+      const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
+      return c.store.transaction(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { rows } = await tx.query(
+          `SELECT p.revision_document_id, p.revision_id
+             FROM public.publications p
+            WHERE p.id=$1 AND p.document_id=$2`,
+          [publicationId, documentId],
+        );
+        if (rows.length !== 1) throw new StoreError("not-found");
+        const resource = {
+          kind: "document",
+          id: rows[0].revision_document_id,
+          revisionId: rows[0].revision_id,
+        };
+        const operation = { render: true, view: "publication", publicationId };
+        const facts = await c.load(
+          tx,
+          actor,
+          state,
+          "export.create",
+          resource,
+          operation,
+        );
+        c.decide(facts, actor, state.now, "export.create", resource, {
+          ...operation,
+          acknowledgeUngoverned: true,
+        });
+        const revision = facts.revisions[resource.revisionId];
+        if (!revision || revision.documentId !== resource.id)
+          throw new StoreError("not-found");
+        if (resource.revisionId !== manifest.revisionId.toLowerCase())
+          throw new StoreError("export-parts-changed");
+        const front = exportFrontMatter(revision.yaml);
+        const id = randomUUID(),
+          createdAt = new Date(state.now);
+        await tx.query(
+          `INSERT INTO public.exports
+                  (id, document_id, revision_id, subject_id, format, audience,
+                   source_kind, parts_view, publication_id,
+                   publication_document_id, customer, created_at)
+           VALUES ($1, $2, $3, $4, 'pdf', $5, 'publication', 'live', $6, $7,
+                   $8, $9)`,
+          [
+            id,
+            resource.id,
+            resource.revisionId,
+            actor.id,
+            front.audience,
+            publicationId,
+            documentId,
+            front.customer,
+            createdAt,
+          ],
+        );
+        if (parts.length)
+          await tx.query(
+            `INSERT INTO public.export_parts
+                    (export_id, ordinal, depth, name, status, document_id,
+                     revision_id, publication_id)
+             SELECT $1, p.ordinal, p.depth, p.name, p.status, p.part,
+                    p.revision, p.publication
+               FROM unnest($2::int[], $3::int[], $4::text[], $5::text[],
+                           $6::uuid[], $7::uuid[], $8::uuid[])
+                    AS p(ordinal, depth, name, status, part, revision, publication)`,
+            [
+              id,
+              parts.map((_, i) => i),
+              parts.map((p) => p.depth),
+              parts.map((p) => p.name),
+              parts.map((p) => p.status),
+              parts.map((p) => p.documentId),
+              parts.map((p) => p.revisionId),
+              parts.map((p) => p.publicationId),
+            ],
+          );
+        await tx.audit.append({
+          ...audit,
+          resourceId: id,
+          details: {
+            documentId,
+            format: "pdf",
+            audience: front.audience,
+            view: "publication",
+            partsView: "live",
+            route: "default",
+            revisionId: resource.revisionId,
+            publicationId,
+            parts: parts.length,
+          },
+        });
+        return validateManagedModel("ExportRecord", {
+          id,
+          documentId,
+          format: "pdf",
+          audience: front.audience,
+          view: "publication",
+          partsView: "live",
+          route: "default",
+          revisionId: resource.revisionId,
+          publicationId,
+          customer: front.customer,
+          createdAt: createdAt.toISOString(),
+          parts,
+        });
+      });
+    },
+  });
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "code": "L-404",
+    "severity": "error",
+    "stage": "story",
+    "message": "The continue connections loop: s-a → s-b → s-a.",
+    "line": 12,
+    "sceneId": "s-a",
+    "connectionId": "cn-back",
+    "repair": "Break the loop: make one of these continue connections explore or goto."
+  }
+]

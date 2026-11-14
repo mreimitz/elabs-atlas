@@ -1,0 +1,47 @@
+# starter-label: OAuth 2.0 with PKCE
+# starter-summary: The authorization code flow with a code challenge, then an API call with the token.
+diagram: "2"
+kind: sequence
+title: OAuth 2.0 authorization code with PKCE
+description: >-
+  A user signs in to a client app through an authorization server. The app proves it started the
+  flow with PKCE, trades the code for an access token and calls the resource server with it.
+participants:
+  - { id: user, title: User, type: actor }
+  - { id: browser, title: Browser, type: boundary }
+  - { id: app, title: Client app, type: service }
+  - { id: auth, title: Authorization server, type: system }
+  - { id: api, title: Resource server, type: service }
+messages:
+  - user ->> browser: Click "Sign in"
+  - browser -> app: Start login
+  - app -> app: Create code_verifier and code_challenge
+  - app --> browser: Redirect to the authorize endpoint
+  - id: authorize
+    from: browser
+    to: auth
+    label: "GET /authorize: response_type=code, code_challenge, state"
+    protocol: OAuth 2.0
+    security: tls
+  - auth --> browser: Login and consent page
+  - user ->> browser: Sign in and approve
+  - browser -> auth: Submit login and consent
+  - auth --> browser: Redirect to the app with code and state
+  - browser -> app: GET /callback?code&state
+  - id: token
+    from: app
+    to: auth
+    label: "POST /token: code, code_verifier"
+    protocol: OAuth 2.0
+    security: tls
+  - auth --> app: Access token
+  - id: call
+    from: app
+    to: api
+    label: "GET /orders, Authorization: Bearer"
+    protocol: REST
+    security: tls
+  - api --> app: 200 OK
+  - app --> browser: Signed in
+notes:
+  - { at: app, side: left, text: The verifier stays with the app until the token request, after: 3 }

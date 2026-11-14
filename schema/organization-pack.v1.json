@@ -1,0 +1,634 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas organization pack manifest, contract 1",
+  "description": "pack/<id>/pack.json: what one organization pack supplies (data and styling only). docs/organization-pack.md describes every field. A field marked x-pack-path names a file inside the pack directory; the loader refuses a path that escapes it, points into split/ or names no file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "id", "organization", "product", "theme"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional editor hint, for example ../../schema/organization-pack.v1.json. Ignored by the loader."
+    },
+    "contract": {
+      "const": 1,
+      "description": "The pack contract version this manifest was written for. This schema describes contract 1."
+    },
+    "id": {
+      "$ref": "#/$defs/name",
+      "description": "Equals the pack's directory name under pack/."
+    },
+    "organization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "shortName"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "shortName": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "wording"],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "wording": {
+          "type": "object",
+          "description": "Flat map of keyed product strings. Core holds the default for every key; a pack adds keys and overrides keys, never removes them. The deliverable that reads a key defines it. Keys and placeholders ({organization}, {organizationShort}, {product}): docs/organization-pack.md, Wording.",
+          "propertyNames": {
+            "pattern": "^[a-z][A-Za-z0-9]*(?:\\.[a-z][A-Za-z0-9-]*)*$",
+            "maxLength": 120
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "releaseNotes": {
+          "$ref": "#/$defs/path",
+          "description": "Release history texts the pack words itself (JSON): release version to { field: text }, fields title, summary, important.title, important.detail and changes.<n>; each replaces that text of the core's release notes (src/settings/release-notes.ts) in the About tab and the seeded project's releases.md. docs/organization-pack.md, Wording."
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemes", "storagePrefix"],
+      "properties": {
+        "schemes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["light", "dark"],
+          "description": "Stored colour scheme names. They are written into saved preferences and content, so a pack keeps the names its production data already uses.",
+          "properties": {
+            "light": {
+              "$ref": "#/$defs/name"
+            },
+            "dark": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        "storagePrefix": {
+          "$ref": "#/$defs/name",
+          "description": "Prefix of the browser storage keys that belong to the organization (the theme choice among them)."
+        },
+        "reservedNames": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 20,
+          "description": "Theme names no stored theme may take, besides the core's base (for example the shipped theme family the base theme is drawn from). The managed server refuses them; none when absent.",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+          }
+        },
+        "css": {
+          "type": "array",
+          "description": "Theme stylesheets, loaded in this order after the fonts.",
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "fonts": {
+          "type": "array",
+          "description": "Font stylesheets (their @font-face rules name font files inside the pack).",
+          "items": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "tokens": {
+          "$ref": "#/$defs/path",
+          "description": "Design token table (JSON), written from the theme stylesheets by scripts/build-theme-tokens.mjs (pnpm theme:tokens)."
+        },
+        "extensionDefaults": {
+          "$ref": "#/$defs/path",
+          "description": "Theme extension defaults (JSON): { roles: { <group>: { <role>: \"--token\" | \"group.role\" } }, follows: { \"group.role\": \"group.role\" } }."
+        },
+        "content": {
+          "$ref": "#/$defs/path",
+          "description": "The content theme (JSON): the colours, fonts, label and description of the seeded theme `corporate` that stories, documents, diagrams and illustrations draw with, plus `confirmWithBrand` and the document designs' descriptions (`documentDesigns`). A pack without one takes the neutral pack's."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "description": "Version of the shipped base theme (major.minor.patch), recorded in the token table. A change that renames tokens raises the major."
+        }
+      }
+    },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "logo": {
+          "$ref": "#/$defs/path",
+          "description": "The full logo. An SVG file is drawn inline (it may use currentColor and theme variables); another picture format is shown as an image."
+        },
+        "mark": {
+          "$ref": "#/$defs/path",
+          "description": "The small mark beside the product name in the sidebar; drawn as brand.logo is."
+        },
+        "favicon": {
+          "$ref": "#/$defs/path",
+          "description": "The browser tab icon (.svg, .png or .ico), served at /favicon.<extension>."
+        },
+        "email": {
+          "type": "object",
+          "description": "Images used in sent email, by key (logo, logo-dark, blueprint, blueprint-dark). PNG, JPEG or GIF; the file name is the attachment name and, without its extension, the content ID.",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/path"
+          }
+        }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Catalog content the pack adds to the base catalog (docs/organization-pack.md, Catalog). A vendor or parts file whose name (without .yaml) names a base file layers over it by entry id: a pack entry with a base id replaces the fields it names, a new id is added; a base entry is never removed.",
+      "properties": {
+        "vendors": {
+          "type": "array",
+          "description": "Vendor files (catalog/<vendor>.yaml); the file name is the vendor id.",
+          "items": {
+            "$ref": "#/$defs/yamlPath"
+          }
+        },
+        "parts": {
+          "type": "array",
+          "description": "Parts files (catalog/parts/<vendor>.yaml); the file name is the vendor id.",
+          "items": {
+            "$ref": "#/$defs/yamlPath"
+          }
+        },
+        "layout": {
+          "$ref": "#/$defs/yamlPath",
+          "description": "Folder layout layered over the base catalog/.folders.yaml: roots, labels, folders, entries."
+        },
+        "curation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "baseline",
+            "vendor",
+            "version",
+            "idPrefix",
+            "iconSet",
+            "retiredFolder"
+          ],
+          "description": "A curated collection inside one vendor's parts that hosted catalogs seeded before it shipped receive once (the curated catalog upgrade). Its conventions are data, so the core names no collection.",
+          "properties": {
+            "baseline": {
+              "$ref": "#/$defs/path",
+              "description": "JSON: the previously shipped defaults ({ parts, folders, entries }); an administrator's edit of a default survives the upgrade."
+            },
+            "vendor": {
+              "$ref": "#/$defs/name",
+              "description": "The vendor whose parts hold the collection."
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The layout's genericCuration value that marks the curated release."
+            },
+            "idPrefix": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*-$",
+              "description": "Id prefix of the collection's entries."
+            },
+            "iconSet": {
+              "$ref": "#/$defs/name",
+              "description": "Icon set of the collection's artwork: an entry <idPrefix><name> draws <iconSet>/<name>."
+            },
+            "retiredFolder": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)+$",
+              "description": "Folder of the retired previous collection layout; its emptied folders are removed."
+            }
+          }
+        },
+        "entryUpgrade": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vendor", "entry"],
+          "description": "One entry of a pack vendor file that hosted catalogs seeded before it shipped receive once (the receipted entry upgrade at startup): its text is appended to the tenant's vendor file when that file is not yet a published catalog document and has no entry of that key. Absent: no such upgrade.",
+          "properties": {
+            "vendor": {
+              "$ref": "#/$defs/name",
+              "description": "The vendor id (a catalog.vendors file name without .yaml)."
+            },
+            "entry": {
+              "$ref": "#/$defs/name",
+              "description": "The entry key in that vendor file."
+            }
+          }
+        },
+        "placement": {
+          "type": "object",
+          "description": "Where new entries of a parts file go (DG-350), by parts vendor id (a catalog.parts file name without .yaml that names a base parts file): { \"<new id>\": { \"after\": \"<base id>\" } } puts the new entry right after that base entry instead of at the end of the file. The id must be one the pack file adds and the anchor a base entry; anything else stops the build. Absent: new entries are appended in pack order.",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/name"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["after"],
+              "properties": {
+                "after": {
+                  "$ref": "#/$defs/name",
+                  "description": "The base entry the new entry follows."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "icons": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Icon sets the pack adds to the base sets of public/icons/ (docs/organization-pack.md, Icons). Each set's files live in the pack folder icons/<name>/ and are served at the URL path icons/<name>/<file> of the app; its icons are named <name>/<stem>.",
+      "properties": {
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/name",
+                "description": "The set name and folder (icons/<name>/); never the name of a base set."
+              },
+              "label": {
+                "$ref": "#/$defs/text",
+                "description": "How people see the set's name (the image picker's filter). Default: the name."
+              },
+              "darkVariants": {
+                "description": "Icons with a dark-background variant at icons/<name>/dark/<file>: \"all\", or a list of stems.",
+                "oneOf": [
+                  {
+                    "const": "all"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$"
+                    }
+                  }
+                ]
+              },
+              "darkFallback": {
+                "enum": ["mono", "keep"],
+                "description": "Dark themes' treatment of a set icon without a variant: a mono (currentColor) mask, or the icon as it is. Absent: no dark treatment."
+              },
+              "preserveColors": {
+                "type": "boolean",
+                "description": "The icons keep their own colours in the mono variant."
+              },
+              "picker": {
+                "type": "boolean",
+                "description": "The image picker lists the set's icons although the catalog has no shelf of its own for them."
+              },
+              "illustration": {
+                "type": "boolean",
+                "description": "The set the illustration icon slot and the illustration kit draw (at most one set)."
+              }
+            }
+          }
+        }
+      }
+    },
+    "starters": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Starter content the pack adds to the base (DG-348). Empty: the base starters only.",
+      "properties": {
+        "folder": {
+          "$ref": "#/$defs/folder",
+          "description": "A folder laid out like the base workspace/ folder: starters/<kind>/<id>.yaml (New diagram starters), examples/, templates/ and components/ (seeded starter content). A file is offered or seeded under its path inside the folder, the same key a base file of that path has; a pack file overrides the base file of the same path."
+        },
+        "productGroups": {
+          "type": "object",
+          "description": "The starter product groups the hosted starter seed creates (DG-259): group id (the first segment of a product path) to its shown name. Without products: none.",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "products": {
+          "type": "array",
+          "description": "The starter products the hosted starter seed creates, each from a release catalog entry. A product lives in the group its path starts with; a sub-product's path lies inside its parent product's path.",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "entry"],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The product's folder: '<group>/<slug>' or '<parent product path>/<slug>'.",
+                "pattern": "^[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)+$",
+                "maxLength": 300
+              },
+              "entry": {
+                "type": "string",
+                "description": "The release catalog entry, '<vendor>/<entry id>'.",
+                "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$",
+                "maxLength": 200
+              },
+              "name": {
+                "$ref": "#/$defs/text",
+                "description": "The product's shown name; default the entry's name."
+              }
+            }
+          }
+        },
+        "firstRelease": {
+          "type": "array",
+          "description": "The starter items (release paths under workspace/: components/, examples/, templates/) the first hosted release seeded, for a server seeded before starter deliveries were recorded (DG-109, DG-352). Fixed history: never add a starter a later release ships. Absent: none.",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:components|examples|templates)/[^\\s]+\\.yaml$"
+          }
+        }
+      },
+      "dependentRequired": {
+        "products": ["productGroups"]
+      }
+    },
+    "decorations": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Document decorations the pack adds to the base Design family (DG-348). Empty: the base pieces only.",
+      "properties": {
+        "catalog": {
+          "$ref": "#/$defs/path",
+          "description": "A YAML mapping of design pieces by slug, in the format of the base catalog/design.yaml; appended to the base pieces in file order. A slug the base has overrides that base piece. Comment lines above its first piece (DG-350) replace the leading comment of the base file in the layered text."
+        },
+        "artwork": {
+          "$ref": "#/$defs/folder",
+          "description": "The folder holding each piece's file, <slug>.svg, .png or .jpg by its format. Atlas serves exactly these files at /icons/design/<file>."
+        },
+        "logo": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The pieces drawn where a design shows the organization's logo and has none of its own (document and slide previews, the starter project's logo).",
+          "properties": {
+            "light": {
+              "$ref": "#/$defs/name",
+              "description": "The slug of the logo piece for light backgrounds."
+            },
+            "dark": {
+              "$ref": "#/$defs/name",
+              "description": "The slug of the logo piece for dark backgrounds."
+            }
+          }
+        }
+      },
+      "dependentRequired": {
+        "catalog": ["artwork"],
+        "artwork": ["catalog"]
+      }
+    },
+    "deploy": {
+      "type": "object",
+      "description": "Deploy parameters of the organization (docs/organization-pack.md, Deploy settings). Never secrets.",
+      "additionalProperties": false,
+      "required": ["settings"],
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/path",
+          "description": "JSON file with the organization's deploy values (Azure names, hosts, repository, sign-in labels)."
+        },
+        "expectations": {
+          "$ref": "#/$defs/path",
+          "description": "Optional JSON file: the values the settings are expected to resolve to, by dotted path. Used by the equality test."
+        }
+      }
+    },
+    "dialect": {
+      "type": "object",
+      "description": "The file-format spellings the organization's stored documents use (docs/organization-pack.md, Dialect aliases). The core dialect uses neutral canonical names; these tables let the pack's spellings read, validate and report as before.",
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "$ref": "#/$defs/aliasMap",
+              "description": "The pack's spelling of a key → the canonical key it means (e.g. an ERD entity's hints mapping). Accepted wherever the canonical key is defined; offered in its place by the editor and the pack's schema."
+            },
+            "themes": {
+              "$ref": "#/$defs/aliasMap",
+              "description": "A theme name → the canonical theme it means. The only canonical theme is base (the shipped base theme)."
+            },
+            "issueCodes": {
+              "$ref": "#/$defs/aliasMap",
+              "description": "A canonical issue code → the code reported with this pack active (the code clients already know)."
+            },
+            "labels": {
+              "$ref": "#/$defs/aliasMap",
+              "description": "Words of validation messages, editor choices and diagram schema help, by key (hints, hint, marketecture, illustration-icon-name, illustration-detail-icon; schema help: erd-entities, hints-role, hints-source, hints-synthetic-key, vendor-key, illustration-icon, illustration-face-icon), layered over the core's neutral defaults."
+            },
+            "styles": {
+              "$ref": "#/$defs/aliasMap",
+              "description": "A style profile name → the canonical profile it means (atlas-clean, marketecture). A diagram's style selection, the workspace styles and the profile ids read and emit the pack's spelling; the canonical name reads as that spelling too."
+            }
+          }
+        },
+        "schemas": {
+          "type": "object",
+          "description": "The diagram file schemas in the pack's spelling, by schema file name (arch-diagram.v2.schema.json for a pack-spelled key or style profile, arch-diagram.v1.schema.json for a pack-spelled style profile); pnpm schema:build writes each. The neutral pack has none: schema/ holds the neutral files.",
+          "additionalProperties": false,
+          "properties": {
+            "arch-diagram.v2.schema.json": {
+              "$ref": "#/$defs/path"
+            },
+            "arch-diagram.v1.schema.json": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        "profiles": {
+          "type": "object",
+          "description": "A drawing style profile file (YAML, src/style profile format) that replaces a base profile, by the base profile's canonical id. Its profile: field is the pack's spelling of that id (styles).",
+          "additionalProperties": false,
+          "properties": {
+            "atlas-clean": {
+              "$ref": "#/$defs/path"
+            },
+            "marketecture": {
+              "$ref": "#/$defs/path"
+            }
+          }
+        },
+        "themeFamily": {
+          "type": "object",
+          "description": "The organization's theme family: a theme named name, or name followed by - (any case), binds the hero provider and draws with a fixed profile when one asks for it. Without it no theme does.",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "$ref": "#/$defs/name"
+            },
+            "hero": {
+              "$ref": "#/$defs/name",
+              "description": "The zone provider drawn as the hero (a provider id)."
+            }
+          }
+        }
+      }
+    },
+    "guard": {
+      "type": "object",
+      "description": "The organization-words guard (scripts/check-organization-words.mjs): no file outside pack/ may carry one of these words, in its name or its text.",
+      "additionalProperties": false,
+      "properties": {
+        "words": {
+          "type": "array",
+          "description": "Words that belong to the organization, matched without regard to letter case.",
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          }
+        },
+        "allow": {
+          "type": "array",
+          "description": "History the check leaves alone: a folder (ending in '/') or one file, as a repository path.",
+          "items": {
+            "$ref": "#/$defs/guardPath"
+          }
+        },
+        "pinned": {
+          "type": "object",
+          "description": "Single files that keep the words for a recorded reason, each with the SHA-256 of its exact content; a changed file is a hit again.",
+          "propertyNames": {
+            "$ref": "#/$defs/guardPath"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "ignore": {
+          "type": "array",
+          "description": "Literal strings that only happen to contain a word (another vendor's symbol name); they are taken out of a line or file name before it is checked.",
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          }
+        }
+      }
+    },
+    "guidance": {
+      "type": "object",
+      "description": "The organization's wording in text served to AI clients (MCP tool descriptions, guides, prompts, error messages, the authoring package), by named slot (docs/organization-pack.md, Guidance). The core holds a neutral default for every slot; a slot is defined by the code that reads it.",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "object",
+          "description": "Slot → the text itself.",
+          "propertyNames": {
+            "$ref": "#/$defs/slot"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        },
+        "files": {
+          "type": "object",
+          "description": "Slot → a UTF-8 text or Markdown file in the pack whose whole content is the slot's text.",
+          "propertyNames": {
+            "$ref": "#/$defs/slot"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/path"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "guardPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "\\S"
+    },
+    "path": {
+      "type": "string",
+      "description": "A file inside the pack directory: relative, '/'-separated, no segment starting with a dot, never inside split/.",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+      "maxLength": 300,
+      "x-pack-path": true
+    },
+    "yamlPath": {
+      "type": "string",
+      "$ref": "#/$defs/path",
+      "pattern": "\\.yaml$"
+    },
+    "folder": {
+      "type": "string",
+      "description": "A folder inside the pack directory: relative, '/'-separated, no segment starting with a dot, never inside split/.",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*$",
+      "maxLength": 300,
+      "x-pack-folder": true
+    },
+    "aliasMap": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "reserved": {
+      "type": "object",
+      "description": "Reserved section. A later contract-1 change defines its fields; until then it is accepted as data and read by nothing."
+    },
+    "slot": {
+      "type": "string",
+      "description": "A guidance slot name: dotted lower camel case words, for example modelImport.starter.",
+      "pattern": "^[a-z][A-Za-z0-9]*(?:\\.[a-z][A-Za-z0-9]*)*$",
+      "maxLength": 80
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "description": "Open a document excerpt at a heading: the reference keeps the document's id and gains #section:<heading>.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "insertScene",
+      "route": "rt-tech",
+      "after": "sc-demo",
+      "scene": {
+        "kind": "asset",
+        "id": "sc-terms",
+        "type": "document-excerpt",
+        "ref": "ws/00000000-0000-4000-8000-000000000003",
+        "title": "Terms"
+      }
+    },
+    {
+      "op": "setSceneEntry",
+      "id": "sc-terms",
+      "heading": "pricing"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-entry-heading.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

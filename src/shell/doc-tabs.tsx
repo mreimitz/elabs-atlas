@@ -1,0 +1,643 @@
+/**
+ * Open diagrams above the document toolbar, with the theme control (and, on a phone, the
+ * sidebar's opener).
+ *
+ * P4: library gap — ui `Tabs` is Radix tabs: a trigger is a `<button>`, so a close button
+ * cannot sit inside it, one beside it joins neither the roving focus nor the tab semantics,
+ * and every trigger wants its own `TabsContent` (here one workspace shows whichever document
+ * is open). So the strip uses ui `Button`s in a `role="tablist"`, with compact document
+ * surfaces, roving tabindex and arrow keys by hand. Proposed `DocumentTabs` (docs/findings/DG-22-shell-v2.md §1).
+ *
+ * Keyboard: ←/→/Home/End move between tabs, Enter/Space shows one (manual activation: a tab
+ * loads a file), Delete closes the focused tab; ⌘W/⌥W closes the shown one (keymap.ts). The
+ * × remains a named sibling button outside the tablist's owned tabs; middle-click closes too.
+ */
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { ChevronDown, CircleAlert, Home, X } from "lucide-react";
+import {
+  Button,
+  ConfirmDialog,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  SidebarTrigger,
+  ThemeSwitcher,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  useSidebar,
+} from "@elabs-ai/components-ui";
+import { BROWSER_COLLECTIONS } from "../home/browser-navigation";
+import { workspaceCollection } from "./workspace-tree-model";
+import { splitCopySuffix } from "../home/templates";
+import { useRoute } from "../routes/use-hash";
+import { dismissDiskChange } from "../workspace/live-reload";
+import { folderOf, useWorkspace } from "../workspace/workspace-store";
+import type { ManagedFolder } from "../managed/guards";
+import { managedNavActions, useKnownFolders } from "../managed/store";
+import {
+  allocateTabs,
+  collidingTitles,
+  TAB_CHROME_PX,
+  TAB_PHONE_BELOW,
+  TAB_TOUCH_CHROME_PX,
+} from "./tab-widths";
+import { kindListIcon } from "../managed/asset-kinds";
+import { PresenceAvatars } from "../presence/presence-avatars"; // DG-204
+import { InboxButton, useInboxShown } from "../managed/inbox-button"; // DG-143: the owner inbox bell
+import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the feedback lightbulb
+import { isManagedPath } from "../state/managed-path";
+import { useExternalDocuments } from "../state/external-documents";
+import { setThemeChoice, useThemeChoice } from "./theme-preference";
+import { docTabId, focusDocTab, focusSelectedTab, WORKSPACE_ID } from "./focus";
+import {
+  modeActions,
+  modeStore,
+  useMode,
+  HOME_TAB,
+  routeTabPath,
+  useShellTabs,
+} from "./mode-store";
+
+/** The strip's strings, in one place (`conventions/i18n-strings`). */
+const TAB_LABELS = {
+  strip: "Open tabs",
+  more: (count: number) => `More open tabs (${count})`,
+  // DG-284 (RS-24 §3): the phone switcher's visible label, also its name.
+  switcher: (count: number) => `Tabs · ${count}`,
+  theme: "Theme",
+  pinned: "pinned",
+  unsaved: "unsaved changes",
+  notSaved: "not saved",
+  closeTitle: (title: string) => `Close “${title}”?`,
+  close: (title: string) => `Close “${title}”`,
+  closeDescription:
+    "Its last autosave failed, so the file on disk is older than what you see. Closing drops the newer text.",
+  closeDescriptionConflict:
+    "The file changed on disk while this tab had unsaved edits. Closing drops your edits and keeps the file on disk as it is.",
+  // 2026-10-06: a managed document's tab.
+  closeDescriptionManaged:
+    "Its last save did not reach the server, so the saved version is older than what you see. Closing drops the newer text.",
+  closeDescriptionManagedConflict:
+    "Someone else saved this diagram while this tab had unsaved edits. Closing drops your edits and keeps their version.",
+  closeConfirm: "Close without saving",
+  keepOpen: "Keep it open",
+} as const;
+
+function DocumentIcon({ path }: { path: string }) {
+  const external = useExternalDocuments();
+  if (path === HOME_TAB)
+    return <Home aria-hidden="true" className="size-3.5 shrink-0" />;
+  // A managed Markdown document (DG-136) has its own icon, not a diagrams-collection one.
+  const managedKind = isManagedPath(path) ? external[path]?.kind : undefined;
+  if (
+    managedKind === "story" ||
+    managedKind === "story-template" ||
+    managedKind === "doc" ||
+    managedKind === "image" ||
+    managedKind === "project" ||
+    managedKind === "product"
+  ) {
+    const Icon = kindListIcon(managedKind);
+    return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
+  }
+  // A managed document (2026-10-06) is a diagram or a component by its own kind.
+  const collection = isManagedPath(path)
+    ? external[path]?.kind === "component"
+      ? "components"
+      : "diagrams"
+    : workspaceCollection(path);
+  const Icon = BROWSER_COLLECTIONS.find(({ id }) => id === collection)!.icon;
+  return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
+}
+
+/** One canvas for every title measurement (none in a test DOM: an estimate instead). */
+let measureContext: CanvasRenderingContext2D | null | undefined;
+function measureTitle(title: string, font: string): number {
+  if (measureContext === undefined) {
+    measureContext =
+      typeof document === "undefined"
+        ? null
+        : (document.createElement("canvas").getContext("2d") ?? null);
+  }
+  if (!measureContext || !font) return title.length * 7;
+  measureContext.font = font;
+  return measureContext.measureText(title).width;
+}
+
+/** Folder names from the top of a managed document's tree down, as far as they are known. */
+function folderTrail(
+  folders: readonly ManagedFolder[],
+  folderId: string | undefined,
+): string[] {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const trail: string[] = [];
+  let current = folderId ? byId.get(folderId) : undefined;
+  for (let depth = 0; current && depth < 16; depth += 1) {
+    trail.unshift(current.name);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return trail;
+}
+
+interface StripRoom {
+  /** The strip is narrower than `TAB_PHONE_BELOW`: the phone switcher shows. */
+  phone: boolean;
+  /** Room for tabs with no overflow control in the row. */
+  available: number;
+  /** The overflow control's width with its gap. */
+  overflowPx: number;
+  /** A coarse pointer: 44 px close targets. */
+  touch: boolean;
+  /** The tab title's font, for measuring titles. */
+  font: string;
+}
+
+export function DocTabs() {
+  const docs = useShellTabs();
+  const route = useRoute();
+  const shown = routeTabPath(route);
+  const localFailed = useWorkspace((s) => s.save === "error" || s.conflict);
+  const localConflict = useWorkspace((s) => s.conflict);
+  const external = useExternalDocuments();
+  const knownFolders = useKnownFolders();
+  // A managed document's save state comes from the managed editor (2026-10-06).
+  const failedAt = (path: string) =>
+    isManagedPath(path) ? Boolean(external[path]?.failed) : localFailed;
+  const pendingClose = useMode((s) => s.pendingClose);
+  const themeChoice = useThemeChoice();
+  const listRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const overflowRef = useRef<HTMLButtonElement>(null);
+  const chosenOverflowPath = useRef<string | null>(null);
+  const [room, setRoom] = useState<StripRoom>({
+    phone: false,
+    available: 0,
+    overflowPx: 56,
+    touch: false,
+    font: "",
+  });
+  const [windowStart, setWindowStart] = useState(0);
+  const hasTabs = docs.length > 0;
+  const inboxShown = useInboxShown();
+  // The sidebar's own header holds its toggle; a phone's sheet is hidden, so open it from here.
+  const { isMobile } = useSidebar();
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const list = listRef.current;
+    if (!row || !list) return;
+    // DG-284 (RS-24 §3): measure the room the tabs really have — the tablist grows into what
+    // the row's other controls leave — and add back the overflow control while it shows, so
+    // whether tabs overflow is decided against the room without it.
+    const measure = () => {
+      const rowWidth = row.getBoundingClientRect().width;
+      const listWidth = list.getBoundingClientRect().width;
+      const trigger = overflowRef.current;
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const triggerPx = trigger
+        ? trigger.getBoundingClientRect().width + gap
+        : 0;
+      const font = getComputedStyle(
+        list.querySelector<HTMLElement>('[data-slot="document-tab-title"]') ??
+          list,
+      ).font;
+      const next: StripRoom = {
+        phone: rowWidth < TAB_PHONE_BELOW,
+        available: Math.floor(listWidth + triggerPx),
+        overflowPx: trigger ? triggerPx : 56,
+        touch: window.matchMedia?.("(pointer: coarse)").matches ?? false,
+        font: font || "",
+      };
+      setRoom((current) =>
+        current.phone === next.phone &&
+        current.available === next.available &&
+        current.overflowPx === next.overflowPx &&
+        current.touch === next.touch &&
+        current.font === next.font
+          ? current
+          : next,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [hasTabs, inboxShown]);
+
+  const activeIndex = docs.findIndex((doc) => doc.path === shown);
+  // DG-284 (RS-24 §3, A10): measured titles; shrink before overflow; a stable window order.
+  // Selecting a visible tab never moves the window; it moves only to reveal a hidden one.
+  const allocation = useMemo(
+    () =>
+      allocateTabs({
+        tabs: docs.map((doc) => ({
+          titlePx: measureTitle(doc.title, room.font),
+          home: doc.path === HOME_TAB,
+        })),
+        active: activeIndex,
+        available: room.available,
+        overflowPx: room.overflowPx,
+        previousStart: windowStart,
+        chromePx: room.touch ? TAB_TOUCH_CHROME_PX : TAB_CHROME_PX,
+      }),
+    [docs, activeIndex, room, windowStart],
+  );
+  const start = room.phone ? windowStart : allocation.start;
+  // The window is remembered only when the tabs or the shown tab change, never when the room
+  // alone does: a passing measurement (the row laid out again while a document opens) must not
+  // move it for good, so it comes back where it was once the room does.
+  const intent = `${activeIndex}\u0000${docs.map((doc) => doc.path).join("\u0000")}`;
+  const committedIntent = useRef(intent);
+  useLayoutEffect(() => {
+    if (committedIntent.current === intent) return;
+    committedIntent.current = intent;
+    setWindowStart(start);
+  }, [intent, start]);
+  if (!hasTabs) return null;
+  // On a phone the strip is the shown tab alone; every tab is in the "Tabs · N" switcher.
+  const visibleDocs = room.phone
+    ? docs.filter((doc) => doc.path === shown)
+    : docs.slice(start, start + allocation.widths.length);
+  const overflowDocs = room.phone
+    ? []
+    : docs.filter(
+        (_, index) =>
+          index < start || index >= start + allocation.widths.length,
+      );
+  // A title that more than one open tab carries shows its location in the switcher.
+  const colliding = collidingTitles(docs.map((doc) => doc.title));
+  const locationOf = (path: string): string => {
+    if (path === HOME_TAB) return "";
+    if (isManagedPath(path))
+      return folderTrail(knownFolders, external[path]?.folderId).join(" / ");
+    return folderOf(path);
+  };
+  // Roving tabindex: the shown tab, else the first (from Home, with tabs open).
+  const focusable = visibleDocs.some((doc) => doc.path === shown)
+    ? shown
+    : visibleDocs[0]?.path;
+  const pendingTitle =
+    docs.find((doc) => doc.path === pendingClose)?.title ?? "";
+
+  const focusTab = (index: number) => {
+    const tabs = listRef.current?.querySelectorAll<HTMLElement>("[role=tab]");
+    if (!tabs || tabs.length === 0) return;
+    tabs[(index + tabs.length) % tabs.length]?.focus();
+  };
+
+  const onKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    path: string,
+  ) => {
+    const moves: Record<string, number> = {
+      ArrowRight: index + 1,
+      ArrowLeft: index - 1,
+      Home: 0,
+      End: visibleDocs.length - 1,
+    };
+    const to = moves[event.key];
+    if (to !== undefined) {
+      event.preventDefault();
+      focusTab(to);
+    } else if (event.key === "Delete") {
+      event.preventDefault();
+      closeTab(path);
+    }
+  };
+
+  const closeTab = (path: string) => {
+    modeActions.requestClose(path);
+    if (modeStore.get().pendingClose === null) focusSelectedTab();
+  };
+
+  return (
+    <TooltipProvider>
+      <div
+        ref={rowRef}
+        data-slot="doc-tabs"
+        className="flex h-header min-w-0 shrink-0 items-center gap-2 border-b px-4"
+      >
+        {isMobile ? <SidebarTrigger /> : null}
+
+        <div
+          ref={listRef}
+          className="flex h-full min-w-0 flex-1 items-end pt-1.5"
+        >
+          {/* Own only the tab buttons: close buttons remain independently named controls,
+              without becoming invalid children of the tablist or nested buttons. */}
+          <div
+            role="tablist"
+            aria-label={TAB_LABELS.strip}
+            aria-orientation="horizontal"
+            aria-owns={visibleDocs.map((doc) => docTabId(doc.path)).join(" ")}
+          />
+          {visibleDocs.map((doc, index) => {
+            const selected = doc.path === shown;
+            // DG-88: Home is pinned — no mouse close (×, middle click); Delete and ⌥W remain.
+            const pinned = doc.path === HOME_TAB;
+            const tabFailed =
+              doc.path !== HOME_TAB && selected && failedAt(doc.path);
+            // A copy's "(copy N)" marker (`splitCopySuffix`) is its own non-shrinking part so the
+            // tab's own truncation never hides it — two copies would otherwise show the same
+            // truncated name.
+            const { base, marker } = splitCopySuffix(doc.title);
+            return (
+              <div
+                key={doc.path}
+                role="presentation"
+                data-slot="document-tab"
+                data-active={selected}
+                // DG-284 (RS-24 §3): the allocated width (`tab-widths.ts`); on a phone the one
+                // shown tab takes the room the switcher leaves.
+                style={
+                  room.phone ? undefined : { width: allocation.widths[index] }
+                }
+                className={
+                  room.phone
+                    ? "group/doc-tab relative flex h-full min-w-0 flex-1 items-center"
+                    : "group/doc-tab relative flex h-full min-w-0 shrink-0 items-center"
+                }
+                onAuxClick={(event) => {
+                  if (event.button !== 1 || pinned) return;
+                  event.preventDefault();
+                  closeTab(doc.path);
+                }}
+                // Middle-button down would start the browser's autoscroll.
+                onMouseDown={(event) => {
+                  if (event.button === 1) event.preventDefault();
+                }}
+              >
+                <Tooltip>
+                  <TooltipTrigger
+                    asChild
+                    // Opening a document hands focus to its tab (focus.ts), and Radix opens a
+                    // tooltip on any focus: the title then stayed open over the page's toolbar
+                    // until focus moved on. Only keyboard focus (or a pointer resting on the
+                    // tab) shows it; a cancelled event skips Radix's own handler.
+                    onFocus={(event) => {
+                      if (!event.currentTarget.matches(":focus-visible"))
+                        event.preventDefault();
+                    }}
+                  >
+                    <Button
+                      id={docTabId(doc.path)}
+                      role="tab"
+                      variant="ghost"
+                      aria-selected={selected}
+                      aria-controls={selected ? WORKSPACE_ID : undefined}
+                      aria-keyshortcuts="Delete"
+                      data-state={selected ? "active" : "inactive"}
+                      tabIndex={doc.path === focusable ? 0 : -1}
+                      // DG-284: 6 px start, 14 px icon, 4 px gap and the 32 px close beside it
+                      // make the 56 px chrome `tab-widths.ts` adds to a measured title.
+                      className="h-full min-w-0 flex-1 justify-start gap-1 rounded-none ps-1.5 pe-0 text-caption"
+                      onClick={() => modeActions.selectTab(doc.path)}
+                      onKeyDown={(event) => onKeyDown(event, index, doc.path)}
+                    >
+                      <DocumentIcon path={doc.path} />
+                      {pinned ? (
+                        <span className="sr-only">{`(${TAB_LABELS.pinned}) `}</span>
+                      ) : null}
+                      <span
+                        data-slot="document-tab-title"
+                        className="flex min-w-0 items-center gap-1"
+                      >
+                        <span className="min-w-0 truncate">{base}</span>
+                        {marker !== null ? (
+                          <span className="shrink-0">{marker}</span>
+                        ) : null}
+                      </span>
+                      {tabFailed ? (
+                        <>
+                          <CircleAlert
+                            aria-hidden="true"
+                            className="size-3.5 text-destructive"
+                          />
+                          <span className="sr-only">{` (${TAB_LABELS.notSaved})`}</span>
+                        </>
+                      ) : doc.dirty ? (
+                        <>
+                          {/* A filled dot: shape, not colour, carries "unsaved". */}
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 shrink-0 rounded-full bg-current"
+                          />
+                          <span className="sr-only">{` (${TAB_LABELS.unsaved})`}</span>
+                        </>
+                      ) : null}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="bottom"
+                    className="max-w-80 break-words"
+                  >
+                    <div>{doc.title}</div>
+                    {doc.path !== HOME_TAB && !isManagedPath(doc.path) ? (
+                      <div className="text-meta">{doc.path}</div>
+                    ) : null}
+                  </TooltipContent>
+                </Tooltip>
+                {/* The active tab's flares into the strip divider (index.css). */}
+                {selected ? (
+                  <span aria-hidden="true" data-slot="document-tab-flare" />
+                ) : null}
+                {pinned ? null : (
+                  // DG-284 (RS-24 A13): a named sibling of the tab, so a pointer or screen-reader
+                  // user hears which tab it closes; the keyboard closes a tab with Delete or ⌥W,
+                  // so it stays out of the Tab order. RS-24 §3: a 32 px target (44 px on touch)
+                  // with a 16 px glyph, its width kept while the glyph is hidden so the title
+                  // never moves.
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    tabIndex={-1}
+                    aria-label={TAB_LABELS.close(doc.title)}
+                    data-slot="document-tab-close"
+                    className="size-8 shrink-0 opacity-0 group-hover/doc-tab:opacity-100 group-focus-within/doc-tab:opacity-100 group-data-[active=true]/doc-tab:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100 [&_svg]:size-4"
+                    onClick={() => closeTab(doc.path)}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {overflowDocs.length > 0 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={overflowRef}
+                variant="ghost"
+                size="sm"
+                className="shrink-0 gap-1 text-meta"
+                aria-label={TAB_LABELS.more(overflowDocs.length)}
+                title={TAB_LABELS.more(overflowDocs.length)}
+              >
+                <span aria-hidden="true">{overflowDocs.length}</span>
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+              onCloseAutoFocus={(event) => {
+                const path = chosenOverflowPath.current;
+                chosenOverflowPath.current = null;
+                if (path && modeStore.get().pendingOpen === null) {
+                  event.preventDefault();
+                  focusDocTab(path);
+                }
+              }}
+            >
+              {overflowDocs.map((doc) => (
+                <DropdownMenuItem
+                  key={doc.path}
+                  title={doc.path === HOME_TAB ? "Home" : doc.path}
+                  onSelect={() => {
+                    chosenOverflowPath.current = doc.path;
+                    modeActions.selectTab(doc.path);
+                  }}
+                >
+                  <DocumentIcon path={doc.path} />
+                  <span className="min-w-0 whitespace-normal break-words">
+                    {doc.title}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {room.phone ? (
+          // DG-284 (RS-24 §3): below 640 px the strip shows the shown tab and this switcher.
+          // Every open tab in its order, Home too; full titles wrap; a title open twice gets its
+          // location on a second line; the shown one carries a checkmark, not just a colour.
+          <DropdownMenu
+            onOpenChange={(open) => {
+              // A same-titled tab's folder may sit below the levels the areas list: the
+              // readable-folder index (loaded once) supplies its location line.
+              if (open && colliding.size > 0)
+                void managedNavActions.loadIndex();
+            }}
+          >
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-slot="document-tab-switcher"
+                className="shrink-0 gap-1 text-meta"
+              >
+                {TAB_LABELS.switcher(docs.length)}
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              data-slot="document-tab-switcher-menu"
+              className="max-h-[min(32rem,calc(100dvh-6rem))] w-[calc(100vw-2rem)] max-w-96 overflow-y-auto"
+              onCloseAutoFocus={(event) => {
+                const path = chosenOverflowPath.current;
+                chosenOverflowPath.current = null;
+                if (path && modeStore.get().pendingOpen === null) {
+                  event.preventDefault();
+                  focusDocTab(path);
+                }
+              }}
+            >
+              {docs.map((doc) => {
+                const location = colliding.has(doc.title)
+                  ? locationOf(doc.path)
+                  : "";
+                return (
+                  <DropdownMenuCheckboxItem
+                    key={doc.path}
+                    checked={doc.path === shown}
+                    className="min-h-11 items-start"
+                    onSelect={() => {
+                      chosenOverflowPath.current = doc.path;
+                      modeActions.selectTab(doc.path);
+                    }}
+                  >
+                    <span className="mt-0.5 flex">
+                      <DocumentIcon path={doc.path} />
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="whitespace-normal break-words">
+                        {doc.title}
+                      </span>
+                      {location ? (
+                        <span
+                          data-slot="document-tab-location"
+                          className="text-meta whitespace-normal break-words text-muted-foreground"
+                        >
+                          {location}
+                        </span>
+                      ) : null}
+                    </span>
+                  </DropdownMenuCheckboxItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        <PresenceAvatars path={shown} />
+        <FeedbackButton />
+        <InboxButton />
+        <ThemeSwitcher
+          variant="ghost"
+          size="sm"
+          mode="dropdown"
+          preference={themeChoice}
+          onPreferenceChange={(next) =>
+            setThemeChoice(next as Parameters<typeof setThemeChoice>[0])
+          }
+        />
+        {/* Destructive-action rule: closing a tab whose autosave failed drops text; ask. */}
+        <ConfirmDialog
+          open={pendingClose !== null}
+          // The dialog hands focus to <body> when it closes (focus.ts): "Keep it open" and Esc
+          // go back to the kept tab, "Close without saving" to the tab shown next.
+          onOpenChange={(open) => {
+            if (open || pendingClose === null) return;
+            modeActions.cancelClose();
+            focusDocTab(pendingClose);
+          }}
+          tone="destructive"
+          title={TAB_LABELS.closeTitle(pendingTitle)}
+          description={
+            pendingClose !== null && isManagedPath(pendingClose)
+              ? external[pendingClose]?.conflict
+                ? TAB_LABELS.closeDescriptionManagedConflict
+                : TAB_LABELS.closeDescriptionManaged
+              : localConflict
+                ? TAB_LABELS.closeDescriptionConflict
+                : TAB_LABELS.closeDescription
+          }
+          confirmLabel={TAB_LABELS.closeConfirm}
+          cancelLabel={TAB_LABELS.keepOpen}
+          onConfirm={() => {
+            if (pendingClose === null) return;
+            // SF1: discard the edits in memory first — never write them, and never navigate
+            // through a save that could fail and send `closeTab` back onto the wrong tab.
+            modeActions.closeTab(pendingClose, { discard: true });
+            // The disk change's Reload / Keep toast is answered by this close: take it down.
+            dismissDiskChange();
+            focusSelectedTab();
+          }}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}

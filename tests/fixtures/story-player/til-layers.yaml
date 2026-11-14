@@ -1,0 +1,47 @@
+# DG-224: the pilot deck's `ws/fixture-til-layers` diagram (slide `s-missing`): three layers of
+# a trusted analytics answer and a three-step "How it works" story, so a stepping embed shows
+# three fragments and `mode=expand` adds three slides. Self-contained (no catalog references).
+diagram: "1"
+title: TIL layers
+description: Data, engine and answer layers behind a trusted answer.
+direction: LR
+
+nodes:
+  - id: sources
+    title: Source systems
+  - id: pipeline
+    title: Data pipeline
+  - id: model
+    title: Governed model
+  - id: engine
+    title: Analytics engine
+  - id: assistant
+    title: Assistant
+  - id: analyst
+    title: Analyst
+
+flows:
+  - sources -> pipeline: { label: Extract, kind: data }
+  - pipeline -> model: { label: Load, kind: data }
+  - model -> engine: { label: Serve, kind: data }
+  - engine -> assistant: { label: Answer, kind: request }
+  - assistant -> analyst: { label: Explain, kind: request }
+
+story:
+  title: How it works
+  steps:
+    - title: Trusted data
+      id: st-data
+      targets: [sources, pipeline, model]
+      text: Source data lands in one **governed model**.
+      callouts: [{ at: model, text: One definition per measure }]
+    - title: One engine
+      id: st-engine
+      targets: ["model -> engine", engine]
+      text: The engine computes every answer from that model.
+      callouts: [{ at: engine, text: Same numbers everywhere }]
+    - title: An explained answer
+      id: st-answer
+      targets: ["engine -> assistant", assistant, "assistant -> analyst", analyst]
+      text: The assistant explains the engine's answer to the analyst.
+      callouts: [{ at: assistant, text: Cites its source }]

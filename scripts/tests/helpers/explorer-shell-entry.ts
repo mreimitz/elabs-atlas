@@ -1,0 +1,97 @@
+// One module graph for the explorer shell tests (DG-153): the explorer store, the managed
+// store, the keymap and the shell the tests render share their state.
+export {
+  browserKeyAction,
+  columnFocusId,
+  documentStatus,
+  explorerBreadcrumb,
+  explorerColumns,
+  explorerItems,
+  folderItemCount,
+  resolveExplorerFolder,
+} from "../../../src/explorer/explorer-items";
+export {
+  explorerActions,
+  explorerCloseReason,
+  explorerStore,
+  isExplorerLayout,
+} from "../../../src/explorer/explorer-store";
+// Task 11: the explorer's cards and New button are Home's own (task 16: in the compact size).
+export {
+  COVER_GRID_CLASS,
+  COVER_GRID_COMPACT_CLASS,
+} from "../../../src/home/landing-parts";
+export { ManagedHome } from "../../../src/managed/managed-home";
+export { useNewItems } from "../../../src/explorer/explorer-new-items";
+export {
+  EXPLORER_FRAME_CLASS,
+  catalogPageTakesFocus,
+  explorerCloseFocus,
+  explorerCloseHandoff,
+  explorerOpener,
+  watchExplorerOpener,
+} from "../../../src/explorer/explorer";
+// Task 10: the explorer as a modal (which Escape closes it).
+export { explorerEscapeCloses } from "../../../src/explorer/explorer-modal";
+export { RailNav } from "../../../src/shell/rail-nav";
+// Task 5 fix round 1: a document's Rename or Delete hands focus back to the explorer item.
+export { explorerFocusReturn } from "../../../src/explorer/item-context-menu";
+export {
+  rememberMenuTrigger,
+  treeFocusReturn,
+} from "../../../src/managed/folder-actions";
+export { focusSoon } from "../../../src/shell/focus";
+export { onShellKeyDown, SHORTCUTS } from "../../../src/shell/keymap";
+export { HOME_TAB, modeStore } from "../../../src/shell/mode-store";
+export { DiagramShell } from "../../../src/shell/diagram-shell";
+export { StaticExplorer } from "./static-explorer";
+export { diagramStore } from "../../../src/state/diagram-store";
+export { parseRoute, toHash } from "../../../src/routes/use-hash";
+export {
+  browseCatalogTree,
+  folderNameClick,
+  ManagedNavigation,
+} from "../../../src/managed/navigation";
+export { configureManaged, managedNavStore } from "../../../src/managed/store";
+export { catalogService } from "../../../src/catalog/catalog-service";
+export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
+export { SidebarProvider, TooltipProvider } from "@elabs-ai/components-ui";
+export { ThemeProvider } from "@elabs-ai/components-tokens";
+// Fix round 1: the window key listeners that stand down while the explorer covers the page.
+export { workspaceCovered } from "../../../src/shell/focus";
+export { onDrillEscape } from "../../../src/interaction/drill-down-view";
+export { handleStoryKey } from "../../../src/story/story-bar";
+export { storyStore } from "../../../src/story/story-store";
+export { onHistoryKeyDown } from "../../../src/state/history";
+// Task 12: the list's columns, the sort in every layout, folder counts and the detail times.
+export {
+  itemFacts,
+  sortExplorerItems,
+} from "../../../src/explorer/explorer-items";
+export {
+  ariaSort,
+  DEFAULT_EXPLORER_SORT,
+  EXPLORER_SORT_KEYS,
+  headerSort,
+  isExplorerSort,
+} from "../../../src/explorer/explorer-sort";
+export { EXPLORER_SORT_STORAGE_NAME } from "../../../src/explorer/explorer-store";
+export {
+  createFolderLoadQueue,
+  FOLDER_COUNT_LOADS,
+  requestFolderCount,
+  watchFolderCount,
+} from "../../../src/explorer/explorer-count-loads";
+export { setStorageAccount } from "../../../src/managed/account-storage";
+export { formatWhen } from "../../../src/managed/session";
+export { EXPLORER_LABELS } from "../../../src/explorer/explorer-labels";
+export {
+  explorerEscapeLayer,
+  isPanelEscape,
+  markPanelEscape,
+} from "../../../src/explorer/explorer-modal";
+// DG-261: the grid's project cards, read once per view (owner 2026-10-27).
+export {
+  gridProjectCardsStore,
+  projectCardsKey,
+} from "../../../src/explorer/explorer-project-cards";

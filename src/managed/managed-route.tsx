@@ -1,0 +1,47 @@
+import type { ReactNode } from "react";
+import type { Route } from "../routes/use-hash";
+import { useManagedSession } from "./session";
+import { ManagedTrashPage } from "./trash-view";
+import { ReviewsRouteRedirect } from "../reviews/reviews-modal";
+import { ManagedProjectsPage } from "./project/projects-board";
+import { ManagedPublicationPage } from "./publication-view";
+import { DesignAreaPage } from "../design/design-area-page";
+
+/**
+ * A managed page for a managed session; anything else renders `fallback` unchanged. A managed
+ * document is a document route (`app.tsx` renders `ManagedDocumentPage`), never this one.
+ */
+export function ManagedRoute({
+  route,
+  fallback,
+}: {
+  route: Extract<Route, { kind: "managed" }>;
+  fallback: ReactNode;
+}) {
+  const session = useManagedSession();
+  if (!session) return <>{fallback}</>;
+  switch (route.view) {
+    case "trash":
+      return <ManagedTrashPage />;
+    // DG-215: the review pages became the Reviews modal; their addresses open it.
+    case "reviews":
+      return <ReviewsRouteRedirect selection={null} />;
+    case "review":
+      return (
+        <ReviewsRouteRedirect selection={{ kind: "proposal", id: route.id }} />
+      );
+    case "folder-review":
+      return (
+        <ReviewsRouteRedirect selection={{ kind: "folder", id: route.id }} />
+      );
+    case "projects":
+      return <ManagedProjectsPage />;
+    case "publication":
+      return <ManagedPublicationPage key={route.id} id={route.id} />;
+    case "document":
+      return <>{fallback}</>;
+    // DG-325: the Design area's overview and read screens.
+    case "design":
+      return <DesignAreaPage route={route} />;
+  }
+}

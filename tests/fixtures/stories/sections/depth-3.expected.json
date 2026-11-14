@@ -1,0 +1,22 @@
+{
+  "instances": [
+    {
+      "path": "in-d4",
+      "id": "in-d4",
+      "link": "depth-4#se-d4",
+      "parent": null,
+      "depth": 1,
+      "title": "Level 4",
+      "scenes": [
+        "in-d4/s-d4"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    }
+  ],
+  "scenes": [
+    "in-d4/s-d4"
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,21 @@
+{
+  "description": "A run whose second operation names a slide the story does not have stops there; nothing changes and the message lists the slide ids.",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "setSlideNotes",
+      "slideId": "s-first",
+      "text": "Open with the question."
+    },
+    {
+      "op": "deleteSlide",
+      "slideId": "s-nope"
+    }
+  ],
+  "index": 1,
+  "reason": "unknown-id",
+  "messageIncludes": [
+    "s-nope",
+    "s-first, s-second"
+  ]
+}

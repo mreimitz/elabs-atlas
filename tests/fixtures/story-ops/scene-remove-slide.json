@@ -1,0 +1,14 @@
+{
+  "description": "Remove a slide scene: its block, its stops and its connections.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "removeScene",
+      "id": "s-end"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-remove-slide.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-scene"
+}

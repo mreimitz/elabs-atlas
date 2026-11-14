@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+regions:
+  - id: steps
+    type: band
+    columns: 3
+    connector: chevron
+    children:
+      - id: inner
+        type: row
+        direction: column
+        connector: chevron
+        children: [One, Two]
+      - type: wall
+# expect: bad-region @ 7:5
+# expect: bad-region @ 8:5
+# expect: bad-region @ 13:9
+# expect: not-in-enum @ 15:15

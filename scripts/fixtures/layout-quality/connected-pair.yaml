@@ -1,0 +1,38 @@
+diagram: "1"
+title: Connected zones
+description: An outer zone with an on-premises zone and a cloud zone that have flows between them.
+direction: LR
+nodeStyle: icon
+legend: auto
+
+zones:
+  - id: outer
+    owner: customer
+    title: Hybrid estate
+    children:
+      - id: onprem
+        kind: on-prem
+        title: On-premises servers
+        children:
+          - id: erp
+            icon: lucide/server
+            title: ERP server
+          - id: files
+            icon: lucide/server
+            title: File server
+      - id: cloud
+        kind: cloud-account
+        title: Cloud account
+        children:
+          - id: gateway
+            icon: lucide/network
+            title: Cloud gateway
+          - id: store
+            type: datastore
+            icon: lucide/database
+            title: Data store
+
+flows:
+  - erp -> gateway: { label: Replicate, kind: data }
+  - files -> gateway: { label: Upload, kind: data }
+  - gateway -> store: { label: Load, kind: data }

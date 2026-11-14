@@ -1,0 +1,23 @@
+# starter-label: Decomposition
+# starter-summary: A system broken into parts, as a mind map around the centre.
+diagram: "2"
+kind: tree
+title: Atlas app decomposition
+description: The Atlas app broken into the parts that make it work.
+variant: radial
+nodes:
+  - title: Atlas app
+    children:
+      - title: Shell
+        children: [Home and Create, Workspace tree, Lens switch]
+      - title: Editor
+        children: [YAML editor, Completions, Hover help]
+      - title: Canvas
+        children: [Technical lens, Visual lens, Stories]
+      - title: Layout families
+        children: [Layered, Swimlane, Sequence, Lane grid, ERD, Tree]
+      - title: Publishing
+        children: [Viewer, HTML export]
+cross:
+  - hover-help -> technical-lens: explains
+  - workspace-tree -> yaml-editor: opens files

@@ -1,0 +1,374 @@
+/**
+ * Hosted (managed) Atlas creates new diagrams with local mode's Create dialog (owner decision of
+ * 2026-10-06; `home/create-dialog.tsx`). This target supplies what differs: the folders are the
+ * caller's Personal tree (and the folder an entry point asked for, such as a shared folder's
+ * "New diagram…"), named from the navigation store; "Start from" lists the starters bundled with
+ * the release (DG-103) as Blank and Example, and under Template the diagrams of Public/Templates
+ * the person can read (DG-200, owner decision 2026-10-26), written the same way as an Example
+ * (`textFor`); creating sends the preview's exact text to `POST /documents`, with a template's
+ * own pins for the components it links (`createPins`), and opens the document for editing. It
+ * never calls the local workspace services.
+ */
+import {
+  CREATE_LABELS,
+  type CreateResult,
+  type StoryCreation,
+  type DocumentCreation,
+  type CreateSources,
+  type CreateTarget,
+} from "../home/create-dialog";
+import { textFor, type FolderNode, type StarterSource } from "../home/starters";
+import { assetKind } from "./asset-kinds";
+import { loadStoryStartSet } from "./story-starters";
+import { focusDocTab } from "../shell/focus";
+import { openDoc } from "../shell/mode-store";
+import { loadDesigns } from "./design-default";
+import { managedPath } from "../state/managed-path";
+import { AREA_LABELS } from "./areas";
+import { libraryRoleOf } from "./library-collections";
+import { managedStarterSources } from "./bundled-starters";
+import { declaredVersion } from "./editing/managed-editing";
+import { nearestSlot } from "./folder-slots";
+import type { FolderSlot, ManagedFolder } from "./guards";
+import type { DiagramDependencySelection } from "./client";
+import {
+  loadDiagramTemplates,
+  loadDocumentTemplates,
+  type DiagramTemplate,
+} from "./document-create-templates";
+import type { DocumentTemplate } from "./document-kinds";
+import { newDocumentSource } from "./markdown-source";
+import {
+  knownFolders,
+  managedClient,
+  managedNavActions,
+  managedNavStore,
+  personalDefaultFolder,
+} from "./store";
+
+export const MANAGED_CREATE_LABELS = {
+  nameHint: "Becomes the title. Saved at:",
+  savesAs: "Saved as a diagram in this folder.",
+  /**
+   * DG-297, DG-298: no hosted folder makes a component; one asked for ("New component…") is
+   * saved where it is chosen, the Personal top included. Local mode's words name Components.
+   */
+  componentSavesAs: "Saved as a component in this folder.",
+  documentSavesAs: "Saved as a document in this folder.",
+} as const;
+
+/**
+ * The fixed folders (and every folder below them) that refuse a document: the Catalog root
+ * (DG-136 owner decision 2026-10-14; Personal has none since DG-297, and the former Public
+ * Components is an ordinary folder under Assets since DG-298, which takes any kind). Mirrors the
+ * `doc` entry of the server's registry; the server enforces it.
+ */
+export const DOCUMENT_REFUSED_SLOTS: readonly FolderSlot[] = Object.freeze([
+  "catalog-root",
+]);
+
+/**
+ * Whether a document may be saved in `folderId`: none of the folder's own slot or its
+ * ancestors' is a refused one. Pure over the loaded folders; a folder the navigation does not
+ * know is judged by what is known of it (nothing refuses it).
+ */
+export function documentFolderAllowed(
+  folderId: string,
+  folders: readonly Pick<ManagedFolder, "id" | "parentId" | "slot">[],
+): boolean {
+  const slot = nearestSlot(folderId, folders);
+  return !(slot && DOCUMENT_REFUSED_SLOTS.includes(slot));
+}
+
+/** The body of `POST /documents` for a new document: Markdown, schema version "1", no pins. */
+export function documentCreateBody(
+  name: string,
+  folderId: string,
+  text?: string,
+) {
+  return {
+    folderId,
+    title: name,
+    kind: "doc" as const,
+    // The text the preview showed: a copy of an outline or template, never a link (DG-140 D29).
+    yaml: text ?? newDocumentSource(name),
+    schemaVersion: "1",
+    dependencySelections: [] as never[],
+  };
+}
+
+/** Folders by ID, and the Personal root's ID, from what the navigation has loaded. */
+function snapshot(): {
+  byId: Map<string, ManagedFolder>;
+  rootId: string | null;
+} {
+  const state = managedNavStore.get();
+  const area = state.personal.area;
+  return {
+    byId: new Map(knownFolders(state).map((folder) => [folder.id, folder])),
+    rootId: area?.status === "ready" ? area.root.id : null,
+  };
+}
+
+/** `folderId` and the folders above it, outermost first (bounded: folders form a tree). */
+function chain(folderId: string): ManagedFolder[] {
+  const { byId } = snapshot();
+  const folders: ManagedFolder[] = [];
+  let current = byId.get(folderId);
+  for (let depth = 0; current && depth < 64; depth += 1) {
+    folders.unshift(current);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return folders;
+}
+
+function nameOf(folder: ManagedFolder, rootId: string | null): string {
+  return folder.id === rootId ? AREA_LABELS.personal : folder.name;
+}
+
+/**
+ * The Personal tree as the dialog's folder tree, plus `extra` folders (an entry point's folder
+ * outside it), each with the folders above it that the navigation knows.
+ */
+export function managedFolderTree(extra: readonly string[]): FolderNode[] {
+  const { byId, rootId } = snapshot();
+  const nodes = new Map<string, FolderNode>();
+  const roots: FolderNode[] = [];
+  const ensure = (folder: ManagedFolder): FolderNode => {
+    const known = nodes.get(folder.id);
+    if (known) return known;
+    const node: FolderNode = {
+      path: folder.id,
+      name: nameOf(folder, rootId),
+      children: [],
+    };
+    nodes.set(folder.id, node);
+    const parent = folder.parentId ? byId.get(folder.parentId) : undefined;
+    if (parent) ensure(parent).children.push(node);
+    else roots.push(node);
+    return node;
+  };
+  const state = managedNavStore.get();
+  const area = state.personal.area;
+  if (area?.status === "ready")
+    for (const folder of [area.root, ...area.folders]) ensure(folder);
+  for (const id of extra) {
+    const folder = byId.get(id);
+    if (folder) ensure(folder);
+  }
+  const sort = (list: FolderNode[]) => {
+    list.sort((a, b) =>
+      a.path === rootId
+        ? -1
+        : b.path === rootId
+          ? 1
+          : a.name.localeCompare(b.name),
+    );
+    for (const node of list) sort(node.children);
+  };
+  sort(roots);
+  return roots;
+}
+
+/** `nodes` without the folders (and their subtrees) that refuse a document. */
+function allowedOnly(
+  nodes: readonly FolderNode[],
+  folders: readonly ManagedFolder[],
+): FolderNode[] {
+  return nodes
+    .filter((node) => documentFolderAllowed(node.path, folders))
+    .map((node) => ({
+      ...node,
+      children: allowedOnly(node.children, folders),
+    }));
+}
+
+/** The folders a document may be saved in, from the Personal tree and `extra`. */
+export function documentFolderTree(extra: readonly string[]): FolderNode[] {
+  return allowedOnly(
+    managedFolderTree(extra),
+    knownFolders(managedNavStore.get()),
+  );
+}
+
+const managedDocuments: DocumentCreation = {
+  allowed: (folderId) =>
+    documentFolderAllowed(folderId, knownFolders(managedNavStore.get())),
+  // DG-297: the open folder when a document may go there, else the Personal top.
+  initialFolder(initial) {
+    const state = managedNavStore.get();
+    if (
+      initial?.folder &&
+      documentFolderAllowed(initial.folder, knownFolders(state))
+    )
+      return initial.folder;
+    return personalDefaultFolder(state) ?? "";
+  },
+  folders: (selected) => documentFolderTree(selected ? [selected] : []),
+  source: newDocumentSource,
+  savesAs: MANAGED_CREATE_LABELS.documentSavesAs,
+  templates: () =>
+    loadDocumentTemplates(managedClient(), knownFolders(managedNavStore.get())),
+  async create({ name, folder, text }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A document cannot be saved under Catalog; choose another folder.",
+      );
+    const created = await managedClient().createDocument(
+      documentCreateBody(name, folder, text),
+    );
+    return afterCreate(folder, created.id);
+  },
+};
+
+/**
+ * DG-228 D2: the Story step. A story is saved where a document is (never under Catalog), made
+ * from a starter or an outline, and created with the story create; it then opens as a story
+ * opens today (`afterCreate`).
+ */
+const managedStories: StoryCreation = {
+  allowed: managedDocuments.allowed,
+  initialFolder: managedDocuments.initialFolder,
+  folders: managedDocuments.folders,
+  load: () =>
+    loadStoryStartSet(managedClient(), knownFolders(managedNavStore.get())),
+  async create({ name, folder, text }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A story cannot be saved under Catalog; choose another folder.",
+      );
+    const created = await managedClient().createStory({
+      folderId: folder,
+      title: name,
+      yaml: text,
+    });
+    return afterCreate(folder, created.id);
+  },
+};
+
+/** Expand and refresh the folder, then open the new document for editing (DG-311: also a product's New…). */
+export function afterCreate(
+  folderId: string,
+  documentId: string,
+): { open: () => void } {
+  const { rootId } = snapshot();
+  if (folderId !== rootId) managedNavActions.toggle(folderId, true);
+  managedNavActions.refreshFolder(folderId);
+  const path = managedPath(documentId);
+  return {
+    open: () => {
+      openDoc(path, { mode: "edit" });
+      focusDocTab(path);
+    },
+  };
+}
+
+/** Where a hosted template sits, as its row's tooltip shows it and the search reads it. */
+const TEMPLATES_TRAIL = [AREA_LABELS.public, "Templates"] as const;
+
+/**
+ * DG-200 (owner decision 2026-10-26): the readable diagrams of Public/Templates as "Start from"
+ * sources. Each one is a template (`listStarters` lists it under Template for the kind its text
+ * declares), named by its document ID and titled as the folder lists it.
+ */
+export function templateStarterSources(
+  templates: readonly DocumentTemplate[],
+): StarterSource[] {
+  return templates.map((template) => ({
+    path: [...TEMPLATES_TRAIL, template.title].join(" / "),
+    text: template.text,
+    title: template.title,
+    template: { id: template.id },
+  }));
+}
+
+/**
+ * The pins a create from `starter` sends: a hosted template's own (`templatePins`, by its
+ * document ID), so its `ws/` references resolve as in the template; none for anything else.
+ */
+export function createPins(
+  starter: { id: string; origin: string } | null,
+  templates: readonly Pick<DiagramTemplate, "id" | "pins">[],
+): DiagramDependencySelection[] {
+  if (starter?.origin !== "template") return [];
+  return templates.find((template) => template.id === starter.id)?.pins ?? [];
+}
+
+/** The templates the dialog's latest opening listed, for the pins of a create from one. */
+let listedTemplates: readonly DiagramTemplate[] = [];
+
+/**
+ * The hosted Create dialog's target: the Personal top by default (DG-297), or the entry
+ * point's folder.
+ */
+export const managedCreateTarget: CreateTarget = {
+  initialFolder: (initial) =>
+    initial?.folder ?? personalDefaultFolder(managedNavStore.get()) ?? "",
+  async load(): Promise<CreateSources> {
+    // No templates when Public/Templates cannot be read (no such folder, no access, a failed
+    // listing): Template then says there are none, and the rest of the dialog is unchanged.
+    const templates = await loadDiagramTemplates(
+      managedClient(),
+      knownFolders(managedNavStore.get()),
+    ).catch(() => [] as DiagramTemplate[]);
+    listedTemplates = templates;
+    return {
+      sources: [
+        ...managedStarterSources(),
+        ...templateStarterSources(templates),
+      ],
+      files: [],
+      folders: (selected) => managedFolderTree(selected ? [selected] : []),
+    };
+  },
+  // A component is what the entry point asked for ("New component…"), wherever it is saved
+  // (DG-298: no folder makes one, and Public/Templates takes components too); otherwise
+  // Public/Templates makes a template and every other folder a diagram.
+  roleOf: (folderId, requested) =>
+    requested === "component"
+      ? "component"
+      : libraryRoleOf(folderId, knownFolders(managedNavStore.get())),
+  trail(folderId) {
+    const { rootId } = snapshot();
+    const folders = chain(folderId);
+    return folders.length > 0
+      ? folders.map((folder) => nameOf(folder, rootId))
+      : [AREA_LABELS.personal];
+  },
+  ancestors: (folderId) =>
+    chain(folderId)
+      .slice(0, -1)
+      .map((folder) => folder.id),
+  location(_role, name, folderId) {
+    return [...managedCreateTarget.trail(folderId), name].join(" / ");
+  },
+  nameHint: MANAGED_CREATE_LABELS.nameHint,
+  // A diagram and a component are saved in the chosen folder (DG-297, DG-298: no hosted
+  // folder makes a component); Public/Templates makes a template, in local mode's words.
+  savesAs: (role) =>
+    role === "diagram"
+      ? MANAGED_CREATE_LABELS.savesAs
+      : role === "component"
+        ? MANAGED_CREATE_LABELS.componentSavesAs
+        : CREATE_LABELS.savesAs[role],
+  async create(input): Promise<CreateResult> {
+    // Exactly the preview's text, with the format version it declares.
+    const yaml = textFor(input);
+    const folderId = input.folder;
+    const created = await managedClient().createDocument({
+      folderId,
+      title: input.name,
+      kind:
+        managedCreateTarget.roleOf(folderId, input.role) === "component"
+          ? "component"
+          : "diagram",
+      yaml,
+      schemaVersion: declaredVersion(yaml) ?? "1",
+      dependencySelections: createPins(input.starter, listedTemplates),
+    });
+    return afterCreate(folderId, created.id);
+  },
+  documents: managedDocuments,
+  designs: () => loadDesigns(managedClient()),
+  stories: assetKind("story").creatable ? managedStories : undefined,
+};

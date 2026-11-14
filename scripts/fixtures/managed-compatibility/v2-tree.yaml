@@ -1,0 +1,7 @@
+# Synthetic v2 tree fixture.
+diagram: "2"
+kind: tree
+title: A decomposition
+nodes:
+  - title: Ship the release
+    children: [Build, Test, Publish]

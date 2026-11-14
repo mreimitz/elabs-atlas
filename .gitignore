@@ -1,0 +1,44 @@
+dist
+node_modules
+.review
+.env
+.env.*
+!.env.example
+# The local Entra stack's tenant settings (compose.entra.yaml) and its mkcert
+# certificate and key; never committed.
+.env.entra.local
+infra/local-entra/certs/
+.DS_Store
+test-results/
+playwright-report/
+.turbo
+.evidence/
+# DG-21: deleted workspace files land here (never rm); not versioned.
+workspace/_trash/
+
+# DG-43 generated offline viewer template
+.viewer/
+public/viewer.template.json
+
+# Private compiled server engine; built from source for the managed image.
+.managed/
+
+# pnpm dev:managed keeps its secrets in ~/.atlas-dev/, outside the repository (Vite
+# serves the repository root); never commit a copy placed here.
+.atlas-dev/
+
+# repo-cleanup audit output (reports, evidence, baselines).
+.repo-cleanup/
+
+# Python bytecode and the OKF tag allocation lock.
+__pycache__/
+*.pyc
+.tag-allocation.lock
+
+# Agent and integration worktrees
+.claude/worktrees/
+
+# Agent tool scratch: browser evidence belongs in .evidence/, never in the repository.
+output/
+.playwright-mcp/
+.superpowers/

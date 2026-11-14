@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-408",
+    "severity": "error",
+    "stage": "story",
+    "message": "Route rt-two is a second default route (the first is rt-one).",
+    "line": 14,
+    "routeId": "rt-two",
+    "repair": "Mark exactly one route with default: true."
+  }
+]

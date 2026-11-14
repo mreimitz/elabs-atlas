@@ -1,0 +1,39 @@
+# starter-label: Pillars
+# starter-summary: Three columns side by side, each with its own list.
+diagram: "2"
+kind: marketecture
+title: Three pillars
+description: Parallel areas that share a common base.
+regions:
+  - id: pillars
+    type: row
+    children:
+      - id: first
+        type: column
+        title: First pillar
+        weight: 1
+        children:
+          - { label: Capability one, size: card, caption: One sentence on what it does. }
+          - { label: Capability two, size: card, caption: One sentence on what it does. }
+      - id: second
+        type: column
+        title: Second pillar
+        weight: 1
+        children:
+          - { label: Capability three, size: card, caption: One sentence on what it does. }
+          - { label: Capability four, size: card, caption: One sentence on what it does. }
+      - id: third
+        type: column
+        title: Third pillar
+        weight: 1
+        children:
+          - { label: Capability five, size: card, caption: One sentence on what it does. }
+          - { label: Capability six, size: card, caption: One sentence on what it does. }
+  - id: base
+    type: band
+    title: Shared base
+    justify: between
+    children:
+      - { label: Governance, size: chip }
+      - { label: Security, size: chip }
+      - { label: Operations, size: chip }

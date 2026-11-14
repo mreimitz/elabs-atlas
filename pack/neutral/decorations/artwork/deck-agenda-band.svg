@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="1080" viewBox="0 0 560 1080" preserveAspectRatio="xMinYMid slice" fill="none" role="img" aria-label="A dark band with a light edge">
+  <rect width="560" height="1080" fill="#272E38"/>
+  <rect x="552" width="8" height="1080" fill="#D0E268"/>
+  <circle cx="96" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="96" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="96" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="96" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="152" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="152" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="152" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="152" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="208" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="208" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="208" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="208" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="264" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="264" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="264" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="264" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="320" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="320" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="320" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="320" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="376" cy="720" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="376" cy="776" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="376" cy="832" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="376" cy="888" r="5" fill="#9CA1A5" fill-opacity=".32"/>
+  <circle cx="208" cy="776" r="5" fill="#D0E268"/>
+</svg>

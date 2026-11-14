@@ -1,0 +1,5019 @@
+import type { CatalogRefEntry } from "../spec/dialect/catalog-refs";
+/**
+ * Strict response guards for the managed API (schema/managed-api.v1.json).
+ *
+ * Every managed body the browser reads passes through one of these before any UI sees it:
+ * exact keys (the contract forbids additional properties), types, enums, string bounds,
+ * UUID and date-time formats. A body that deviates is refused as a whole, never partially
+ * trusted. `scripts/tests/managed-ui-client.test.mjs` checks the guards against the schema
+ * itself (ajv) with the same fixtures, so a contract change that the guards miss fails there.
+ */
+
+import { CANONICAL_UUID } from "./uuid";
+
+export type DocumentKind =
+  | "diagram"
+  | "component"
+  | "catalog-entry"
+  | "doc"
+  | "image"
+  | "story"
+  | "story-template"
+  | "project"
+  | "product"
+  // DG-320: the theme and the document design (Design area, RS-27).
+  | "theme"
+  | "document-design";
+export type Visibility = "shared" | "private";
+
+export interface ManagedFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  accessMode: "inherited" | "restricted";
+  ownerIds: string[];
+  policyRevision: string;
+  /**
+   * Optional (DG-75 step 2 seam): a plain display name (1-256 characters, no subject ID) of
+   * the Personal area's owner on a colleague's Personal folder in Shared. Never required.
+   */
+  ownerDisplay?: string;
+  /**
+   * Optional (DG-126): the fixed area slot of the Public root, its fixed children and a Personal
+   * root's Diagrams, Documents (DG-180), Components and Catalog (DG-129). Absent on every other
+   * folder.
+   */
+  slot?: FolderSlot;
+  /**
+   * Optional (DG-260, RS-23 §3): on a project folder, the profile file it holds and what its
+   * rows and tiles show. Absent on every other folder.
+   */
+  profile?: FolderProfile;
+  /**
+   * Optional (DG-256, RS-22 §5): on a product folder, its product as the sidebar and tiles show
+   * it, beside `profile` with kind `product`. Absent on every other folder.
+   */
+  product?: FolderProduct;
+  /**
+   * Optional (DG-153): created and last renamed, moved or re-owned times, and the first owner
+   * with display name. Absent from servers before schema 31.
+   */
+  createdAt?: string;
+  updatedAt?: string;
+  owner?: SubjectDisplay;
+  /**
+   * Optional (DG-300): where the caller placed this item in Shared with me. Only
+   * `GET /api/v1/shared` sends it; absent everywhere else.
+   */
+  sharedPlacement?: SharedPlacement;
+  /** Optional (DG-319): the folder's tags in their order; absent when it has none. */
+  tags?: string[];
+}
+
+/** DG-300 `components.schemas.SharedPlacement`: the caller's own place for a Shared item. */
+export type SharedPlacement =
+  | { area: "top" | "everyone"; sharedWithEveryone: boolean }
+  | { area: "folder"; folderId: string; sharedWithEveryone: boolean };
+
+/** DG-300 `components.schemas.SharedArrangementFolder`: one of the caller's own Shared folders. */
+export interface SharedArrangementFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  etag: string;
+}
+
+/** The profile kinds a folder can carry (RS-23 §3; `product` DG-256, RS-22 §5). */
+export const FOLDER_PROFILE_KINDS = ["project", "product"] as const;
+/** RS-23 §1 `type`. */
+export const PROJECT_TYPES = [
+  "software",
+  "extension",
+  "mcp-server",
+  "demo",
+  "story",
+  "research",
+  "other",
+] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+/** RS-23 §1 `stage`, in the stepper's order. */
+export const PROJECT_STAGES = [
+  "planning",
+  "building",
+  "testing",
+  "released",
+  "archived",
+] as const;
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+
+/** `Folder.profile` (RS-23 §3) of a project folder. */
+export interface ProjectFolderProfile {
+  kind: "project";
+  documentId: string;
+  name: string;
+  slug: string;
+  iconDocumentId: string | null;
+  stage: ProjectStage;
+  type: ProjectType;
+}
+
+/**
+ * `Folder.profile` of a product folder (DG-256, RS-22 §5): a product has no stage or type, and
+ * a name or slug its file does not carry well-formed is null.
+ */
+export interface ProductFolderProfile {
+  kind: "product";
+  documentId: string;
+  name: string | null;
+  slug: string | null;
+  iconDocumentId: string | null;
+  /** DG-311: `defaults.icon` when it names a catalog entry (`catalog/<vendor>/<entry>`). */
+  iconCatalog: string | null;
+  stage: null;
+  type: null;
+}
+
+/** `Folder.profile` (RS-23 §3; product DG-256). */
+export type FolderProfile = ProjectFolderProfile | ProductFolderProfile;
+
+/** `Folder.product` (DG-256, RS-22 §5 `FolderProduct`). */
+export interface FolderProduct {
+  documentId: string;
+  name: string | null;
+  slug: string | null;
+  iconDocumentId: string | null;
+  /** DG-311: `defaults.icon` when it names a catalog entry (`catalog/<vendor>/<entry>`). */
+  iconCatalog: string | null;
+  summary: string | null;
+  /** DG-259: the catalog entry the product names (`catalog/<vendor>/<key>`). */
+  catalog: string | null;
+}
+
+/**
+ * The fixed folders' slots, in the order the sidebar, Home and Explorer show them. DG-298 (owner
+ * decision 2026-11-01): Public's sections are Products, Assets, Projects, Templates and Examples;
+ * the former Diagrams, Documents and Components sections are ordinary folders under Assets (no
+ * slot). Catalog is its own top-level area (DG-299): its root slot is `catalog-root`, outside the Public tree.
+ */
+export const FOLDER_SLOTS = [
+  "public-root",
+  "public-products",
+  "public-assets",
+  "public-projects",
+  "public-templates",
+  "public-examples",
+  "catalog-root",
+  // DG-320: the Design root and its sections Themes, Story designs and Document designs.
+  "design-root",
+  "design-themes",
+  "design-stories",
+  "design-documents",
+] as const;
+export type FolderSlot = (typeof FOLDER_SLOTS)[number];
+
+export interface SubjectDisplay {
+  id: string;
+  displayName: string;
+}
+
+export interface Lineage {
+  sourceDocumentId: string;
+  sourcePublicationId: string;
+  sourceRevisionId: string;
+}
+
+export interface ManagedDocument {
+  id: string;
+  folderId: string;
+  title: string;
+  kind: DocumentKind;
+  visibility: Visibility;
+  ownerId: string;
+  headRevisionId: string;
+  publicationId: string | null;
+  lineage: Lineage | null;
+  /**
+   * The Public document an approved folder proposal created from this one (DG-128); its later
+   * proposals target that document. Absent from servers before DG-128.
+   */
+  publishedAs?: string | null;
+  deletedAt: null;
+  version: string;
+  /**
+   * Optional (DG-153): created and last-edited times and the owner with display name. Absent
+   * from servers before schema 31.
+   */
+  createdAt?: string;
+  updatedAt?: string;
+  owner?: SubjectDisplay;
+  /**
+   * False when the caller reads this draft only as a reader of a folder in someone's Personal
+   * area (owner decision 2026-10-24): every revision opens, nothing may be changed. Absent for its
+   * authors.
+   */
+  canEdit?: false;
+  /**
+   * Optional (DG-301): where the caller placed a single shared document in Shared with me.
+   * Only `GET /api/v1/shared/documents` sends it; absent everywhere else.
+   */
+  sharedPlacement?: SharedPlacement;
+  /** Optional (DG-319): the document's tags in their order; absent when it has none. */
+  tags?: string[];
+}
+
+export interface Diagnostic {
+  severity: "info" | "warning" | "error";
+  message: string;
+  stage?: string;
+  code?: string;
+  range?: [number, number];
+}
+
+export interface ManagedRevision {
+  id: string;
+  documentId: string;
+  parentRevisionId: string | null;
+  restoredFromRevisionId: string | null;
+  actorId: string;
+  createdAt: string;
+  summary: string;
+  yaml: string;
+  contentHash: string;
+  schemaVersion: string;
+  valid: boolean;
+  diagnostics: Diagnostic[];
+  lineage: Lineage | null;
+  reviewBasePublicationId: string | null;
+  /** Optional (DG-77 seam): the revision author's `SubjectDisplay`. Never required. */
+  author?: SubjectDisplay;
+}
+
+export interface CompareChange {
+  kind: "node" | "edge" | "property" | "metadata";
+  path: string;
+  change: "added" | "removed" | "changed";
+}
+
+export interface ManagedCompare {
+  baseRevisionId: string;
+  targetRevisionId: string;
+  exactYamlDiff: string;
+  changes: CompareChange[];
+  semanticStatus: "available" | "unavailable";
+}
+
+export interface CapabilityValue {
+  allowed: boolean;
+  reason: string;
+}
+
+export interface DeletedDocument {
+  id: string;
+  folderId: string;
+  title: string;
+  kind: DocumentKind;
+  visibility: Visibility;
+  owner: { id: string; displayName: string };
+  deletedAt: string;
+  restore: CapabilityValue;
+  /** Optional (DG-153): the last edit before the deletion. Absent before schema 31. */
+  updatedAt?: string;
+}
+
+/**
+ * `components.schemas.DeletedFolderItem` (GitHub #16): a folder in the Trash, deleted with
+ * everything inside it; restoring it brings all of that back.
+ */
+export interface DeletedFolder {
+  id: string;
+  name: string;
+  deletedAt: string;
+  deletedBy: SubjectDisplay;
+  restore: CapabilityValue;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** One problem of a refused story save: its sentence and what it is about, if a scene. */
+export interface RefusedProblem {
+  message: string;
+  sceneId: string | null;
+  /** The slide's first line in the refused text. */
+  line: number | null;
+}
+
+export interface ErrorBody {
+  error: string;
+  code: string;
+  requestId: string;
+  problems?: RefusedProblem[];
+}
+
+/** Thrown when a body does not match the contract; carries the failing location only. */
+export class ManagedResponseError extends Error {
+  constructor(readonly where: string) {
+    super(`Unexpected managed response at ${where}`);
+    this.name = "ManagedResponseError";
+  }
+}
+
+// ── Primitives ──────────────────────────────────────────────────────────────────────────
+
+type Obj = Record<string, unknown>;
+
+const STRING_MAX = 4096;
+// Canonical lowercase only: one rule with the client and the route (uuid.ts).
+const UUID = CANONICAL_UUID;
+// ajv-formats full `date-time` (time zone required).
+const DATE_TIME =
+  /^\d\d\d\d-[0-1]\d-[0-3]\d[t\s](?:[0-2]\d:[0-5]\d:[0-5]\d|23:59:60)(?:\.\d+)?(?:z|[+-]\d\d(?::?\d\d)?)$/i;
+/** The contract's title/summary pattern: no NUL and no lone surrogate. */
+// eslint-disable-next-line no-control-regex -- the contract forbids NUL exactly.
+export const PLAIN_TEXT = /^[^\u0000\uD800-\uDFFF]*$/u;
+const DECIMAL = /^(0|[1-9][0-9]*)$/;
+const CONTENT_HASH = /^sha256:[a-f0-9]{64}$/;
+/** `components.schemas.MutationETag`. */
+export const ETAG = /^"[A-Za-z0-9_-]+"$/;
+
+export const DOCUMENT_KINDS = [
+  "diagram",
+  "component",
+  "catalog-entry",
+  "doc",
+  "image",
+  "story",
+  "story-template",
+  "project",
+  "product",
+  "theme",
+  "document-design",
+] as const;
+export const VISIBILITIES = ["shared", "private"] as const;
+export const ACCESS_MODES = ["inherited", "restricted"] as const;
+export const DIAGNOSTIC_SEVERITIES = ["info", "warning", "error"] as const;
+export const DIAGNOSTIC_STAGES = [
+  "dialect",
+  "flow-spec",
+  "compatibility",
+  "dependency",
+  "catalog",
+  "template",
+  "structure",
+  "brand",
+  "references",
+  "story",
+] as const;
+export const DIAGNOSTIC_CODES = [
+  "ambiguous-entry",
+  "ambiguous-story-target",
+  "bad-flow",
+  "bad-id",
+  "bad-ref",
+  "bad-svg",
+  "catalog-context-unknown",
+  "catalog-hierarchy-invalid",
+  "catalog-reference-ambiguous",
+  "catalog-reference-missing",
+  "catalog-source-unavailable",
+  "content-unreadable",
+  "dangling-edge",
+  "deprecated-dialect",
+  "duplicate-id",
+  "duplicate-step",
+  "empty",
+  "empty-name",
+  "expand-ignored",
+  "expand-limit",
+  "expand-not-diagram",
+  "external-in-zone",
+  "inner-flow",
+  "invalid-layout",
+  "invalid-style",
+  "invalid-visual",
+  "missing-field",
+  "missing-owner",
+  "missing-position",
+  "missing-prop",
+  "no-data",
+  "no-port",
+  "not-a-diagram",
+  "not-in-enum",
+  "out-of-range",
+  "parent-conflict",
+  "parent-cycle",
+  "parent-not-container",
+  "parent-not-zone",
+  "port-limit",
+  "position-without-manual",
+  "ragged",
+  "ref-cycle",
+  "ref-depth",
+  "ref-invalid",
+  "ref-missing",
+  "story-autoplay-reserved",
+  "unknown-art",
+  "unknown-class",
+  "unknown-endpoint",
+  "unknown-icon",
+  "unknown-note-target",
+  "unknown-parent",
+  "unknown-part",
+  "unknown-port",
+  "unknown-prop",
+  "unknown-provider",
+  "unknown-story-target",
+  "unknown-type",
+  "unsupported-content-kind",
+  "unsupported-flow-version",
+  "unsupported-version",
+  "wrong-field-type",
+  "wrong-type",
+  "yaml-duplicate-key",
+  "yaml-syntax",
+  "yaml-warning",
+  "L-001",
+  "L-002",
+  "L-003",
+  "L-004",
+  "L-005",
+  "L-006",
+  "L-007",
+  "L-008",
+  "L-009",
+  "L-010",
+  "L-101",
+  "L-102",
+  "L-103",
+  "L-104",
+  "L-105",
+  "L-106",
+  "L-108",
+  "L-109",
+  "L-110",
+  "L-301",
+  "L-302",
+  "L-303",
+  "L-312",
+  "L-314",
+  "L-401",
+  "L-402",
+  "L-403",
+  "L-404",
+  "L-405",
+  "L-406",
+  "L-407",
+  "L-408",
+  "L-409",
+  "L-410",
+  "L-411",
+  "L-412",
+  "L-501",
+  "L-502",
+  "L-503",
+  "L-504",
+  "template-literal",
+  "template-reference",
+  "template-schema",
+  "template-yaml",
+] as const;
+export const CHANGE_KINDS = ["node", "edge", "property", "metadata"] as const;
+export const CHANGE_TYPES = ["added", "removed", "changed"] as const;
+export const SEMANTIC_STATUSES = ["available", "unavailable"] as const;
+export const CAPABILITY_REASONS = [
+  "allowed",
+  "forbidden",
+  "unavailable",
+  "not-found",
+  "authentication-required",
+  "gate-closed",
+  "stale-base",
+  "review-metadata-unavailable",
+] as const;
+
+function fail(where: string): never {
+  throw new ManagedResponseError(where);
+}
+
+function object(value: unknown, where: string, keys: readonly string[]): Obj {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    fail(where);
+  const own = Object.keys(value);
+  if (own.some((key) => !keys.includes(key))) fail(where);
+  return value as Obj;
+}
+
+/** All of `required` present and nothing outside `required ∪ optional`. */
+function shape(
+  value: unknown,
+  where: string,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): Obj {
+  const record = object(value, where, [...required, ...optional]);
+  for (const key of required) if (!(key in record)) fail(`${where}.${key}`);
+  return record;
+}
+
+function string(
+  value: unknown,
+  where: string,
+  {
+    min = 0,
+    max = STRING_MAX,
+    pattern,
+  }: { min?: number; max?: number; pattern?: RegExp } = {},
+): string {
+  if (typeof value !== "string") fail(where);
+  // JSON Schema lengths count code points.
+  const length = [...value].length;
+  if (length < min || length > max) fail(where);
+  if (pattern && !pattern.test(value)) fail(where);
+  return value;
+}
+
+function uuid(value: unknown, where: string, max = STRING_MAX): string {
+  return string(value, where, { min: 1, max, pattern: UUID });
+}
+
+function nullable<T>(
+  value: unknown,
+  where: string,
+  read: (v: unknown, w: string) => T,
+): T | null {
+  return value === null ? null : read(value, where);
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  where: string,
+  values: readonly T[],
+): T {
+  if (typeof value !== "string" || !values.includes(value as T)) fail(where);
+  return value as T;
+}
+
+function dateTime(value: unknown, where: string, max = STRING_MAX): string {
+  const text = string(value, where, { max, pattern: DATE_TIME });
+  if (Number.isNaN(Date.parse(text))) fail(where);
+  return text;
+}
+
+function boolean(value: unknown, where: string): boolean {
+  if (typeof value !== "boolean") fail(where);
+  return value;
+}
+
+function integer(
+  value: unknown,
+  where: string,
+  min: number,
+  max: number,
+): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  )
+    fail(where);
+  return value;
+}
+
+function array<T>(
+  value: unknown,
+  where: string,
+  max: number,
+  read: (item: unknown, where: string) => T,
+): T[] {
+  if (!Array.isArray(value) || value.length > max) fail(where);
+  return value.map((item, index) => read(item, `${where}[${index}]`));
+}
+
+// ── Schemas ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Optional members from the DG-75 step 2 / DG-77 seam: accepted when present, never required,
+ * so the UI works with servers before and after it. Everything else stays exact.
+ */
+export const PLANNED_OPTIONAL = {
+  Folder: [
+    "ownerDisplay",
+    "slot",
+    "createdAt",
+    "updatedAt",
+    "owner",
+    "profile",
+    "product",
+    // DG-300: where the caller placed a Shared item (only in `GET /api/v1/shared`);
+    // accepted here, read by the Shared with me tree.
+    "sharedPlacement",
+    // DG-319: the folder's tags.
+    "tags",
+  ],
+  Document: [
+    "publishedAs",
+    "createdAt",
+    "updatedAt",
+    "owner",
+    "canEdit",
+    // DG-301: the caller's placement of a single shared document.
+    "sharedPlacement",
+    // DG-319: the document's tags.
+    "tags",
+  ],
+  Revision: ["author"],
+  DeletedDocumentItem: ["updatedAt"],
+  PublishedDocumentItem: ["createdAt", "updatedAt", "tags"],
+  SearchHit: ["tags"],
+} as const;
+
+/** DG-319 `components.schemas.Tag`: free text, 1 to 40 characters, no control characters. */
+// eslint-disable-next-line no-control-regex -- a tag refuses exactly these.
+export const TAG_TEXT = /^[^\u0000-\u001f\u007f-\u009f]+$/u;
+function tag(value: unknown, where: string): string {
+  return string(value, where, { min: 1, max: 40, pattern: TAG_TEXT });
+}
+/** An item's `tags` member (DG-319): at most 32 tags. */
+function tagList(value: unknown, where: string): string[] {
+  return array(value, where, 32, tag);
+}
+
+/** DG-319 `components.schemas.ItemTags`: an item's tags and whether the caller may change them. */
+export interface ItemTags {
+  tags: string[];
+  editable: boolean;
+}
+export function parseItemTags(value: unknown, where = "ItemTags"): ItemTags {
+  const v = shape(value, where, ["tags", "editable"]);
+  return {
+    tags: tagList(v.tags, `${where}.tags`),
+    editable: boolean(v.editable, `${where}.editable`),
+  };
+}
+
+/** DG-319 `components.schemas.TagSuggestions`: tags in use that the caller may see. */
+export interface TagSuggestion {
+  label: string;
+  uses: number;
+}
+export function parseTagSuggestions(
+  value: unknown,
+  where = "TagSuggestions",
+): TagSuggestion[] {
+  const v = shape(value, where, ["tags"]);
+  return array(v.tags, `${where}.tags`, 100, (item, w) => {
+    const s = shape(item, w, ["label", "uses"]);
+    return {
+      label: tag(s.label, `${w}.label`),
+      uses: integer(s.uses, `${w}.uses`, 1, Number.MAX_SAFE_INTEGER),
+    };
+  });
+}
+
+/** The DG-153 times and owner of a Folder or Document, when the server sends them. */
+function itemFields(
+  v: Obj,
+  where: string,
+): { createdAt?: string; updatedAt?: string; owner?: SubjectDisplay } {
+  return {
+    ...("createdAt" in v
+      ? { createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64) }
+      : {}),
+    ...("updatedAt" in v
+      ? { updatedAt: dateTime(v.updatedAt, `${where}.updatedAt`, 64) }
+      : {}),
+    ...("owner" in v
+      ? { owner: parseSubjectDisplay(v.owner, `${where}.owner`) }
+      : {}),
+  };
+}
+
+/** `components.schemas.SubjectDisplay`. */
+export function parseSubjectDisplay(
+  value: unknown,
+  where = "SubjectDisplay",
+): SubjectDisplay {
+  const v = shape(value, where, ["id", "displayName"]);
+  return {
+    id: string(v.id, `${where}.id`, { max: 36, pattern: UUID }),
+    displayName: string(v.displayName, `${where}.displayName`, {
+      min: 1,
+      max: 256,
+    }),
+  };
+}
+
+export function parseFolder(value: unknown, where = "Folder"): ManagedFolder {
+  const v = shape(
+    value,
+    where,
+    ["id", "parentId", "name", "accessMode", "ownerIds", "policyRevision"],
+    PLANNED_OPTIONAL.Folder,
+  );
+  const folder: ManagedFolder = {
+    id: uuid(v.id, `${where}.id`),
+    parentId: nullable(v.parentId, `${where}.parentId`, uuid),
+    name: string(v.name, `${where}.name`, { min: 1 }),
+    accessMode: oneOf(v.accessMode, `${where}.accessMode`, ACCESS_MODES),
+    ownerIds: (() => {
+      const ids = array(v.ownerIds, `${where}.ownerIds`, 1000, (id, w) =>
+        uuid(id, w),
+      );
+      if (ids.length < 1) fail(`${where}.ownerIds`);
+      return ids;
+    })(),
+    policyRevision: string(v.policyRevision, `${where}.policyRevision`, {
+      max: 32,
+      pattern: DECIMAL,
+    }),
+  };
+  if ("ownerDisplay" in v)
+    folder.ownerDisplay = string(v.ownerDisplay, `${where}.ownerDisplay`, {
+      min: 1,
+      max: 256,
+    });
+  if ("slot" in v) folder.slot = oneOf(v.slot, `${where}.slot`, FOLDER_SLOTS);
+  if ("profile" in v)
+    folder.profile = parseFolderProfile(v.profile, `${where}.profile`);
+  if ("product" in v)
+    folder.product = parseFolderProduct(v.product, `${where}.product`);
+  if ("sharedPlacement" in v)
+    folder.sharedPlacement = parseSharedPlacement(
+      v.sharedPlacement,
+      `${where}.sharedPlacement`,
+    );
+  if ("tags" in v) folder.tags = tagList(v.tags, `${where}.tags`);
+  return { ...folder, ...itemFields(v, where) };
+}
+
+/** DG-300 `components.schemas.SharedPlacement`. */
+export function parseSharedPlacement(
+  value: unknown,
+  where = "SharedPlacement",
+): SharedPlacement {
+  const raw = object(value, where, ["area", "sharedWithEveryone", "folderId"]);
+  const area = oneOf(raw.area, `${where}.area`, [
+    "top",
+    "everyone",
+    "folder",
+  ] as const);
+  const sharedWithEveryone = boolean(
+    raw.sharedWithEveryone,
+    `${where}.sharedWithEveryone`,
+  );
+  if (area === "folder") {
+    const v = shape(value, where, ["area", "folderId", "sharedWithEveryone"]);
+    return {
+      area,
+      folderId: uuid(v.folderId, `${where}.folderId`, 36),
+      sharedWithEveryone,
+    };
+  }
+  shape(value, where, ["area", "sharedWithEveryone"]);
+  return { area, sharedWithEveryone };
+}
+
+/** DG-300 `components.schemas.SharedArrangementFolder`. */
+export function parseSharedArrangementFolder(
+  value: unknown,
+  where = "SharedArrangementFolder",
+): SharedArrangementFolder {
+  const v = shape(value, where, [
+    "id",
+    "parentId",
+    "name",
+    "createdAt",
+    "updatedAt",
+    "etag",
+  ]);
+  return {
+    id: uuid(v.id, `${where}.id`, 36),
+    parentId: nullable(v.parentId, `${where}.parentId`, (id, w) =>
+      uuid(id, w, 36),
+    ),
+    name: string(v.name, `${where}.name`, { min: 1, max: 100 }),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    updatedAt: dateTime(v.updatedAt, `${where}.updatedAt`, 64),
+    etag: etagValue(v.etag, `${where}.etag`),
+  };
+}
+
+/** DG-300 `components.schemas.SharedArrangementFolderList`. */
+export function parseSharedArrangementFolderList(
+  value: unknown,
+  where = "SharedArrangementFolderList",
+): SharedArrangementFolder[] {
+  const v = shape(value, where, ["items"]);
+  return array(v.items, `${where}.items`, 1000, parseSharedArrangementFolder);
+}
+
+const PROFILE_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** `Folder.profile` (RS-23 §3): the project or product (DG-256) file a profile folder holds. */
+export function parseFolderProfile(
+  value: unknown,
+  where = "FolderProfile",
+): FolderProfile {
+  const v = shape(
+    value,
+    where,
+    ["kind", "documentId", "name", "slug", "iconDocumentId", "stage", "type"],
+    // DG-311: null for a project; optional for a server from before it.
+    ["iconCatalog"],
+  );
+  const kind = oneOf(v.kind, `${where}.kind`, FOLDER_PROFILE_KINDS);
+  if (kind === "product") return parseProductFolderProfile(v, where);
+  return {
+    kind,
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    name: string(v.name, `${where}.name`, {
+      min: 1,
+      max: 200,
+      pattern: PLAIN_TEXT,
+    }),
+    slug: string(v.slug, `${where}.slug`, { pattern: PROFILE_SLUG }),
+    iconDocumentId: nullable(
+      v.iconDocumentId,
+      `${where}.iconDocumentId`,
+      (x, w) => uuid(x, w, 36),
+    ),
+    stage: oneOf(v.stage, `${where}.stage`, PROJECT_STAGES),
+    type: oneOf(v.type, `${where}.type`, PROJECT_TYPES),
+  };
+}
+
+/** DG-311: a product icon naming a catalog entry, `catalog/<vendor>/<entry>`, never lucide. */
+export const PRODUCT_ICON_CATALOG =
+  /^catalog\/(?!lucide\/)[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
+
+/** `iconCatalog` (DG-311): absent (a server from before it) or null reads as null. */
+export function iconCatalog(value: unknown, where: string): string | null {
+  return value === undefined
+    ? null
+    : nullable(value, where, (x, w) =>
+        string(x, w, { min: 1, max: 512, pattern: PRODUCT_ICON_CATALOG }),
+      );
+}
+
+/** A product's name or summary as a folder carries it (RS-22 §5). */
+const PRODUCT_NAME = { min: 1, max: 200, pattern: PLAIN_TEXT };
+const PRODUCT_SUMMARY = { max: 1_000, pattern: PLAIN_TEXT };
+
+/** `Folder.profile` with kind `product` (DG-256, RS-22 §5): no stage, no type. */
+function parseProductFolderProfile(
+  v: Record<string, unknown>,
+  where: string,
+): ProductFolderProfile {
+  if (v.stage !== null) fail(`${where}.stage`);
+  if (v.type !== null) fail(`${where}.type`);
+  return {
+    kind: "product",
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    name: nullable(v.name, `${where}.name`, (x, w) =>
+      string(x, w, PRODUCT_NAME),
+    ),
+    slug: nullable(v.slug, `${where}.slug`, (x, w) =>
+      string(x, w, { pattern: PROFILE_SLUG }),
+    ),
+    iconDocumentId: nullable(
+      v.iconDocumentId,
+      `${where}.iconDocumentId`,
+      (x, w) => uuid(x, w, 36),
+    ),
+    iconCatalog: iconCatalog(v.iconCatalog, `${where}.iconCatalog`),
+    stage: null,
+    type: null,
+  };
+}
+
+/** `Folder.product` (DG-256, RS-22 §5 `FolderProduct`). */
+export function parseFolderProduct(
+  value: unknown,
+  where = "FolderProduct",
+): FolderProduct {
+  const v = shape(
+    value,
+    where,
+    ["documentId", "name", "slug", "iconDocumentId", "summary", "catalog"],
+    ["iconCatalog"],
+  );
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    name: nullable(v.name, `${where}.name`, (x, w) =>
+      string(x, w, PRODUCT_NAME),
+    ),
+    slug: nullable(v.slug, `${where}.slug`, (x, w) =>
+      string(x, w, { pattern: PROFILE_SLUG }),
+    ),
+    iconDocumentId: nullable(
+      v.iconDocumentId,
+      `${where}.iconDocumentId`,
+      (x, w) => uuid(x, w, 36),
+    ),
+    iconCatalog: iconCatalog(v.iconCatalog, `${where}.iconCatalog`),
+    summary: nullable(v.summary, `${where}.summary`, (x, w) =>
+      string(x, w, PRODUCT_SUMMARY),
+    ),
+    catalog: nullable(v.catalog, `${where}.catalog`, (x, w) =>
+      string(x, w, { min: 1, max: 512 }),
+    ),
+  };
+}
+
+function parseLineage(value: unknown, where: string): Lineage {
+  const v = shape(value, where, [
+    "sourceDocumentId",
+    "sourcePublicationId",
+    "sourceRevisionId",
+  ]);
+  return {
+    sourceDocumentId: uuid(v.sourceDocumentId, `${where}.sourceDocumentId`),
+    sourcePublicationId: uuid(
+      v.sourcePublicationId,
+      `${where}.sourcePublicationId`,
+    ),
+    sourceRevisionId: uuid(v.sourceRevisionId, `${where}.sourceRevisionId`),
+  };
+}
+
+/** A private copy (contract `Copy`): the new document and where it came from. */
+export interface ManagedCopy {
+  id: string;
+  documentId: string;
+  authorId: string;
+  lineage: Lineage;
+}
+
+export function parseCopy(value: unknown, where = "Copy"): ManagedCopy {
+  const v = shape(value, where, ["id", "documentId", "authorId", "lineage"]);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    authorId: uuid(v.authorId, `${where}.authorId`),
+    lineage: parseLineage(v.lineage, `${where}.lineage`),
+  };
+}
+
+/** DG-276: who owns a shared document now (`GET /documents/{id}/owner`). */
+export interface DocumentOwner {
+  documentId: string;
+  ownerId: string;
+}
+
+export function parseDocumentOwner(
+  value: unknown,
+  where = "DocumentOwner",
+): DocumentOwner {
+  const v = shape(value, where, ["documentId", "ownerId"]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    ownerId: uuid(v.ownerId, `${where}.ownerId`),
+  };
+}
+
+export function parseDocument(
+  value: unknown,
+  where = "Document",
+): ManagedDocument {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "folderId",
+      "title",
+      "kind",
+      "visibility",
+      "ownerId",
+      "headRevisionId",
+      "publicationId",
+      "lineage",
+      "deletedAt",
+      "version",
+    ],
+    PLANNED_OPTIONAL.Document,
+  );
+  if (v.deletedAt !== null) fail(`${where}.deletedAt`);
+  const document: ManagedDocument = {
+    id: uuid(v.id, `${where}.id`),
+    folderId: uuid(v.folderId, `${where}.folderId`),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    visibility: oneOf(v.visibility, `${where}.visibility`, VISIBILITIES),
+    ownerId: uuid(v.ownerId, `${where}.ownerId`),
+    headRevisionId: uuid(v.headRevisionId, `${where}.headRevisionId`),
+    publicationId: nullable(v.publicationId, `${where}.publicationId`, uuid),
+    lineage: nullable(v.lineage, `${where}.lineage`, parseLineage),
+    deletedAt: null,
+    version: string(v.version, `${where}.version`, {
+      min: 1,
+      max: 32,
+      pattern: DECIMAL,
+    }),
+  };
+  if ("publishedAs" in v)
+    document.publishedAs = nullable(
+      v.publishedAs,
+      `${where}.publishedAs`,
+      uuid,
+    );
+  if ("canEdit" in v) {
+    if (v.canEdit !== false) fail(`${where}.canEdit`);
+    document.canEdit = false;
+  }
+  if ("sharedPlacement" in v)
+    document.sharedPlacement = parseSharedPlacement(
+      v.sharedPlacement,
+      `${where}.sharedPlacement`,
+    );
+  if ("tags" in v) document.tags = tagList(v.tags, `${where}.tags`);
+  return { ...document, ...itemFields(v, where) };
+}
+
+function parseDiagnostic(value: unknown, where: string): Diagnostic {
+  const v = shape(
+    value,
+    where,
+    ["severity", "message"],
+    ["stage", "code", "range"],
+  );
+  const out: Diagnostic = {
+    severity: oneOf(v.severity, `${where}.severity`, DIAGNOSTIC_SEVERITIES),
+    message: string(v.message, `${where}.message`, { min: 1, max: 2000 }),
+  };
+  if ("stage" in v)
+    out.stage = oneOf(v.stage, `${where}.stage`, DIAGNOSTIC_STAGES);
+  if ("code" in v) out.code = oneOf(v.code, `${where}.code`, DIAGNOSTIC_CODES);
+  if ("range" in v) {
+    const range = v.range;
+    if (!Array.isArray(range) || range.length !== 2) fail(`${where}.range`);
+    out.range = [
+      integer(range[0], `${where}.range[0]`, 0, 2_000_000),
+      integer(range[1], `${where}.range[1]`, 0, 2_000_000),
+    ];
+  }
+  return out;
+}
+
+export function parseRevision(
+  value: unknown,
+  where = "Revision",
+): ManagedRevision {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "documentId",
+      "parentRevisionId",
+      "restoredFromRevisionId",
+      "actorId",
+      "createdAt",
+      "summary",
+      "yaml",
+      "contentHash",
+      "schemaVersion",
+      "valid",
+      "diagnostics",
+      "lineage",
+      "reviewBasePublicationId",
+    ],
+    PLANNED_OPTIONAL.Revision,
+  );
+  const revision: ManagedRevision = {
+    id: uuid(v.id, `${where}.id`),
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    parentRevisionId: nullable(
+      v.parentRevisionId,
+      `${where}.parentRevisionId`,
+      uuid,
+    ),
+    restoredFromRevisionId: nullable(
+      v.restoredFromRevisionId,
+      `${where}.restoredFromRevisionId`,
+      uuid,
+    ),
+    actorId: uuid(v.actorId, `${where}.actorId`),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`),
+    summary: string(v.summary, `${where}.summary`, {
+      max: 4000,
+      pattern: PLAIN_TEXT,
+    }),
+    yaml: string(v.yaml, `${where}.yaml`, { max: 2_000_000 }),
+    contentHash: string(v.contentHash, `${where}.contentHash`, {
+      pattern: CONTENT_HASH,
+    }),
+    schemaVersion: string(v.schemaVersion, `${where}.schemaVersion`, {
+      min: 1,
+    }),
+    valid: boolean(v.valid, `${where}.valid`),
+    diagnostics: array(
+      v.diagnostics,
+      `${where}.diagnostics`,
+      1000,
+      parseDiagnostic,
+    ),
+    lineage: nullable(v.lineage, `${where}.lineage`, parseLineage),
+    reviewBasePublicationId: nullable(
+      v.reviewBasePublicationId,
+      `${where}.reviewBasePublicationId`,
+      uuid,
+    ),
+  };
+  if ("author" in v)
+    revision.author = parseSubjectDisplay(v.author, `${where}.author`);
+  return revision;
+}
+
+export function parseCompare(
+  value: unknown,
+  where = "Compare",
+): ManagedCompare {
+  const v = shape(value, where, [
+    "baseRevisionId",
+    "targetRevisionId",
+    "exactYamlDiff",
+    "changes",
+    "semanticStatus",
+  ]);
+  return {
+    baseRevisionId: uuid(v.baseRevisionId, `${where}.baseRevisionId`),
+    targetRevisionId: uuid(v.targetRevisionId, `${where}.targetRevisionId`),
+    exactYamlDiff: string(v.exactYamlDiff, `${where}.exactYamlDiff`, {
+      max: 4_000_000,
+    }),
+    changes: array(v.changes, `${where}.changes`, 1000, (item, w) => {
+      const c = shape(item, w, ["kind", "path", "change"]);
+      return {
+        kind: oneOf(c.kind, `${w}.kind`, CHANGE_KINDS),
+        path: string(c.path, `${w}.path`),
+        change: oneOf(c.change, `${w}.change`, CHANGE_TYPES),
+      };
+    }),
+    semanticStatus: oneOf(
+      v.semanticStatus,
+      `${where}.semanticStatus`,
+      SEMANTIC_STATUSES,
+    ),
+  };
+}
+
+function parseCapability(value: unknown, where: string): CapabilityValue {
+  const v = shape(value, where, ["allowed", "reason"]);
+  return {
+    allowed: boolean(v.allowed, `${where}.allowed`),
+    reason: oneOf(v.reason, `${where}.reason`, CAPABILITY_REASONS),
+  };
+}
+
+export function parseDeletedDocument(
+  value: unknown,
+  where = "DeletedDocumentItem",
+): DeletedDocument {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "folderId",
+      "title",
+      "kind",
+      "visibility",
+      "owner",
+      "deletedAt",
+      "restore",
+    ],
+    PLANNED_OPTIONAL.DeletedDocumentItem,
+  );
+  const owner = shape(v.owner, `${where}.owner`, ["id", "displayName"]);
+  return {
+    id: string(v.id, `${where}.id`, { max: 36, pattern: UUID }),
+    folderId: string(v.folderId, `${where}.folderId`, {
+      max: 36,
+      pattern: UUID,
+    }),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    visibility: oneOf(v.visibility, `${where}.visibility`, VISIBILITIES),
+    owner: {
+      id: string(owner.id, `${where}.owner.id`, { max: 36, pattern: UUID }),
+      displayName: string(owner.displayName, `${where}.owner.displayName`, {
+        min: 1,
+        max: 256,
+      }),
+    },
+    deletedAt: dateTime(v.deletedAt, `${where}.deletedAt`, 64),
+    restore: parseCapability(v.restore, `${where}.restore`),
+    ...("updatedAt" in v
+      ? { updatedAt: dateTime(v.updatedAt, `${where}.updatedAt`, 64) }
+      : {}),
+  };
+}
+
+/** `components.schemas.DeletedFolderItem` (GitHub #16). */
+export function parseDeletedFolder(
+  value: unknown,
+  where = "DeletedFolderItem",
+): DeletedFolder {
+  const v = shape(value, where, [
+    "id",
+    "name",
+    "deletedAt",
+    "deletedBy",
+    "restore",
+  ]);
+  return {
+    id: string(v.id, `${where}.id`, { max: 36, pattern: UUID }),
+    name: string(v.name, `${where}.name`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    deletedAt: dateTime(v.deletedAt, `${where}.deletedAt`, 64),
+    deletedBy: parseSubjectDisplay(v.deletedBy, `${where}.deletedBy`),
+    restore: parseCapability(v.restore, `${where}.restore`),
+  };
+}
+
+function pageOf<T>(
+  name: string,
+  read: (value: unknown, where: string) => T,
+  maxItems: number,
+  cursorMin: number,
+) {
+  return (value: unknown): Page<T> => {
+    const v = shape(value, name, ["items", "nextCursor"]);
+    return {
+      items: array(v.items, `${name}.items`, maxItems, read),
+      nextCursor: nullable(v.nextCursor, `${name}.nextCursor`, (c, w) =>
+        string(c, w, { min: cursorMin }),
+      ),
+    };
+  };
+}
+
+export const parseFolderPage = pageOf("FolderPage", parseFolder, 1000, 0);
+export const parseDocumentPage = pageOf("DocumentPage", parseDocument, 1000, 0);
+export const parseRevisionPage = pageOf("RevisionPage", parseRevision, 1000, 0);
+export const parseDeletedDocumentPage = pageOf(
+  "DeletedDocumentPage",
+  parseDeletedDocument,
+  100,
+  1,
+);
+
+export const parseDeletedFolderPage = pageOf(
+  "DeletedFolderPage",
+  parseDeletedFolder,
+  100,
+  1,
+);
+
+export function parseCsrfToken(value: unknown): string {
+  const v = shape(value, "CsrfToken", ["token"]);
+  return string(v.token, "CsrfToken.token", {
+    min: 32,
+    max: 512,
+    pattern: /^[A-Za-z0-9_-]+$/,
+  });
+}
+
+/** The common error envelope, or `null` when the body is not one. */
+export function parseErrorBody(value: unknown): ErrorBody | null {
+  try {
+    const v = shape(
+      value,
+      "Error",
+      ["error", "code", "requestId"],
+      ["problems"],
+    );
+    return {
+      error: string(v.error, "Error.error", { min: 1 }),
+      code: string(v.code, "Error.code", { min: 1 }),
+      requestId: string(v.requestId, "Error.requestId", { min: 1 }),
+      ...("problems" in v
+        ? {
+            problems: array(v.problems, "Error.problems", 16, (item, where) => {
+              const p = shape(item, where, ["message", "sceneId", "line"]);
+              return {
+                message: string(p.message, `${where}.message`, { min: 1 }),
+                sceneId:
+                  p.sceneId === null
+                    ? null
+                    : string(p.sceneId, `${where}.sceneId`, { min: 1 }),
+                line:
+                  p.line === null
+                    ? null
+                    : integer(p.line, `${where}.line`, 1, 100_000_000),
+              };
+            }),
+          }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A strong ETag the contract allows in `If-Match`, or `null`. */
+export function parseEtag(value: string | null): string | null {
+  if (value === null) return null;
+  return value.length >= 3 && value.length <= 256 && ETAG.test(value)
+    ? value
+    : null;
+}
+
+// ── Personal area, sharing and moves (DG-75 step 2, DG-73) ─────────────────────────────
+
+/**
+ * `PersonalArea` (`getPersonalArea`): the caller's own root and one page of its readable
+ * child folders.
+ */
+export interface PersonalAreaBody {
+  root: ManagedFolder;
+  children: Page<ManagedFolder>;
+}
+
+export function parsePersonalArea(
+  value: unknown,
+  where = "PersonalArea",
+): PersonalAreaBody {
+  const v = shape(value, where, ["root", "children"]);
+  return {
+    root: parseFolder(v.root, `${where}.root`),
+    children: parseFolderPage(v.children),
+  };
+}
+
+/**
+ * `PublicArea` (`getPublicArea`, DG-126): the Public root (slot `public-root`) and one page of
+ * its readable child folders; the fixed children carry their slot.
+ */
+export type PublicAreaBody = PersonalAreaBody;
+
+export function parsePublicArea(
+  value: unknown,
+  where = "PublicArea",
+): PublicAreaBody {
+  return parsePersonalArea(value, where);
+}
+
+/** `getCatalogArea` (DG-299): the Catalog root (slot `catalog-root`) and a page of its children. */
+export type CatalogAreaBody = PersonalAreaBody;
+
+export function parseCatalogArea(
+  value: unknown,
+  where = "CatalogArea",
+): CatalogAreaBody {
+  return parsePersonalArea(value, where);
+}
+
+/**
+ * DG-325: what the Design area offers the caller (`DesignAreaViewer`): administrator (sets the
+ * defaults), and per listed section whether the caller may change it and its named design
+ * owners. A display hint only; the server evaluates every write again.
+ */
+export interface DesignAreaViewer {
+  administrator: boolean;
+  sections: { folderId: string; changes: boolean; owners: SubjectDisplay[] }[];
+}
+
+/** DG-325: the tenant's default theme, story design and document design (document IDs). */
+export interface DesignDefaults {
+  theme: string | null;
+  "story-template": string | null;
+  "document-design": string | null;
+}
+
+/**
+ * `getDesignArea` (DG-320): the Design root (slot `design-root`) and a page of its sections;
+ * DG-325's `viewer` and `defaults` when the server sends them.
+ */
+export interface DesignAreaBody extends PersonalAreaBody {
+  viewer?: DesignAreaViewer;
+  defaults?: DesignDefaults;
+}
+
+export function parseDesignArea(
+  value: unknown,
+  where = "DesignArea",
+): DesignAreaBody {
+  const v = shape(value, where, ["root", "children"], ["viewer", "defaults"]);
+  const body: DesignAreaBody = {
+    root: parseFolder(v.root, `${where}.root`),
+    children: parseFolderPage(v.children),
+  };
+  if (v.viewer !== undefined) {
+    const at = `${where}.viewer`;
+    const viewer = shape(v.viewer, at, ["administrator", "sections"]);
+    body.viewer = {
+      administrator: boolean(viewer.administrator, `${at}.administrator`),
+      sections: array(viewer.sections, `${at}.sections`, 100, (item, w) => {
+        const section = shape(item, w, ["folderId", "changes", "owners"]);
+        return {
+          folderId: uuid(section.folderId, `${w}.folderId`, 36),
+          changes: boolean(section.changes, `${w}.changes`),
+          owners: array(section.owners, `${w}.owners`, 1000, (o, ow) =>
+            parseSubjectDisplay(o, ow),
+          ),
+        };
+      }),
+    };
+  }
+  if (v.defaults !== undefined)
+    body.defaults = parseDesignDefaults(v.defaults, `${where}.defaults`);
+  return body;
+}
+
+/** DG-325: `DesignDefaults`, the design area's `defaults` and `setDesignDefault`'s answer. */
+export function parseDesignDefaults(
+  value: unknown,
+  where = "DesignDefaults",
+): DesignDefaults {
+  const d = shape(value, where, ["theme", "story-template", "document-design"]);
+  const read = (key: keyof DesignDefaults) =>
+    nullable(d[key], `${where}.${key}`, (x, w) => uuid(x, w, 36));
+  return {
+    theme: read("theme"),
+    "story-template": read("story-template"),
+    "document-design": read("document-design"),
+  };
+}
+
+export const FOLDER_ROLES = ["reader", "contributor", "folder-owner"] as const;
+export type FolderRole = (typeof FOLDER_ROLES)[number];
+export const PRINCIPAL_TYPES = ["user", "group", "everyone-signed-in"] as const;
+
+/**
+ * DG-109 step 2b: the built-in access entry "everyone signed in to Atlas"
+ * (the tenant itself as object, reader only; the server enforces both).
+ */
+export const EVERYONE_SIGNED_IN = "everyone-signed-in";
+export const EVERYONE_SIGNED_IN_NAME = "Everyone signed in to Atlas";
+export function everyoneSignedIn(tenantId: string): PrincipalDisplay {
+  return {
+    type: EVERYONE_SIGNED_IN,
+    tenantId,
+    objectId: tenantId,
+    displayName: EVERYONE_SIGNED_IN_NAME,
+    subjectId: null,
+  };
+}
+
+export interface PrincipalDisplay {
+  type: (typeof PRINCIPAL_TYPES)[number];
+  tenantId: string;
+  objectId: string;
+  displayName: string;
+  subjectId: string | null;
+}
+
+export interface Grant {
+  id: string;
+  principal: PrincipalDisplay;
+  role: FolderRole;
+}
+
+function shortUuid(value: unknown, where: string): string {
+  return string(value, where, { max: 36, pattern: UUID });
+}
+
+function parsePrincipalDisplay(
+  value: unknown,
+  where: string,
+): PrincipalDisplay {
+  const v = shape(value, where, [
+    "type",
+    "tenantId",
+    "objectId",
+    "displayName",
+    "subjectId",
+  ]);
+  const type = oneOf(v.type, `${where}.type`, PRINCIPAL_TYPES);
+  const subjectId = nullable(v.subjectId, `${where}.subjectId`, shortUuid);
+  // Only a person maps to a subject (the contract's `oneOf`).
+  if (type !== "user" && subjectId !== null) fail(`${where}.subjectId`);
+  const tenantId = shortUuid(v.tenantId, `${where}.tenantId`),
+    objectId = shortUuid(v.objectId, `${where}.objectId`);
+  // The built-in entry names the tenant itself.
+  if (type === EVERYONE_SIGNED_IN && objectId !== tenantId)
+    fail(`${where}.objectId`);
+  return {
+    type,
+    tenantId,
+    objectId,
+    displayName: string(v.displayName, `${where}.displayName`, {
+      min: 1,
+      max: 256,
+    }),
+    subjectId,
+  };
+}
+
+export function parseGrant(value: unknown, where = "Grant"): Grant {
+  const v = shape(value, where, ["id", "principal", "role"]);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    principal: parsePrincipalDisplay(v.principal, `${where}.principal`),
+    role: oneOf(v.role, `${where}.role`, FOLDER_ROLES),
+  };
+}
+
+export interface MovePreview {
+  id: string;
+  sourceId: string;
+  destinationFolderId: string;
+  sourceEtag: string;
+  destinationEtag: string;
+  expiresAt: string;
+  broadensAccess: boolean;
+  blockedRestrictedHistory: boolean;
+  /**
+   * DG-132: people who use the moved item in their diagrams or documents
+   * could no longer open them. Only yes or no; the move needs
+   * `acknowledgeLockout`.
+   */
+  locksOutDiagramUsers: boolean;
+}
+
+function etagValue(value: unknown, where: string): string {
+  return string(value, where, { min: 3, max: 256, pattern: ETAG });
+}
+
+export function parseMovePreview(
+  value: unknown,
+  where = "MovePreview",
+): MovePreview {
+  const v = shape(value, where, [
+    "id",
+    "sourceId",
+    "destinationFolderId",
+    "sourceEtag",
+    "destinationEtag",
+    "expiresAt",
+    "broadensAccess",
+    "blockedRestrictedHistory",
+    "locksOutDiagramUsers",
+  ]);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    sourceId: uuid(v.sourceId, `${where}.sourceId`),
+    destinationFolderId: uuid(
+      v.destinationFolderId,
+      `${where}.destinationFolderId`,
+    ),
+    sourceEtag: etagValue(v.sourceEtag, `${where}.sourceEtag`),
+    destinationEtag: etagValue(v.destinationEtag, `${where}.destinationEtag`),
+    expiresAt: dateTime(v.expiresAt, `${where}.expiresAt`),
+    broadensAccess: boolean(v.broadensAccess, `${where}.broadensAccess`),
+    blockedRestrictedHistory: boolean(
+      v.blockedRestrictedHistory,
+      `${where}.blockedRestrictedHistory`,
+    ),
+    locksOutDiagramUsers: boolean(
+      v.locksOutDiagramUsers,
+      `${where}.locksOutDiagramUsers`,
+    ),
+  };
+}
+
+/** DG-132 `GrantsPreview`: whether saving these grants locks people out. */
+export interface GrantsPreview {
+  locksOutDiagramUsers: boolean;
+}
+
+export function parseGrantsPreview(
+  value: unknown,
+  where = "GrantsPreview",
+): GrantsPreview {
+  const v = shape(value, where, ["locksOutDiagramUsers"]);
+  return {
+    locksOutDiagramUsers: boolean(
+      v.locksOutDiagramUsers,
+      `${where}.locksOutDiagramUsers`,
+    ),
+  };
+}
+
+// ── Proposals, review and publication (DG-76) ──────────────────────────────────────────
+
+export const PROPOSAL_STATUSES = [
+  "submitted",
+  "changes-requested",
+  "rejected",
+  "withdrawn",
+  "approved",
+] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+export const BASE_STATUSES = ["current", "stale"] as const;
+export const DISPLAY_METADATA_STATUSES = ["recorded", "unavailable"] as const;
+
+/** The fixed titles the contract uses when display metadata is unavailable. */
+export const UNRECORDED_PROPOSAL_TITLE = "Review submission";
+export const UNRECORDED_PUBLICATION_TITLE = "Published document";
+
+/** `ReviewProposal`: the display model of a proposal. */
+export interface ReviewProposal {
+  id: string;
+  /** The document it publishes to; null for a proposal into a Public folder (DG-128). */
+  targetDocumentId: string | null;
+  /** The Public folder a folder proposal publishes a new document into, else null. */
+  targetFolderId: string | null;
+  /** That folder's names from the area root; null when unreadable or gone. */
+  targetFolderPath: string[] | null;
+  /** The document an approved folder proposal created, else null. */
+  createdDocumentId: string | null;
+  submittedTitle: string;
+  /** DG-145: the submitted document's kind, frozen at submission (also without a target). */
+  kind: DocumentKind;
+  author: SubjectDisplay;
+  submittedRevisionId: string;
+  expectedPublicationId: string | null;
+  status: ProposalStatus;
+  baseStatus: "current" | "stale";
+  summary: string | null;
+  createdAt: string;
+  decisionActor: SubjectDisplay | null;
+  decisionAt: string | null;
+  decisionComment: string | null;
+  displayMetadataStatus: "recorded" | "unavailable";
+}
+
+function nullableText(value: unknown, where: string): string | null {
+  return nullable(value, where, (t, w) =>
+    string(t, w, { max: 4000, pattern: PLAIN_TEXT }),
+  );
+}
+
+function shortDateTime(value: unknown, where: string): string {
+  return dateTime(value, where, 64);
+}
+
+/**
+ * DG-205 `AssetViews` (`GET /api/v1/documents/{id}/views?window=Nd`), read by DG-215's audience
+ * line: the views of one document in the window, per publication, and its distinct viewers.
+ */
+export interface AssetViews {
+  documentId: string;
+  window: string;
+  total: number;
+  uniqueViewers: number;
+  byChannel: { user: number; mcp: number };
+  lastViewedAt: string | null;
+  bySource: { channel: "user" | "mcp"; source: string | null; count: number }[];
+  byPublication: {
+    publicationId: string | null;
+    publicationNumber: number | null;
+    count: number;
+  }[];
+  readers?: { name: string; lastViewedAt: string; count: number }[];
+}
+
+const VIEW_COUNT = (value: unknown, where: string) =>
+  integer(value, where, 0, Number.MAX_SAFE_INTEGER);
+const VIEW_WINDOW = /^[1-9][0-9]{0,2}d$/;
+
+export function parseAssetViews(
+  value: unknown,
+  where = "AssetViews",
+): AssetViews {
+  const v = shape(
+    value,
+    where,
+    [
+      "documentId",
+      "window",
+      "total",
+      "uniqueViewers",
+      "byChannel",
+      "lastViewedAt",
+      "bySource",
+      "byPublication",
+    ],
+    ["readers"],
+  );
+  const channel = shape(v.byChannel, `${where}.byChannel`, ["user", "mcp"]);
+  const out: AssetViews = {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    window: string(v.window, `${where}.window`, {
+      max: 4,
+      pattern: VIEW_WINDOW,
+    }),
+    total: VIEW_COUNT(v.total, `${where}.total`),
+    uniqueViewers: VIEW_COUNT(v.uniqueViewers, `${where}.uniqueViewers`),
+    byChannel: {
+      user: VIEW_COUNT(channel.user, `${where}.byChannel.user`),
+      mcp: VIEW_COUNT(channel.mcp, `${where}.byChannel.mcp`),
+    },
+    lastViewedAt: nullable(
+      v.lastViewedAt,
+      `${where}.lastViewedAt`,
+      shortDateTime,
+    ),
+    bySource: array(v.bySource, `${where}.bySource`, 1000, (item, at) => {
+      const row = shape(item, at, ["channel", "source", "count"]);
+      return {
+        channel: oneOf(row.channel, `${at}.channel`, ["user", "mcp"] as const),
+        source: nullable(row.source, `${at}.source`, (t, w) =>
+          string(t, w, { max: 80 }),
+        ),
+        count: VIEW_COUNT(row.count, `${at}.count`),
+      };
+    }),
+    byPublication: array(
+      v.byPublication,
+      `${where}.byPublication`,
+      1000,
+      (item, at) => {
+        const row = shape(item, at, [
+          "publicationId",
+          "publicationNumber",
+          "count",
+        ]);
+        return {
+          publicationId: nullable(
+            row.publicationId,
+            `${at}.publicationId`,
+            shortUuid,
+          ),
+          publicationNumber: nullable(
+            row.publicationNumber,
+            `${at}.publicationNumber`,
+            (n, w) => integer(n, w, 1, Number.MAX_SAFE_INTEGER),
+          ),
+          count: VIEW_COUNT(row.count, `${at}.count`),
+        };
+      },
+    ),
+  };
+  if (v.readers !== undefined)
+    out.readers = array(v.readers, `${where}.readers`, 200, (item, at) => {
+      const row = shape(item, at, ["name", "lastViewedAt", "count"]);
+      return {
+        name: string(row.name, `${at}.name`, { max: 512 }),
+        lastViewedAt: shortDateTime(row.lastViewedAt, `${at}.lastViewedAt`),
+        count: VIEW_COUNT(row.count, `${at}.count`),
+      };
+    });
+  return out;
+}
+
+export function parseReviewProposal(
+  value: unknown,
+  where = "ReviewProposal",
+): ReviewProposal {
+  const v = shape(value, where, [
+    "id",
+    "targetDocumentId",
+    "targetFolderId",
+    "targetFolderPath",
+    "createdDocumentId",
+    "submittedTitle",
+    "kind",
+    "author",
+    "submittedRevisionId",
+    "expectedPublicationId",
+    "status",
+    "baseStatus",
+    "summary",
+    "createdAt",
+    "decisionActor",
+    "decisionAt",
+    "decisionComment",
+    "displayMetadataStatus",
+  ]);
+  const out: ReviewProposal = {
+    id: shortUuid(v.id, `${where}.id`),
+    targetDocumentId: nullable(
+      v.targetDocumentId,
+      `${where}.targetDocumentId`,
+      shortUuid,
+    ),
+    targetFolderId: nullable(
+      v.targetFolderId,
+      `${where}.targetFolderId`,
+      shortUuid,
+    ),
+    targetFolderPath: nullable(
+      v.targetFolderPath,
+      `${where}.targetFolderPath`,
+      (path, w) =>
+        array(path, w, 256, (name, n) =>
+          string(name, n, { min: 1, max: 4096 }),
+        ),
+    ),
+    createdDocumentId: nullable(
+      v.createdDocumentId,
+      `${where}.createdDocumentId`,
+      shortUuid,
+    ),
+    submittedTitle: string(v.submittedTitle, `${where}.submittedTitle`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    author: parseSubjectDisplay(v.author, `${where}.author`),
+    submittedRevisionId: shortUuid(
+      v.submittedRevisionId,
+      `${where}.submittedRevisionId`,
+    ),
+    expectedPublicationId: nullable(
+      v.expectedPublicationId,
+      `${where}.expectedPublicationId`,
+      shortUuid,
+    ),
+    status: oneOf(v.status, `${where}.status`, PROPOSAL_STATUSES),
+    baseStatus: oneOf(v.baseStatus, `${where}.baseStatus`, BASE_STATUSES),
+    summary: nullableText(v.summary, `${where}.summary`),
+    createdAt: shortDateTime(v.createdAt, `${where}.createdAt`),
+    decisionActor: nullable(
+      v.decisionActor,
+      `${where}.decisionActor`,
+      parseSubjectDisplay,
+    ),
+    decisionAt: nullable(v.decisionAt, `${where}.decisionAt`, shortDateTime),
+    decisionComment: nullableText(
+      v.decisionComment,
+      `${where}.decisionComment`,
+    ),
+    displayMetadataStatus: oneOf(
+      v.displayMetadataStatus,
+      `${where}.displayMetadataStatus`,
+      DISPLAY_METADATA_STATUSES,
+    ),
+  };
+  // Exactly one target: a document, or a Public folder for a new one (DG-128).
+  if ((out.targetDocumentId === null) === (out.targetFolderId === null))
+    fail(`${where}.targetFolderId`);
+  // The contract's `oneOf`: recorded metadata has a summary; unavailable has neither.
+  if (out.displayMetadataStatus === "recorded" && out.summary === null)
+    fail(`${where}.summary`);
+  if (
+    out.displayMetadataStatus === "unavailable" &&
+    (out.summary !== null || out.submittedTitle !== UNRECORDED_PROPOSAL_TITLE)
+  )
+    fail(`${where}.displayMetadataStatus`);
+  return out;
+}
+
+/** `Proposal`: what POST /api/v1/proposals answers. */
+export interface Proposal {
+  id: string;
+  /** Null for a proposal into a Public folder (DG-128). */
+  targetDocumentId: string | null;
+  targetFolderId: string | null;
+  submittedDocumentId: string;
+  authorId: string;
+  submittedRevisionId: string;
+  expectedPublicationId: string | null;
+  status: ProposalStatus;
+  createdAt: string;
+  decisionActorId: string | null;
+  decisionAt: string | null;
+  /** The document an approved folder proposal created, else null. */
+  createdDocumentId: string | null;
+}
+
+export function parseProposal(value: unknown, where = "Proposal"): Proposal {
+  const v = shape(value, where, [
+    "id",
+    "targetDocumentId",
+    "submittedDocumentId",
+    "authorId",
+    "submittedRevisionId",
+    "expectedPublicationId",
+    "status",
+    "createdAt",
+    "decisionActorId",
+    "decisionAt",
+    "targetFolderId",
+    "createdDocumentId",
+  ]);
+  const out: Proposal = {
+    id: uuid(v.id, `${where}.id`),
+    targetDocumentId: nullable(
+      v.targetDocumentId,
+      `${where}.targetDocumentId`,
+      uuid,
+    ),
+    targetFolderId: nullable(v.targetFolderId, `${where}.targetFolderId`, uuid),
+    submittedDocumentId: uuid(
+      v.submittedDocumentId,
+      `${where}.submittedDocumentId`,
+    ),
+    authorId: uuid(v.authorId, `${where}.authorId`),
+    submittedRevisionId: uuid(
+      v.submittedRevisionId,
+      `${where}.submittedRevisionId`,
+    ),
+    expectedPublicationId: nullable(
+      v.expectedPublicationId,
+      `${where}.expectedPublicationId`,
+      uuid,
+    ),
+    status: oneOf(v.status, `${where}.status`, PROPOSAL_STATUSES),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`),
+    decisionActorId: nullable(
+      v.decisionActorId,
+      `${where}.decisionActorId`,
+      uuid,
+    ),
+    decisionAt: nullable(v.decisionAt, `${where}.decisionAt`, dateTime),
+    createdDocumentId: nullable(
+      v.createdDocumentId,
+      `${where}.createdDocumentId`,
+      uuid,
+    ),
+  };
+  if ((out.targetDocumentId === null) === (out.targetFolderId === null))
+    fail(`${where}.targetFolderId`);
+  return out;
+}
+
+/** `PublicPublication`: one approved publication as readers see it. */
+export interface Publication {
+  id: string;
+  documentId: string;
+  number: number;
+  revisionId: string;
+  author: SubjectDisplay;
+  approver: SubjectDisplay;
+  createdAt: string;
+  rendererVersion: string;
+  title: string;
+  kind: DocumentKind;
+  displayMetadataStatus: "recorded" | "unavailable";
+  /** DG-326: only in the answer that approved a theme's or document design's major version. */
+  designMigrationReport?: DesignMigrationReport;
+}
+
+export function parsePublication(
+  value: unknown,
+  where = "PublicPublication",
+): Publication {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "documentId",
+      "number",
+      "revisionId",
+      "author",
+      "approver",
+      "createdAt",
+      "rendererVersion",
+      "title",
+      "kind",
+      "displayMetadataStatus",
+    ],
+    // The approve answer's reports. A story design's `migrationReport` is read by its inbox
+    // entries (DG-228), so nothing here draws it; a major approval still has to parse.
+    ["migrationReport", "designMigrationReport"],
+  );
+  const out: Publication = {
+    id: shortUuid(v.id, `${where}.id`),
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    number: integer(v.number, `${where}.number`, 1, Number.MAX_SAFE_INTEGER),
+    revisionId: shortUuid(v.revisionId, `${where}.revisionId`),
+    author: parseSubjectDisplay(v.author, `${where}.author`),
+    approver: parseSubjectDisplay(v.approver, `${where}.approver`),
+    createdAt: shortDateTime(v.createdAt, `${where}.createdAt`),
+    rendererVersion: string(v.rendererVersion, `${where}.rendererVersion`, {
+      min: 1,
+      max: 128,
+    }),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    displayMetadataStatus: oneOf(
+      v.displayMetadataStatus,
+      `${where}.displayMetadataStatus`,
+      DISPLAY_METADATA_STATUSES,
+    ),
+  };
+  if (
+    out.displayMetadataStatus === "unavailable" &&
+    out.title !== UNRECORDED_PUBLICATION_TITLE
+  )
+    fail(`${where}.title`);
+  if (v.designMigrationReport !== undefined)
+    out.designMigrationReport = parseDesignMigrationReport(
+      v.designMigrationReport,
+      `${where}.designMigrationReport`,
+    );
+  return out;
+}
+
+/**
+ * `PublishedDocumentItem` (`listLibrary`): the current publication of a document the caller may
+ * read as published. It carries no draft head, visibility or version: a reader is not an author.
+ */
+export interface PublishedDocumentItem {
+  id: string;
+  folderId: string;
+  title: string;
+  kind: DocumentKind;
+  owner: SubjectDisplay;
+  publicationId: string;
+  publicationNumber: number;
+  publishedAt: string;
+  displayMetadataStatus: "recorded" | "unavailable";
+  /** Optional (DG-153): the document's creation and the published revision's time (never the draft's last edit). */
+  createdAt?: string;
+  updatedAt?: string;
+  /** Optional (DG-319): the document's tags; absent when it has none. */
+  tags?: string[];
+}
+
+export function parsePublishedDocumentItem(
+  value: unknown,
+  where = "PublishedDocumentItem",
+): PublishedDocumentItem {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "folderId",
+      "title",
+      "kind",
+      "owner",
+      "publicationId",
+      "publicationNumber",
+      "publishedAt",
+      "displayMetadataStatus",
+    ],
+    PLANNED_OPTIONAL.PublishedDocumentItem,
+  );
+  const out: PublishedDocumentItem = {
+    id: shortUuid(v.id, `${where}.id`),
+    folderId: shortUuid(v.folderId, `${where}.folderId`),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    owner: parseSubjectDisplay(v.owner, `${where}.owner`),
+    publicationId: shortUuid(v.publicationId, `${where}.publicationId`),
+    publicationNumber: integer(
+      v.publicationNumber,
+      `${where}.publicationNumber`,
+      1,
+      Number.MAX_SAFE_INTEGER,
+    ),
+    publishedAt: shortDateTime(v.publishedAt, `${where}.publishedAt`),
+    displayMetadataStatus: oneOf(
+      v.displayMetadataStatus,
+      `${where}.displayMetadataStatus`,
+      DISPLAY_METADATA_STATUSES,
+    ),
+  };
+  if (
+    out.displayMetadataStatus === "unavailable" &&
+    out.title !== UNRECORDED_PUBLICATION_TITLE
+  )
+    fail(`${where}.title`);
+  if ("createdAt" in v)
+    out.createdAt = shortDateTime(v.createdAt, `${where}.createdAt`);
+  if ("updatedAt" in v)
+    out.updatedAt = shortDateTime(v.updatedAt, `${where}.updatedAt`);
+  if ("tags" in v) out.tags = tagList(v.tags, `${where}.tags`);
+  return out;
+}
+
+const SNAPSHOT_ID = /^snapshot:[A-Za-z0-9_-]{1,100}$/;
+const DIAGRAM_REFERENCE =
+  /^ws\/(?!.*(?:^|\/)\.\.?(?:\/|$))[a-zA-Z0-9][a-zA-Z0-9_./ -]*$/;
+const CATALOG_REFERENCE =
+  /^catalog\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){1,8}$/;
+const CATALOG_NAME =
+  /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){1,8}$/;
+const CATALOG_FOLDER =
+  /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){0,7}$/;
+const LEGACY_NAME = /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const VENDOR = /^[a-z0-9][a-z0-9-]*$/;
+const HTTPS = /^https:\/\/[^\s]+$/;
+const HEX_UUID =
+  "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}";
+const ASSET_URL = new RegExp(
+  `^/api/v1/(?:(?:publications|proposals)/${HEX_UUID}/)?assets/${HEX_UUID}/content$`,
+);
+const ASSET_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/svg+xml",
+] as const;
+const LAYOUT_ROLES = [
+  "auto",
+  "source",
+  "process",
+  "consumer",
+  "support",
+] as const;
+const ENTRY_KINDS = [
+  "service",
+  "actor",
+  "datastore",
+  "queue",
+  "external",
+  "note",
+] as const;
+
+function hash(value: unknown, where: string): string {
+  return string(value, where, { min: 71, max: 71, pattern: CONTENT_HASH });
+}
+
+function snapshotId(value: unknown, where: string): string {
+  return string(value, where, { min: 1, max: 128, pattern: SNAPSHOT_ID });
+}
+
+function catalogReference(value: unknown, where: string): string {
+  return string(value, where, {
+    min: 1,
+    max: 520,
+    pattern: CATALOG_REFERENCE,
+  });
+}
+
+function texts(
+  value: unknown,
+  where: string,
+  maxItems: number,
+  maxLength: number,
+): string[] {
+  return array(value, where, maxItems, (s, w) =>
+    string(s, w, { min: 1, max: maxLength }),
+  );
+}
+
+/** `SnapshotText`: one exact text the server pinned for review or publication. */
+export interface SnapshotText {
+  snapshotId: string;
+  revisionId: string;
+  yaml: string;
+  schemaVersion: string;
+  contentHash: string;
+  valid: boolean;
+  diagnostics: Diagnostic[];
+}
+
+function parseSnapshotText(value: unknown, where: string): SnapshotText {
+  const v = shape(value, where, [
+    "snapshotId",
+    "revisionId",
+    "yaml",
+    "schemaVersion",
+    "contentHash",
+    "valid",
+    "diagnostics",
+  ]);
+  return {
+    snapshotId: snapshotId(v.snapshotId, `${where}.snapshotId`),
+    revisionId: shortUuid(v.revisionId, `${where}.revisionId`),
+    yaml: string(v.yaml, `${where}.yaml`, { max: 2_000_000 }),
+    schemaVersion: string(v.schemaVersion, `${where}.schemaVersion`, {
+      min: 1,
+      max: 32,
+    }),
+    contentHash: hash(v.contentHash, `${where}.contentHash`),
+    valid: boolean(v.valid, `${where}.valid`),
+    diagnostics: array(
+      v.diagnostics,
+      `${where}.diagnostics`,
+      1000,
+      parseDiagnostic,
+    ),
+  };
+}
+
+/** `SafeCatalogEntry`: checked exactly; the review UI does not use its values. */
+function checkSafeCatalogEntry(value: unknown, where: string): void {
+  const v = shape(
+    value,
+    where,
+    ["name", "vendor", "slug", "label", "tags", "aliases", "icon", "curated"],
+    [
+      "legacyName",
+      "folder",
+      "layoutRole",
+      "capability",
+      "description",
+      "documentation",
+      "docs",
+      "kind",
+      "usableIn",
+      "part",
+      "generic",
+      "docsUnverified",
+    ],
+  );
+  string(v.name, `${where}.name`, { max: 512, pattern: CATALOG_NAME });
+  string(v.vendor, `${where}.vendor`, { min: 1, max: 64, pattern: VENDOR });
+  string(v.slug, `${where}.slug`, { max: 64, pattern: SLUG });
+  string(v.label, `${where}.label`, { min: 1, max: 512 });
+  texts(v.tags, `${where}.tags`, 100, 128);
+  texts(v.aliases, `${where}.aliases`, 100, 256);
+  string(v.icon, `${where}.icon`, { min: 1, max: 256 });
+  boolean(v.curated, `${where}.curated`);
+  if ("usableIn" in v) {
+    const kinds = array(v.usableIn, `${where}.usableIn`, 7, (item, at) =>
+      oneOf(item, at, [
+        "architecture",
+        "sequence",
+        "marketecture",
+        "process",
+        "tree",
+        "erd",
+        "illustration",
+      ] as const),
+    );
+    if (!kinds.length || new Set(kinds).size !== kinds.length)
+      fail(`${where}.usableIn`);
+  }
+  if ("legacyName" in v)
+    string(v.legacyName, `${where}.legacyName`, {
+      max: 129,
+      pattern: LEGACY_NAME,
+    });
+  if ("folder" in v)
+    string(v.folder, `${where}.folder`, { max: 512, pattern: CATALOG_FOLDER });
+  if ("layoutRole" in v)
+    oneOf(v.layoutRole, `${where}.layoutRole`, LAYOUT_ROLES);
+  if ("capability" in v)
+    string(v.capability, `${where}.capability`, { min: 1, max: 512 });
+  if ("description" in v)
+    string(v.description, `${where}.description`, { max: 4000 });
+  if ("documentation" in v)
+    string(v.documentation, `${where}.documentation`, { max: 100_000 });
+  if ("docs" in v)
+    string(v.docs, `${where}.docs`, { min: 1, max: 2048, pattern: HTTPS });
+  if ("kind" in v) oneOf(v.kind, `${where}.kind`, ENTRY_KINDS);
+  if ("part" in v) {
+    const part = shape(
+      v.part,
+      `${where}.part`,
+      [],
+      ["subtitle", "badges", "artifacts", "replicas"],
+    );
+    if ("subtitle" in part)
+      string(part.subtitle, `${where}.part.subtitle`, { max: 512 });
+    if ("badges" in part) texts(part.badges, `${where}.part.badges`, 100, 128);
+    // DG-240: a part's default deployment facts.
+    if ("artifacts" in part) {
+      const artifacts = array(
+        part.artifacts,
+        `${where}.part.artifacts`,
+        8,
+        (a, w) => {
+          const artifact = shape(a, w, ["name", "version"], []);
+          string(artifact.name, `${w}.name`, { min: 1, max: 128 });
+          string(artifact.version, `${w}.version`, { min: 1, max: 128 });
+        },
+      );
+      if (!artifacts.length) fail(`${where}.part.artifacts`);
+    }
+    if ("replicas" in part)
+      integer(part.replicas, `${where}.part.replicas`, 1, 999);
+  }
+  if ("generic" in v && v.generic !== true) fail(`${where}.generic`);
+  if ("docsUnverified" in v)
+    boolean(v.docsUnverified, `${where}.docsUnverified`);
+}
+
+/**
+ * `ComponentSource` (DG-110): the document a snapshot component comes from. A revision pin names
+ * the revision's own document when the caller may read that exact revision directly; a
+ * publication pin names the publication's target document when the caller may read that
+ * publication (the published revision may live in a private copy, which is never named). An
+ * absent source says nothing about whether the document exists. A hint, never authority.
+ */
+export interface ComponentSource {
+  documentId: string;
+  /** The pinned revision: of `documentId` for a revision pin, the published one otherwise. */
+  revisionId: string;
+  /** The exact publication of a publication pin; `null` for a direct revision pin. */
+  publicationId: string | null;
+}
+
+function parseComponentSource(value: unknown, where: string): ComponentSource {
+  const v = shape(value, where, ["documentId", "revisionId", "publicationId"]);
+  return {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    revisionId: shortUuid(v.revisionId, `${where}.revisionId`),
+    publicationId: nullable(
+      v.publicationId,
+      `${where}.publicationId`,
+      shortUuid,
+    ),
+  };
+}
+
+/** `RenderSnapshot`: the root text the UI draws; dependencies are checked, not used. */
+export interface RenderSnapshot {
+  root: SnapshotText;
+  /**
+   * The pinned component texts the root refers to (`ws/components/...`), with the component's
+   * own document when the caller may read it (`source`; otherwise absent).
+   */
+  components: { reference: string; yaml: string; source?: ComponentSource }[];
+  catalog: {
+    reference: string;
+    requestedReferences: string[];
+    catalogEntry: CatalogRefEntry;
+  }[];
+  /** DG-145: the image objects the snapshot links, each at this snapshot's own content route. */
+  assets: {
+    id: string;
+    contentType: (typeof ASSET_TYPES)[number];
+    byteLength: number;
+    contentHash: string;
+    contentUrl: string;
+  }[];
+  rendererVersion: string;
+  manifestVersion: 1 | 2;
+  manifestHash: string;
+  /**
+   * DG-301: the parts the reader cannot read, marked by the server instead of sent
+   * (`asset-access.ts`, shape 7). Drawn as "Not available to you" (`component-files.ts`).
+   */
+  unavailable?: { reference: string; part: "component" | "catalog" }[];
+}
+
+/** DG-301 (`asset-access.ts`, shape 7): the reference of an "unavailable" mark, else `null`. */
+function unavailableMark(item: unknown): string | null {
+  if (!item || typeof item !== "object") return null;
+  const v = item as Record<string, unknown>;
+  return v.unavailable === true &&
+    typeof v.reference === "string" &&
+    v.reference.length > 0 &&
+    v.reference.length <= 1024
+    ? v.reference
+    : null;
+}
+
+export function parseRenderSnapshot(
+  value: unknown,
+  where = "RenderSnapshot",
+): RenderSnapshot {
+  const v = shape(value, where, [
+    "root",
+    "components",
+    "catalog",
+    "assets",
+    "rendererVersion",
+    "manifestVersion",
+    "manifestHash",
+  ]);
+  // DG-301: a part the reader cannot read is only marked; the rest parse exactly as before.
+  const unavailable: NonNullable<RenderSnapshot["unavailable"]> = [];
+  const readable = (list: unknown, part: "component" | "catalog") =>
+    Array.isArray(list)
+      ? list.filter((item) => {
+          const reference = unavailableMark(item);
+          if (reference !== null) unavailable.push({ reference, part });
+          return reference === null;
+        })
+      : list;
+  const components = array(
+    readable(v.components, "component"),
+    `${where}.components`,
+    99,
+    (item, w) => {
+      const c = shape(
+        item,
+        w,
+        ["reference", "snapshotId", "yaml", "schemaVersion", "contentHash"],
+        ["source"],
+      );
+      string(c.reference, `${w}.reference`, {
+        min: 1,
+        max: 1024,
+        pattern: DIAGRAM_REFERENCE,
+      });
+      snapshotId(c.snapshotId, `${w}.snapshotId`);
+      string(c.yaml, `${w}.yaml`, { max: 2_000_000 });
+      string(c.schemaVersion, `${w}.schemaVersion`, { min: 1, max: 32 });
+      hash(c.contentHash, `${w}.contentHash`);
+      return {
+        reference: c.reference as string,
+        yaml: c.yaml as string,
+        ...("source" in c
+          ? { source: parseComponentSource(c.source, `${w}.source`) }
+          : {}),
+      };
+    },
+  );
+  const catalog = array(
+    readable(v.catalog, "catalog"),
+    `${where}.catalog`,
+    1000,
+    (item, w) => {
+      const c = shape(item, w, [
+        "reference",
+        "requestedReferences",
+        "catalogEntry",
+        "metadataHash",
+        "adapterVersion",
+        "iconIndexHash",
+      ]);
+      catalogReference(c.reference, `${w}.reference`);
+      array(
+        c.requestedReferences,
+        `${w}.requestedReferences`,
+        100,
+        catalogReference,
+      );
+      checkSafeCatalogEntry(c.catalogEntry, `${w}.catalogEntry`);
+      hash(c.metadataHash, `${w}.metadataHash`);
+      if (c.adapterVersion !== "atlas-catalog-v1") fail(`${w}.adapterVersion`);
+      hash(c.iconIndexHash, `${w}.iconIndexHash`);
+      return {
+        reference: c.reference as string,
+        requestedReferences: c.requestedReferences as string[],
+        catalogEntry: c.catalogEntry as CatalogRefEntry,
+      };
+    },
+  );
+  const assets = array(v.assets, `${where}.assets`, 500, (item, w) => {
+    const a = shape(item, w, [
+      "id",
+      "contentType",
+      "byteLength",
+      "contentHash",
+      "contentUrl",
+    ]);
+    return {
+      id: shortUuid(a.id, `${w}.id`),
+      contentType: oneOf(a.contentType, `${w}.contentType`, ASSET_TYPES),
+      byteLength: integer(a.byteLength, `${w}.byteLength`, 1, 16_777_216),
+      contentHash: hash(a.contentHash, `${w}.contentHash`),
+      contentUrl: string(a.contentUrl, `${w}.contentUrl`, {
+        min: 1,
+        max: 512,
+        pattern: ASSET_URL,
+      }),
+    };
+  });
+  const manifestVersion = v.manifestVersion;
+  if (manifestVersion !== 1 && manifestVersion !== 2)
+    fail(`${where}.manifestVersion`);
+  return {
+    root: parseSnapshotText(v.root, `${where}.root`),
+    components,
+    catalog,
+    assets,
+    rendererVersion: string(v.rendererVersion, `${where}.rendererVersion`, {
+      min: 1,
+      max: 128,
+    }),
+    manifestVersion,
+    manifestHash: hash(v.manifestHash, `${where}.manifestHash`),
+    ...(unavailable.length > 0 ? { unavailable } : {}),
+  };
+}
+
+/** `SnapshotCompare`: the server's comparison of two pinned snapshots. */
+export interface SnapshotCompare {
+  baseSnapshotId: string | null;
+  targetSnapshotId: string;
+  exactYamlDiff: string;
+  changes: CompareChange[];
+  semanticStatus: "available" | "unavailable";
+}
+
+const CHANGE_PATH = /^\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[[0-9]{1,6}\])*$/;
+
+function parseSnapshotCompare(value: unknown, where: string): SnapshotCompare {
+  const v = shape(value, where, [
+    "baseSnapshotId",
+    "targetSnapshotId",
+    "exactYamlDiff",
+    "changes",
+    "semanticStatus",
+  ]);
+  return {
+    baseSnapshotId: nullable(
+      v.baseSnapshotId,
+      `${where}.baseSnapshotId`,
+      snapshotId,
+    ),
+    targetSnapshotId: snapshotId(
+      v.targetSnapshotId,
+      `${where}.targetSnapshotId`,
+    ),
+    exactYamlDiff: string(v.exactYamlDiff, `${where}.exactYamlDiff`, {
+      max: 4_000_000,
+    }),
+    changes: array(v.changes, `${where}.changes`, 1000, (item, w) => {
+      const c = shape(item, w, ["kind", "path", "change"]);
+      return {
+        kind: oneOf(c.kind, `${w}.kind`, CHANGE_KINDS),
+        path: string(c.path, `${w}.path`, {
+          min: 1,
+          max: 512,
+          pattern: CHANGE_PATH,
+        }),
+        change: oneOf(c.change, `${w}.change`, CHANGE_TYPES),
+      };
+    }),
+    semanticStatus: oneOf(
+      v.semanticStatus,
+      `${where}.semanticStatus`,
+      SEMANTIC_STATUSES,
+    ),
+  };
+}
+
+/** `components.schemas.Capabilities` property names (exact). */
+export const CAPABILITY_NAMES = [
+  "session.read",
+  "folder.list",
+  "folder.read",
+  "folder.create",
+  "folder.manage",
+  "resource.move",
+  "document.read",
+  "document.create",
+  "document.write",
+  "document.delete",
+  "copy.create",
+  "proposal.submit",
+  "proposal.read",
+  "proposal.decide",
+  "publication.approve",
+  "publication.read",
+  "history.read",
+  "history.restore",
+  "asset.read",
+  "asset.write",
+  "export.create",
+  "export.download",
+  "event.subscribe",
+  "audit.read",
+  "recovery.reassign",
+  "reference.read",
+  "component.write",
+  "catalog.write",
+  "spec.evaluate",
+  "mcp.connect",
+  "health.public",
+  "version.public",
+  "document.owner.manage",
+  "document.deleted.read",
+  "document.restore",
+] as const;
+export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
+
+export interface ResourceAccess {
+  role: FolderRole | null;
+  capabilities: Partial<Record<CapabilityName, CapabilityValue>>;
+  boundaryId: string | null;
+}
+
+function parseResourceAccess(value: unknown, where: string): ResourceAccess {
+  const v = shape(value, where, ["role", "capabilities", "boundaryId"]);
+  const caps = object(
+    v.capabilities,
+    `${where}.capabilities`,
+    CAPABILITY_NAMES,
+  );
+  const capabilities: Partial<Record<CapabilityName, CapabilityValue>> = {};
+  for (const name of CAPABILITY_NAMES)
+    if (name in caps)
+      capabilities[name] = parseCapability(
+        caps[name],
+        `${where}.capabilities.${name}`,
+      );
+  return {
+    role: nullable(v.role, `${where}.role`, (r, w) =>
+      oneOf(r, w, FOLDER_ROLES),
+    ),
+    capabilities,
+    boundaryId: nullable(v.boundaryId, `${where}.boundaryId`, shortUuid),
+  };
+}
+
+/** `Review`: a proposal with its submitted and base snapshots and their comparison. */
+export interface Review {
+  proposal: ReviewProposal;
+  submitted: RenderSnapshot;
+  base: RenderSnapshot | null;
+  comparison: SnapshotCompare;
+  access: ResourceAccess;
+  /**
+   * A story's unfinished slides, one sentence each as its save stored them (owner ruling
+   * 2026-11-09): the reviewer sees them before any click. Absent when there is none.
+   */
+  unfinished?: string[];
+}
+
+export function parseReview(value: unknown, where = "Review"): Review {
+  const v = shape(
+    value,
+    where,
+    ["proposal", "submitted", "base", "comparison", "access"],
+    ["unfinished"],
+  );
+  return {
+    proposal: parseReviewProposal(v.proposal, `${where}.proposal`),
+    submitted: parseRenderSnapshot(v.submitted, `${where}.submitted`),
+    base: nullable(v.base, `${where}.base`, parseRenderSnapshot),
+    comparison: parseSnapshotCompare(v.comparison, `${where}.comparison`),
+    access: parseResourceAccess(v.access, `${where}.access`),
+    ...(v.unfinished === undefined
+      ? {}
+      : {
+          unfinished: array(v.unfinished, `${where}.unfinished`, 512, (s, w) =>
+            string(s, w, { min: 1, max: 4096 }),
+          ),
+        }),
+  };
+}
+
+/**
+ * `PublishedDocument` (`getPublishedDocument`): a document's current publication as its readers
+ * see it, with the pinned render snapshot. It needs only `publication.read`, so a reader who may
+ * not read the draft (`getDocument` is 404 for them) opens, previews and presents this.
+ */
+export interface PublishedDocument {
+  document: PublishedDocumentItem;
+  publication: Publication;
+  snapshot: RenderSnapshot;
+  access: ResourceAccess;
+}
+
+export function parsePublishedDocument(
+  value: unknown,
+  where = "PublishedDocument",
+): PublishedDocument {
+  const v = shape(value, where, [
+    "document",
+    "publication",
+    "snapshot",
+    "access",
+  ]);
+  const out: PublishedDocument = {
+    document: parsePublishedDocumentItem(v.document, `${where}.document`),
+    publication: parsePublication(v.publication, `${where}.publication`),
+    snapshot: parseRenderSnapshot(v.snapshot, `${where}.snapshot`),
+    access: parseResourceAccess(v.access, `${where}.access`),
+  };
+  // One publication: the listing entry, the publication and the snapshot root agree.
+  if (
+    out.publication.documentId !== out.document.id ||
+    out.publication.id !== out.document.publicationId ||
+    out.publication.number !== out.document.publicationNumber
+  )
+    fail(`${where}.publication`);
+  if (out.snapshot.root.revisionId !== out.publication.revisionId)
+    fail(`${where}.snapshot.root.revisionId`);
+  return out;
+}
+
+/** `PublicationSnapshot` (`getPublicationSnapshot`): one publication's pinned render snapshot. */
+export interface PublicationSnapshot {
+  publication: Publication;
+  snapshot: RenderSnapshot;
+  access: ResourceAccess;
+}
+
+export function parsePublicationSnapshot(
+  value: unknown,
+  where = "PublicationSnapshot",
+): PublicationSnapshot {
+  const v = shape(value, where, ["publication", "snapshot", "access"]);
+  const out: PublicationSnapshot = {
+    publication: parsePublication(v.publication, `${where}.publication`),
+    snapshot: parseRenderSnapshot(v.snapshot, `${where}.snapshot`),
+    access: parseResourceAccess(v.access, `${where}.access`),
+  };
+  if (out.snapshot.root.revisionId !== out.publication.revisionId)
+    fail(`${where}.snapshot.root.revisionId`);
+  return out;
+}
+
+export const parseGrantPage = pageOf("GrantPage", parseGrant, 1000, 0);
+
+/** `ShareEmailResult` (DG-133): each recipient sent or not-sent, in request order. */
+export interface ShareEmailResult {
+  items: { objectId: string; status: (typeof SHARE_EMAIL_STATUSES)[number] }[];
+}
+
+export const SHARE_EMAIL_STATUSES = ["sent", "not-sent"] as const;
+/** At most this many people per sharing email request (`ShareEmailRequest.recipients`). */
+export const SHARE_EMAIL_MAX = 30;
+
+export function parseShareEmailResult(
+  value: unknown,
+  where = "ShareEmailResult",
+): ShareEmailResult {
+  const v = shape(value, where, ["items"]);
+  const items = array(v.items, `${where}.items`, SHARE_EMAIL_MAX, (o, w) => {
+    const item = shape(o, w, ["objectId", "status"]);
+    return {
+      objectId: uuid(item.objectId, `${w}.objectId`, 36),
+      status: oneOf(item.status, `${w}.status`, SHARE_EMAIL_STATUSES),
+    };
+  });
+  if (items.length === 0) fail(`${where}.items`);
+  return { items };
+}
+/**
+ * `PrincipalPage` (`searchPrincipals`): at most 100 `PrincipalDisplay` items and a non-empty
+ * continuation cursor or null. Each item is the exact `PrincipalDisplay` (a group never maps to
+ * a subject).
+ */
+export const parsePrincipalPage = pageOf(
+  "PrincipalPage",
+  parsePrincipalDisplay,
+  100,
+  1,
+);
+export const parseReviewProposalPage = pageOf(
+  "ReviewProposalPage",
+  parseReviewProposal,
+  100,
+  1,
+);
+/**
+ * One use of a document by another (DG-143 "Used in"). `id` repeats `documentId` so a use is a
+ * pager item; each source appears once. `latest` / `published` say which of its versions use it.
+ */
+export interface UsedInEntry {
+  id: string;
+  documentId: string;
+  /** DG-256: `product` for a product whose defaults or children pin the document. */
+  kind: "diagram" | "component" | "doc" | "product";
+  title: string;
+  latest: boolean;
+  published: boolean;
+}
+
+function parseUsedInEntry(value: unknown, where: string): UsedInEntry {
+  const v = shape(value, where, [
+    "documentId",
+    "kind",
+    "title",
+    "latest",
+    "published",
+  ]);
+  const documentId = uuid(v.documentId, `${where}.documentId`);
+  return {
+    id: documentId,
+    documentId,
+    kind: oneOf(v.kind, `${where}.kind`, [
+      "diagram",
+      "component",
+      "doc",
+      "product",
+    ]),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    latest: boolean(v.latest, `${where}.latest`),
+    published: boolean(v.published, `${where}.published`),
+  };
+}
+
+export const parseUsedInPage = pageOf("UsedInPage", parseUsedInEntry, 100, 1);
+
+/** What happened to a part that one of the owner's documents uses (DG-143 inbox). */
+export const INBOX_PART_EVENTS = [
+  "part-republished",
+  "part-withdrawn",
+  "override-source-changed",
+] as const;
+/** DG-210: something a person did on a comment thread of a document the reader may see. */
+export const INBOX_COMMENT_EVENTS = [
+  "comment-new",
+  "comment-reply",
+  "comment-mention",
+  "comment-resolved",
+  "comment-reopened",
+] as const;
+/** DG-210: a review request reaches a folder's owners, its decision the author. */
+export const INBOX_REVIEW_EVENTS = [
+  "review-requested",
+  "review-decided",
+] as const;
+/**
+ * DG-261: a published project's stage moved; it reaches the project's members. DG-262 (RS-23
+ * contract §5): a person applied to contribute (to the owner and co-owners; the entry carries the
+ * application, which the inbox approves or declines), the application was approved or declined
+ * (to the applicant), and the project's releases document was published (to followers and
+ * members). Not switchable in Settings (the server's notification settings do not list them).
+ */
+export const INBOX_PROJECT_EVENTS = [
+  "project-stage",
+  "project-application",
+  "project-application-approved",
+  "project-application-declined",
+  "project-release",
+] as const;
+/**
+ * DG-276: a shared document was handed to the reader (they are its owner now). Not switchable in
+ * Settings, like the project events.
+ */
+export const INBOX_OWNERSHIP_EVENTS = ["owner-handover"] as const;
+/**
+ * DG-309: a release fixed feedback the reader sent. About no document and caused by no person;
+ * not switchable in Settings.
+ */
+export const INBOX_FEEDBACK_EVENTS = ["feedback-fixed"] as const;
+/**
+ * DG-228 D4: the two template inbox events (`TemplateInboxEntry`): a newer version of the brand
+ * template a story follows or pins, and a major version a story followed, with its migration
+ * summary. Like the part events, a person cannot switch them off.
+ */
+export const INBOX_TEMPLATE_EVENTS = [
+  "template-published",
+  "template-migration",
+] as const;
+export const INBOX_EVENTS = [
+  ...INBOX_PART_EVENTS,
+  ...INBOX_TEMPLATE_EVENTS,
+  ...INBOX_COMMENT_EVENTS,
+  "lock-takeover-request",
+  ...INBOX_REVIEW_EVENTS,
+  ...INBOX_PROJECT_EVENTS,
+  ...INBOX_OWNERSHIP_EVENTS,
+  ...INBOX_FEEDBACK_EVENTS,
+] as const;
+export type InboxEvent = (typeof INBOX_EVENTS)[number];
+type UnswitchedEvent =
+  | (typeof INBOX_PART_EVENTS)[number]
+  | (typeof INBOX_TEMPLATE_EVENTS)[number]
+  | (typeof INBOX_PROJECT_EVENTS)[number]
+  | (typeof INBOX_OWNERSHIP_EVENTS)[number]
+  | (typeof INBOX_FEEDBACK_EVENTS)[number];
+const UNSWITCHED: readonly string[] = [
+  ...INBOX_PART_EVENTS,
+  ...INBOX_TEMPLATE_EVENTS,
+  ...INBOX_PROJECT_EVENTS,
+  ...INBOX_OWNERSHIP_EVENTS,
+  ...INBOX_FEEDBACK_EVENTS,
+];
+/** The events a person can switch off (`GET/PUT /api/v1/me/notification-settings`). */
+export const NOTIFICATION_EVENTS = INBOX_EVENTS.filter(
+  (event): event is Exclude<InboxEvent, UnswitchedEvent> =>
+    !UNSWITCHED.includes(event),
+);
+export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+
+interface InboxEntryBase {
+  id: string;
+  createdAt: string;
+  read: boolean;
+  document: { documentId: string; title: string };
+}
+
+/** DG-143: an event on a part one of the owner's documents uses. */
+export interface PartInboxEntry extends InboxEntryBase {
+  event: (typeof INBOX_PART_EVENTS)[number];
+  part: {
+    documentId: string;
+    /** DG-288: a story is the part of another story that links one of its sections. */
+    kind: "diagram" | "component" | "doc" | "image" | "story";
+    title: string;
+    publicationId: string;
+    publicationNumber: number;
+  };
+}
+
+/**
+ * DG-210: what a person did; `count` events of the same kind within 10 minutes collapse into one
+ * entry, `updatedAt` is the last of them and `actor` the person who acted last.
+ */
+interface ActivityInboxEntryBase extends InboxEntryBase {
+  updatedAt: string;
+  actor: SubjectDisplay;
+  count: number;
+}
+export interface CommentInboxEntry extends ActivityInboxEntryBase {
+  event: (typeof INBOX_COMMENT_EVENTS)[number];
+  threadId: string;
+}
+export interface TakeoverInboxEntry extends ActivityInboxEntryBase {
+  event: "lock-takeover-request";
+}
+/** DG-276: `actor` made the reader the owner of `document`. */
+export interface OwnerHandoverInboxEntry extends ActivityInboxEntryBase {
+  event: "owner-handover";
+}
+export interface ReviewInboxEntry extends ActivityInboxEntryBase {
+  event: (typeof INBOX_REVIEW_EVENTS)[number];
+  proposalId: string;
+}
+
+/**
+ * DG-261: `actor` moved the project (`document`, its project file) to `stage`, the stage of the
+ * publication the move created; `count` is always 1.
+ */
+export interface ProjectStageInboxEntry extends ActivityInboxEntryBase {
+  event: "project-stage";
+  stage: ProjectStage;
+}
+
+/**
+ * DG-262: `actor` applied to contribute to the project (`document`, its project file). The entry
+ * carries the application, which Approve and Decline decide (`…/applications/{id}/decision`).
+ */
+export interface ProjectApplicationInboxEntry extends ActivityInboxEntryBase {
+  event: "project-application";
+  applicationId: string;
+  /** The applicant's note, when the server sends it. */
+  note: string | null;
+}
+
+/** DG-262: `actor` approved or declined the reader's application; a decline may say why. */
+export interface ProjectDecisionInboxEntry extends ActivityInboxEntryBase {
+  event: "project-application-approved" | "project-application-declined";
+  applicationId: string | null;
+  comment: string | null;
+}
+
+/** DG-262: `actor` published the project's releases document; `version` is its newest release. */
+export interface ProjectReleaseInboxEntry extends ActivityInboxEntryBase {
+  event: "project-release";
+  version: string | null;
+}
+
+/**
+ * DG-309: release `release.version` fixed `items`, the reader's own feedback submissions (their
+ * titles as sent, oldest first). About no document and caused by no person.
+ */
+export interface FeedbackFixedInboxEntry {
+  id: string;
+  createdAt: string;
+  read: boolean;
+  event: "feedback-fixed";
+  release: { version: string };
+  items: { id: string; kind: "bug" | "feature"; title: string }[];
+}
+
+/**
+ * An inbox entry about one of the reader's documents (every entry but DG-309's; a DG-228
+ * template entry is about the reader's story).
+ */
+export type DocumentInboxEntry = Exclude<InboxEntry, FeedbackFixedInboxEntry>;
+
+/**
+ * One entry of the signed-in person's inbox (`GET /api/v1/me/inbox`, DG-143, DG-210, DG-261,
+ * DG-262 and DG-309). The server checks access again whenever it lists an entry.
+ */
+export type InboxEntry =
+  | FeedbackFixedInboxEntry
+  | PartInboxEntry
+  | CommentInboxEntry
+  | TakeoverInboxEntry
+  | OwnerHandoverInboxEntry
+  | ReviewInboxEntry
+  | ProjectStageInboxEntry
+  | ProjectApplicationInboxEntry
+  | ProjectDecisionInboxEntry
+  | ProjectReleaseInboxEntry
+  | TemplateInboxEntry;
+
+function inboxNote(value: unknown, where: string): string {
+  return string(value, where, { max: 2_000, pattern: PLAIN_TEXT });
+}
+
+function inboxTitle(value: unknown, where: string): string {
+  return string(value, where, { min: 1, max: 512, pattern: PLAIN_TEXT });
+}
+
+/** A release name as `ATLAS_RELEASE_VERSION` allows it. */
+const RELEASE_VERSION = /^[a-zA-Z0-9._+-]{1,128}$/;
+
+function parseFeedbackFixed(
+  value: unknown,
+  where: string,
+): FeedbackFixedInboxEntry {
+  const v = shape(value, where, [
+    "id",
+    "event",
+    "createdAt",
+    "read",
+    "release",
+    "items",
+  ]);
+  const release = shape(v.release, `${where}.release`, ["version"]);
+  if (!Array.isArray(v.items) || v.items.length < 1) fail(`${where}.items`);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    read: boolean(v.read, `${where}.read`),
+    event: "feedback-fixed",
+    release: {
+      version: string(release.version, `${where}.release.version`, {
+        min: 1,
+        max: 128,
+        pattern: RELEASE_VERSION,
+      }),
+    },
+    items: array(v.items, `${where}.items`, 30, (raw, at) => {
+      const item = shape(raw, at, ["id", "kind", "title"]);
+      return {
+        id: uuid(item.id, `${at}.id`, 36),
+        kind: oneOf(item.kind, `${at}.kind`, ["bug", "feature"] as const),
+        title: string(item.title, `${at}.title`, {
+          min: 1,
+          max: 200,
+          pattern: PLAIN_TEXT,
+        }),
+      };
+    }),
+  };
+}
+
+function parseInboxEntry(value: unknown, where: string): InboxEntry {
+  const event = oneOf(
+    object(value, where, [
+      "id",
+      "event",
+      "createdAt",
+      "updatedAt",
+      "read",
+      "document",
+      "part",
+      "actor",
+      "count",
+      "threadId",
+      "proposalId",
+      "stage",
+      "applicationId",
+      "note",
+      "comment",
+      "version",
+      "release",
+      "items",
+      "template",
+      "migration",
+    ]).event,
+    `${where}.event`,
+    INBOX_EVENTS,
+  );
+  if (event === "feedback-fixed") return parseFeedbackFixed(value, where);
+  if ((INBOX_TEMPLATE_EVENTS as readonly string[]).includes(event))
+    return parseTemplateInboxEntry(value, where);
+  const base = ["id", "event", "createdAt", "read", "document"];
+  const activity = [...base, "updatedAt", "actor", "count"];
+  const comment = (INBOX_COMMENT_EVENTS as readonly string[]).includes(event),
+    review = (INBOX_REVIEW_EVENTS as readonly string[]).includes(event),
+    project = event === "project-stage",
+    applied = event === "project-application",
+    decided =
+      event === "project-application-approved" ||
+      event === "project-application-declined",
+    released = event === "project-release",
+    isPart = (INBOX_PART_EVENTS as readonly string[]).includes(event);
+  const v = shape(
+    value,
+    where,
+    isPart
+      ? [...base, "part"]
+      : comment
+        ? [...activity, "threadId"]
+        : review
+          ? [...activity, "proposalId"]
+          : project
+            ? [...activity, "stage"]
+            : applied
+              ? [...activity, "applicationId"]
+              : activity,
+    applied
+      ? ["note"]
+      : decided
+        ? ["applicationId", "comment"]
+        : released
+          ? ["version"]
+          : [],
+  );
+  const maybe = <T>(key: string, read: (x: unknown, w: string) => T) =>
+    key in v ? nullable(v[key], `${where}.${key}`, read) : null;
+  const document = shape(v.document, `${where}.document`, [
+    "documentId",
+    "title",
+  ]);
+  const common: InboxEntryBase = {
+    id: uuid(v.id, `${where}.id`),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    read: boolean(v.read, `${where}.read`),
+    document: {
+      documentId: uuid(document.documentId, `${where}.document.documentId`),
+      title: inboxTitle(document.title, `${where}.document.title`),
+    },
+  };
+  if (isPart) {
+    const part = shape(v.part, `${where}.part`, [
+      "documentId",
+      "kind",
+      "title",
+      "publicationId",
+      "publicationNumber",
+    ]);
+    return {
+      ...common,
+      event: event as PartInboxEntry["event"],
+      part: {
+        documentId: uuid(part.documentId, `${where}.part.documentId`),
+        kind: oneOf(part.kind, `${where}.part.kind`, [
+          "diagram",
+          "component",
+          "doc",
+          "image",
+          "story",
+        ]),
+        title: inboxTitle(part.title, `${where}.part.title`),
+        publicationId: uuid(part.publicationId, `${where}.part.publicationId`),
+        publicationNumber: integer(
+          part.publicationNumber,
+          `${where}.part.publicationNumber`,
+          1,
+          Number.MAX_SAFE_INTEGER,
+        ),
+      },
+    };
+  }
+  const acted: ActivityInboxEntryBase = {
+    ...common,
+    updatedAt: dateTime(v.updatedAt, `${where}.updatedAt`, 64),
+    actor: parseSubjectDisplay(v.actor, `${where}.actor`),
+    count: integer(v.count, `${where}.count`, 1, 1000000),
+  };
+  if (comment)
+    return {
+      ...acted,
+      event: event as CommentInboxEntry["event"],
+      threadId: uuid(v.threadId, `${where}.threadId`, 36),
+    };
+  if (review)
+    return {
+      ...acted,
+      event: event as ReviewInboxEntry["event"],
+      proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    };
+  if (project)
+    return {
+      ...acted,
+      event: "project-stage",
+      stage: oneOf(v.stage, `${where}.stage`, PROJECT_STAGES),
+    };
+  if (applied)
+    return {
+      ...acted,
+      event: "project-application",
+      applicationId: uuid(v.applicationId, `${where}.applicationId`, 36),
+      note: maybe("note", inboxNote),
+    };
+  if (decided)
+    return {
+      ...acted,
+      event: event as ProjectDecisionInboxEntry["event"],
+      applicationId: maybe("applicationId", (x, w) => uuid(x, w, 36)),
+      comment: maybe("comment", inboxNote),
+    };
+  if (released)
+    return {
+      ...acted,
+      event: "project-release",
+      version: maybe("version", (x, w) =>
+        string(x, w, { min: 1, max: 64, pattern: PLAIN_TEXT }),
+      ),
+    };
+  if (event === "owner-handover") return { ...acted, event: "owner-handover" };
+  return { ...acted, event: "lock-takeover-request" };
+}
+
+export const parseInboxPage = pageOf("InboxPage", parseInboxEntry, 100, 1);
+
+/**
+ * `GET /api/v1/me/inbox/unread`: the visible unread entries among the newest 100 unread, and
+ * whether there were more than 100 to examine.
+ */
+export interface InboxUnread {
+  unread: number;
+  more: boolean;
+}
+
+export function parseInboxUnread(value: unknown): InboxUnread {
+  const v = shape(value, "InboxUnread", ["unread", "more"]);
+  return {
+    unread: integer(v.unread, "InboxUnread.unread", 0, 100),
+    more: boolean(v.more, "InboxUnread.more"),
+  };
+}
+
+/** DG-210: whether the person hears about one document beyond the default (`.../watch`). */
+export const WATCH_STATES = ["watch", "mute", "default"] as const;
+export type WatchState = (typeof WATCH_STATES)[number];
+
+export function parseDocumentWatch(value: unknown): { state: WatchState } {
+  const v = shape(value, "DocumentWatch", ["state"]);
+  return { state: oneOf(v.state, "DocumentWatch.state", WATCH_STATES) };
+}
+
+/** DG-210: the event kinds the person switched off, in the server's order. */
+export function parseNotificationSettings(value: unknown): {
+  offEvents: NotificationEvent[];
+} {
+  const v = shape(value, "NotificationSettings", ["offEvents"]);
+  if (
+    !Array.isArray(v.offEvents) ||
+    v.offEvents.length > NOTIFICATION_EVENTS.length
+  )
+    fail("NotificationSettings.offEvents");
+  const offEvents = v.offEvents.map((event, index) =>
+    oneOf(
+      event,
+      `NotificationSettings.offEvents[${index}]`,
+      NOTIFICATION_EVENTS,
+    ),
+  );
+  if (new Set(offEvents).size !== offEvents.length)
+    fail("NotificationSettings.offEvents");
+  return { offEvents };
+}
+
+/** A part's state as one visit saw it (DG-143 reader marks). */
+export const PART_VERSION_STATUSES = [
+  "published",
+  "draft",
+  "withdrawn",
+] as const;
+export interface PartVersion {
+  status: (typeof PART_VERSION_STATUSES)[number];
+  revisionId: string;
+  publicationId: string | null;
+  /** The publication's number (1 and up), or `null` for a draft. */
+  publicationNumber: number | null;
+}
+
+/**
+ * A part of the visited document whose identity changed since this reader's previous visit.
+ * `compare` is true only when the reader may read the part's history.
+ */
+export interface PartChange {
+  documentId: string;
+  kind: DocumentKind;
+  title: string;
+  from: PartVersion;
+  to: PartVersion;
+  compare: boolean;
+}
+
+/**
+ * `POST /api/v1/documents/{id}/visit` (DG-143 reader marks): whether this is the reader's first
+ * visit, and the parts changed since the previous one. A first visit changes nothing.
+ */
+export interface DocumentVisit {
+  first: boolean;
+  changes: PartChange[];
+}
+
+function parsePartVersion(value: unknown, where: string): PartVersion {
+  const v = shape(value, where, [
+    "status",
+    "revisionId",
+    "publicationId",
+    "publicationNumber",
+  ]);
+  return {
+    status: oneOf(v.status, `${where}.status`, PART_VERSION_STATUSES),
+    revisionId: uuid(v.revisionId, `${where}.revisionId`),
+    publicationId: nullable(v.publicationId, `${where}.publicationId`, uuid),
+    publicationNumber: nullable(
+      v.publicationNumber,
+      `${where}.publicationNumber`,
+      (n, w) => integer(n, w, 1, Number.MAX_SAFE_INTEGER),
+    ),
+  };
+}
+
+function parsePartChange(value: unknown, where: string): PartChange {
+  const v = shape(value, where, [
+    "documentId",
+    "kind",
+    "title",
+    "from",
+    "to",
+    "compare",
+  ]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    from: parsePartVersion(v.from, `${where}.from`),
+    to: parsePartVersion(v.to, `${where}.to`),
+    compare: boolean(v.compare, `${where}.compare`),
+  };
+}
+
+/** At most this many changed parts in one answer (the references answer's own bound). */
+const VISIT_CHANGES_MAX = 2000;
+
+export function parseDocumentVisit(value: unknown): DocumentVisit {
+  const v = shape(value, "DocumentVisit", ["first", "changes"]);
+  const first = boolean(v.first, "DocumentVisit.first");
+  const changes = array(
+    v.changes,
+    "DocumentVisit.changes",
+    VISIT_CHANGES_MAX,
+    parsePartChange,
+  );
+  // A first visit has nothing to compare with.
+  if (first && changes.length > 0) fail("DocumentVisit.changes");
+  return { first, changes };
+}
+
+/**
+ * One part a document export rendered (DG-141), in the canonical pre-order of the document's
+ * reference resolution: each text's embeds, then its `ws/` images (DG-145, name `image`). Ids only
+ * for a part the exporter could read; a draft has no publication.
+ */
+export interface ExportRecordPart {
+  depth: number;
+  /** DG-261: `project`, a project file's card or name (`::project`). */
+  name:
+    | "diagram"
+    | "story"
+    | "element"
+    | "catalog"
+    | "include"
+    | "image"
+    | "project"
+    | "product";
+  status:
+    | "published"
+    | "draft"
+    | "withdrawn"
+    | "restricted"
+    | "cycle"
+    | "too-deep"
+    | "over-budget";
+  documentId: string | null;
+  revisionId: string | null;
+  publicationId: string | null;
+}
+
+/** `POST /api/v1/documents/{id}/export-records` (DG-141): the stored record of one export. */
+export interface ExportRecord {
+  id: string;
+  documentId: string;
+  /** `png`, `svg`, `html`: a diagram download (DG-58). */
+  format: "pdf" | "markdown" | "png" | "svg" | "html";
+  audience: "internal" | "customer";
+  view: "revision" | "publication";
+  partsView: "live" | "pinned" | "approved";
+  revisionId: string;
+  publicationId: string | null;
+  customer: string | null;
+  createdAt: string;
+  parts: ExportRecordPart[];
+}
+
+const EXPORT_PART_NAMES = [
+  "diagram",
+  "story",
+  "element",
+  "catalog",
+  "include",
+  "image",
+  "project",
+  "product",
+] as const;
+const EXPORT_PART_STATUSES = [
+  "published",
+  "draft",
+  "withdrawn",
+  "restricted",
+  "cycle",
+  "too-deep",
+  "over-budget",
+] as const;
+/** At most this many parts in one record (the contract's bound). */
+const EXPORT_PARTS_MAX = 2000;
+
+function parseExportRecordPart(
+  value: unknown,
+  where: string,
+): ExportRecordPart {
+  const v = shape(value, where, [
+    "depth",
+    "name",
+    "status",
+    "documentId",
+    "revisionId",
+    "publicationId",
+  ]);
+  const part: ExportRecordPart = {
+    depth: integer(v.depth, `${where}.depth`, 0, 15),
+    name: oneOf(v.name, `${where}.name`, EXPORT_PART_NAMES),
+    status: oneOf(v.status, `${where}.status`, EXPORT_PART_STATUSES),
+    documentId: nullable(v.documentId, `${where}.documentId`, uuid),
+    revisionId: nullable(v.revisionId, `${where}.revisionId`, uuid),
+    publicationId: nullable(v.publicationId, `${where}.publicationId`, uuid),
+  };
+  // DG-145: a `ws/` image is never a cycle or too deep.
+  if (
+    part.name === "image" &&
+    (part.status === "cycle" || part.status === "too-deep")
+  )
+    fail(`${where}.status`);
+  // Ids exactly for a readable part; a draft renders no publication.
+  const readable = ["published", "draft", "withdrawn"].includes(part.status);
+  if (readable !== (part.documentId !== null && part.revisionId !== null))
+    fail(where);
+  if ((part.publicationId !== null) !== (readable && part.status !== "draft"))
+    fail(`${where}.publicationId`);
+  return part;
+}
+
+export function parseExportRecord(value: unknown): ExportRecord {
+  const v = shape(value, "ExportRecord", [
+    "id",
+    "documentId",
+    "format",
+    "audience",
+    "view",
+    "partsView",
+    "revisionId",
+    "publicationId",
+    "customer",
+    "createdAt",
+    "parts",
+  ]);
+  const record: ExportRecord = {
+    id: uuid(v.id, "ExportRecord.id"),
+    documentId: uuid(v.documentId, "ExportRecord.documentId"),
+    format: oneOf(v.format, "ExportRecord.format", [
+      "pdf",
+      "markdown",
+      "png",
+      "svg",
+      "html",
+    ] as const),
+    audience: oneOf(v.audience, "ExportRecord.audience", [
+      "internal",
+      "customer",
+    ] as const),
+    view: oneOf(v.view, "ExportRecord.view", [
+      "revision",
+      "publication",
+    ] as const),
+    partsView: oneOf(v.partsView, "ExportRecord.partsView", [
+      "live",
+      "pinned",
+      "approved",
+    ] as const),
+    revisionId: uuid(v.revisionId, "ExportRecord.revisionId"),
+    publicationId: nullable(
+      v.publicationId,
+      "ExportRecord.publicationId",
+      uuid,
+    ),
+    customer: nullable(v.customer, "ExportRecord.customer", (c, w) =>
+      string(c, w, { min: 1, max: 256, pattern: PLAIN_TEXT }),
+    ),
+    createdAt: dateTime(v.createdAt, "ExportRecord.createdAt"),
+    parts: array(
+      v.parts,
+      "ExportRecord.parts",
+      EXPORT_PARTS_MAX,
+      parseExportRecordPart,
+    ),
+  };
+  // A publication record names its publication; a revision record none.
+  if ((record.view === "publication") !== (record.publicationId !== null))
+    fail("ExportRecord.publicationId");
+  if (
+    record.partsView !== "live" &&
+    record.partsView !== (record.view === "publication" ? "approved" : "pinned")
+  )
+    fail("ExportRecord.partsView");
+  return record;
+}
+export const parsePublicationPage = pageOf(
+  "PublicPublicationPage",
+  parsePublication,
+  100,
+  1,
+);
+/** `PublishedDocumentPage` (`listLibrary`): at most 100 items and a non-empty cursor or null. */
+export const parsePublishedDocumentPage = pageOf(
+  "PublishedDocumentPage",
+  parsePublishedDocumentItem,
+  100,
+  1,
+);
+
+// ── DG-111 step 6: full-text search (`searchDocuments`) ─────────────────────────────────
+
+export const SEARCH_MATCH_FIELDS = [
+  "title",
+  "fileName",
+  "folder",
+  "id",
+  "ref",
+  "boxTitle",
+  "subtitle",
+  "icon",
+  "description",
+] as const;
+
+export interface SearchRange {
+  start: number;
+  end: number;
+}
+
+/** Why a hit matched: the field and a bounded snippet of text the caller may read. */
+export interface SearchMatch {
+  field: (typeof SEARCH_MATCH_FIELDS)[number];
+  text: string;
+  ranges: SearchRange[];
+}
+
+/** `SearchHit`: one document the server's search found for the caller. */
+export interface SearchHit {
+  id: string;
+  title: string;
+  kind: DocumentKind;
+  /** Null when the caller cannot read the folder. */
+  folderId: string | null;
+  /** The text that matched: the head (an author) or the current publication (a reader). */
+  source: "head" | "publication";
+  titleMatch: boolean;
+  titleRanges: SearchRange[];
+  matches: SearchMatch[];
+  /** Optional (DG-319): the document's tags; absent when it has none. */
+  tags?: string[];
+}
+
+function parseRange(value: unknown, where: string): SearchRange {
+  const v = shape(value, where, ["start", "end"]);
+  return {
+    start: integer(v.start, `${where}.start`, 0, 4096),
+    end: integer(v.end, `${where}.end`, 0, 4096),
+  };
+}
+
+function parseSearchMatch(value: unknown, where: string): SearchMatch {
+  const v = shape(value, where, ["field", "text", "ranges"]);
+  return {
+    field: oneOf(v.field, `${where}.field`, SEARCH_MATCH_FIELDS),
+    text: string(v.text, `${where}.text`, { min: 1, max: 4096 }),
+    ranges: array(v.ranges, `${where}.ranges`, 64, parseRange),
+  };
+}
+
+export function parseSearchHit(value: unknown, where = "SearchHit"): SearchHit {
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "title",
+      "kind",
+      "folderId",
+      "source",
+      "titleMatch",
+      "titleRanges",
+      "matches",
+    ],
+    PLANNED_OPTIONAL.SearchHit,
+  );
+  const hit: SearchHit = {
+    id: shortUuid(v.id, `${where}.id`),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    folderId: nullable(v.folderId, `${where}.folderId`, shortUuid),
+    source: oneOf(v.source, `${where}.source`, [
+      "head",
+      "publication",
+    ] as const),
+    titleMatch: boolean(v.titleMatch, `${where}.titleMatch`),
+    titleRanges: array(v.titleRanges, `${where}.titleRanges`, 64, parseRange),
+    matches: array(v.matches, `${where}.matches`, 16, parseSearchMatch),
+  };
+  if ("tags" in v) hit.tags = tagList(v.tags, `${where}.tags`);
+  return hit;
+}
+
+/** `SearchPage` (`searchDocuments`): at most 100 hits and a non-empty cursor or null. */
+export const parseSearchPage = pageOf("SearchPage", parseSearchHit, 100, 1);
+
+/** DG-216 `CommentPerson` as a comment search hit names its author. */
+export interface CommentSearchAuthor {
+  id: string;
+  displayName: string;
+  /** The person's comment marker colour index (0..5); null until assigned. */
+  markerColor: number | null;
+}
+
+/**
+ * DG-216 `CommentSearchHit`: one comment thread the search found, by its newest matching entry.
+ * A reader of the publication gets the publication's title and the reader copy of the anchor
+ * label, never the draft's.
+ */
+export interface CommentSearchHit {
+  threadId: string;
+  entryId: string;
+  documentId: string;
+  documentTitle: string;
+  documentKind: DocumentKind;
+  anchorLabel: string | null;
+  status: "open" | "resolved";
+  /** Null when the author's record is gone. */
+  author: CommentSearchAuthor | null;
+  /** At most 160 characters of the entry around the match. */
+  snippet: string;
+  createdAt: string;
+}
+
+function parseCommentSearchAuthor(
+  value: unknown,
+  where: string,
+): CommentSearchAuthor {
+  const v = shape(value, where, ["id", "displayName", "markerColor"]);
+  return {
+    id: shortUuid(v.id, `${where}.id`),
+    displayName: string(v.displayName, `${where}.displayName`, {
+      max: 200,
+      pattern: PLAIN_TEXT,
+    }),
+    markerColor: nullable(v.markerColor, `${where}.markerColor`, (c, w) =>
+      integer(c, w, 0, 5),
+    ),
+  };
+}
+
+export function parseCommentSearchHit(
+  value: unknown,
+  where = "CommentSearchHit",
+): CommentSearchHit {
+  const v = shape(value, where, [
+    "threadId",
+    "entryId",
+    "documentId",
+    "documentTitle",
+    "documentKind",
+    "anchorLabel",
+    "status",
+    "author",
+    "snippet",
+    "createdAt",
+  ]);
+  return {
+    threadId: shortUuid(v.threadId, `${where}.threadId`),
+    entryId: shortUuid(v.entryId, `${where}.entryId`),
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    documentTitle: string(v.documentTitle, `${where}.documentTitle`, {
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    documentKind: oneOf(
+      v.documentKind,
+      `${where}.documentKind`,
+      DOCUMENT_KINDS,
+    ),
+    anchorLabel: nullable(v.anchorLabel, `${where}.anchorLabel`, (l, w) =>
+      string(l, w, { max: 200, pattern: PLAIN_TEXT }),
+    ),
+    status: oneOf(v.status, `${where}.status`, ["open", "resolved"] as const),
+    author: nullable(v.author, `${where}.author`, parseCommentSearchAuthor),
+    snippet: string(v.snippet, `${where}.snippet`, {
+      max: 160,
+      pattern: PLAIN_TEXT,
+    }),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+  };
+}
+
+/** A `SearchPage` with its DG-216 first-page comment hits (absent on later pages). */
+export interface SearchPageWithComments extends Page<SearchHit> {
+  comments?: CommentSearchHit[];
+}
+
+/** `SearchPage` including the optional `comments` (at most 20); `parseSearchPage` refuses them. */
+export function parseSearchResponse(value: unknown): SearchPageWithComments {
+  const v = shape(value, "SearchPage", ["items", "nextCursor"], ["comments"]);
+  const page = parseSearchPage({ items: v.items, nextCursor: v.nextCursor });
+  return "comments" in v
+    ? {
+        ...page,
+        comments: array(
+          v.comments,
+          "SearchPage.comments",
+          20,
+          parseCommentSearchHit,
+        ),
+      }
+    : page;
+}
+
+// The same primitives check the newer endpoint families (admin/guards.ts, api-keys/guards.ts).
+// ── DG-110 step 1b: component lifecycle ─────────────────────────────────────────────────
+
+/** `ComponentStatus`: local components/status for one hosted component document. */
+export interface ComponentStatus {
+  documentId: string;
+  title: string;
+  componentState: "draft" | "published";
+  hasPublished: boolean;
+  catalogRef: string | null;
+  /** Null when the caller may read the current publication but not the head. */
+  headRevisionId: string | null;
+  publicationId: string | null;
+  publishedRevisionId: string | null;
+  publishedAt: string | null;
+}
+
+export function parseComponentStatus(
+  value: unknown,
+  where = "ComponentStatus",
+): ComponentStatus {
+  const v = shape(value, where, [
+    "documentId",
+    "title",
+    "componentState",
+    "hasPublished",
+    "catalogRef",
+    "headRevisionId",
+    "publicationId",
+    "publishedRevisionId",
+    "publishedAt",
+  ]);
+  const id = (key: string) => nullable(v[key], `${where}.${key}`, shortUuid);
+  return {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    title: string(v.title, `${where}.title`, { min: 1, max: 512 }),
+    componentState: oneOf(v.componentState, `${where}.componentState`, [
+      "draft",
+      "published",
+    ]),
+    hasPublished: boolean(v.hasPublished, `${where}.hasPublished`),
+    catalogRef: nullable(v.catalogRef, `${where}.catalogRef`, (c, w) =>
+      string(c, w, { min: 1, max: 520, pattern: CATALOG_REFERENCE }),
+    ),
+    headRevisionId: id("headRevisionId"),
+    publicationId: id("publicationId"),
+    publishedRevisionId: id("publishedRevisionId"),
+    publishedAt: nullable(v.publishedAt, `${where}.publishedAt`, (d, w) =>
+      dateTime(d, w, 64),
+    ),
+  };
+}
+
+export interface ComponentSuggestion {
+  name: string;
+  label: string;
+  score: number;
+}
+export interface ComponentMatch {
+  status: ComponentStatus;
+  suggestions: ComponentSuggestion[];
+}
+
+function parseComponentMatch(value: unknown, where: string): ComponentMatch {
+  const v = shape(value, where, ["status", "suggestions"]);
+  return {
+    status: parseComponentStatus(v.status, `${where}.status`),
+    suggestions: array(v.suggestions, `${where}.suggestions`, 5, (s, w) => {
+      const x = shape(s, w, ["name", "label", "score"]);
+      return {
+        name: string(x.name, `${w}.name`, {
+          min: 1,
+          max: 520,
+          pattern: CATALOG_REFERENCE,
+        }),
+        label: string(x.label, `${w}.label`, { max: 512 }),
+        score: integer(x.score, `${w}.score`, 1, 130),
+      };
+    }),
+  };
+}
+
+/** `ComponentMatchPage`: a page may hold fewer items than its limit while it continues. */
+export const parseComponentMatchPage = pageOf(
+  "ComponentMatchPage",
+  parseComponentMatch,
+  100,
+  1,
+);
+
+export interface ComponentOccurrence {
+  /** Opaque; valid only for its document's `revisionId`. */
+  key: string;
+  id: string;
+  title: string;
+  ref: string;
+  blocked: string | null;
+}
+export interface ComponentReplacementCandidate {
+  documentId: string;
+  title: string;
+  kind: "diagram" | "component";
+  revisionId: string;
+  occurrences: ComponentOccurrence[];
+}
+export interface ComponentReplacementReview {
+  componentDocumentId: string;
+  publicationId: string;
+  publishedAt: string;
+  source: string;
+  /** The `ws/` reference a replacement writes, pinned to `publicationId`. */
+  reference: string;
+  documents: ComponentReplacementCandidate[];
+  problems: { documentId: string; title: string; error: string }[];
+  /** False while documents remain unexamined (`nextCursor` continues): never present it as complete. */
+  complete: boolean;
+  /** Continues the review where this page stopped; null exactly when `complete`. */
+  nextCursor: string | null;
+}
+
+export function parseComponentReplacementReview(
+  value: unknown,
+  where = "ComponentReplacementReview",
+): ComponentReplacementReview {
+  const v = shape(value, where, [
+    "componentDocumentId",
+    "publicationId",
+    "publishedAt",
+    "source",
+    "reference",
+    "documents",
+    "problems",
+    "complete",
+    "nextCursor",
+  ]);
+  const complete = boolean(v.complete, `${where}.complete`),
+    nextCursor = nullable(v.nextCursor, `${where}.nextCursor`, (c, w) =>
+      string(c, w, { min: 1, max: 4096 }),
+    );
+  if (complete !== (nextCursor === null)) fail(`${where}.complete`);
+  return {
+    componentDocumentId: shortUuid(
+      v.componentDocumentId,
+      `${where}.componentDocumentId`,
+    ),
+    publicationId: shortUuid(v.publicationId, `${where}.publicationId`),
+    publishedAt: dateTime(v.publishedAt, `${where}.publishedAt`, 64),
+    source: string(v.source, `${where}.source`, {
+      min: 1,
+      max: 520,
+      pattern: CATALOG_REFERENCE,
+    }),
+    reference: string(v.reference, `${where}.reference`, {
+      min: 1,
+      max: 1024,
+      pattern: /^ws\//,
+    }),
+    documents: array(v.documents, `${where}.documents`, 500, (d, w) => {
+      const x = shape(d, w, [
+        "documentId",
+        "title",
+        "kind",
+        "revisionId",
+        "occurrences",
+      ]);
+      return {
+        documentId: shortUuid(x.documentId, `${w}.documentId`),
+        title: string(x.title, `${w}.title`, { min: 1, max: 512 }),
+        kind: oneOf(x.kind, `${w}.kind`, ["diagram", "component"]),
+        revisionId: shortUuid(x.revisionId, `${w}.revisionId`),
+        occurrences: array(x.occurrences, `${w}.occurrences`, 1000, (o, ow) => {
+          const y = shape(o, ow, ["key", "id", "title", "ref", "blocked"]);
+          return {
+            key: string(y.key, `${ow}.key`, { min: 1, max: 300 }),
+            id: string(y.id, `${ow}.id`, { max: 1024 }),
+            title: string(y.title, `${ow}.title`, { max: 1024 }),
+            ref: string(y.ref, `${ow}.ref`, {
+              min: 1,
+              max: 520,
+              pattern: CATALOG_REFERENCE,
+            }),
+            blocked: nullable(y.blocked, `${ow}.blocked`, (b, bw) =>
+              string(b, bw, { min: 1, max: 2000 }),
+            ),
+          };
+        }),
+      };
+    }),
+    problems: array(v.problems, `${where}.problems`, 500, (p, w) => {
+      const x = shape(p, w, ["documentId", "title", "error"]);
+      return {
+        documentId: shortUuid(x.documentId, `${w}.documentId`),
+        title: string(x.title, `${w}.title`, { min: 1, max: 512 }),
+        error: string(x.error, `${w}.error`, { min: 1, max: 2000 }),
+      };
+    }),
+    complete,
+    nextCursor,
+  };
+}
+
+export interface ComponentReplaceResult {
+  written: { documentId: string; revisionId: string; count: number }[];
+  failed: { documentId: string; code: string; error: string }[];
+}
+
+export function parseComponentReplaceResult(
+  value: unknown,
+  where = "ComponentReplaceResult",
+): ComponentReplaceResult {
+  const v = shape(value, where, ["written", "failed"]);
+  return {
+    written: array(v.written, `${where}.written`, 500, (x, w) => {
+      const y = shape(x, w, ["documentId", "revisionId", "count"]);
+      return {
+        documentId: shortUuid(y.documentId, `${w}.documentId`),
+        revisionId: shortUuid(y.revisionId, `${w}.revisionId`),
+        count: integer(y.count, `${w}.count`, 1, Number.MAX_SAFE_INTEGER),
+      };
+    }),
+    failed: array(v.failed, `${where}.failed`, 500, (x, w) => {
+      const y = shape(x, w, ["documentId", "code", "error"]);
+      return {
+        documentId: shortUuid(y.documentId, `${w}.documentId`),
+        code: string(y.code, `${w}.code`, { min: 1, max: 64 }),
+        error: string(y.error, `${w}.error`, { min: 1, max: 2000 }),
+      };
+    }),
+  };
+}
+
+// ── Template versions (DG-228 D5 seam; served by DG-228 D3, planned) ──────────────────────
+
+/** A brand template's manifest name, as `StoryContract.template`. */
+const TEMPLATE_NAME = /^[a-z][a-z0-9-]*$/;
+/** A template's semantic version, as `StoryContract.version`. */
+const TEMPLATE_VERSION =
+  /^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+/** How one template version differs from another. */
+export const TEMPLATE_STEPS = ["major", "minor", "patch"] as const;
+export type TemplateStep = (typeof TEMPLATE_STEPS)[number];
+/** At most this many diagnostics in all slide groups together. */
+export const TEMPLATE_DIAGNOSTICS_MAX = 100;
+/** At most this many stories in a template proposal review. */
+export const TEMPLATE_REVIEW_STORIES_MAX = 5;
+
+export interface TemplateDiagnosticGroup {
+  /** The slide's id in the story source, or null for the story as a whole. */
+  slide: string | null;
+  diagnostics: Diagnostic[];
+}
+export interface TemplateVersionCheck {
+  valid: boolean;
+  diagnosticTotal: number;
+  slides: TemplateDiagnosticGroup[];
+}
+export interface ProposalStoryContract {
+  template: string;
+  version: string;
+  proposalId: string;
+  documentId: string;
+  revisionId: string;
+  contract: Record<string, unknown>;
+}
+export interface TemplateReviewStory {
+  documentId: string;
+  revisionId: string;
+  title: string;
+  pinned: boolean;
+  current: TemplateVersionCheck | null;
+  proposed: TemplateVersionCheck;
+}
+export interface TemplateProposalReview {
+  proposalId: string;
+  template: string;
+  currentVersion: string | null;
+  proposedVersion: string;
+  step: TemplateStep | null;
+  chosen: boolean;
+  stories: TemplateReviewStory[];
+}
+export interface TemplateReviewStories {
+  proposalId: string;
+  documentIds: string[];
+}
+export interface TemplateVersionRef {
+  version: string;
+  publicationId: string;
+  publicationNumber: number;
+  publishedAt: string;
+}
+export interface StoryTemplatePanel {
+  documentId: string;
+  template: string;
+  templateDocument: { documentId: string; title: string };
+  mode: "latest" | "pinned";
+  resolved: TemplateVersionRef;
+  latest: TemplateVersionRef;
+  step: TemplateStep | null;
+  changes: {
+    version: string;
+    publicationId: string;
+    publishedAt: string;
+    step: TemplateStep;
+    summary: string;
+  }[];
+  migration: {
+    publicationId: string;
+    valid: boolean;
+    diagnosticTotal: number;
+  } | null;
+}
+export interface TemplateMigrationDetail extends TemplateVersionCheck {
+  documentId: string;
+  revisionId: string;
+  publicationId: string;
+  template: string;
+  version: string;
+  previousVersion: string;
+  createdAt: string;
+}
+interface TemplateInboxBase {
+  id: string;
+  createdAt: string;
+  read: boolean;
+  /** The story. */
+  document: { documentId: string; title: string };
+  template: {
+    /** DG-326: which kind of design this is: a story design, a theme or a document design. */
+    kind: TemplateInboxKind;
+    documentId: string;
+    title: string;
+    name: string;
+    version: string;
+    step: TemplateStep;
+    publicationId: string;
+    publicationNumber: number;
+  };
+}
+const TEMPLATE_INBOX_KINDS = [
+  "story-template",
+  "theme",
+  "document-design",
+] as const;
+export type TemplateInboxKind = (typeof TEMPLATE_INBOX_KINDS)[number];
+export interface TemplatePublishedInboxEntry extends TemplateInboxBase {
+  event: "template-published";
+}
+export interface TemplateMigrationInboxEntry extends TemplateInboxBase {
+  event: "template-migration";
+  migration: {
+    valid: boolean;
+    diagnosticTotal: number;
+    slides: number;
+    /** A theme's or document design's major: what it did to this document (DG-326). */
+    outcome?: "follows" | "stays";
+  };
+}
+export type TemplateInboxEntry =
+  TemplatePublishedInboxEntry | TemplateMigrationInboxEntry;
+
+const templateName = (value: unknown, where: string) =>
+  string(value, where, { min: 1, max: 64, pattern: TEMPLATE_NAME });
+const templateVersion = (value: unknown, where: string) =>
+  string(value, where, { min: 5, max: 64, pattern: TEMPLATE_VERSION });
+const diagnosticTotal = (value: unknown, where: string) =>
+  integer(value, where, 0, 1_000_000);
+const publicationNumber = (value: unknown, where: string) =>
+  integer(value, where, 1, Number.MAX_SAFE_INTEGER);
+
+// ── DG-326: design drafts and the impact report ─────────────────────────────────────────
+
+export const DESIGN_RECORD_KINDS = [
+  "theme",
+  "story-template",
+  "document-design",
+] as const;
+export type DesignRecordKind = (typeof DESIGN_RECORD_KINDS)[number];
+/** The stored kind of a document that follows a design; an illustration is a stored diagram. */
+export const DESIGN_FOLLOWER_KINDS = [
+  "story",
+  "doc",
+  "diagram",
+  "theme",
+  "story-template",
+  "document-design",
+] as const;
+export type DesignFollowerKind = (typeof DESIGN_FOLLOWER_KINDS)[number];
+export const DESIGN_IMPACT_GROUPS = [
+  "designs",
+  "stories",
+  "documents",
+  "diagrams",
+  "illustrations",
+] as const;
+export type DesignImpactGroupName = (typeof DESIGN_IMPACT_GROUPS)[number];
+
+const designCount = (value: unknown, where: string) =>
+  integer(value, where, 0, 1_000_000);
+const followerTitle = (value: unknown, where: string) =>
+  string(value, where, { max: 512, pattern: PLAIN_TEXT });
+const optionalVersion = (value: unknown, where: string) =>
+  nullable(value, where, templateVersion);
+
+/**
+ * `DesignDraft`: the private draft `POST /api/v1/design-drafts` made. DG-327: a new theme's has
+ * no lineage, no base and no versions.
+ */
+export interface DesignDraft extends Omit<ManagedCopy, "lineage"> {
+  lineage: Lineage | null;
+  kind: DesignRecordKind;
+  /** The design's current publication, which a proposal of this draft is measured against. */
+  basePublicationId: string | null;
+  /** The version it started from. */
+  sourceVersion: string | null;
+  /** The design's current version; a proposal has to go past it. */
+  currentVersion: string | null;
+}
+
+export function parseDesignDraft(
+  value: unknown,
+  where = "DesignDraft",
+): DesignDraft {
+  const v = shape(value, where, [
+    "id",
+    "documentId",
+    "authorId",
+    "lineage",
+    "kind",
+    "basePublicationId",
+    "sourceVersion",
+    "currentVersion",
+  ]);
+  return {
+    id: uuid(v.id, `${where}.id`),
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    authorId: uuid(v.authorId, `${where}.authorId`),
+    lineage: nullable(v.lineage, `${where}.lineage`, parseLineage),
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    basePublicationId: nullable(
+      v.basePublicationId,
+      `${where}.basePublicationId`,
+      (value, at) => uuid(value, at, 36),
+    ),
+    sourceVersion: optionalVersion(v.sourceVersion, `${where}.sourceVersion`),
+    currentVersion: optionalVersion(
+      v.currentVersion,
+      `${where}.currentVersion`,
+    ),
+  };
+}
+
+export interface DesignImpactSide {
+  version: string | null;
+  /** The id of its look in `DesignImpact.looks`. */
+  look: string | null;
+}
+export interface DesignImpactSample {
+  kind: DesignFollowerKind;
+  documentId: string;
+  title: string;
+  publicationId: string | null;
+  revisionId: string;
+  outcome: "follows" | "stays";
+  current: DesignImpactSide;
+  proposed: DesignImpactSide;
+}
+/**
+ * One kind of follower. The counts are of the whole tenant, private documents included; `complete`
+ * false means the scan stopped at its cap, so they are of the newest only. `samples` are what the
+ * caller may read and no one else.
+ */
+export interface DesignImpactGroup {
+  count: number;
+  stays: number;
+  pinned: number;
+  complete: boolean;
+  samples: DesignImpactSample[];
+}
+export interface DesignImpactLook {
+  id: string;
+  attributes: Record<string, string>;
+  light: { style: string };
+  dark: { style: string };
+}
+export interface DesignContrastDrop {
+  scheme: "light" | "dark";
+  role: string;
+  on: string;
+  kind: "text" | "large" | "graphic";
+  threshold: number;
+  currentRatio: number | null;
+  proposedRatio: number;
+}
+export interface DesignStayingItem {
+  kind: DesignFollowerKind;
+  documentId: string;
+  title: string;
+  version: string;
+}
+/** `DesignImpact`: what a proposal to a design would change, for this person. */
+export interface DesignImpact {
+  proposalId: string;
+  kind: DesignRecordKind;
+  name: string;
+  currentVersion: string | null;
+  proposedVersion: string;
+  step: TemplateStep | null;
+  /** A display hint only; the server decides the approval again. */
+  viewer: { author: boolean; reviewer: boolean; mayApprove: boolean };
+  followers: Partial<Record<DesignImpactGroupName, DesignImpactGroup>>;
+  looks: DesignImpactLook[];
+  contrastDrops: DesignContrastDrop[];
+  staysOnOldMajor: {
+    total: number;
+    complete: boolean;
+    items: DesignStayingItem[];
+  };
+  /** A document or story design's manifest under both versions; null for a theme. */
+  manifests: {
+    current: Record<string, unknown> | null;
+    proposed: Record<string, unknown>;
+  } | null;
+}
+
+function parseImpactSide(value: unknown, where: string): DesignImpactSide {
+  const v = shape(value, where, ["version", "look"]);
+  return {
+    version: optionalVersion(v.version, `${where}.version`),
+    look: nullable(v.look, `${where}.look`, (look, w) =>
+      string(look, w, { min: 16, max: 16 }),
+    ),
+  };
+}
+
+function parseImpactSample(value: unknown, where: string): DesignImpactSample {
+  const v = shape(value, where, [
+    "kind",
+    "documentId",
+    "title",
+    "publicationId",
+    "revisionId",
+    "outcome",
+    "current",
+    "proposed",
+  ]);
+  return {
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_FOLLOWER_KINDS),
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    title: followerTitle(v.title, `${where}.title`),
+    publicationId: nullable(
+      v.publicationId,
+      `${where}.publicationId`,
+      (id, w) => uuid(id, w, 36),
+    ),
+    revisionId: uuid(v.revisionId, `${where}.revisionId`, 36),
+    outcome: oneOf(v.outcome, `${where}.outcome`, [
+      "follows",
+      "stays",
+    ] as const),
+    current: parseImpactSide(v.current, `${where}.current`),
+    proposed: parseImpactSide(v.proposed, `${where}.proposed`),
+  };
+}
+
+function parseImpactGroup(value: unknown, where: string): DesignImpactGroup {
+  const v = shape(value, where, [
+    "count",
+    "stays",
+    "pinned",
+    "complete",
+    "samples",
+  ]);
+  return {
+    count: designCount(v.count, `${where}.count`),
+    stays: designCount(v.stays, `${where}.stays`),
+    pinned: designCount(v.pinned, `${where}.pinned`),
+    complete: boolean(v.complete, `${where}.complete`),
+    samples: array(v.samples, `${where}.samples`, 5, parseImpactSample),
+  };
+}
+
+const manifestRecord = (value: unknown, where: string) =>
+  object(value, where, Object.keys(value ?? {}));
+
+export function parseDesignImpact(
+  value: unknown,
+  where = "DesignImpact",
+): DesignImpact {
+  const v = shape(value, where, [
+    "proposalId",
+    "kind",
+    "name",
+    "currentVersion",
+    "proposedVersion",
+    "step",
+    "viewer",
+    "followers",
+    "looks",
+    "contrastDrops",
+    "staysOnOldMajor",
+    "manifests",
+  ]);
+  const viewer = shape(v.viewer, `${where}.viewer`, [
+    "author",
+    "reviewer",
+    "mayApprove",
+  ]);
+  const followers = shape(
+    v.followers,
+    `${where}.followers`,
+    [],
+    DESIGN_IMPACT_GROUPS,
+  );
+  const groups: DesignImpact["followers"] = {};
+  for (const name of DESIGN_IMPACT_GROUPS)
+    if (followers[name] !== undefined)
+      groups[name] = parseImpactGroup(
+        followers[name],
+        `${where}.followers.${name}`,
+      );
+  const staying = shape(v.staysOnOldMajor, `${where}.staysOnOldMajor`, [
+    "total",
+    "complete",
+    "items",
+  ]);
+  let manifests: DesignImpact["manifests"] = null;
+  if (v.manifests !== null) {
+    const m = shape(v.manifests, `${where}.manifests`, ["current", "proposed"]);
+    manifests = {
+      current: nullable(
+        m.current,
+        `${where}.manifests.current`,
+        manifestRecord,
+      ),
+      proposed: manifestRecord(m.proposed, `${where}.manifests.proposed`),
+    };
+  }
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    name: templateName(v.name, `${where}.name`),
+    currentVersion: optionalVersion(
+      v.currentVersion,
+      `${where}.currentVersion`,
+    ),
+    proposedVersion: templateVersion(
+      v.proposedVersion,
+      `${where}.proposedVersion`,
+    ),
+    step: nullable(v.step, `${where}.step`, (step, w) =>
+      oneOf(step, w, TEMPLATE_STEPS),
+    ),
+    viewer: {
+      author: boolean(viewer.author, `${where}.viewer.author`),
+      reviewer: boolean(viewer.reviewer, `${where}.viewer.reviewer`),
+      mayApprove: boolean(viewer.mayApprove, `${where}.viewer.mayApprove`),
+    },
+    followers: groups,
+    looks: array(v.looks, `${where}.looks`, 200, (item, w) => {
+      const look = shape(item, w, ["id", "attributes", "light", "dark"]);
+      const attributes = manifestRecord(look.attributes, `${w}.attributes`);
+      const scheme = (name: "light" | "dark") => {
+        const side = shape(look[name], `${w}.${name}`, ["style"]);
+        return { style: string(side.style, `${w}.${name}.style`) };
+      };
+      return {
+        id: string(look.id, `${w}.id`, { min: 16, max: 16 }),
+        attributes: Object.fromEntries(
+          Object.entries(attributes).map(([key, text]) => [
+            key,
+            string(text, `${w}.attributes.${key}`, { max: 128 }),
+          ]),
+        ),
+        light: scheme("light"),
+        dark: scheme("dark"),
+      };
+    }),
+    contrastDrops: array(
+      v.contrastDrops,
+      `${where}.contrastDrops`,
+      200,
+      (item, w) => {
+        const drop = shape(item, w, [
+          "scheme",
+          "role",
+          "on",
+          "kind",
+          "threshold",
+          "currentRatio",
+          "proposedRatio",
+        ]);
+        return {
+          scheme: oneOf(drop.scheme, `${w}.scheme`, ["light", "dark"] as const),
+          role: string(drop.role, `${w}.role`, { max: 128 }),
+          on: string(drop.on, `${w}.on`, { max: 128 }),
+          kind: oneOf(drop.kind, `${w}.kind`, [
+            "text",
+            "large",
+            "graphic",
+          ] as const),
+          threshold: ratio(drop.threshold, `${w}.threshold`),
+          currentRatio: nullable(drop.currentRatio, `${w}.currentRatio`, ratio),
+          proposedRatio: ratio(drop.proposedRatio, `${w}.proposedRatio`),
+        };
+      },
+    ),
+    staysOnOldMajor: {
+      total: designCount(staying.total, `${where}.staysOnOldMajor.total`),
+      complete: boolean(staying.complete, `${where}.staysOnOldMajor.complete`),
+      items: array(
+        staying.items,
+        `${where}.staysOnOldMajor.items`,
+        100,
+        (item, w) => {
+          const row = shape(item, w, [
+            "kind",
+            "documentId",
+            "title",
+            "version",
+          ]);
+          return {
+            kind: oneOf(row.kind, `${w}.kind`, DESIGN_FOLLOWER_KINDS),
+            documentId: uuid(row.documentId, `${w}.documentId`, 36),
+            title: followerTitle(row.title, `${w}.title`),
+            version: templateVersion(row.version, `${w}.version`),
+          };
+        },
+      ),
+    },
+    manifests,
+  };
+}
+
+function ratio(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(where);
+  return value;
+}
+
+/** `DesignMigrationReport`: what a theme's or document design's major version did. */
+export interface DesignMigrationReport {
+  kind: DesignRecordKind;
+  name: string;
+  version: string;
+  previousVersion: string;
+  /** The counts: false when the scan stopped, so they may be higher. */
+  complete: boolean;
+  /** The list: true when `followers` stopped before every follower was checked. */
+  listStopped: boolean;
+  follows: number;
+  stays: number;
+  pinned: number;
+  followers: {
+    kind: DesignFollowerKind;
+    documentId: string;
+    title: string;
+    version: string;
+    stays: boolean;
+    diagnosticTotal: number;
+  }[];
+}
+
+export function parseDesignMigrationReport(
+  value: unknown,
+  where = "DesignMigrationReport",
+): DesignMigrationReport {
+  const v = shape(
+    value,
+    where,
+    [
+      "kind",
+      "name",
+      "version",
+      "previousVersion",
+      "complete",
+      "follows",
+      "stays",
+      "pinned",
+      "followers",
+    ],
+    ["listStopped"],
+  );
+  return {
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    name: templateName(v.name, `${where}.name`),
+    version: templateVersion(v.version, `${where}.version`),
+    previousVersion: templateVersion(
+      v.previousVersion,
+      `${where}.previousVersion`,
+    ),
+    complete: boolean(v.complete, `${where}.complete`),
+    listStopped:
+      v.listStopped === undefined
+        ? false
+        : boolean(v.listStopped, `${where}.listStopped`),
+    follows: designCount(v.follows, `${where}.follows`),
+    stays: designCount(v.stays, `${where}.stays`),
+    pinned: designCount(v.pinned, `${where}.pinned`),
+    followers: array(v.followers, `${where}.followers`, 100, (item, w) => {
+      const row = shape(item, w, [
+        "kind",
+        "documentId",
+        "title",
+        "version",
+        "stays",
+        "diagnosticTotal",
+      ]);
+      return {
+        kind: oneOf(row.kind, `${w}.kind`, DESIGN_FOLLOWER_KINDS),
+        documentId: uuid(row.documentId, `${w}.documentId`, 36),
+        title: followerTitle(row.title, `${w}.title`),
+        version: templateVersion(row.version, `${w}.version`),
+        stays: boolean(row.stays, `${w}.stays`),
+        diagnosticTotal: diagnosticTotal(
+          row.diagnosticTotal,
+          `${w}.diagnosticTotal`,
+        ),
+      };
+    }),
+  };
+}
+const templateTitle = (value: unknown, where: string) =>
+  string(value, where, { min: 1, max: 512, pattern: PLAIN_TEXT });
+
+/** Slide groups: each non-empty, at most 100 diagnostics in all, never more than `total`. */
+function parseTemplateDiagnosticGroups(
+  value: unknown,
+  where: string,
+  total: number,
+): TemplateDiagnosticGroup[] {
+  const groups = array(value, where, TEMPLATE_DIAGNOSTICS_MAX, (x, w) => {
+    const y = shape(x, w, ["slide", "diagnostics"]);
+    const diagnostics = array(
+      y.diagnostics,
+      `${w}.diagnostics`,
+      TEMPLATE_DIAGNOSTICS_MAX,
+      parseDiagnostic,
+    );
+    if (!diagnostics.length) fail(`${w}.diagnostics`);
+    return {
+      slide: nullable(y.slide, `${w}.slide`, (s, sw) =>
+        string(s, sw, { min: 1, max: 128 }),
+      ),
+      diagnostics,
+    };
+  });
+  const count = groups.reduce(
+    (sum, group) => sum + group.diagnostics.length,
+    0,
+  );
+  if (count > Math.min(TEMPLATE_DIAGNOSTICS_MAX, total)) fail(where);
+  return groups;
+}
+
+export function parseTemplateVersionCheck(
+  value: unknown,
+  where = "TemplateVersionCheck",
+): TemplateVersionCheck {
+  const v = shape(value, where, ["valid", "diagnosticTotal", "slides"]);
+  const total = diagnosticTotal(v.diagnosticTotal, `${where}.diagnosticTotal`);
+  return {
+    valid: boolean(v.valid, `${where}.valid`),
+    diagnosticTotal: total,
+    slides: parseTemplateDiagnosticGroups(v.slides, `${where}.slides`, total),
+  };
+}
+
+/**
+ * `StoryContract` of one template publication (`getTemplatePublicationContract`). The same shape
+ * as `story-contract-client.ts` reads for `GET /api/v1/story-contract`, checked strictly here.
+ */
+export interface PublishedTemplateContract {
+  template: string;
+  version: string;
+  publicationId: string;
+  documentId: string;
+  contract: Record<string, unknown>;
+}
+
+export function parsePublishedTemplateContract(
+  value: unknown,
+  where = "StoryContract",
+): PublishedTemplateContract {
+  const v = shape(value, where, [
+    "template",
+    "version",
+    "publicationId",
+    "documentId",
+    "contract",
+  ]);
+  const contract = v.contract;
+  if (!contract || typeof contract !== "object" || Array.isArray(contract))
+    fail(`${where}.contract`);
+  return {
+    template: templateName(v.template, `${where}.template`),
+    version: templateVersion(v.version, `${where}.version`),
+    publicationId: uuid(v.publicationId, `${where}.publicationId`, 36),
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    contract: contract as Record<string, unknown>,
+  };
+}
+
+export function parseProposalStoryContract(
+  value: unknown,
+  where = "ProposalStoryContract",
+): ProposalStoryContract {
+  const v = shape(value, where, [
+    "template",
+    "version",
+    "proposalId",
+    "documentId",
+    "revisionId",
+    "contract",
+  ]);
+  const contract = v.contract;
+  if (!contract || typeof contract !== "object" || Array.isArray(contract))
+    fail(`${where}.contract`);
+  return {
+    template: templateName(v.template, `${where}.template`),
+    version: templateVersion(v.version, `${where}.version`),
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    revisionId: uuid(v.revisionId, `${where}.revisionId`, 36),
+    contract: contract as Record<string, unknown>,
+  };
+}
+
+export function parseTemplateProposalReview(
+  value: unknown,
+  where = "TemplateProposalReview",
+): TemplateProposalReview {
+  const v = shape(value, where, [
+    "proposalId",
+    "template",
+    "currentVersion",
+    "proposedVersion",
+    "step",
+    "chosen",
+    "stories",
+  ]);
+  const currentVersion = nullable(
+    v.currentVersion,
+    `${where}.currentVersion`,
+    templateVersion,
+  );
+  const step = nullable(v.step, `${where}.step`, (x, w) =>
+    oneOf(x, w, TEMPLATE_STEPS),
+  );
+  // A first publication has nothing to compare with.
+  if ((currentVersion === null) !== (step === null)) fail(`${where}.step`);
+  const seen = new Set<string>();
+  const stories = array(
+    v.stories,
+    `${where}.stories`,
+    TEMPLATE_REVIEW_STORIES_MAX,
+    (x, w) => {
+      const y = shape(x, w, [
+        "documentId",
+        "revisionId",
+        "title",
+        "pinned",
+        "current",
+        "proposed",
+      ]);
+      const documentId = uuid(y.documentId, `${w}.documentId`, 36);
+      if (seen.has(documentId)) fail(`${w}.documentId`);
+      seen.add(documentId);
+      const current = nullable(y.current, `${w}.current`, (c, cw) =>
+        parseTemplateVersionCheck(c, cw),
+      );
+      if ((current === null) !== (currentVersion === null))
+        fail(`${w}.current`);
+      return {
+        documentId,
+        revisionId: uuid(y.revisionId, `${w}.revisionId`, 36),
+        title: templateTitle(y.title, `${w}.title`),
+        pinned: boolean(y.pinned, `${w}.pinned`),
+        current,
+        proposed: parseTemplateVersionCheck(y.proposed, `${w}.proposed`),
+      };
+    },
+  );
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    template: templateName(v.template, `${where}.template`),
+    currentVersion,
+    proposedVersion: templateVersion(
+      v.proposedVersion,
+      `${where}.proposedVersion`,
+    ),
+    step,
+    chosen: boolean(v.chosen, `${where}.chosen`),
+    stories,
+  };
+}
+
+function storyIds(value: unknown, where: string): string[] {
+  const ids = array(value, where, TEMPLATE_REVIEW_STORIES_MAX, (x, w) =>
+    uuid(x, w, 36),
+  );
+  if (!ids.length || new Set(ids).size !== ids.length) fail(where);
+  return ids;
+}
+
+export function parseTemplateReviewStories(
+  value: unknown,
+  where = "TemplateReviewStories",
+): TemplateReviewStories {
+  const v = shape(value, where, ["proposalId", "documentIds"]);
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    documentIds: storyIds(v.documentIds, `${where}.documentIds`),
+  };
+}
+
+/** The `TemplateReviewStoriesRequest` body, checked before it is sent. */
+export function templateReviewStoriesBody(documentIds: readonly string[]): {
+  documentIds: string[];
+} {
+  return { documentIds: storyIds([...documentIds], "documentIds") };
+}
+
+function parseTemplateVersionRef(
+  value: unknown,
+  where: string,
+): TemplateVersionRef {
+  const v = shape(value, where, [
+    "version",
+    "publicationId",
+    "publicationNumber",
+    "publishedAt",
+  ]);
+  return {
+    version: templateVersion(v.version, `${where}.version`),
+    publicationId: uuid(v.publicationId, `${where}.publicationId`, 36),
+    publicationNumber: publicationNumber(
+      v.publicationNumber,
+      `${where}.publicationNumber`,
+    ),
+    publishedAt: dateTime(v.publishedAt, `${where}.publishedAt`, 64),
+  };
+}
+
+export function parseStoryTemplatePanel(
+  value: unknown,
+  where = "StoryTemplatePanel",
+): StoryTemplatePanel {
+  const v = shape(value, where, [
+    "documentId",
+    "template",
+    "templateDocument",
+    "mode",
+    "resolved",
+    "latest",
+    "step",
+    "changes",
+    "migration",
+  ]);
+  const templateDocument = shape(
+    v.templateDocument,
+    `${where}.templateDocument`,
+    ["documentId", "title"],
+  );
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    template: templateName(v.template, `${where}.template`),
+    templateDocument: {
+      documentId: uuid(
+        templateDocument.documentId,
+        `${where}.templateDocument.documentId`,
+        36,
+      ),
+      title: templateTitle(
+        templateDocument.title,
+        `${where}.templateDocument.title`,
+      ),
+    },
+    mode: oneOf(v.mode, `${where}.mode`, ["latest", "pinned"] as const),
+    resolved: parseTemplateVersionRef(v.resolved, `${where}.resolved`),
+    latest: parseTemplateVersionRef(v.latest, `${where}.latest`),
+    step: nullable(v.step, `${where}.step`, (x, w) =>
+      oneOf(x, w, TEMPLATE_STEPS),
+    ),
+    changes: array(v.changes, `${where}.changes`, 20, (x, w) => {
+      const y = shape(x, w, [
+        "version",
+        "publicationId",
+        "publishedAt",
+        "step",
+        "summary",
+      ]);
+      return {
+        version: templateVersion(y.version, `${w}.version`),
+        publicationId: uuid(y.publicationId, `${w}.publicationId`, 36),
+        publishedAt: dateTime(y.publishedAt, `${w}.publishedAt`, 64),
+        step: oneOf(y.step, `${w}.step`, TEMPLATE_STEPS),
+        summary: string(y.summary, `${w}.summary`, {
+          max: 2000,
+          pattern: PLAIN_TEXT,
+        }),
+      };
+    }),
+    migration: nullable(v.migration, `${where}.migration`, (x, w) => {
+      const y = shape(x, w, ["publicationId", "valid", "diagnosticTotal"]);
+      return {
+        publicationId: uuid(y.publicationId, `${w}.publicationId`, 36),
+        valid: boolean(y.valid, `${w}.valid`),
+        diagnosticTotal: diagnosticTotal(
+          y.diagnosticTotal,
+          `${w}.diagnosticTotal`,
+        ),
+      };
+    }),
+  };
+}
+
+export function parseTemplateMigrationDetail(
+  value: unknown,
+  where = "TemplateMigrationDetail",
+): TemplateMigrationDetail {
+  const v = shape(value, where, [
+    "documentId",
+    "revisionId",
+    "publicationId",
+    "template",
+    "version",
+    "previousVersion",
+    "createdAt",
+    "valid",
+    "diagnosticTotal",
+    "slides",
+  ]);
+  const check = parseTemplateVersionCheck(
+    {
+      valid: v.valid,
+      diagnosticTotal: v.diagnosticTotal,
+      slides: v.slides,
+    },
+    where,
+  );
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    revisionId: uuid(v.revisionId, `${where}.revisionId`, 36),
+    publicationId: uuid(v.publicationId, `${where}.publicationId`, 36),
+    template: templateName(v.template, `${where}.template`),
+    version: templateVersion(v.version, `${where}.version`),
+    previousVersion: templateVersion(
+      v.previousVersion,
+      `${where}.previousVersion`,
+    ),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    ...check,
+  };
+}
+
+/** One `TemplateInboxEntry`; anything else (another event included) fails. */
+export function parseTemplateInboxEntry(
+  value: unknown,
+  where = "TemplateInboxEntry",
+): TemplateInboxEntry {
+  const event = oneOf(
+    object(value, where, [
+      "id",
+      "event",
+      "createdAt",
+      "read",
+      "document",
+      "template",
+      "migration",
+    ]).event,
+    `${where}.event`,
+    INBOX_TEMPLATE_EVENTS,
+  );
+  const base = ["id", "event", "createdAt", "read", "document", "template"];
+  const v = shape(
+    value,
+    where,
+    event === "template-migration" ? [...base, "migration"] : base,
+  );
+  const document = shape(v.document, `${where}.document`, [
+    "documentId",
+    "title",
+  ]);
+  const template = shape(v.template, `${where}.template`, [
+    "kind",
+    "documentId",
+    "title",
+    "name",
+    "version",
+    "step",
+    "publicationId",
+    "publicationNumber",
+  ]);
+  const common: TemplateInboxBase = {
+    id: uuid(v.id, `${where}.id`, 36),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`, 64),
+    read: boolean(v.read, `${where}.read`),
+    document: {
+      documentId: uuid(document.documentId, `${where}.document.documentId`, 36),
+      title: templateTitle(document.title, `${where}.document.title`),
+    },
+    template: {
+      kind: oneOf(
+        template.kind,
+        `${where}.template.kind`,
+        TEMPLATE_INBOX_KINDS,
+      ),
+      documentId: uuid(template.documentId, `${where}.template.documentId`, 36),
+      title: templateTitle(template.title, `${where}.template.title`),
+      name: templateName(template.name, `${where}.template.name`),
+      version: templateVersion(template.version, `${where}.template.version`),
+      step: oneOf(template.step, `${where}.template.step`, TEMPLATE_STEPS),
+      publicationId: uuid(
+        template.publicationId,
+        `${where}.template.publicationId`,
+        36,
+      ),
+      publicationNumber: publicationNumber(
+        template.publicationNumber,
+        `${where}.template.publicationNumber`,
+      ),
+    },
+  };
+  if (common.document.documentId === common.template.documentId)
+    fail(`${where}.template.documentId`);
+  if (event === "template-published") return { ...common, event };
+  const migration = shape(
+    v.migration,
+    `${where}.migration`,
+    ["valid", "diagnosticTotal", "slides"],
+    ["outcome"],
+  );
+  if (
+    migration.outcome !== undefined &&
+    migration.outcome !== "follows" &&
+    migration.outcome !== "stays"
+  )
+    fail(`${where}.migration.outcome`);
+  return {
+    ...common,
+    event,
+    migration: {
+      ...(migration.outcome === undefined
+        ? {}
+        : { outcome: migration.outcome }),
+      valid: boolean(migration.valid, `${where}.migration.valid`),
+      diagnosticTotal: diagnosticTotal(
+        migration.diagnosticTotal,
+        `${where}.migration.diagnosticTotal`,
+      ),
+      slides: integer(
+        migration.slides,
+        `${where}.migration.slides`,
+        0,
+        TEMPLATE_DIAGNOSTICS_MAX,
+      ),
+    },
+  };
+}
+
+export {
+  array,
+  boolean,
+  dateTime,
+  etagValue,
+  fail,
+  integer,
+  nullable,
+  oneOf,
+  pageOf,
+  parseDiagnostic,
+  shape,
+  string,
+  uuid,
+};

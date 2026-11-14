@@ -1,0 +1,42 @@
+diagram: "2"
+kind: illustration
+projection: iso
+title: An edge gateway and its sensor
+description: A sensor reports through a cable to the gateway, which sends telemetry to a status card. The scene has the floor grid and no plinth.
+scene: {}
+elements:
+  - id: gateway
+    type: block
+    at: [0, 0, 0]
+    size: [3, 2]
+    rounded: true
+    details:
+      top:
+        - { screen: [4, 8, 22, 48] }
+      left:
+        - { ports: [12, 8], count: 5, pitch: 14 }
+        - { led: [84, 8] }
+  - { id: antenna, type: cone, at: [2, 1, 1], radius: 1, height: 4 }
+  - id: sensor
+    type: cylinder
+    at: [5, 4, 0]
+    radius: 1
+    height: 2
+    details:
+      top:
+        - { led: [32, 32], r: 4 }
+  - id: cable
+    type: pipe
+    path: [[3, 1, 0], [4, 1, 0], [4, 4, 0], [5, 4, 0]]
+  - id: status
+    type: panel
+    at: [9, 0, 0]
+    size: [2, 3]
+    facing: right
+    lift: 1
+    details:
+      - { text: [6, 6, 40] }
+      - { bars: [6, 24, 48, 16] }
+  - { id: gateway-name, type: label, text: Gateway, anchor: middle, at: [2, 4, 0], for: gateway }
+arrows:
+  - gateway -> status: telemetry

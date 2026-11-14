@@ -1,0 +1,16 @@
+{
+  "description": "Start an empty story with an empty section: the envelope and its default route are written, the section is the first stop.",
+  "before": "tests/fixtures/story-ops/empty.md",
+  "operations": [
+    {
+      "op": "insertSection",
+      "id": "se-first",
+      "title": "First part",
+      "after": null
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-section-empty.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

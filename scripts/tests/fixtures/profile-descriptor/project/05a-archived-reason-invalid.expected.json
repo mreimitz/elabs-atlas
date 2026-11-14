@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "unknown-prop",
+      "path": "archivedReason"
+    }
+  ],
+  "references": []
+}

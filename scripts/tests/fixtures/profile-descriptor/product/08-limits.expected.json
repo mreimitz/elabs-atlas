@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "out-of-range",
+      "path": "summary"
+    },
+    {
+      "code": "out-of-range",
+      "path": "gallery"
+    },
+    {
+      "code": "wrong-field-type",
+      "path": "attributes.nested"
+    }
+  ],
+  "references": []
+}

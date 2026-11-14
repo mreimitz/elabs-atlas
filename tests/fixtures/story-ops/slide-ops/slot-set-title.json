@@ -1,0 +1,18 @@
+{
+  "description": "Replace a slide's # title line only.",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "setSlot",
+      "slideId": "s-second",
+      "region": "title",
+      "body": "Two slides, one story"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slot-set-title.after.md",
+  "previews": [
+    "Slide s-second: title replaced."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

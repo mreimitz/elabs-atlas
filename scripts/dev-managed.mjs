@@ -1,0 +1,1536 @@
+import { execFile } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
+import { loadOrganizationPack } from "../server/organization-pack.mjs";
+
+/**
+ * `pnpm dev` (also `pnpm dev:managed`): the hosted (managed) Atlas on a developer machine, with
+ * test sign-in (DG-113: the one runtime). The retiring file-based local mode (`pnpm dev:local`)
+ * is not involved and does not change.
+ *
+ * - PostgreSQL 16 runs in the Docker container `atlas-dev-postgres` with the named
+ *   volume `atlas-dev-pgdata`, published only on 127.0.0.1:54329. It is started or
+ *   reused, migrated with scripts/migrate-managed.mjs, and keeps running on Ctrl+C.
+ * - Development secrets (database password, cursor keyring, API key pepper) live in
+ *   `~/.atlas-dev/`, outside the repository: every Vite dev server (this one and
+ *   `pnpm dev:local`) serves the files below its root to anyone who can reach its port.
+ * - The real managed server (server/managed app and composition) listens on a random
+ *   127.0.0.1 port with the development identity provider (server/managed/dev-identity.mjs),
+ *   passed through the explicit `seams.identityProvider` composition seam. The hosted MCP
+ *   operator switch (ATLAS_MCP_ENABLED, off on real deployments) is on, so `/mcp` can be
+ *   tried locally with a personal API key.
+ * - Vite serves the same frontend as `pnpm dev:local` (with hot reload), built like the managed
+ *   image (`managedBuildBoundary`, no local workspace/catalog middleware or local MCP), on
+ *   http://localhost:5181, and proxies /api, /health, /mcp and the uploaded catalog images
+ *   (/icons/custom/<file>, database content) to the managed server. The
+ *   browser origin is therefore the Vite origin, which is the configured public origin.
+ * - Seed content is created through the real services (never SQL) and is idempotent.
+ *
+ *   pnpm dev:managed [--port 5181] [--db-port 54329] [--no-seed] [--verbose]
+ *   pnpm dev:managed:reset --yes      # delete the development database volume
+ *
+ * `--ephemeral` (used by scripts/dev-managed-check.mjs) uses a throwaway container with
+ * a random port and an anonymous volume plus a temporary state directory, all removed
+ * on exit. `--json` prints machine-readable lifecycle lines.
+ *
+ * Ctrl+C stops startup at its next step, or the running servers. pnpm forwards the
+ * terminal's Ctrl+C to this process, so one key press can arrive twice; a repeat within
+ * a second counts as the same one, and only a later Ctrl+C skips the cleanup.
+ */
+
+const exec = promisify(execFile);
+const root = fileURLToPath(new URL("../", import.meta.url));
+
+export const DEV_DEFAULTS = Object.freeze({
+  port: 5181,
+  dbPort: 54329,
+  container: "atlas-dev-postgres",
+  volume: "atlas-dev-pgdata",
+  image: "postgres:16",
+  database: "atlas_dev",
+  user: "atlas_dev",
+  // Never below the repository root, which Vite serves (see VITE_FS_DENY). One per
+  // user, like the database container and volume it unlocks.
+  stateDir: join(homedir(), ".atlas-dev"),
+  viteCacheDir: resolve(root, "node_modules/.vite-atlas-managed"),
+});
+// Prefix of the per-run temporary directory (API placeholder; with --ephemeral also the
+// secrets). Matched by VITE_FS_DENY like the state directory.
+const RUN_DIR_PREFIX = ".atlas-dev-run-";
+/**
+ * `server.fs.deny` of the harness's Vite: Vite's own defaults (an array replaces them,
+ * so they are repeated) plus every directory of this harness, wherever it lives.
+ */
+export const VITE_FS_DENY = Object.freeze([
+  ".env",
+  ".env.*",
+  "*.{crt,pem}",
+  "**/.git/**",
+  "**/.atlas-dev*/**",
+]);
+const LABEL = "atlas.dev";
+// /api, /health and /mcp (and nothing that merely starts with those letters), and an uploaded
+// catalog image, /icons/custom/<file>, which the managed server serves from the database
+// (DG-258: a product's projected icon draws in development too).
+export const PROXY_PATTERN =
+  "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
+const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--verbose]
+       pnpm dev:managed:reset --yes
+
+  --port <n>      Browser port of the app (default ${DEV_DEFAULTS.port}; 0 picks a free port)
+  --db-port <n>   127.0.0.1 port of the development PostgreSQL (default ${DEV_DEFAULTS.dbPort})
+  --no-seed       Do not create the example folders and diagrams
+  --verbose       Log every API request
+  --reset --yes   Delete the development database container and volume (all dev data)
+  --ephemeral     Throwaway database and state, removed on exit (used by the check)
+  --json          Machine-readable output`;
+
+export class DevUsageError extends Error {
+  constructor(message) {
+    super(`${message}\n\n${USAGE}`);
+    this.name = "DevUsageError";
+  }
+}
+/** A failure with a message that is safe and useful to print as is. */
+export class DevError extends Error {
+  constructor(message, cause) {
+    super(message, cause ? { cause } : undefined);
+    this.name = "DevError";
+  }
+}
+
+const portValue = (value, flag) => {
+  if (typeof value !== "string" || !/^\d{1,5}$/.test(value) || +value > 65535)
+    throw new DevUsageError(`${flag} needs a port number from 0 to 65535.`);
+  return Number(value);
+};
+
+/** Parses the command line. Throws DevUsageError for anything unknown. */
+export function parseDevArgs(argv) {
+  const options = {
+    port: DEV_DEFAULTS.port,
+    dbPort: DEV_DEFAULTS.dbPort,
+    seed: true,
+    reset: false,
+    yes: false,
+    ephemeral: false,
+    json: false,
+    verbose: false,
+    help: false,
+  };
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i++) {
+    const [flag, inline] = argv[i].startsWith("--")
+      ? argv[i].split(/=(.*)/s, 2)
+      : [argv[i]];
+    if (seen.has(flag) && flag !== "--verbose")
+      throw new DevUsageError(`${flag} was given twice.`);
+    seen.add(flag);
+    const value = () => {
+      const next = inline ?? argv[++i];
+      if (next === undefined) throw new DevUsageError(`${flag} needs a value.`);
+      return next;
+    };
+    const plain = () => {
+      if (inline !== undefined)
+        throw new DevUsageError(`${flag} takes no value.`);
+    };
+    switch (flag) {
+      case "--port":
+        options.port = portValue(value(), flag);
+        break;
+      case "--db-port":
+        options.dbPort = portValue(value(), flag);
+        break;
+      case "--no-seed":
+        plain();
+        options.seed = false;
+        break;
+      case "--reset":
+        plain();
+        options.reset = true;
+        break;
+      case "--yes":
+        plain();
+        options.yes = true;
+        break;
+      case "--ephemeral":
+        plain();
+        options.ephemeral = true;
+        break;
+      case "--json":
+        plain();
+        options.json = true;
+        break;
+      case "--verbose":
+        plain();
+        options.verbose = true;
+        break;
+      case "--help":
+      case "-h":
+        options.help = true;
+        break;
+      default:
+        throw new DevUsageError(`Unknown option ${argv[i]}.`);
+    }
+  }
+  if (options.yes && !options.reset)
+    throw new DevUsageError("--yes only confirms --reset.");
+  if (options.reset && options.ephemeral)
+    throw new DevUsageError("--reset and --ephemeral cannot be combined.");
+  return options;
+}
+
+const stoppedError = () => new DevError("Stopped before startup completed.");
+
+// Docker object names: a leading letter or digit, so a name is never read as a flag.
+const DOCKER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,127}$/;
+
+/**
+ * The persistent development database: its container, its volume and the directory
+ * of its secrets. `pnpm dev:managed` always uses DEV_DEFAULTS; only
+ * scripts/dev-managed-check.mjs passes other (throwaway) names, to test the restart
+ * path without touching the developer's database. The secrets directory must be an
+ * absolute path outside the repository, which every Vite dev server serves.
+ */
+export function requireDevTarget(target) {
+  const { container, volume, stateDir } = target ?? {};
+  if (
+    typeof container !== "string" ||
+    typeof volume !== "string" ||
+    !DOCKER_NAME.test(container) ||
+    !DOCKER_NAME.test(volume)
+  )
+    throw new DevError(
+      "Invalid development database container or volume name.",
+    );
+  if (
+    typeof stateDir !== "string" ||
+    !isAbsolute(stateDir) ||
+    `${resolve(stateDir)}${sep}`.startsWith(root)
+  )
+    throw new DevError(
+      "The development secrets directory must be an absolute path outside the repository.",
+    );
+  return Object.freeze({ container, volume, stateDir: resolve(stateDir) });
+}
+
+// Per-command watchdog: a wedged Docker daemon fails clearly instead of hanging.
+// `signal` (Ctrl+C) ends only commands that create nothing that needs cleaning up.
+// Every Docker step below takes the runner as `run` (default this function), so the
+// unit tests can drive them with a fake Docker.
+async function docker(
+  args,
+  { timeout = 120000, allowFailure = false, signal } = {},
+) {
+  try {
+    const { stdout } = await exec("docker", args, {
+      timeout,
+      killSignal: "SIGKILL",
+      maxBuffer: 8_000_000,
+      signal,
+    });
+    return stdout.trim();
+  } catch (error) {
+    if (signal?.aborted) throw stoppedError();
+    if (error.killed)
+      throw new DevError(
+        `Docker did not answer "docker ${args[0]}" within ${timeout / 1000} s. Check Docker Desktop; this script never restarts it.`,
+      );
+    if (error.code === "ENOENT")
+      throw new DevError(
+        "Docker is not installed or not on PATH. Install Docker Desktop and try again.",
+      );
+    if (allowFailure) return null;
+    // Only Docker's own first error line; arguments (which carry the database
+    // password) are never echoed.
+    const detail = String(error.stderr ?? "")
+      .split("\n")
+      .find((line) => line.trim());
+    throw new DevError(
+      `docker ${args[0]} failed${detail ? `: ${detail.trim()}` : "."}`,
+    );
+  }
+}
+
+async function inspect(kind, name, run = docker) {
+  const text = await run([kind, "inspect", name], {
+    allowFailure: true,
+    timeout: 60000,
+  });
+  if (!text) return null;
+  const [value] = JSON.parse(text);
+  return value ?? null;
+}
+
+async function requireDocker(signal, run = docker) {
+  const version = await run(["version", "--format", "{{.Server.Version}}"], {
+    allowFailure: true,
+    timeout: 30000,
+    signal,
+  });
+  if (!version)
+    throw new DevError(
+      "Docker is not running. Start Docker Desktop and run the command again.",
+    );
+  return version;
+}
+
+async function ensureImage(image, log, signal, run = docker) {
+  if (await inspect("image", image, run)) return;
+  log(`Downloading the ${image} image (first run only)...`);
+  await run(["pull", image], { timeout: 900000, signal });
+}
+
+/** The live 5432 binding of a container; anything but one loopback binding fails. */
+async function loopbackPort(name, run = docker) {
+  const live = await inspect("container", name, run);
+  const ports = live?.NetworkSettings?.Ports?.["5432/tcp"];
+  if (
+    !Array.isArray(ports) ||
+    ports.length !== 1 ||
+    ports[0].HostIp !== "127.0.0.1" ||
+    !/^\d+$/.test(ports[0].HostPort ?? "")
+  )
+    throw new DevError(
+      `Container ${name} must publish PostgreSQL on 127.0.0.1 only.`,
+    );
+  return Number(ports[0].HostPort);
+}
+
+function postgresEnv(secrets) {
+  return [
+    "--env",
+    `POSTGRES_USER=${DEV_DEFAULTS.user}`,
+    "--env",
+    `POSTGRES_PASSWORD=${secrets.databasePassword}`,
+    "--env",
+    `POSTGRES_DB=${DEV_DEFAULTS.database}`,
+  ];
+}
+
+const foreignContainer = (name) =>
+  new DevError(
+    `A Docker container named ${name} exists but was not created by pnpm dev:managed. Rename or remove it first.`,
+  );
+const foreignVolume = (name) =>
+  new DevError(
+    `A Docker volume named ${name} exists but was not created by pnpm dev:managed. Remove or rename it first.`,
+  );
+const ownedByHarness = (labels) => labels?.[LABEL] === "managed";
+
+/**
+ * Starts or reuses the development database. The persistent container is reused when
+ * running, started when stopped, and recreated (keeping its volume) when it publishes
+ * another port or not on 127.0.0.1 only; containers or volumes with the same names
+ * that this script did not label are never touched.
+ *
+ * The throwaway container's removal is registered before `docker run` starts and
+ * waits for it, so a Ctrl+C while it is being created still removes it.
+ */
+export async function ensureDatabase({
+  options,
+  secrets,
+  log,
+  lifecycle,
+  target = DEV_DEFAULTS,
+  run = docker,
+}) {
+  const image = DEV_DEFAULTS.image;
+  if (options.ephemeral) {
+    const name = `atlas-dev-check-${process.pid}-${randomBytes(4).toString("hex")}`;
+    await ensureImage(image, log, lifecycle.signal, run);
+    lifecycle.check();
+    const created = run([
+      "run",
+      "--detach",
+      "--name",
+      name,
+      "--label",
+      `${LABEL}=ephemeral`,
+      // Always a random loopback port, so it never meets the persistent database.
+      "--publish",
+      "127.0.0.1::5432",
+      ...postgresEnv(secrets),
+      image,
+    ]);
+    lifecycle.add(async () => {
+      await created.catch(() => {});
+      if (await inspect("container", name, run))
+        await run(["rm", "--force", "--volumes", name], { timeout: 60000 });
+    });
+    await created;
+    return {
+      container: name,
+      volume: null,
+      port: await loopbackPort(name, run),
+    };
+  }
+  const name = target.container;
+  const volume = target.volume;
+  let container = await inspect("container", name, run);
+  if (container) {
+    if (!ownedByHarness(container.Config?.Labels)) throw foreignContainer(name);
+    const binding = container.HostConfig?.PortBindings?.["5432/tcp"];
+    if (
+      !Array.isArray(binding) ||
+      binding.length !== 1 ||
+      binding[0]?.HostIp !== "127.0.0.1" ||
+      (options.dbPort !== 0 && Number(binding[0]?.HostPort) !== options.dbPort)
+    ) {
+      log(
+        `Recreating ${name} for 127.0.0.1:${options.dbPort || "a free port"}; the data volume ${volume} is kept.`,
+      );
+      // Without --volumes: the named data volume stays.
+      await run(["rm", "--force", name]);
+      container = null;
+    }
+  }
+  if (!container) {
+    const existing = await inspect("volume", volume, run);
+    if (existing && !ownedByHarness(existing.Labels))
+      throw foreignVolume(volume);
+    if (!existing)
+      await run(["volume", "create", "--label", `${LABEL}=managed`, volume]);
+    await ensureImage(image, log, lifecycle.signal, run);
+    lifecycle.check();
+    await withPortHint(
+      run([
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--label",
+        `${LABEL}=managed`,
+        "--publish",
+        `127.0.0.1:${options.dbPort || ""}:5432`,
+        "--volume",
+        `${volume}:/var/lib/postgresql/data`,
+        ...postgresEnv(secrets),
+        image,
+      ]),
+      options.dbPort,
+    );
+  } else if (!container.State?.Running)
+    await withPortHint(run(["start", name]), options.dbPort);
+  return { container: name, volume, port: await loopbackPort(name, run) };
+}
+
+async function withPortHint(command, port) {
+  try {
+    return await command;
+  } catch (error) {
+    if (/port is already allocated|address already in use/i.test(error.message))
+      throw new DevError(
+        `Port ${port} on 127.0.0.1 is already in use, so the development database cannot start. Stop the other service or pass --db-port <n>.`,
+        error,
+      );
+    throw error;
+  }
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function waitForDatabase(connectionString, signal, timeoutMs = 90000) {
+  const { default: pg } = await import("pg");
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (signal?.aborted) throw stoppedError();
+    const client = new pg.Client({
+      connectionString,
+      connectionTimeoutMillis: 2000,
+    });
+    try {
+      await client.connect();
+      await client.query("SELECT 1");
+      return;
+    } catch (error) {
+      if (error?.code === "28P01" || error?.code === "28000")
+        throw new DevError(
+          "The development database refused the stored password. If ~/.atlas-dev/ was deleted or replaced, run `pnpm dev:managed:reset --yes` to start with an empty database.",
+        );
+    } finally {
+      await client.end().catch(() => {});
+    }
+    if (Date.now() > deadline)
+      throw new DevError(
+        `PostgreSQL did not accept connections within ${timeoutMs / 1000} s.`,
+      );
+    await sleep(250);
+  }
+}
+
+// The API key pepper arrived after the first version-1 files were written, so
+// it may be absent; loadSecrets then adds one.
+const secretsValid = (value) =>
+  value?.version === 1 &&
+  typeof value.databasePassword === "string" &&
+  /^[a-f0-9]{48}$/.test(value.databasePassword) &&
+  typeof value.cursorKey === "string" &&
+  /^[A-Za-z0-9_-]{43}$/.test(value.cursorKey) &&
+  (value.apiKeyPepper === undefined ||
+    (typeof value.apiKeyPepper === "string" &&
+      /^[A-Za-z0-9_-]{43}$/.test(value.apiKeyPepper)));
+
+/**
+ * Development secrets in `<stateDir>/secrets.json` (directory 0700, file 0600). A new
+ * file next to an existing database volume would not match its password, so that is
+ * refused with the reset hint instead of failing later.
+ */
+async function loadSecrets(stateDir, { volumeExists }) {
+  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  const file = join(stateDir, "secrets.json");
+  let text = null;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (text !== null) {
+    let value;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      value = null;
+    }
+    if (!secretsValid(value))
+      throw new DevError(
+        `${file} is not a valid development secrets file. Delete it and run \`pnpm dev:managed:reset --yes\`.`,
+      );
+    if (value.apiKeyPepper !== undefined) return value;
+    // A file from before API keys: add a pepper and keep everything else, so
+    // the database password still matches its volume. Written beside the file
+    // and renamed over it, so a crash never leaves a partial secrets file.
+    const upgraded = {
+      ...value,
+      apiKeyPepper: randomBytes(32).toString("base64url"),
+    };
+    const next = `${file}.${randomUUID()}.tmp`;
+    await writeFile(next, JSON.stringify(upgraded, null, 2) + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+    try {
+      await rename(next, file);
+    } catch (error) {
+      await rm(next, { force: true });
+      throw error;
+    }
+    return upgraded;
+  }
+  if (volumeExists)
+    throw new DevError(
+      `The development database volume exists but ${file} is missing, so its password is unknown. Run \`pnpm dev:managed:reset --yes\` to start with an empty database.`,
+    );
+  const value = {
+    version: 1,
+    databasePassword: randomBytes(24).toString("hex"),
+    cursorKey: randomBytes(32).toString("base64url"),
+    apiKeyPepper: randomBytes(32).toString("base64url"),
+  };
+  await writeFile(file, JSON.stringify(value, null, 2) + "\n", {
+    mode: 0o600,
+    flag: "wx",
+  });
+  return value;
+}
+
+/**
+ * The development secrets for this start. For the persistent database the volume is
+ * inspected first: one this script did not label is refused before any file is
+ * written, and an existing volume makes a missing secrets file an error (see
+ * loadSecrets). A throwaway database always gets new secrets in `stateDir`.
+ */
+export async function loadDatabaseSecrets({
+  ephemeral,
+  stateDir,
+  target = DEV_DEFAULTS,
+  run = docker,
+}) {
+  let volumeExists = false;
+  if (!ephemeral) {
+    const volume = await inspect("volume", target.volume, run);
+    if (volume && !ownedByHarness(volume.Labels))
+      throw foreignVolume(target.volume);
+    volumeExists = volume !== null;
+  }
+  return loadSecrets(stateDir, { volumeExists });
+}
+
+/**
+ * The managed server requires a managed build directory. Vite serves the real
+ * frontend, so this one only holds the build marker and a placeholder page for anyone
+ * who opens the internal API port directly. It lives in the per-run directory.
+ */
+async function writeApiPlaceholder(runDir, origin) {
+  const dir = join(runDir, "api-dist");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, ".atlas-managed-build.json"),
+    JSON.stringify({ version: 1, mode: "managed" }) + "\n",
+  );
+  await writeFile(
+    join(dir, "index.html"),
+    `<!doctype html><meta charset="utf-8"><title>Atlas development API</title><p>This is the internal API port of <code>pnpm dev:managed</code>. Open <a href="${origin}/">${origin}</a>.</p>\n`,
+  );
+  return dir;
+}
+
+/**
+ * Rebuilds the private content engine (.managed/content-engine.mjs) the services
+ * validate with, about a second. It runs in a child process because Vite's build
+ * sets NODE_ENV=production in the process that calls it.
+ */
+async function buildContentEngine(signal) {
+  try {
+    await exec(process.execPath, ["scripts/build-managed-engine.mjs"], {
+      cwd: root,
+      env: { ...process.env, NODE_ENV: "production" },
+      timeout: 300000,
+      killSignal: "SIGKILL",
+      maxBuffer: 8_000_000,
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw stoppedError();
+    throw new DevError(
+      `Building the content engine failed: ${String(error.stderr ?? error.message).split("\n")[0]}`,
+      error,
+    );
+  }
+}
+
+/** Both servers must listen on a loopback address only; anything else stops startup. */
+export function requireLoopback(address, name) {
+  if (
+    !address ||
+    typeof address !== "object" ||
+    !["127.0.0.1", "::1"].includes(address.address)
+  )
+    throw new DevError(`The ${name} must listen on a loopback address only.`);
+}
+
+/** Fails fast, before any database work, when the app port is taken. */
+async function requirePortFree(port) {
+  await new Promise((done, fail) => {
+    const server = createNetServer();
+    server.once("error", () =>
+      fail(
+        new DevError(
+          `Port ${port} is in use. Stop the other server or pass --port <n>.`,
+        ),
+      ),
+    );
+    server.listen(port, "localhost", () => server.close(() => done()));
+  });
+}
+
+async function freePort() {
+  return new Promise((done, fail) => {
+    const server = createNetServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+/** Text lines for people, or JSON lines with --json. Never secrets or tokens. */
+function createOutput({ json, verbose }) {
+  const write = (line) => process.stdout.write(line + "\n");
+  const event = (name, fields = {}) =>
+    json ? write(JSON.stringify({ event: name, ...fields })) : undefined;
+  const log = (message) =>
+    json
+      ? write(JSON.stringify({ event: "dev-managed-log", message }))
+      : write(message);
+  const logger = (entry) => {
+    if (!entry || typeof entry !== "object") return;
+    if (json) return write(JSON.stringify(entry));
+    if (entry.event === "request-complete") {
+      if (verbose || entry.status >= 500)
+        write(
+          `api  ${entry.method} ${entry.route} ${entry.status} ${entry.durationMs} ms`,
+        );
+      return;
+    }
+    if (
+      entry.event === "server-started" ||
+      entry.event === "managed-services-composed"
+    )
+      return;
+    const { event: name, requestId: _requestId, ...rest } = entry;
+    // A `request-failed` cause is a list of objects; show it, not "[object Object]".
+    const details = Object.entries(rest)
+      .map(
+        ([key, value]) =>
+          `${key}=${value !== null && typeof value === "object" ? JSON.stringify(value) : value}`,
+      )
+      .join(" ");
+    write(`api  ${name}${details ? ` ${details}` : ""}`);
+  };
+  return { write, event, log, logger, json };
+}
+
+const SEED_FOLDERS = Object.freeze({
+  team: "Architecture",
+  personal: "Deployment designs",
+});
+/**
+ * The two example diagrams the seed imports, named by their starter key: the first two examples
+ * the active organization pack adds, or the first two base examples when it adds none.
+ */
+export function seedImportFiles(layeredContent) {
+  const examples = layeredContent.filter(
+    (item) =>
+      item.key.startsWith("examples/") && !item.key.slice(9).includes("/"),
+  );
+  const added = examples.filter((item) => item.origin === "pack");
+  return (added.length ? added : examples).slice(0, 2);
+}
+export const SEED_PUBLISHED_TITLE = "Atlas hosted mode on a developer Mac";
+// Catalog-free, so it is valid against the empty managed catalog and publishable.
+export const SEED_PUBLISHED_YAML = `diagram: "1"
+title: ${SEED_PUBLISHED_TITLE}
+description: Seed diagram of pnpm dev:managed, published through a proposal and its author's own approval.
+direction: LR
+zones:
+  - id: mac
+    owner: customer
+    title: Developer Mac
+    children:
+      - id: browser
+        title: Browser
+        subtitle: localhost
+      - id: vite
+        title: Vite dev server
+        subtitle: Frontend with hot reload
+      - id: api
+        title: Atlas managed API
+        subtitle: Development sign-in
+      - id: db
+        type: datastore
+        title: PostgreSQL 16
+        subtitle: Docker, loopback only
+flows:
+  - browser -> vite: { label: App and API requests }
+  - vite -> api: { label: Proxied API calls }
+  - api -> db: { label: "Folders, revisions and sessions", kind: data }
+`;
+
+async function* everyItem(list) {
+  let position = null;
+  do {
+    const page = await list(position);
+    yield* page.items;
+    position = page.exhausted ? null : page.nextPosition;
+  } while (position !== null);
+}
+async function findItem(list, predicate) {
+  for await (const item of everyItem(list)) if (predicate(item)) return item;
+  return null;
+}
+
+/**
+ * Example content through the real services, idempotent by name and import receipts:
+ *
+ * - Alex (administrator group) bootstraps the team root "Architecture" and shares it
+ *   with Bea (contributor) and Chris (reader).
+ * - Bea's Personal area gets "Deployment designs", shared with Dana (reader). Two
+ *   workspace examples are imported there with the import service. They reference
+ *   catalog parts that the empty managed catalog does not have, so the import keeps
+ *   them as Bea's private drafts (unchanged import rules).
+ * - A catalog-free diagram in the same folder is published through a proposal and
+ *   Bea's own approval.
+ *
+ * Test users are signed in through the development identity's own sign-in steps and
+ * signed out again afterwards.
+ */
+export async function seedDevelopmentContent({
+  store,
+  provider,
+  clock = Date.now,
+}) {
+  const [
+    { createFolderServices },
+    { createImportServices },
+    { createReviewServices },
+    { createContentServices },
+    { createManagedReadServices },
+    { resolveImportPaths, readBoundedFile },
+  ] = await Promise.all([
+    import("../server/managed/folder-services.mjs"),
+    import("../server/managed/import-services.mjs"),
+    import("../server/managed/review-services.mjs"),
+    import("../server/managed/content-services.mjs"),
+    import("../server/managed/read-services.mjs"),
+    import("./import-managed.mjs"),
+  ]);
+  const tenantId = provider.tenantId;
+  const person = (key) => provider.users.find((u) => u.key === key);
+  const alex = person("alex"),
+    bea = person("bea"),
+    chris = person("chris"),
+    dana = person("dana");
+  const settings = { store, clock, tenantId };
+  const reads = createManagedReadServices(settings);
+  const folders = createFolderServices({
+    ...settings,
+    directory: provider.principals(),
+    administratorEvidence: provider.administratorEvidence,
+  });
+  const imports = createImportServices(settings);
+  const review = createReviewServices(settings);
+  const content = createContentServices(settings);
+  const selection = (u) => ({ type: "user", tenantId, objectId: u.objectId });
+  const grant = (u, role) => ({ principal: selection(u), role });
+  const requestId = () => `dev-seed-${randomUUID()}`;
+  const summary = {};
+  const sessions = [];
+  try {
+    const alexSession = await provider.signIn(alex.objectId);
+    sessions.push(alexSession);
+    const beaSession = await provider.signIn(bea.objectId);
+    sessions.push(beaSession);
+
+    let actor = await alexSession.actor();
+    let team = await findItem(
+      (position) => reads.shared({ actor, position, limit: 50 }),
+      (f) =>
+        f.name === SEED_FOLDERS.team &&
+        f.parentId === null &&
+        f.ownerIds.includes(actor.id),
+    );
+    summary.team = team ? "existing" : "created";
+    if (!team)
+      team = (
+        await folders.create({
+          actor,
+          input: {
+            parentId: null,
+            name: SEED_FOLDERS.team,
+            accessMode: "restricted",
+            owners: [selection(alex)],
+            grants: [
+              grant(alex, "folder-owner"),
+              grant(bea, "contributor"),
+              grant(chris, "reader"),
+            ],
+          },
+          requestId: requestId(),
+        })
+      ).value;
+
+    actor = await beaSession.actor();
+    const personalRoot = (
+      await folders.ensurePersonalRoot({ actor, requestId: requestId() })
+    ).value;
+    let designs = await findItem(
+      (position) => reads.personal({ actor, position, limit: 50 }),
+      (f) => f.name === SEED_FOLDERS.personal,
+    );
+    summary.personalFolder = designs ? "existing" : "created";
+    if (!designs)
+      designs = (
+        await folders.create({
+          actor,
+          input: {
+            parentId: personalRoot.id,
+            name: SEED_FOLDERS.personal,
+            accessMode: "inherited",
+            grants: [grant(dana, "reader")],
+          },
+          requestId: requestId(),
+        })
+      ).value;
+
+    // Read-only: bounded reads of two example files, each inside its own layer folder (the
+    // base workspace/ or the pack's starter folder).
+    const items = [];
+    for (const example of seedImportFiles(
+      layeredStarterContent({ root, pack: loadOrganizationPack({ root }) }),
+    )) {
+      const layer = example.file.slice(0, -example.key.length);
+      const [file] = await resolveImportPaths(layer, [example.key], layer);
+      items.push({
+        path: file.path,
+        bytes: await readBoundedFile(file.absolute, file.display),
+      });
+    }
+    actor = await beaSession.actor();
+    const imported = await imports.apply({
+      actor,
+      folderId: designs.id,
+      items,
+      requestId: requestId(),
+    });
+    // A re-run reports `skip-identical` (import receipts make it idempotent).
+    summary.imports = imported.items.map((item) => ({
+      path: item.sourcePath,
+      action: item.action,
+      result: item.result,
+      disposition: item.disposition ?? null,
+    }));
+
+    actor = await beaSession.actor();
+    let published = await findItem(
+      (position) =>
+        reads.scan({
+          actor,
+          collection: "documents",
+          filters: { visibility: "shared", folderId: designs.id },
+          position,
+          limit: 50,
+        }),
+      (d) => d.title === SEED_PUBLISHED_TITLE,
+    );
+    if (!published)
+      published = (
+        await content.create({
+          actor,
+          input: {
+            folderId: designs.id,
+            title: SEED_PUBLISHED_TITLE,
+            kind: "diagram",
+            yaml: SEED_PUBLISHED_YAML,
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: requestId(),
+        })
+      ).value;
+    summary.publication = published.publicationId ? "existing" : "created";
+    if (!published.publicationId) {
+      const proposal = await review.submit({
+        actor,
+        input: {
+          targetDocumentId: published.id,
+          submittedDocumentId: published.id,
+          submittedRevisionId: published.headRevisionId,
+          expectedPublicationId: null,
+          summary: "First publication (development seed).",
+        },
+        requestId: requestId(),
+      });
+      const current = await review.proposal({
+        actor,
+        proposalId: proposal.id,
+      });
+      await review.approve({
+        actor,
+        proposalId: proposal.id,
+        input: {
+          expectedPublicationId: null,
+          submittedRevisionId: published.headRevisionId,
+          comment: "Approved by its author (development seed).",
+        },
+        ifMatch: current.etag,
+        idempotencyKey: randomUUID(),
+        requestId: requestId(),
+      });
+    }
+    return summary;
+  } finally {
+    for (const session of sessions) await session.signOut().catch(() => {});
+  }
+}
+
+function developmentSignIn(provider) {
+  return {
+    name: "atlas-development-sign-in",
+    // Runs before Vite's own middleware (and its proxy), like the local plugins do.
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        provider.handleRequest(req, res).then((handled) => {
+          if (!handled) next();
+        }, next);
+      });
+    },
+  };
+}
+
+/**
+ * Server options of the harness's Vite. It serves the repository root like `pnpm dev:local`
+ * does, so `fs.deny` keeps the harness's own directories out (they also live outside
+ * the root), and CORS is off: the app is same-origin through the proxy, and no other
+ * localhost page may read what this server returns.
+ */
+export function devViteServerOptions({ port, apiPort }) {
+  return {
+    host: "localhost",
+    port,
+    strictPort: true,
+    cors: false,
+    fs: { deny: [...VITE_FS_DENY] },
+    proxy: {
+      [PROXY_PATTERN]: {
+        target: `http://127.0.0.1:${apiPort}`,
+        // Keep Host, Origin, cookies and redirects exactly as the browser sent them.
+        changeOrigin: false,
+        xfwd: false,
+        ws: false,
+      },
+    },
+  };
+}
+
+/**
+ * Creates the Vite dev server without the shutdown handlers Vite installs for itself
+ * (SIGTERM and, outside CI, the end of stdin). They close only Vite and then exit the
+ * process, before the harness has stopped the API server or removed a throwaway
+ * database; the harness's own Ctrl+C/SIGTERM handling stays the only one.
+ */
+export async function createDevViteServer(createServer, config) {
+  const before = new Set(process.listeners("SIGTERM"));
+  const vite = await createServer(config);
+  for (const listener of process.listeners("SIGTERM")) {
+    if (before.has(listener)) continue;
+    process.off("SIGTERM", listener);
+    // Vite registers the same callback for stdin's end, unless CI is "true".
+    if (process.env.CI !== "true") process.stdin.off("end", listener);
+  }
+  return vite;
+}
+
+async function startVite({ provider, port, apiPort, json }) {
+  const [{ createServer }, { default: react }, { default: tailwindcss }] =
+    await Promise.all([
+      import("vite"),
+      import("@vitejs/plugin-react"),
+      import("@tailwindcss/vite"),
+    ]);
+  const [{ managedBuildBoundary }, { atlasViewer }, { atlasPack }] =
+    await Promise.all([
+      import("./build-managed.mjs"),
+      import("../server/viewer-plugin.mjs"),
+      import("../server/organization-pack-plugin.mjs"),
+    ]);
+  const vite = await createDevViteServer(createServer, {
+    root,
+    configFile: false,
+    envFile: false,
+    // Separate from pnpm dev:local's cache: different plugins, and both may run at once.
+    cacheDir: DEV_DEFAULTS.viteCacheDir,
+    optimizeDeps: { include: ["@elabs-ai/components-editor/markdown"] },
+    plugins: [
+      developmentSignIn(provider),
+      // The managed image's frontend: no workspace seed, filesystem catalog or dev views.
+      managedBuildBoundary(),
+      atlasPack(),
+      react(),
+      tailwindcss(),
+      atlasViewer(),
+    ],
+    server: devViteServerOptions({ port, apiPort }),
+    clearScreen: false,
+    logLevel: json ? "warn" : "info",
+  });
+  try {
+    await vite.listen();
+  } catch (error) {
+    await vite.close().catch(() => {});
+    if (error?.code === "EADDRINUSE" || /in use/i.test(String(error?.message)))
+      throw new DevError(
+        `Port ${port} is in use. Stop the other server or pass --port <n>.`,
+      );
+    throw error;
+  }
+  return vite;
+}
+
+function banner({ origin, database, provider, seed, output }) {
+  const width = Math.max(...provider.users.map((u) => u.displayName.length));
+  const lines = [
+    "",
+    "Atlas hosted mode (development) is running.",
+    "",
+    `  App        ${origin}`,
+    `  Database   PostgreSQL 16 in Docker container ${database.container} (127.0.0.1:${database.port}${database.volume ? `, volume ${database.volume}` : ""})`,
+    "",
+    "  Open the app in Chrome. Safari drops the secure sign-in cookies on",
+    "  http://localhost, so it cannot sign in.",
+    "",
+    "  Test users (choose one on the sign-in page; share with the directory object ID):",
+    ...provider.users.map(
+      (u) =>
+        `    ${u.displayName.padEnd(width)}  ${u.objectId}  ${u.key === "alex" ? "administrator" : "employee"}`,
+    ),
+    "",
+  ];
+  if (seed)
+    lines.push(
+      `  Example content: team folder "${SEED_FOLDERS.team}" (Alex owner, Bea contributor, Chris reader);`,
+      `  Bea's Personal folder "${SEED_FOLDERS.personal}" shared with Dana (reader), holding two imported`,
+      `  workspace examples and the published diagram "${SEED_PUBLISHED_TITLE}".`,
+      "",
+    );
+  lines.push(
+    "  Ctrl+C stops the app and the API server. The database keeps running;",
+    "  `pnpm dev:managed:reset --yes` deletes it. The retiring file-based local mode is `pnpm dev:local`.",
+    "",
+  );
+  for (const line of lines) output.write(line);
+}
+
+/**
+ * Cleanup stack shared by startup and Ctrl+C. Cleanups run in reverse order; one
+ * registered after `stop` began (a resource whose creation was still in flight)
+ * runs at once. `interrupt` (Ctrl+C) makes the next `check` end startup and aborts
+ * `signal`, which long steps that create nothing (image download, waiting for the
+ * database, building the content engine) obey at once.
+ */
+export function createLifecycle() {
+  const cleanups = [];
+  const controller = new AbortController();
+  let stopped = false;
+  let chain = Promise.resolve();
+  const drain = async () => {
+    const failures = [];
+    while (cleanups.length)
+      await cleanups
+        .pop()()
+        .catch((error) => failures.push(error));
+    if (failures.length) throw failures[0];
+  };
+  const interrupt = () => {
+    if (!controller.signal.aborted) controller.abort(stoppedError());
+  };
+  return {
+    add(cleanup) {
+      cleanups.push(cleanup);
+      if (stopped) chain = chain.then(drain, drain);
+    },
+    interrupt,
+    check() {
+      if (stopped || controller.signal.aborted) throw stoppedError();
+    },
+    get interrupted() {
+      return controller.signal.aborted;
+    },
+    get signal() {
+      return controller.signal;
+    },
+    get stopped() {
+      return stopped;
+    },
+    /** Resolves once every cleanup registered so far has run. */
+    stop() {
+      stopped = true;
+      interrupt();
+      chain = chain.then(drain, drain);
+      return chain;
+    },
+  };
+}
+
+/**
+ * Decides what a Ctrl+C (or SIGTERM) means. The first one stops; pnpm forwards the
+ * terminal's Ctrl+C to its script, so the same key press can arrive twice, and a
+ * repeat within `sameWithinMs` is ignored. A later one forces the exit.
+ */
+export function createInterruptPolicy({
+  sameWithinMs = 1000,
+  clock = Date.now,
+} = {}) {
+  let first = null;
+  return () => {
+    const now = clock();
+    if (first === null) {
+      first = now;
+      return "stop";
+    }
+    return now - first < sameWithinMs ? "ignore" : "force";
+  };
+}
+
+/**
+ * DG-357: stages the starter content Home's "Add starter content" seeds (`stageStarterContent`)
+ * for the pack `env` chooses, into that pack's own folder `<managedDir>/dev-starter-content-<pack
+ * id>` (by default below the checkout's `.managed/`). Two dev servers with different packs in one
+ * checkout never share it: one folder for all made the later start's pack replace what the
+ * earlier server seeds. Run it in the process whose pack it stages, as `pnpm dev` does: the
+ * theme values are the pack the process loaded. Returns `{ packId, directory }`.
+ */
+export async function stageDevStarterContent({
+  root,
+  env = process.env,
+  managedDir = join(root, ".managed"),
+}) {
+  const packId = loadOrganizationPack({ root, env, log: null }).id;
+  const directory = join(managedDir, `dev-starter-content-${packId}`);
+  await (
+    await import("./build-managed.mjs")
+  ).stageStarterContent({ from: root, outDir: directory, env });
+  return { packId, directory };
+}
+
+/**
+ * Starts database, managed server and Vite. Returns `{ origin, apiPort, database }`;
+ * `lifecycle.stop()` closes Vite and the managed server (and, with --ephemeral,
+ * removes the throwaway container and state directory). The persistent database
+ * keeps running. `target` names the persistent database (see requireDevTarget); the
+ * command line always uses DEV_DEFAULTS.
+ */
+export async function startDevManaged(
+  options,
+  output = createOutput(options),
+  lifecycle = createLifecycle(),
+  { target: requested = DEV_DEFAULTS } = {},
+) {
+  const cleanups = { push: (cleanup) => lifecycle.add(cleanup) };
+  // The check names throwaway containers after this process (see ensureDatabase).
+  output.event("dev-managed-starting", { pid: process.pid });
+  try {
+    if (process.env.NODE_ENV === "production")
+      throw new DevError(
+        "pnpm dev:managed never runs with NODE_ENV=production. Unset it and try again.",
+      );
+    const target = requireDevTarget(requested);
+    if (options.port !== 0) await requirePortFree(options.port);
+    await requireDocker(lifecycle.signal);
+    lifecycle.check();
+    // Per run, removed on exit: the API placeholder and, with --ephemeral, the secrets.
+    const runDir = await mkdtemp(join(tmpdir(), RUN_DIR_PREFIX));
+    cleanups.push(() => rm(runDir, { recursive: true, force: true }));
+    const stateDir = options.ephemeral ? runDir : target.stateDir;
+    const secrets = await loadDatabaseSecrets({
+      ephemeral: options.ephemeral,
+      stateDir,
+      target,
+    });
+    lifecycle.check();
+    output.log("Starting the development database...");
+    const database = await ensureDatabase({
+      options,
+      secrets,
+      log: output.log,
+      lifecycle,
+      target,
+    });
+    output.event("dev-managed-database", {
+      container: database.container,
+      port: database.port,
+    });
+    lifecycle.check();
+    const connectionString = `postgresql://${DEV_DEFAULTS.user}:${secrets.databasePassword}@127.0.0.1:${database.port}/${DEV_DEFAULTS.database}`;
+    await waitForDatabase(connectionString, lifecycle.signal);
+    lifecycle.check();
+    const { migrateManaged } = await import("./migrate-managed.mjs");
+    let migration;
+    try {
+      migration = await migrateManaged({ connectionString, ssl: false });
+    } catch (error) {
+      throw new DevError(
+        `Database migration failed (${error?.code ?? "unknown"}).${error?.code === "migration-checksum-drift" ? " The development database was migrated by another checkout or branch; run `pnpm dev:managed:reset --yes` to start over." : ""}`,
+        error,
+      );
+    }
+    output.event("dev-managed-migrated", migration);
+    lifecycle.check();
+    await buildContentEngine(lifecycle.signal);
+    lifecycle.check();
+
+    const port = options.port === 0 ? await freePort() : options.port;
+    const origin = `http://localhost:${port}`;
+    const listenHost = "127.0.0.1";
+    // Set only here, for this process: the development provider refuses to load without it.
+    process.env.ATLAS_DEV_IDENTITY = "1";
+    const { createDevelopmentIdentityProvider } =
+      await import("../server/managed/dev-identity.mjs");
+    const provider = createDevelopmentIdentityProvider({
+      listenHost,
+      origin,
+      logger: output.logger,
+    });
+    const [
+      { createPostgresStore },
+      { composeManagedServices },
+      { createStarterContentServices },
+    ] = await Promise.all([
+      import("../server/managed/postgres.mjs"),
+      import("../server/managed/composition.mjs"),
+      import("../server/managed/starter-content-services.mjs"),
+    ]);
+    // DG-109 step 2b and DG-263: Home's "Add starter content" seeds what an image carries
+    // as `starter-content/`. A source checkout has none, so the same staging the image
+    // build runs (`stageStarterContent`: the starter YAML of `workspace/<group>/` and the
+    // Atlas project with its generated releases document) writes it below `.managed/`, in
+    // the active pack's own folder (`stageDevStarterContent`).
+    const { directory: starterRoot } = await stageDevStarterContent({ root });
+    const store = createPostgresStore({ connectionString, ssl: false });
+    cleanups.push(() => store.close());
+    if (!(await store.ready()))
+      throw new DevError(
+        "The development database schema is not ready after migration. Run `pnpm dev:managed:reset --yes`.",
+      );
+    // DG-347: the organization pack's icon sets live in its own folder here; the build merges
+    // them into the frontend's `icons/`.
+    const composed = composeManagedServices({
+      // DG-259: the shipped catalog icons, served by Vite from `public/` here.
+      iconRoot: [
+        join(root, "public", "icons"),
+        join(loadOrganizationPack({ root }).directory, "icons"),
+      ],
+      services: {
+        store: null,
+        identity: provider.identityInput,
+        cursorKeys: `dev:${secrets.cursorKey}`,
+        apiKeyPepper: secrets.apiKeyPepper,
+        // The hosted MCP operator switch (ATLAS_MCP_ENABLED), on here for
+        // local testing; real deployments keep it off until G-HOSTED-MCP.
+        mcpEnabled: true,
+        // DG-338: the change stream's server setting
+        // (ATLAS_EVENT_STREAM_ENABLED), on here; real deployments keep it
+        // off until the DG-339 event-time step closes the pre-grant gap.
+        eventStreamEnabled: true,
+        // DG-308: the GitHub API base for feedback filing, as `config.mjs` reads it on a
+        // deployment. The hosted walk sets it to its loopback fake GitHub; the composition
+        // accepts nothing but the real API or a loopback http origin.
+        feedbackGitHubApi: process.env.ATLAS_FEEDBACK_GITHUB_API_URL || null,
+      },
+      logger: output.logger,
+      seams: {
+        store,
+        identityProvider: provider,
+        administratorEvidence: provider.administratorEvidence,
+        // The staged starter content above: without it the action created three empty
+        // folders and completed for good.
+        createStarterContentServices: (config) =>
+          createStarterContentServices({
+            ...config,
+            root: starterRoot,
+          }),
+      },
+    });
+    cleanups.push(() => composed.close());
+    if (
+      composed.status.identity !== "configured" ||
+      composed.status.cursors !== "configured" ||
+      composed.status.mcp !== "enabled"
+    )
+      throw new DevError("The managed services did not compose.");
+    // DG-108: as the managed server's own start (`composeFromConfig`) and the local stack do,
+    // an empty tenant catalog is filled from the release once, before the content that refers
+    // to it. Without it hosted catalog edits answer 503; a failure only logs a code.
+    await composed.seedCatalog().catch(() => {});
+    // DG-245: as the managed server's own start, search index rows for documents an older
+    // development database holds; it never throws.
+    await composed.indexSearchText();
+    // DG-217: as the managed server's own start, the daily jobs (statistics rollup catch-up,
+    // then once per UTC day) in the background; a failing job only logs a code.
+    void composed.startDailyJobs();
+
+    lifecycle.check();
+    let seed = null;
+    if (options.seed) {
+      output.log("Creating example content...");
+      try {
+        seed = await seedDevelopmentContent({ store, provider });
+      } catch (error) {
+        throw new DevError(
+          `Creating the example content failed (${error?.code ?? error?.name ?? "unknown"}). Start with --no-seed, or run \`pnpm dev:managed:reset --yes\` for an empty database.`,
+          error,
+        );
+      }
+      output.event("dev-managed-seeded", { seed });
+    }
+    lifecycle.check();
+
+    const [{ startManagedServer }, { shutdownManagedServer }] =
+      await Promise.all([
+        import("../server/managed/start.mjs"),
+        import("../server/managed/app.mjs"),
+      ]);
+    const server = await startManagedServer({
+      config: {
+        host: listenHost,
+        port: 0,
+        distDir: await writeApiPlaceholder(runDir, origin),
+        releaseVersion: "dev",
+        releaseCommit: null,
+      },
+      logger: output.logger,
+      dependencies: composed.dependencies,
+    });
+    cleanups.push(() => shutdownManagedServer(server, { graceMs: 3000 }));
+    requireLoopback(server.address(), "API server");
+    const apiPort = server.address().port;
+    const vite = await startVite({
+      provider,
+      port,
+      apiPort,
+      json: output.json,
+    });
+    cleanups.push(() => vite.close());
+    requireLoopback(vite.httpServer?.address(), "app server");
+    lifecycle.check();
+
+    if (output.json)
+      output.event("dev-managed-ready", {
+        origin,
+        apiOrigin: `http://${listenHost}:${apiPort}`,
+        stateDir,
+        database: { container: database.container, port: database.port },
+        users: provider.users.map((u) => ({
+          key: u.key,
+          displayName: u.displayName,
+          objectId: u.objectId,
+        })),
+        seed,
+      });
+    else banner({ origin, database, provider, seed: options.seed, output });
+    return { origin, apiPort, database };
+  } catch (error) {
+    await lifecycle.stop().catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * `pnpm dev:managed:reset --yes`: removes only this script's container and volume
+ * (`target`, DEV_DEFAULTS from the command line). The secrets file stays; the next
+ * start creates an empty database with the same password.
+ */
+export async function resetDevManaged(
+  options,
+  output = createOutput(options),
+  { target: requested = DEV_DEFAULTS, run = docker } = {},
+) {
+  const { container, volume } = requireDevTarget(requested);
+  if (!options.yes) {
+    output.write(
+      `This deletes the Docker container ${container} and the volume ${volume}: every folder, diagram and session of the development database. Run again with --yes to confirm.`,
+    );
+    return false;
+  }
+  await requireDocker(undefined, run);
+  const existing = await inspect("container", container, run);
+  if (existing && !ownedByHarness(existing.Config?.Labels))
+    throw new DevError(
+      `The container ${container} was not created by pnpm dev:managed; it was left alone.`,
+    );
+  if (existing) await run(["rm", "--force", container]);
+  const data = await inspect("volume", volume, run);
+  if (data && !ownedByHarness(data.Labels))
+    throw new DevError(
+      `The volume ${volume} was not created by pnpm dev:managed; it was left alone.`,
+    );
+  if (data) await run(["volume", "rm", volume]);
+  output.write(
+    existing || data
+      ? `Deleted ${[existing && `container ${container}`, data && `volume ${volume}`].filter(Boolean).join(" and ")}. The next pnpm dev:managed starts with an empty database.`
+      : "Nothing to delete: the development database does not exist.",
+  );
+  return true;
+}
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseDevArgs(argv);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 2;
+    return;
+  }
+  if (options.help) {
+    console.log(USAGE);
+    return;
+  }
+  const output = createOutput(options);
+  if (options.reset) {
+    try {
+      process.exitCode = (await resetDevManaged(options, output)) ? 0 : 1;
+    } catch (error) {
+      console.error(
+        error instanceof DevError ? error.message : "Reset failed.",
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
+  const lifecycle = createLifecycle();
+  const interruptPolicy = createInterruptPolicy();
+  let interrupted = false;
+  let startup = Promise.resolve();
+  const shutdown = () => {
+    const action = interruptPolicy();
+    if (action === "ignore") return;
+    if (action === "force") {
+      console.error("Stopped at once; the cleanup was skipped.");
+      process.exit(130);
+    }
+    interrupted = true;
+    // Startup ends at its next step; downloads and waits end at once.
+    lifecycle.interrupt();
+    output.log(
+      "Stopping the app and the API server... (Ctrl+C again skips the cleanup)",
+    );
+    // Let an interrupted startup unwind (bounded), so a resource it was still
+    // creating is cleaned up too.
+    Promise.race([startup.catch(() => {}), sleep(10000)])
+      .then(() => lifecycle.stop())
+      .then(
+        () => {
+          if (output.json) output.event("dev-managed-stopped");
+          else
+            output.write(
+              options.ephemeral
+                ? "Stopped; the throwaway database was removed."
+                : "Stopped. The development database is still running; `pnpm dev:managed:reset --yes` deletes it.",
+            );
+          process.exit(0);
+        },
+        (error) => {
+          console.error(failureMessage(error));
+          process.exit(1);
+        },
+      );
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+  try {
+    startup = startDevManaged(options, output, lifecycle);
+    await startup;
+  } catch (error) {
+    // Interrupted startup: the shutdown handler exits once cleanup is done.
+    if (interrupted) return;
+    if (output.json)
+      output.event("dev-managed-failed", { message: failureMessage(error) });
+    else console.error(failureMessage(error));
+    process.exit(1);
+  }
+}
+
+/** Printable failure text; a connection string never reaches the terminal. */
+export function failureMessage(error) {
+  const message =
+    error instanceof DevError ||
+    error?.name === "DevelopmentIdentityRefusedError"
+      ? error.message
+      : `pnpm dev:managed failed: ${error?.message ?? error}`;
+  return message.replace(
+    /postgres(?:ql)?:\/\/[^\s@]*@/gi,
+    "postgresql://[redacted]@",
+  );
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+)
+  await main(process.argv.slice(2));

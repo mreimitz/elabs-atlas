@@ -1,0 +1,4 @@
+# Probe: dialect 2 without kind (unsupported before D1).
+diagram: "2"
+nodes:
+  - id: api

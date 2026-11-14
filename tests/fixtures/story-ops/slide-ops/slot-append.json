@@ -1,0 +1,18 @@
+{
+  "description": "Append a block to the default region after its last line.",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "appendSlot",
+      "slideId": "s-second",
+      "region": null,
+      "body": "- A third point"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slot-append.after.md",
+  "previews": [
+    "Slide s-second: the default region gains a block."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "changes"
+}

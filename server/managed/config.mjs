@@ -1,0 +1,211 @@
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+
+const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
+
+const identityNumbers = Object.freeze({
+  absoluteSessionMs: "ATLAS_SESSION_ABSOLUTE_MS",
+  idleSessionMs: "ATLAS_SESSION_IDLE_MS",
+  evidenceMaxAgeMs: "ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS",
+  attemptTtlMs: "ATLAS_LOGIN_ATTEMPT_TTL_MS",
+  networkTimeoutMs: "ATLAS_IDENTITY_NETWORK_TIMEOUT_MS",
+  maxGraphPages: "ATLAS_GRAPH_MAX_PAGES",
+  maxGraphResults: "ATLAS_GRAPH_MAX_RESULTS",
+  maxGraphResponseBytes: "ATLAS_GRAPH_MAX_RESPONSE_BYTES",
+});
+const identityStrings = Object.freeze({
+  origin: "ATLAS_PUBLIC_ORIGIN",
+  tenantId: "ATLAS_ENTRA_TENANT_ID",
+  clientId: "ATLAS_ENTRA_CLIENT_ID",
+  clientSecret: "ATLAS_ENTRA_CLIENT_SECRET",
+  membershipMode: "ATLAS_ENTRA_MEMBERSHIP_MODE",
+  readinessObjectId: "ATLAS_ENTRA_READINESS_OBJECT_ID",
+  directoryAccess: "ATLAS_ENTRA_DIRECTORY_ACCESS",
+});
+const groupVariable = "ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS";
+/** Every variable that selects managed identity; see docs/managed-identity.md. */
+export const IDENTITY_ENVIRONMENT = Object.freeze([
+  ...Object.values(identityStrings),
+  groupVariable,
+  ...Object.values(identityNumbers),
+]);
+/**
+ * Principal (people) search for the sharing dialog (DG-74): exactly `true`
+ * turns on Microsoft Graph name search over eligible employees; any other
+ * value, or none, leaves it off and the search route answers 503. Read only
+ * together with the identity variables above (it never selects identity on
+ * its own). Group search stays off: no variable declares a group read
+ * permission. Not a secret; the Graph permissions it needs are listed in
+ * docs/managed-identity.md (G-IDENTITY).
+ */
+export const PRINCIPAL_SEARCH_ENVIRONMENT = "ATLAS_ENTRA_PRINCIPAL_SEARCH";
+/**
+ * Public pagination cursor keyring (`keyId:base64url32[,…]`, current first).
+ * A deployment secret; composition parses it and keeps readiness 503 and
+ * the domain routes refused when it is absent or invalid.
+ */
+export const CURSOR_ENVIRONMENT = "ATLAS_CURSOR_KEYS";
+/**
+ * Personal API key pepper: canonical base64url of at least 32 random bytes,
+ * the HMAC key of every stored API key hash (api-keys.mjs). A deployment
+ * secret; composition decodes it with `apiKeyPepperFrom` and reports only
+ * its status. Absent or invalid, key routes answer 503 and key
+ * authentication refuses. Replacing it invalidates every existing key.
+ */
+export const API_KEY_ENVIRONMENT = "ATLAS_API_KEY_PEPPER";
+/**
+ * Operator switch of the hosted MCP endpoint (DG-82, owner decision
+ * 2026-10-04): exactly `true` turns `/mcp` on; any other value, or none,
+ * leaves it off, so a deployment serves MCP only when its operator chose
+ * to. Off, composition builds no MCP adapter and `/mcp` answers 503
+ * `mcp-disabled` before any credential is read; the personal API key
+ * routes are unaffected. Not a secret. It stays off on real deployments
+ * until G-HOSTED-MCP is recorded; `pnpm dev:managed` turns it on.
+ */
+export const MCP_ENVIRONMENT = "ATLAS_MCP_ENABLED";
+/**
+ * Server setting of the change stream (DG-338, `GET /api/v1/events`):
+ * exactly `true` turns it on; any other value, or none, leaves it off.
+ * Off, composition builds no stream hub and the route answers 503
+ * `events-disabled` before any credential is read. Not a secret. It stays
+ * off on real deployments until the DG-339 event-time step closes the
+ * pre-grant gap (owner decision 2026-11-12);
+ * `pnpm dev:managed` (and so `pnpm dev`) turns it on.
+ */
+export const EVENT_STREAM_ENVIRONMENT = "ATLAS_EVENT_STREAM_ENABLED";
+/**
+ * DG-308: the GitHub API base URL the feedback filing calls, for tests
+ * only. Unset means `https://api.github.com`; composition accepts nothing
+ * but that or a loopback `http://` origin (feedback-github.mjs
+ * `githubApiBase`) and otherwise disables filing. Not a secret.
+ */
+export const FEEDBACK_GITHUB_API_ENVIRONMENT = "ATLAS_FEEDBACK_GITHUB_API_URL";
+/**
+ * DG-226 private render service (owner decision 2026-11-06): its base URL
+ * (`http(s)://host[:port]`, no path; the service has no public ingress) and
+ * the bearer token the web server presents to it (a deployment secret, 32 to
+ * 512 visible ASCII characters). Both or neither; composition validates them
+ * (render-service-client.mjs). Absent or invalid, every render feature
+ * answers 503 `render-unavailable` and grant-authenticated reads are refused;
+ * the web server's readiness never depends on them. Render grants are sealed
+ * under ATLAS_CURSOR_KEYS with their own subkeys (render-grant.mjs), so they
+ * add no key of their own.
+ */
+export const RENDER_SERVICE_ENVIRONMENT = Object.freeze({
+  url: "ATLAS_RENDER_SERVICE_URL",
+  token: "ATLAS_RENDER_SERVICE_TOKEN",
+});
+/** Every variable that selects the managed PostgreSQL store. */
+export const STORE_ENVIRONMENT = Object.freeze([
+  "ATLAS_DATABASE_URL",
+  "ATLAS_DATABASE_TLS",
+  "ATLAS_DATABASE_POOL_MAX",
+]);
+
+const present = (value) => typeof value === "string" && value !== "";
+// Strict decimal parsing. Anything else becomes NaN so validation fails closed.
+const integer = (value) =>
+  typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value)
+    ? Number(value)
+    : Number.NaN;
+
+/**
+ * Raw, unvalidated service inputs. Composition validates them and keeps
+ * readiness and protected routes closed when they are absent or invalid.
+ * Parsing never throws, so bad identity or database settings cannot stop
+ * liveness, and no setting selects a test issuer or local filesystem access.
+ */
+function servicesFrom(env) {
+  const store = STORE_ENVIRONMENT.some((name) => present(env[name]))
+    ? {
+        connectionString: env.ATLAS_DATABASE_URL ?? "",
+        tls: env.ATLAS_DATABASE_TLS ?? "verify",
+        poolMax: present(env.ATLAS_DATABASE_POOL_MAX)
+          ? integer(env.ATLAS_DATABASE_POOL_MAX)
+          : undefined,
+      }
+    : null;
+  let identity = null;
+  if (IDENTITY_ENVIRONMENT.some((name) => present(env[name]))) {
+    identity = {};
+    for (const [key, name] of Object.entries(identityStrings))
+      identity[key] = env[name];
+    // Unset or empty directory access means the default (`application`).
+    if (!present(identity.directoryAccess)) delete identity.directoryAccess;
+    identity.callbackUrl = present(env.ATLAS_PUBLIC_ORIGIN)
+      ? `${env.ATLAS_PUBLIC_ORIGIN}/api/auth/callback`
+      : undefined;
+    identity.eligibilityGroupIds = present(env[groupVariable])
+      ? env[groupVariable].split(",").map((id) => id.trim())
+      : [];
+    for (const [key, name] of Object.entries(identityNumbers))
+      identity[key] = integer(env[name]);
+    // Exactly "true"; anything else fails closed to no search.
+    if (env[PRINCIPAL_SEARCH_ENVIRONMENT] === "true")
+      identity.search = { enabled: true, groupReadPermission: null };
+  }
+  const cursorKeys = present(env[CURSOR_ENVIRONMENT])
+    ? env[CURSOR_ENVIRONMENT]
+    : null;
+  const apiKeyPepper = present(env[API_KEY_ENVIRONMENT])
+    ? env[API_KEY_ENVIRONMENT]
+    : null;
+  // Exactly "true"; anything else fails closed to off.
+  const mcpEnabled = env[MCP_ENVIRONMENT] === "true";
+  const eventStreamEnabled = env[EVENT_STREAM_ENVIRONMENT] === "true";
+  const feedbackGitHubApi = present(env[FEEDBACK_GITHUB_API_ENVIRONMENT])
+    ? env[FEEDBACK_GITHUB_API_ENVIRONMENT]
+    : null;
+  const renderService = Object.values(RENDER_SERVICE_ENVIRONMENT).some((name) =>
+    present(env[name]),
+  )
+    ? {
+        url: env[RENDER_SERVICE_ENVIRONMENT.url] ?? "",
+        token: env[RENDER_SERVICE_ENVIRONMENT.token] ?? "",
+      }
+    : null;
+  return Object.freeze({
+    store,
+    identity,
+    cursorKeys,
+    apiKeyPepper,
+    mcpEnabled,
+    eventStreamEnabled,
+    feedbackGitHubApi,
+    renderService,
+  });
+}
+
+/** Environment config is deployment metadata, never identity or readiness proof. */
+export function loadManagedConfig(env = process.env) {
+  const host = env.ATLAS_HOST ?? "127.0.0.1";
+  const portText = env.PORT ?? "5181";
+  if (!/^[a-zA-Z0-9.:-]{1,253}$/.test(host))
+    throw new Error("Invalid ATLAS_HOST configuration.");
+  if (!/^\d{1,5}$/.test(portText) || +portText < 1 || +portText > 65535)
+    throw new Error("Invalid PORT configuration.");
+  const distDir = env.ATLAS_DIST_DIR ?? defaultDist;
+  if (typeof distDir !== "string" || !distDir || distDir.includes("\0"))
+    throw new Error("Invalid ATLAS_DIST_DIR configuration.");
+  function metadata(name) {
+    const value = env[name];
+    if (value === undefined || value === "") return null;
+    if (!/^[a-zA-Z0-9._+-]{1,128}$/.test(value))
+      throw new Error("Invalid release metadata configuration.");
+    return value;
+  }
+  const config = {
+    host,
+    port: +portText,
+    distDir: resolve(distDir),
+    releaseVersion: metadata("ATLAS_RELEASE_VERSION"),
+    releaseCommit: metadata("ATLAS_RELEASE_COMMIT"),
+  };
+  // Non-enumerable: service inputs carry secrets and must never be serialized,
+  // spread into logs, or copied by accident.
+  Object.defineProperty(config, "services", {
+    value: servicesFrom(env),
+    enumerable: false,
+  });
+  return Object.freeze(config);
+}

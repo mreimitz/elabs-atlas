@@ -1,0 +1,272 @@
+import { createHash } from "node:crypto";
+import { ASSET_KINDS } from "../asset-kinds.mjs";
+import { HOSTED_KINDS } from "./kind-guide.mjs";
+import { MCP_BODY_BYTES } from "./transport.mjs";
+import { inputObject } from "./schemas.mjs";
+
+export const MCP_CONTRACT_VERSION = "3.3.0";
+export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
+const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
+const identifier = { type: "string", minLength: 1, maxLength: 128 };
+export const CAPABILITY_REQUIREMENT_SCHEMA = inputObject(
+  {
+    category: { type: "string", enum: categories },
+    id: identifier,
+    version: identifier,
+  },
+  ["category", "id", "version"],
+);
+const knownUnavailable = new Set([
+  "tool:illustration_build",
+  "schema:diagram",
+  ...HOSTED_KINDS.map(({ kind }) => `kind:${kind}`),
+  ...["doc", "component", "catalog-entry", "project", "product"].flatMap(
+    (kind) => [`kind:${kind}`, `schema:${kind}`],
+  ),
+  "kind:story",
+  "recipe:illustration",
+  "profile:illustration-builder",
+  "playback:illustration-steps",
+  "playback:story-scenes",
+]);
+const hash = (value) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** Exact versions only: a missing or newer version never implies compatibility. */
+export function checkAuthoringRequirements(capabilities, requirements = []) {
+  const checks = requirements.map(({ category, id, version }) => {
+    const entry = capabilities.entries.find(
+      (item) => item.category === category && item.id === id,
+    );
+    const status = entry
+      ? entry.versions.includes(version)
+        ? "supported"
+        : "mismatch"
+      : knownUnavailable.has(`${category}:${id}`)
+        ? "unavailable"
+        : "unknown";
+    return {
+      category,
+      id,
+      version,
+      status,
+      supportedVersions: entry?.versions ?? [],
+      ...(status === "supported"
+        ? {}
+        : {
+            advice: entry
+              ? "Use a listed supported version, or upgrade the server and rediscover before mutation."
+              : "Do not mutate for this requirement. Rediscover after upgrading to an implementation that advertises it.",
+          }),
+    };
+  });
+  return {
+    canProceed:
+      capabilities.contractVersion === AUTHORING_CAPABILITIES_VERSION &&
+      checks.every(({ status }) => status === "supported"),
+    checks,
+  };
+}
+
+/** Public implementation metadata only; never inspect an actor, resource or permission. */
+export function describeAuthoringCapabilities(tools) {
+  const entries = [];
+  const names = new Set();
+  const add = (category, id, versions, operations) => {
+    const existing = entries.find(
+      (entry) => entry.category === category && entry.id === id,
+    );
+    if (existing) {
+      if (
+        JSON.stringify([...existing.versions].sort()) !==
+        JSON.stringify([...versions].sort())
+      )
+        throw new Error("Conflicting authoring capability versions.");
+      existing.operations = [
+        ...new Set([...existing.operations, ...operations]),
+      ].sort();
+      return;
+    }
+    entries.push({
+      category,
+      id,
+      versions,
+      operations: [...new Set(operations)].sort(),
+    });
+  };
+  for (const tool of tools) {
+    if (typeof tool.run !== "function" || names.has(tool.name))
+      throw new Error(
+        "Authoring capabilities require unique registered handlers.",
+      );
+    names.add(tool.name);
+    add("tool", tool.name, [MCP_CONTRACT_VERSION], [tool.name]);
+  }
+  const has = (...required) => required.every((name) => names.has(name));
+  const schemaKinds =
+    tools.find(({ name }) => name === "spec_schema")?.inputSchema.properties
+      .kind.enum ?? [];
+  if (has("spec_schema", "spec_validate")) {
+    add("schema", "diagram", ["1", "2"], ["spec_schema", "spec_validate"]);
+    for (const { kind } of HOSTED_KINDS.filter(
+      ({ implemented }) => implemented,
+    ))
+      if (schemaKinds.includes(kind))
+        add("kind", kind, kind === "architecture" ? ["1", "2"] : ["2"], [
+          "spec_schema",
+          "spec_validate",
+        ]);
+  }
+  for (const [id, operations] of [
+    ["doc", ["document_create", "document_write", "document_validate"]],
+    ["component", ["component_create"]],
+    ["catalog-entry", ["catalog_update"]],
+    ["project", ["project_create", "project_set"]],
+    ["product", ["product_create"]],
+  ]) {
+    if (!has(...operations)) continue;
+    const asset = ASSET_KINDS.find((item) => item.id === id);
+    const versions = asset.schemaVersion ? [asset.schemaVersion] : ["1"];
+    add("kind", id, versions, operations);
+    add("schema", id, versions, operations);
+  }
+  // Extension seam: attach reviewed, versioned metadata to the actual handler.
+  // No external registry or feature flag can advertise an absent operation.
+  for (const tool of tools) {
+    for (const extension of tool.authoringCapabilities ?? []) {
+      const versions = extension?.versions ?? [extension?.version];
+      const validIdentifier = (value) =>
+        typeof value === "string" && value.length > 0 && value.length <= 128;
+      if (
+        !extension ||
+        Object.keys(extension).some(
+          (key) => !["category", "id", "version", "versions"].includes(key),
+        ) ||
+        !categories.includes(extension.category) ||
+        extension.category === "tool" ||
+        !validIdentifier(extension.id) ||
+        Object.hasOwn(extension, "version") ===
+          Object.hasOwn(extension, "versions") ||
+        !Array.isArray(versions) ||
+        versions.length === 0 ||
+        versions.length > 64 ||
+        !versions.every(validIdentifier) ||
+        new Set(versions).size !== versions.length
+      )
+        throw new Error("Invalid authoring capability extension.");
+      add(extension.category, extension.id, [...versions].sort(), [tool.name]);
+    }
+  }
+  entries.sort((a, b) =>
+    `${a.category}:${a.id}`.localeCompare(`${b.category}:${b.id}`),
+  );
+  return {
+    contractVersion: AUTHORING_CAPABILITIES_VERSION,
+    toolContractVersion: MCP_CONTRACT_VERSION,
+    authorization: "per-call",
+    compatibility: {
+      policy: "exact-listed-versions",
+      minimum: "1.0.0",
+      maximum: "1.0.0",
+    },
+    entries,
+    operations: tools
+      .map(({ name, write, maxBodyBytes, cost, inputSchema }) => ({
+        name,
+        version: MCP_CONTRACT_VERSION,
+        write: write === true,
+        maxBodyBytes,
+        cost,
+        inputSchemaHash: hash(inputSchema),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    limits: {
+      requestBytes: MCP_BODY_BYTES,
+      // DG-313: image_create's picture limits, when it is offered.
+      ...imageCreateLimits(tools),
+    },
+    assetLimits: ASSET_KINDS.filter(
+      ({ id }) =>
+        entries.some((entry) => entry.category === "kind" && entry.id === id) ||
+        (id === "diagram" && has("spec_validate", "spec_schema")),
+    ).map(({ id, maxBytes }) => ({ kind: id, sourceBytes: maxBytes })),
+    unavailable: [...knownUnavailable].filter(
+      (key) =>
+        !entries.some((entry) => `${entry.category}:${entry.id}` === key),
+    ),
+    guide: { tool: "guide", version: MCP_CONTRACT_VERSION },
+  };
+}
+
+/** image_create's limits (image-tools.mjs), or nothing without the tool. */
+function imageCreateLimits(tools) {
+  const limits = tools.find(({ name }) => name === "image_create")?.limits;
+  return limits
+    ? { imageCreate: { ...limits, contentTypes: [...limits.contentTypes] } }
+    : {};
+}
+
+/** Older server: only carry its exact listed input schemas; infer no versions/features. */
+export function legacyAuthoringCapabilities(listedTools = []) {
+  return {
+    contractVersion: null,
+    authorization: "per-call",
+    entries: [],
+    operations: listedTools
+      .filter(
+        (tool) =>
+          typeof tool?.name === "string" && tool.inputSchema?.type === "object",
+      )
+      .map(({ name, inputSchema }) => ({
+        name,
+        inputSchema: structuredClone(inputSchema),
+      })),
+    canProceed: false,
+    advice:
+      "Versioned authoring is unverified. Read the listed guidance and schema tools if present; validate against those exact schemas. Upgrade for workflows requiring versioned capabilities. Never infer recipes or playback from tool names.",
+  };
+}
+
+export function authoringCapabilitiesTool({ tool, tools }) {
+  return tool({
+    name: "authoring_capabilities",
+    title: "Authoring capabilities",
+    description:
+      "Discover this deployment's implemented authoring operations, exact compatible versions and limits before mutation. This is not a permission grant. Unknown, unavailable or mismatched requirements must stop the client before mutation. Read guide for authoring instructions.",
+    properties: {
+      contractVersion: {
+        type: "string",
+        minLength: 1,
+        maxLength: 128,
+        description: "Required capability contract version; currently 1.0.0.",
+      },
+      required: {
+        type: "array",
+        maxItems: 64,
+        items: CAPABILITY_REQUIREMENT_SCHEMA,
+        description:
+          "Exact versions required before mutation; every requirement must be supported.",
+      },
+    },
+    run: ({ args }) => {
+      const capabilities = describeAuthoringCapabilities(tools);
+      const compatibility = checkAuthoringRequirements(
+        capabilities,
+        args.required,
+      );
+      if (
+        args.contractVersion !== undefined &&
+        args.contractVersion !== AUTHORING_CAPABILITIES_VERSION
+      )
+        return {
+          ...capabilities,
+          ...compatibility,
+          canProceed: false,
+          contractStatus: "mismatch",
+          advice:
+            "Use capability contract 1.0.0 or upgrade the server before mutation.",
+        };
+      return { ...capabilities, ...compatibility, contractStatus: "supported" };
+    },
+  });
+}

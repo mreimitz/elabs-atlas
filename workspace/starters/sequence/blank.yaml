@@ -1,0 +1,11 @@
+# starter-label: Blank
+# starter-summary: Two participants and one message, ready to extend.
+diagram: "2"
+kind: sequence
+title: "Untitled sequence"
+description: Who talks to whom, in order. Add participants and messages.
+participants:
+  - { id: a, title: Participant A, type: actor }
+  - { id: b, title: Participant B }
+messages:
+  - a -> b: Hello

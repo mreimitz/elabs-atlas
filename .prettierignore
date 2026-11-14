@@ -1,0 +1,48 @@
+# Frozen exact-byte compatibility corpus includes deliberate CRLF and trailing spaces.
+scripts/fixtures/managed-compatibility/*.yaml
+
+# Personal, git-ignored Claude Code overrides.
+.claude/settings.local.json
+
+# Local git worktrees carry their own formatting state.
+.worktrees/
+
+# Vendored from a sibling project (Biome style); kept byte-identical for updates.
+.claude/skills/repo-cleanup/
+.repo-cleanup/
+
+# Codex skill copies of .claude/ skills and commands; kept as written so regenerating them stays clean.
+.agents/
+
+# OKF planning bundle and its tool (machine-written registry): formatted and validated by its own tooling.
+planning/
+.claude/okf/
+
+# User data: YAML is the source of truth, comments and layout included.
+workspace/
+catalog/
+
+# Append-only evidence.
+docs/findings/
+
+# Lockfile and exact-text test fixtures (parsers assert positions and preserved text).
+pnpm-lock.yaml
+**/__fixtures__/
+tests/fixtures/
+scripts/fixtures/
+pack/*/checks/fixtures/
+# Illustration files the kit gallery writes (DG-183); a test compares them to the builder's output.
+.claude/skills/atlas-illustration/fixtures/*.yaml
+# Golden markup compared byte for byte (scripts/tests/home-landing-markup.test.mjs).
+scripts/tests/fixtures/home-landing-markup/
+scripts/tests/fixtures/web-document-contract/
+scripts/tests/fixtures/profile-descriptor/
+scripts/tests/fixtures/release-notes/
+scripts/tests/fixtures/markdown-import/
+
+# Impeccable's machine-written, git-ignored per-machine files (the design-detector hook's cache).
+.impeccable/hook.cache.json
+.impeccable/config.local.json
+
+# DG-323: generated from the corporate theme by the emitter; its test compares the exact text.
+pack/*/theme/themes.css

@@ -1,0 +1,921 @@
+import { randomUUID } from "node:crypto";
+import { json, logSafely } from "../http.mjs";
+import { defineRoutes } from "./table.mjs";
+import {
+  TransportError,
+  clearedSessionCookies,
+  managedCookies,
+  publicError,
+  singleHeader,
+} from "./transport.mjs";
+import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import {
+  UUID,
+  invalid,
+  paginate,
+  parseQuery,
+  protectedRead,
+  protectedWrite,
+  queryValue,
+  writeError,
+} from "./domain.mjs";
+
+/**
+ * Proposals, review and publication over HTTP (DG-76; publication reads
+ * also serve DG-58/DG-74). Mounted from `routes/index.mjs`; composition
+ * builds `dependencies.proposals = proposalAdapter(...)` over one review
+ * service instance and the shared read services and cursors.
+ *
+ * Nothing here evaluates policy. Every operation goes through
+ * `createReviewServices` (submit, decide, approve, proposal read with its
+ * ETag) or `createManagedReadServices` (review, publication reads and the
+ * policy-filtered scans), which recheck the session (read-only during
+ * outage grace), evaluate policy in their own transaction and, for
+ * commands, lock, check If-Match and audit in the same transaction.
+ * Unknown and unreadable resources are one 404 `not-found`.
+ *
+ * Owner rules carried by the services: the assigned diagram owner or a
+ * folder owner of the target may approve, including their own proposal; the
+ * publication, proposal decision, document pointer, idempotency record and
+ * audit commit in one transaction. Outside Public, restoring an old
+ * revision never publishes; a proposal and approval is the only path to a
+ * publication. Inside Public (DG-315, owner decisions 2026-11-04/05) an
+ * owner's save or restore publishes itself, through the same self-approved
+ * proposal core.
+ */
+
+/**
+ * Proposal command bodies (CreateProposal, DecisionRequest, ApproveRequest):
+ * at most four UUIDs and one text of at most 4,000 characters (at most
+ * 24,000 bytes even fully JSON-escaped), plus headroom.
+ */
+export const PROPOSAL_BODY_BYTES = 64 * 1024;
+
+const ADAPTER_METHODS = Object.freeze([
+  "listProposals",
+  "submitProposal",
+  "getProposal",
+  "decideProposal",
+  "approveProposal",
+  "getProposalSnapshot",
+  "getReview",
+  "listPublications",
+  "getPublication",
+  "getPublishedDocument",
+  "getPublicationSnapshot",
+  "listLibrary",
+  "searchDocuments",
+]);
+
+/**
+ * Transport-facing adapter over the policy-checked services.
+ *
+ * - `reviewServices`: `createReviewServices(config)` (`submit`, `decide`,
+ *   `approve`, `proposal`).
+ * - `readServices`: `createManagedReadServices(config)` (`review`,
+ *   `publication`, `publishedDocument`, `publicationSnapshot`, `scan`).
+ * - `pagination`: the public cursor pagination (the read adapter's).
+ * - `tenantId`: the configured tenant, bound into every cursor.
+ *
+ * List methods return the service scan's internal page unchanged, including
+ * the `policyVersion` its own read transaction evaluated, which `paginate`
+ * binds into the next cursor and checks against the presented one.
+ *
+ * ETags on reads: the proposal ETag comes from `reviewServices.proposal`.
+ * The review and the proposal snapshot come from `readServices.review`,
+ * which reports no version, so their ETag is read first, in its own
+ * transaction, and the body second. The ETag can therefore only be older
+ * than (or equal to) the state the body shows, never newer: a decision that
+ * lands in between makes the ETag stale (412), it never lets a client act
+ * on a state it has not seen.
+ */
+export function proposalAdapter({
+  reviewServices,
+  readServices,
+  reconcileServices,
+  pagination,
+  tenantId,
+} = {}) {
+  if (
+    !["submit", "decide", "approve", "proposal"].every(
+      (name) => typeof reviewServices?.[name] === "function",
+    ) ||
+    ![
+      "review",
+      "publication",
+      "publishedDocument",
+      "publicationSnapshot",
+      "scan",
+      "search",
+    ].every((name) => typeof readServices?.[name] === "function") ||
+    typeof pagination?.begin !== "function" ||
+    typeof pagination?.page !== "function" ||
+    typeof tenantId !== "string" ||
+    !tenantId ||
+    (reconcileServices !== undefined &&
+      typeof reconcileServices?.reconcile !== "function")
+  )
+    throw new Error("Invalid managed proposal adapter configuration.");
+  const proposalEtag = async ({ actor, proposalId }) =>
+    (await reviewServices.proposal({ actor, proposalId })).etag;
+  return Object.freeze({
+    tenantId,
+    pagination,
+    // view=mine: the caller's own proposals. view=reviewable: proposals
+    // whose current reviewer the caller is (policy `reviewer: true` per
+    // candidate), submitted ones unless another status is asked for.
+    listProposals: ({ actor, view, status, position, limit }) =>
+      readServices.scan({
+        actor,
+        collection: "proposals",
+        filters:
+          view === "reviewable"
+            ? { reviewer: true, status: status ?? "submitted" }
+            : { authorId: actor.id, ...(status ? { status } : {}) },
+        position,
+        limit,
+      }),
+    submitProposal: async ({ actor, input, requestId }) => ({
+      value: await reviewServices.submit({ actor, input, requestId }),
+    }),
+    getProposal: ({ actor, proposalId }) =>
+      reviewServices.proposal({ actor, proposalId }),
+    decideProposal: ({ actor, proposalId, input, ifMatch, requestId }) =>
+      reviewServices.decide({ actor, proposalId, input, ifMatch, requestId }),
+    approveProposal: ({
+      actor,
+      proposalId,
+      input,
+      ifMatch,
+      idempotencyKey,
+      requestId,
+    }) =>
+      reviewServices.approve({
+        actor,
+        proposalId,
+        input,
+        ifMatch,
+        idempotencyKey,
+        requestId,
+      }),
+    // Optional (DG-76 step 5): without reconcile services the route is 503.
+    ...(reconcileServices
+      ? {
+          reconcileProposal: ({
+            actor,
+            proposalId,
+            input,
+            ifMatch,
+            requestId,
+          }) =>
+            reconcileServices.reconcile({
+              actor,
+              proposalId,
+              input,
+              ifMatch,
+              requestId,
+            }),
+        }
+      : {}),
+    // Optional (DG-315): without a merge preview the route is 503.
+    ...(typeof reviewServices.mergePreview === "function"
+      ? {
+          getProposalMerge: async ({ actor, proposalId }) => {
+            const etag = await proposalEtag({ actor, proposalId });
+            const { value } = await reviewServices.mergePreview({
+              actor,
+              proposalId,
+            });
+            return { value, etag };
+          },
+        }
+      : {}),
+    getProposalSnapshot: async ({ actor, proposalId }) => {
+      const etag = await proposalEtag({ actor, proposalId });
+      const review = await readServices.review({ actor, proposalId });
+      return { value: review.submitted, etag };
+    },
+    getReview: async ({ actor, proposalId }) => {
+      const etag = await proposalEtag({ actor, proposalId });
+      return { value: await readServices.review({ actor, proposalId }), etag };
+    },
+    listPublications: ({ actor, documentId, position, limit }) =>
+      readServices.scan({
+        actor,
+        collection: "publication-history",
+        filters: { documentId },
+        position,
+        limit,
+      }),
+    getPublication: ({ actor, publicationId }) =>
+      readServices.publication({ actor, publicationId }),
+    getPublishedDocument: ({ actor, documentId }) =>
+      readServices.publishedDocument({ actor, documentId }),
+    getPublicationSnapshot: ({ actor, publicationId }) =>
+      readServices.publicationSnapshot({ actor, publicationId }),
+    // `filters`: optional `folderId` (a folder read first) and `query`
+    // (title text); see listLibrary below.
+    listLibrary: ({ actor, filters = {}, position, limit }) =>
+      readServices.scan({
+        actor,
+        collection: "library",
+        filters,
+        position,
+        limit,
+      }),
+    // DG-111 step 6: full-text search; see searchDocuments below. DG-284
+    // (Q7): `titleOnly` keeps the documents whose title alone matches.
+    searchDocuments: ({ actor, filters, position, limit }) =>
+      readServices.search({
+        actor,
+        query: filters.query,
+        ...(filters.titleOnly === true ? { titleOnly: true } : {}),
+        // DG-331: the MCP find's kinds, folder scope, folder paths, second
+        // pass (and the title hits it leaves out) and no comment search
+        // (never set by the route).
+        ...(Array.isArray(filters.kinds) ? { kinds: filters.kinds } : {}),
+        ...(typeof filters.withinFolderId === "string"
+          ? { withinFolderId: filters.withinFolderId }
+          : {}),
+        ...(filters.folderPaths === true ? { folderPaths: true } : {}),
+        ...(filters.withoutTitleHits === true
+          ? { withoutTitleHits: true }
+          : {}),
+        // DG-331: the title hits the find already returned.
+        ...(Array.isArray(filters.excludeIds)
+          ? { excludeIds: filters.excludeIds }
+          : {}),
+        ...(filters.withoutComments === true ? { withoutComments: true } : {}),
+        position,
+        limit,
+      }),
+  });
+}
+
+const unavailable = () =>
+  new TransportError(
+    503,
+    "service-unavailable",
+    "Managed services are unavailable.",
+  );
+const anonymous = () =>
+  new TransportError(
+    401,
+    "authentication-required",
+    "Authentication is required.",
+  );
+
+/**
+ * Presents `dependencies.proposals` as the shared wrappers' service for
+ * `slot`, so their ordered checks (cookie 401, then services 503, then CSRF,
+ * identity, parameters, headers) apply unchanged and a missing or incomplete
+ * adapter fails closed as 503. The proposal routes never fall back to the
+ * read or write adapters.
+ */
+function withProposals(slot, handler) {
+  return (context) => {
+    const proposals = context.dependencies?.proposals;
+    const usable =
+      proposals &&
+      ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+    return handler({
+      ...context,
+      dependencies: {
+        ...context.dependencies,
+        [slot]: usable ? proposals : undefined,
+      },
+    });
+  };
+}
+
+const page = { cursor: queryValue.cursor, limit: queryValue.limit };
+
+/**
+ * GET /api/v1/proposals?view=mine|reviewable[&status] (listProposals).
+ * `mine` lists the caller's own proposals, optionally of one status.
+ * `reviewable` lists the proposals the caller may decide now: those whose
+ * target's folder the caller currently owns or whose target the caller is
+ * the assigned owner of, their own included only on that ground. Its status
+ * defaults to `submitted`. Each candidate is authorized by the policy
+ * (`proposal.read` with `reviewer: true`), so hidden proposals add neither
+ * items nor counts, and the cursor binds the effective view and status.
+ */
+const listProposals = withProposals(
+  "reads",
+  protectedRead(
+    {
+      query: {
+        ...page,
+        view: queryValue.oneOf("mine", "reviewable"),
+        status: queryValue.oneOf(
+          "submitted",
+          "changes-requested",
+          "rejected",
+          "withdrawn",
+          "approved",
+        ),
+      },
+      required: ["view"],
+    },
+    async ({ actor, query, reads: proposals }) => {
+      const status =
+        query.status ?? (query.view === "reviewable" ? "submitted" : null);
+      const filters = { view: query.view, status };
+      return {
+        body: await paginate({
+          actor,
+          reads: proposals,
+          purpose: "proposals.list",
+          filters,
+          query,
+          list: ({ position, limit }) =>
+            proposals.listProposals({
+              actor,
+              view: query.view,
+              status: status ?? undefined,
+              position,
+              limit,
+            }),
+        }),
+      };
+    },
+  ),
+);
+
+/**
+ * POST /api/v1/proposals (submitProposal): strict CreateProposal. 201
+ * Proposal, no ETag (the contract declares none; a client reads the
+ * proposal for the If-Match of a decision or approval). A changed target
+ * publication is 409.
+ */
+const submitProposal = withProposals(
+  "writes",
+  protectedWrite(
+    { status: 201 },
+    async ({ actor, body, requestId, writes: proposals }) => {
+      const { value } = await proposals.submitProposal({
+        actor,
+        input: body,
+        requestId,
+      });
+      return { body: value };
+    },
+  ),
+);
+
+/** GET /api/v1/proposals/{proposalId} (getProposal): ReviewProposal + ETag. */
+const getProposal = withProposals(
+  "reads",
+  protectedRead({}, async ({ actor, params, reads: proposals }) => {
+    const { value, etag } = await proposals.getProposal({
+      actor,
+      proposalId: params.proposalId,
+    });
+    return { body: value, etag };
+  }),
+);
+
+/**
+ * POST /api/v1/proposals/{proposalId}/decision (decideProposal): strict
+ * DecisionRequest (withdraw by the author; reject or request-changes by a
+ * current reviewer) under the proposal If-Match. 200 ReviewProposal with
+ * the new proposal ETag. The shared diagram is never modified.
+ */
+const decideProposal = withProposals(
+  "writes",
+  protectedWrite(
+    { ifMatch: "required" },
+    async ({ actor, params, body, ifMatch, requestId, writes: proposals }) => {
+      const { value, etag } = await proposals.decideProposal({
+        actor,
+        proposalId: params.proposalId,
+        input: body,
+        ifMatch,
+        requestId,
+      });
+      return { body: value, etag };
+    },
+  ),
+);
+
+/**
+ * POST /api/v1/proposals/{proposalId}/reconcile (reconcileProposal): strict
+ * ReconcileProposal `{expectedRevisionId}` under the proposal If-Match. The
+ * author's stale proposal is merged three ways (pinned base, submitted
+ * snapshot, current publication); a clean result becomes a new revision of
+ * the author's private copy, conflicts are returned and nothing is written.
+ * 200 ProposalReconciliation without an ETag (the proposal is unchanged).
+ * An adapter without `reconcileProposal` is 503.
+ */
+const reconcileProposal = (context) => {
+  const proposals = context.dependencies?.proposals;
+  const usable =
+    proposals &&
+    typeof proposals.reconcileProposal === "function" &&
+    ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+  return protectedWrite(
+    { ifMatch: "required" },
+    async ({ actor, params, body, ifMatch, requestId, writes }) => ({
+      body: await writes.reconcileProposal({
+        actor,
+        proposalId: params.proposalId,
+        input: body,
+        ifMatch,
+        requestId,
+      }),
+    }),
+  )({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      writes: usable ? proposals : undefined,
+    },
+  });
+};
+
+/**
+ * Approval command wrapper. The same order as `protectedWrite`, except that
+ * this is the one command that requires `Idempotency-Key`:
+ *
+ * 1. session cookie (absent 401 before any service);
+ * 2. identity and proposal adapter present, route body limit set (else 503);
+ * 3. exact Origin plus session-bound `X-CSRF-Token` (403 `csrf-invalid`);
+ * 4. identity recheck;
+ * 5. canonical UUID path parameter and an empty query (400);
+ * 6. `If-Match` present (absent 428; format and freshness are the
+ *    service's: malformed 400, stale 412), then exactly one canonical
+ *    lowercase UUID `Idempotency-Key` (absent or malformed 400);
+ * 7. JSON content type and the byte-bounded body;
+ * 8. the review service, which authorizes, replays a stored same-payload
+ *    result before evaluating the now-stale precondition, refuses a
+ *    different payload under the same key (409) and otherwise publishes
+ *    atomically.
+ *
+ * 201 PublicPublication with the approved proposal's ETag; a replay answers
+ * the same body and ETag.
+ */
+function protectedApprove(run) {
+  return async ({
+    req,
+    res,
+    params = {},
+    dependencies,
+    requestId,
+    bodyLimit,
+    logger,
+  }) => {
+    const cookies = managedCookies(req);
+    if (!cookies.session) throw anonymous();
+    const { identity, proposals } = dependencies ?? {};
+    if (
+      typeof identity?.authenticate !== "function" ||
+      typeof identity?.authenticateUnsafe !== "function" ||
+      !proposals ||
+      !ADAPTER_METHODS.every((name) => typeof proposals[name] === "function") ||
+      !Number.isSafeInteger(bodyLimit)
+    )
+      throw unavailable();
+    try {
+      const actor = await identity.authenticateUnsafe({
+        origin: singleHeader(req, "origin"),
+        sessionToken: cookies.session,
+        csrfToken: singleHeader(req, "x-csrf-token"),
+      });
+      for (const value of Object.values(params))
+        if (!UUID.test(value)) throw invalid();
+      parseQuery(req.url);
+      const precondition = singleHeader(req, "if-match");
+      if (precondition === undefined)
+        throw writeError({ name: "StoreError", code: "precondition-required" });
+      const idempotencyKey = singleHeader(req, "idempotency-key");
+      if (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey))
+        throw invalid();
+      requireJsonContentType(req);
+      const body = await readJsonBody(req, bodyLimit);
+      const auditRequestId = randomUUID();
+      const result = await run({
+        actor,
+        params,
+        body,
+        ifMatch: precondition,
+        idempotencyKey,
+        requestId: auditRequestId,
+        proposals,
+      });
+      if (logger)
+        logSafely(logger, {
+          event: "command-audited",
+          requestId,
+          auditRequestId,
+        });
+      res.setHeader("ETag", result.etag);
+      json(req, res, 201, result.body);
+    } catch (error) {
+      const mapped = writeError(error);
+      if (publicError(mapped).status === 401)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      throw mapped;
+    }
+  };
+}
+
+/** POST /api/v1/proposals/{proposalId}/approve (approveProposal). */
+const approveProposal = protectedApprove(
+  async ({
+    actor,
+    params,
+    body,
+    ifMatch,
+    idempotencyKey,
+    requestId,
+    proposals,
+  }) => {
+    const { value, etag, migrationReport, designMigrationReport } =
+      await proposals.approveProposal({
+        actor,
+        proposalId: params.proposalId,
+        input: body,
+        ifMatch,
+        idempotencyKey,
+        requestId,
+      });
+    // DG-222-D: a brand template's major publication carries its migration report; DG-326: a
+    // theme's or document design's carries its own.
+    return {
+      body: {
+        ...value,
+        ...(migrationReport ? { migrationReport } : {}),
+        ...(designMigrationReport ? { designMigrationReport } : {}),
+      },
+      etag,
+    };
+  },
+);
+
+/**
+ * GET /api/v1/proposals/{proposalId}/snapshot (getProposalSnapshot): the
+ * submitted RenderSnapshot under proposal scope. It grants no access to the
+ * private submitted document or its history. DG-338: conditional, under the
+ * tag of this reader's body. That replaces the proposal ETag it carried: the
+ * snapshot's parts vary by reader and change without the proposal's version,
+ * so the proposal ETag never validated this body; decisions keep taking the
+ * proposal ETag from the proposal or its review.
+ */
+const getProposalSnapshot = withProposals(
+  "reads",
+  protectedRead(
+    { conditional: true },
+    async ({ actor, params, reads: proposals }) => {
+      const { value } = await proposals.getProposalSnapshot({
+        actor,
+        proposalId: params.proposalId,
+      });
+      return { body: value };
+    },
+  ),
+);
+
+/**
+ * GET /api/v1/proposals/{proposalId}/review (getReview): Review (proposal,
+ * submitted and base snapshots, comparison, access) with the proposal ETag.
+ */
+const getReview = withProposals(
+  "reads",
+  protectedRead({}, async ({ actor, params, reads: proposals }) => {
+    const { value, etag } = await proposals.getReview({
+      actor,
+      proposalId: params.proposalId,
+    });
+    return { body: value, etag };
+  }),
+);
+
+/**
+ * GET /api/v1/proposals/{proposalId}/merge (getProposalMerge, DG-315): the
+ * ProposalMerge with the proposal ETag (read first, as for the review):
+ * whether a stale suggestion merges cleanly with the target's current
+ * publication, with the merged text and its diff, or the clashes. An
+ * adapter without `getProposalMerge` is 503.
+ */
+const getProposalMerge = (context) => {
+  const proposals = context.dependencies?.proposals;
+  const usable =
+    proposals &&
+    typeof proposals.getProposalMerge === "function" &&
+    ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+  return protectedRead({}, async ({ actor, params, reads }) => {
+    const { value, etag } = await reads.getProposalMerge({
+      actor,
+      proposalId: params.proposalId,
+    });
+    return { body: value, etag };
+  })({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      reads: usable ? proposals : undefined,
+    },
+  });
+};
+
+/**
+ * GET /api/v1/documents/{documentId}/publications (listPublications): the
+ * readable publication history of one governed document. The scan first
+ * authorizes `publication.read` on the document's current publication, so
+ * an unknown, unpublished or unreadable document is the same 404 before any
+ * publication candidate is read or charged.
+ */
+const listPublications = withProposals(
+  "reads",
+  protectedRead(
+    { query: page },
+    async ({ actor, params, query, reads: proposals }) => ({
+      body: await paginate({
+        actor,
+        reads: proposals,
+        purpose: "publications.list",
+        filters: { documentId: params.documentId },
+        query,
+        list: ({ position, limit }) =>
+          proposals.listPublications({
+            actor,
+            documentId: params.documentId,
+            position,
+            limit,
+          }),
+      }),
+    }),
+  ),
+);
+
+/** GET /api/v1/publications/{publicationId} (getPublication). No ETag. */
+const getPublication = withProposals(
+  "reads",
+  protectedRead({}, async ({ actor, params, reads: proposals }) => ({
+    body: await proposals.getPublication({
+      actor,
+      publicationId: params.publicationId,
+    }),
+  })),
+);
+
+/**
+ * GET /api/v1/publications/{publicationId}/snapshot. DG-338: conditional, under
+ * the tag of this reader's body (parts and access model vary by reader).
+ */
+const getPublicationSnapshot = withProposals(
+  "reads",
+  protectedRead(
+    { conditional: true },
+    async ({ actor, params, reads: proposals }) => ({
+      body: await proposals.getPublicationSnapshot({
+        actor,
+        publicationId: params.publicationId,
+      }),
+    }),
+  ),
+);
+
+/**
+ * GET /api/v1/documents/{documentId}/published (getPublishedDocument): the
+ * current publication of a governed document. A document without a
+ * publication is the same 404 as an unknown or unreadable one. DG-338:
+ * conditional, under the tag of this reader's body.
+ */
+const getPublishedDocument = withProposals(
+  "reads",
+  protectedRead(
+    { conditional: true },
+    async ({ actor, params, reads: proposals }) => ({
+      body: await proposals.getPublishedDocument({
+        actor,
+        documentId: params.documentId,
+      }),
+    }),
+  ),
+);
+
+/**
+ * The `query` of listLibrary: at most 256 code points as sent, matched
+ * trimmed; nothing left after trimming, or a control character in what is
+ * left, is 400.
+ */
+const libraryQuery = (value) => {
+  const text = value.trim();
+  if (
+    [...value].length > 256 ||
+    !text ||
+    Array.from(text).some((c) => c < " " || c === "\u007f")
+  )
+    throw invalid();
+  return text;
+};
+
+/**
+ * GET /api/v1/library[?folderId][&query] (listLibrary): current publications
+ * the caller may read. `folderId` keeps the documents directly in that
+ * folder; it is a read of the folder first, so an unknown or unreadable
+ * folder is 404 before any candidate is read. `query` keeps the documents
+ * whose shown title contains the trimmed text, ignoring case; it is matched
+ * only against already authorized items, never as a candidate filter. Every
+ * item is still authorized one by one; a continuation is bound to both
+ * filters.
+ */
+const listLibrary = withProposals(
+  "reads",
+  protectedRead(
+    {
+      query: { ...page, folderId: queryValue.uuid, query: libraryQuery },
+    },
+    async ({ actor, query, reads: proposals }) => {
+      // Only the filters sent, so an unfiltered cursor keeps its binding.
+      const filters = {
+        ...(query.folderId === undefined ? {} : { folderId: query.folderId }),
+        ...(query.query === undefined ? {} : { query: query.query }),
+      };
+      return {
+        body: await paginate({
+          actor,
+          reads: proposals,
+          purpose: "library.list",
+          filters,
+          query,
+          list: ({ position, limit }) =>
+            proposals.listLibrary({ actor, filters, position, limit }),
+        }),
+      };
+    },
+  ),
+);
+
+/** At most this many words in a search query (`SEARCH_MAX_WORDS` of the engine). */
+export const SEARCH_MAX_WORDS = 16;
+
+/**
+ * The `query` of searchDocuments: at most 256 code points as sent, matched
+ * trimmed, at most 16 whitespace-separated words; nothing left is 400.
+ */
+const searchQuery = (value) => {
+  const text = value.trim();
+  if (
+    [...value].length > 256 ||
+    !text ||
+    text.split(/\s+/).length > SEARCH_MAX_WORDS
+  )
+    throw invalid();
+  return text;
+};
+
+/**
+ * GET /api/v1/search?query= (searchDocuments, DG-111 step 6): the documents
+ * whose current text the caller may read and that match every query word in
+ * their title, node ids, references, icons, titles, subtitles or
+ * descriptions. Each candidate is authorized in the server before its text
+ * is matched: the head revision for a person who may author it, otherwise
+ * the current publication for a person who may read it. A continuation is
+ * bound to the query. The first page also lists, as `comments`, the comment
+ * threads the caller may read whose text holds every word (DG-216).
+ *
+ * DG-284 (owner decision Q7, 2026-10-31): `titleOnly=true` keeps only the
+ * documents whose authorized title alone holds every word, under the same
+ * authorization, and carries no comments; the cursor is bound to it. A client
+ * reads every title hit this way before ranking, so a title hit is never lost
+ * past the pages it reads of the whole search.
+ */
+const searchDocuments = withProposals(
+  "reads",
+  protectedRead(
+    {
+      query: {
+        ...page,
+        query: searchQuery,
+        titleOnly: queryValue.oneOf("true", "false"),
+      },
+    },
+    async ({ actor, query, reads: proposals }) => {
+      if (query.query === undefined) throw invalid();
+      const filters = {
+        query: query.query,
+        ...(query.titleOnly === "true" ? { titleOnly: true } : {}),
+      };
+      // DG-216: the first page also carries the matching comment threads.
+      let comments;
+      const body = await paginate({
+        actor,
+        reads: proposals,
+        purpose: "documents.search",
+        filters,
+        query,
+        list: async ({ position, limit }) => {
+          const { comments: found, ...page } = await proposals.searchDocuments({
+            actor,
+            filters,
+            position,
+            limit,
+          });
+          comments = found;
+          return page;
+        },
+      });
+      return { body: comments ? { ...body, comments } : body };
+    },
+  ),
+);
+
+/** Proposal, review and publication routes (DG-76). */
+export const proposalRoutes = defineRoutes([
+  {
+    name: "proposals-list",
+    method: "GET",
+    path: "/api/v1/proposals",
+    handler: listProposals,
+  },
+  {
+    name: "proposals-submit",
+    method: "POST",
+    path: "/api/v1/proposals",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: submitProposal,
+  },
+  {
+    name: "proposals-get",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}",
+    handler: getProposal,
+  },
+  {
+    name: "proposals-decide",
+    method: "POST",
+    path: "/api/v1/proposals/{proposalId}/decision",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: decideProposal,
+  },
+  {
+    name: "proposals-approve",
+    method: "POST",
+    path: "/api/v1/proposals/{proposalId}/approve",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: approveProposal,
+  },
+  {
+    name: "proposals-reconcile",
+    method: "POST",
+    path: "/api/v1/proposals/{proposalId}/reconcile",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: reconcileProposal,
+  },
+  {
+    name: "proposals-snapshot",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/snapshot",
+    handler: getProposalSnapshot,
+  },
+  {
+    name: "proposals-review",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/review",
+    handler: getReview,
+  },
+  {
+    name: "proposals-merge",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/merge",
+    handler: getProposalMerge,
+  },
+  {
+    name: "publications-list",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/publications",
+    handler: listPublications,
+  },
+  {
+    name: "publications-get",
+    method: "GET",
+    path: "/api/v1/publications/{publicationId}",
+    handler: getPublication,
+  },
+  {
+    name: "publications-snapshot",
+    method: "GET",
+    path: "/api/v1/publications/{publicationId}/snapshot",
+    handler: getPublicationSnapshot,
+  },
+  {
+    name: "documents-published",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/published",
+    handler: getPublishedDocument,
+  },
+  {
+    name: "library-list",
+    method: "GET",
+    path: "/api/v1/library",
+    handler: listLibrary,
+  },
+  {
+    name: "documents-search",
+    method: "GET",
+    path: "/api/v1/search",
+    handler: searchDocuments,
+  },
+]);

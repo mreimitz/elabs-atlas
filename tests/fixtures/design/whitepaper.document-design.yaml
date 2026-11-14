@@ -1,0 +1,26 @@
+# DG-320 fixture: a document design on the whitepaper family with a cover zone and page art.
+design: whitepaper
+version: 1.0.0
+theme: corporate
+theme-version: 1.0.0
+family: whitepaper
+label: Whitepaper
+contents: true
+overrides:
+  document:
+    band: "#0F2D4F"
+zones:
+  cover-art:
+    content: { art: streak-light }
+    on: cover
+    anchor: right-middle
+    size: 0.75
+    bleed: true
+  cover-logo:
+    content: { logo: primary }
+    on: cover
+    rect: { x: 0.08, y: 0.06, w: 0.2, h: 0.05 }
+  page-number:
+    content: { text: page-number }
+    on: every
+    anchor: bottom-right

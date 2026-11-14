@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1080" viewBox="0 0 800 1080" preserveAspectRatio="xMaxYMid slice" fill="none" role="img" aria-label="A grid of building-block tiles">
+  <rect x="408" y="72" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="536" y="72" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="664" y="72" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="280" y="200" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="408" y="200" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="536" y="200" width="104" height="104" rx="12" fill="#73AAD3"/>
+  <rect x="664" y="200" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="152" y="328" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="280" y="328" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="408" y="328" width="104" height="104" rx="12" fill="#588AAE"/>
+  <rect x="536" y="328" width="104" height="104" rx="12" fill="#D0E268"/>
+  <rect x="664" y="328" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="152" y="456" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="280" y="456" width="104" height="104" rx="12" fill="#73AAD3"/>
+  <rect x="536" y="456" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="664" y="456" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="280" y="584" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="408" y="584" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="536" y="584" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="664" y="584" width="104" height="104" rx="12" fill="#588AAE"/>
+  <rect x="408" y="712" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <rect x="664" y="712" width="104" height="104" rx="12" fill="#BAE2FF" fill-opacity="0.6"/>
+  <rect x="536" y="840" width="104" height="104" rx="12" stroke="#A1BBD4" stroke-width="2"/>
+  <path d="M 568 228 V 280 M 516 384 H 548 M 516 488 V 512" stroke="#588AAE" stroke-width="4" stroke-linecap="round"/>
+</svg>

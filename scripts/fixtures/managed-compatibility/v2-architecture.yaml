@@ -1,0 +1,20 @@
+# Synthetic v2 architecture fixture: comments, story and visual survive untouched.
+diagram: "2" # dialect with kind
+kind: architecture
+title: "Ingest → Serve"
+nodes:
+  - {id: source, type: actor, title: Source}   # trailing comment kept
+  - {id: lake, type: datastore, title: Lake}
+flows:
+  - source -> lake: {label: Load, protocol: HTTPS 443, secure: tls}
+story:
+  steps:
+    - title: Load
+      targets: ["source -> lake"]
+      text: "Data **lands** here."
+visual:
+  lanes:
+    - {id: inbound, role: sources, title: Inbound}
+  boxes:
+    - {id: intake, lane: inbound, title: Intake, members: [source, lake]}
+# retained footer

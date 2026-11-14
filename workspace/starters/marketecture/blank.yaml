@@ -1,0 +1,12 @@
+# starter-label: Blank
+# starter-summary: One panel with one tile, ready to grow.
+diagram: "2"
+kind: marketecture
+title: "Untitled marketecture"
+description: A slide-style box model. Add regions and tiles.
+regions:
+  - id: main
+    type: panel
+    title: Panel
+    children:
+      - { id: first, label: First tile, icon: lucide/box }

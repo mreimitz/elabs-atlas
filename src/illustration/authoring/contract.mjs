@@ -1,0 +1,141 @@
+/** Versioned authoring contract. JSON schema is a checked-in serialization of this value. */
+export const TOOLKIT_VERSION = "1.0.0";
+export const BUILD_SCHEMA_VERSION = "atlas-illustration-build/1";
+export const THEME_PROFILE = "atlas-legacy/1";
+export const BUILD_LIMITS = Object.freeze({
+  inputBytes: 32768,
+  inputDepth: 12,
+  inputNodes: 2048,
+  assemblyDepth: 3,
+  parts: 24,
+  leaves: 12,
+  solids: 80,
+  svgBytes: 262144,
+  elements: 4000,
+  sidecarBytes: 65536,
+});
+const obj = (properties, required = Object.keys(properties)) => ({
+  type: "object",
+  additionalProperties: false,
+  properties,
+  required,
+});
+const text = (maxLength) => ({
+  type: "string",
+  minLength: 1,
+  maxLength,
+  pattern: "^[^\\u0000-\\u001f\\u007f]*$",
+});
+const id = { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_-]{0,63}$" };
+const at = {
+  type: "array",
+  minItems: 3,
+  maxItems: 3,
+  items: { type: "number", minimum: -16, maximum: 16, multipleOf: 0.5 },
+};
+const recipes = [
+  "processor",
+  "cartridge",
+  "socket-bank",
+  "dashboard",
+  "storage",
+  "carrier",
+];
+const common = {
+  id,
+  title: text(120),
+  documentation: text(1024),
+  recipe: { enum: recipes },
+  version: { const: 1 },
+  at,
+  radius: { type: "number", minimum: 0, maximum: 8 },
+  emphasis: { type: "boolean" },
+  hover: { enum: ["none", "lift"] },
+  motion: {
+    enum: [
+      "draw",
+      "flow",
+      "pulse",
+      "draw flow",
+      "draw pulse",
+      "flow pulse",
+      "draw flow pulse",
+    ],
+  },
+};
+export const BUILD_SCHEMA = {
+  $schema: "http://json-schema.org/draft-07/schema#",
+  $id: "https://atlas.local/schema/illustration-build.v1.json",
+  ...obj({
+    schemaVersion: { const: BUILD_SCHEMA_VERSION },
+    toolkitVersion: { const: TOOLKIT_VERSION },
+    themeProfile: { enum: [THEME_PROFILE, "atlas-brand/1"] },
+    title: text(160),
+    source: text(512),
+    parts: {
+      type: "array",
+      minItems: 1,
+      maxItems: 12,
+      items: { $ref: "#/definitions/part" },
+    },
+  }),
+  definitions: {
+    part: {
+      oneOf: [
+        obj(
+          {
+            id,
+            title: text(120),
+            documentation: text(1024),
+            children: {
+              type: "array",
+              minItems: 1,
+              maxItems: 12,
+              items: { $ref: "#/definitions/part" },
+            },
+          },
+          ["id", "children"],
+        ),
+        obj(
+          {
+            ...common,
+            recipe: {
+              enum: recipes.filter((x) => x !== "dashboard" && x !== "storage"),
+            },
+          },
+          ["id", "recipe", "version", "at"],
+        ),
+        obj(
+          {
+            ...common,
+            recipe: { const: "storage" },
+            version: { enum: [1, 2] },
+          },
+          ["id", "recipe", "version", "at"],
+        ),
+        obj(
+          {
+            ...common,
+            recipe: { const: "dashboard" },
+            values: {
+              type: "array",
+              minItems: 2,
+              maxItems: 8,
+              items: { type: "number", minimum: 0, maximum: 1 },
+            },
+          },
+          ["id", "recipe", "version", "at", "values"],
+        ),
+      ],
+    },
+  },
+};
+// Consumers cannot change the validation contract after module initialization.
+function freeze(value) {
+  if (value && typeof value === "object") {
+    Object.values(value).forEach(freeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+freeze(BUILD_SCHEMA);

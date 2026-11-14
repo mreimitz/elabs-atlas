@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+nodes:
+  - id: a
+entities:
+  - name: a
+    columns: [id int pk, b_id int fk]
+  - name: b
+    id: b
+    columns: [id int pk]
+relations:
+  - a.b_id -> b.id: many-to-one
+  - a.b_id => b.id
+  - { from: a.b_id, to: b.id, cardinality: zero-one-many-x }
+  - { id: b, from: a.b_id, to: b.id }
+# expect: not-for-kind @ 4:1
+# expect: bad-relation @ 13:21
+# expect: bad-relation @ 14:5
+# expect: bad-relation @ 15:44
+# expect: duplicate-id @ 16:11
+# expect-suggestion: bad-relation @ 13:21 = many-one
+# expect-suggestion: bad-relation @ 15:44 = zero-one-many

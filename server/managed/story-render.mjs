@@ -1,0 +1,1097 @@
+/**
+ * The static slide renderer of a story (DG-222 hardened check 7; RS-18 template contract
+ * §1, §4-§6). It turns ONE compiled slide (a `slide` node of `compilePresentation(...).tree`) and
+ * the template manifest into static HTML markup for a 1920 × 1080 canvas: surface, layout
+ * regions placed from the manifest's geometry, primitives, positioned boxes, embeds, the fixed
+ * zones and the artwork placed by its `anchor`/`flip`. No reveal, no script, no measurement.
+ *
+ * Pure and client-safe (no Node built-ins, no DOM, no I/O): artwork, images and icons come
+ * through injected functions, so the same code runs in the server route, the client bundle and
+ * the tests, and art may be SVG or raster.
+ *
+ * Exports
+ * - `renderSlide(slide, manifest, options)` the markup of one slide (one `.pr-slide` element).
+ * - `rendererCss(manifest)` the CSS the markup needs beyond the vocabulary, for the `layouts`
+ *   layer: surfaces, region geometry, primitive looks, artwork placement and the template's
+ *   inline parts (each layout's part scoped to that layout). Colours only as `var(--pr-<role>)`.
+ * - `presentationStylesheet(manifest, { engine })` the whole layered stack (stylesheet module).
+ * - `slideDocument({ stylesheet, slides, title, lang })` a self-contained HTML page.
+ * - `STRUCTURAL_CLASSES` the only classes the renderer adds besides issued vocabulary classes.
+ *
+ * Markup rules: every class is an issued vocabulary class or a structural class the stylesheet
+ * module defines (`pr-slide`, `pr-fixed-<zone>`); everything else is addressed by data
+ * attributes (`data-layout`, `data-surface`, `data-region`, `data-primitive`, `data-part`,
+ * `data-zone`, `data-artwork`, `data-anchor`, `data-flip`, `data-embed`, `data-box`). All text
+ * and attribute values are escaped; HTML from the tree is re-parsed and rebuilt from the custom
+ * HTML allow-list (never passed through), so a hand-made tree cannot inject markup either.
+ */
+import { HTML_TAGS, sanitizeHtml } from "./story-html.mjs";
+import { inlineIcon } from "./story-icons.mjs";
+import { buildStylesheet } from "./story-stylesheet.mjs";
+import {
+  ARTWORK_PLACEMENT,
+  LEADING,
+  TITLE_LEADING,
+  artworkShape,
+  COVER_GROUND,
+  CUSTOMER_LOGO,
+  customerLogoCover,
+  customerLogoShift,
+  fixedFor,
+  footerCover,
+  fixedLook,
+  listRule,
+  logoRegionFit,
+  logoFor,
+  regionStep,
+  surfaceRoles,
+} from "./story-look.mjs";
+import { templateVocabulary } from "./story-template.mjs";
+
+/**
+ * The engine's structural classes (`pr-fixed-` is a prefix: `pr-fixed-<zone>`). They are never
+ * issued to authors, on purpose: `templateVocabulary(manifest).issued` lists what slide text may
+ * use, and the compiler refuses these names in slide text (`pr-fixed-<zone>` with L-110, the
+ * fixed-chrome rule, `pr-slide` with L-102), so no slide can claim to be a slide frame or a fixed
+ * zone. The engine alone writes them and styles them in its own layers of the stack
+ * (story-stylesheet.mjs): `.pr-slide` in `base`, `.pr-fixed-<zone>` in `fixed`, the
+ * highest layer, which is what keeps the chrome out of reach of `content`. A test holds the
+ * issued list and these names disjoint.
+ */
+export const STRUCTURAL_CLASSES = Object.freeze(["pr-slide", "pr-fixed-"]);
+
+const NAME = /^[a-z][a-z0-9-]*$/;
+const ALLOWED = new Set(HTML_TAGS);
+const VOID = new Set(["br", "img"]);
+const SAFE_URL =
+  /^(?:https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*|blob:[^\s"'<>]+|data:image\/(?:png|jpeg|gif|webp|svg\+xml)[;,][^\s"'<>]*)$/i;
+const LIST_ITEM = /^ {0,3}([-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/;
+const FRAGMENT_ITEM = /[ \t]*\{\.fragment\}[ \t]*$/;
+const ENTITY =
+  /^&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#\d{1,7}|#[xX][0-9a-fA-F]{1,6});/;
+const RATIO = /^\d{1,2}(?::\d{1,2}){1,3}$/;
+
+/** Escapes text for an element body or a quoted attribute value. */
+export function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Text that may hold entity references the author wrote: a bare `&` is escaped, `&lt;` kept. */
+function escapeText(value) {
+  const text = String(value ?? "");
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === "&") {
+      const entity = ENTITY.exec(text.slice(i, i + 40));
+      if (entity) {
+        out += entity[0];
+        i += entity[0].length - 1;
+      } else out += "&amp;";
+    } else if (c === "<") out += "&lt;";
+    else if (c === ">") out += "&gt;";
+    else if (c === '"') out += "&quot;";
+    else out += c;
+  }
+  return out;
+}
+
+const attr = (name, value) =>
+  value === undefined || value === null || value === false
+    ? ""
+    : ` ${name}="${escapeHtml(value)}"`;
+
+const safeUrl = (value) =>
+  typeof value === "string" && SAFE_URL.test(value) ? value : null;
+
+/**
+ * The renderer's state for one slide: the manifest's lookups, the vocabulary and the injected
+ * resolvers, with an icon cache that a caller may share between slides (`options.iconCache`).
+ */
+function context(manifest, options = {}) {
+  const vocabulary = options.vocabulary ?? templateVocabulary(manifest);
+  return {
+    manifest,
+    issued: new Set(vocabulary?.issued ?? []),
+    resolve: typeof options.resolve === "function" ? options.resolve : null,
+    icon: typeof options.icon === "function" ? options.icon : null,
+    embed: typeof options.embed === "function" ? options.embed : null,
+    annotate: typeof options.annotate === "function" ? options.annotate : null,
+    icons: options.iconCache instanceof Map ? options.iconCache : new Map(),
+    omitInternal: options.omitInternal === true,
+  };
+}
+
+/** Extra attributes a caller adds to a node (DG-223's reveal seam): `data-*` and a class list. */
+function annotation(ctx, node) {
+  if (!ctx.annotate) return { attrs: "", classes: [] };
+  const extra = ctx.annotate(node);
+  if (!extra || typeof extra !== "object") return { attrs: "", classes: [] };
+  let attrs = "";
+  const classes = [];
+  for (const [key, value] of Object.entries(extra)) {
+    if (key === "class")
+      classes.push(
+        ...String(value)
+          .split(/\s+/)
+          .filter((name) => NAME.test(name)),
+      );
+    else if (/^data-[a-z][a-z0-9-]*$/.test(key)) attrs += attr(key, value);
+  }
+  return { attrs, classes };
+}
+
+/** Common attributes of a tree node: id, issued classes, builds, caller annotations. */
+function nodeAttributes(ctx, node, own = []) {
+  const classes = [...own];
+  let fragment = false;
+  for (const name of Array.isArray(node.classes) ? node.classes : []) {
+    if (name === "fragment") fragment = true;
+    else if (ctx.issued.has(name)) classes.push(name);
+  }
+  let out = "";
+  if (typeof node.id === "string" && NAME.test(node.id))
+    out += attr("data-id", node.id);
+  if (fragment) out += attr("data-fragment", "true");
+  const build = node.build && typeof node.build === "object" ? node.build : {};
+  for (const key of ["reveal", "only", "animate"])
+    if (typeof build[key] === "string") out += attr(`data-${key}`, build[key]);
+  const extra = annotation(ctx, node);
+  out += extra.attrs;
+  classes.push(...extra.classes);
+  return (classes.length ? attr("class", classes.join(" ")) : "") + out;
+}
+
+// ---- Text -----------------------------------------------------------------------------
+
+/** Inline Markdown on already escaped text: code, strong, em, highlight mark, links. */
+function inlineMarkdown(escaped) {
+  const codes = [];
+  let text = escaped.replace(/`([^`]+)`/g, (_, code) => {
+    codes.push(code);
+    return `\uE000${codes.length - 1}\uE000`;
+  });
+  text = text
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      (_, label, url) =>
+        `<a${attr("href", url.replace(/&amp;/g, "&"))}>${label}</a>`,
+    )
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/__(?=\S)(.+?)__/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*(?=\S)([^*]+?)\*(?!\*)/g, "$1<em>$2</em>")
+    .replace(/(^|[^_\w])_(?=\S)([^_]+?)_(?![_\w])/g, "$1<em>$2</em>")
+    .replace(/==(?=\S)(.+?)==/g, '<span data-mark="highlight">$1</span>');
+  return text.replace(
+    /\uE000(\d+)\uE000/g,
+    (_, i) => `<code>${codes[i]}</code>`,
+  );
+}
+
+const TAG =
+  /^<(\/?)([A-Za-z][A-Za-z0-9]*)((?:\s+[A-Za-z-]+(?:\s*=\s*"[^"]*")?)*)\s*\/?>/;
+const TAG_ATTRIBUTE = /([A-Za-z-]+)(?:\s*=\s*"([^"]*)")?/g;
+const unescapeAttribute = (value) =>
+  value.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+
+/**
+ * Custom HTML and Markdown with inline HTML, rebuilt: allow-listed tags keep only issued classes,
+ * an `img` keeps a resolved `asset:` source and its alt text; closing tags only close what this
+ * fragment opened; everything else is text. `markdown` applies inline Markdown to text runs.
+ */
+function rebuildHtml(ctx, source, markdown) {
+  const text = String(source ?? "");
+  const open = [];
+  let out = "";
+  let run = "";
+  const flush = () => {
+    if (!run) return;
+    const escaped = escapeText(run);
+    out += markdown ? inlineMarkdown(escaped) : escaped;
+    run = "";
+  };
+  for (let i = 0; i < text.length;) {
+    const match = text[i] === "<" ? TAG.exec(text.slice(i)) : null;
+    const name = match?.[2].toLowerCase();
+    if (!match || !ALLOWED.has(name)) {
+      run += text[i];
+      i += 1;
+      continue;
+    }
+    flush();
+    i += match[0].length;
+    if (match[1]) {
+      const index = open.lastIndexOf(name);
+      if (index === -1 || VOID.has(name)) continue;
+      for (let pop = open.length - 1; pop >= index; pop -= 1)
+        out += `</${open[pop]}>`;
+      open.length = index;
+      continue;
+    }
+    const values = {};
+    for (const [, key, value] of match[3].matchAll(TAG_ATTRIBUTE))
+      values[key.toLowerCase()] = unescapeAttribute(value ?? "");
+    const classes = (values.class ?? "")
+      .split(/\s+/)
+      .filter((c) => ctx.issued.has(c));
+    let attrs = classes.length ? attr("class", classes.join(" ")) : "";
+    if (name === "img") {
+      const url = values.src?.startsWith("asset:")
+        ? resolved(ctx, values.src)
+        : null;
+      attrs += url ? attr("src", url) : attr("data-missing", "true");
+      attrs += attr("alt", values.alt ?? "");
+      if (values.src) attrs += attr("data-ref", values.src);
+    }
+    out += `<${name}${attrs}>`;
+    if (!VOID.has(name)) open.push(name);
+  }
+  flush();
+  for (let pop = open.length - 1; pop >= 0; pop -= 1) out += `</${open[pop]}>`;
+  return out;
+}
+
+const BLOCK_START = /^\s*<(?:div|p|h3|h4|ul|ol|table)\b/i;
+
+/** Block Markdown (paragraphs, lists, headings) with inline HTML; `{.fragment}` items marked. */
+function renderMarkdown(ctx, source) {
+  const lines = String(source ?? "").split("\n");
+  const blocks = [];
+  let paragraph = [];
+  let list = null;
+  const endParagraph = () => {
+    if (!paragraph.length) return;
+    const body = paragraph.join("\n");
+    const html = rebuildHtml(ctx, body.replace(/\n/g, " "), true);
+    blocks.push(BLOCK_START.test(body) ? html : `<p>${html}</p>`);
+    paragraph = [];
+  };
+  const endList = () => {
+    if (!list) return;
+    const tag = list.ordered ? "ol" : "ul";
+    blocks.push(
+      `<${tag}>${list.items
+        .map(
+          (item) =>
+            `<li${item.fragment ? attr("data-fragment", "true") : ""}>${rebuildHtml(ctx, item.text, true)}</li>`,
+        )
+        .join("")}</${tag}>`,
+    );
+    list = null;
+  };
+  for (const line of lines) {
+    if (!line.trim()) {
+      endParagraph();
+      endList();
+      continue;
+    }
+    const item = LIST_ITEM.exec(line);
+    if (item) {
+      endParagraph();
+      const ordered = /\d/.test(item[1]);
+      if (list && list.ordered !== ordered) endList();
+      list ??= { ordered, items: [] };
+      const raw = item[2] ?? "";
+      list.items.push({
+        text: raw.replace(FRAGMENT_ITEM, ""),
+        fragment: FRAGMENT_ITEM.test(raw),
+      });
+      continue;
+    }
+    if (list && /^\s{2,}\S/.test(line)) {
+      list.items.at(-1).text += ` ${line.trim()}`;
+      continue;
+    }
+    endList();
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.*)$/.exec(line);
+    if (heading) {
+      endParagraph();
+      const tag = heading[1].length <= 3 ? "h3" : "h4";
+      blocks.push(`<${tag}>${rebuildHtml(ctx, heading[2], true)}</${tag}>`);
+      continue;
+    }
+    paragraph.push(line);
+  }
+  endParagraph();
+  endList();
+  return blocks.join("");
+}
+
+/** A heading's segments; the key phrase and highlight marks become `data-mark` spans. */
+function renderSegments(segments) {
+  return (Array.isArray(segments) ? segments : [])
+    .map((segment) => {
+      const text = escapeText(segment?.text ?? "");
+      return typeof segment?.mark === "string" && NAME.test(segment.mark)
+        ? `<span${attr("data-mark", segment.mark)}>${text}</span>`
+        : text;
+    })
+    .join("");
+}
+
+// ---- Resolved art and icons -------------------------------------------------------------
+
+function resolved(ctx, ref) {
+  if (!ctx.resolve || typeof ref !== "string") return null;
+  return safeUrl(ctx.resolve(ref));
+}
+
+function renderImage(ctx, ref, alt, part) {
+  const url = resolved(ctx, ref);
+  return `<img${part ? attr("data-part", part) : ""}${url ? attr("src", url) : attr("data-missing", "true")}${attr("data-ref", ref)}${attr("alt", alt ?? "")}>`;
+}
+
+function renderIcon(ctx, ref, part = "icon") {
+  if (!ctx.icons.has(ref)) {
+    const set = String(ref).split("/")[0];
+    const source = ctx.icon ? ctx.icon(ref) : null;
+    const inlined =
+      typeof source === "string" ? inlineIcon(source, ctx.manifest, set) : null;
+    ctx.icons.set(ref, inlined?.svg ?? null);
+  }
+  const svg = ctx.icons.get(ref);
+  return `<span${attr("data-part", part)}${attr("data-icon", ref)}${svg ? "" : attr("data-missing", "true")}>${svg ?? ""}</span>`;
+}
+
+/** An artwork piece of the manifest as an image placed by its anchor and flip. */
+function renderArtwork(ctx, id) {
+  const piece = ctx.manifest.artwork?.[id];
+  if (!piece) return "";
+  const url = resolved(ctx, piece.ref);
+  const placement = `${attr("data-artwork", id)}${attr("data-anchor", piece.anchor)}${attr("data-flip", piece.flip ? "true" : "false")}${attr("data-ref", piece.ref)}`;
+  return url
+    ? `<img${placement}${attr("src", url)} alt="">`
+    : `<span${placement}${attr("data-missing", "true")}></span>`;
+}
+
+// ---- Tree nodes ---------------------------------------------------------------------------
+
+/**
+ * The order in which a primitive's parts appear; others follow in declaration order. The manifest
+ * declares a primitive's attributes (their types and budgets) but not the reading order of the
+ * rendered parts, so this engine default stays here, keyed by the contract's generic primitive
+ * names; a primitive it does not list falls back to its declaration order.
+ */
+const PART_ORDER = {
+  card: ["icon", "title", "body"],
+  "card-row": ["body", "band"],
+  stat: ["icon", "kicker", "value", "label", "sublabel"],
+  "stat-card": ["logo", "icon", "kicker", "value", "label", "sublabel", "body"],
+  feature: ["icon", "title", "body"],
+  "quote-panel": ["body", "logo", "name", "role"],
+  comparison: ["left", "right", "body", "highlight"],
+  badge: ["icon", "title", "text", "label"],
+  milestone: ["date", "label", "body"],
+  callout: ["icon", "body"],
+};
+
+function renderPrimitive(ctx, node) {
+  const name = String(node.name ?? "");
+  if (!NAME.test(name)) return "";
+  const def = ctx.manifest.primitives?.[name] ?? { attributes: {} };
+  const schema = def.attributes ?? {};
+  const values =
+    node.attributes && typeof node.attributes === "object"
+      ? node.attributes
+      : {};
+  let flags = "";
+  const parts = new Map();
+  for (const [key, value] of Object.entries(values)) {
+    if (!NAME.test(key) || value === undefined || value === null) continue;
+    const type =
+      schema[key]?.type ?? (typeof value === "string" ? "string" : "enum");
+    if (type === "icon") parts.set(key, renderIcon(ctx, String(value)));
+    else if (type === "image")
+      parts.set(key, renderImage(ctx, String(value), "", key));
+    else if (type === "image-list")
+      parts.set(
+        key,
+        `<div${attr("data-part", key)}>${(Array.isArray(value) ? value : [])
+          .map((ref) => renderImage(ctx, String(ref), ""))
+          .join("")}</div>`,
+      );
+    else if (type === "string")
+      parts.set(
+        key,
+        `<div${attr("data-part", key)}>${escapeText(value)}</div>`,
+      );
+    else flags += attr(`data-${key}`, String(value));
+  }
+  if (Array.isArray(node.children))
+    parts.set(
+      "body",
+      `<div data-part="body">${renderNodes(ctx, node.children)}</div>`,
+    );
+  const order = [
+    ...(PART_ORDER[name] ?? ["icon"]),
+    ...Object.keys(schema),
+    "body",
+  ];
+  const seen = new Set();
+  let inner = "";
+  for (const key of [...order, ...parts.keys()]) {
+    if (seen.has(key) || !parts.has(key)) continue;
+    seen.add(key);
+    inner += parts.get(key);
+  }
+  return `<div${attr("data-primitive", name)}${flags}${nodeAttributes(ctx, node)}>${inner}</div>`;
+}
+
+const percent = (value) =>
+  Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
+
+function renderBox(ctx, node) {
+  const style = `left: ${percent(node.x)}%; top: ${percent(node.y)}%; width: ${percent(node.w)}%; height: ${percent(node.h)}%;${Number.isInteger(node.z) ? ` z-index: ${node.z};` : ""}`;
+  const leaf =
+    node.primitive && typeof node.primitive === "object"
+      ? renderPrimitive(ctx, { type: "primitive", ...node.primitive })
+      : "";
+  return `<div data-box="true"${attr("style", style)}${nodeAttributes(ctx, node)}>${leaf}${renderNodes(ctx, node.children ?? [])}</div>`;
+}
+
+function renderEmbed(ctx, node) {
+  const name = String(node.name ?? "");
+  const a =
+    node.attributes && typeof node.attributes === "object"
+      ? node.attributes
+      : {};
+  const own = ctx.embed ? ctx.embed(node) : null;
+  if (typeof own === "string") return own;
+  if (name === "image" && typeof a.ref === "string")
+    return `<figure${attr("data-embed", name)}${nodeAttributes(ctx, node)}>${renderImage(ctx, a.ref, a.alt ?? a.caption ?? "")}${a.caption ? `<figcaption>${escapeText(a.caption)}</figcaption>` : ""}</figure>`;
+  return `<figure${attr("data-embed", NAME.test(name) ? name : "unknown")}${attr("data-ref", a.ref)}${nodeAttributes(ctx, node)}><figcaption>${escapeText(a.caption ?? a.title ?? a.ref ?? name)}</figcaption></figure>`;
+}
+
+function renderNode(ctx, node) {
+  if (!node || typeof node !== "object") return "";
+  switch (node.type) {
+    case "heading": {
+      const depth = Number(node.depth);
+      const tag =
+        depth === 1 ? "h1" : depth === 2 ? "h2" : depth === 3 ? "h3" : "h4";
+      return `<${tag}${nodeAttributes(ctx, node)}>${renderSegments(node.segments)}</${tag}>`;
+    }
+    case "markdown":
+      return renderMarkdown(ctx, node.text);
+    case "html":
+      return rebuildHtml(ctx, node.html, false);
+    case "code":
+      return `<pre><code>${escapeHtml(node.text)}</code></pre>`;
+    case "primitive":
+      return renderPrimitive(ctx, node);
+    case "box":
+      return renderBox(ctx, node);
+    case "embed":
+      return renderEmbed(ctx, node);
+    case "container":
+      if (node.name === "guidance") return "";
+      if (node.name === "internal" && ctx.omitInternal) return "";
+      return `<div${attr("data-container", NAME.test(node.name) ? node.name : "container")}${nodeAttributes(ctx, node)}>${renderNodes(ctx, node.children ?? [])}</div>`;
+    case "unknown":
+      return `<div data-unknown="true"${nodeAttributes(ctx, node)}>${renderNodes(ctx, node.children ?? [])}</div>`;
+    default:
+      return "";
+  }
+}
+
+function renderNodes(ctx, nodes) {
+  return (Array.isArray(nodes) ? nodes : [])
+    .map((n) => renderNode(ctx, n))
+    .join("");
+}
+
+/** A `lines` region: each non-empty Markdown line is its own line element. */
+function renderLines(ctx, nodes) {
+  return nodes
+    .map((node) =>
+      node?.type === "markdown"
+        ? String(node.text ?? "")
+            .split("\n")
+            .filter((line) => line.trim())
+            .map(
+              (line) =>
+                `<div data-line="true">${rebuildHtml(ctx, line, true)}</div>`,
+            )
+            .join("")
+        : renderNode(ctx, node),
+    )
+    .join("");
+}
+
+/**
+ * One slide's markup.
+ *
+ * `slide`: a `slide` node of the compiled tree. `manifest`: the validated template manifest.
+ * `options`:
+ * - `resolve(ref)`: a URL for `design/<slug>` and `asset:<id>` (artwork, images, logos), or null;
+ *   only `http(s):`, root-relative, `blob:` and `data:image/…` URLs are used.
+ * - `icon(ref)`: the catalog SVG text of `set/name`, or null; inlined by story-icons.mjs.
+ * - `number`: the page number shown in the page-number zone (string or number), or null.
+ * - `confidentiality`: the text of the confidentiality zone (kind-driven), or null.
+ * - `footnote`: the presentation-wide footnote when the slide sets none.
+ * - `embed(node)`: trusted markup for an embed node (DG-223's live embeds), or null for the
+ *   static placeholder.
+ * - `annotate(node)`: extra `data-*` attributes and a `class` list for a node (DG-223 maps
+ *   `data-reveal`/`data-only` to reveal fragments here), or null.
+ * - `omitInternal`: drop `:::internal` blocks (customer audiences). `iconCache`: a Map shared
+ *   between slides. `vocabulary`: a precomputed `templateVocabulary(manifest)`.
+ */
+export function renderSlide(slide, manifest, options = {}) {
+  const ctx = context(manifest, options);
+  const layoutId = NAME.test(String(slide?.layout)) ? slide.layout : null;
+  const layout = (layoutId && manifest.layouts?.[layoutId]) || null;
+  const surfaces = layout?.surfaces ?? (layout ? [layout.surface] : []);
+  const surface =
+    (surfaces.includes(slide?.surface) && slide.surface) ||
+    layout?.surface ||
+    manifest.defaultSurface;
+  const surfaceClass = [`pr-surface-${surface}`, `pr-fill-${surface}`].find(
+    (c) => ctx.issued.has(c),
+  );
+  const classes = ["pr-slide", ...(surfaceClass ? [surfaceClass] : [])];
+
+  // Layout artwork: the slide's choice when the layout offers it or kept it for the stories that
+  // name it, else the first variant.
+  const variants = layout?.artwork ?? [];
+  const artworkId =
+    variants.includes(slide?.artwork) ||
+    (layout?.retiredArtwork ?? []).includes(slide?.artwork)
+      ? slide.artwork
+      : variants[0];
+  const byName = new Map(
+    (Array.isArray(slide?.regions) ? slide.regions : []).map((r) => [
+      r.name,
+      r.nodes,
+    ]),
+  );
+  // The art's way clear of a customer logo, a fade or a move: only a slide that has one draws it.
+  const hasLogo = byName.get(CUSTOMER_LOGO)?.length;
+  const logoCover =
+    hasLogo && customerLogoCover(layout, manifest.artwork?.[artworkId])
+      ? "<div data-artwork-cover></div>"
+      : "";
+  const logoShift =
+    hasLogo && customerLogoShift(layout, manifest.artwork?.[artworkId])
+      ? " data-clear-of-logo"
+      : "";
+  const art = artworkId
+    ? `<div data-layer="artwork"${logoShift}>${renderArtwork(ctx, artworkId)}${logoCover}</div>`
+    : "";
+
+  let regions = "";
+  for (const [name, def] of Object.entries(layout?.regions ?? {})) {
+    const nodes = byName.get(name) ?? [];
+    if (!nodes.length) continue;
+    const body =
+      def.type === "lines" ? renderLines(ctx, nodes) : renderNodes(ctx, nodes);
+    regions += `<div${attr("data-region", name)}${attr("data-type", def.type)}${def.positionable ? attr("data-positionable", "true") : ""}>${body}</div>`;
+  }
+
+  // Template part HTML (decorations), rebuilt like custom HTML.
+  const partHtml = layoutId && manifest.parts?.[layoutId]?.html;
+  const decoration = partHtml
+    ? `<div data-layer="part">${rebuildHtml(ctx, sanitizeHtml(partHtml, { vocabulary: { pattern: /^(t-|u-|ic-|pr-)[a-z0-9-]+$/, issued: ctx.issued } }).html, false)}</div>`
+    : "";
+
+  const footnote =
+    typeof slide?.footnote === "string" ? slide.footnote : options.footnote;
+  let fixed = "";
+  for (const [zone, def] of Object.entries(fixedFor(manifest, layoutId))) {
+    if (!NAME.test(zone)) continue;
+    let inner = "";
+    if (def.artwork) inner = renderArtwork(ctx, def.artwork);
+    else if (def.logo)
+      inner = renderArtwork(ctx, logoFor(def, manifest, surface));
+    else if (def.text === "footnote") inner = escapeText(footnote ?? "");
+    else if (def.text === "page-number")
+      inner =
+        options.number === null || options.number === undefined
+          ? ""
+          : escapeText(options.number);
+    else if (def.text === "confidentiality")
+      inner = escapeText(options.confidentiality ?? "");
+    fixed += `<div${attr("class", `pr-fixed-${zone}`)}${attr("data-zone", zone)}>${inner}</div>`;
+  }
+
+  const id =
+    typeof slide?.id === "string" && NAME.test(slide.id) ? slide.id : null;
+  return `<div${attr("class", classes.join(" "))}${attr("data-slide", id)}${attr("data-layout", layoutId)}${attr("data-surface", surface)}${attr("data-artwork", artworkId)}${annotation(ctx, slide).attrs}>${art}${regions}${decoration}${fixed}</div>`;
+}
+
+// ---- Stylesheet ---------------------------------------------------------------------------
+
+const v = (role) => (role && NAME.test(role) ? `var(--pr-${role})` : "inherit");
+
+/**
+ * The CSS of the `layouts` layer: surfaces, region geometry and type, primitive looks, artwork
+ * placement and the template's parts. Everything derives from the manifest; colours are role
+ * variables only.
+ */
+export function rendererCss(manifest) {
+  const scale = manifest.scale ?? {};
+  const px = (step) =>
+    Number.isFinite(scale[step]) ? `${scale[step]}px` : null;
+  const weights = manifest.fonts?.weights ?? {};
+  const bold = weights.bold ?? 600;
+  const light = weights.light ?? 300;
+  const medium = weights.medium ?? 500;
+  const spacing = manifest.vocabulary?.spacing ?? {};
+  const steps = Object.values(spacing)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const space = (n) => `${steps[Math.min(n, steps.length) - 1] ?? 8 * n}px`;
+  const radius = `${manifest.vocabulary?.panels?.card?.radius ?? 8}px`;
+  const out = [];
+  const rule = (selector, body) => out.push(`${selector} { ${body} }`);
+
+  // Surfaces: background, ink, title and subtitle roles, icon roles.
+  for (const id of Object.keys(manifest.surfaces ?? {})) {
+    if (!NAME.test(id)) continue;
+    const r = surfaceRoles(manifest, id);
+    rule(
+      `.pr-slide[data-surface="${id}"]`,
+      `background-color: ${v(r.background)}; ${COVER_GROUND}: ${v(r.background)}; color: ${v(r.ink)}; --pr-r-title: ${v(r.title)}; --pr-r-subtitle: ${v(r.subtitle)}; --pr-icon-base: ${v(r.iconBase)}; --pr-icon-accent: ${v(r.iconAccent)};`,
+    );
+  }
+  const keyPhrase = manifest.title?.keyPhrase ?? "accent";
+  rule(".pr-slide", `line-height: ${LEADING.slide};`);
+  rule(".pr-slide :where(h1, h2, h3, h4, p, ul, ol, figure)", "margin: 0;");
+  rule(".pr-slide :where(ul, ol)", listRule(manifest));
+  rule(".pr-slide a", `color: ${v("link")};`);
+  rule('.pr-slide [data-mark="key-phrase"]', `color: ${v(keyPhrase)};`);
+  // A surface where the template's key-phrase role does not hold says which role does.
+  for (const id of Object.keys(manifest.surfaces ?? {})) {
+    if (!NAME.test(id)) continue;
+    const own = surfaceRoles(manifest, id).keyPhrase;
+    if (own !== keyPhrase)
+      rule(
+        `.pr-slide[data-surface="${id}"] [data-mark="key-phrase"]`,
+        `color: ${v(own)};`,
+      );
+  }
+  rule('.pr-slide [data-mark="highlight"]', `color: ${v("highlight")};`);
+
+  // Artwork: anchored to an edge (full height, natural width) or full-bleed, mirrored by flip.
+  rule('.pr-slide [data-layer="artwork"]', ARTWORK_PLACEMENT.layer);
+  rule(
+    '.pr-slide [data-layer="part"]',
+    "position: absolute; inset: 0; pointer-events: none;",
+  );
+  rule(".pr-slide [data-anchor]", ARTWORK_PLACEMENT.anchored);
+  rule('.pr-slide [data-anchor="left"]', ARTWORK_PLACEMENT.left);
+  rule('.pr-slide [data-anchor="right"]', ARTWORK_PLACEMENT.right);
+  rule('.pr-slide [data-anchor="full"]', ARTWORK_PLACEMENT.full);
+  rule('.pr-slide [data-flip="true"]', ARTWORK_PLACEMENT.flip);
+  rule(".pr-slide span[data-anchor]", "width: 100%;");
+  for (const [id, piece] of Object.entries(manifest.artwork ?? {})) {
+    const shape = artworkShape(piece);
+    if (NAME.test(id) && shape)
+      rule(`.pr-slide img[data-artwork="${id}"]`, shape);
+    const cover = footerCover(manifest, piece);
+    if (NAME.test(id) && cover)
+      rule(
+        `.pr-slide[data-artwork="${id}"] [data-layer="artwork"]::after`,
+        `content: ""; ${cover}`,
+      );
+  }
+  for (const [id, layout] of Object.entries(manifest.layouts ?? {})) {
+    if (!NAME.test(id)) continue;
+    for (const name of [
+      ...(layout.artwork ?? []),
+      ...(layout.retiredArtwork ?? []),
+    ]) {
+      const cover = customerLogoCover(layout, manifest.artwork?.[name]);
+      if (NAME.test(name) && cover)
+        rule(
+          `.pr-slide[data-layout="${id}"][data-artwork="${name}"] [data-artwork-cover]`,
+          cover,
+        );
+      const shift = customerLogoShift(layout, manifest.artwork?.[name]);
+      if (NAME.test(name) && shift)
+        rule(
+          `.pr-slide[data-layout="${id}"][data-artwork="${name}"] [data-clear-of-logo] img[data-artwork]`,
+          shift,
+        );
+    }
+  }
+  rule(".pr-slide [data-zone]", `line-height: ${LEADING.fixed};`);
+  for (const [zone, def] of Object.entries(manifest.fixed ?? {})) {
+    if (!NAME.test(zone)) continue;
+    if (def.text)
+      rule(
+        `.pr-fixed-${zone}`,
+        `color: ${v("muted")}; line-height: ${def.h}px; white-space: nowrap; text-overflow: ellipsis;`,
+      );
+    if (def.text === "page-number")
+      rule(`.pr-fixed-${zone}`, "text-align: right;");
+    if (!def.text) continue;
+    // A surface whose rules forbid muted takes its own ink.
+    for (const id of Object.keys(manifest.surfaces ?? {})) {
+      const colour = fixedLook(manifest, def, id).colour;
+      if (NAME.test(id) && colour !== "muted")
+        rule(
+          `.pr-slide[data-surface="${id}"] .pr-fixed-${zone}`,
+          `color: ${v(colour)};`,
+        );
+    }
+  }
+
+  // Regions: absolute, placed from the manifest geometry, typed from the scale.
+  rule(
+    ".pr-slide > [data-region]",
+    "position: absolute; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0;",
+  );
+  rule('.pr-slide > [data-region][data-type="blocks"]', `gap: ${space(3)};`);
+  rule(
+    '.pr-slide > [data-region][data-positionable="true"]',
+    "display: block;",
+  );
+  rule(
+    '.pr-slide > [data-region][data-type="image"] > figure, .pr-slide > [data-region][data-type="image"] img',
+    "width: 100%; height: 100%;",
+  );
+  rule(
+    '.pr-slide > [data-region][data-type="image"] img',
+    "object-fit: cover; display: block;",
+  );
+  for (const [id, layout] of Object.entries(manifest.layouts ?? {})) {
+    if (!NAME.test(id)) continue;
+    for (const [name, region] of Object.entries(layout.regions ?? {})) {
+      const fit = logoRegionFit(name, region, manifest.canvas?.width);
+      if (NAME.test(name) && fit)
+        rule(
+          `.pr-slide[data-layout="${id}"] > [data-region="${name}"][data-type="image"] img`,
+          fit,
+        );
+    }
+  }
+  rule(
+    ".pr-slide [data-box]",
+    "position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: visible;",
+  );
+  rule(".pr-slide :where(h1, h2)", "font-size: inherit; line-height: 1.15;");
+  rule(
+    '.pr-slide > [data-region][data-type="inline"]',
+    `line-height: ${LEADING.inline};`,
+  );
+  if (px("body"))
+    rule(
+      '.pr-slide > [data-region][data-type="blocks"]',
+      `font-size: ${px("body")};`,
+    );
+  for (const [id, layout] of Object.entries(manifest.layouts ?? {})) {
+    if (!NAME.test(id)) continue;
+    for (const [name, def] of Object.entries(layout.regions ?? {})) {
+      if (!NAME.test(name) || !def.at) continue;
+      const step = regionStep(name, def, layout, scale);
+      const size = step && px(step) ? ` font-size: ${px(step)};` : "";
+      rule(
+        `.pr-slide[data-layout="${id}"] > [data-region="${name}"]`,
+        `left: ${def.at.x}px; top: ${def.at.y}px; width: ${def.at.w}px; height: ${def.at.h}px;${size}`,
+      );
+    }
+  }
+  rule(
+    '.pr-slide > [data-region="title"]',
+    `color: var(--pr-r-title); font-weight: ${bold}; line-height: ${TITLE_LEADING};`,
+  );
+  rule(
+    '.pr-slide > [data-region="subtitle"]',
+    `color: var(--pr-r-subtitle); font-weight: ${light};`,
+  );
+  rule(
+    '.pr-slide > [data-region="title"], .pr-slide > [data-region="subtitle"]',
+    "justify-content: flex-start;",
+  );
+
+  // Primitives.
+  rule(
+    "[data-primitive]",
+    `box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: ${space(2)};`,
+  );
+  rule(
+    '[data-primitive] > [data-part="body"]',
+    `display: flex; flex-direction: column; gap: ${space(2)}; min-width: 0;`,
+  );
+  rule(
+    '[data-part="icon"]',
+    `display: inline-flex; width: ${manifest.icons?.sizes?.md ?? 48}px; height: ${manifest.icons?.sizes?.md ?? 48}px; flex: none;`,
+  );
+  rule('[data-part="icon"] svg', "width: 100%; height: 100%;");
+  rule(
+    '[data-primitive] img[data-missing], [data-primitive] [data-part="logo"]',
+    `display: block; height: ${space(4)}; min-width: ${space(4)};`,
+  );
+  rule(
+    '[data-primitive] :where([data-part="title"], [data-part="label"], [data-part="name"])',
+    `font-weight: ${medium};`,
+  );
+  // Tones that are roles with a fill (vocabulary fills): filled panels with the fill's ink.
+  const fills = manifest.vocabulary?.fills ?? {};
+  const accentRoles = new Set(
+    Object.values(manifest.surfaces ?? {})
+      .map((s) => s.iconAccent)
+      .filter(Boolean),
+  );
+  for (const [role, ink] of Object.entries(fills)) {
+    if (!NAME.test(role)) continue;
+    rule(
+      `[data-primitive][data-tone="${role}"]`,
+      `background-color: ${v(role)}; color: ${v(ink)}; --pr-icon-base: ${v(ink)};${accentRoles.has(role) ? ` --pr-icon-accent: ${v(ink)};` : ""}`,
+    );
+  }
+  // Tones that name a surface (quote-panel `dark`): that surface's roles.
+  for (const id of Object.keys(manifest.surfaces ?? {})) {
+    if (!NAME.test(id) || fills[id]) continue;
+    const r = surfaceRoles(manifest, id);
+    rule(
+      `[data-primitive][data-tone="${id}"]`,
+      `background-color: ${v(r.background)}; color: ${v(r.ink)}; --pr-icon-base: ${v(r.iconBase)}; --pr-icon-accent: ${v(r.iconAccent)};`,
+    );
+  }
+  rule(
+    '[data-primitive][data-tone="neutral"]',
+    `border: 2px solid ${v("muted")};`,
+  );
+  const panel = `padding: ${space(3)}; border-radius: ${radius};`;
+  for (const id of ["card", "stat", "stat-card", "quote-panel", "callout"])
+    rule(`[data-primitive="${id}"]`, panel);
+  rule(
+    '[data-primitive="card"] > [data-part="title"]',
+    px("card-title") ? `font-size: ${px("card-title")};` : "",
+  );
+  rule(
+    '[data-primitive="card"] > [data-part="body"]',
+    px("card-body") ? `font-size: ${px("card-body")};` : "",
+  );
+  // Grids: `cols`/`columns` integer attributes and `ratio` enum values of the manifest.
+  for (const [id, def] of Object.entries(manifest.primitives ?? {})) {
+    if (!NAME.test(id)) continue;
+    for (const [key, type] of Object.entries(def.attributes ?? {})) {
+      if ((key === "cols" || key === "columns") && type.type === "int")
+        for (let n = type.min ?? 1; n <= (type.max ?? 1); n += 1)
+          rule(
+            `[data-primitive="${id}"][data-${key}="${n}"] > [data-part="body"]`,
+            `display: grid; grid-template-columns: repeat(${n}, minmax(0, 1fr)); gap: ${space(3)};`,
+          );
+      if (key === "ratio" && type.type === "enum")
+        for (const value of type.values ?? [])
+          if (RATIO.test(value))
+            rule(
+              `[data-primitive="${id}"][data-ratio="${value}"] > [data-part="body"]`,
+              `display: grid; grid-template-columns: ${value
+                .split(":")
+                .map((n) => `minmax(0, ${n}fr)`)
+                .join(" ")}; gap: ${space(4)};`,
+            );
+    }
+  }
+  rule(
+    '[data-primitive="card-row"] > [data-part="band"], [data-primitive="band"]',
+    `background-color: ${v("accent")}; color: ${v("ink-inverse")}; padding: ${space(2)} ${space(3)}; border-radius: ${radius}; text-align: center; font-weight: ${medium};`,
+  );
+  rule('[data-primitive="band"] > [data-part="text"]', "");
+  rule(
+    '[data-primitive="stat"], [data-primitive="stat-card"]',
+    "align-items: flex-start;",
+  );
+  rule(
+    '[data-part="value"]',
+    `${px("stat") ? `font-size: ${px("stat")}; ` : ""}font-weight: ${bold}; line-height: 1;`,
+  );
+  rule(
+    '[data-part="kicker"], [data-part="sublabel"], [data-part="role"], [data-part="date"]',
+    px("small") ? `font-size: ${px("small")};` : "",
+  );
+  rule(
+    '[data-primitive="stat-grid"] > [data-part="body"]',
+    `display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: ${space(3)};`,
+  );
+  rule(
+    '[data-primitive="feature"]',
+    "display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: " +
+      space(3) +
+      ";",
+  );
+  rule(
+    '[data-primitive="feature"] > :not([data-part="icon"])',
+    "grid-column: 2;",
+  );
+  rule(
+    '[data-primitive="feature"] > [data-part="icon"]',
+    "grid-row: 1 / span 2;",
+  );
+  rule(
+    '[data-primitive="feature-list"] > [data-part="body"]',
+    px("card-body") ? `font-size: ${px("card-body")};` : "",
+  );
+  rule(
+    '[data-primitive="quote-panel"] > [data-part="body"]',
+    px("body") ? `font-size: ${px("body")}; font-weight: ${light};` : "",
+  );
+  rule(
+    '[data-primitive="comparison"]',
+    `display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: ${space(2)} ${space(4)};`,
+  );
+  rule(
+    '[data-primitive="comparison"] > [data-part="body"], [data-primitive="comparison"] > [data-part="highlight"]',
+    "grid-column: 1 / -1;",
+  );
+  rule(
+    '[data-primitive="comparison"] > [data-part="body"]',
+    `display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: ${space(4)};`,
+  );
+  rule(
+    '[data-primitive="comparison"] > [data-part="left"]',
+    `color: ${v("contrast")}; font-weight: ${bold};`,
+  );
+  rule(
+    '[data-primitive="comparison"] > [data-part="right"]',
+    `color: ${v("accent")}; font-weight: ${bold};`,
+  );
+  rule(
+    '[data-primitive="comparison"] > [data-part="highlight"]',
+    `background-color: ${v("accent")}; color: ${v("ink-inverse")}; padding: ${space(2)} ${space(3)}; border-radius: ${radius}; text-align: center; font-weight: ${bold};`,
+  );
+  rule(
+    '[data-primitive="side"]',
+    `border-top: 2px solid ${v("muted")}; padding-top: ${space(2)};`,
+  );
+  rule(
+    '[data-primitive="logo-grid"] > [data-part="logos"]',
+    `display: grid; grid-template-columns: repeat(var(--pr-r-cols, 4), minmax(0, 1fr)); gap: ${space(3)}; align-items: center;`,
+  );
+  for (let n = 1; n <= 8; n += 1)
+    rule(
+      `[data-primitive="logo-grid"][data-cols="${n}"]`,
+      `--pr-r-cols: ${n};`,
+    );
+  rule(
+    '[data-primitive="logo-grid"] [data-part="logos"] img',
+    `width: 100%; height: ${space(4)}; object-fit: contain;`,
+  );
+  rule(
+    '[data-primitive="step-list"] > [data-part="body"]',
+    `display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: ${space(3)}; counter-reset: pr-step;`,
+  );
+  rule(
+    '[data-primitive="step-list"][data-direction="column"] > [data-part="body"]',
+    "grid-auto-flow: row;",
+  );
+  rule(
+    '[data-primitive="step"]',
+    `counter-increment: pr-step; border-top: 4px solid ${v("accent")}; padding-top: ${space(2)};`,
+  );
+  rule(
+    '[data-primitive="step"]::before',
+    `content: counter(pr-step); color: ${v("accent")}; font-weight: ${bold};`,
+  );
+  rule(
+    '[data-primitive="badge-list"] > [data-part="body"]',
+    `display: flex; flex-direction: row; align-items: flex-start; gap: ${space(4)};`,
+  );
+  rule(
+    '[data-primitive="badge-list"][data-separator="plus"] > [data-part="body"] > [data-primitive="badge"] + [data-primitive="badge"]::before',
+    `content: "+"; position: absolute; left: -${space(4)}; top: 0; color: ${v("accent")}; font-weight: ${bold};`,
+  );
+  rule(
+    '[data-primitive="badge"]',
+    "position: relative; flex: 1 1 0; align-items: center; text-align: center;",
+  );
+  rule(
+    '[data-primitive="badge"] > [data-part="icon"]',
+    `width: ${manifest.icons?.sizes?.lg ?? 64}px; height: ${manifest.icons?.sizes?.lg ?? 64}px; padding: ${space(2)}; border: 2px solid var(--pr-icon-accent); border-radius: 50%;`,
+  );
+  rule(
+    '[data-primitive="badge"] > [data-part="label"]',
+    "display: none; text-transform: uppercase;",
+  );
+  rule(
+    '[data-primitive="badge-list"][data-labels="true"] [data-primitive="badge"] > [data-part="label"]',
+    "display: block;",
+  );
+  rule(
+    '[data-primitive="badge"] > [data-part="text"], [data-primitive="step"] > [data-part="body"], [data-primitive="milestone"] > [data-part="body"]',
+    px("card-body") ? `font-size: ${px("card-body")};` : "",
+  );
+  rule(
+    '[data-primitive="timeline"] > [data-part="body"]',
+    `display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: ${space(3)}; border-top: 4px solid ${v("muted")}; padding-top: ${space(3)};`,
+  );
+  rule(
+    '[data-primitive="milestone"] > [data-part="date"]',
+    `color: ${v("accent")}; font-weight: ${bold};`,
+  );
+  rule('[data-primitive="column"]', "justify-content: flex-start;");
+  rule(
+    '[data-primitive="callout"]',
+    `border-left: ${space(1)} solid ${v("accent")}; flex-direction: row; align-items: flex-start;`,
+  );
+  rule(
+    "[data-embed]",
+    `box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: ${space(4)}; border: 2px dashed ${v("muted")};`,
+  );
+  rule('[data-embed="image"]', "border: none;");
+  rule("[data-embed] img", "width: 100%; height: 100%; object-fit: contain;");
+
+  // The template's inline parts: a layout's CSS applies only to that layout.
+  const parts = [];
+  for (const [id, part] of Object.entries(manifest.parts ?? {})) {
+    if (!NAME.test(id) || typeof part?.css !== "string" || !part.css.trim())
+      continue;
+    parts.push(
+      id === "master"
+        ? `.pr-slide {\n${part.css.trim()}\n}`
+        : `.pr-slide[data-layout="${id}"] {\n${part.css.trim()}\n}`,
+    );
+  }
+  return [...out.filter((line) => !line.endsWith("{  }")), ...parts].join("\n");
+}
+
+/**
+ * The whole stylesheet of slides rendered by `renderSlide`: the layer order, engine CSS, tokens,
+ * base, the generated vocabulary (content), `rendererCss` (layouts) and the fixed zones. Throws
+ * when a template part could escape its layer (story-stylesheet.mjs `assertContained`).
+ */
+export function presentationStylesheet(
+  manifest,
+  { engine = [], base = "" } = {},
+) {
+  const vocabulary = templateVocabulary(manifest);
+  return buildStylesheet(manifest, {
+    vocabulary: vocabulary?.css ?? "",
+    engine,
+    base,
+    layouts: rendererCss(manifest),
+  });
+}
+
+/**
+ * A self-contained static page: the stylesheet inline and the slides one after another. The page
+ * carries no script and a content security policy that allows none; images only from `data:`,
+ * `blob:`, the same origin and https.
+ */
+export function slideDocument({ stylesheet, slides, title = "", lang = "en" }) {
+  const css = String(stylesheet ?? "").replace(/<\/style/gi, "<\\/style");
+  return `<!doctype html>
+<html${attr("lang", lang)}>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob: https: 'self'; style-src 'unsafe-inline'; font-src data: 'self'">
+<meta name="viewport" content="width=1920">
+<title>${escapeHtml(title)}</title>
+<style>
+${css}
+</style>
+</head>
+<body>
+${(Array.isArray(slides) ? slides : []).join("\n")}
+</body>
+</html>
+`;
+}

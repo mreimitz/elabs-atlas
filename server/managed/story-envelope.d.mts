@@ -1,0 +1,205 @@
+/**
+ * Types of story-envelope.mjs: the `story:` envelope read into the story structure (DG-287;
+ * grammar contract docs/story-envelope.md). Every value is plain JSON.
+ */
+import type { Document } from "yaml";
+import type { ResolveSection, StoryDiagnostic } from "./story-diagnostics.mjs";
+
+export const STORY_ID: RegExp;
+export type StoryElementKind =
+  "scene" | "beat" | "section" | "instance" | "connection" | "route";
+export const STORY_ID_PREFIXES: Readonly<Record<StoryElementKind, string>>;
+export type StorySceneType =
+  | "slide"
+  | "diagram"
+  | "illustration"
+  | "document-excerpt"
+  | "image"
+  | "demo"
+  | "video";
+export const STORY_SCENE_TYPES: readonly StorySceneType[];
+export type StoryMeaning = "continue" | "explore" | "goto";
+export const STORY_MEANINGS: readonly StoryMeaning[];
+export const DEFAULT_ROUTE_ID: "rt-default";
+/** The one exit name that means a section's completion. */
+export const STORY_COMPLETION_EXIT: "done";
+
+export interface StoryBeat {
+  /** Null for a slide's beat, which is named by scene id and step (beat 0 the opening). */
+  id: string | null;
+  label: string | null;
+  step: number;
+  focus: string[];
+  line: number | null;
+}
+
+/**
+ * The entry state of a scene: the keys of its type that the source writes (docs/story-envelope.md
+ * §4); empty for a slide scene.
+ */
+export interface StorySceneEntry {
+  ref?: string;
+  lens?: "technical" | "visual";
+  alt?: string;
+  src?: string;
+  poster?: string;
+  start?: number;
+  end?: number;
+  caption?: string;
+}
+
+export interface StoryScene {
+  id: string | null;
+  type: StorySceneType;
+  title: string | null;
+  line: number | null;
+  explanation: string | null;
+  notes: string | null;
+  fallback: string | null;
+  hidden: boolean;
+  /** True for `video` until RS-26 study 7 settles its source model. */
+  provisional: boolean;
+  entry: StorySceneEntry;
+  beats: StoryBeat[];
+}
+
+export interface StorySectionExit {
+  name: string;
+  /** The scene a shared section maps the exit to; null for an owned section's declaration. */
+  to: string | null;
+}
+
+export interface StorySection {
+  id: string | null;
+  kind: "owned" | "linked";
+  title: string | null;
+  line: number | null;
+  /** `<source>#<section id>` for a shared section. */
+  link: string | null;
+  /** The owned section's continuation, in order. */
+  scenes: string[];
+  /** Owned members reached only by explore. */
+  details: string[];
+  exits: StorySectionExit[];
+  inputs: Record<string, unknown>;
+  /** DG-294, an owned section's interface; each key is present only when written. */
+  purpose?: string;
+  audience?: string;
+  /** Minutes, above 0. */
+  estimate?: number;
+  /** Where a copy came from (`<source>#<section id>`), written by "Make a copy". */
+  provenance?: string;
+  /** Old exit names the section still answers to, each mapped to a current exit (DG-294). */
+  exitAliases?: Record<string, string>;
+  /** The inputs a host fills per instance, in written order. */
+  inputSchema?: StorySectionInput[];
+}
+
+/** One declared input of a reusable section (DG-294): typed text or an asset reference. */
+export interface StorySectionInput {
+  name: string;
+  type: "text" | "asset";
+  label: string | null;
+  required: boolean;
+  line: number | null;
+}
+export const SECTION_INPUT_TYPES: readonly ("text" | "asset")[];
+
+export interface StoryConnection {
+  id: string | null;
+  from: string | null;
+  /** The scene, section or instance it leads to; null when it ends in an exit. */
+  to: string | null;
+  /** The exit of the `from` scene's section it ends in; null when it has `to`. */
+  exit: string | null;
+  meaning: StoryMeaning | null;
+  label: string | null;
+  /** Minutes. */
+  estimate: number | null;
+  line: number | null;
+}
+
+export interface StoryRoute {
+  id: string | null;
+  title: string | null;
+  audience: string | null;
+  default: boolean;
+  /** True for the route the compiler makes for a source without an envelope. */
+  implicit: boolean;
+  stops: string[];
+  /** The stops a presenter may skip, as written; every other stop is essential. */
+  optional: string[];
+  line: number | null;
+}
+
+/** A card's position on the studio canvas, in map units. */
+export interface StoryPosition {
+  x: number;
+  y: number;
+}
+
+export interface Story {
+  /** False for a slides-only story (no `story:` key). */
+  envelope: boolean;
+  line: number | null;
+  scenes: StoryScene[];
+  sections: StorySection[];
+  connections: StoryConnection[];
+  routes: StoryRoute[];
+  /** The id of the default route when exactly one route is the default. */
+  defaultRoute: string | null;
+  /**
+   * Positions by scene, section or instance id (the envelope's `layout`); only ids the story
+   * has. Not topology: navigation never reads it.
+   */
+  layout: Record<string, StoryPosition>;
+}
+
+export interface StoryCompilation {
+  /** Null when the envelope cannot be read. */
+  story: Story | null;
+  diagnostics: StoryDiagnostic[];
+}
+
+/** A slide as the parser (`parsePresentation().slides`) or the compiler's index gives it. */
+export type StorySlideInput =
+  | {
+      attributes: {
+        id?: string | null;
+        attributes?: { key: string; value: string }[];
+      };
+      title?: { text?: string } | null;
+      line?: number;
+    }
+  | {
+      id?: string | null;
+      title?: string | null;
+      hidden?: boolean;
+      /** The compiler's beats (renderer convention). */
+      beats?: number;
+      line?: number;
+    };
+
+export interface StorySlide {
+  id: string | null;
+  title: string | null;
+  hidden: boolean;
+  /** Beat 0 the opening; the scene's beats are 1..beats-1 (DG-223a). */
+  beats: number;
+  line: number | null;
+}
+
+export interface StoryFrontMatter {
+  document: Document;
+  lineOf(offset: number): number;
+  source: string;
+  start: number;
+}
+
+export function storyFrontMatter(text: string): StoryFrontMatter | null;
+export function storySlides(slides?: readonly StorySlideInput[]): StorySlide[];
+export function compileStory(
+  text: string,
+  slides?: readonly StorySlideInput[],
+  options?: { resolveSection?: ResolveSection },
+): StoryCompilation;

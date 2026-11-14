@@ -1,0 +1,10 @@
+# Synthetic v2 sequence fixture.
+diagram: "2"
+kind: sequence
+title: Request and response
+participants:
+  - {id: browser, title: Browser, type: actor}   # inline comment
+  - {id: server, title: Server, type: service}
+messages:
+  - browser -> server: GET /
+  - server --> browser: 200 OK

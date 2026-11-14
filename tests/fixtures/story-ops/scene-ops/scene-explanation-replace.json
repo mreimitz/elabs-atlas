@@ -1,0 +1,15 @@
+{
+  "description": "Replace a scene's explanation: only that value changes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneExplanation",
+      "id": "sc-arch",
+      "explanation": "How sources reach the engine."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-explanation-replace.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

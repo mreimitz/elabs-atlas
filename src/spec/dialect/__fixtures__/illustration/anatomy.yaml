@@ -1,0 +1,34 @@
+diagram: "2"
+kind: illustration
+projection: flat
+title: Anatomy of a data product
+description: Four layers, from the infrastructure it runs on up to the contract its consumers rely on.
+elements:
+  - { id: heading, type: caption, text: A data product, at: [160, 32] }
+  - id: product
+    type: stack
+    at: [160, 64]
+    size: [256, 64]
+    layers:
+      - { id: infra }
+      - { id: data, texture: true }
+      - { id: code }
+      - { id: contract, emphasis: subject }
+  - { id: step-1, type: badge, letter: "1", at: [128, 96] }
+  - { id: step-2, type: badge, letter: "2", at: [128, 192] }
+  - { id: step-3, type: badge, letter: "3", at: [128, 288] }
+  - { id: step-4, type: badge, letter: "4", at: [128, 384] }
+  - { id: contract-note, type: leader, at: [392, 96], to: [464, 96], text: "Contract: schema, terms, service level", for: product }
+  - { id: code-note, type: leader, at: [392, 192], to: [464, 192], text: "Code: pipelines and tests", for: product }
+  - { id: data-note, type: leader, at: [392, 288], to: [464, 288], text: "Data: tables and history", for: product }
+  - { id: infra-note, type: leader, at: [392, 384], to: [464, 384], text: "Infrastructure: storage and compute", for: product }
+story:
+  steps:
+    - title: The contract
+      targets: [product#contract]
+    - title: The code
+      targets: [product#code]
+    - title: The data
+      targets: [product#data]
+    - title: The infrastructure
+      targets: [product#infra]

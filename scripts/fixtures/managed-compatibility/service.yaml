@@ -1,0 +1,5 @@
+diagram: "1"
+title: Reusable service
+component: {state: published, description: Synthetic reusable component}
+nodes:
+  - {id: storage, ref: "ws/components/Storage", expand: true}

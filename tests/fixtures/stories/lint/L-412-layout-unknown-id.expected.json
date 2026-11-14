@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-412",
+    "severity": "warn",
+    "stage": "story",
+    "message": "Layout s-gone: the story has no scene, section or section instance s-gone.",
+    "line": 14,
+    "sceneId": "s-gone",
+    "repair": "Remove the position, or name a scene, section or section instance of this story."
+  }
+]

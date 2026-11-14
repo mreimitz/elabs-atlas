@@ -1,0 +1,81 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "Servers synchronising with a cloud platform",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 478,
+    "height": 321
+  },
+  "viewBox": [-239, -112, 478, 321],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/cloud-platform.mjs",
+  "slots": {
+    "accent": ["cloud"]
+  },
+  "hover": {
+    "float": ["scene"],
+    "lift": ["server-1", "server-2", "server-3", "uplink", "cloud"]
+  },
+  "parts": [
+    {
+      "id": "scene-grid",
+      "role": "decor"
+    },
+    {
+      "id": "scene",
+      "role": "group",
+      "hover": "float",
+      "axis": "z",
+      "box": [32, 32, 13, 192, 160, 192]
+    },
+    {
+      "id": "server-1",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [32, 32, 16, 128, 64, 32]
+    },
+    {
+      "id": "server-2",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [32, 80, 16, 128, 112, 32]
+    },
+    {
+      "id": "server-3",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [32, 128, 16, 128, 160, 32]
+    },
+    {
+      "id": "uplink",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [141, 93, 13, 147, 99, 131]
+    },
+    {
+      "id": "cloud",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [96, 96, 144, 192, 100, 192]
+    }
+  ]
+}

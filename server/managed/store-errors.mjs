@@ -1,0 +1,118 @@
+/** Where `createPostgresStore`'s `run` was when it failed (postgres.mjs). */
+export const STORE_STAGES = Object.freeze([
+  "connect",
+  "begin",
+  "policy-lock",
+  "callback",
+  "rollback",
+  "policy-epoch",
+  "outbox",
+  "commit",
+]);
+
+/**
+ * `options.cause` (the standard Error option, non-enumerable) keeps the
+ * underlying failure for the `request-failed` log (DG-61); it never reaches a
+ * response.
+ *
+ * DG-332: `options.reason` (one of LIMIT_REASONS) marks a
+ * `capacity-exceeded` that is no read budget: a stored or concurrent limit
+ * that narrowing the call does not cure (`withLimitReason`). The HTTP routes
+ * ignore it; an MCP tool answers it as `limit-reached` with advice for that
+ * limit (mcp/errors.mjs).
+ */
+export const LIMIT_REASONS = Object.freeze([
+  // The person's live move previews (move-services.mjs); they expire.
+  "move-previews",
+  // A comment thread holds as many entries as it may (comment-services.mjs).
+  "thread-full",
+  // The person's comment pictures not yet used in a comment on a document.
+  "unused-pictures",
+  // Too many of the person's reads or directory searches at once.
+  "busy",
+  // The story renderer answered 429 (render-service-client.mjs).
+  "renderer-busy",
+  // Every illustration build worker is taken (illustration-build-services).
+  "builder-busy",
+]);
+// Symbol-keyed and non-enumerable: only `withLimitReason` sets it, so a
+// property an error class names `reason` for its own purposes never reads as
+// a limit, and errors compare unchanged.
+const LIMIT_REASON = Symbol("atlas.limitReason");
+/** Marks `error` with a LIMIT_REASONS `reason`; anything else stays as is. */
+export function withLimitReason(error, reason) {
+  if (
+    LIMIT_REASONS.includes(reason) &&
+    error !== null &&
+    typeof error === "object" &&
+    Object.isExtensible(error) &&
+    !Object.hasOwn(error, LIMIT_REASON)
+  )
+    Object.defineProperty(error, LIMIT_REASON, { value: reason });
+  return error;
+}
+/** The LIMIT_REASONS reason `withLimitReason` set on `error` itself, if any. */
+export const limitReasonOf = (error) =>
+  error !== null &&
+  typeof error === "object" &&
+  Object.hasOwn(error, LIMIT_REASON)
+    ? error[LIMIT_REASON]
+    : undefined;
+export class StoreError extends Error {
+  constructor(code, options) {
+    super(code, options);
+    this.name = "StoreError";
+    this.code = code;
+    withLimitReason(this, options?.reason);
+  }
+}
+/**
+ * Records the store transaction stage that failed (non-enumerable, so errors
+ * compare unchanged). The innermost stage wins; a frozen error stays as is.
+ */
+function atStage(error, stage) {
+  if (
+    STORE_STAGES.includes(stage) &&
+    Object.isExtensible(error) &&
+    !Object.hasOwn(error, "stage")
+  )
+    Object.defineProperty(error, "stage", { value: stage });
+  return error;
+}
+/**
+ * Production 2026-11-07: adds content-free counts (`detail`, integers only)
+ * to a read-budget refusal as its non-enumerable `budget`, merged with any
+ * the error already carries; `errorChain` logs them. A frozen error stays
+ * as is.
+ */
+export function withBudget(error, detail) {
+  if (
+    error === null ||
+    typeof error !== "object" ||
+    !Object.isExtensible(error)
+  )
+    return error;
+  const budget = {
+    ...(Object.hasOwn(error, "budget") ? error.budget : {}),
+    ...detail,
+  };
+  Object.defineProperty(error, "budget", { value: budget, configurable: true });
+  return error;
+}
+export function storeError(error, stage) {
+  if (error instanceof StoreError) return atStage(error, stage);
+  let code = "store-unavailable";
+  if (error?.code === "23505") code = "conflict";
+  else if (
+    ["23503", "23514", "23502", "22P02", "22021", "22003", "42601"].includes(
+      error?.code,
+    )
+  )
+    code = "invalid-input";
+  else if (["40001", "40P01", "55P03", "57014"].includes(error?.code))
+    code = "transaction-retry-required";
+  const mapped = new StoreError(code, { cause: error });
+  // The frame that matters is the caller's, not this mapper's.
+  Error.captureStackTrace?.(mapped, storeError);
+  return atStage(mapped, stage);
+}

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../schema/arch-diagram.v1.schema.json
+diagram: "1"
+title: Data platform in five stages
+description: Census, survey and trade data flow from four sources through ingestion and storage into modelling and dashboards, with orchestration and identity shared by the platform.
+direction: LR
+legend: auto
+stages: [Data sources, Ingestion, Storage, Transformation & analysis, Visualization]
+
+zones:
+  - id: sources
+    owner: partner
+    title: Sources
+    arrangement: parallel
+    children:
+      - { id: web, title: Web, subtitle: "Census, survey, admin" }
+      - { id: ftp, title: FTP, subtitle: "Census, business" }
+      - { id: db, title: DB connection, type: datastore, subtitle: "CDC, SQL, API" }
+      - { id: legacy, title: Legacy system, subtitle: "Trade data" }
+
+nodes:
+  - { id: nifi, title: Apache NiFi, subtitle: "Collect, route, transform" }
+  - { id: trino, title: Trino, subtitle: "SQL, data virtualization" }
+  - { id: minio, title: MinIO / S3, type: datastore, subtitle: "Object store, S3 API", emphasis: focal }
+  - { id: modeling, title: Data modeling, subtitle: "Notebook, Python, R" }
+  - { id: dashboards, title: Dashboards, subtitle: "Superset, reports" }
+  # The orchestration bar and the identity footer span the platform in the reference; their
+  # centres stand over the Storage column.
+  - { id: airflow, title: Orchestration, subtitle: "Apache Airflow", stage: Storage }
+  - { id: identity, title: Identity manager, subtitle: "Active Directory", stage: Storage }
+
+flows:
+  - web -> nifi
+  - ftp -> nifi
+  - db -> nifi
+  - legacy -> nifi
+  - nifi -> trino
+  - nifi -> minio: { label: Primary data path }
+  - trino -> minio
+  - trino -> modeling
+  - minio -> modeling
+  - modeling -> dashboards
+  - airflow -> trino: { kind: control }
+  - airflow -> modeling: { kind: control }
+  - airflow -> dashboards: { kind: control }

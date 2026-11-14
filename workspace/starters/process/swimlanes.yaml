@@ -1,0 +1,30 @@
+# starter-label: With swimlanes
+# starter-summary: Three roles, a handful of steps and one Yes/No decision.
+diagram: "2"
+kind: process
+title: Release a data model change
+description: A data engineer proposes a change, the data steward checks it, and an administrator rolls it out.
+lanes:
+  - { id: engineer, ref: catalog/generic/people/data-engineer, title: Data engineer }
+  - { id: steward, ref: catalog/generic/people/data-steward }
+  - { id: admin, ref: catalog/generic/people/administrator }
+steps:
+  - { id: start, type: start, title: Change needed, lane: engineer }
+  - { id: draft, title: Draft the change, lane: engineer }
+  - { id: review, title: Review definitions, lane: steward }
+  - { id: ok, type: decision, title: Meets the rules?, lane: steward }
+  - { id: fix, title: Rework the change, lane: engineer }
+  - { id: approve, type: document, title: Sign-off note, lane: steward }
+  - { id: deploy, title: Deploy to production, lane: admin }
+  - { id: verify, title: Verify the reload, lane: admin }
+  - { id: done, type: end, title: Change live, lane: admin }
+next:
+  - { from: start, to: draft, step: 1 }
+  - { from: draft, to: review, step: 2 }
+  - { from: review, to: ok, step: 3 }
+  - { from: ok, to: approve, label: "Yes", step: 4 }
+  - { from: ok, to: fix, label: "No", default: true }
+  - fix -> review
+  - { from: approve, to: deploy, step: 5 }
+  - deploy -> verify
+  - { from: verify, to: done, step: 6 }

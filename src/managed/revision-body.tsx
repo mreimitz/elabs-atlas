@@ -1,0 +1,246 @@
+/**
+ * A revision or pinned snapshot drawn through the shared read-only picture (`LiveCanvas`) and
+ * shown as its exact text: the review page's submitted and published snapshots (DG-76).
+ */
+import { useMemo, useState } from "react";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+} from "@elabs-ai/components-ui";
+import { ReactFlowProvider } from "../compat/flow";
+import { LiveCanvas } from "../panes/live-view";
+import { compileText } from "../state/compile-text";
+import type { ComponentFiles } from "../spec/compose/resolver";
+import type { CatalogLookup } from "../spec/dialect/catalog-refs";
+import type { AssetSource } from "./document-assets";
+import { assetImagesExtension } from "./document-asset-images-extension";
+import { maskPartHeads } from "./bundle-parts-extension";
+import { structureExtension } from "./document-embeds-extension";
+import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
+import { footnotesExtension } from "./document-footnotes-extension";
+import type { DocumentKind, ManagedRevision } from "./guards";
+import { MarkdownPreview } from "./markdown-document-workspace";
+import { markdownBody } from "./markdown-source";
+
+export const REVISION_LABELS = {
+  views: "Show",
+  picture: "Diagram",
+  source: "YAML",
+  sourceLabel: (title: string) => `YAML source of ${title}`,
+  markdownSourceLabel: (title: string) => `Markdown source of ${title}`,
+  document: "Document",
+  markdownSource: "Markdown",
+  notDrawn: "This revision cannot be drawn.",
+  problems: "Problems the server found in this revision",
+} as const;
+
+/**
+ * A revision or pinned snapshot as a picture and as its exact text. Also used by the review
+ * page for the submitted and published snapshots.
+ */
+export function RevisionBody({
+  title,
+  revision,
+  components,
+  catalog,
+  kind,
+  images,
+}: {
+  title: string;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  /** Where a document's attached images come from; absent: they stay alt text. */
+  images?: AssetSource | null;
+  /** Pinned component texts from the render snapshot; absent ones show as diagnostics. */
+  components?: ComponentFiles;
+  catalog?: CatalogLookup;
+  /** A document (`doc`) is rendered Markdown and exact text; it never reaches the compiler. */
+  kind?: DocumentKind;
+}) {
+  // DG-326: a design's file never reaches the diagram compiler either; it reads as its text.
+  if (
+    kind === "theme" ||
+    kind === "story-template" ||
+    kind === "document-design"
+  )
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-2">
+        <ProblemList diagnostics={revision.diagnostics} />
+        <div className="min-h-0 flex-1 p-2">
+          <SourceText
+            label={REVISION_LABELS.sourceLabel(title)}
+            text={revision.yaml}
+          />
+        </div>
+      </div>
+    );
+  return kind === "doc" ? (
+    <MarkdownBody title={title} revision={revision} images={images} />
+  ) : (
+    <DiagramBody
+      title={title}
+      revision={revision}
+      components={components}
+      catalog={catalog}
+    />
+  );
+}
+
+function ProblemList({
+  diagnostics,
+}: {
+  diagnostics: ManagedRevision["diagnostics"];
+}) {
+  if (diagnostics.length === 0) return null;
+  return (
+    <section
+      aria-label={REVISION_LABELS.problems}
+      className="mx-4 mt-2 max-h-28 overflow-auto rounded-md border border-border bg-muted px-3 py-2"
+    >
+      <ul className="flex flex-col gap-1 text-meta">
+        {diagnostics.map((diagnostic, index) => (
+          <li key={index}>
+            <span className="font-medium">{diagnostic.severity}</span>
+            {": "}
+            {diagnostic.message}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SourceText({ label, text }: { label: string; text: string }) {
+  return (
+    <pre
+      tabIndex={0}
+      aria-label={label}
+      className="h-full overflow-auto rounded-md border border-border bg-muted p-3 font-mono text-meta whitespace-pre focus-ring"
+    >
+      {text}
+    </pre>
+  );
+}
+
+/** A document revision: rendered through the safe Markdown preview, and as its exact text. */
+function MarkdownBody({
+  title,
+  revision,
+  images,
+}: {
+  images?: AssetSource | null;
+  title: string;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+}) {
+  const [tab, setTab] = useState("document");
+  // DG-146: a part's marker and front matter draw nothing (`maskPartHeads`).
+  const body = useMemo(
+    () => markdownBody(maskPartHeads(revision.yaml)),
+    [revision.yaml],
+  );
+  const extensions = useMemo(
+    () => [
+      ...DOCUMENT_BODY_EXTENSIONS,
+      structureExtension(body),
+      ...(images ? [assetImagesExtension(images)] : []),
+      footnotesExtension,
+    ],
+    [body, images],
+  );
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={setTab}
+      data-slot="revision-body"
+      data-preview="markdown"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className="flex items-center gap-2 px-4 pt-2">
+        <TabsList aria-label={REVISION_LABELS.views}>
+          <TabsTrigger value="document">{REVISION_LABELS.document}</TabsTrigger>
+          <TabsTrigger value="source">
+            {REVISION_LABELS.markdownSource}
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      <ProblemList diagnostics={revision.diagnostics} />
+      <TabsContent value="document" className="mt-2 min-h-0 flex-1">
+        <MarkdownPreview text={body} extensions={extensions} />
+      </TabsContent>
+      <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
+        <SourceText
+          label={REVISION_LABELS.markdownSourceLabel(title)}
+          text={revision.yaml}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function DiagramBody({
+  title,
+  revision,
+  components,
+  catalog,
+}: {
+  title: string;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+  components?: ComponentFiles;
+  catalog?: CatalogLookup;
+}) {
+  const [tab, setTab] = useState("picture");
+  const compiled = useMemo(
+    () =>
+      compileText(revision.yaml, {
+        files: components ?? new Map(),
+        catalog: catalog ?? new Map(),
+      }),
+    [revision.yaml, components, catalog],
+  );
+  const drawable = Boolean(
+    compiled.ok && compiled.graph && compiled.spec && compiled.view,
+  );
+  const firstError = compiled.issues.find(
+    (issue) => issue.severity === "error",
+  );
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={setTab}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className="flex items-center gap-2 px-4 pt-2">
+        <TabsList aria-label={REVISION_LABELS.views}>
+          <TabsTrigger value="picture">{REVISION_LABELS.picture}</TabsTrigger>
+          <TabsTrigger value="source">{REVISION_LABELS.source}</TabsTrigger>
+        </TabsList>
+      </div>
+      <ProblemList diagnostics={revision.diagnostics} />
+      <TabsContent
+        value="picture"
+        className="relative mt-2 min-h-0 flex-1 bg-canvas"
+      >
+        {drawable ? (
+          <ReactFlowProvider>
+            <LiveCanvas compiled={compiled} headingLevel={2} />
+          </ReactFlowProvider>
+        ) : (
+          <div role="status" className="grid h-full place-items-center p-6">
+            <Text tone="muted">
+              {REVISION_LABELS.notDrawn}
+              {firstError ? ` ${firstError.message}` : ""}
+            </Text>
+          </div>
+        )}
+      </TabsContent>
+      <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
+        <SourceText
+          label={REVISION_LABELS.sourceLabel(title)}
+          text={revision.yaml}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}

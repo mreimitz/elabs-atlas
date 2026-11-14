@@ -1,0 +1,14 @@
+{
+  "description": "Remove an asset scene with the connection that reaches it.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "removeScene",
+      "id": "sc-detail"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-remove.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-scene"
+}

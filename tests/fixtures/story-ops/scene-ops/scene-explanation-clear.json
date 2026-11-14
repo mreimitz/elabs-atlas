@@ -1,0 +1,15 @@
+{
+  "description": "Clear a slide scene's explanation: its entry said nothing else, so the entry goes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneExplanation",
+      "id": "s-open",
+      "explanation": null
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-explanation-clear.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

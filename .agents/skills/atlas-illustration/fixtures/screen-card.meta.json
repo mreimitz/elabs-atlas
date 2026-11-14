@@ -1,0 +1,50 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A screen on a card",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 249,
+    "height": 162
+  },
+  "viewBox": [-73, -65, 249, 162],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/screen-card.mjs",
+  "slots": {
+    "icon": ["display"],
+    "label": ["display-label"]
+  },
+  "hover": {
+    "tint": ["desk"],
+    "lift": ["display"]
+  },
+  "parts": [
+    {
+      "id": "desk",
+      "role": "prop",
+      "hover": "tint",
+      "box": [0, 0, 0, 96, 64, 0]
+    },
+    {
+      "id": "display",
+      "role": "prop",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "icon",
+      "box": [16, 16, 0, 80, 20, 64]
+    },
+    {
+      "id": "display-label",
+      "role": "label",
+      "slot": "label",
+      "for": "display"
+    }
+  ]
+}

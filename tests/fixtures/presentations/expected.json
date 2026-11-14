@@ -1,0 +1,258 @@
+{
+ "lint/L-001-missing-template.md": [
+  {
+   "code": "L-001",
+   "severity": "error"
+  }
+ ],
+ "lint/L-001-unknown-template.md": [
+  {
+   "code": "L-001",
+   "severity": "error"
+  }
+ ],
+ "lint/L-002-unknown-layout.md": [
+  {
+   "code": "L-002",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-003-unknown-slot.md": [
+  {
+   "code": "L-003",
+   "severity": "error",
+   "slide": "s-a",
+   "region": "sidebar"
+  }
+ ],
+ "lint/L-003-missing-required.md": [
+  {
+   "code": "L-003",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-004-title-budget.md": [
+  {
+   "code": "L-004",
+   "severity": "error",
+   "slide": "s-a",
+   "region": "title"
+  }
+ ],
+ "lint/L-004-warn-90pct.md": [
+  {
+   "code": "L-004",
+   "severity": "warn",
+   "slide": "s-a",
+   "region": "title"
+  }
+ ],
+ "lint/L-005-box-not-positionable.md": [
+  {
+   "code": "L-005",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-005-box-out-of-range.md": [
+  {
+   "code": "L-005",
+   "severity": "error",
+   "slide": "s-a",
+   "element": "b-1"
+  }
+ ],
+ "lint/L-006-unknown-primitive.md": [
+  {
+   "code": "L-006",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-006-bad-enum.md": [
+  {
+   "code": "L-006",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-007-bad-transition.md": [
+  {
+   "code": "L-007",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-008-too-many-cards.md": [
+  {
+   "code": "L-008",
+   "severity": "warn",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-009-bad-reveal.md": [
+  {
+   "code": "L-009",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-009-gap-accepted.md": [],
+ "lint/L-009-story-step-beyond.md": [
+  {
+   "code": "L-009",
+   "severity": "error",
+   "slide": "s-a",
+   "element": "e-til"
+  }
+ ],
+ "lint/L-010-duplicate-id.md": [
+  {
+   "code": "L-010",
+   "severity": "error"
+  }
+ ],
+ "lint/L-010-duplicate-in-slide.md": [
+  {
+   "code": "L-010",
+   "severity": "error",
+   "slide": "s-a",
+   "element": "b-one"
+  }
+ ],
+ "lint/L-010-shared-across-slides.md": [],
+ "lint/L-101-script-tag.md": [
+  {
+   "code": "L-101",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-101-style-attribute.md": [
+  {
+   "code": "L-101",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-102-unknown-class.md": [
+  {
+   "code": "L-102",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-103-literal-colour.md": [
+  {
+   "code": "L-101",
+   "severity": "error",
+   "slide": "s-a"
+  },
+  {
+   "code": "L-103",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-104-font-size.md": [
+  {
+   "code": "L-104",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-105-inline-svg.md": [
+  {
+   "code": "L-105",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-105-unknown-icon.md": [
+  {
+   "code": "L-105",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-106-too-many-tones.md": [
+  {
+   "code": "L-106",
+   "severity": "warn",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-108-double-key-phrase.md": [
+  {
+   "code": "L-108",
+   "severity": "warn",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-109-contrast.md": [
+  {
+   "code": "L-109",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-110-fixed-chrome.md": [
+  {
+   "code": "L-110",
+   "severity": "error",
+   "slide": "s-a"
+  }
+ ],
+ "lint/L-201-overflow.md": [
+  {
+   "code": "L-201",
+   "severity": "error",
+   "slide": "s-a",
+   "stage": "measured"
+  }
+ ],
+ "lint/L-202-off-canvas.md": [
+  {
+   "code": "L-202",
+   "severity": "error",
+   "slide": "s-a",
+   "stage": "measured"
+  }
+ ],
+ "lint/L-203-overlapping-boxes.md": [
+  {
+   "code": "L-203",
+   "severity": "warn",
+   "slide": "s-a",
+   "stage": "measured"
+  }
+ ],
+ "lint/L-301-draft-reference.md": [
+  {
+   "code": "L-301",
+   "severity": "error",
+   "slide": "s-a",
+   "stage": "references"
+  }
+ ],
+ "lint/L-302-circular.md": [
+  {
+   "code": "L-302",
+   "severity": "error",
+   "slide": "s-a",
+   "stage": "references"
+  }
+ ],
+ "lint/L-303-withdrawn.md": [
+  {
+   "code": "L-303",
+   "severity": "warn",
+   "slide": "s-a",
+   "stage": "references"
+  }
+ ],
+ "lint/valid-minimal.md": [],
+ "pilot-ai-analysis.md": []
+}

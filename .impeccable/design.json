@@ -1,0 +1,982 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-03T07:43:31Z",
+  "title": "Design System: Atlas",
+  "extensions": {
+    "colorMeta": {
+      "sprout-green": {
+        "role": "primary",
+        "displayName": "Sprout Green",
+        "canonical": "oklch(0.545 0.149 150.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.062 150.2)",
+          "oklch(0.27 0.088 150.2)",
+          "oklch(0.39 0.114 150.2)",
+          "oklch(0.51 0.14 150.2)",
+          "oklch(0.63 0.132 150.2)",
+          "oklch(0.75 0.106 150.2)",
+          "oklch(0.86 0.082 150.2)",
+          "oklch(0.95 0.062 150.2)"
+        ]
+      },
+      "sprout-green-hover": {
+        "role": "primary",
+        "displayName": "Sprout Green Hover",
+        "canonical": "oklch(0.465 0.126 150.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.053 150.7)",
+          "oklch(0.27 0.075 150.7)",
+          "oklch(0.39 0.097 150.7)",
+          "oklch(0.51 0.119 150.7)",
+          "oklch(0.63 0.111 150.7)",
+          "oklch(0.75 0.089 150.7)",
+          "oklch(0.86 0.069 150.7)",
+          "oklch(0.95 0.053 150.7)"
+        ]
+      },
+      "sprout-green-pressed": {
+        "role": "primary",
+        "displayName": "Sprout Green Pressed",
+        "canonical": "oklch(0.365 0.097 151.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.041 151.4)",
+          "oklch(0.27 0.057 151.4)",
+          "oklch(0.39 0.074 151.4)",
+          "oklch(0.51 0.091 151.4)",
+          "oklch(0.63 0.086 151.4)",
+          "oklch(0.75 0.069 151.4)",
+          "oklch(0.86 0.053 151.4)",
+          "oklch(0.95 0.041 151.4)"
+        ]
+      },
+      "sprout-green-text": {
+        "role": "primary",
+        "displayName": "Sprout Green Text",
+        "canonical": "oklch(0.465 0.126 150.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.053 150.7)",
+          "oklch(0.27 0.075 150.7)",
+          "oklch(0.39 0.097 150.7)",
+          "oklch(0.51 0.119 150.7)",
+          "oklch(0.63 0.111 150.7)",
+          "oklch(0.75 0.089 150.7)",
+          "oklch(0.86 0.069 150.7)",
+          "oklch(0.95 0.053 150.7)"
+        ]
+      },
+      "link-blue": {
+        "role": "secondary",
+        "displayName": "Link Blue",
+        "canonical": "oklch(0.488 0.163 255.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.068 255.5)",
+          "oklch(0.27 0.097 255.5)",
+          "oklch(0.39 0.125 255.5)",
+          "oklch(0.51 0.154 255.5)",
+          "oklch(0.63 0.144 255.5)",
+          "oklch(0.75 0.116 255.5)",
+          "oklch(0.86 0.09 255.5)",
+          "oklch(0.95 0.068 255.5)"
+        ]
+      },
+      "ocean-teal": {
+        "role": "tertiary",
+        "displayName": "Ocean Teal",
+        "canonical": "oklch(0.471 0.089 224.4)",
+        "tonalRamp": [
+          "oklch(0.15 0.037 224.4)",
+          "oklch(0.27 0.053 224.4)",
+          "oklch(0.39 0.068 224.4)",
+          "oklch(0.51 0.084 224.4)",
+          "oklch(0.63 0.079 224.4)",
+          "oklch(0.75 0.063 224.4)",
+          "oklch(0.86 0.049 224.4)",
+          "oklch(0.95 0.037 224.4)"
+        ]
+      },
+      "sky-cyan": {
+        "role": "tertiary",
+        "displayName": "Sky Cyan",
+        "canonical": "oklch(0.772 0.131 191)",
+        "tonalRamp": [
+          "oklch(0.15 0.055 191)",
+          "oklch(0.27 0.078 191)",
+          "oklch(0.39 0.101 191)",
+          "oklch(0.51 0.123 191)",
+          "oklch(0.63 0.116 191)",
+          "oklch(0.75 0.093 191)",
+          "oklch(0.86 0.072 191)",
+          "oklch(0.95 0.055 191)"
+        ]
+      },
+      "plum": {
+        "role": "tertiary",
+        "displayName": "Plum",
+        "canonical": "oklch(0.432 0.15 349)",
+        "tonalRamp": [
+          "oklch(0.15 0.063 349)",
+          "oklch(0.27 0.089 349)",
+          "oklch(0.39 0.115 349)",
+          "oklch(0.51 0.141 349)",
+          "oklch(0.63 0.133 349)",
+          "oklch(0.75 0.106 349)",
+          "oklch(0.86 0.082 349)",
+          "oklch(0.95 0.063 349)"
+        ]
+      },
+      "graphite-ink": {
+        "role": "neutral",
+        "displayName": "Graphite Ink",
+        "canonical": "oklch(0.371 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "graphite-ink-soft": {
+        "role": "neutral",
+        "displayName": "Graphite Ink Soft",
+        "canonical": "oklch(0.464 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "oklch(0.49 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "faint-ink": {
+        "role": "neutral",
+        "displayName": "Faint Ink",
+        "canonical": "oklch(0.673 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "studio-ground": {
+        "role": "neutral",
+        "displayName": "Studio Ground",
+        "canonical": "oklch(0.97 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "drafting-canvas": {
+        "role": "neutral",
+        "displayName": "Drafting Canvas",
+        "canonical": "oklch(0.985 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "paper-white": {
+        "role": "neutral",
+        "displayName": "Paper White",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "tray-gray": {
+        "role": "neutral",
+        "displayName": "Tray Gray",
+        "canonical": "oklch(0.961 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "hover-wash": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "canonical": "oklch(0.976 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.885 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "card-hairline": {
+        "role": "neutral",
+        "displayName": "Card Hairline",
+        "canonical": "oklch(0.925 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(0.94 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "oklch(0.805 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "field-edge": {
+        "role": "neutral",
+        "displayName": "Field Edge",
+        "canonical": "oklch(0.63 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "flow-gray": {
+        "role": "diagram",
+        "displayName": "Flow Gray",
+        "canonical": "oklch(0.635 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "flow-gray-weak": {
+        "role": "diagram",
+        "displayName": "Flow Gray Weak",
+        "canonical": "oklch(0.72 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ]
+      },
+      "flow-navy": {
+        "role": "diagram",
+        "displayName": "Flow Navy",
+        "canonical": "oklch(0.373 0.086 251.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.036 251.7)",
+          "oklch(0.27 0.051 251.7)",
+          "oklch(0.39 0.066 251.7)",
+          "oklch(0.51 0.081 251.7)",
+          "oklch(0.63 0.076 251.7)",
+          "oklch(0.75 0.061 251.7)",
+          "oklch(0.86 0.047 251.7)",
+          "oklch(0.95 0.036 251.7)"
+        ]
+      },
+      "alert-crimson": {
+        "role": "status",
+        "displayName": "Alert Crimson",
+        "canonical": "oklch(0.559 0.224 13.9)",
+        "tonalRamp": [
+          "oklch(0.15 0.094 13.9)",
+          "oklch(0.27 0.133 13.9)",
+          "oklch(0.39 0.172 13.9)",
+          "oklch(0.51 0.211 13.9)",
+          "oklch(0.63 0.198 13.9)",
+          "oklch(0.75 0.159 13.9)",
+          "oklch(0.86 0.123 13.9)",
+          "oklch(0.95 0.094 13.9)"
+        ]
+      },
+      "alert-crimson-text": {
+        "role": "status",
+        "displayName": "Alert Crimson Text",
+        "canonical": "oklch(0.474 0.189 13.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.079 13.2)",
+          "oklch(0.27 0.112 13.2)",
+          "oklch(0.39 0.145 13.2)",
+          "oklch(0.51 0.178 13.2)",
+          "oklch(0.63 0.167 13.2)",
+          "oklch(0.75 0.134 13.2)",
+          "oklch(0.86 0.104 13.2)",
+          "oklch(0.95 0.079 13.2)"
+        ]
+      },
+      "caution-orange": {
+        "role": "status",
+        "displayName": "Caution Orange",
+        "canonical": "oklch(0.681 0.184 48.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.077 48.5)",
+          "oklch(0.27 0.109 48.5)",
+          "oklch(0.39 0.141 48.5)",
+          "oklch(0.51 0.173 48.5)",
+          "oklch(0.63 0.163 48.5)",
+          "oklch(0.75 0.13 48.5)",
+          "oklch(0.86 0.101 48.5)",
+          "oklch(0.95 0.077 48.5)"
+        ]
+      },
+      "caution-orange-text": {
+        "role": "status",
+        "displayName": "Caution Orange Text",
+        "canonical": "oklch(0.539 0.179 37.5)",
+        "tonalRamp": [
+          "oklch(0.15 0.075 37.5)",
+          "oklch(0.27 0.106 37.5)",
+          "oklch(0.39 0.137 37.5)",
+          "oklch(0.51 0.169 37.5)",
+          "oklch(0.63 0.158 37.5)",
+          "oklch(0.75 0.127 37.5)",
+          "oklch(0.86 0.098 37.5)",
+          "oklch(0.95 0.075 37.5)"
+        ]
+      },
+      "marker-yellow": {
+        "role": "status",
+        "displayName": "Marker Yellow",
+        "canonical": "oklch(0.946 0.159 104)",
+        "tonalRamp": [
+          "oklch(0.15 0.066 104)",
+          "oklch(0.27 0.094 104)",
+          "oklch(0.39 0.122 104)",
+          "oklch(0.51 0.15 104)",
+          "oklch(0.63 0.14 104)",
+          "oklch(0.75 0.113 104)",
+          "oklch(0.86 0.087 104)",
+          "oklch(0.95 0.066 104)"
+        ]
+      },
+      "marker-amber": {
+        "role": "status",
+        "displayName": "Marker Amber",
+        "canonical": "oklch(0.831 0.145 74.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.061 74.2)",
+          "oklch(0.27 0.086 74.2)",
+          "oklch(0.39 0.111 74.2)",
+          "oklch(0.51 0.137 74.2)",
+          "oklch(0.63 0.128 74.2)",
+          "oklch(0.75 0.103 74.2)",
+          "oklch(0.86 0.08 74.2)",
+          "oklch(0.95 0.061 74.2)"
+        ]
+      },
+      "dark-ground": {
+        "role": "neutral",
+        "displayName": "Dark Ground",
+        "canonical": "oklch(0.269 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-nav": {
+        "role": "neutral",
+        "displayName": "Dark Nav",
+        "canonical": "oklch(0.295 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-tray": {
+        "role": "neutral",
+        "displayName": "Dark Tray",
+        "canonical": "oklch(0.305 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-card": {
+        "role": "neutral",
+        "displayName": "Dark Card",
+        "canonical": "oklch(0.321 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-raised": {
+        "role": "neutral",
+        "displayName": "Dark Raised",
+        "canonical": "oklch(0.385 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-hairline": {
+        "role": "neutral",
+        "displayName": "Dark Hairline",
+        "canonical": "oklch(0.439 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-field-edge": {
+        "role": "neutral",
+        "displayName": "Dark Field Edge",
+        "canonical": "oklch(0.68 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Dark Ink",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-muted-ink": {
+        "role": "neutral",
+        "displayName": "Dark Muted Ink",
+        "canonical": "oklch(0.851 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-sprout-green": {
+        "role": "primary",
+        "displayName": "Dark Sprout Green",
+        "canonical": "oklch(0.736 0.158 151)",
+        "tonalRamp": [
+          "oklch(0.15 0.066 151)",
+          "oklch(0.27 0.094 151)",
+          "oklch(0.39 0.121 151)",
+          "oklch(0.51 0.149 151)",
+          "oklch(0.63 0.14 151)",
+          "oklch(0.75 0.112 151)",
+          "oklch(0.86 0.087 151)",
+          "oklch(0.95 0.066 151)"
+        ],
+        "theme": "dark"
+      },
+      "dark-sprout-green-text": {
+        "role": "primary",
+        "displayName": "Dark Sprout Green Text",
+        "canonical": "oklch(0.785 0.131 152.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.055 152.8)",
+          "oklch(0.27 0.078 152.8)",
+          "oklch(0.39 0.101 152.8)",
+          "oklch(0.51 0.123 152.8)",
+          "oklch(0.63 0.116 152.8)",
+          "oklch(0.75 0.093 152.8)",
+          "oklch(0.86 0.072 152.8)",
+          "oklch(0.95 0.055 152.8)"
+        ],
+        "theme": "dark"
+      },
+      "dark-link-blue": {
+        "role": "secondary",
+        "displayName": "Dark Link Blue",
+        "canonical": "oklch(0.77 0.115 245.7)",
+        "tonalRamp": [
+          "oklch(0.15 0.048 245.7)",
+          "oklch(0.27 0.068 245.7)",
+          "oklch(0.39 0.088 245.7)",
+          "oklch(0.51 0.108 245.7)",
+          "oklch(0.63 0.102 245.7)",
+          "oklch(0.75 0.082 245.7)",
+          "oklch(0.86 0.063 245.7)",
+          "oklch(0.95 0.048 245.7)"
+        ],
+        "theme": "dark"
+      },
+      "dark-alert-crimson": {
+        "role": "status",
+        "displayName": "Dark Alert Crimson",
+        "canonical": "oklch(0.675 0.187 7.8)",
+        "tonalRamp": [
+          "oklch(0.15 0.078 7.8)",
+          "oklch(0.27 0.111 7.8)",
+          "oklch(0.39 0.143 7.8)",
+          "oklch(0.51 0.176 7.8)",
+          "oklch(0.63 0.165 7.8)",
+          "oklch(0.75 0.133 7.8)",
+          "oklch(0.86 0.103 7.8)",
+          "oklch(0.95 0.078 7.8)"
+        ],
+        "theme": "dark"
+      },
+      "dark-caution-orange": {
+        "role": "status",
+        "displayName": "Dark Caution Orange",
+        "canonical": "oklch(0.77 0.174 64.1)",
+        "tonalRamp": [
+          "oklch(0.15 0.073 64.1)",
+          "oklch(0.27 0.103 64.1)",
+          "oklch(0.39 0.134 64.1)",
+          "oklch(0.51 0.164 64.1)",
+          "oklch(0.63 0.154 64.1)",
+          "oklch(0.75 0.123 64.1)",
+          "oklch(0.86 0.096 64.1)",
+          "oklch(0.95 0.073 64.1)"
+        ],
+        "theme": "dark"
+      },
+      "dark-flow-gray": {
+        "role": "diagram",
+        "displayName": "Dark Flow Gray",
+        "canonical": "oklch(0.59 0 0)",
+        "tonalRamp": [
+          "oklch(0.15 0 0)",
+          "oklch(0.27 0 0)",
+          "oklch(0.39 0 0)",
+          "oklch(0.51 0 0)",
+          "oklch(0.63 0 0)",
+          "oklch(0.75 0 0)",
+          "oklch(0.86 0 0)",
+          "oklch(0.95 0 0)"
+        ],
+        "theme": "dark"
+      },
+      "dark-flow-blue": {
+        "role": "diagram",
+        "displayName": "Dark Flow Blue",
+        "canonical": "oklch(0.801 0.091 244.2)",
+        "tonalRamp": [
+          "oklch(0.15 0.038 244.2)",
+          "oklch(0.27 0.054 244.2)",
+          "oklch(0.39 0.07 244.2)",
+          "oklch(0.51 0.086 244.2)",
+          "oklch(0.63 0.08 244.2)",
+          "oklch(0.75 0.065 244.2)",
+          "oklch(0.86 0.05 244.2)",
+          "oklch(0.95 0.038 244.2)"
+        ],
+        "theme": "dark"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles such as a product or project page heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles and section headings."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "Panel headers and card titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All running UI text."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Helper text and secondary lines."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Timestamps, counts and small buttons."
+      },
+      "eyebrow": {
+        "displayName": "Eyebrow",
+        "purpose": "Section labels; uppercase set at the call site."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "The YAML editor and inline identifiers."
+      },
+      "kpi": {
+        "displayName": "KPI",
+        "purpose": "Large single figures."
+      }
+    },
+    "shadows": [
+      {
+        "name": "field",
+        "value": "0 1px 2px 0 var(--elevation-ink-3), 0 0.5px 1px 0 var(--elevation-ink-2)",
+        "purpose": "Inputs, a barely-there lift."
+      },
+      {
+        "name": "sheet",
+        "value": "0 4px 8px 0 var(--elevation-ink-3), 0 2px 4px 0 var(--elevation-ink-2), 0 1px 2px 0 var(--elevation-ink-2), 0 0.5px 1px 0 var(--elevation-ink-1)",
+        "purpose": "Cards."
+      },
+      {
+        "name": "popover",
+        "value": "0 17.54px 23.39px 0 var(--elevation-ink-4), 0 9.4px 12.5px 0 var(--elevation-ink-3), 0 5.25px 7px 0 var(--elevation-ink-2), 0 2.79px 3.72px -2px var(--elevation-ink-1), 0 1.16px 1.5px 0 var(--elevation-ink-1), 0 0 0 1px var(--shadow-ring-color)",
+        "purpose": "Menus, popovers and hover cards."
+      },
+      {
+        "name": "dialog",
+        "value": "0 25px 50px 0 var(--elevation-ink-5), 0 12px 24px 0 var(--elevation-ink-4), 0 6px 12px 0 var(--elevation-ink-3), 0 3px 6px 0 var(--elevation-ink-2), 0 1.5px 3px 0 var(--elevation-ink-2), 0 0 0 1px var(--shadow-ring-color)",
+        "purpose": "Modal dialogs and sheets, over a 60% black scrim with no blur."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration-fast",
+        "value": "120ms",
+        "purpose": "Hover, press, focus and color changes."
+      },
+      {
+        "name": "duration-base",
+        "value": "160ms",
+        "purpose": "Dropdowns, popovers, tabs and accordions."
+      },
+      {
+        "name": "duration-slow",
+        "value": "200ms",
+        "purpose": "Modals, sheets and drawers."
+      },
+      {
+        "name": "camera",
+        "value": "600ms",
+        "purpose": "Diagram camera moves; gated by reduced-motion."
+      },
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Default easing for on-screen state changes."
+      },
+      {
+        "name": "ease-entrance",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Surfaces appearing; a soft settle."
+      },
+      {
+        "name": "ease-exit",
+        "value": "cubic-bezier(0.3, 0, 0.8, 0.15)",
+        "purpose": "Surfaces leaving."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "2xl",
+        "value": "1536px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one green action on a surface: save, create, publish.",
+      "html": "<button class=\"ds-btn-primary\">Save diagram</button>",
+      "css": ".ds-btn-primary { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; height: 32px; padding: 0 16px; font-size: 0.875rem; font-weight: 600; color: var(--primary-foreground, oklch(1 0 0)); background: var(--primary, oklch(0.545 0.149 150.2)); border: none; border-radius: 4px; cursor: pointer; transition: background-color 120ms cubic-bezier(0.2,0,0,1), scale 120ms cubic-bezier(0.2,0,0,1); } .ds-btn-primary:hover { background: var(--primary-hover, oklch(0.465 0.126 150.7)); } .ds-btn-primary:active { background: var(--primary-active, oklch(0.365 0.097 151.4)); scale: 0.98; } .ds-btn-primary:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Borderless gray plate for the companion action next to a primary.",
+      "html": "<button class=\"ds-btn-secondary\">Cancel</button>",
+      "css": ".ds-btn-secondary { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; height: 32px; padding: 0 16px; font-size: 0.875rem; font-weight: 600; color: var(--secondary-foreground, oklch(0.371 0 0)); background: var(--secondary, oklch(0.961 0 0)); border: none; border-radius: 4px; cursor: pointer; transition: background-color 120ms cubic-bezier(0.2,0,0,1); } .ds-btn-secondary:hover { background: color-mix(in oklch, var(--secondary, oklch(0.961 0 0)) 80%, transparent); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Quiet bordered button for toolbar and form-adjacent actions.",
+      "html": "<button class=\"ds-btn-outline\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>Add node</button>",
+      "css": ".ds-btn-outline { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; font-size: 0.875rem; font-weight: 600; color: var(--foreground, oklch(0.371 0 0)); background: var(--background, oklch(0.97 0 0)); border: 1px solid var(--button-outline-border, oklch(0.63 0 0)); border-radius: 4px; cursor: pointer; transition: background-color 120ms cubic-bezier(0.2,0,0,1); } .ds-btn-outline:hover { background: var(--accent, oklch(0.976 0 0)); } .ds-btn-outline:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "White field with a 3:1 gray edge and a green focus ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Diagram title</span><input class=\"ds-input\" placeholder=\"Order service, overview\"></label>",
+      "css": ".ds-field { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; display: grid; gap: 4px; width: 280px; } .ds-field-label { font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground, oklch(0.49 0 0)); } .ds-input { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; height: 32px; padding: 0 12px; font-size: 0.875rem; color: var(--foreground, oklch(0.371 0 0)); background: var(--card, oklch(1 0 0)); border: 1px solid var(--input, oklch(0.63 0 0)); border-radius: 4px; box-shadow: 0 1px 2px 0 color-mix(in srgb, oklch(0 0 0) 3%, transparent), 0 0.5px 1px 0 color-mix(in srgb, oklch(0 0 0) 2%, transparent); transition: box-shadow 120ms cubic-bezier(0.2,0,0,1); } .ds-input::placeholder { color: var(--foreground-4, oklch(0.673 0 0)); } .ds-input:hover { border-color: var(--border-strong, oklch(0.63 0 0)); } .ds-input:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: 0; }"
+    },
+    {
+      "name": "Side Navigation",
+      "kind": "nav",
+      "refersTo": "side-nav",
+      "description": "260px rail on the gray ground; the active row carries a 2px green bar.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" href=\"#\">Home</a><a class=\"ds-nav-item\" href=\"#\" aria-current=\"page\">Personal</a><a class=\"ds-nav-item\" href=\"#\">Shared</a><a class=\"ds-nav-item\" href=\"#\">Catalog</a></nav>",
+      "css": ".ds-nav { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; display: grid; gap: 2px; width: 260px; padding: 8px 0; background: var(--sidebar, oklch(0.97 0 0)); } .ds-nav-item { position: relative; display: flex; align-items: center; height: 36px; padding: 0 16px; font-size: 0.875rem; color: var(--sidebar-foreground, oklch(0.371 0 0)); text-decoration: none; transition: background-color 120ms cubic-bezier(0.2,0,0,1); } .ds-nav-item:hover { background: var(--sidebar-accent, oklch(0.961 0 0)); } .ds-nav-item[aria-current=\"page\"] { font-weight: 600; background: var(--sidebar-accent, oklch(0.961 0 0)); } .ds-nav-item[aria-current=\"page\"]::before { content: \"\"; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; border-radius: 9999px; background: var(--primary, oklch(0.545 0.149 150.2)); } .ds-nav-item:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: -2px; }"
+    },
+    {
+      "name": "Underline Tabs",
+      "kind": "nav",
+      "refersTo": "tabs",
+      "description": "Tab strip on tray gray; the active tab is semibold over a 2px green underline.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Diagram</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">YAML</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">History</button></div>",
+      "css": ".ds-tabs { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; display: flex; gap: 4px; height: 48px; padding: 0 12px; align-items: stretch; background: var(--surface-muted, oklch(0.961 0 0)); border-bottom: 1px solid var(--border, oklch(0.885 0 0)); } .ds-tab { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; padding: 0 12px; font-size: 0.875rem; color: var(--muted-foreground, oklch(0.49 0 0)); background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; transition: color 120ms cubic-bezier(0.2,0,0,1); } .ds-tab:hover { color: var(--foreground, oklch(0.371 0 0)); } .ds-tab[aria-selected=\"true\"] { font-weight: 600; color: var(--foreground, oklch(0.371 0 0)); border-bottom-color: var(--primary, oklch(0.545 0.149 150.2)); } .ds-tab:focus-visible { outline: 2px solid var(--ring, oklch(0.545 0.149 150.2)); outline-offset: -2px; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Flat white sheet with a hairline and a faint shadow.",
+      "html": "<article class=\"ds-card\"><p class=\"ds-card-eyebrow\">Architecture</p><h3 class=\"ds-card-title\">Order service</h3><p class=\"ds-card-meta\">Edited 2 hours ago</p></article>",
+      "css": ".ds-card { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; width: 260px; padding: 16px; background: var(--card, oklch(1 0 0)); border: 1px solid var(--card-border, oklch(0.925 0 0)); border-radius: 4px; box-shadow: 0 4px 8px 0 color-mix(in srgb, oklch(0 0 0) 3%, transparent), 0 2px 4px 0 color-mix(in srgb, oklch(0 0 0) 2%, transparent), 0 1px 2px 0 color-mix(in srgb, oklch(0 0 0) 2%, transparent), 0 0.5px 1px 0 color-mix(in srgb, oklch(0 0 0) 1%, transparent); transition: border-color 120ms cubic-bezier(0.2,0,0,1); } .ds-card:hover { border-color: var(--border, oklch(0.885 0 0)); } .ds-card-eyebrow { margin: 0 0 4px; font-size: 0.75rem; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground, oklch(0.49 0 0)); } .ds-card-title { margin: 0; font-size: 1rem; line-height: 1.25rem; font-weight: 600; color: var(--foreground, oklch(0.371 0 0)); } .ds-card-meta { margin: 8px 0 0; font-size: 0.75rem; color: var(--muted-foreground, oklch(0.49 0 0)); }"
+    },
+    {
+      "name": "Diagram Node",
+      "kind": "custom",
+      "refersTo": "diagram-canvas",
+      "description": "Signature canvas element: white node, hairline, no shadow, thin gray flow with an open start dot.",
+      "html": "<div class=\"ds-canvas\"><div class=\"ds-node\">API gateway</div><svg class=\"ds-flow\" width=\"72\" height=\"12\" viewBox=\"0 0 72 12\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"6\" r=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\"/><path d=\"M8 6h56M60 2l5 4-5 4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg><div class=\"ds-node ds-node-focal\">Order service</div></div>",
+      "css": ".ds-canvas { font-family: \"Source Sans 3\", Inter, system-ui, sans-serif; display: flex; align-items: center; gap: 4px; padding: 24px; background-color: var(--canvas, oklch(0.985 0 0)); background-image: radial-gradient(color-mix(in srgb, oklch(0 0 0) 7%, transparent) 1px, transparent 1px); background-size: 16px 16px; } .ds-node { padding: 10px 14px; font-size: 0.875rem; font-weight: 600; color: var(--foreground, oklch(0.371 0 0)); background: var(--flow-node, oklch(1 0 0)); border: 1px solid var(--border, oklch(0.885 0 0)); border-radius: 4px; transition: border-color 120ms cubic-bezier(0.2,0,0,1); } .ds-node:hover { border-color: var(--border-strong, oklch(0.63 0 0)); } .ds-node-focal { border-color: var(--primary, oklch(0.545 0.149 150.2)); box-shadow: inset 0 0 0 1px var(--primary, oklch(0.545 0.149 150.2)); } .ds-flow { color: var(--flow-edge, oklch(0.635 0 0)); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Drafting Table",
+    "overview": "Atlas is where technical staff lay out how systems fit together, so the interface behaves like a well-lit drafting table: a quiet gray ground, white sheets on top of it, fine hairlines, and one green pen. The diagram, the document and the catalog are the work. Chrome stays neutral and low so that content keeps the contrast, and every transition preserves the reader's orientation instead of performing.\n\nThe look is the organization's product theme, taken from its own design tokens and chart theme, not from its marketing. Surfaces are pure gray with no tint. Depth comes from a stepped ladder of grays and 1px rules rather than from shadows. Brand lives in precise details: the green focus ring, the 2px active bar in the navigation, the faint hairline stripes at toolbar ends and the paper-dot canvas.\n\nDensity is professional, not cramped. Controls are 32px tall, bars are 48px, and body text is 14px. A compact density exists for the Explorer and dense blocks. Light and dark themes are equal citizens, and every token below has a dark counterpart.",
+    "keyCharacteristics": [
+      "Neutral gray surface ladder with zero chroma; color appears only where it carries meaning.",
+      "One accent, the brand green, reserved for primary action, active navigation, focus and success.",
+      "Flat sheets separated by hairlines; shadows only on things that float.",
+      "Small, square-ish corners: 4px on controls and cards, 8px on floating surfaces.",
+      "Short, damped motion (120 to 200ms) that never decorates.",
+      "Diagrams drawn in thin gray lines, with green kept for the single focal element."
+    ],
+    "rules": [
+      {
+        "name": "The One Pen Rule",
+        "body": "Green means \"act here, you are here, or this is focused\". It never decorates, never fills a large area, and never stands in for a heading color.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Tint Rule",
+        "body": "Surfaces are pure gray, chroma zero. A green-tinted neutral was proposed in research and was not adopted.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words-With-Color Rule",
+        "body": "Status color always arrives with a word or an icon. Color alone never carries meaning.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Step Rule",
+        "body": "Weight moves between 400 and 600, with 500 only for small labels. Controls, active tabs and table headers are 600.",
+        "section": "typography"
+      },
+      {
+        "name": "The Zero Tracking Rule",
+        "body": "Headings and body run at 0 letter-spacing. Only eyebrows track out, by 0.04em.",
+        "section": "typography"
+      },
+      {
+        "name": "The Floating-Only Rule",
+        "body": "Only things that float above the work get a visible shadow. Diagram nodes and inline panels never get one.",
+        "section": "elevation"
+      },
+      {
+        "name": "The No-Blur Rule",
+        "body": "Overlays dim with a flat 60% black scrim. There is no glass and no backdrop blur.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** pull every color, radius, shadow and duration from the theme tokens, in both light and dark.",
+      "**Do** keep green for primary action, active navigation, focus and success (The One Pen Rule).",
+      "**Do** use 4px corners on controls and cards and 8px on floating surfaces.",
+      "**Do** separate surfaces with 1px hairlines and the gray ladder before reaching for a shadow.",
+      "**Do** pair every status color with a word or an icon.",
+      "**Do** show a shared avatar, picture or initials, wherever a person's name appears.",
+      "**Do** keep motion between 120 and 200ms, and honor reduced-motion settings."
+    ],
+    "donts": [
+      "**Don't** tint neutral surfaces green or any other hue.",
+      "**Don't** use the organization's marketing palette in the product; the chart palette is Ocean, Sky and Plum.",
+      "**Don't** put shadows on diagram nodes, inline panels or every card in a grid.",
+      "**Don't** use backdrop blur, glass or gradient fills.",
+      "**Don't** add a second display typeface or decorative letter-spacing.",
+      "**Don't** use pure black text; ink is graphite.",
+      "**Don't** draw thick or colored flow lines by default; flows are thin and gray."
+    ]
+  }
+}

@@ -1,0 +1,107 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+title: Analytics platform overview
+description: From connected sources to answers and actions on one governed foundation.
+regions:
+  # A chevron row of three outcome columns, with bullet lists inside.
+  - id: outcomes
+    type: row
+    connector: chevron
+    gap: 24
+    children:
+      - id: analyze
+        type: column
+        title: Analyze
+        weight: 1
+        children:
+          - ref: catalog/generic/semantic-layer
+            size: bullet
+            slot: 1
+          - ref: catalog/generic/bi-dashboard
+            size: bullet
+            slot: 2
+      - id: answer
+        type: column
+        title: Answer
+        weight: 1
+        children:
+          - ref: catalog/generic/llm
+            size: bullet
+            slot: 1
+          - label: Ask in plain words
+            caption: Natural-language questions over governed data.
+            size: bullet
+            slot: 2
+      - id: act
+        type: column
+        title: Act
+        weight: 1
+        children:
+          - ref: catalog/generic/alerting
+            size: bullet
+            slot: 1
+          - ref: catalog/generic/scheduler
+            size: bullet
+            slot: 2
+  # A hub between the clients and the ecosystems.
+  - id: access
+    type: hub
+    children:
+      - id: clients
+        type: stack
+        children:
+          - { label: Analysts, size: chip, icon: lucide/users }
+          - { label: Agents, size: chip, badges: [preview] }
+      - id: mcp
+        ref: catalog/generic/mcp
+        size: card
+        members: [Tools, Resources, Prompts]
+      - id: ecosystems
+        type: panel
+        title: Ecosystems
+        padding: { top: 8, bottom: 8 }
+        align: center
+        justify: between
+        children:
+          - text: Any client that speaks the protocol.
+          - badge: Open standard
+  # A grid of capability tiles and a foundation band underneath.
+  - id: capabilities
+    type: grid
+    title: Capabilities
+    columns: 4
+    children:
+      - ref: catalog/generic/notebook
+      - ref: catalog/generic/ml-model
+      - ref: catalog/generic/report
+      - ref: catalog/generic/embedded-analytics
+        label: Embedded analytics
+  - id: foundation
+    type: band
+    title: AI foundation
+    direction: row
+    children:
+      - ref: catalog/generic/data-catalog
+        size: chip
+      - ref: catalog/generic/data-quality
+        size: chip
+      - ref: catalog/generic/vector-database
+        size: chip
+arrows:
+  - foundation -> capabilities: powers
+  - { from: clients, to: mcp, label: ask, route: straight }
+  - mcp -> ecosystems:
+      route: elbow
+story:
+  steps:
+    - title: Outcomes
+      targets: [outcomes]
+    - title: Access
+      targets: [mcp, clients->mcp]
+      callouts:
+        - at: mcp
+          text: One protocol for every client.
+notes:
+  - at: foundation
+    text: Shared by every capability above.

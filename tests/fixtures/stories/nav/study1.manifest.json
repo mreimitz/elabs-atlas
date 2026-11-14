@@ -1,0 +1,173 @@
+{
+  "story": "study1",
+  "title": "Host",
+  "revisionId": "study1-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-open",
+      "status": "ok",
+      "type": "slide",
+      "title": "Opening",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "study1",
+      "revisionId": "study1-r1"
+    },
+    {
+      "id": "s-close",
+      "status": "ok",
+      "type": "slide",
+      "title": "Close",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "study1",
+      "revisionId": "study1-r1"
+    },
+    {
+      "id": "in-first/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-first/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-recap/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-recap/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-loop/s-l",
+      "status": "ok",
+      "type": "slide",
+      "title": "Loop",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "loop",
+      "revisionId": "loop-r1"
+    }
+  ],
+  "sections": [
+    {
+      "id": "in-loop/in-again",
+      "status": "cycle",
+      "fallback": ""
+    },
+    {
+      "id": "in-first",
+      "status": "ok",
+      "title": "Governance (first pass)",
+      "parent": null,
+      "scenes": [
+        "in-first/s-why",
+        "in-first/s-how"
+      ],
+      "details": [],
+      "complete": "s-close",
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-recap",
+      "status": "ok",
+      "title": "Governance (recap)",
+      "parent": null,
+      "scenes": [
+        "in-recap/s-why",
+        "in-recap/s-how"
+      ],
+      "details": [],
+      "complete": "s-close",
+      "documentId": "lib",
+      "revisionId": "lib-r1"
+    },
+    {
+      "id": "in-loop",
+      "status": "ok",
+      "title": "A cycle",
+      "parent": null,
+      "scenes": [
+        "in-loop/s-l",
+        "in-loop/in-again"
+      ],
+      "details": [],
+      "complete": null,
+      "documentId": "loop",
+      "revisionId": "loop-r1"
+    }
+  ],
+  "routes": [
+    {
+      "id": "rt-main",
+      "title": "Main",
+      "default": true,
+      "stops": [
+        "s-open",
+        "in-first",
+        "s-close",
+        "in-recap"
+      ]
+    },
+    {
+      "id": "rt-cycle",
+      "title": "Cycle",
+      "default": false,
+      "stops": [
+        "in-loop"
+      ]
+    }
+  ],
+  "connections": [],
+  "diagnostics": [
+    {
+      "code": "cycle",
+      "key": "in-loop/in-again",
+      "cycle": [
+        "loop#se-loop",
+        "loop#se-loop"
+      ]
+    },
+    {
+      "code": "exit-route-mismatch",
+      "where": "rt-main",
+      "key": "in-recap",
+      "mapped": "s-close",
+      "next": null
+    }
+  ]
+}

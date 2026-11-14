@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+title: Three pillars
+regions:
+  - type: row
+    children:
+      - Ingest
+      - Analyze
+      - Act

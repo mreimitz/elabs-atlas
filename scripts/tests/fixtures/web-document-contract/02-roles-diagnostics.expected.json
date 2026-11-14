@@ -1,0 +1,16 @@
+{
+  "diagnosticsByToken": [
+    { "code": "not-in-enum",  "severity": "error",   "token": "masonry" },
+    { "code": "wrong-type",   "severity": "error",   "token": "A paragraph is not an item." },
+    { "code": "not-in-enum",  "severity": "error",   "token": "5" },
+    { "code": "ragged",       "severity": "error",   "token": "1" },
+    { "code": "wrong-type",   "severity": "warning", "token": ":::faq" },
+    { "code": "stray-menu",   "severity": "warning", "token": "::menu{title=\"Lonely\"}" },
+    { "code": "missing-prop", "severity": "error",   "token": "::menu{}" },
+    { "code": "not-in-enum",  "severity": "error",   "token": "band" },
+    { "code": "unknown-prop", "severity": "error",   "token": "image" },
+    { "code": "unknown-prop", "severity": "error",   "token": "background" },
+    { "code": "not-in-enum",  "severity": "error",   "token": "side" }
+  ],
+  "note": "The hero with variant=band: 'band' is not in the hero variant enum (R9 dropped it). A :::metrics record with one field against a two-field header is the existing CSV 'ragged' problem, reported as a diagnostic the way datatable reports it."
+}

@@ -1,0 +1,5 @@
+# Probe: a root kind in a v1 file is not a v1 key.
+diagram: "1"
+kind: service
+nodes:
+  - id: api

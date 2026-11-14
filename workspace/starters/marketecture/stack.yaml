@@ -1,0 +1,28 @@
+# starter-label: Stack
+# starter-summary: Three layers, each a band of tiles.
+diagram: "2"
+kind: marketecture
+title: Layered platform
+description: Layers read top to bottom; each band holds the parts of that layer.
+regions:
+  - id: experience
+    type: band
+    title: Experience
+    children:
+      - { label: Dashboards, icon: lucide/layout-dashboard, weight: 1 }
+      - { label: Reports, icon: lucide/file-text, weight: 1 }
+      - { label: Mobile, icon: lucide/smartphone, weight: 1 }
+  - id: services
+    type: band
+    title: Services
+    children:
+      - { label: Search, icon: lucide/search, weight: 1 }
+      - { label: Alerts, icon: lucide/bell, weight: 1 }
+      - { label: Automation, icon: lucide/zap, weight: 1 }
+  - id: data
+    type: band
+    title: Data
+    children:
+      - { label: Sources, icon: lucide/database, weight: 1 }
+      - { label: Models, icon: lucide/network, weight: 1 }
+      - { label: Storage, icon: lucide/hard-drive, weight: 1 }

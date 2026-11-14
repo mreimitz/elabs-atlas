@@ -1,0 +1,9 @@
+# DG-311: only the icon takes a catalog entry, only catalog/<vendor>/<entry>
+# and never catalog/lucide/.
+name: Refused Catalog Icons
+slug: refused-catalog-icons
+defaults:
+  icon: catalog/lucide/box
+  illustration: catalog/acme/cloud
+  documentation: catalog/acme/cloud
+  presentation: catalog/acme/cloud

@@ -1,0 +1,93 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "Atlas and the five things around it",
+  "family": "archetype",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 594,
+    "height": 346
+  },
+  "viewBox": [55, 119, 594, 346],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/hub-and-spokes.mjs",
+  "slots": {
+    "accent": ["hub", "spoke-1", "link-1"]
+  },
+  "hover": {
+    "tint": ["hub", "spoke-1", "spoke-2", "spoke-3", "spoke-4", "spoke-5"]
+  },
+  "parts": [
+    {
+      "id": "hub",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "spoke-1",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "link-1",
+      "role": "connector",
+      "slot": "accent",
+      "motion": "draw"
+    },
+    {
+      "id": "spoke-2",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "link-2",
+      "role": "connector",
+      "motion": "draw"
+    },
+    {
+      "id": "spoke-3",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "link-3",
+      "role": "connector",
+      "motion": "draw"
+    },
+    {
+      "id": "spoke-4",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "link-4",
+      "role": "connector",
+      "motion": "draw"
+    },
+    {
+      "id": "spoke-5",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "link-5",
+      "role": "connector",
+      "motion": "draw"
+    }
+  ],
+  "motion": {
+    "mode": "reveal",
+    "clock": {
+      "fast": 160,
+      "step": 480,
+      "hold": 720
+    },
+    "steps": [["link-1", "link-2"], ["link-3", "link-4"], ["link-5"]]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Point a demo scene at another address.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneEntry",
+      "id": "sc-demo",
+      "ref": "https://example.invalid/app/sales"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-entry-demo.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

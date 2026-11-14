@@ -1,0 +1,164 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 6,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Edits keep ids",
+        "line": 50,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-end",
+        "type": "slide",
+        "title": "Thank you",
+        "line": 53,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-arch",
+        "type": "diagram",
+        "title": "The architecture",
+        "line": 8,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/fixture-til-layers"
+        },
+        "beats": [
+          {
+            "id": "bt-src",
+            "label": "Sources",
+            "step": 1,
+            "focus": [
+              "src-1"
+            ],
+            "line": 13
+          }
+        ]
+      },
+      {
+        "id": "sc-demo",
+        "type": "demo",
+        "title": "The live app",
+        "line": 16,
+        "explanation": null,
+        "notes": null,
+        "fallback": "A screenshot of the sales app",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "https://example.invalid/app"
+        },
+        "beats": []
+      },
+      {
+        "id": "sc-detail",
+        "type": "image",
+        "title": "Detail: lineage",
+        "line": 21,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/fixture-lineage-image"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-core",
+        "kind": "owned",
+        "title": "The core",
+        "line": 26,
+        "link": null,
+        "scenes": [
+          "sc-arch",
+          "sc-demo"
+        ],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": null
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-core",
+        "from": "s-open",
+        "to": "se-core",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 31
+      },
+      {
+        "id": "cn-detail",
+        "from": "sc-arch",
+        "to": "sc-detail",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Lineage in detail",
+        "estimate": null,
+        "line": 35
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-tech",
+        "title": "Technical",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "se-core",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 41
+      },
+      {
+        "id": "rt-exec",
+        "title": "Leadership",
+        "audience": null,
+        "default": false,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 45
+      }
+    ],
+    "defaultRoute": "rt-tech",
+    "layout": {}
+  },
+  "diagnostics": []
+}

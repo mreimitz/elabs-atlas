@@ -1,0 +1,23 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "unknown-prop",
+      "path": "owner"
+    },
+    {
+      "code": "unknown-prop",
+      "path": "defaults.logo"
+    },
+    {
+      "code": "unknown-prop",
+      "path": "people.specialist[0].role"
+    }
+  ],
+  "references": [
+    {
+      "id": "ws/00000001-0000-4000-8000-000000000000",
+      "role": "icon"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "duplicate-id",
+      "path": "contributors[1].subject"
+    },
+    {
+      "code": "duplicate-id",
+      "path": "contributors[2].subject"
+    },
+    {
+      "code": "wrong-field-type",
+      "path": "contributors[3].since"
+    }
+  ],
+  "references": []
+}

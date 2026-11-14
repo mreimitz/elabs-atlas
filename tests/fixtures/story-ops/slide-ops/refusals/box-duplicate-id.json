@@ -1,0 +1,23 @@
+{
+  "description": "An insertBox with a caller id another box already has is refused; the source keeps one box of that id.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "insertBox",
+      "slideId": "s-layer",
+      "region": null,
+      "id": "b-left",
+      "attributes": {
+        "x": 4,
+        "y": 52,
+        "w": 20,
+        "h": 20
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "duplicate-id",
+  "messageIncludes": [
+    "b-left"
+  ]
+}

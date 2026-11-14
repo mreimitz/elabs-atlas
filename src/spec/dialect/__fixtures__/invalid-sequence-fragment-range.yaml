@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+messages:
+  - a -> b: one
+  - b --> a: two
+  - a -> b: three
+fragments:
+  - type: loop
+    from: 3
+    to: 1
+  - type: opt
+    from: 2
+    to: 9
+  - type: alt
+    from: 1
+    to: 2
+    fragments:
+      - type: opt
+        from: 2
+        to: 3
+# expect: fragment-range @ 11:9
+# expect: unknown-message @ 14:9
+# expect: fragment-nesting @ 19:9

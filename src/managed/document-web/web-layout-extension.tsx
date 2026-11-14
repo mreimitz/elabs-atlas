@@ -1,0 +1,583 @@
+/**
+ * DG-247: the Web presentation's renderer extension. It lays the body out (`readWebBody`,
+ * `layoutWebBody`) and wraps each top-level node, and each child of a full-track container, in
+ * a block that names its track, so the grid of `web-grid.css` places it. A node is matched to
+ * its block by where it starts in the text, so it runs after every extension that replaces
+ * nodes (they keep the position, `document-embeds-extension.tsx`). A node with no block (front
+ * matter, a guidance box, the footnotes list) stays on the body track.
+ *
+ * The track is the one for a container below the wide breakpoint; where a wide container
+ * changes it (`@wide` keys: a strip gallery) the block also names the wide
+ * track. DG-253 (owner decision 2026-10-29): there is no margin track; an aside, a margin
+ * callout and the footnotes sit on the body track as notes. DG-248: the block also names where
+ * it starts in the text (`data-offset`), which the section menu goes to.
+ *
+ * DG-249 (contract §2 P1-P3): heroes are drawn as `DocumentHero`. A body without a main hero
+ * gets one from the front matter and the page (`WebHeroMeta`); an opening band's lead becomes
+ * the main hero's dek, the band's tone its fill (cover, split), and what else the band holds
+ * follows it; a sub hero takes the heading above it in as its title. Split sub heroes without
+ * `align` alternate their text left, right, left.
+ */
+import type { CSSProperties, ReactNode } from "react";
+import type {
+  MarkdownExtension,
+  MarkdownNode,
+} from "../../documentation/documentation-markdown";
+import { documentKind } from "../../../server/managed/document-kinds.mjs";
+import type { HeroModel } from "../../document-editor/blocks/brand-blocks";
+import type { StructureBlock } from "../document-embeds";
+import { coverFields } from "../document-export/cover-fields";
+import { resolveArtSource } from "../document-export/designs/page-art";
+import { readFrontMatter } from "../document-front-matter";
+import {
+  DocumentHero,
+  HERO_FILLS,
+  type HeroAvatar,
+  type HeroTone,
+} from "./document-hero";
+import { readWebBody, type WebBlock, type WebBody } from "./web-blocks";
+import { layoutWebBody, type WebPlacement } from "./web-layout";
+
+/** What the synthesised main hero reads beyond the front matter: the page's document. */
+export interface WebHeroMeta {
+  /** The document's name (the title without a front matter `title`). */
+  name: string;
+  /** The reader's own name when they own the document (the export cover's author rule). */
+  ownerName?: string | null;
+  /** The owner's subject id, for the byline's avatar when the owner is the author. */
+  ownerId?: string | null;
+  publicationNumber?: number | null;
+  /** When the shown text last changed (ISO), for the byline. */
+  updatedAt?: string | null;
+  /** Tests fix these; default: the browser's. */
+  locale?: string;
+  timeZone?: string;
+}
+
+export const WEB_HERO_LABELS = {
+  version: (version: string) => `Version ${version}`,
+  updated: (date: string) => `Updated ${date}`,
+} as const;
+
+const VARIANTS = new Set(["editorial", "split", "cover", "plain"]);
+const TONES = new Set<string>(["light", "dark", "teal"]);
+
+/** A main hero's words from the front matter and the page (`coverFields`' rules). */
+export function heroText(
+  frontMatter: Record<string, unknown> | null,
+  meta: WebHeroMeta | null | undefined,
+): {
+  eyebrow?: string;
+  title: string;
+  subtitle?: string;
+  byline: string[];
+  avatar?: HeroAvatar;
+} {
+  const updated = meta?.updatedAt ? new Date(meta.updatedAt) : null;
+  const dated = updated && !Number.isNaN(updated.getTime()) ? updated : null;
+  const fields = coverFields({
+    frontMatter,
+    name: meta?.name ?? "",
+    ownerName: meta?.ownerName,
+    publicationNumber: meta?.publicationNumber,
+    exportDate: dated ?? new Date(0),
+    locale: meta?.locale,
+    timeZone: meta?.timeZone,
+  });
+  const label = fields.category ?? documentKind(frontMatter?.kind)?.label;
+  const eyebrow = [label, fields.customer].filter(Boolean).join(" · ");
+  const written =
+    frontMatter?.version !== undefined || meta?.publicationNumber
+      ? WEB_HERO_LABELS.version(fields.version)
+      : fields.version;
+  // The author is a person when it is the owner's name; free text (a company name) has no face.
+  const person = Boolean(fields.author && fields.author === meta?.ownerName);
+  return {
+    ...(eyebrow ? { eyebrow } : {}),
+    title: fields.title,
+    ...(fields.subtitle ? { subtitle: fields.subtitle } : {}),
+    ...(person
+      ? { avatar: { name: fields.author!, subjectId: meta?.ownerId ?? null } }
+      : {}),
+    byline: [
+      ...(fields.author ? [fields.author] : []),
+      written,
+      ...(dated ? [WEB_HERO_LABELS.updated(fields.date)] : []),
+    ],
+  };
+}
+
+interface WebBlockNode extends MarkdownNode {
+  type: "atlasWebBlock";
+  placement: WebPlacement;
+  wideTrack?: string;
+}
+
+/** Each placement, and the wide container's placement of the same block, by text offset. */
+type Placed = Map<number, [WebPlacement, WebPlacement | undefined]>;
+
+function byOffset(
+  placements: readonly WebPlacement[],
+  wide: readonly WebPlacement[] | undefined,
+): Placed {
+  const placed: Placed = new Map();
+  placements.forEach((p, i) => placed.set(p.offset, [p, wide?.[i]]));
+  return placed;
+}
+
+/** DG-249: a hero as the Web view draws it; its children are its parts in `parts` order. */
+interface WebHeroNode extends MarkdownNode {
+  type: "atlasWebHero";
+  /** The synthesised hero's placement key (it has no text). */
+  webOffset?: number;
+  hero: {
+    position: "main" | "sub";
+    variant: string;
+    align: "left" | "right";
+    tone: HeroTone | null;
+    eyebrow?: string;
+    title?: string;
+    subtitle?: string;
+    byline?: string[];
+    avatar?: HeroAvatar;
+    lead: string[];
+    links: HeroModel["links"];
+  };
+  /** Which children there are: picture, fill, heading, then the dek's nodes. A main hero's
+   * heading is the body's first heading when it repeats the title: it is drawn as the title. */
+  parts: { picture: boolean; background: boolean; heading: boolean };
+}
+
+/** An opening band's art as an editorial hero's lead picture: the band's tone under its piece. */
+interface WebHeroArtNode extends MarkdownNode {
+  type: "atlasWebHeroArt";
+  src: string;
+  at: string;
+  tone: HeroTone;
+}
+
+/** Where a piece sits in the picture's frame: the corner or side its anchor names. */
+const ART_POSITION: Record<string, string> = {
+  "top-left": "left top",
+  "top-right": "right top",
+  "bottom-left": "left bottom",
+  "bottom-right": "right bottom",
+  "left-middle": "left center",
+  "right-middle": "right center",
+  top: "center top",
+  bottom: "center bottom",
+};
+
+const isHeading = (node: MarkdownNode) =>
+  node.type === "heading" || node.type === "atlasHeading";
+
+/** A heading's words without a trailing `{#id}`, spaces collapsed. */
+function headingText(node: MarkdownNode): string {
+  const words = (n: MarkdownNode): string =>
+    typeof n.value === "string"
+      ? n.value
+      : (n.children ?? []).map(words).join("");
+  return words(node)
+    .replace(/[ \t]*\{#[^{}]*\}$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
+  return nodes.map((node) => {
+    const offset =
+      (node as Partial<WebHeroNode>).webOffset ?? node.position?.start?.offset;
+    const found = offset === undefined ? undefined : placed.get(offset);
+    if (!found) return node;
+    const [placement, wide] = found;
+    const children = placement.children ?? wide?.children;
+    const inner =
+      children && node.children
+        ? {
+            ...node,
+            children: wrap(
+              node.children,
+              byOffset(children, wide?.children ?? placement.children),
+            ),
+          }
+        : node;
+    return {
+      type: "atlasWebBlock",
+      placement,
+      ...(wide && wide.track !== placement.track
+        ? { wideTrack: wide.track }
+        : {}),
+      position: node.position,
+      children: [inner],
+    } as WebBlockNode;
+  });
+}
+
+const offsetOf = (node: MarkdownNode) => node.position?.start?.offset;
+const structureOf = (node: MarkdownNode) =>
+  node.type === "atlasStructure"
+    ? (node as MarkdownNode & { block: StructureBlock }).block
+    : null;
+const toneOf = (value: string | undefined): HeroTone | null =>
+  value && TONES.has(value) ? (value as HeroTone) : null;
+
+/** The tree's top level with its heroes drawn (contract §2 P1-P3). */
+function drawHeroes(
+  nodes: readonly MarkdownNode[],
+  body: WebBody,
+  frontMatter: Record<string, unknown> | null,
+  meta: WebHeroMeta | null | undefined,
+): MarkdownNode[] {
+  const blockAt = new Map(body.blocks.map((b) => [b.offset, b]));
+  const blockOf = (node: MarkdownNode): WebBlock | undefined => {
+    const at = offsetOf(node);
+    return at === undefined ? undefined : blockAt.get(at);
+  };
+  const facts = heroText(frontMatter, meta);
+  // P3: the opening band's lead leaves the band for the main hero's dek.
+  let dek: MarkdownNode[] = [];
+  let dekTone: HeroTone | null = null;
+  let dekBackground: MarkdownNode | undefined;
+  let dekArt: WebHeroArtNode | undefined;
+  const opened: MarkdownNode[] = [];
+  for (const node of nodes) {
+    const band = structureOf(node);
+    if (band?.name === "band" && blockOf(node)?.marks.includes("heroDek")) {
+      const kids = node.children ?? [];
+      const lead = kids.findIndex((k) => structureOf(k)?.name === "lead");
+      if (lead >= 0) {
+        dek = kids[lead]!.children ?? [];
+        dekTone = toneOf(band.attributes.tone) ?? "dark";
+        const rest = kids.filter((_, i) => i !== lead);
+        if (
+          rest.some(
+            (k) => k.type !== "atlasDecoration" && k.type !== "atlasBackground",
+          )
+        ) {
+          opened.push({ ...node, children: rest });
+        } else {
+          // Nothing but art is left: the picture fills the hero, the decoration markers stay.
+          dekBackground = rest.find((k) => k.type === "atlasBackground");
+          const marker = (
+            rest.find((k) => k.type === "atlasDecoration") as
+              | (MarkdownNode & { marker: { src: string; at: string } | null })
+              | undefined
+          )?.marker;
+          const src = marker ? resolveArtSource(marker.src) : null;
+          if (marker && src)
+            dekArt = {
+              type: "atlasWebHeroArt",
+              src,
+              at: marker.at,
+              tone: dekTone,
+            };
+          opened.push(...rest.filter((k) => k.type === "atlasDecoration"));
+        }
+        continue;
+      }
+    }
+    opened.push(node);
+  }
+  // P1: a sub hero's heading is drawn inside it.
+  const taken = new Set<number>();
+  const headingAt = new Map<number, MarkdownNode>();
+  for (const node of opened) {
+    const block = blockOf(node);
+    const heading =
+      block?.role === "hero" && node.type === "atlasBrandBlock"
+        ? block.facts.heading
+        : undefined;
+    if (heading !== undefined) taken.add(heading);
+  }
+  // The main hero's title: an authored main hero's, else the synthesised one's.
+  const mainNode = opened.find((node) => {
+    const block = blockOf(node);
+    return (
+      block?.role === "hero" &&
+      node.type === "atlasBrandBlock" &&
+      block.marks.includes("main")
+    );
+  });
+  const mainTitle = mainNode
+    ? (mainNode as MarkdownNode & { block: HeroModel }).block.title ||
+      facts.title
+    : body.synthesisedHero
+      ? facts.title
+      : undefined;
+  // A body whose first heading is a top-level one repeating the title: the hero draws it once,
+  // as its title (the heading keeps its node, so its line, contents entry and anchors stay).
+  const firstHeading = opened.find(isHeading);
+  const titleAt =
+    firstHeading &&
+    firstHeading.depth === 1 &&
+    mainTitle !== undefined &&
+    headingText(firstHeading) === mainTitle.replace(/\s+/g, " ").trim()
+      ? offsetOf(firstHeading)
+      : undefined;
+  const titleHeading =
+    titleAt !== undefined && !taken.has(titleAt) ? firstHeading : undefined;
+  // Editorial: the opening band's picture, else its art on its tone, is the lead picture.
+  const leadPicture: MarkdownNode | undefined =
+    dekBackground?.children?.[0] ?? dekArt;
+  const out: MarkdownNode[] = [];
+  let splits = 0;
+  const level = new Map<number, number>();
+  const heroOf = (
+    node: MarkdownNode,
+    block: WebBlock,
+    heading: MarkdownNode | undefined,
+    number: number,
+  ): WebHeroNode => {
+    const model = (node as MarkdownNode & { block: HeroModel }).block;
+    const main = block.marks.includes("main");
+    const variant =
+      block.marks.find((m) => VARIANTS.has(m)) ??
+      (main ? "editorial" : "split");
+    const written = block.attributes.align;
+    const align =
+      written === "left" || written === "right"
+        ? written
+        : !main && variant === "split" && splits % 2 === 1
+          ? "right"
+          : "left";
+    if (!main && variant === "split") splits += 1;
+    const tone =
+      toneOf(block.attributes.tone) ??
+      (main && variant !== "editorial" ? dekTone : null) ??
+      (variant === "cover" ? "dark" : null);
+    const own = main ? dek : [];
+    const lead =
+      main && variant === "editorial" && !model.picture
+        ? leadPicture
+        : undefined;
+    const fill =
+      main && !model.background && variant !== "editorial"
+        ? dekBackground
+        : undefined;
+    const drawnHeading = main ? titleHeading : heading;
+    return {
+      type: "atlasWebHero",
+      position: node.position,
+      hero: {
+        position: main ? "main" : "sub",
+        variant,
+        align,
+        tone,
+        ...(main
+          ? {
+              eyebrow: facts.eyebrow,
+              title: model.title || facts.title,
+              subtitle: model.subtitle || facts.subtitle,
+              byline: facts.byline,
+              avatar: facts.avatar,
+            }
+          : {
+              eyebrow: heading ? String(number).padStart(2, "0") : undefined,
+              title: heading ? undefined : model.title,
+              subtitle: model.subtitle || undefined,
+            }),
+        lead: model.lead,
+        links: model.links,
+      },
+      parts: {
+        picture: Boolean(model.picture) || Boolean(lead),
+        background: Boolean(model.background) || Boolean(fill),
+        heading: Boolean(drawnHeading),
+      },
+      children: [
+        ...(lead ? [lead] : []),
+        ...(node.children ?? []),
+        ...(fill ? [fill] : []),
+        ...(drawnHeading ? [drawnHeading] : []),
+        ...own,
+      ],
+    };
+  };
+  for (const node of opened) {
+    const at = offsetOf(node);
+    if (node === titleHeading) continue;
+    if (isHeading(node)) {
+      const depth = node.depth ?? 0;
+      level.set(depth, (level.get(depth) ?? 0) + 1);
+      if (at !== undefined && taken.has(at)) {
+        headingAt.set(at, node);
+        continue;
+      }
+    }
+    const block = blockOf(node);
+    if (block?.role === "hero" && node.type === "atlasBrandBlock") {
+      const headingOffset = block.facts.heading;
+      const heading =
+        headingOffset === undefined ? undefined : headingAt.get(headingOffset);
+      out.push(
+        heroOf(node, block, heading, level.get(heading?.depth ?? 0) ?? 0),
+      );
+      continue;
+    }
+    out.push(node);
+  }
+  // P2: a body without a main hero opens with one drawn from the front matter.
+  const synthesised = body.synthesisedHero;
+  if (synthesised) {
+    const variant =
+      synthesised.marks.find((m) => VARIANTS.has(m)) ?? "editorial";
+    const hero: WebHeroNode = {
+      type: "atlasWebHero",
+      webOffset: synthesised.offset,
+      hero: {
+        position: "main",
+        variant,
+        align: "left",
+        tone:
+          (variant !== "editorial" ? dekTone : null) ??
+          (variant === "cover" ? "dark" : null),
+        ...facts,
+        lead: [],
+        links: [],
+      },
+      parts: {
+        picture: variant === "editorial" && Boolean(leadPicture),
+        background: variant !== "editorial" && Boolean(dekBackground),
+        heading: Boolean(titleHeading),
+      },
+      children: [
+        ...(variant === "editorial" && leadPicture ? [leadPicture] : []),
+        ...(variant !== "editorial" && dekBackground ? [dekBackground] : []),
+        ...(titleHeading ? [titleHeading] : []),
+        ...dek,
+      ],
+    };
+    const first = out.findIndex((n) => n.type !== "yaml");
+    out.splice(first < 0 ? out.length : first, 0, hero);
+  }
+  return out;
+}
+
+/**
+ * The Web presentation of `text` (the text the renderer is given, front matter included);
+ * `meta` is what a synthesised main hero reads from the page.
+ */
+export function webLayoutExtension(
+  text: string,
+  meta?: WebHeroMeta | null,
+): MarkdownExtension {
+  return layoutExtension(text, meta, readWebBody);
+}
+
+/**
+ * The Web layout of an included text (contract §5: `include` is `inherit`, the included body is
+ * laid out by the same table). It is no page of its own: no main hero is drawn from its front
+ * matter and its opening band keeps its lead.
+ */
+export function includedWebLayoutExtension(text: string): MarkdownExtension {
+  return layoutExtension(text, null, (shown) => {
+    const body = readWebBody(shown);
+    return {
+      ...body,
+      heroSynthesised: false,
+      synthesisedHero: null,
+      blocks: body.blocks.map((block) =>
+        block.marks.includes("heroDek")
+          ? { ...block, marks: block.marks.filter((m) => m !== "heroDek") }
+          : block,
+      ),
+    };
+  });
+}
+
+function layoutExtension(
+  text: string,
+  meta: WebHeroMeta | null | undefined,
+  read: (text: string) => WebBody,
+): MarkdownExtension {
+  return {
+    transform: (tree) => {
+      const body = read(text);
+      const blocks = body.synthesisedHero
+        ? [body.synthesisedHero, ...body.blocks]
+        : body.blocks;
+      const narrow = layoutWebBody(blocks);
+      const wide = layoutWebBody(blocks, { wide: true });
+      const frontMatter = readFrontMatter(text).value;
+      return {
+        ...tree,
+        children: wrap(
+          drawHeroes(tree.children ?? [], body, frontMatter, meta),
+          byOffset(narrow.placements, wide.placements),
+        ),
+      };
+    },
+    nodes: {
+      atlasWebHero: (node, children, key) => {
+        const { hero, parts } = node as WebHeroNode;
+        const drawn: ReactNode[] = Array.isArray(children)
+          ? children
+          : children == null
+            ? []
+            : [children];
+        let i = 0;
+        const picture = parts.picture ? drawn[i++] : undefined;
+        const background = parts.background ? drawn[i++] : undefined;
+        const heading = parts.heading ? drawn[i++] : undefined;
+        const rest = drawn.slice(i);
+        const dek =
+          hero.lead.length || rest.length ? (
+            <>
+              {hero.lead.map((paragraph, j) => (
+                <p key={`lead-${j}`}>{paragraph}</p>
+              ))}
+              {rest}
+            </>
+          ) : undefined;
+        return (
+          <DocumentHero
+            key={key}
+            {...hero}
+            heading={heading}
+            dek={dek}
+            picture={picture}
+            background={background}
+          />
+        );
+      },
+      atlasWebHeroArt: (node, _children, key) => {
+        const art = node as WebHeroArtNode;
+        return (
+          <div
+            key={key}
+            data-slot="atlas-web-hero-art"
+            data-tone={art.tone}
+            style={
+              { "--atlas-band-fill": HERO_FILLS[art.tone] } as CSSProperties
+            }
+          >
+            <img
+              src={art.src}
+              alt=""
+              style={{ objectPosition: ART_POSITION[art.at] ?? "center" }}
+            />
+          </div>
+        );
+      },
+      atlasWebBlock: (node, children, key) => {
+        const { placement, wideTrack } = node as WebBlockNode;
+        return (
+          <div
+            key={key}
+            data-web-block={placement.block}
+            data-offset={placement.offset}
+            data-role={placement.role}
+            data-track={placement.track}
+            data-wide-track={wideTrack}
+            data-rule={placement.rule}
+            data-flags={placement.flags.join(" ") || undefined}
+            data-gap={placement.gap ? "" : undefined}
+            data-exempt={placement.exempt ? "" : undefined}
+          >
+            {children}
+          </div>
+        );
+      },
+    },
+  };
+}

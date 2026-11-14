@@ -1,0 +1,446 @@
+// The pure half of `pnpm gate` (scripts/gate.mjs): which checks and which tests a set of
+// changed files needs, the exact-tree hash its green stamp is keyed on, and the machine-wide
+// lock that keeps heavy runs (whole suites, DB suites, the browser walk) from overlapping.
+//
+// Test selection is a static reverse-dependency graph over every repository file. A file
+// depends on what its relative and dynamic imports name, and on every string or template
+// segment that resolves to a repository path: tests load source through Vite with
+// `ssrLoadModule(`${root}src/${path}`)` and read fixtures by path, so imports alone would miss
+// most of them. A literal that resolves to a folder (an `import.meta.glob` pattern, a fixture
+// directory) depends on everything below it. The graph over-selects rather than under-selects;
+// toolchain files and deletions fall back to the whole suite, and `pnpm gate --full` remains the
+// pre-merge proof.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { HISTORY_CHECK, PACK_CHECK, isPackCheck } from "./pack-checks.mjs";
+
+const CODE = /\.(ts|tsx|mts|mjs|js|cjs|jsx)$/;
+const TARGET =
+  /\.(ts|tsx|mts|mjs|js|cjs|jsx|json|css|ya?ml|md|svg|png|html|txt|py|sh|patch)$/;
+const RESOLVE = [
+  "",
+  ".ts",
+  ".tsx",
+  ".mjs",
+  ".js",
+  ".json",
+  "/index.ts",
+  "/index.tsx",
+  "/index.mjs",
+  "/index.js",
+];
+const TOP =
+  /^(src|server|scripts|schema|catalog|workspace|docs|infra|patches)$/;
+export const UNIT_TEST = /^scripts\/tests\/[^/]+\.test\.mjs$/;
+export const DB_TEST = /^scripts\/integration\/[^/]+\.test\.mjs$/;
+// Pack checks (scripts/pack-checks.mjs) are unit tests of the active pack only; a history
+// folder's checks (`scripts/history-checks/<folder>/`) are unit tests wherever they are present.
+const TEST_TREE =
+  /^(?:scripts\/(?:tests|integration|history-checks)|pack\/[^/]+\/checks)\//;
+const isTest = (file) =>
+  UNIT_TEST.test(file) ||
+  DB_TEST.test(file) ||
+  PACK_CHECK.test(file) ||
+  HISTORY_CHECK.test(file);
+// Files that change how every test runs: dependencies, compiler and bundler settings, the CSS
+// test loader and patched packages.
+const TOOLCHAIN = [
+  /^package\.json$/,
+  /^pnpm-(lock|workspace)\.yaml$/,
+  /^\.npmrc$/,
+  /^\.nvmrc$/,
+  /^tsconfig[^/]*\.json$/,
+  /^vite\.config\./,
+  /^scripts\/(register-)?css-test-loader\.mjs$/,
+  /^patches\//,
+  /^src\/compat\//,
+];
+
+// Comments name files and folders freely ("see `server/managed/`"); only code counts. The line
+// rule skips `://` so URLs inside strings survive.
+const stripComments = (text) =>
+  text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+
+// Type-only imports are erased before anything runs (tsc checks them), so they are no runtime
+// dependency: `import type`, `export type ... from` and the `import("./types").Name` type query.
+// With `verbatimModuleSyntax`, `import { type A }` still loads the module and counts.
+const stripTypeImports = (text) =>
+  text
+    .replace(/\b(import|export)\s+type\b[^;]*?\bfrom\s*(["'])[^"']+\2/g, "")
+    .replace(
+      /\bimport\(\s*(["'])[^"']+\1\s*\)(?=\s*\.(?!then\b|catch\b|finally\b))/g,
+      "",
+    );
+
+function referencesOf(code, test) {
+  const text = stripTypeImports(stripComments(code));
+  const out = new Set();
+  // Consecutive literals in one call, `join(root, "src", "x.ts")`, name one path.
+  const chain = /(["'])([\w@./-]+)\1(?:\s*,\s*(["'])[\w@./-]+\3)+/g;
+  const heads = new Set();
+  for (const match of text.matchAll(chain)) {
+    const parts = [...match[0].matchAll(/(["'])([\w@./-]+)\1/g)].map(
+      (part) => part[2],
+    );
+    out.add(parts.join("/"));
+    heads.add(match.index);
+  }
+  // In a test, a bare top-level folder name ("src") is a dependency on the whole folder (it
+  // reads or copies it), unless it only starts a joined path. In source it is usually not a
+  // path at all (an image's `src`).
+  if (test)
+    for (const match of text.matchAll(/(["'`])([a-z]+)\1/g))
+      if (TOP.test(match[2]) && !heads.has(match.index))
+        out.add(`${match[2]}/`);
+  for (const match of text.matchAll(/[\w@./-]+/g)) {
+    const token = match[0].replace(/\.+$/, "");
+    const end = match.index + match[0].length;
+    if (text.startsWith("${", end)) continue; // `${root}src/${path}`: only a prefix
+    if (/^[./]*$/.test(token)) continue;
+    if (!token.includes("/") && !TARGET.test(token)) continue;
+    out.add(token);
+  }
+  return out;
+}
+
+// Written as a path: relative ("./icons"), rooted ("/src/nodes") or two segments or more.
+const namesPath = (token) =>
+  /^\.{0,2}\//.test(token) || token.replace(/\/+$/, "").includes("/");
+
+/**
+ * @param {string[]} files repository-relative paths, `/`-separated
+ * @param {(file: string) => string} read the text of a file
+ */
+export function buildGraph(files, read) {
+  const fileSet = new Set(files);
+  const dirSet = new Set();
+  for (const file of files)
+    for (let at = file.indexOf("/"); at > 0; at = file.indexOf("/", at + 1))
+      dirSet.add(file.slice(0, at));
+  const deps = new Map();
+  for (const file of files) {
+    if (!CODE.test(file) || /\.d\.m?ts$/.test(file)) continue;
+    let text;
+    try {
+      text = read(file);
+    } catch {
+      continue;
+    }
+    const own = { files: new Set(), prefixes: new Set() };
+    const dir = path.posix.dirname(file);
+    const test = TEST_TREE.test(file);
+    for (const token of referencesOf(text, test)) {
+      const bases = /^\.\.?\//.test(token)
+        ? [dir]
+        : token.startsWith("/")
+          ? [""]
+          : ["", dir, "src"];
+      for (const base of bases) {
+        const target = path.posix.normalize(
+          path.posix.join(base, token.replace(/^\//, "")),
+        );
+        if (target.startsWith("..") || target === ".") continue;
+        const bare = target.replace(/\/$/, "");
+        const hit = RESOLVE.map((suffix) => bare + suffix)
+          .concat(
+            bare.endsWith(".js") ? [bare.replace(/\.js$/, ".ts")] : [],
+            bare.endsWith(".js") ? [bare.replace(/\.js$/, ".tsx")] : [],
+          )
+          .find((candidate) => fileSet.has(candidate));
+        if (hit && hit !== file) own.files.add(hit);
+        // A whole top-level folder only counts for tests; in source it is a loose mention, and
+        // so is a lone folder word ("lives under components/") that is not written as a path.
+        else if (
+          !hit &&
+          dirSet.has(bare) &&
+          (test || (bare.includes("/") && namesPath(token)))
+        )
+          own.prefixes.add(`${bare}/`);
+        if (hit || dirSet.has(bare)) break;
+      }
+    }
+    deps.set(file, own);
+  }
+  return { files: fileSet, deps };
+}
+
+/** Every file that depends, directly or transitively, on one of `changed` (inclusive). */
+export function dependentsOf(graph, changed) {
+  const reverse = new Map();
+  const prefixed = [];
+  for (const [file, own] of graph.deps) {
+    for (const target of own.files) {
+      if (!reverse.has(target)) reverse.set(target, []);
+      reverse.get(target).push(file);
+    }
+    for (const prefix of own.prefixes) prefixed.push([prefix, file]);
+  }
+  const seen = new Set(changed);
+  const queue = [...changed];
+  while (queue.length) {
+    const next = queue.pop();
+    // A test is a leaf: code that names a test (a comment, a list of suites) does not run it.
+    if (isTest(next) && !changed.includes(next)) continue;
+    const users = [...(reverse.get(next) ?? [])];
+    for (const [prefix, file] of prefixed)
+      if (next.startsWith(prefix)) users.push(file);
+    for (const user of users)
+      if (!seen.has(user)) {
+        seen.add(user);
+        queue.push(user);
+      }
+  }
+  return seen;
+}
+
+/**
+ * The checks a change needs.
+ * @param {{ graph: ReturnType<typeof buildGraph>, changed: string[], deleted: string[],
+ *   fullRatio?: number, dbRatio?: number }} input `changed` includes added files; `deleted`
+ *   lists removed ones
+ */
+export function planGate({
+  graph,
+  changed,
+  deleted,
+  fullRatio = 0.9,
+  dbRatio = 0.5,
+  packId,
+}) {
+  const all = [...changed, ...deleted];
+  // `packId`: the active organization pack, whose checks (`pack/<id>/checks/`) are unit tests too.
+  const units = [...graph.files]
+    .filter(
+      (file) =>
+        UNIT_TEST.test(file) ||
+        HISTORY_CHECK.test(file) ||
+        isPackCheck(file, packId),
+    )
+    .sort();
+  const reached = dependentsOf(graph, all);
+  const selected = units.filter((file) => reached.has(file));
+  const toolchain = all.filter((file) => TOOLCHAIN.some((re) => re.test(file)));
+  const deletedCode = deleted.filter((file) => CODE.test(file));
+  let unit;
+  if (toolchain.length || deletedCode.length)
+    unit = {
+      mode: "full",
+      files: units,
+      total: units.length,
+      reason: [...toolchain, ...deletedCode][0],
+    };
+  else if (selected.length > units.length * fullRatio)
+    unit = {
+      mode: "full",
+      files: units,
+      total: units.length,
+      reason: `${selected.length} of ${units.length} tests reached`,
+    };
+  else
+    unit = {
+      mode: selected.length ? "some" : "none",
+      files: selected,
+      total: units.length,
+    };
+  // A branch whose change reaches more than half the DB suites runs only those it touches
+  // directly (a changed suite, or one that names a changed file): the full DB run on merged
+  // main repeats the rest anyway (owner decision 2026-10-25, after a 110-file branch picked 79
+  // suites, about 90 minutes).
+  const dbTotal = [...graph.files].filter((file) => DB_TEST.test(file)).length;
+  const dbReached = [...reached].filter((file) => DB_TEST.test(file)).sort();
+  const touches = (test) => {
+    const own = graph.deps.get(test);
+    return all.some(
+      (file) =>
+        file === test ||
+        own?.files.has(file) ||
+        [...(own?.prefixes ?? [])].some((prefix) => file.startsWith(prefix)),
+    );
+  };
+  const dbNarrowed = dbReached.length > dbTotal * dbRatio;
+  const db = dbNarrowed ? dbReached.filter(touches) : dbReached;
+  const uncovered = changed.filter((file) => {
+    if (!/^(src|server)\//.test(file) || !CODE.test(file)) return false;
+    const users = dependentsOf(graph, [file]);
+    return ![...users].some((user) => isTest(user));
+  });
+  const under = (prefix) => all.some((file) => file.startsWith(prefix));
+  return {
+    unit,
+    db,
+    dbReached: dbNarrowed ? dbReached.length : null,
+    uncovered,
+    format: changed,
+    lint: changed.filter(
+      (file) => CODE.test(file) && !file.startsWith("planning/"),
+    ),
+    typecheck:
+      all.some((file) => /\.(ts|tsx|mts)$/.test(file)) || toolchain.length > 0,
+    uiAudit: under("src/"),
+    planning: under("planning/"),
+    okfTests: under(".claude/okf/"),
+    hooks: under(".claude/hooks/"),
+    cleanupTests: under(".claude/skills/repo-cleanup/"),
+    claudeLint: under(".claude/"),
+  };
+}
+
+/**
+ * A tree id for the whole working tree as it is now: committed, staged, unstaged and
+ * untracked (not ignored) files. Built in a throwaway index so the real one is untouched.
+ */
+export function treeHash(cwd) {
+  const git = (args, env) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    }).trim();
+  const index = path.resolve(cwd, git(["rev-parse", "--git-path", "index"]));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-gate-index-"));
+  const temp = path.join(dir, "index");
+  try {
+    if (fs.existsSync(index)) {
+      fs.copyFileSync(index, temp);
+      // Keep the index's mtime: git re-reads a file whose mtime is not older than the
+      // index, and a fresh mtime would hide a same-size edit made in that second.
+      const { atime, mtime } = fs.statSync(index);
+      fs.utimesSync(temp, atime, mtime);
+    }
+    git(["add", "--all"], { GIT_INDEX_FILE: temp });
+    return git(["write-tree"], { GIT_INDEX_FILE: temp });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+/**
+ * Take the lock file, waiting while a live process holds it; a dead holder's lock is taken
+ * over. Returns the release function, which is also run when this process exits.
+ */
+export function acquireLock(file, options) {
+  return acquireSlot([file], options);
+}
+
+/**
+ * Take the first free lock file of `files` (a pool of slots), waiting while live processes
+ * hold all of them; a dead holder's slot is taken over. Returns the release function, which
+ * is also run when this process exits.
+ */
+export async function acquireSlot(
+  files,
+  { label = "", pollMs = 2000, onWait = () => {} } = {},
+) {
+  for (const file of files)
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+  let told = false;
+  for (;;) {
+    let holder = null;
+    for (const file of files) {
+      const taken = take(file, label);
+      if (taken === true) return releaser(file);
+      holder ??= taken;
+    }
+    if (holder && !told) {
+      told = true;
+      onWait(holder);
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+/** `true` when this process now holds `file`, else its live holder (or null if unreadable). */
+function take(file, label) {
+  for (;;) {
+    try {
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          pid: process.pid,
+          label,
+          cwd: process.cwd(),
+          started: Date.now(),
+        }),
+        { flag: "wx" },
+      );
+      return true;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+    let holder = null;
+    try {
+      holder = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      // Gone or half-written; try again on the next round.
+    }
+    if (holder && !alive(holder.pid)) {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    return holder;
+  }
+}
+
+function releaser(file) {
+  const release = () => {
+    try {
+      if (JSON.parse(fs.readFileSync(file, "utf8")).pid === process.pid)
+        fs.rmSync(file, { force: true });
+    } catch {
+      // Already gone.
+    }
+    process.off("exit", release);
+  };
+  process.on("exit", release);
+  return release;
+}
+
+/** The line a failed browser walk ends with: the names of its failed steps, comma separated. */
+export const WALK_FAILED_STEPS = "WALK FAILED STEPS:";
+
+/**
+ * The walk's arguments for running `steps` alone: `args` without any `--only` or `--from`
+ * (and their values), then `--only` with the steps. Other arguments (`--origin`) stay.
+ */
+export function rerunArgs(args, steps) {
+  const kept = [];
+  for (let i = 0; i < args.length; i++) {
+    const [flag, inline] = args[i].split(/=(.*)/s, 2);
+    if (flag === "--only" || flag === "--from") {
+      if (inline === undefined) i++;
+    } else kept.push(args[i]);
+  }
+  return [...kept, "--only", steps.join(",")];
+}
+
+/**
+ * The failed steps a walk's log names on its last `WALK FAILED STEPS:` line, and the gate
+ * command that runs only them with the same other arguments; null when the log names none.
+ */
+export function walkRerun(log, passthrough) {
+  const line = log
+    .split("\n")
+    .reverse()
+    .find((text) => text.startsWith(WALK_FAILED_STEPS));
+  const steps = line
+    ?.slice(WALK_FAILED_STEPS.length)
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (!steps?.length) return null;
+  return {
+    steps,
+    command: `pnpm gate --walk -- ${rerunArgs(passthrough, steps).join(" ")}`,
+  };
+}

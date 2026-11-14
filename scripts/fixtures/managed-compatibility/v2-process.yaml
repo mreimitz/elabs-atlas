@@ -1,0 +1,12 @@
+# Synthetic v2 process fixture.
+diagram: "2"
+kind: process
+title: Order a laptop
+steps:
+  - type: start
+  - id: order
+    title: Order a laptop
+  - type: end
+next:
+  - start -> order
+  - order -> end

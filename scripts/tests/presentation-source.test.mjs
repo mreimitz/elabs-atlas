@@ -1,0 +1,268 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import {
+  addPresentationIds,
+  parseAttributes,
+  parsePresentation,
+} from "../../server/managed/story-source.mjs";
+import { sanitizeHtml } from "../../server/managed/story-html.mjs";
+import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
+
+// DG-221 steps 2 and 4: the slide grammar, the save-time id pass and the custom-HTML sanitizer.
+
+/** A deterministic `randomId`: base36 of a counter, padded to the asked length. */
+function counter() {
+  let next = 0;
+  return (length) => (next++).toString(36).padStart(length, "0");
+}
+
+const FRONT = "---\nkind: customer-pitch\ntemplate: corporate\n---\n";
+
+test("the id pass inserts into each header form and edits nothing else", () => {
+  const source = [
+    FRONT.trimEnd(),
+    "# Before any separator",
+    "",
+    "---",
+    "# Bare separator",
+    "### A content heading",
+    "",
+    "--- {layout=freeform}",
+    "# Header without id",
+    "::slot{name=canvas}",
+    ":::box{x=0 y=0 w=50 h=50}",
+    "inside",
+    ":::",
+    "::diagram{ref=ws/fixture-two-paths}",
+    "::image",
+    "--- {#s-kept layout=title-content}",
+    "# Kept",
+    "### Kept heading {#h-kept}",
+    '--- {layout=title-content title="open}',
+    "# Header that does not parse",
+    "",
+  ].join("\n");
+  const { text, added } = addPresentationIds(source, {
+    randomId: counter(),
+  });
+  assert.deepEqual(
+    added.map(({ kind, id }) => [kind, id]),
+    [
+      ["slide", "s-000"],
+      ["slide", "s-001"],
+      ["heading", "h-002"],
+      ["slide", "s-003"],
+      ["box", "b-004"],
+      ["embed", "e-005"],
+      ["embed", "e-006"],
+    ],
+  );
+  assert.equal(
+    text,
+    [
+      FRONT.trimEnd(),
+      "--- {#s-000}",
+      "# Before any separator",
+      "",
+      "--- {#s-001}",
+      "# Bare separator",
+      "### A content heading {#h-002}",
+      "",
+      "--- {#s-003 layout=freeform}",
+      "# Header without id",
+      "::slot{name=canvas}",
+      ":::box{#b-004 x=0 y=0 w=50 h=50}",
+      "inside",
+      ":::",
+      "::diagram{#e-005 ref=ws/fixture-two-paths}",
+      "::image{#e-006}",
+      "--- {#s-kept layout=title-content}",
+      "# Kept",
+      "### Kept heading {#h-kept}",
+      '--- {layout=title-content title="open}',
+      "# Header that does not parse",
+      "",
+    ].join("\n"),
+  );
+  assert.deepEqual(addPresentationIds(text, { randomId: counter() }).added, []);
+});
+
+test("generated ids avoid ids already in the text and reserved ones", () => {
+  const source = `${FRONT}--- {#s-000}\n# A\n---\n# B\n`;
+  const { added } = addPresentationIds(source, {
+    randomId: counter(),
+    reserved: ["s-001"],
+  });
+  assert.deepEqual(added, [{ kind: "slide", id: "s-002", line: 7 }]);
+});
+
+test("the id pass refuses a randomId that breaks the id pattern", () => {
+  assert.throws(
+    () => addPresentationIds(`${FRONT}---\n# A\n`, { randomId: () => "ABC" }),
+    TypeError,
+  );
+});
+
+test("the default id generator gives a prefix and three base36 characters", () => {
+  const { added } = addPresentationIds(`${FRONT}---\n# A\n`);
+  assert.match(added[0].id, /^s-[0-9a-z]{3}$/);
+});
+
+test("slide attributes parse ids, classes, quoted values and problems", () => {
+  const parsed = parseAttributes(
+    '#s-a .fragment layout=title-content footnote="a = b" hidden=true',
+  );
+  assert.equal(parsed.id, "s-a");
+  assert.deepEqual(parsed.classes, ["fragment"]);
+  assert.deepEqual(
+    parsed.attributes.map((a) => [a.key, a.value]),
+    [
+      ["layout", "title-content"],
+      ["footnote", "a = b"],
+      ["hidden", "true"],
+    ],
+  );
+  assert.deepEqual(parsed.problems, []);
+  assert.ok(parseAttributes('title="open').problems.length > 0);
+  assert.ok(parseAttributes("hidden hidden").problems.length > 0);
+});
+
+test("slots, notes, sibling columns and fences parse into regions", () => {
+  const source = [
+    FRONT.trimEnd(),
+    "--- {#s-a layout=title-2-content}",
+    "# Title ==key==",
+    "## Sub",
+    "::slot{name=left}",
+    ":::columns",
+    ":::column",
+    "one",
+    ":::column",
+    "two",
+    ":::",
+    ":::",
+    "::slot{name=right}",
+    "```",
+    ":::not-a-directive",
+    "---",
+    "```",
+    "::notes",
+    "Say this [click] then that.",
+    "::",
+  ].join("\n");
+  const { slides } = parsePresentation(source);
+  assert.equal(slides.length, 1);
+  const [slide] = slides;
+  assert.equal(slide.title.text.trim(), "Title ==key==");
+  assert.equal(slide.subtitle.text.trim(), "Sub");
+  assert.deepEqual(
+    slide.regions.map((r) => r.name),
+    [null, "left", "right"],
+  );
+  const columns = slide.regions[1].nodes[0];
+  assert.equal(columns.name, "columns");
+  assert.deepEqual(
+    columns.children.map((n) => n.name),
+    ["column", "column"],
+  );
+  assert.equal(slide.regions[2].nodes[0].fenced, true);
+  assert.equal(slide.notes.text.trim(), "Say this [click] then that.");
+  assert.deepEqual(slide.unclosed, []);
+  assert.deepEqual(slide.strayCloses, []);
+});
+
+const vocabulary = {
+  pattern: new RegExp(contract.classes.pattern),
+  issued: new Set(contract.classes.issued),
+};
+
+test("the sanitizer keeps allowlisted tags and issued classes", () => {
+  const result = sanitizeHtml(
+    '<div class="u-row t-small"><p>Hi <strong>there</strong><br></p><img src="asset:a.png" alt="A"></div>',
+    { vocabulary },
+  );
+  assert.deepEqual(result.problems, []);
+  assert.equal(
+    result.html,
+    '<div class="u-row t-small"><p>Hi <strong>there</strong><br></p><img src="asset:a.png" alt="A"></div>',
+  );
+  assert.deepEqual(
+    result.elements.map((e) => [e.tag, e.parent]),
+    [
+      ["div", -1],
+      ["p", 0],
+      ["strong", 1],
+      ["br", 1],
+      ["img", 0],
+    ],
+  );
+});
+
+test("the sanitizer reports every removal with its rule", () => {
+  const cases = [
+    ["<script>alert(1)</script>ok", ["L-101"], "ok"],
+    ['<p id="x">a</p>', ["L-101"], "<p>a</p>"],
+    ['<p onclick="x()">a</p>', ["L-101"], "<p>a</p>"],
+    ["<!-- note -->a", ["L-101"], "a"],
+    ["<section>a</section>", ["L-101"], "a"],
+    ['<p class="my-box">a</p>', ["L-102"], "<p>a</p>"],
+    ['<p class="u-unknown">a</p>', ["L-102"], "<p>a</p>"],
+    ['<p style="color: var(--pr-accent)">a</p>', ["L-101"], "<p>a</p>"],
+    // Any colour value but a role token is a literal; the hex case is fixture L-103 (no colour
+    // literal may sit in scripts/, P44).
+    ['<p style="color: inherit">a</p>', ["L-101", "L-103"], "<p>a</p>"],
+    ['<p style="background: url(x)">a</p>', ["L-101", "L-103"], "<p>a</p>"],
+    ['<p bgcolor="x">a</p>', ["L-103"], "<p>a</p>"],
+    ['<p style="font-size: 20px">a</p>', ["L-101", "L-104"], "<p>a</p>"],
+    ['<font size="5">a</font>', ["L-104"], "a"],
+    ["<svg><path/></svg>a", ["L-105"], "a"],
+    ['<img src="https://x/y.png">', ["L-105"], ""],
+    ['<p class="pr-fixed-logo">a</p>', ["L-110"], "<p>a</p>"],
+  ];
+  for (const [source, codes, html] of cases) {
+    const result = sanitizeHtml(source, { vocabulary });
+    assert.deepEqual(
+      result.problems.map((p) => p.code),
+      codes,
+      source,
+    );
+    assert.equal(result.html, html, source);
+  }
+});
+
+test("in Markdown the sanitizer keeps code spans and escapes a lone <", () => {
+  const result = sanitizeHtml("Use `<div style=x>` and 1 < 2", {
+    vocabulary,
+    markdown: true,
+  });
+  assert.deepEqual(result.problems, []);
+  assert.equal(result.html, "Use `<div style=x>` and 1 &lt; 2");
+});
+
+test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
+  for (const name of [
+    "story-source.mjs",
+    "story-html.mjs",
+    "story-compile.mjs",
+  ]) {
+    const source = await readFile(
+      fileURLToPath(new URL(`../../server/managed/${name}`, import.meta.url)),
+      "utf8",
+    );
+    const imports = [
+      ...source.matchAll(/^\s*import\s[^;]*?from\s+"([^"]+)"/gm),
+    ].map((m) => m[1]);
+    for (const specifier of imports)
+      assert.ok(
+        specifier === "yaml" || /^\.\/story-[a-z]+\.mjs$/.test(specifier),
+        `${name} imports ${specifier}`,
+      );
+    assert.doesNotMatch(
+      source,
+      /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+      name,
+    );
+  }
+});

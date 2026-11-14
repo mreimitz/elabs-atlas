@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.local/schema/authoring-capabilities.v1.json",
+  "title": "Managed authoring capabilities response",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "const": "1.0.0"
+    },
+    "toolContractVersion": {
+      "type": "string"
+    },
+    "authorization": {
+      "const": "per-call"
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "const": "exact-listed-versions"
+        },
+        "minimum": {
+          "const": "1.0.0"
+        },
+        "maximum": {
+          "const": "1.0.0"
+        }
+      },
+      "required": ["policy", "minimum", "maximum"],
+      "additionalProperties": false
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "enum": ["tool", "kind", "schema", "recipe", "profile", "playback"]
+          },
+          "id": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["category", "id", "versions", "operations"],
+        "additionalProperties": false
+      }
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "write": {
+            "type": "boolean"
+          },
+          "maxBodyBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "inputSchemaHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "write",
+          "maxBodyBytes",
+          "cost",
+          "inputSchemaHash"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "requestBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "imageCreate": {
+          "type": "object",
+          "properties": {
+            "dataBytes": { "type": "integer", "minimum": 1 },
+            "urlBytes": { "type": "integer", "minimum": 1 },
+            "urlTimeoutMs": { "type": "integer", "minimum": 1 },
+            "urlRedirects": { "type": "integer", "minimum": 0 },
+            "contentTypes": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "dataBytes",
+            "urlBytes",
+            "urlTimeoutMs",
+            "urlRedirects",
+            "contentTypes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["requestBytes"],
+      "additionalProperties": false
+    },
+    "assetLimits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "sourceBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": ["kind", "sourceBytes"],
+        "additionalProperties": false
+      }
+    },
+    "unavailable": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "guide": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "const": "guide"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": ["tool", "version"],
+      "additionalProperties": false
+    },
+    "canProceed": {
+      "type": "boolean"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "enum": ["tool", "kind", "schema", "recipe", "profile", "playback"]
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "enum": ["supported", "mismatch", "unavailable", "unknown"]
+          },
+          "supportedVersions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "advice": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "id",
+          "version",
+          "status",
+          "supportedVersions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "contractStatus": {
+      "enum": ["supported", "mismatch"]
+    },
+    "advice": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "contractVersion",
+    "toolContractVersion",
+    "authorization",
+    "compatibility",
+    "entries",
+    "operations",
+    "limits",
+    "assetLimits",
+    "unavailable",
+    "guide",
+    "canProceed",
+    "checks",
+    "contractStatus"
+  ],
+  "additionalProperties": false
+}

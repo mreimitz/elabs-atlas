@@ -1,0 +1,618 @@
+/* DG-247: the Web presentation's grid (RS-20 contract §6). The preview pane is an inline-size
+ * container (`atlas-web`); the document's prose is one grid with the named lines full, wide
+ * and body. Body and wide share one column that grows with the pane, from 68ch to 64rem
+ * (1024px), so every block keeps the same left and right edge (owner, 2026-10-28: "much wider
+ * but responsive"; text, columns and band text had started at three different lines). Its cap
+ * was 90rem until issue #22 (owner, 2026-11-06: "now a bit too wide"; a 1570px pane drew a
+ * 1259px column, its hero picture twice the title's width): it now stops growing at a 1280px
+ * pane and is unchanged below that. Only the full
+ * track runs past it. There is no margin column at any width (DG-253, owner decision
+ * 2026-10-29): asides, margin callouts, footnotes and captions are notes in that one column.
+ * Each block sits in a wrapper that names its track (`web-layout-extension.tsx`); a node without one stays on the body track.
+ * Container queries only, never `@media`: the grid follows the pane, not the window. Every rule
+ * is scoped to `[data-presentation="web"]`, which the paged view and the PDF never draw, and
+ * Paged.js is never given this file; the one exception is a product page (DG-311), whose column
+ * shares the Web view's gutter and measure and whose name and lead share the main hero's title
+ * and dek rules. */
+
+[data-slot="markdown-preview"][data-presentation="web"] {
+  container: atlas-web / inline-size;
+}
+
+/* The gutter and the measure, one declaration for the document's grid and the product and
+ * project pages' column (DG-311: they share the Web view's gutter and measure). */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"],
+[data-slot="profile-column"][data-width="document"] {
+  --atlas-web-gutter: clamp(1rem, 4cqw, 2.5rem);
+  --atlas-web-measure: clamp(68ch, 80cqw, 64rem);
+}
+
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"] {
+  --atlas-web-column: min(
+    var(--atlas-web-measure),
+    100% - 2 * var(--atlas-web-gutter)
+  );
+  display: grid;
+  gap: 1rem;
+  grid-template-columns:
+    [full-start] minmax(var(--atlas-web-gutter), 1fr)
+    [wide-start body-start] var(--atlas-web-column)
+    [body-end wide-end] minmax(var(--atlas-web-gutter), 1fr)
+    [full-end];
+}
+
+/* The body track is the default; :where() keeps it below every track rule. */
+:where(
+    [data-presentation="web"]
+      [data-slot="documentation-prose"][data-variant="document"]
+  )
+  > * {
+  grid-column: body;
+  min-width: 0;
+}
+[data-presentation="web"] [data-web-block][data-track="wide"] {
+  grid-column: wide;
+}
+[data-presentation="web"] [data-web-block][data-track="full"] {
+  grid-column: full;
+}
+/* Out of the flow (a decoration, a page break): the wrapper draws no box of its own. */
+[data-presentation="web"] [data-web-block][data-track="none"],
+[data-presentation="web"] [data-web-block][data-track="positioned"],
+[data-presentation="web"] [data-web-block][data-track="backdrop-of-next"] {
+  display: contents;
+}
+/* Its page break (the green line) is a grid item of the prose then: it keeps the body track
+ * (a page of includes, 1689px: the line sat in the right-hand gutter). */
+[data-presentation="web"]
+  [data-web-block][data-track="none"]
+  > [data-slot="atlas-pagebreak"] {
+  grid-column: body;
+}
+/* R1: a breakout right after another breakout gets one more gap step. */
+[data-presentation="web"] [data-web-block][data-gap] {
+  margin-block-start: 1rem;
+}
+
+/* A wide container: the `@wide` keys of the role table apply. */
+@container atlas-web (width >= 64rem) {
+  [data-presentation="web"] [data-web-block][data-wide-track="body"] {
+    grid-column: body;
+  }
+  [data-presentation="web"] [data-web-block][data-wide-track="wide"] {
+    grid-column: wide;
+  }
+  [data-presentation="web"] [data-web-block][data-wide-track="full"] {
+    grid-column: full;
+  }
+}
+
+/* A band and a dark quote on the full track: their own children take the same tracks
+ * (subgrid), so their text keeps the body measure while the fill spans the width. */
+@container atlas-web (width >= 40rem) {
+  [data-presentation="web"] [data-web-block][data-track="full"],
+  [data-presentation="web"] [data-web-block][data-wide-track="full"] {
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  [data-presentation="web"]
+    [data-web-block]
+    > :is([data-slot="atlas-band"], [data-slot="atlas-quote"]) {
+    grid-column: full;
+  }
+  /* Stat tiles keep the one column every block shares, the body's edges (owner decision
+   * 2026-10-30, DG-255: "Line up with text"); the role table puts no metrics row on the full
+   * track, and one placed there (a rhythm rule, a container) still takes the column. A row of
+   * four on the full track had run past the text (pilot, 1440px: 48..1440 beside 187..1301). */
+  [data-presentation="web"]
+    :is(
+      [data-web-block][data-track="full"],
+      [data-web-block][data-wide-track="full"]
+    )
+    > [data-slot="atlas-metrics"] {
+    grid-column: wide;
+  }
+  /* DG-255: a hero on the full track (a split main hero with a picture) spans it; its own
+   * padding keeps the text on the page's column. Without a column it fell into the first
+   * gutter (pilot, 1440px: hero 278px wide, its text and picture 0px wide). */
+  [data-presentation="web"]
+    :is(
+      [data-web-block][data-track="full"],
+      [data-web-block][data-wide-track="full"]
+    )
+    > [data-slot="atlas-web-hero"] {
+    grid-column: full;
+  }
+  /* DG-252: a strip gallery on the full track keeps the one column every block shares (owner,
+   * 2026-10-28); without a column its panels were stacked 123px wide in the first gutter, and
+   * across the full track they broke out past the text (walk, 1440px: 88..1399 beside text at
+   * 187..1300). */
+  [data-presentation="web"]
+    :is(
+      [data-web-block][data-track="full"],
+      [data-web-block][data-wide-track="full"]
+    )
+    > [data-slot="document-gallery"] {
+    grid-column: wide;
+  }
+  [data-presentation="web"]
+    :is(
+      [data-web-block][data-track="full"],
+      [data-web-block][data-wide-track="full"]
+    )
+    > :is([data-slot="atlas-band"], [data-slot="atlas-quote"]) {
+    display: grid;
+    grid-template-columns: subgrid;
+    row-gap: 1rem;
+    padding-inline: 0;
+  }
+  :where([data-presentation="web"] [data-web-block])
+    > :where([data-slot="atlas-band"], [data-slot="atlas-quote"])
+    > * {
+    grid-column: body;
+    min-width: 0;
+  }
+}
+
+/* A phone-sized container: one column between the gutters, every named line on its edges, and
+ * every block stacks on the body track. The column's 68ch floor would otherwise widen the grid
+ * past the pane (walk, 390px: the body started at 48px and the page scrolled sideways). */
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"] {
+    grid-template-columns:
+      [full-start] var(--atlas-web-gutter)
+      [wide-start body-start] minmax(0, 1fr)
+      [body-end wide-end] var(--atlas-web-gutter)
+      [full-end];
+  }
+  [data-presentation="web"] [data-web-block][data-track],
+  [data-presentation="web"] [data-web-block][data-wide-track] {
+    grid-column: body;
+  }
+  [data-presentation="web"] [data-web-block][data-track="none"],
+  [data-presentation="web"] [data-web-block][data-track="positioned"],
+  [data-presentation="web"] [data-web-block][data-track="backdrop-of-next"] {
+    grid-column: auto;
+  }
+}
+
+/* An include (`inherit`): the passage and its text take the page's columns (subgrid), so the
+ * included blocks stand on the page's tracks. A second grid inside the body track measured its
+ * gutters and margin against the whole pane (walk of a page of includes, 1600px: the text ran
+ * 460px wide). The passage's line and card stay beside the body. */
+[data-presentation="web"] [data-web-block][data-track="inherit"],
+[data-presentation="web"]
+  [data-web-block][data-track="inherit"]
+  > [data-slot="document-include"],
+[data-presentation="web"]
+  [data-web-block][data-track="inherit"]
+  > [data-slot="document-include"]
+  > [data-slot="documentation-prose"][data-variant="document"] {
+  grid-column: full;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: normal;
+}
+:where([data-presentation="web"] [data-web-block][data-track="inherit"]) > *,
+:where(
+    [data-presentation="web"]
+      [data-web-block][data-track="inherit"]
+      > [data-slot="document-include"]
+  )
+  > * {
+  grid-column: body;
+  min-width: 0;
+}
+
+/* A metrics block that draws only its problem (no tiles yet) is a line of text: it keeps the
+ * body measure instead of starting at the wide line. */
+[data-presentation="web"]
+  [data-web-block]:is([data-track], [data-wide-track]):has(
+    > [data-slot="atlas-metrics"] > [role="note"]
+  ) {
+  display: block;
+  grid-column: body;
+}
+
+/* DG-285 (RS-24 "Document reader"): the Web type scale and rhythm. The document's heading
+ * scale (index.css) reads headings that are direct children of the prose; on the grid each
+ * sits in its block's wrapper. Markdown `#` is drawn as h3: chapter 28/34 (24/30 below 40rem),
+ * section 22/28 (20/26), subsection 18/24, h6 16/24, all 600 and balanced. Blocks are the
+ * grid's 16 px apart, so a heading's own top margin makes 48 px before a chapter (32 px
+ * narrow) and 24 px before a section, and its bottom margin leaves 12 px to its text. The
+ * paged view and the PDF keep the document scale: this file is never theirs. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(h3, h4, h5, h6) {
+  font-weight: 600;
+  margin-bottom: -0.25rem;
+  text-wrap: balance;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h3 {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  margin-top: 2rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h4 {
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  margin-top: 0.5rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h5 {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  margin-top: 0.5rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h6 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  margin-top: 0.5rem;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-block]
+    > h3 {
+    font-size: 1.5rem;
+    line-height: 1.875rem;
+    margin-top: 1rem;
+  }
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-block]
+    > h4 {
+    font-size: 1.25rem;
+    line-height: 1.625rem;
+  }
+}
+/* Body 16/26 (16/25 narrow), technical tables 14/21, captions and metadata 13/19, inline code
+ * 0.9em of its text. Figures (pictures, diagrams, stories, elements, charts, galleries) keep
+ * 24 px above and below. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"] {
+  font-size: 1rem;
+  line-height: 1.625rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  p {
+  line-height: 1.625rem;
+}
+/* The renderer's paragraphs, lists and quotes carry the 14 px `text-body` role of the prose
+ * components, which beats the 16 px they would inherit: the Web body sets it on them. Tables,
+ * captions and the figures' own text keep their sizes. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(p, ul, ol, blockquote),
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(ul, ol, blockquote)
+  p {
+  font-size: 1rem;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    p {
+    line-height: 1.5625rem;
+  }
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  table {
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  figcaption {
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  :not(pre)
+  > code {
+  font-size: 0.9em;
+}
+[data-presentation="web"]
+  [data-web-block]:is(
+    [data-role="image"],
+    [data-role="diagram"],
+    [data-role="story"],
+    [data-role="element"],
+    [data-role="chart"],
+    [data-role="gallery"]
+  ) {
+  margin-block: 0.5rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]:first-child
+  > :first-child {
+  margin-top: 0;
+}
+[data-presentation="web"] [data-slot="documentation-prose"] p {
+  text-wrap: pretty;
+}
+
+/* DG-249: heroes (`document-hero.tsx`). A hero is a grid of its text and its picture; a toned
+ * hero fills its track with the tone, a full-track one keeps its text on the page's column. */
+[data-presentation="web"] .atlas-web-hero {
+  --atlas-hero-pad: 1.5rem;
+  display: grid;
+  gap: 1.5rem;
+  align-items: center;
+  padding-block: 1.5rem;
+  min-width: 0;
+}
+/* DG-285 (RS-24): the hero has 40 px above and 32 px below on a wide pane, 24 px on a phone. */
+@container atlas-web (width >= 40rem) {
+  [data-presentation="web"] .atlas-web-hero {
+    padding-block: 2.5rem 2rem;
+  }
+}
+[data-presentation="web"] [data-web-block][data-role="hero"] {
+  margin-block: 0.5rem;
+}
+[data-presentation="web"] .atlas-web-hero[data-tone] {
+  padding: 2.5rem var(--atlas-hero-pad);
+  background: var(--atlas-band-fill);
+  border-radius: var(--radius-lg);
+}
+[data-presentation="web"] .atlas-web-hero [data-part="text"] > * {
+  margin: 0;
+}
+/* DG-285 (RS-24): the main title 40/44, 600, tracking -0.02em; 32/36 below 40rem. DG-311
+ * (supervisor review 2026-11-02): a product page's name is that title too, and the page is its
+ * own `atlas-web` container for the narrow size. Owner review 2026-11-02 ("a document with a
+ * margin"): the page's column is the document Web view's, the same gutter and measure, so its
+ * text keeps a document's left and right edge; 2.5rem above and 5rem below on a wide pane, 1.5rem
+ * and 3rem on a phone. Its lead is the hero's dek: 18/26, regular, on a 60ch measure. The
+ * project page (owner decision 2026-11-02, the same family) shares every rule. */
+[data-slot="product-page"],
+[data-slot="project-page"] {
+  container: atlas-web / inline-size;
+}
+[data-slot="profile-column"][data-width="document"] {
+  width: min(100% - 2 * var(--atlas-web-gutter), var(--atlas-web-measure));
+  margin-inline: auto;
+  padding-block: 2.5rem 5rem;
+}
+@container atlas-web (width < 40rem) {
+  [data-slot="profile-column"][data-width="document"] {
+    padding-block: 1.5rem 3rem;
+  }
+}
+[data-slot="product-page"] [data-slot="profile-header"] [data-part="dek"],
+[data-slot="project-page"] [data-slot="profile-header"] [data-part="dek"] {
+  max-width: 60ch;
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.625rem;
+}
+[data-presentation="web"]
+  .atlas-web-hero[data-position="main"]
+  [data-part="title"],
+[data-slot="product-page"] [data-slot="profile-header"] [data-part="title"],
+[data-slot="project-page"] [data-slot="profile-header"] [data-part="title"] {
+  font-size: 2.5rem;
+  font-weight: 600;
+  line-height: 2.75rem;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    .atlas-web-hero[data-position="main"]
+    [data-part="title"],
+  [data-slot="product-page"] [data-slot="profile-header"] [data-part="title"],
+  [data-slot="project-page"] [data-slot="profile-header"] [data-part="title"] {
+    font-size: 2rem;
+    line-height: 2.25rem;
+  }
+}
+/* A body heading drawn as the title takes the title's type. */
+[data-presentation="web"] .atlas-web-hero [data-part="title"] > * {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+/* A sub hero's heading is a chapter: 28/34, 24/30 below 40rem. */
+[data-presentation="web"] .atlas-web-hero [data-part="heading"] > * {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 2.125rem;
+  text-wrap: balance;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"] .atlas-web-hero [data-part="heading"] > * {
+    font-size: 1.5rem;
+    line-height: 1.875rem;
+  }
+}
+/* The subtitle and the dek stay quieter than the title: regular weight, the hero's muted colour
+ * (the prose's own paragraph colour would otherwise win over it). The dek is lede-sized, a step
+ * under the subtitle, on a reading measure; its authored bold stays bold at the same size, at a
+ * medium weight so it does not outrank the subtitle. */
+[data-presentation="web"] .atlas-web-hero [data-part="eyebrow"] {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+[data-presentation="web"] .atlas-web-hero [data-part="subtitle"] {
+  font-size: clamp(1.25rem, 1.15rem + 0.4cqw, 1.375rem);
+  font-weight: 400;
+  line-height: 1.4;
+}
+[data-presentation="web"] .atlas-web-hero__dek {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 62ch;
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+[data-presentation="web"] .atlas-web-hero__dek :where(p, li, em, strong) {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-wrap: pretty;
+}
+[data-presentation="web"] .atlas-web-hero__dek :where(strong, b) {
+  font-weight: 500;
+}
+/* An untoned main hero sits on the page: the body follows at the page's own rhythm. */
+[data-presentation="web"]
+  .atlas-web-hero[data-position="main"]:not([data-tone]) {
+  padding-block-end: 0.5rem;
+}
+/* DG-285 (RS-24): with the grid's 16 px gap that is 32 px below it on a wide pane, 24 on a phone. */
+@container atlas-web (width >= 40rem) {
+  [data-presentation="web"]
+    .atlas-web-hero[data-position="main"]:not([data-tone]) {
+    padding-block-end: 1rem;
+  }
+}
+[data-presentation="web"] .atlas-web-hero [data-part="picture"] {
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+/* An opening band's art as the lead picture: the band's tone under the piece. */
+[data-presentation="web"] [data-slot="atlas-web-hero-art"] {
+  height: 100%;
+  background: var(--atlas-band-fill);
+}
+[data-presentation="web"] .atlas-web-hero [data-part="picture"] :is(img, svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+
+/* Editorial: the text on the body's track, over a picture as wide as the hero. On the wide track
+ * the hero takes the page's columns (subgrid), so its text starts at the body's left edge. */
+@container atlas-web (width >= 40rem) {
+  [data-presentation="web"]
+    [data-web-block][data-track="wide"]:has(
+      > .atlas-web-hero[data-variant="editorial"]
+    ) {
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  [data-presentation="web"]
+    [data-web-block][data-track="wide"]
+    > .atlas-web-hero[data-variant="editorial"] {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    /* The page's own gaps between the columns, not the hero's. */
+    column-gap: normal;
+  }
+  [data-presentation="web"]
+    [data-web-block][data-track="wide"]
+    > .atlas-web-hero[data-variant="editorial"]
+    > [data-part="text"] {
+    grid-column: body;
+  }
+  [data-presentation="web"]
+    [data-web-block][data-track="wide"]
+    > .atlas-web-hero[data-variant="editorial"]
+    > [data-part="picture"] {
+    grid-column: 1 / -1;
+  }
+}
+[data-presentation="web"]
+  .atlas-web-hero[data-variant="editorial"]
+  [data-part="picture"] {
+  width: 100%;
+  aspect-ratio: 16 / 7;
+}
+
+/* Cover: at least a screenful's opening, the tone filling it. */
+[data-presentation="web"] .atlas-web-hero[data-variant="cover"] {
+  min-height: 22rem;
+  padding-block: 3.5rem;
+}
+
+/* Plain sub hero: the number in a column of its own, beside the heading and its text. */
+[data-presentation="web"] .atlas-web-hero[data-variant="plain"] {
+  gap: 0.5rem;
+  padding-block: 1rem 0.5rem;
+}
+[data-presentation="web"]
+  .atlas-web-hero[data-variant="plain"]
+  > [data-part="text"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 1.25rem;
+}
+[data-presentation="web"]
+  .atlas-web-hero[data-variant="plain"]
+  > [data-part="text"]
+  > * {
+  grid-column: 2;
+}
+[data-presentation="web"]
+  .atlas-web-hero[data-variant="plain"]
+  > [data-part="text"]
+  > [data-part="eyebrow"] {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* Wider than a phone: a full-track hero keeps its text on the page's column, and split and cover
+ * put the picture beside the text, on the side `align` leaves free. */
+@container atlas-web (width >= 40rem) {
+  [data-presentation="web"]
+    [data-web-block][data-track="full"]
+    > .atlas-web-hero {
+    --atlas-hero-pad: max(
+      var(--atlas-web-gutter),
+      (100cqw - var(--atlas-web-measure)) / 2
+    );
+    padding-inline: var(--atlas-hero-pad);
+    border-radius: 0;
+  }
+  [data-presentation="web"]
+    .atlas-web-hero:is([data-variant="split"], [data-variant="cover"]):has(
+      > [data-part="picture"]
+    ) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 2.5rem;
+  }
+  [data-presentation="web"]
+    .atlas-web-hero[data-align="right"]
+    > [data-part="text"] {
+    order: 2;
+  }
+  [data-presentation="web"]
+    .atlas-web-hero:is([data-variant="split"], [data-variant="cover"])
+    > [data-part="picture"] {
+    align-self: stretch;
+    min-height: 18rem;
+  }
+}

@@ -1,0 +1,402 @@
+import type { CSSProperties } from "react";
+import { cva } from "class-variance-authority";
+import { cn } from "@elabs-ai/components-ui";
+import type { NodeProps } from "../../compat/flow";
+import type {
+  LaneGridRect,
+  LaneGridTextLine,
+  LaneGridTileSize,
+} from "../../layout/families/lane-grid-model";
+import { itemMetricsOf } from "../../layout/families/lane-grid-items";
+import { ArchMark } from "../arch-mark";
+import { MarketectureHandles } from "./marketecture-handles";
+import { local, type MkTileNode } from "./marketecture-data";
+import {
+  KIND_BADGE,
+  drillRefOf,
+  type DrillRefData,
+} from "../../interaction/drill-refs";
+
+/**
+ * DG-93 D4b — the drill-in mark of a tile whose `ws/` ref resolved: a second frame behind the
+ * tile (the collapsed card's stack, inside the gap above it) and a kind badge on the frame's top
+ * edge with the referenced document's icon. Neither changes the tile's rect or its text, so the
+ * layout, the published picture (which has no drill-in) and the geometry check are unchanged.
+ * The node's accessible name says it opens (`withDrillRefs`); the tooltip names the document.
+ */
+function DrillMark({
+  drill,
+  rect,
+  origin,
+  framed,
+}: {
+  drill: DrillRefData;
+  rect: LaneGridRect;
+  origin: Origin;
+  framed: boolean;
+}) {
+  const right = rect.x + rect.width - origin.x;
+  return (
+    <>
+      {framed ? (
+        <div
+          data-slot="mk-tile-stack"
+          className="absolute rounded-sm border border-(--mk-tile-border) bg-(--mk-tile) opacity-70"
+          style={{
+            left: rect.x - origin.x + 8,
+            top: rect.y - origin.y - 5,
+            width: Math.max(0, rect.width - 16),
+            height: rect.height,
+          }}
+        />
+      ) : null}
+      <span
+        data-slot="mk-tile-drill"
+        data-kind={drill.componentKind}
+        className="absolute z-[1] flex h-[18px] -translate-x-full items-center gap-1 rounded-full border border-(--mk-badge-border) bg-(--mk-badge) px-1.5 text-eyebrow font-semibold whitespace-nowrap text-(--mk-badge-text)"
+        style={{ left: right - 8, top: rect.y - origin.y - 9 }}
+      >
+        <ArchMark
+          icon={drill.componentIcon ?? "lucide/layers"}
+          size={11}
+          variant="mono"
+        />
+        {KIND_BADGE[drill.componentKind]}
+      </span>
+    </>
+  );
+}
+
+type Origin = { x: number; y: number };
+
+/** The frame per size: a pill, an icon tile, a card, or no frame at all for a list line. */
+export const tileFrameVariants = cva(
+  "absolute border bg-(--mk-tile) text-(--mk-tile-text) border-(--mk-tile-border)",
+  {
+    variants: {
+      size: {
+        chip: "rounded-full",
+        tile: "rounded-sm",
+        card: "rounded-sm",
+        bullet: "border-transparent bg-transparent",
+      } satisfies Record<LaneGridTileSize, string>,
+    },
+  },
+);
+
+/**
+ * DG-121: a `hero` tile's tinted frame: the accent as its border and a light accent wash over the
+ * tile fill. Theme tokens only (`--mk-region-accent`, `--mk-tile`), so light, dark and a fixed
+ * profile all follow; the text colour is the tile's own.
+ */
+const HERO_FRAME = {
+  borderColor: "var(--mk-region-accent)",
+  background:
+    "color-mix(in oklab, var(--mk-region-accent) 12%, var(--mk-tile))",
+} as const;
+
+/** Space kept between text and its frame's edge when real glyphs run past the estimate. */
+const TEXT_INSET = 6;
+
+/**
+ * One block of text, each line where the layout put it. The layout sized it with the shared
+ * estimate; the real glyphs are a little wider or narrower, so a line may use the room up to its
+ * frame (`left`..`right`, absolute x) before it is clipped with an ellipsis. Centred lines are
+ * centred on that room; start lines begin at their own x.
+ */
+function Lines({
+  lines,
+  left,
+  right,
+  origin,
+  centred,
+  className,
+  slot,
+  fontSize,
+}: {
+  lines: readonly LaneGridTextLine[];
+  left: number;
+  right: number;
+  origin: Origin;
+  centred: boolean;
+  className: string;
+  slot: string;
+  /** An item style's own font size (px); absent: the class's. */
+  fontSize?: number;
+}) {
+  return lines.map((line, index) => {
+    const start = centred ? left : line.rect.x;
+    const style: CSSProperties = {
+      left: start - origin.x,
+      top: line.rect.y - origin.y,
+      width: Math.max(line.rect.width, right - start),
+      height: line.rect.height,
+      lineHeight: `${line.rect.height}px`,
+      ...(fontSize ? { fontSize } : {}),
+    };
+    return (
+      <span
+        key={index}
+        data-slot={slot}
+        className={cn(
+          "absolute overflow-hidden text-ellipsis whitespace-nowrap",
+          centred ? "text-center" : "text-start",
+          className,
+        )}
+        style={style}
+      >
+        {line.text}
+      </span>
+    );
+  });
+}
+
+/** A pill: a tile's own badge or a standalone `mk/badge`. */
+export function MkPill({
+  label,
+  rect,
+  origin,
+}: {
+  label: string;
+  rect: LaneGridRect;
+  origin: Origin;
+}) {
+  return (
+    <span
+      data-slot="mk-badge"
+      className="absolute overflow-hidden rounded-full border border-(--mk-badge-border) bg-(--mk-badge) text-center text-meta font-medium whitespace-nowrap text-(--mk-badge-text)"
+      style={{ ...local(rect, origin), lineHeight: `${rect.height - 2}px` }}
+    >
+      {label}
+    </span>
+  );
+}
+
+/**
+ * `mk/tile` — one tile in its size: `chip` (pill: icon, label, inline badges), `tile` (icon over
+ * a centred label and caption), `card` (icon and label header, member rows, caption, badges),
+ * `bullet` (dot or icon, label and caption as a list line). The node box is `geometry.outer`
+ * (above-badges included); the frame is `geometry.rect`. A catalog icon resolves through
+ * `ArchMark`, exactly as an architecture node's.
+ *
+ * The node's accessible name is the node object's `ariaLabel` (`tileAriaLabel`: label, caption,
+ * members, badges); the drawn words repeat it, so the drawing is `aria-hidden`.
+ */
+export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
+  const g = data.geometry;
+  if (!g) return null;
+  const origin = { x: g.outer.x, y: g.outer.y };
+  const drill = drillRefOf(data); // DG-93 D4b
+  const size = g.size;
+  const icon = data.laneGrid.icon;
+  const art = data.laneGrid.art;
+  const hero = data.laneGrid.emphasis === "hero";
+  // `items:` — an icon-led style (absent or `classic`: the original drawing, unchanged).
+  const styled = itemMetricsOf(data.laneGrid.itemStyle);
+  const flat = styled && size !== "card";
+  const memberIcons = new Map(
+    (data.laneGrid.members ?? []).map((m) => [m.id, m.icon]),
+  );
+  // The room text may use: the frame less an inset, and on a chip up to its first badge.
+  const textInset = styled
+    ? size === "card"
+      ? styled.cardPad
+      : styled.padX
+    : TEXT_INSET;
+  const frameLeft = g.rect.x + textInset;
+  const firstInline =
+    !flat && size === "chip" && g.badgePlacement === "inline"
+      ? g.badges[0]
+      : undefined;
+  const frameRight = firstInline
+    ? firstInline.rect.x - 4
+    : g.rect.x + g.rect.width - textInset;
+  return (
+    <div
+      className="relative"
+      data-slot="mk-tile"
+      data-size={size}
+      data-emphasis={data.laneGrid.emphasis}
+      data-selected={selected || undefined}
+      data-drill={drill ? drill.component : undefined}
+      style={{ width: g.outer.width, height: g.outer.height }}
+    >
+      <MarketectureHandles />
+      <div aria-hidden="true" className="absolute inset-0">
+        {drill && size !== "bullet" ? (
+          <DrillMark drill={drill} rect={g.rect} origin={origin} framed />
+        ) : null}
+        <div
+          data-slot="mk-tile-frame"
+          className={cn(
+            tileFrameVariants({ size: flat ? "bullet" : size }),
+            selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+          )}
+          style={{
+            ...local(g.rect, origin),
+            ...(hero ? HERO_FRAME : {}),
+          }}
+        />
+        {size === "card" && (g.members.length > 0 || g.caption) ? (
+          <span
+            data-slot="mk-card-rule"
+            className="absolute h-px bg-(--mk-tile-border)"
+            style={{
+              left: g.rect.x - origin.x + (styled?.cardPad ?? 12),
+              width: g.rect.width - (styled?.cardPad ?? 12) * 2,
+              top: g.label.y + g.label.height - origin.y,
+            }}
+          />
+        ) : null}
+        {g.icon && flat ? (
+          <span
+            data-slot="mk-tile-icon"
+            data-ground={styled.ground}
+            className="absolute flex items-center justify-center text-(--mk-region-title)"
+            style={local(g.icon, origin)}
+          >
+            <ArchMark
+              icon={icon}
+              art={art}
+              elementId={id}
+              size={styled.glyph}
+              variant="mono"
+            />
+          </span>
+        ) : null}
+        {g.icon && !flat && size === "tile" ? (
+          <span
+            data-slot="mk-tile-icon"
+            className="absolute flex items-center justify-center text-(--mk-mark)"
+            style={local(g.icon, origin)}
+          >
+            <ArchMark
+              icon={icon}
+              art={art}
+              elementId={id}
+              size={18}
+              variant="mono"
+            />
+          </span>
+        ) : null}
+        {g.icon && !flat && size !== "tile" && (icon || size !== "bullet") ? (
+          <span
+            data-slot="mk-tile-icon"
+            data-ground="none"
+            className="absolute flex items-center justify-center text-(--mk-mark)"
+            style={local(g.icon, origin)}
+          >
+            <ArchMark
+              icon={icon}
+              art={art}
+              elementId={id}
+              size={styled && size === "card" ? styled.cardGlyph : g.icon.width}
+              variant="mono"
+            />
+          </span>
+        ) : null}
+        {g.icon && !flat && size === "bullet" && !icon ? (
+          <span
+            data-slot="mk-bullet-dot"
+            className="absolute rounded-full bg-(--mk-mark)"
+            style={local(g.icon, origin)}
+          />
+        ) : null}
+        <Lines
+          lines={g.lines}
+          left={frameLeft}
+          right={frameRight}
+          origin={origin}
+          centred={flat ? styled.layout === "stack" : size === "tile"}
+          slot="mk-tile-label"
+          fontSize={
+            flat
+              ? styled.labelFont
+              : styled && size === "card"
+                ? styled.cardTitleFont
+                : undefined
+          }
+          className={cn(
+            flat
+              ? cn(
+                  "text-(--mk-region-title)",
+                  styled.labelWeight === "bold" ? "font-bold" : "font-semibold",
+                )
+              : size === "bullet"
+                ? "text-meta font-semibold text-(--mk-region-title)"
+                : size === "chip"
+                  ? "text-meta font-medium"
+                  : "text-meta font-semibold",
+          )}
+        />
+        {g.members.map((member) => (
+          <span
+            key={member.id}
+            data-slot="mk-card-member"
+            className="absolute flex items-center gap-2 overflow-hidden text-meta whitespace-nowrap"
+            style={{
+              ...local(member.rect, origin),
+              ...(styled ? { fontSize: styled.cardMemberFont } : {}),
+            }}
+          >
+            {memberIcons.get(member.id) ? (
+              <ArchMark
+                icon={memberIcons.get(member.id)}
+                size={styled ? styled.cardMemberIcon : 14}
+                variant="mono"
+                className="text-(--mk-mark)"
+              />
+            ) : (
+              <span
+                className={cn(
+                  "shrink-0 rounded-full border border-(--mk-mark)",
+                  styled ? "size-2" : "size-1.5",
+                )}
+              />
+            )}
+            <span className="truncate">{member.label}</span>
+          </span>
+        ))}
+        {g.caption ? (
+          <Lines
+            lines={g.captionLines}
+            left={frameLeft}
+            right={frameRight}
+            origin={origin}
+            centred={flat ? styled.layout === "stack" : size === "tile"}
+            slot="mk-tile-caption"
+            fontSize={
+              flat
+                ? styled.captionFont
+                : styled
+                  ? styled.cardCaptionFont
+                  : undefined
+            }
+            className={cn(
+              "text-meta font-normal",
+              size === "bullet" || flat
+                ? "text-(--mk-caption)"
+                : "text-(--mk-tile-muted)",
+            )}
+          />
+        ) : null}
+        {g.badges.map((badge, index) => (
+          <MkPill
+            key={`${index}:${badge.label}`}
+            label={badge.label}
+            rect={badge.rect}
+            origin={origin}
+          />
+        ))}
+        {drill && size === "bullet" ? (
+          <DrillMark
+            drill={drill}
+            rect={g.rect}
+            origin={origin}
+            framed={false}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}

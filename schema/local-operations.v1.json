@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.local/schema/local-operations.v1.json",
+  "title": "Local Docker operations public status v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["updates", "backup"],
+  "properties": {
+    "updates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "tokenConfigured",
+        "automaticChecks",
+        "currentVersion",
+        "availableVersion",
+        "releaseUrl",
+        "checkedAt",
+        "stage",
+        "error",
+        "state"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "tokenConfigured": {
+          "type": "boolean"
+        },
+        "automaticChecks": {
+          "const": true
+        },
+        "currentVersion": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "availableVersion": {
+          "type": ["string", "null"]
+        },
+        "releaseUrl": {
+          "type": ["string", "null"]
+        },
+        "checkedAt": {
+          "type": ["string", "null"]
+        },
+        "stage": {
+          "type": ["string", "null"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        },
+        "state": {
+          "enum": ["idle", "checking", "installing", "succeeded", "failed"]
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "branch",
+        "tokenConfigured",
+        "enabled",
+        "lastRunAt",
+        "lastCommit",
+        "error",
+        "state"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "tokenConfigured": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "lastRunAt": {
+          "type": ["string", "null"]
+        },
+        "lastCommit": {
+          "type": ["string", "null"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        },
+        "state": {
+          "enum": ["idle", "running", "succeeded", "failed"]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "UpdatesConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 512,
+          "writeOnly": true
+        }
+      }
+    },
+    "BackupConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "branch", "enabled"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 512,
+          "writeOnly": true
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "InstallRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        }
+      }
+    },
+    "EmptyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {}
+    }
+  }
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-405",
+    "severity": "warn",
+    "stage": "story",
+    "message": "Scene sc-orphan is on no route and no connection from a route leads to it.",
+    "line": 8,
+    "sceneId": "sc-orphan",
+    "repair": "Add the scene to a route, or connect it from a scene a route reaches."
+  }
+]

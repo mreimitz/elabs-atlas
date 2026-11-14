@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-color-scheme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Slide scene adapter harness (DG-223b)</title>
+    <style>
+      /* The chrome's stage box: the whole window here; a scene fills its container. */
+      html,
+      body,
+      #story,
+      #story > section {
+        height: 100%;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="story"></main>
+    <script type="module" src="./adapter-main.tsx"></script>
+  </body>
+</html>

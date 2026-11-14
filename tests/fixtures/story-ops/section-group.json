@@ -1,0 +1,40 @@
+{
+  "description": "Group two scenes that follow one another into a new section (the studio map's Group): the section takes their place on the default route, every crossing link is kept as written, and the rest of the source keeps its bytes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "createSection",
+      "id": "se-group",
+      "title": "Section 1",
+      "members": [
+        "sc-arch",
+        "sc-demo"
+      ],
+      "crossing": {
+        "cn-arch": "leave",
+        "cn-detail": "leave",
+        "cn-end": "leave"
+      }
+    },
+    {
+      "op": "addStop",
+      "route": "rt-tech",
+      "stop": "se-group",
+      "at": 1
+    },
+    {
+      "op": "removeStop",
+      "route": "rt-tech",
+      "stop": "sc-arch"
+    },
+    {
+      "op": "removeStop",
+      "route": "rt-tech",
+      "stop": "sc-demo"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/section-group.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "not-on-route"
+}

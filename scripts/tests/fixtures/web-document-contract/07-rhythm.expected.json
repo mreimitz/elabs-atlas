@@ -1,0 +1,18 @@
+{
+  "tracks": [
+    { "block": "diagram#0", "track": "wide" },
+    { "block": "diagram#1", "track": "wide",  "rule": "R1", "note": "extra gap step before it" },
+    { "block": "diagram#2", "track": "body",  "rule": "R2", "note": "third consecutive breakout without body text: demoted wide→body" },
+    { "block": "paragraph", "track": "body" },
+    { "block": "band#0",    "track": "full" },
+    { "block": "quote#0",   "track": "full",  "rule": "R1" },
+    { "block": "gallery#0", "track": "wide",  "rule": "R2", "note": "third breakout in a row: demoted full-candidate? It is wide by table; demotion would make it body, but figures inside a gallery are exempt → stays wide. The test asserts 'wide' and a report line {rule:'R2', exempt:true}" },
+    { "block": "aside#0",   "track": "body",   "rule": "fallback", "note": "no margin track (owner decision 2026-10-29): drawn as a note in the text column" },
+    { "block": "aside#1",   "track": "body",   "rule": "fallback", "note": "no margin track, so R3 never fires: drawn as a note right after aside#0" },
+    { "block": "aside#2",   "track": "body",   "rule": "fallback", "note": "95 words > 90-word cap: long-aside warning, drawn inline" }
+  ],
+  "diagnosticsByToken": [
+    { "code": "long-aside", "severity": "warning", "token": ":::aside" }
+  ],
+  "report": "every entry above appears in the layout report with its rule; the test compares block, track and rule"
+}

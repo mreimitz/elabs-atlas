@@ -1,0 +1,4343 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { checkArgs } from "../../server/mcp/handler.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { createToolRegistry } from "../../server/mcp/tools/index.mjs";
+import { managedRoute } from "../../server/managed/routes/index.mjs";
+import { adminRoutes } from "../../server/managed/routes/admin.mjs";
+import { statsRoutes } from "../../server/managed/routes/stats.mjs";
+import {
+  FEEDBACK_BODY_BYTES,
+  feedbackRoutes,
+} from "../../server/managed/routes/feedback.mjs";
+import { apiKeyRoutes } from "../../server/managed/routes/api-keys.mjs";
+import {
+  ANNOUNCEMENT_BODY_BYTES,
+  announcementRoutes,
+} from "../../server/managed/routes/announcements.mjs";
+import { ANNOUNCEMENT_TEXT_MAX } from "../../server/managed/announcement-text.mjs";
+import { ANNOUNCEMENT_SUBJECT_MAX } from "../../server/managed/atlas-email.mjs";
+import { catalogRoutes } from "../../server/managed/routes/catalog.mjs";
+import { profileRoutes } from "../../server/managed/routes/profile.mjs";
+import {
+  SIGN_IN_REFUSED,
+  SIGN_IN_UNAVAILABLE,
+} from "../../server/managed/routes/auth.mjs";
+import { MCP_BODY_BYTES, MCP_PATH } from "../../server/managed/routes/mcp.mjs";
+import {
+  ADMINISTRATION_SCHEMAS,
+  ADMIN_BULK_LIMIT,
+  ADMIN_USER_STATUSES,
+} from "../../server/managed/admin-services.mjs";
+import {
+  API_KEY_ACTIONS,
+  API_KEY_SCHEMAS,
+} from "../../server/managed/api-keys.mjs";
+import {
+  ADMINISTRATION_ACTIONS,
+  POLICY_ACTIONS,
+} from "../../server/managed/policy.mjs";
+import {
+  LEGACY_PROTOCOL_VERSIONS,
+  MODERN_PROTOCOL_VERSIONS,
+  SERVER_INFO,
+} from "../../server/managed/mcp/protocol.mjs";
+import { DEFAULT_RATE_LIMIT } from "../../server/managed/mcp/rate-limit.mjs";
+import {
+  MCP_ENVIRONMENT,
+  PRINCIPAL_SEARCH_ENVIRONMENT,
+} from "../../server/managed/config.mjs";
+import { PRINCIPAL_SEARCH } from "../../server/managed/principal-search.mjs";
+import { FOLDER_DELETE_AUDIT_ACTION } from "../../server/managed/folder-services.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { listPrompts } from "../../server/managed/mcp/prompts.mjs";
+import {
+  ALL_TOOL_GROUPS,
+  DEFAULT_TOOL_GROUPS,
+  TOOL_GROUPS,
+  groupOf,
+} from "../../server/managed/mcp/groups.mjs";
+import { MCP_BUDGETS } from "../../server/managed/mcp/budgets.mjs";
+import { facadeProblems } from "../../server/managed/mcp/facades.mjs";
+import { IMAGE_DESCRIPTOR_TEXT_LIMITS } from "../../server/managed/image-descriptor.mjs";
+import { LOCK_TIMING } from "../../server/managed/lock-services.mjs";
+import {
+  COMMENT_AUDIT_ACTIONS,
+  COMMENT_LIMITS,
+} from "../../server/managed/comment-services.mjs";
+import { DOCUMENT_ANCHOR_LIMITS } from "../../server/managed/comment-anchors-document.mjs";
+import { anchorKinds } from "../../server/managed/comment-anchors.mjs";
+
+const contract = JSON.parse(
+  await readFile(
+    new URL("../../schema/managed-api.v1.json", import.meta.url),
+    "utf8",
+  ),
+);
+const resolve = (value) =>
+  value?.$ref
+    ? value.$ref
+        .slice(2)
+        .split("/")
+        .reduce(
+          (node, key) =>
+            node?.[key.replaceAll("~1", "/").replaceAll("~0", "~")],
+          contract,
+        )
+    : value;
+const operations = Object.entries(contract.paths).flatMap(([path, methods]) =>
+  Object.entries(methods).map(([method, operation]) => ({
+    path,
+    method,
+    ...operation,
+  })),
+);
+const schemas = contract.components.schemas;
+const actions = contract["x-authorization-actions"];
+const inventory = contract["x-local-operation-inventory"];
+/**
+ * DG-110: the local component REST routes the hosted server serves through
+ * these mounted /api/v1 operations instead of at the same local path
+ * (docs/managed-platform-contract.md, Component lifecycle).
+ */
+const HOSTED_COMPONENT_ROUTES = {
+  "GET /api/workspace/components/status": ["getComponentStatus"],
+  "GET /api/workspace/components/matches": ["listComponentMatches"],
+  "GET /api/workspace/components/replacements": [
+    "previewComponentReplacements",
+  ],
+  "POST /api/workspace/components/create": ["createDocument"],
+  "POST /api/workspace/components/link": ["linkComponentCatalog"],
+  "POST /api/workspace/components/publish": [
+    "submitProposal",
+    "approveProposal",
+  ],
+  "POST /api/workspace/components/replace": ["replaceComponentOccurrences"],
+};
+
+function walk(value, visit) {
+  if (!value || typeof value !== "object") return;
+  visit(value);
+  Object.values(value).forEach((child) => walk(child, visit));
+}
+
+test("managed OpenAPI references, operation IDs and path identities are complete", () => {
+  assert.equal(contract.openapi, "3.1.0");
+  assert.equal(
+    contract.jsonSchemaDialect,
+    "https://json-schema.org/draft/2020-12/schema",
+  );
+  walk(contract, (node) => {
+    if (node.$ref) {
+      assert.ok(
+        node.$ref.startsWith("#/"),
+        `Unreviewed external reference ${node.$ref}`,
+      );
+      assert.ok(resolve(node), `Unresolved ${node.$ref}`);
+    }
+    if (node.required && node.properties) {
+      for (const name of node.required)
+        assert.ok(name in node.properties, `Missing property ${name}`);
+    }
+  });
+  assert.equal(
+    new Set(operations.map((op) => op.operationId)).size,
+    operations.length,
+  );
+  for (const op of operations) {
+    const parameters = op.parameters.map(resolve);
+    for (const [, name] of op.path.matchAll(/\{([^}]+)\}/g)) {
+      const parameter = parameters.find(
+        (item) => item.in === "path" && item.name === name,
+      );
+      assert.ok(parameter?.required, `${op.operationId}: required ${name}`);
+      assert.equal(parameter.schema.format, "uuid");
+    }
+    assert.match(op["x-work-item"], /^DG-\d+$/);
+    assert.ok(actions[op["x-authorization-action"]], op.operationId);
+  }
+});
+
+/**
+ * The /api operations that also accept a personal API key: exactly these, by operationId
+ * (owner decision 2026-11-07, DG-227 story_render picture links). No pattern or prefix.
+ */
+const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
+
+test("every protected operation has identity, policy and CSRF boundaries", () => {
+  for (const op of operations) {
+    const isPublic =
+      op.path.startsWith("/health/") ||
+      op.path === "/api/version" ||
+      ["/api/auth/login", "/api/auth/callback"].includes(op.path);
+    if (isPublic) assert.deepEqual(op.security, []);
+    else {
+      assert.deepEqual(
+        op.security,
+        PERSONAL_API_KEY_OPERATIONS.includes(op.operationId)
+          ? [{ managedSession: [] }, { personalApiKey: [] }]
+          : [{ managedSession: [] }],
+        op.operationId,
+      );
+      assert.ok(actions[op["x-authorization-action"]], op.operationId);
+      for (const code of [401, 403, 404, 503])
+        assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+    }
+    if (["post", "put", "patch", "delete"].includes(op.method)) {
+      assert.ok(
+        op.parameters
+          .map(resolve)
+          .some((item) => item.name === "X-CSRF-Token" && item.required),
+        op.operationId,
+      );
+    }
+    if (op.path.startsWith("/api/") && op.path !== "/api/version")
+      assert.ok(
+        ["implemented", "target-only"].includes(op["x-status"]),
+        `${op.operationId}: x-status`,
+      );
+  }
+  assert.equal(
+    contract.components.securitySchemes.managedSession.name,
+    "__Host-atlas_session",
+  );
+  assert.equal(schemas.Session.properties.version.const, 2);
+  assert.equal(
+    schemas.Session.properties.userAuthorizationEnforced.const,
+    true,
+  );
+  assert.equal(resolve(schemas.Session.properties.subject).type, "object");
+});
+
+test("x-status implemented is exactly the set of routes the managed server mounts", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const implemented = [];
+  for (const op of operations) {
+    if (!op.path.startsWith("/api/") || op.path === "/api/version") continue;
+    const concrete = op.path.replace(/\{[^}]+\}/g, sample);
+    const route = managedRoute(concrete, op.method.toUpperCase());
+    if (op["x-status"] === "implemented") {
+      implemented.push(`${op.method.toUpperCase()} ${op.path}`);
+      assert.ok(route, `${op.operationId} is implemented but not mounted`);
+    } else assert.equal(route, undefined, `${op.operationId} is mounted early`);
+  }
+  // DG-203, DG-209, DG-212, DG-204, DG-260 and DG-217: the comment,
+  // suggestion, history timeline, draft lock, project and statistics routes
+  // are asserted in their own tests below.
+  const others = implemented.filter(
+    (route) =>
+      !COMMENT_ROUTES[route] &&
+      !SUGGESTION_ROUTES[route] &&
+      !HISTORY_ROUTES[route] &&
+      !LOCK_ROUTES[route] &&
+      !PROJECT_ROUTES[route] &&
+      !PRODUCT_ROUTES[route] &&
+      !SHARED_ARRANGEMENT_ROUTES[route] &&
+      !STATS_ROUTES[route] &&
+      !FEEDBACK_ROUTES[route] &&
+      !ANNOUNCEMENT_ROUTES[route] &&
+      !TAG_ROUTES[route],
+  );
+  assert.deepEqual(others.sort(), [
+    "DELETE /api/v1/admin/users/{subjectId}/invitation",
+    "DELETE /api/v1/admin/users/{subjectId}/suspension",
+    "DELETE /api/v1/documents/{documentId}",
+    "DELETE /api/v1/documents/{documentId}/media/folders/{folderId}",
+    "DELETE /api/v1/documents/{documentId}/media/items/{itemId}",
+    "DELETE /api/v1/folders/{folderId}",
+    "DELETE /api/v1/me/api-keys/{keyId}",
+    "GET /api/auth/callback",
+    "GET /api/auth/csrf",
+    "GET /api/auth/login",
+    "GET /api/session",
+    "GET /api/v1/admin/directory",
+    "GET /api/v1/admin/orphaned-folders",
+    "GET /api/v1/admin/starter-content",
+    "GET /api/v1/admin/users",
+    "GET /api/v1/admin/users/{subjectId}",
+    "GET /api/v1/assets/{assetId}/content",
+    "GET /api/v1/catalog-area",
+    "GET /api/v1/components/matches",
+    "GET /api/v1/deleted-documents",
+    "GET /api/v1/deleted-documents/{documentId}",
+    "GET /api/v1/deleted-folders",
+    "GET /api/v1/deleted-folders/{folderId}",
+    "GET /api/v1/design-area",
+    "GET /api/v1/documents",
+    "GET /api/v1/documents/{documentId}",
+    "GET /api/v1/documents/{documentId}/access",
+    "GET /api/v1/documents/{documentId}/compare",
+    "GET /api/v1/documents/{documentId}/component",
+    "GET /api/v1/documents/{documentId}/component/replacements",
+    "GET /api/v1/documents/{documentId}/media",
+    "GET /api/v1/documents/{documentId}/owner",
+    "GET /api/v1/documents/{documentId}/publications",
+    "GET /api/v1/documents/{documentId}/published",
+    "GET /api/v1/documents/{documentId}/revisions",
+    "GET /api/v1/documents/{documentId}/revisions/{revisionId}",
+    "GET /api/v1/documents/{documentId}/revisions/{revisionId}/references",
+    "GET /api/v1/documents/{documentId}/revisions/{revisionId}/snapshot",
+    "GET /api/v1/documents/{documentId}/used-in",
+    "GET /api/v1/documents/{documentId}/views",
+    "GET /api/v1/documents/{documentId}/watch",
+    "GET /api/v1/events",
+    "GET /api/v1/folder-publications",
+    "GET /api/v1/folder-publications/{folderPublicationId}",
+    "GET /api/v1/folder-publications/{folderPublicationId}/items/{documentId}",
+    "GET /api/v1/folders",
+    "GET /api/v1/folders/{folderId}",
+    "GET /api/v1/folders/{folderId}/grants",
+    "GET /api/v1/folders/{folderId}/principals",
+    "GET /api/v1/library",
+    "GET /api/v1/link-info",
+    "GET /api/v1/me/api-keys",
+    "GET /api/v1/me/inbox",
+    "GET /api/v1/me/inbox/unread",
+    "GET /api/v1/me/notification-settings",
+    "GET /api/v1/personal",
+    "GET /api/v1/proposals",
+    "GET /api/v1/proposals/{proposalId}",
+    "GET /api/v1/proposals/{proposalId}/assets/{assetId}/content",
+    "GET /api/v1/proposals/{proposalId}/design-impact",
+    "GET /api/v1/proposals/{proposalId}/merge",
+    "GET /api/v1/proposals/{proposalId}/review",
+    "GET /api/v1/proposals/{proposalId}/snapshot",
+    "GET /api/v1/proposals/{proposalId}/story-contract",
+    "GET /api/v1/proposals/{proposalId}/template-review",
+    "GET /api/v1/public",
+    "GET /api/v1/publications/{publicationId}",
+    "GET /api/v1/publications/{publicationId}/assets/{assetId}/content",
+    "GET /api/v1/publications/{publicationId}/references",
+    "GET /api/v1/publications/{publicationId}/snapshot",
+    "GET /api/v1/search",
+    "GET /api/v1/shared",
+    "GET /api/v1/shared/documents",
+    "GET /api/v1/stats/views",
+    "GET /api/v1/stories/{documentId}/consumers",
+    "GET /api/v1/stories/{documentId}/manifest",
+    "GET /api/v1/stories/{documentId}/readiness",
+    "GET /api/v1/stories/{documentId}/render-image",
+    "GET /api/v1/stories/{documentId}/template",
+    "GET /api/v1/stories/{documentId}/template-migrations/{publicationId}",
+    "GET /api/v1/stories/{documentId}/thumbnail",
+    "GET /api/v1/story-contract",
+    "GET /api/v1/template-publications/{publicationId}/contract",
+    "PATCH /api/v1/documents/{documentId}",
+    "PATCH /api/v1/documents/{documentId}/media/folders/{folderId}",
+    "PATCH /api/v1/documents/{documentId}/media/items/{itemId}",
+    "PATCH /api/v1/folders/{folderId}",
+    "POST /api/auth/logout",
+    "POST /api/v1/admin/bulk/sign-out",
+    "POST /api/v1/admin/bulk/suspension",
+    "POST /api/v1/admin/invitations",
+    "POST /api/v1/admin/starter-content",
+    "POST /api/v1/admin/users/{subjectId}/invitation/email",
+    "POST /api/v1/admin/users/{subjectId}/sign-out",
+    "POST /api/v1/admin/users/{subjectId}/suspension",
+    "POST /api/v1/copies",
+    "POST /api/v1/design-drafts",
+    "POST /api/v1/documents",
+    "POST /api/v1/documents/{documentId}/access/email",
+    "POST /api/v1/documents/{documentId}/access/unreadable-parts",
+    "POST /api/v1/documents/{documentId}/assets",
+    "POST /api/v1/documents/{documentId}/component/catalog-link",
+    "POST /api/v1/documents/{documentId}/component/replace",
+    "POST /api/v1/documents/{documentId}/export-records",
+    "POST /api/v1/documents/{documentId}/image-assets",
+    "POST /api/v1/documents/{documentId}/media/folders",
+    "POST /api/v1/documents/{documentId}/media/items",
+    "POST /api/v1/documents/{documentId}/move",
+    "POST /api/v1/documents/{documentId}/move-preview",
+    "POST /api/v1/documents/{documentId}/restore",
+    "POST /api/v1/documents/{documentId}/restore-deleted",
+    "POST /api/v1/documents/{documentId}/revisions",
+    "POST /api/v1/documents/{documentId}/visit",
+    "POST /api/v1/folder-publications",
+    "POST /api/v1/folder-publications/{folderPublicationId}/approve",
+    "POST /api/v1/folder-publications/{folderPublicationId}/continue",
+    "POST /api/v1/folder-publications/{folderPublicationId}/decision",
+    "POST /api/v1/folders",
+    "POST /api/v1/folders/{folderId}/grants/email",
+    "POST /api/v1/folders/{folderId}/grants/preview",
+    "POST /api/v1/folders/{folderId}/markdown-imports",
+    "POST /api/v1/folders/{folderId}/move",
+    "POST /api/v1/folders/{folderId}/move-preview",
+    "POST /api/v1/folders/{folderId}/publish-preview",
+    "POST /api/v1/folders/{folderId}/restore-deleted",
+    "POST /api/v1/folders/{folderId}/template-imports",
+    "POST /api/v1/me/api-keys",
+    "POST /api/v1/me/inbox/read-all",
+    "POST /api/v1/me/inbox/{entryId}/read",
+    "POST /api/v1/proposals",
+    "POST /api/v1/proposals/{proposalId}/approve",
+    "POST /api/v1/proposals/{proposalId}/decision",
+    "POST /api/v1/proposals/{proposalId}/reconcile",
+    "POST /api/v1/proposals/{proposalId}/template-review-stories",
+    "POST /api/v1/recovery/{resourceId}/owner",
+    "POST /api/v1/stories",
+    "POST /api/v1/stories/{documentId}/pdf",
+    "PUT /api/v1/admin/design-defaults",
+    "PUT /api/v1/admin/users/{subjectId}/administrator",
+    "PUT /api/v1/documents/{documentId}/access",
+    "PUT /api/v1/documents/{documentId}/owner",
+    "PUT /api/v1/documents/{documentId}/watch",
+    "PUT /api/v1/folders/{folderId}/grants",
+    "PUT /api/v1/me/notification-settings",
+  ]);
+  // DG-109: private copies are mounted on every hosted server (G-CAPACITY
+  // copy part, 2026-10-10: no per-person limit; docs/managed-server.md).
+  const copy = operations.find((op) => op.operationId === "createPrivateCopy");
+  assert.equal(copy["x-status"], "implemented");
+  assert.equal(managedRoute("/api/v1/copies", "POST").name, "copies-create");
+  assert.equal(managedRoute("/api/v1/copies", "GET"), undefined);
+});
+
+/** DG-203: every comment operation and the route that serves it. */
+const COMMENT_ROUTES = {
+  "GET /api/v1/documents/{documentId}/comments": "comments-list",
+  "POST /api/v1/documents/{documentId}/comments": "comments-create",
+  "GET /api/v1/comments/{threadId}": "comments-read",
+  "PATCH /api/v1/comments/{threadId}": "comments-update",
+  "POST /api/v1/comments/{threadId}/entries": "comments-reply",
+  "POST /api/v1/comments/{threadId}/read": "comments-mark-read",
+  "POST /api/v1/comments/{threadId}/mute": "comments-mute",
+  "PATCH /api/v1/comment-entries/{entryId}": "comment-entries-update",
+  "DELETE /api/v1/comment-entries/{entryId}": "comment-entries-delete",
+  "GET /api/v1/comment-entries/{entryId}/picture": "comment-entries-picture",
+  "GET /api/v1/me/comments": "comments-mine",
+  "GET /api/v1/documents/{documentId}/people": "comments-people",
+  "POST /api/v1/documents/{documentId}/comment-pictures":
+    "comment-pictures-upload",
+};
+
+/** DG-209: the suggestion operations and the routes that serve them. */
+const SUGGESTION_ROUTES = {
+  "POST /api/v1/comments/{threadId}/accept": "comments-accept",
+  "POST /api/v1/comments/{threadId}/reject": "comments-reject",
+};
+
+test("DG-203 comment operations: mounted, session only, and the payloads the services return", async () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const commentOps = operations.filter((op) => op["x-work-item"] === "DG-203");
+  assert.deepEqual(
+    commentOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(COMMENT_ROUTES).sort(),
+  );
+  for (const op of commentOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.equal(
+      op["x-authorization-action"],
+      op.path === "/api/v1/me/comments" ? "session.read" : "document.read",
+      key,
+    );
+    assert.match(op.description, /Browser session only/, key);
+    assert.match(op.description, /same 404 not-found/, key);
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, COMMENT_ROUTES[key], key);
+  }
+  // The item's `/comments/mine` would clash with `/comments/{threadId}`.
+  assert.equal(contract.paths["/api/v1/comments/mine"], undefined);
+  assert.match(
+    contract.paths["/api/v1/me/comments"].get.description,
+    /\/comments\/mine/,
+  );
+
+  // Every person a payload names carries a marker colour; the people route
+  // also says whether stored access is confirmed.
+  assert.deepEqual(schemas.CommentPerson.required, [
+    "id",
+    "displayName",
+    "markerColor",
+  ]);
+  assert.equal(schemas.CommentPerson.properties.markerColor.maximum, 5);
+  for (const name of ["CommentThread", "CommentEntry"])
+    assert.deepEqual(schemas[name].properties.author.oneOf[0], {
+      $ref: "#/components/schemas/CommentPerson",
+    });
+  const suggestion = schemas.CommentPeople.properties.people;
+  assert.equal(suggestion.maxItems, COMMENT_LIMITS.people);
+  assert.deepEqual(suggestion.items.required, [
+    "id",
+    "displayName",
+    "markerColor",
+    "access",
+  ]);
+  assert.deepEqual(suggestion.items.properties.access.enum, [
+    "confirmed",
+    "unconfirmed",
+  ]);
+  assert.match(
+    contract.paths["/api/v1/documents/{documentId}/people"].get.description,
+    new RegExp(`q has ${COMMENT_LIMITS.peopleQueryMin} or more characters`),
+  );
+  // `via` is stored, never returned.
+  for (const name of Object.keys(schemas).filter((n) =>
+    n.startsWith("Comment"),
+  ))
+    walk(schemas[name], (node) => {
+      if (node.properties) assert.ok(!("via" in node.properties), name);
+    });
+
+  // Limits and shapes are the services'.
+  const create = schemas.CreateCommentThread;
+  assert.deepEqual(Object.keys(create.properties).sort(), [
+    "anchor",
+    "anchorLabel",
+    "body",
+    "mentionGroups",
+    "mentions",
+    "mode",
+    "patch",
+    "pictureId",
+    "proposalId",
+  ]);
+  assert.deepEqual(create.required, ["anchor", "body"]);
+  assert.equal(create.properties.body.maxLength, COMMENT_LIMITS.bodyChars);
+  assert.equal(
+    create.properties.anchorLabel.maxLength,
+    COMMENT_LIMITS.labelChars,
+  );
+  assert.equal(create.properties.mentions.maxItems, COMMENT_LIMITS.mentions);
+  // DG-209: a suggestion carries its replacement; every thread its patch.
+  assert.deepEqual(create.properties.mode.enum, [
+    "comment",
+    "question",
+    "suggestion",
+  ]);
+  assert.deepEqual(Object.keys(create.properties.patch.properties), [
+    "replacement",
+  ]);
+  assert.equal(
+    create.properties.patch.properties.replacement.maxLength,
+    DOCUMENT_ANCHOR_LIMITS.quoteChars,
+  );
+  for (const name of [
+    "CommentThread",
+    "CommentThreadSummary",
+    "MyCommentThread",
+  ]) {
+    assert.ok(schemas[name].required.includes("patch"), name);
+    assert.deepEqual(schemas[name].properties.mode.enum, [
+      "comment",
+      "question",
+      "suggestion",
+    ]);
+  }
+  assert.deepEqual(
+    schemas.CommentAnchor.oneOf.map((branch) => branch.properties.kind.const),
+    anchorKinds(),
+  );
+  const upload =
+    contract.paths["/api/v1/documents/{documentId}/comment-pictures"].post;
+  for (const media of Object.values(upload.requestBody.content))
+    assert.equal(media.schema.maxLength, COMMENT_LIMITS.pictureBytes);
+  assert.equal(
+    schemas.CommentThreadView.properties.entries.maxItems,
+    COMMENT_LIMITS.threadEntries,
+  );
+  assert.equal(
+    schemas.CommentThreadList.properties.threads.maxItems,
+    COMMENT_LIMITS.listThreads,
+  );
+  assert.equal(
+    schemas.MyCommentThreads.properties.threads.maxItems,
+    COMMENT_LIMITS.mineThreads,
+  );
+
+  const doc = await readFile(
+    new URL("../../docs/managed-platform-contract.md", import.meta.url),
+    "utf8",
+  );
+  const section = doc.slice(doc.indexOf("\n## Comments"));
+  assert.ok(section.length > 13, "Comments section");
+  for (const key of Object.keys(COMMENT_ROUTES))
+    assert.ok(section.includes(`\`${key}\``), key);
+});
+
+test("DG-209 suggestion operations: mounted, session only, CSRF-checked, and in the contract document", async () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) => op["x-work-item"] === "DG-209");
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(SUGGESTION_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.match(op.description, /Browser session only/, key);
+    assert.match(op.description, /same 404 not-found/, key);
+    assert.ok(
+      op.parameters.some((p) => p.$ref === "#/components/parameters/Csrf"),
+      key,
+    );
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, SUGGESTION_ROUTES[key], key);
+  }
+  const accept = contract.paths["/api/v1/comments/{threadId}/accept"].post;
+  assert.equal(accept.requestBody, undefined);
+  assert.match(accept.description, /suggestion-stale/);
+  assert.match(
+    accept.description,
+    new RegExp(COMMENT_AUDIT_ACTIONS.acceptSuggestion.replaceAll(".", "\\.")),
+  );
+  assert.ok(schemas.AcceptedCommentSuggestion.required.includes("revisionId"));
+  const doc = await readFile(
+    new URL("../../docs/managed-platform-contract.md", import.meta.url),
+    "utf8",
+  );
+  const section = doc.slice(doc.indexOf("\n## Comments"));
+  for (const key of Object.keys(SUGGESTION_ROUTES))
+    assert.ok(section.includes(`\`${key}\``), key);
+  assert.ok(section.includes("`suggestion-stale`"));
+});
+
+/** DG-204: every draft lock operation and the route that serves it. */
+/** DG-260: every project operation and the route that serves it; DG-261 the stage. */
+const PROJECT_ROUTES = {
+  "GET /api/v1/projects": "projects-list",
+  "POST /api/v1/projects": "projects-create",
+  "GET /api/v1/projects/{documentId}": "projects-get",
+  "PUT /api/v1/projects/{documentId}": "projects-set",
+  "GET /api/v1/projects/{documentId}/uses": "projects-uses",
+  "PUT /api/v1/projects/{documentId}/stage": "projects-stage",
+  // DG-262: people, applications and follows.
+  "PUT /api/v1/projects/{documentId}/contributors": "projects-contributors",
+  "PUT /api/v1/projects/{documentId}/owner": "projects-owner",
+  "GET /api/v1/projects/{documentId}/applications":
+    "projects-applications-list",
+  "POST /api/v1/projects/{documentId}/applications":
+    "projects-applications-create",
+  "POST /api/v1/projects/{documentId}/applications/{applicationId}/decision":
+    "projects-applications-decide",
+  "PUT /api/v1/projects/{documentId}/follow": "projects-follow",
+  "DELETE /api/v1/projects/{documentId}/follow": "projects-unfollow",
+};
+/**
+ * DG-256: every product operation and the route that serves it; DG-258 the
+ * uses; DG-257 the edits (PRODUCT_EDITS); DG-314 the attributes and the
+ * catalog binding.
+ */
+const PRODUCT_ROUTES = {
+  "GET /api/v1/products": "products-list",
+  "POST /api/v1/products": "products-create",
+  "POST /api/v1/products/from-catalog": "products-create-from-catalog",
+  "GET /api/v1/products/{documentId}": "products-get",
+  "GET /api/v1/products/{documentId}/uses": "products-uses",
+  "PUT /api/v1/products/{documentId}/defaults": "products-defaults",
+  "PUT /api/v1/products/{documentId}/people": "products-people",
+  "PUT /api/v1/products/{documentId}/children": "products-children",
+  "PUT /api/v1/products/{documentId}/gallery": "products-gallery",
+  "PUT /api/v1/products/{documentId}/attributes": "products-attributes",
+  "PUT /api/v1/products/{documentId}/catalog": "products-catalog",
+};
+/** DG-257: the product edits, each with its request model. */
+const PRODUCT_EDITS = {
+  setProductDefault: "SetProductDefault",
+  setProductPeople: "SetProductPeople",
+  setProductChildren: "SetProductDocuments",
+  setProductGallery: "SetProductDocuments",
+  // DG-314: attributes and the catalog binding.
+  setProductAttributes: "SetProductAttributes",
+  setProductCatalog: "SetProductCatalog",
+};
+/** DG-300 Shared with me arrangement: the routes and their route names. */
+const SHARED_ARRANGEMENT_ROUTES = {
+  "GET /api/v1/shared/folders": "shared-folders-list",
+  "POST /api/v1/shared/folders": "shared-folders-create",
+  "PATCH /api/v1/shared/folders/{folderId}": "shared-folders-update",
+  "DELETE /api/v1/shared/folders/{folderId}": "shared-folders-delete",
+  "POST /api/v1/shared/items/{itemId}/move": "shared-items-move",
+};
+
+test("DG-300 Shared with me arrangement: mounted, private, and no remove", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) => op["x-work-item"] === "DG-300");
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(SHARED_ARRANGEMENT_ROUTES).sort(),
+  );
+  const expected = {
+    listSharedArrangementFolders: [
+      "session.read",
+      "SharedArrangementFolderList",
+      false,
+    ],
+    createSharedArrangementFolder: [
+      "session.read",
+      "SharedArrangementFolder",
+      false,
+    ],
+    updateSharedArrangementFolder: [
+      "session.read",
+      "SharedArrangementFolder",
+      true,
+    ],
+    deleteSharedArrangementFolder: ["session.read", undefined, true],
+    moveSharedItem: ["folder.read", "SharedPlacement", false],
+  };
+  assert.deepEqual(
+    ops.map((op) => op.operationId).sort(),
+    Object.keys(expected).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const [action, model, ifMatch] = expected[op.operationId];
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-authorization-action"], action, key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.equal(
+      resultSchema(op.operationId),
+      model && `#/components/schemas/${model}`,
+      key,
+    );
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, SHARED_ARRANGEMENT_ROUTES[key], key);
+    const names = op.parameters.map(resolve).map((item) => item.name);
+    assert.equal(names.includes("If-Match"), ifMatch, key);
+    assert.equal(
+      op["x-precondition-resource"],
+      ifMatch ? "shared-folder" : undefined,
+      key,
+    );
+    if (op.method !== "get")
+      assert.ok(
+        names.includes("X-CSRF-Token") && names.includes("Origin"),
+        key,
+      );
+    assert.equal(
+      Boolean(op.requestBody),
+      ["post", "patch"].includes(op.method),
+      key,
+    );
+    for (const code of ["401", "403", "404", "503"])
+      assert.ok(op.responses[code], key);
+  }
+  // There is no remove: no DELETE reaches a shared item or its placement.
+  for (const op of operations)
+    if (op.path.startsWith("/api/v1/shared/items"))
+      assert.notEqual(op.method, "delete", op.path);
+  assert.equal(
+    managedRoute(`/api/v1/shared/items/${sample}`, "DELETE"),
+    undefined,
+  );
+  // The listing carries each item's placement, only in that projection.
+  assert.equal(
+    schemas.Folder.properties.sharedPlacement.$ref,
+    "#/components/schemas/SharedPlacement",
+  );
+  assert.ok(!schemas.Folder.required.includes("sharedPlacement"));
+  for (const name of ["SharedPlacement", "MoveSharedItem"])
+    assert.deepEqual(
+      schemas[name].oneOf.map(
+        (branch) =>
+          branch.properties.area.enum ?? [branch.properties.area.const],
+      ),
+      [["top", "everyone"], ["folder"]],
+      name,
+    );
+});
+/**
+ * DG-308 user feedback (DG-309: the fix notices): the routes, their route
+ * names and operations.
+ */
+const FEEDBACK_ROUTES = {
+  "POST /api/v1/feedback": "feedback-submit",
+  "GET /api/v1/feedback/mine": "feedback-mine",
+  "GET /api/v1/feedback/{feedbackId}/screenshot": "feedback-screenshot",
+  "GET /api/v1/admin/feedback": "admin-feedback-list",
+  "POST /api/v1/admin/feedback/{feedbackId}/resend": "admin-feedback-resend",
+  "GET /api/v1/admin/feedback-settings": "admin-feedback-settings-get",
+  "PUT /api/v1/admin/feedback-settings": "admin-feedback-settings-update",
+  "POST /api/v1/admin/feedback-settings/test": "admin-feedback-settings-test",
+  "GET /api/v1/admin/feedback-fix-notices": "admin-feedback-fix-notices",
+  "POST /api/v1/admin/feedback-fix-notices": "admin-feedback-fix-notices-send",
+};
+const FEEDBACK_FIX_OPERATIONS = new Set([
+  "listFeedbackFixNotices",
+  "sendFeedbackFixNotices",
+]);
+const FEEDBACK_OPERATIONS = {
+  submitFeedback: "session.read",
+  listMyFeedback: "session.read",
+  getFeedbackScreenshot: "session.read",
+  listFeedback: "admin.feedback.manage",
+  resendFeedback: "admin.feedback.manage",
+  getFeedbackSettings: "admin.feedback.manage",
+  updateFeedbackSettings: "admin.feedback.manage",
+  testFeedbackSettings: "admin.feedback.manage",
+  listFeedbackFixNotices: "admin.feedback.manage",
+  sendFeedbackFixNotices: "admin.feedback.manage",
+};
+
+test("DG-308 feedback operations: mounted, headers, bodies and closed models", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) => FEEDBACK_OPERATIONS[op.operationId]);
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(FEEDBACK_ROUTES).sort(),
+  );
+  assert.deepEqual(
+    feedbackRoutes.map((r) => `${r.method} ${r.path}`).sort(),
+    Object.keys(FEEDBACK_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(
+      op["x-work-item"],
+      FEEDBACK_FIX_OPERATIONS.has(op.operationId) ? "DG-309" : "DG-308",
+      key,
+    );
+    assert.equal(
+      op["x-authorization-action"],
+      FEEDBACK_OPERATIONS[op.operationId],
+      key,
+    );
+    assert.equal(
+      op["x-policy-gate"],
+      op.path.startsWith("/api/v1/admin/") ? "G-RESTRICTED-ADMIN" : undefined,
+      key,
+    );
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, FEEDBACK_ROUTES[key], key);
+    const names = op.parameters.map(resolve).map((p) => p.name);
+    assert.equal(
+      names.includes("Idempotency-Key"),
+      op.operationId === "submitFeedback",
+      key,
+    );
+    assert.equal(
+      names.includes("If-Match"),
+      op.operationId === "updateFeedbackSettings",
+      key,
+    );
+    if (op.method !== "get")
+      assert.ok(
+        names.includes("X-CSRF-Token") && names.includes("Origin"),
+        key,
+      );
+    assert.equal(
+      Boolean(op.requestBody),
+      [
+        "submitFeedback",
+        "updateFeedbackSettings",
+        "sendFeedbackFixNotices",
+      ].includes(op.operationId),
+      key,
+    );
+    // Only the routes with a body accept one.
+    assert.equal(
+      route.maxBodyBytes,
+      {
+        submitFeedback: FEEDBACK_BODY_BYTES.submission,
+        updateFeedbackSettings: FEEDBACK_BODY_BYTES.settings,
+        sendFeedbackFixNotices: FEEDBACK_BODY_BYTES.fixNotices,
+      }[op.operationId],
+      key,
+    );
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+  }
+  const submit = operation("submitFeedback");
+  assert.ok(submit.responses["201"] && submit.responses["409"]);
+  assert.deepEqual(
+    Object.keys(
+      submit.requestBody.content["multipart/form-data"].schema.properties,
+    ),
+    ["feedback", "screenshot"],
+  );
+  assert.ok(
+    FEEDBACK_BODY_BYTES.submission > 5 * 1024 * 1024 &&
+      FEEDBACK_BODY_BYTES.submission <= 8 * 1024 * 1024,
+  );
+  const update = operation("updateFeedbackSettings");
+  assert.equal(update["x-precondition-resource"], "feedback-settings");
+  for (const id of ["getFeedbackSettings", "updateFeedbackSettings"])
+    assert.ok(
+      operation(id).responses["200"].headers.ETag,
+      `${id} answers its ETag`,
+    );
+  // The settings never carry the token; only a request may.
+  assert.ok(!Object.hasOwn(schemas.FeedbackSettings.properties, "token"));
+  assert.ok(
+    !JSON.stringify(schemas.FeedbackConnectionTest).includes('"token"'),
+  );
+  assert.deepEqual(schemas.FeedbackSettingsRequest.required, ["repository"]);
+  for (const name of [
+    "Feedback",
+    "FeedbackMark",
+    "FeedbackContext",
+    "FeedbackSubmission",
+    "FeedbackList",
+    "FeedbackPage",
+    "FeedbackSettings",
+    "FeedbackSettingsRequest",
+    "FeedbackConnectionTest",
+    "FeedbackFixNotices",
+    "FeedbackFixNoticeRequest",
+    "FeedbackFixNoticeResult",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+  // DG-309: every submission names the release that fixed it (or null); a
+  // feedback-fixed inbox entry names a release and no document.
+  assert.ok(schemas.Feedback.required.includes("fixedInVersion"));
+  assert.ok(
+    schemas.InboxEntry.properties.event.enum.includes("feedback-fixed"),
+  );
+  assert.deepEqual(schemas.FeedbackFixNoticeRequest.required, ["version"]);
+  assert.ok(operation("sendFeedbackFixNotices").responses["409"]);
+  assert.equal(schemas.FeedbackSubmission.properties.marks.maxItems, 30);
+  assert.equal(schemas.FeedbackMark.properties.comment.maxLength, 4000);
+  assert.equal(schemas.FeedbackSubmission.properties.title.maxLength, 200);
+  assert.deepEqual(actions["admin.feedback.manage"].roles, [
+    "platform-administrator",
+  ]);
+});
+
+/** DG-312 announcement emails: the routes and their route names. */
+const ANNOUNCEMENT_ROUTES = {
+  "GET /api/v1/admin/announcements": "admin-announcements",
+  "POST /api/v1/admin/announcements": "admin-announcements-send",
+  "POST /api/v1/admin/announcements/preview": "admin-announcements-preview",
+  "POST /api/v1/admin/announcements/test": "admin-announcements-test",
+  "POST /api/v1/admin/announcements/{announcementId}/retry":
+    "admin-announcements-retry",
+};
+// DG-319: tags on documents and folders, and the suggestions.
+const TAG_ROUTES = {
+  "GET /api/v1/documents/{documentId}/tags": "documents-tags",
+  "PATCH /api/v1/documents/{documentId}/tags": "documents-tags-set",
+  "GET /api/v1/folders/{folderId}/tags": "folders-tags",
+  "PATCH /api/v1/folders/{folderId}/tags": "folders-tags-set",
+  "GET /api/v1/tags": "tags-suggestions",
+};
+const TAG_OPERATIONS = {
+  getDocumentTags: ["document.read", "ItemTags"],
+  setDocumentTags: ["document.write", "ItemTags"],
+  getFolderTags: ["folder.read", "ItemTags"],
+  setFolderTags: ["folder.manage", "ItemTags"],
+  listTagSuggestions: ["folder.list", "TagSuggestions"],
+};
+
+test("DG-319 tag operations: mounted, actions, bodies and closed models", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) => TAG_OPERATIONS[op.operationId]);
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(TAG_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const [action, model] = TAG_OPERATIONS[op.operationId];
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-319", key);
+    assert.equal(op["x-authorization-action"], action, key);
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, TAG_ROUTES[key], key);
+    const patch = op.method === "patch";
+    assert.equal(Boolean(op.requestBody), patch, key);
+    if (patch) {
+      assert.equal(
+        op.requestBody.content["application/json"].schema.$ref,
+        "#/components/schemas/SetTags",
+        key,
+      );
+      assert.equal(route.maxBodyBytes, 8 * 1024, key);
+    }
+    assert.equal(
+      op.responses["200"].content["application/json"].schema.$ref,
+      `#/components/schemas/${model}`,
+      key,
+    );
+  }
+  assert.equal(schemas.ItemTags.additionalProperties, false);
+  assert.equal(schemas.Tag.maxLength, 40);
+  assert.equal(schemas.SearchHit.properties.tags.maxItems, 32);
+});
+
+const ANNOUNCEMENT_OPERATIONS = {
+  listAnnouncements: "AnnouncementOverview",
+  previewAnnouncement: "AnnouncementPreview",
+  testAnnouncement: "AnnouncementTestResult",
+  sendAnnouncement: "AnnouncementSummary",
+  retryAnnouncement: "AnnouncementSummary",
+};
+
+test("DG-312 announcement operations: mounted, headers, bodies, limits and closed models", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter(
+    (op) => ANNOUNCEMENT_OPERATIONS[op.operationId],
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(ANNOUNCEMENT_ROUTES).sort(),
+  );
+  assert.deepEqual(
+    announcementRoutes.map((r) => `${r.method} ${r.path}`).sort(),
+    Object.keys(ANNOUNCEMENT_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-312", key);
+    assert.equal(
+      op["x-authorization-action"],
+      "admin.announcements.manage",
+      key,
+    );
+    assert.equal(op["x-policy-gate"], "G-RESTRICTED-ADMIN", key);
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, ANNOUNCEMENT_ROUTES[key], key);
+    const withBody = [
+      "previewAnnouncement",
+      "testAnnouncement",
+      "sendAnnouncement",
+    ].includes(op.operationId);
+    assert.equal(Boolean(op.requestBody), withBody, key);
+    if (withBody)
+      assert.equal(
+        op.requestBody.content["application/json"].schema.$ref,
+        "#/components/schemas/AnnouncementDraft",
+        key,
+      );
+    assert.equal(
+      route.maxBodyBytes,
+      withBody ? ANNOUNCEMENT_BODY_BYTES.draft : undefined,
+      key,
+    );
+    assert.equal(
+      op.responses["200"].content["application/json"].schema.$ref,
+      `#/components/schemas/${ANNOUNCEMENT_OPERATIONS[op.operationId]}`,
+      key,
+    );
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+  }
+  assert.ok(operation("sendAnnouncement").responses["409"]);
+  // The limits the services enforce are the contract's.
+  assert.equal(
+    schemas.AnnouncementDraft.properties.subject.maxLength,
+    ANNOUNCEMENT_SUBJECT_MAX,
+  );
+  assert.equal(
+    schemas.AnnouncementDraft.properties.text.maxLength,
+    ANNOUNCEMENT_TEXT_MAX,
+  );
+  assert.deepEqual(schemas.AnnouncementDraft.required.sort(), [
+    "releaseVersion",
+    "subject",
+    "text",
+  ]);
+  for (const name of [
+    "AnnouncementDraft",
+    "AnnouncementRelease",
+    "AnnouncementSummary",
+    "AnnouncementOverview",
+    "AnnouncementPreview",
+    "AnnouncementTestResult",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+  // No request carries an address: the recipients come from the server.
+  assert.ok(
+    !/"(?:to|bcc|cc|recipients|addresses|email)"/.test(
+      JSON.stringify(schemas.AnnouncementDraft),
+    ),
+  );
+  assert.deepEqual(actions["admin.announcements.manage"].roles, [
+    "platform-administrator",
+  ]);
+});
+
+/** DG-217 collaboration statistics: the routes and their route names. */
+const STATS_ROUTES = {
+  "GET /api/v1/documents/{documentId}/activity": "documents-activity",
+  "GET /api/v1/me/activity": "me-activity",
+  "GET /api/v1/admin/statistics": "admin-statistics",
+};
+const STATS_MODELS = {
+  getDocumentActivity: ["document.read", "AssetActivity"],
+  getMyActivity: ["session.read", "PersonalActivity"],
+  getPlatformStatistics: ["admin.statistics.read", "PlatformStatistics"],
+};
+
+test("DG-217 statistics operations: mounted, window and csv, closed day shapes", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const statsOps = operations.filter((op) => STATS_MODELS[op.operationId]);
+  assert.deepEqual(
+    statsOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(STATS_ROUTES).sort(),
+  );
+  assert.deepEqual(
+    statsRoutes.map((r) => `${r.method} ${r.path}`).sort(),
+    Object.keys(STATS_ROUTES).sort(),
+  );
+  for (const op of statsOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`,
+      [action, model] = STATS_MODELS[op.operationId];
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-217", key);
+    assert.equal(op["x-authorization-action"], action, key);
+    const route = managedRoute(op.path.replace(/\{[^}]+\}/g, sample), "GET");
+    assert.equal(route?.name, STATS_ROUTES[key], key);
+    assert.equal(route.maxBodyBytes, undefined, key);
+    const parameters = op.parameters.map(resolve);
+    const names = parameters.map((p) => p.name).sort();
+    assert.deepEqual(
+      names,
+      op.path.includes("{documentId}")
+        ? ["documentId", "format", "window"]
+        : ["format", "window"],
+      key,
+    );
+    const window = parameters.find((p) => p.name === "window");
+    assert.equal(window.schema.pattern, "^[1-9][0-9]{0,2}d$", key);
+    assert.deepEqual(
+      parameters.find((p) => p.name === "format").schema.enum,
+      ["csv"],
+      key,
+    );
+    const ok = op.responses["200"];
+    assert.equal(ok.headers["Cache-Control"].schema.const, "no-store", key);
+    assert.equal(
+      ok.content["application/json"].schema.$ref,
+      `#/components/schemas/${model}`,
+      key,
+    );
+    assert.equal(ok.content["text/csv"].schema.type, "string", key);
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+  }
+  // Every model is closed, with one row per day of a window of at most 365.
+  // An asset's draft-work counts are optional: a caller who reads only the
+  // current publication gets them nowhere (lead decision on DG-217).
+  for (const [model, metrics, optional = []] of [
+    [
+      "AssetActivity",
+      ["viewsUser", "viewsMcp", "uniqueViewers"],
+      ["commentsCreated", "commentsResolved", "revisions"],
+    ],
+    [
+      "PersonalActivity",
+      [
+        "viewsUser",
+        "viewsMcp",
+        "assetsViewed",
+        "commentsCreated",
+        "commentsResolved",
+        "revisions",
+      ],
+    ],
+    [
+      "PlatformStatistics",
+      [
+        "viewsUser",
+        "viewsMcp",
+        "uniqueViewers",
+        "activeUsers",
+        "commentsCreated",
+        "commentsResolved",
+        "revisions",
+      ],
+    ],
+  ]) {
+    const s = schemas[model];
+    assert.equal(s.additionalProperties, false, model);
+    assert.equal(s.properties.days.maxItems, 365, model);
+    const day = s.properties.days.items;
+    assert.equal(day.additionalProperties, false, model);
+    assert.deepEqual(day.required, ["date", ...metrics], model);
+    assert.deepEqual(s.properties.totals.required, metrics, model);
+    assert.deepEqual(
+      Object.keys(day.properties),
+      ["date", ...metrics, ...optional],
+      model,
+    );
+    assert.deepEqual(
+      Object.keys(s.properties.totals.properties),
+      [...metrics, ...optional],
+      model,
+    );
+  }
+  // readers is exactly the DG-205 answer's list, never required.
+  assert.deepEqual(
+    schemas.AssetActivity.properties.readers,
+    schemas.AssetViews.properties.readers,
+  );
+  assert.ok(!schemas.AssetActivity.required.includes("readers"));
+  assert.ok(!("readers" in schemas.PersonalActivity.properties));
+  assert.ok(!("readers" in schemas.PlatformStatistics.properties));
+  // Day rows and totals pass the models the services validate with.
+  const day = {
+    date: "2026-10-27",
+    viewsUser: 2,
+    viewsMcp: 1,
+    uniqueViewers: 1,
+    commentsCreated: 0,
+    commentsResolved: 0,
+    revisions: 3,
+  };
+  const { date: _date, ...totals } = day;
+  validateManagedModel("AssetActivity", {
+    documentId: sample,
+    window: "1d",
+    days: [day],
+    totals,
+  });
+  assert.throws(() =>
+    validateManagedModel("AssetActivity", {
+      documentId: sample,
+      window: "1d",
+      days: [{ ...day, extra: 1 }],
+      totals,
+    }),
+  );
+  // The publication-only answer: views only.
+  const views = ({
+    commentsCreated: _created,
+    commentsResolved: _resolved,
+    revisions: _revisions,
+    ...rest
+  }) => rest;
+  validateManagedModel("AssetActivity", {
+    documentId: sample,
+    window: "1d",
+    days: [views(day)],
+    totals: views(totals),
+  });
+});
+
+test("DG-256 product operations: mounted, closed shapes and preconditions", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const productOps = operations.filter((op) =>
+    op.path.startsWith("/api/v1/products"),
+  );
+  assert.deepEqual(
+    productOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(PRODUCT_ROUTES).sort(),
+  );
+  for (const op of productOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    // DG-258 adds the product's uses; DG-259 the create from a catalog entry; DG-257 the edits; DG-314 attributes and the catalog binding.
+    const edit = Object.hasOwn(PRODUCT_EDITS, op.operationId);
+    assert.equal(
+      op["x-work-item"],
+      op.operationId === "listProductUses"
+        ? "DG-258"
+        : op.operationId === "createProductFromCatalog"
+          ? "DG-259"
+          : ["setProductAttributes", "setProductCatalog"].includes(
+                op.operationId,
+              )
+            ? "DG-314"
+            : edit
+              ? "DG-257"
+              : "DG-256",
+      key,
+    );
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, PRODUCT_ROUTES[key], key);
+    const names = op.parameters.map(resolve).map((item) => item.name);
+    // Only the DG-257 edits take If-Match; the create and the edits have a
+    // body.
+    assert.equal(names.includes("If-Match"), edit, key);
+    assert.equal(Boolean(op.requestBody), op.method !== "get", key);
+    assert.equal(route.maxBodyBytes !== undefined, op.method !== "get", key);
+    if (edit) {
+      assert.equal(op.method, "put", key);
+      assert.equal(op["x-precondition-resource"], "document", key);
+      assert.equal(op["x-authorization-action"], "document.write", key);
+      assert.equal(
+        op.requestBody.content["application/json"].schema.$ref,
+        `#/components/schemas/${PRODUCT_EDITS[op.operationId]}`,
+        key,
+      );
+      assert.equal(
+        op.responses["200"].content["application/json"].schema.$ref,
+        "#/components/schemas/ProductResolved",
+        key,
+      );
+      assert.ok(op.responses["200"].headers.ETag, key);
+      for (const status of ["403", "404", "412", "422", "428"])
+        assert.ok(op.responses[status], `${key} ${status}`);
+    }
+    if (op.method !== "get")
+      assert.ok(
+        names.includes("X-CSRF-Token") && names.includes("Origin"),
+        key,
+      );
+  }
+  const byId = (id) => productOps.find((op) => op.operationId === id);
+  assert.deepEqual(
+    byId("listProducts")
+      .parameters.map(resolve)
+      .map((item) => item.name)
+      .sort(),
+    ["depth", "include", "root"],
+  );
+  const body = (op, status) =>
+    op.responses[status].content["application/json"].schema.$ref;
+  assert.equal(
+    body(byId("listProducts"), "200"),
+    "#/components/schemas/ProductTree",
+  );
+  assert.equal(
+    body(byId("getProduct"), "200"),
+    "#/components/schemas/ProductResolved",
+  );
+  assert.ok(byId("getProduct").responses["200"].headers.ETag);
+  assert.equal(
+    body(byId("createProduct"), "201"),
+    "#/components/schemas/ProductCreated",
+  );
+  assert.ok(byId("createProduct").responses["201"].headers.ETag);
+  assert.equal(
+    body(byId("createProductFromCatalog"), "201"),
+    "#/components/schemas/ProductFromCatalogCreated",
+  );
+  assert.ok(!byId("createProductFromCatalog").responses["201"].headers.ETag);
+  assert.deepEqual(schemas.CreateProductFromCatalog.required, [
+    "parentFolderId",
+    "catalog",
+  ]);
+  assert.deepEqual(schemas.ProductFromCatalogCreated.required, [
+    "documentId",
+    "folderId",
+    "iconDocumentId",
+    "icon",
+  ]);
+  assert.deepEqual(schemas.CreateProduct.required, [
+    "parentFolderId",
+    "name",
+    "slug",
+  ]);
+  for (const name of [
+    "CreateProduct",
+    "ProductCreated",
+    "ProductTree",
+    "FolderProduct",
+    "ProductNode",
+    "ProductGroupNode",
+    "ProductResolved",
+    "CreateProductFromCatalog",
+    "ProductFromCatalogCreated",
+  ]) {
+    assert.equal(schemas[name].additionalProperties, false, name);
+    if (!["CreateProduct", "ProductFromCatalogCreated"].includes(name))
+      assert.deepEqual(
+        [...schemas[name].required].sort(),
+        Object.keys(schemas[name].properties)
+          // DG-314: only `include` adds these to a product node. DG-338 (contract 1.7.0): only
+          // a product page's `children` carry `icon`; the tree and `parent` never do.
+          .filter(
+            (key) =>
+              name !== "ProductNode" ||
+              !["attributes", "gallery", "defaults", "icon"].includes(key),
+          )
+          .sort(),
+        name,
+      );
+  }
+  // DG-338 (contract 1.7.0): a listed product's icon document, as the reader may see it, is
+  // additive: optional, a ProductAsset or null.
+  for (const name of ["ProductNode", "ProjectProduct"]) {
+    assert.deepEqual(
+      schemas[name].properties.icon.anyOf,
+      [{ $ref: "#/components/schemas/ProductAsset" }, { type: "null" }],
+      name,
+    );
+    assert.equal(schemas[name].required.includes("icon"), false, name);
+  }
+  assert.equal(
+    schemas.Folder.properties.product.$ref,
+    "#/components/schemas/FolderProduct",
+  );
+  // A reader of the publication alone gets no ETag (no draft version).
+  assert.deepEqual(schemas.ProductResolved.properties.etag.anyOf[1], {
+    type: "null",
+  });
+  const node = {
+    folderId: sample,
+    documentId: sample,
+    name: "Atlas",
+    slug: "atlas",
+    summary: null,
+    iconDocumentId: null,
+    iconCatalog: null,
+    catalog: null,
+    childCount: 0,
+    children: [],
+  };
+  validateManagedModel("ProductTree", {
+    tree: [
+      { ...node, childCount: 1, children: [node] },
+      { folderId: sample, name: "Group", group: true, children: [node] },
+    ],
+  });
+  assert.throws(() =>
+    validateManagedModel("ProductTree", {
+      tree: [{ folderId: sample, name: "Group", group: false, children: [] }],
+    }),
+  );
+  // DG-314: `include` adds attributes, gallery and defaults, each closed.
+  const included = {
+    ...node,
+    attributes: { tier: "gold", regions: ["EU", 2, true] },
+    gallery: [sample],
+    defaults: {
+      icon: sample,
+      illustration: null,
+      documentation: null,
+      presentation: null,
+    },
+  };
+  validateManagedModel("ProductTree", { tree: [included] });
+  for (const bad of [
+    { ...included, attributes: { Tier: "gold" } },
+    { ...included, attributes: { tier: { nested: true } } },
+    { ...included, gallery: ["ws/" + sample] },
+    { ...included, defaults: { icon: sample } },
+    { ...included, defaults: { ...included.defaults, people: null } },
+  ])
+    assert.throws(
+      () => validateManagedModel("ProductTree", { tree: [bad] }),
+      JSON.stringify(bad),
+    );
+  // The requests bound their shape only: the server checks every value.
+  validateManagedModel("SetProductAttributes", {
+    attributes: { "Bad Key": { nested: true }, x: null },
+    merge: true,
+    dryRun: false,
+  });
+  for (const bad of [
+    {},
+    { attributes: [] },
+    { attributes: {}, extra: 1 },
+    { attributes: {}, merge: "yes" },
+  ])
+    assert.throws(() => validateManagedModel("SetProductAttributes", bad));
+  validateManagedModel("SetProductCatalog", { catalog: null, dryRun: true });
+  for (const bad of [
+    {},
+    { catalog: "" },
+    { catalog: 1 },
+    { catalog: null, x: 1 },
+  ])
+    assert.throws(() => validateManagedModel("SetProductCatalog", bad));
+  // DG-311: a catalog entry icon is `iconCatalog`, beside a null
+  // iconDocumentId; only catalog/<vendor>/<entry>, and the key is required.
+  validateManagedModel("ProductTree", {
+    tree: [{ ...node, iconCatalog: "catalog/acme/acme-sense" }],
+  });
+  for (const bad of [
+    { ...node, iconCatalog: "foo/bar" },
+    { ...node, iconCatalog: "catalog/acme/platform/mcp-server" },
+    { ...node, iconCatalog: "ws/" + sample },
+    { ...node, iconCatalog: undefined },
+  ])
+    assert.throws(
+      () =>
+        validateManagedModel("ProductTree", {
+          tree: [JSON.parse(JSON.stringify(bad))],
+        }),
+      JSON.stringify(bad),
+    );
+  for (const name of ["FolderProfile", "FolderProduct", "ProductNode"])
+    assert.ok(schemas[name].required.includes("iconCatalog"), name);
+  assert.ok(
+    schemas.ProductResolved.properties.product.required.includes("iconCatalog"),
+  );
+  // DG-258 (RS-22 contract §6): the uses page, its frozen query and shapes.
+  assert.deepEqual(
+    byId("listProductUses")
+      .parameters.map(resolve)
+      .map((item) => item.name)
+      .sort(),
+    ["cursor", "documentId", "limit", "subproducts", "via"],
+  );
+  assert.equal(
+    body(byId("listProductUses"), "200"),
+    "#/components/schemas/ProductUses",
+  );
+  for (const name of ["ProductUseEntry", "ProductUseCounts", "ProductUseCount"])
+    assert.deepEqual(
+      [...schemas[name].required].sort(),
+      Object.keys(schemas[name].properties).sort(),
+      name,
+    );
+  assert.deepEqual(schemas.ProductUses.required, ["items", "nextCursor"]);
+  const use = {
+    documentId: sample,
+    kind: "diagram",
+    title: "Flow",
+    latest: true,
+    published: false,
+    via: "catalog",
+    productDocumentId: sample,
+  };
+  const counts = {
+    product: { count: 0, capped: false },
+    catalog: { count: 1, capped: false },
+    asset: { count: 100, capped: true },
+  };
+  validateManagedModel("ProductUses", {
+    items: [use],
+    nextCursor: null,
+    counts,
+  });
+  validateManagedModel("ProductUses", { items: [use], nextCursor: "c" });
+  for (const bad of [
+    { items: [{ ...use, via: "project" }], nextCursor: null },
+    { items: [{ ...use, productDocumentId: undefined }], nextCursor: null },
+    { items: [], nextCursor: null, counts: { ...counts, asset: undefined } },
+    {
+      items: [],
+      nextCursor: null,
+      counts: { ...counts, asset: { count: 101, capped: true } },
+    },
+  ])
+    assert.throws(() =>
+      validateManagedModel("ProductUses", JSON.parse(JSON.stringify(bad))),
+    );
+  // DG-257 (RS-22 contract §6): the edit bodies, closed, every key required
+  // (DG-311: SetProductDefault's `documentId` and `catalog` are one of two).
+  for (const name of new Set(Object.values(PRODUCT_EDITS))) {
+    assert.equal(schemas[name].additionalProperties, false, name);
+    if (name === "SetProductDefault") {
+      assert.deepEqual(schemas[name].required, ["kind"]);
+      assert.deepEqual(
+        schemas[name].oneOf.map((branch) => branch.required),
+        [["documentId"], ["catalog"]],
+      );
+      continue;
+    }
+    // DG-314: `merge` and `dryRun` are optional flags (default false).
+    assert.deepEqual(
+      [...schemas[name].required].sort(),
+      Object.keys(schemas[name].properties)
+        .filter((key) => !["merge", "dryRun"].includes(key))
+        .sort(),
+      name,
+    );
+  }
+  assert.deepEqual(schemas.SetProductDefault.properties.kind.enum, [
+    "icon",
+    "illustration",
+    "documentation",
+    "presentation",
+  ]);
+  validateManagedModel("SetProductDefault", {
+    kind: "icon",
+    documentId: sample,
+  });
+  validateManagedModel("SetProductDefault", {
+    kind: "presentation",
+    documentId: null,
+  });
+  // DG-311: the icon may name a catalog entry instead of an asset.
+  validateManagedModel("SetProductDefault", {
+    kind: "icon",
+    catalog: "catalog/acme/acme-sense",
+  });
+  validateManagedModel("SetProductPeople", {
+    category: "product-manager",
+    subjects: [sample],
+  });
+  validateManagedModel("SetProductPeople", {
+    category: "partner-manager",
+    subjects: [],
+  });
+  // DG-257: a person chosen from the directory, beside a subject id.
+  validateManagedModel("SetProductPeople", {
+    category: "specialist",
+    subjects: [sample, { type: "user", tenantId: sample, objectId: sample }],
+  });
+  validateManagedModel("SetProductDocuments", { documentIds: [sample] });
+  validateManagedModel("SetProductDocuments", { documentIds: [] });
+  for (const [name, bad] of [
+    ["SetProductDefault", { kind: "logo", documentId: sample }],
+    ["SetProductDefault", { kind: "icon" }],
+    ["SetProductDefault", { kind: "icon", documentId: "x", extra: 1 }],
+    // DG-311: catalog only for the icon, never beside documentId, and
+    // only catalog/<vendor>/<entry>.
+    ["SetProductDefault", { kind: "illustration", catalog: "catalog/a/b" }],
+    [
+      "SetProductDefault",
+      { kind: "icon", documentId: sample, catalog: "catalog/a/b" },
+    ],
+    [
+      "SetProductDefault",
+      { kind: "icon", documentId: null, catalog: "catalog/a/b" },
+    ],
+    ["SetProductDefault", { kind: "icon", catalog: "foo/bar" }],
+    ["SetProductDefault", { kind: "icon", catalog: "catalog/a/b/c" }],
+    ["SetProductDefault", { kind: "icon", catalog: "catalog/A/b" }],
+    ["SetProductDefault", { kind: "icon", catalog: null }],
+    ["SetProductPeople", { category: "Product", subjects: [] }],
+    ["SetProductPeople", { category: "a".repeat(33), subjects: [] }],
+    ["SetProductPeople", { category: "pm", subjects: ["a", "a"] }],
+    ["SetProductPeople", { category: "pm", subjects: [""] }],
+    ["SetProductPeople", { category: "pm", subjects: [{ type: "user" }] }],
+    [
+      "SetProductPeople",
+      {
+        category: "pm",
+        subjects: [{ type: "group", tenantId: sample, objectId: sample }],
+      },
+    ],
+    [
+      "SetProductPeople",
+      {
+        category: "pm",
+        subjects: Array.from({ length: 65 }, (_, i) => `${i}`),
+      },
+    ],
+    ["SetProductDocuments", { documentIds: [sample, sample] }],
+    [
+      "SetProductDocuments",
+      {
+        documentIds: Array.from(
+          { length: 257 },
+          (_, i) => `${sample.slice(0, -3)}${String(i).padStart(3, "0")}`,
+        ),
+      },
+    ],
+    ["SetProductDocuments", {}],
+  ])
+    assert.throws(() => validateManagedModel(name, bad), name);
+});
+
+/** The project routes DG-261 and DG-262 added; every other one is DG-260's. */
+const PROJECT_WORK_ITEMS = {
+  "PUT /api/v1/projects/{documentId}/stage": "DG-261",
+  "PUT /api/v1/projects/{documentId}/contributors": "DG-262",
+  "PUT /api/v1/projects/{documentId}/owner": "DG-262",
+  "GET /api/v1/projects/{documentId}/applications": "DG-262",
+  "POST /api/v1/projects/{documentId}/applications": "DG-262",
+  "POST /api/v1/projects/{documentId}/applications/{applicationId}/decision":
+    "DG-262",
+  "PUT /api/v1/projects/{documentId}/follow": "DG-262",
+  "DELETE /api/v1/projects/{documentId}/follow": "DG-262",
+};
+/** The project writes that answer the project file's new ETag (If-Match). */
+const PROJECT_IF_MATCH = new Set([
+  "PUT /api/v1/projects/{documentId}",
+  "PUT /api/v1/projects/{documentId}/stage",
+  "PUT /api/v1/projects/{documentId}/contributors",
+  "PUT /api/v1/projects/{documentId}/owner",
+]);
+/** The project operations without a request body (reads and follows). */
+const PROJECT_BODYLESS = new Set([
+  "PUT /api/v1/projects/{documentId}/follow",
+  "DELETE /api/v1/projects/{documentId}/follow",
+]);
+
+test("DG-260/261/262 project operations: mounted, closed shapes and preconditions", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const projectOps = operations.filter((op) =>
+    op.path.startsWith("/api/v1/projects"),
+  );
+  assert.deepEqual(
+    projectOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(PROJECT_ROUTES).sort(),
+  );
+  for (const op of projectOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], PROJECT_WORK_ITEMS[key] ?? "DG-260", key);
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, PROJECT_ROUTES[key], key);
+    const names = op.parameters.map(resolve).map((item) => item.name);
+    // Only the PUTs that save the project file take If-Match; the reads
+    // and the follows take no body.
+    assert.equal(names.includes("If-Match"), PROJECT_IF_MATCH.has(key), key);
+    const body = op.method !== "get" && !PROJECT_BODYLESS.has(key);
+    assert.equal(Boolean(op.requestBody), body, key);
+    assert.equal(route.maxBodyBytes !== undefined, body, key);
+    // Every write is a cookie session write: CSRF and Origin.
+    if (op.method !== "get")
+      assert.ok(
+        names.includes("X-CSRF-Token") && names.includes("Origin"),
+        key,
+      );
+  }
+  const list = projectOps.find((op) => op.operationId === "listProjects");
+  assert.deepEqual(
+    list.parameters
+      .map(resolve)
+      .map((item) => item.name)
+      .sort(),
+    [
+      "archived",
+      "cursor",
+      "limit",
+      "owner",
+      "product",
+      "q",
+      "scope",
+      "stage",
+      "tag",
+      "type",
+    ],
+  );
+  assert.equal(
+    list.responses["200"].content["application/json"].schema.$ref,
+    "#/components/schemas/ProjectPage",
+  );
+  const create = projectOps.find((op) => op.operationId === "createProject");
+  assert.ok(create.responses["201"].headers.ETag);
+  assert.deepEqual(schemas.ProjectCreated.required, ["folder", "document"]);
+  assert.deepEqual(schemas.CreateProject.required, [
+    "parentFolderId",
+    "name",
+    "slug",
+    "type",
+  ]);
+  // contributors and stage are written by their own flows (DG-261, DG-262).
+  assert.equal(schemas.SetProject.additionalProperties, false);
+  assert.ok(!("contributors" in schemas.SetProject.properties));
+  assert.ok(!("stage" in schemas.SetProject.properties));
+  assert.equal(schemas.SetProject.minProperties, 1);
+  // DG-261: the stage move is its own closed body; reason only with archived.
+  const stage = projectOps.find((op) => op.operationId === "setProjectStage");
+  assert.equal(
+    stage.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/SetProjectStage",
+  );
+  assert.equal(
+    stage.responses["200"].content["application/json"].schema.$ref,
+    "#/components/schemas/ProjectResolved",
+  );
+  assert.ok(stage.responses["200"].headers.ETag);
+  for (const status of ["400", "403", "404", "412", "428"])
+    assert.ok(stage.responses[status], status);
+  assert.equal(schemas.SetProjectStage.additionalProperties, false);
+  assert.deepEqual(schemas.SetProjectStage.required, ["stage"]);
+  assert.deepEqual(schemas.SetProjectStage.properties.stage.enum, [
+    "planning",
+    "building",
+    "testing",
+    "released",
+    "archived",
+  ]);
+  assert.equal(schemas.SetProjectStage.properties.reason.maxLength, 500);
+  for (const name of [
+    "ProjectCard",
+    "ProjectResolved",
+    "ProductAsset",
+    "ProductPicture",
+  ]) {
+    assert.equal(schemas[name].additionalProperties, false, name);
+    assert.deepEqual(
+      [...schemas[name].required].sort(),
+      Object.keys(schemas[name].properties).sort(),
+      name,
+    );
+  }
+  // A reader of the publication alone gets no ETag (no draft version).
+  assert.deepEqual(schemas.ProjectCard.properties.etag.anyOf[1], {
+    type: "null",
+  });
+  assert.deepEqual(schemas.ProjectResolved.properties.etag.anyOf[1], {
+    type: "null",
+  });
+  // DG-262: the open applications (managers only), follows and people.
+  assert.equal(
+    schemas.ProjectResolved.properties.applications.properties.open.items.$ref,
+    "#/components/schemas/Application",
+  );
+  assert.equal(
+    schemas.ProjectResolved.properties.applications.properties.open.maxItems,
+    1000,
+  );
+  // The list's card says whether the caller follows, so the board's Follow
+  // shows it; a read-only card (the ::project embed) has null.
+  assert.deepEqual(schemas.ProjectCard.properties.following.anyOf, [
+    { type: "boolean" },
+    { type: "null" },
+  ]);
+  assert.ok(schemas.ProjectResolved.required.includes("following"));
+  for (const name of [
+    "Application",
+    "ApplicationList",
+    "ApplyToProject",
+    "DecideApplication",
+    "SetProjectContributors",
+    "SetProjectOwner",
+    "ProjectFollow",
+    "AddProjectRelease",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+  assert.deepEqual(schemas.ApplicationList.required, ["items", "nextCursor"]);
+  assert.deepEqual(schemas.ApplicationList.properties.nextCursor, {
+    type: "null",
+    description: schemas.ApplicationList.properties.nextCursor.description,
+  });
+  assert.deepEqual(
+    [...schemas.Application.required].sort(),
+    Object.keys(schemas.Application.properties).sort(),
+  );
+  assert.deepEqual(schemas.DecideApplication.properties.decision.enum, [
+    "approve",
+    "decline",
+    "withdraw",
+  ]);
+  assert.equal(schemas.ApplyToProject.properties.note.maxLength, 1000);
+  assert.deepEqual(schemas.SetProjectOwner.required, ["subject"]);
+  assert.equal(
+    schemas.SetProjectContributors.properties.subjects.uniqueItems,
+    true,
+  );
+  // A project person is a subject id or a colleague chosen from the directory.
+  const someone = "4b3c1d2e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
+  const chosen = { type: "user", tenantId: someone, objectId: someone };
+  validateManagedModel("SetProjectContributors", {
+    subjects: [someone, chosen],
+  });
+  validateManagedModel("SetProjectOwner", { subject: someone });
+  validateManagedModel("SetProjectOwner", { subject: chosen });
+  for (const [name, bad] of [
+    ["SetProjectContributors", { subjects: ["nope"] }],
+    ["SetProjectContributors", { subjects: [someone, someone] }],
+    ["SetProjectContributors", { subjects: [chosen, chosen] }],
+    ["SetProjectContributors", { subjects: [{ type: "user" }] }],
+    ["SetProjectOwner", { subject: { ...chosen, type: "group" } }],
+    ["SetProjectOwner", { subject: { ...chosen, extra: 1 } }],
+  ])
+    assert.throws(
+      () => validateManagedModel(name, bad),
+      undefined,
+      JSON.stringify(bad),
+    );
+  const op = (id) => projectOps.find((item) => item.operationId === id);
+  const json = (response) => response.content["application/json"].schema.$ref;
+  assert.equal(
+    json(op("applyToProject").responses["201"]),
+    "#/components/schemas/Application",
+  );
+  assert.equal(
+    json(op("decideApplication").responses["200"]),
+    "#/components/schemas/Application",
+  );
+  assert.equal(
+    json(op("listApplications").responses["200"]),
+    "#/components/schemas/ApplicationList",
+  );
+  for (const id of ["followProject", "unfollowProject"])
+    assert.equal(
+      json(op(id).responses["200"]),
+      "#/components/schemas/ProjectFollow",
+      id,
+    );
+  for (const id of ["setProjectContributors", "setProjectOwner"]) {
+    assert.equal(
+      json(op(id).responses["200"]),
+      "#/components/schemas/ProjectResolved",
+      id,
+    );
+    assert.ok(op(id).responses["200"].headers.ETag, id);
+  }
+  assert.equal(
+    projectOps.find((op) => op.operationId === "listProjectUses").responses[
+      "200"
+    ].content["application/json"].schema.$ref,
+    "#/components/schemas/DocumentUsedIn",
+  );
+});
+
+const LOCK_ROUTES = {
+  "GET /api/v1/documents/{documentId}/lock": "document-lock-read",
+  "POST /api/v1/documents/{documentId}/lock": "document-lock-acquire",
+  "DELETE /api/v1/documents/{documentId}/lock": "document-lock-release",
+  "POST /api/v1/documents/{documentId}/lock/takeover-request":
+    "document-lock-takeover-request",
+  "POST /api/v1/documents/{documentId}/lock/answer": "document-lock-answer",
+  "POST /api/v1/documents/{documentId}/lock/takeover": "document-lock-takeover",
+};
+
+test("DG-204 draft lock operations: mounted, session only, closed shapes, and the locked refusal", async () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const lockOps = operations.filter((op) => op["x-work-item"] === "DG-204");
+  assert.deepEqual(
+    lockOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(LOCK_ROUTES).sort(),
+  );
+  for (const op of lockOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.equal(
+      op["x-authorization-action"],
+      op.method === "get" ? "document.read" : "document.write",
+      key,
+    );
+    assert.match(op.description, /Browser session only/, key);
+    assert.match(op.description, /404 not-found/, key);
+    assert.match(op.description, /before migration 043/, key);
+    if (op.method !== "get") {
+      assert.match(op.description, /403 forbidden/, key);
+      assert.ok(op.responses["403"], key);
+      assert.ok(op.responses["409"], key);
+    }
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, LOCK_ROUTES[key], key);
+    if (op.method === "delete") assert.ok(op.responses["204"], key);
+    else
+      assert.deepEqual(
+        op.responses["200"].content["application/json"].schema,
+        { $ref: "#/components/schemas/DocumentLock" },
+        key,
+      );
+  }
+  // Only the answer has a body: the explicit hand-over decision.
+  assert.deepEqual(
+    lockOps.filter((op) => op.requestBody).map((op) => op.operationId),
+    ["answerDocumentLockTakeover"],
+  );
+  assert.equal(
+    managedRoute(`/api/v1/documents/${sample}/lock/answer`, "POST")
+      .maxBodyBytes,
+    1024,
+  );
+  for (const key of Object.keys(LOCK_ROUTES).filter(
+    (k) => !k.endsWith("/answer"),
+  )) {
+    const [method, path] = key.split(" ");
+    assert.equal(
+      managedRoute(path.replace(/\{[^}]+\}/g, sample), method).maxBodyBytes,
+      undefined,
+      key,
+    );
+  }
+  assert.deepEqual(schemas.DocumentLockAnswer.required, [
+    "requestedBy",
+    "handOver",
+  ]);
+  assert.equal(schemas.DocumentLockAnswer.additionalProperties, false);
+
+  // The payload the services return validates, and nothing else does.
+  const person = (id) => ({ id, displayName: "Ada", markerColor: 2 });
+  const held = {
+    documentId: sample,
+    holder: person(sample),
+    mine: true,
+    acquiredAt: "2026-10-25T10:00:00.000Z",
+    heartbeatAt: "2026-10-25T10:00:20.000Z",
+    expiresAt: "2026-10-25T10:02:20.000Z",
+    takeoverRequest: {
+      requestedBy: person("1b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30"),
+      requestedAt: "2026-10-25T10:00:10.000Z",
+    },
+    viewers: [{ ...person(sample), seenAt: "2026-10-25T10:00:20.000Z" }],
+    heartbeatSeconds: LOCK_TIMING.heartbeatSeconds,
+    expirySeconds: LOCK_TIMING.expirySeconds,
+  };
+  validateManagedModel("DocumentLock", held);
+  validateManagedModel("DocumentLock", {
+    ...held,
+    holder: null,
+    mine: false,
+    acquiredAt: null,
+    heartbeatAt: null,
+    expiresAt: null,
+    takeoverRequest: null,
+    viewers: [],
+  });
+  assert.throws(() =>
+    validateManagedModel("DocumentLock", { ...held, holderId: sample }),
+  );
+  assert.throws(() =>
+    validateManagedModel("DocumentLock", { ...held, expirySeconds: 60 }),
+  );
+  assert.equal(LOCK_TIMING.heartbeatSeconds, 20);
+  assert.equal(LOCK_TIMING.expirySeconds, 120);
+
+  // `locked` is a published 409 code.
+  assert.match(
+    schemas.Error.properties.code.description,
+    /409 locked when another person holds the document's live draft lock/,
+  );
+
+  const doc = await readFile(
+    new URL("../../docs/managed-platform-contract.md", import.meta.url),
+    "utf8",
+  );
+  const section = doc.slice(doc.indexOf("\n## Draft lock and presence"));
+  assert.ok(section.length > 30, "Draft lock section");
+  for (const op of lockOps)
+    assert.ok(section.includes(`\`${op.operationId}\``), op.operationId);
+  assert.ok(section.includes("409 `locked`"));
+});
+
+test("DG-110 component operations: implemented, authorized, and the local REST inventory names them", () => {
+  const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
+  const expected = {
+    getComponentStatus: ["get", "document.read"],
+    listComponentMatches: ["get", "document.read"],
+    linkComponentCatalog: ["post", "component.write"],
+    previewComponentReplacements: ["get", "reference.read"],
+    replaceComponentOccurrences: ["post", "component.write"],
+  };
+  for (const [id, [method, action]] of Object.entries(expected)) {
+    const op = byId[id];
+    assert.ok(op, id);
+    assert.equal(op.method, method, id);
+    assert.equal(op["x-status"], "implemented", id);
+    assert.equal(op["x-authorization-action"], action, id);
+    assert.equal(op["x-work-item"], "DG-110", id);
+  }
+  // Link is a conditional write; replace carries per-document revisions instead.
+  const header = (op, name) =>
+    op.parameters.map(resolve).find((p) => p.name === name);
+  assert.ok(header(byId.linkComponentCatalog, "If-Match")?.required);
+  assert.equal(header(byId.replaceComponentOccurrences, "If-Match"), undefined);
+  assert.equal(
+    header(byId.replaceComponentOccurrences, "Idempotency-Key"),
+    undefined,
+  );
+  // The DG-75 diagram-insertion operation is a different command and stays unmounted.
+  assert.equal(byId.linkComponent["x-status"], "target-only");
+  // Every local component REST route now names a hosted operation; publication
+  // stays proposal plus approval (no direct publication operation exists).
+  const rest = inventory.filter(
+    (entry) =>
+      entry.transport === "rest" &&
+      entry.operation.includes("/api/workspace/components/"),
+  );
+  assert.equal(rest.length, 7);
+  for (const entry of rest)
+    assert.equal(entry.status, "implemented", entry.operation);
+  const publish = rest.find((entry) => entry.operation.endsWith("/publish"));
+  assert.match(publish.target, /submitProposal then approveProposal/);
+  assert.equal(
+    operations.some(
+      (op) =>
+        /publish/i.test(op.operationId) &&
+        op.method === "post" &&
+        op.path.includes("/component"),
+    ),
+    false,
+  );
+  // DG-112 step 3: the hosted MCP endpoint offers every local component tool.
+  const componentTools = inventory.filter(
+    (e) => e.transport === "mcp-tool" && e.operation.startsWith("component_"),
+  );
+  assert.equal(componentTools.length, 7);
+  for (const entry of componentTools)
+    assert.equal(entry.status, "implemented", entry.operation);
+});
+
+// DG-108: local mode's `/api/catalog/*` API, served from the hosted database catalog because the
+// browser app already speaks it. It is not part of the `/api/v1` contract, so the test above
+// (which walks the contract's operations) cannot see it; this test enumerates the family so a
+// route cannot join it unreviewed, and keeps every contract rule intact for everything else.
+test("the /api/catalog family is an explicit, enumerated exception to the contract routes", () => {
+  const CATALOG_FAMILY = [
+    "DELETE /api/catalog/entry",
+    "GET /api/catalog/all",
+    "GET /api/catalog/design",
+    "GET /api/catalog/design-art/{slug}/{file}",
+    "GET /api/catalog/documentation",
+    "GET /api/catalog/revision",
+    "POST /api/catalog/design/piece",
+    "POST /api/catalog/design/retire",
+    "POST /api/catalog/design/undo",
+    "POST /api/catalog/entry",
+    "POST /api/catalog/folders",
+    "POST /api/catalog/image",
+    "PUT /api/catalog/design/art",
+    "PUT /api/catalog/design/layout",
+    "PUT /api/catalog/documentation",
+    "PUT /api/catalog/entry",
+  ];
+  assert.deepEqual(
+    catalogRoutes.map((route) => `${route.method} ${route.path}`).sort(),
+    CATALOG_FAMILY,
+  );
+  for (const entry of CATALOG_FAMILY) {
+    const [method, path] = entry.split(" ");
+    const concrete = path
+      .replace("{slug}", "streak-light")
+      .replace("{file}", `${"a".repeat(64)}.svg`);
+    assert.ok(managedRoute(concrete, method), `${entry} is mounted`);
+    assert.ok(
+      !operations.some((op) => op.path === path),
+      `${entry} is not a contract operation`,
+    );
+  }
+  // Nothing else under /api/catalog is mounted, and no contract path lives there.
+  assert.equal(managedRoute("/api/catalog/other", "GET"), undefined);
+  assert.equal(managedRoute("/api/catalog/all", "POST"), undefined);
+  assert.ok(operations.every((op) => !op.path.startsWith("/api/catalog")));
+});
+
+// Personal profile: `/api/me/*` and `/api/avatars/*` serve the browser app only (Settings, sidebar,
+// Home); like the catalog family they are an enumerated exception, not `/api/v1` operations.
+test("the profile family is an explicit, enumerated exception to the contract routes", () => {
+  const PROFILE_FAMILY = [
+    "DELETE /api/me/avatar",
+    "GET /api/avatars/{subjectId}",
+    "GET /api/me/profile",
+    "PUT /api/me/avatar",
+    "PUT /api/me/profile",
+  ];
+  assert.deepEqual(
+    profileRoutes.map((route) => `${route.method} ${route.path}`).sort(),
+    PROFILE_FAMILY,
+  );
+  for (const entry of PROFILE_FAMILY) {
+    const [method, path] = entry.split(" ");
+    const concrete = path.replace(
+      "{subjectId}",
+      "0".repeat(8) + "-0000-4000-8000-" + "0".repeat(12),
+    );
+    assert.ok(managedRoute(concrete, method), `${entry} is mounted`);
+    assert.ok(
+      !operations.some((op) => op.path === path),
+      `${entry} is not a contract operation`,
+    );
+  }
+  assert.equal(managedRoute("/api/me/other", "GET"), undefined);
+  assert.equal(managedRoute("/api/me/profile", "POST"), undefined);
+  assert.ok(
+    operations.every(
+      (op) =>
+        !op.path.startsWith("/api/me") && !op.path.startsWith("/api/avatars"),
+    ),
+  );
+});
+
+test("error codes include the cursor and CSRF refusals the server emits", () => {
+  const description = schemas.Error.properties.code.description;
+  for (const code of [
+    "400 invalid-request",
+    "400 invalid-cursor",
+    "401 authentication-required",
+    "403 csrf-invalid",
+    "404 not-found",
+    "409 conflict",
+    "412 precondition-failed",
+    "413 request-too-large",
+    "422 validation-failed",
+    "428 precondition-required",
+    "429 capacity-exceeded",
+    "503 service-unavailable",
+    "503 session-read-only",
+  ])
+    assert.ok(description.includes(code), code);
+});
+
+test("the read-only grace refusal is published as 503 session-read-only", async () => {
+  const { publicError } =
+    await import("../../server/managed/routes/transport.mjs");
+  const { IdentityError } =
+    await import("../../server/managed/identity-errors.mjs");
+  const { requireSessionAccess } =
+    await import("../../server/managed/service-context.mjs");
+  const writeTx = { write: () => {} };
+  const readTx = {
+    write: () => {
+      throw Object.assign(new Error(), { code: "read-only-transaction" });
+    },
+  };
+  const graceActor = { writableUntil: 1000 };
+  // Reads pass in grace; a mutation is refused with the distinct code only.
+  requireSessionAccess(readTx, graceActor, 2000);
+  const refusal = (() => {
+    try {
+      requireSessionAccess(writeTx, graceActor, 2000);
+    } catch (error) {
+      return error;
+    }
+  })();
+  assert.ok(refusal instanceof IdentityError);
+  assert.equal(refusal.code, "session-read-only");
+  assert.equal(refusal.status, 503);
+  // The error carries no evidence time, cause or other detail.
+  assert.deepEqual(
+    Object.keys(refusal).sort(),
+    ["code", "name", "status"].sort(),
+  );
+  assert.equal(refusal.message, "session-read-only");
+  assert.deepEqual(publicError(refusal), {
+    status: 503,
+    code: "session-read-only",
+    message: "The session is read-only until identity can be verified again.",
+  });
+  // A real identity outage keeps the generic code; its sentence names the directory
+  // (owner report 2026-10-21).
+  assert.deepEqual(publicError(new IdentityError("identity-unavailable")), {
+    status: 503,
+    code: "service-unavailable",
+    message:
+      "Atlas could not reach the Microsoft directory. Try again in a moment.",
+  });
+  // Full access is unaffected.
+  requireSessionAccess(writeTx, { writableUntil: 3000 }, 2000);
+});
+
+test("errors and foundation payloads preserve precise fail-closed contract", () => {
+  assert.deepEqual(schemas.Error.required, ["error", "code", "requestId"]);
+  assert.equal(schemas.Error.additionalProperties, false);
+  for (const op of operations) {
+    for (const [code, raw] of Object.entries(op.responses)) {
+      const response = resolve(raw);
+      if (op.method === "head") assert.equal(response.content, undefined);
+      else if (Number(code) >= 400)
+        assert.deepEqual(response.content["application/json"].schema, {
+          $ref: "#/components/schemas/Error",
+        });
+    }
+  }
+  assert.deepEqual(schemas.Version.required, [
+    "version",
+    "mode",
+    "releaseVersion",
+    "releaseCommit",
+  ]);
+  assert.equal(schemas.Version.properties.version.const, 1);
+  assert.equal(schemas.Live.properties.status.const, "live");
+  assert.equal(schemas.Ready.properties.status.const, "ready");
+  // Readiness names the hosted MCP state (the operator switch), nothing more.
+  assert.deepEqual(schemas.Ready.required, ["status", "mode", "mcp"]);
+  assert.deepEqual(schemas.Ready.properties.mcp.enum, ["disabled", "enabled"]);
+  assert.equal(schemas.Ready.additionalProperties, false);
+  assert.equal(
+    resolve(contract.paths["/api/session"].get.responses[401]).content[
+      "application/json"
+    ].example.code,
+    "authentication-required",
+  );
+  assert.match(
+    contract.paths["/health/ready"].get.description,
+    /identity, policy and store/i,
+  );
+  assert.match(contract.paths["/health/ready"].get.description, /exactly true/);
+});
+
+test("existing aggregate mutations cannot omit revision preconditions; approval is idempotent", () => {
+  const guarded = [
+    "setFolderGrants",
+    "deleteFolder",
+    "renameFolder",
+    "renameDocument",
+    "setDocumentOwner",
+    "movefolders",
+    "movedocuments",
+    "softDeleteDocument",
+    "saveRevision",
+    "restoreRevision",
+    "decideProposal",
+    "approveProposal",
+    "decideFolderPublication",
+    "approveFolderPublication",
+    "uploadAsset",
+    "recoverOwnership",
+    "linkComponent",
+  ];
+  for (const name of guarded) {
+    const op = operations.find((item) => item.operationId === name);
+    assert.ok(op, name);
+    assert.ok(
+      op.parameters
+        .map(resolve)
+        .some((item) => item.name === "If-Match" && item.required),
+      name,
+    );
+    assert.ok(op.responses[412] && op.responses[428], name);
+    assert.ok(op["x-precondition-resource"], name);
+  }
+  for (const name of ["SaveRevision", "RestoreRequest"])
+    assert.ok(schemas[name].required.includes("expectedRevisionId"));
+  const approval = operations.find(
+    (op) => op.operationId === "approveProposal",
+  );
+  assert.ok(
+    approval.parameters
+      .map(resolve)
+      .some((item) => item.name === "Idempotency-Key" && item.required),
+  );
+  assert.ok(schemas.ApproveRequest.required.includes("expectedPublicationId"));
+  assert.ok(schemas.ApproveRequest.required.includes("submittedRevisionId"));
+  assert.match(
+    contract.components.parameters.IdempotencyKey.description,
+    /tenant \+ actor \+ operation/,
+  );
+  assert.match(
+    contract.components.parameters.IdempotencyKey.description,
+    /current authorization/,
+  );
+  assert.ok(schemas.CreateProposal.required.includes("submittedDocumentId"));
+  // Exactly one target (DG-128): a document, or a Public folder for a new one.
+  assert.deepEqual(
+    schemas.CreateProposal.oneOf.map((branch) => branch.required),
+    [["targetDocumentId"], ["targetFolderId"]],
+  );
+  const proposal = {
+    submittedDocumentId: "00000000-0000-4000-8000-000000000001",
+    submittedRevisionId: "00000000-0000-4000-8000-000000000002",
+    expectedPublicationId: null,
+    summary: "Ready",
+  };
+  const target = "00000000-0000-4000-8000-000000000003";
+  validateManagedModel("CreateProposal", {
+    ...proposal,
+    targetDocumentId: target,
+  });
+  validateManagedModel("CreateProposal", {
+    ...proposal,
+    targetFolderId: target,
+  });
+  for (const body of [
+    proposal,
+    { ...proposal, targetDocumentId: target, targetFolderId: target },
+    {
+      ...proposal,
+      targetFolderId: target,
+      expectedPublicationId: "00000000-0000-4000-8000-000000000004",
+    },
+  ])
+    assert.throws(() => validateManagedModel("CreateProposal", body));
+});
+
+test("DG-58: a diagram download record takes its format and source, and nothing else", () => {
+  const source = "00000000-0000-4000-8000-000000000001";
+  for (const format of ["png", "svg", "html"])
+    for (const key of ["revisionId", "publicationId"])
+      validateManagedModel("CreateExportRecordRequest", {
+        acknowledgeUngoverned: true,
+        format,
+        [key]: source,
+      });
+  const picture = {
+    acknowledgeUngoverned: true,
+    format: "png",
+    revisionId: source,
+  };
+  for (const body of [
+    { ...picture, audience: "internal" },
+    { ...picture, parts: [] },
+    { ...picture, partsView: "pinned" },
+    { ...picture, publicationId: source },
+    { ...picture, format: "yaml" },
+    { ...picture, acknowledgeUngoverned: false },
+  ])
+    assert.throws(
+      () => validateManagedModel("CreateExportRecordRequest", body),
+      JSON.stringify(body),
+    );
+});
+
+test("local REST routes, MCP tools and protocol methods have managed action mappings", async () => {
+  const plugin = await readFile(
+    new URL("../../server/workspace-plugin.mjs", import.meta.url),
+    "utf8",
+  );
+  const workspace = plugin.slice(
+    plugin.indexOf("async function route("),
+    plugin.indexOf("async function catalogRoute("),
+  );
+  const catalog = plugin.slice(
+    plugin.indexOf("async function catalogRoute("),
+    plugin.indexOf("function watchCatalog("),
+  );
+  const routes = ["GET /api/session", "GET /viewer.template.json"];
+  for (const [source, prefix] of [
+    [workspace, "/api/workspace"],
+    [catalog, "/api/catalog"],
+  ]) {
+    for (const [, method, suffix] of source.matchAll(
+      /case "(GET|POST|PUT|DELETE|PATCH) ([^"]+)":/g,
+    ))
+      routes.push(`${method} ${prefix}${suffix}`);
+  }
+  assert.deepEqual(
+    inventory
+      .filter((entry) => entry.transport === "rest")
+      .map((entry) => entry.operation)
+      .sort(),
+    routes.sort(),
+  );
+  assert.deepEqual(
+    inventory
+      .filter((entry) => entry.transport === "mcp-tool")
+      .map((entry) => entry.operation)
+      .sort(),
+    createToolRegistry()
+      .list()
+      .map((tool) => tool.name)
+      .sort(),
+  );
+  const handler = await readFile(
+    new URL("../../server/mcp/handler.mjs", import.meta.url),
+    "utf8",
+  );
+  const methods = [...handler.matchAll(/case "([^"]+)":/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(
+    inventory
+      .filter((entry) => entry.transport === "mcp-protocol")
+      .map((entry) => entry.operation)
+      .sort(),
+    methods.sort(),
+  );
+  // What the hosted MCP endpoint offers of the local MCP surface: a local
+  // tool is implemented exactly when a managed tool of that name exists.
+  const managed = contract["x-managed-mcp"].tools.map((tool) => tool.name);
+  for (const entry of inventory) {
+    assert.ok(entry.actions.length);
+    for (const action of entry.actions)
+      assert.ok(actions[action], `${entry.operation}: ${action}`);
+    if (entry.transport.startsWith("mcp")) {
+      assert.ok(entry.actions.includes("mcp.connect"));
+      assert.ok(
+        ["implemented", "not-offered"].includes(entry.status),
+        entry.operation,
+      );
+    }
+    if (entry.transport === "mcp-tool")
+      assert.equal(
+        entry.status === "implemented",
+        managed.includes(entry.operation),
+        entry.operation,
+      );
+    // DG-112 step 3: prompts are offered; resources are not.
+    if (entry.transport === "mcp-protocol")
+      assert.equal(
+        entry.status === "implemented",
+        !/^resources\//.test(entry.operation),
+        entry.operation,
+      );
+    // A local REST route is implemented exactly when the managed server
+    // mounts the same method and path (the session and the DG-108 hosted
+    // catalog) or, for the DG-110 component routes only, when the mounted
+    // /api/v1 operations it names serve it; every other one stays
+    // target-only.
+    if (entry.transport === "rest") {
+      const [method, path] = entry.operation.split(" ");
+      const hosted = HOSTED_COMPONENT_ROUTES[entry.operation];
+      if (hosted)
+        for (const id of hosted) {
+          const op = operations.find((o) => o.operationId === id);
+          assert.equal(
+            op?.["x-status"],
+            "implemented",
+            `${entry.operation}: ${id}`,
+          );
+          assert.ok(entry.target.includes(id), `${entry.operation}: ${id}`);
+        }
+      assert.equal(
+        entry.status,
+        managedRoute(path, method) || hosted ? "implemented" : "target-only",
+        entry.operation,
+      );
+    }
+  }
+  assert.deepEqual(
+    Object.keys(HOSTED_COMPONENT_ROUTES).sort(),
+    inventory
+      .filter((entry) =>
+        entry.operation.includes(" /api/workspace/components/"),
+      )
+      .map((entry) => entry.operation)
+      .sort(),
+  );
+});
+
+test("personal API keys: the contract is exactly the mounted routes, models and action", () => {
+  for (const [name, model] of Object.entries(API_KEY_SCHEMAS))
+    assert.deepEqual(schemas[name], model, name);
+  const keyOperations = operations.filter((op) =>
+    API_KEY_ACTIONS.includes(op["x-authorization-action"]),
+  );
+  assert.deepEqual(
+    keyOperations.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    apiKeyRoutes.map((route) => `${route.method} ${route.path}`).sort(),
+  );
+  for (const op of keyOperations) {
+    const name = op.operationId,
+      parameters = op.parameters.map(resolve);
+    assert.equal(op["x-status"], "implemented", name);
+    assert.equal(op["x-work-item"], "DG-82", name);
+    assert.equal(op["x-policy-gate"], "G-HOSTED-MCP", name);
+    // A browser session manages keys; the /api routes never take a key.
+    assert.deepEqual(op.security, [{ managedSession: [] }], name);
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${name}: ${code}`);
+    for (const header of ["If-Match", "Idempotency-Key"])
+      assert.ok(
+        !parameters.some((p) => p.name === header),
+        `${name}: ${header}`,
+      );
+  }
+  const byId = Object.fromEntries(
+    keyOperations.map((op) => [op.operationId, op]),
+  );
+  assert.equal(resultSchema("listApiKeys"), "#/components/schemas/ApiKeyList");
+  assert.equal(
+    resultSchema("createApiKey", 201),
+    "#/components/schemas/CreatedApiKey",
+  );
+  assert.ok(
+    byId.createApiKey.responses[409] && byId.createApiKey.responses[413],
+  );
+  assert.deepEqual(
+    byId.createApiKey.requestBody.content["application/json"].schema,
+    { $ref: "#/components/schemas/CreateApiKeyRequest" },
+  );
+  assert.equal(byId.revokeApiKey.responses[204].content, undefined);
+  assert.deepEqual(actions["api-key.manage"].roles, ["employee"]);
+  for (const action of API_KEY_ACTIONS) {
+    assert.ok(!POLICY_ACTIONS.includes(action), action);
+    assert.ok(!Object.hasOwn(schemas.Capabilities.properties, action), action);
+  }
+  // The key is a bearer credential of the hosted MCP endpoint and of the allowlisted
+  // /api operations only.
+  assert.deepEqual(
+    {
+      type: contract.components.securitySchemes.personalApiKey.type,
+      scheme: contract.components.securitySchemes.personalApiKey.scheme,
+    },
+    { type: "http", scheme: "bearer" },
+  );
+  assert.deepEqual(
+    operations
+      .filter((op) => JSON.stringify(op.security).includes("personalApiKey"))
+      .map((op) => op.operationId)
+      .sort(),
+    [...PERSONAL_API_KEY_OPERATIONS].sort(),
+  );
+  for (const operationId of PERSONAL_API_KEY_OPERATIONS) {
+    const op = operations.find((item) => item.operationId === operationId);
+    assert.equal(op.method, "get", operationId);
+    assert.ok(op.responses[401], operationId);
+    assert.ok(op.responses[429], operationId);
+  }
+  assert.deepEqual(contract["x-managed-mcp"].security, [
+    { personalApiKey: [] },
+  ]);
+});
+
+test("hosted MCP: one endpoint outside the cookie API, with the server's versions, limits and tools", () => {
+  const mcp = contract["x-managed-mcp"];
+  assert.equal(mcp.status, "implemented");
+  assert.equal(mcp.workItem, "DG-82");
+  assert.equal(mcp.path, MCP_PATH);
+  // Not an OpenAPI path: no cookie, CSRF or Error body applies to it.
+  assert.equal(contract.paths[MCP_PATH], undefined);
+  assert.equal(managedRoute(MCP_PATH, "POST"), undefined);
+  assert.deepEqual(mcp.protocol.modern, [...MODERN_PROTOCOL_VERSIONS]);
+  assert.deepEqual(mcp.protocol.legacy, [...LEGACY_PROTOCOL_VERSIONS]);
+  assert.deepEqual(mcp.protocol.capabilities, {
+    tools: { listChanged: false },
+    prompts: { listChanged: false },
+  });
+  // The prompts the endpoint offers, with their arguments (DG-112 step 3).
+  assert.deepEqual(
+    mcp.prompts,
+    listPrompts().map(({ name, arguments: args }) => ({
+      name,
+      arguments: args.map((a) => a.name),
+    })),
+  );
+  assert.deepEqual(mcp.serverInfo, { ...SERVER_INFO });
+  assert.equal(mcp.limits.bodyBytes, MCP_BODY_BYTES);
+  assert.deepEqual(mcp.limits.rate, { ...DEFAULT_RATE_LIMIT });
+  // The operator switch (owner decision 2026-10-04): off by default, the
+  // configuration's variable, refused first with mcp-disabled.
+  const { note, ...operatorSwitch } = mcp.operatorSwitch;
+  assert.deepEqual(operatorSwitch, {
+    environment: MCP_ENVIRONMENT,
+    enabledValue: "true",
+    default: "disabled",
+    readiness: "mcp",
+    disabledCode: "mcp-disabled",
+  });
+  assert.match(note, /off by default/);
+  assert.match(note, /API key routes are unaffected/);
+  assert.match(mcp.requestOrder[0], /ATLAS_MCP_ENABLED.*503 mcp-disabled/);
+  const gate = contract["x-decision-gates"].find(
+    (item) => item.id === mcp.policyGate,
+  );
+  assert.equal(gate?.status, "open", "G-HOSTED-MCP sign-off is not recorded");
+  assert.match(gate.untilResolved, /not recorded/);
+  assert.match(
+    gate.untilResolved,
+    /ATLAS_MCP_ENABLED, which is off by default/,
+  );
+  // Every tool the endpoint offers with all optional adapters, in order.
+  const stub = {};
+  const offeredTools = createManagedTools({
+    reads: stub,
+    writes: stub,
+    history: stub,
+    deletions: stub,
+    // DG-299: catalog_area_get needs the personal adapter's catalogArea.
+    personal: { catalogArea() {} },
+    proposals: stub,
+    moves: stub,
+    folderPublications: stub,
+    admin: stub,
+    sessions: { read() {} },
+    validation: stub,
+    catalog: stub,
+    layout: stub,
+    components: stub,
+    // DG-144: the document tools need the reference adapter and the content
+    // engine's document flow helpers.
+    references: stub,
+    // DG-205: asset_stats needs the view services.
+    views: stub,
+    // DG-211: the comment tools need the comment adapter.
+    comments: stub,
+    // DG-260: the project tools need the project adapter.
+    projects: stub,
+    // DG-256/DG-258: the product tools need the product adapter, as the
+    // composition passes it; the documented list must name them too.
+    products: stub,
+    // DG-300: the Shared with me arrangement tools need its adapter.
+    sharedArrangement: stub,
+    // DG-313: image_create needs the image asset adapter's addImage.
+    images: stub,
+    // DG-315: document_copy needs the copy adapter.
+    copies: stub,
+    // DG-227: the story tools need the story contract, manifest and create.
+    stories: { contract() {}, manifest() {}, createStory() {} },
+    // DG-319: the tag tools need the tag adapter.
+    tags: stub,
+    flow: {
+      fromDirection() {},
+      placeholders() {},
+      fillPlaceholder() {},
+      outline() {},
+      blankDocument() {},
+    },
+  });
+  const offered = offeredTools.map((tool) => tool.name);
+  assert.deepEqual(
+    mcp.tools.map((tool) => tool.name),
+    offered,
+  );
+  const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
+  // Actions a tool checks beyond its operations' own: the documentId path of
+  // layout_report and diagram_render reads the stored revision under
+  // document.read.
+  const extraActions = {
+    illustration_build: ["session.read"],
+    illustration_validate: ["session.read"],
+    illustration_preview: ["session.read"],
+    layout_report: ["document.read"],
+    diagram_render: ["document.read"],
+    // DG-313: no HTTP twin; the image asset services authorize the create.
+    image_create: ["document.create"],
+  };
+  for (const tool of mcp.tools) {
+    // mcp.connect first, then each equivalent route's own action.
+    const expected = ["mcp.connect"];
+    for (const id of tool.operations) {
+      assert.ok(byId[id], `${tool.name}: ${id}`);
+      const action = byId[id]["x-authorization-action"];
+      if (!expected.includes(action)) expected.push(action);
+    }
+    expected.push(...(extraActions[tool.name] ?? []));
+    assert.deepEqual(tool.actions, expected, tool.name);
+    for (const action of tool.actions)
+      assert.ok(actions[action], `${tool.name}: ${action}`);
+  }
+  assert.deepEqual(
+    mcp.tools
+      .filter(
+        (tool) =>
+          tool.operations.length === 0 &&
+          !tool.browserRoutes &&
+          tool.actions.length === 1,
+      )
+      .map((t) => t.name),
+    // Static dialect facts: only the API key (mcp.connect), no service and no
+    // route. DG-334 adds tools_enable: it describes the tool groups and saves
+    // a selection on the request's own API key (api_keys.tool_groups), a
+    // listing preference with no route of its own that grants nothing.
+    // DG-333 (owner decision 2026-11-11): the guide facade replaced
+    // spec_guide in its place, with the same static nature.
+    [
+      "guide",
+      "spec_schema",
+      "diagram_kinds",
+      "authoring_capabilities",
+      "tools_enable",
+    ],
+  );
+  const catalogRead = mcp.tools.find((tool) => tool.name === "catalog_read");
+  assert.deepEqual(catalogRead.browserRoutes, ["GET /api/catalog/all"]);
+  assert.deepEqual(catalogRead.actions, ["mcp.connect"]);
+  assert.match(catalogRead.authorization, /rechecks the actor/);
+  assert.match(actions["mcp.connect"].condition, /personal API key/);
+  assert.match(actions["mcp.connect"].condition, /cookie never/);
+
+  // DG-334: every tool sits in exactly one group, the contract's group is the
+  // registry's, and the groups, default and budgets are the modules' own.
+  for (const tool of offeredTools) {
+    const entry = mcp.tools.find((item) => item.name === tool.name);
+    assert.ok(TOOL_GROUPS.includes(tool.group), tool.name);
+    assert.equal(entry.group, tool.group, tool.name);
+    assert.equal(groupOf(tool.name) ?? tool.group, tool.group, tool.name);
+  }
+  assert.deepEqual(
+    new Set(mcp.tools.map((tool) => tool.group)),
+    new Set(TOOL_GROUPS),
+  );
+  const { note: groupsNote, ...groups } = mcp.groups;
+  assert.deepEqual(groups, {
+    workItem: "DG-334",
+    header: "Atlas-Tool-Groups",
+    names: [...TOOL_GROUPS],
+    default: [...DEFAULT_TOOL_GROUPS],
+    all: ALL_TOOL_GROUPS,
+    metaTool: "tools_enable",
+    storedOn: "api_keys.tool_groups",
+  });
+  assert.match(groupsNote, /-32602/);
+  // Owner decision 2026-11-11: groups are saved per API key; they shape the
+  // listing and never authorization.
+  assert.match(groupsNote, /saved on the API key/);
+  assert.match(groupsNote, /grant or refuse nothing/);
+  assert.equal(
+    mcp.tools.find((tool) => tool.name === "tools_enable").group,
+    "core",
+  );
+  const { note: budgetsNote, workItem: budgetsItem, ...budgets } = mcp.budgets;
+  assert.equal(budgetsItem, "DG-334");
+  assert.deepEqual(budgets, { ...MCP_BUDGETS });
+  assert.match(budgetsNote, /DG-333/);
+
+  // DG-334: every facade the registry offers follows the convention, and the
+  // contract names exactly those (in its own order, pinned below; the
+  // registry builds guide before the document tools that carry find);
+  // find, guide and story come first.
+  const facades = offeredTools.filter((tool) => tool.facade);
+  assert.deepEqual(
+    [...mcp.facades.offered].sort(),
+    facades.map((tool) => tool.name).sort(),
+  );
+  for (const tool of facades) assert.deepEqual(facadeProblems(tool), []);
+  assert.deepEqual(mcp.facades.first, ["find", "guide", "story"]);
+  assert.equal(mcp.facades.convention, "docs/managed-mcp.md#facade-convention");
+
+  // DG-334, owner decision 2026-11-11 (beta, no production users): no
+  // deprecation calendar. A facade removes the family it replaces in the
+  // same change, with the major bump. DG-331 shipped find, which replaced
+  // reference_search and catalog_search (2.0.0); DG-333 offers the guide
+  // facade and removes spec_guide, so the contract is 3.x.
+  assert.deepEqual(mcp.deprecation, {
+    workItem: "DG-334",
+    decided: "2026-11-11",
+    rule: "When a facade ships, the old tool family it replaces is removed in the same change, with the contract major bump in that change. No dual-listing, no retirement dates.",
+    order:
+      "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
+  });
+  assert.deepEqual(mcp.facades.offered, ["find", "guide"]);
+  assert.equal(SERVER_INFO.version.split(".")[0], "3");
+  const offeredNames = offeredTools.map((tool) => tool.name);
+  for (const removed of ["reference_search", "catalog_search", "spec_guide"]) {
+    assert.ok(!offeredNames.includes(removed), removed);
+    assert.ok(!mcp.tools.some((tool) => tool.name === removed), removed);
+  }
+  assert.equal(groupOf("find"), "core");
+});
+
+/**
+ * DG-330: the implemented operations that fit no owner exclusion and that no
+ * open roadmap item plainly brings to MCP. The 33 found on 2026-11-11 went to
+ * DG-335 by owner decision the same day, so the list is empty. It may only
+ * shrink: adding a name here needs the owner's decision.
+ */
+const MCP_UNCLASSIFIED_2026_11_11 = Object.freeze([]);
+
+test("hosted MCP coverage: every implemented operation has a tool, an owner exclusion or a planned item (DG-330)", async () => {
+  const { exclusions, tools } = contract["x-managed-mcp"];
+  assert.equal(exclusions.workItem, "DG-330");
+  assert.equal(
+    exclusions.convention,
+    "docs/managed-mcp.md#coverage-and-exclusions",
+  );
+  assert.match(exclusions.rule, /may only shrink/);
+  const byId = new Map(
+    operations
+      .filter((op) => typeof op.operationId === "string")
+      .map((op) => [op.operationId, op]),
+  );
+  const referenced = new Set(tools.flatMap((tool) => tool.operations ?? []));
+  const listed = new Map();
+  const list = (where, id) => {
+    assert.ok(byId.has(id), `${where}: ${id} is not a contract operation`);
+    assert.ok(!referenced.has(id), `${where}: ${id} is referenced by a tool`);
+    assert.ok(!listed.has(id), `${id} listed twice (${listed.get(id)})`);
+    listed.set(id, where);
+  };
+
+  // Excluded: the owner's reason, decision and date (a calendar date).
+  const families = new Set();
+  for (const entry of exclusions.excluded) {
+    assert.deepEqual(
+      Object.keys(entry).sort(),
+      ["decided", "decision", "family", "operations", "reason"],
+      entry.family,
+    );
+    assert.ok(!families.has(entry.family), entry.family);
+    families.add(entry.family);
+    assert.match(entry.decided, /^\d{4}-\d{2}-\d{2}$/, entry.family);
+    assert.equal(
+      new Date(`${entry.decided}T00:00:00Z`).toISOString().slice(0, 10),
+      entry.decided,
+      entry.family,
+    );
+    assert.match(entry.decision, /\S/, entry.family);
+    assert.ok(entry.reason.length > 20, entry.family);
+    assert.ok(entry.operations.length > 0, entry.family);
+    for (const id of entry.operations) list(`excluded ${entry.family}`, id);
+  }
+  // The seed exclusions of the item and their owner dates.
+  assert.deepEqual(
+    Object.fromEntries(exclusions.excluded.map((e) => [e.family, e.decided])),
+    {
+      auth: "2026-11-08",
+      health: "2026-11-08",
+      events: "2026-11-08",
+      "api-keys": "2026-11-08",
+      "raw-bytes": "2026-11-08",
+      announcements: "2026-11-03",
+      "sharing-emails": "2026-10-11",
+      "markdown-folder-import": "2026-10-27",
+      admin: "2026-11-08",
+      statistics: "2026-11-08",
+      feedback: "2026-11-08",
+      // Owner decision 2026-11-12 (contract 3.1.0): exported files stay in the browser.
+      exports: "2026-11-12",
+    },
+  );
+
+  // Planned: an open roadmap item (not retired) brings the family to MCP;
+  // the item moves the operations to a tool when it ships. That each named item is open is
+  // checked beside the roadmap (scripts/history-checks/planning/mcp-planned-items.test.mjs).
+  for (const entry of exclusions.planned) {
+    const { note, ...rest } = entry;
+    assert.deepEqual(
+      Object.keys(rest).sort(),
+      ["family", "operations", "workItem"],
+      entry.family,
+    );
+    if (note !== undefined) assert.match(note, /\S/, entry.family);
+    assert.ok(!families.has(entry.family), entry.family);
+    families.add(entry.family);
+    assert.ok(entry.operations.length > 0, entry.family);
+    for (const id of entry.operations) {
+      assert.equal(byId.get(id)?.["x-status"], "implemented", id);
+      list(`planned ${entry.family}`, id);
+    }
+  }
+  // Owner decision 2026-11-08: these families reach MCP in DG-335 (exports
+  // left the list by owner decision 2026-11-12 and are excluded above).
+  for (const family of [
+    "locks",
+    "inbox",
+    "suggestions",
+    "history",
+    "compare",
+    "media",
+    "people",
+  ])
+    assert.equal(
+      exclusions.planned.find((entry) => entry.family === family)?.workItem,
+      "DG-335",
+      family,
+    );
+
+  // Unclassified: waits for the owner, and may only shrink.
+  const { note: unclassifiedNote, operations: unclassified } =
+    exclusions.unclassified;
+  assert.match(unclassifiedNote, /owner decision/);
+  for (const id of unclassified) {
+    assert.ok(
+      MCP_UNCLASSIFIED_2026_11_11.includes(id),
+      `${id}: unclassified may only shrink; ask the owner to exclude it or plan it`,
+    );
+    assert.equal(byId.get(id)?.["x-status"], "implemented", id);
+    list("unclassified", id);
+  }
+  assert.deepEqual(
+    [...unclassified].sort(),
+    [...MCP_UNCLASSIFIED_2026_11_11].sort(),
+    "a classified operation leaves the pinned unclassified list in the same change",
+  );
+
+  // Coverage: no implemented operation is forgotten.
+  const forgotten = [...byId.values()]
+    .filter((op) => op["x-status"] === "implemented")
+    .map((op) => op.operationId)
+    .filter((id) => !referenced.has(id) && !listed.has(id));
+  assert.deepEqual(
+    forgotten,
+    [],
+    "implemented operations without a tool, an exclusion or a planned item",
+  );
+});
+
+test("accepted roles, privacy, lineage, export and recovery decisions remain explicit", () => {
+  assert.deepEqual(schemas.FolderRole.enum, [
+    "reader",
+    "contributor",
+    "folder-owner",
+  ]);
+  const baseline = contract["x-acceptance-baseline"];
+  assert.equal(baseline.eligibleUsers, 400);
+  assert.deepEqual(baseline.concurrentUsers, { min: 5, max: 10 });
+  assert.equal(baseline.rpoMinutes, 60);
+  assert.equal(baseline.rtoMinutes, 240);
+  assert.equal(baseline.employeeGithubRequired, false);
+  assert.equal(baseline.selfApproval, true);
+  const invariants = contract["x-policy-invariants"];
+  for (const key of [
+    "sourceLinkedRevocation",
+    "restrictedChildrenStopInheritance",
+    "allSavedRevisionsRetainedWhileDocumentExists",
+    "exportsUngovernedAfterDownload",
+    "publicationAuditAtomic",
+  ])
+    assert.equal(invariants[key], true);
+  assert.equal(invariants.privateHistoryVisibleToFolderOwner, false);
+  assert.equal(invariants.platformAdminRoutinePrivateAccess, false);
+  assert.equal(
+    schemas.ExportRequest.oneOf[0].properties.acknowledgeUngoverned.const,
+    true,
+  );
+  assert.equal(
+    schemas.Export.oneOf[0].properties.governance.const,
+    "ungoverned-after-download",
+  );
+  assert.deepEqual(schemas.Lineage.required, [
+    "sourceDocumentId",
+    "sourcePublicationId",
+    "sourceRevisionId",
+  ]);
+  assert.ok(
+    schemas.Publication.required.includes("authorId") &&
+      schemas.Publication.required.includes("approverId"),
+  );
+  const cases = contract["x-authorization-cases"];
+  for (const name of [
+    "folder-owner-private-history",
+    "private-author-source-revoked",
+    "parent-owner-restricted-child",
+    "admin-private-content",
+    "stale-publication",
+  ])
+    assert.equal(cases.find((item) => item.id === name)?.expected, "deny");
+  assert.equal(
+    cases.find((item) => item.id === "diagram-owner-self-approval")?.expected,
+    "allow",
+  );
+  for (const entry of cases) assert.ok(actions[entry.operation], entry.id);
+});
+
+test("unknown corporate and policy choices are accountable gates, not approved defaults", () => {
+  const gates = contract["x-decision-gates"];
+  const decided = ["G-REVOCATION", "G-RESTRICTED-ADMIN", "G-PROTECTED-DETACH"];
+  assert.equal(new Set(gates.map((gate) => gate.id)).size, gates.length);
+  for (const id of [
+    "G-AZURE",
+    "G-IDENTITY",
+    "G-REVOCATION",
+    "G-RESTRICTED-ADMIN",
+    "G-PROTECTED-DETACH",
+    "G-RETENTION",
+    "G-DEPLOYMENT",
+    "G-OPS",
+    "G-REGIONAL-DR",
+    "G-CAPACITY",
+    "G-HOSTED-MCP",
+  ]) {
+    const gate = gates.find((item) => item.id === id);
+    assert.ok(
+      gate?.accountableRole && gate.assignee && gate.gate && gate.untilResolved,
+      id,
+    );
+    // A decided gate names who decided and when, and states which
+    // co-sign-offs are still not recorded; every other gate stays open.
+    if (decided.includes(id)) {
+      assert.equal(gate.status, "decided", id);
+      assert.equal(gate.decidedBy, "Business Owner", id);
+      assert.match(gate.decidedOn, /^\d{4}-\d{2}-\d{2}$/, id);
+      assert.match(gate.coSignOff, /not recorded/, id);
+      assert.ok(gate.decision.length > 0, id);
+    } else {
+      assert.equal(gate.status, "open", id);
+      for (const key of ["decidedBy", "decidedOn", "coSignOff"])
+        assert.equal(gate[key], undefined, `${id}: ${key}`);
+    }
+  }
+  for (const gate of gates)
+    assert.ok(["open", "decided"].includes(gate.status), gate.id);
+  // A partly decided gate stays open; each decided part records who and when.
+  const capacity = gates.find((gate) => gate.id === "G-CAPACITY");
+  assert.equal(capacity.status, "open");
+  assert.deepEqual(
+    capacity.partialDecisions.map((part) => part.part),
+    ["document-size", "copy"],
+  );
+  for (const part of capacity.partialDecisions) {
+    assert.equal(part.decidedBy, "Business Owner");
+    assert.match(part.decidedOn, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(part.coSignOff, /not recorded/);
+  }
+  assert.match(
+    capacity.partialDecisions[0].decision,
+    /at most 2,097,152 bytes of UTF-8/,
+  );
+  // Owner decision 2026-10-10 (DG-109): no per-person copy limit.
+  assert.equal(capacity.partialDecisions[1].decidedOn, "2026-10-10");
+  assert.match(
+    capacity.partialDecisions[1].decision,
+    /No per-person private copy limit/,
+  );
+  assert.equal(
+    gates
+      .filter((gate) => gate.partialDecisions)
+      .map((gate) => gate.id)
+      .join(),
+    "G-IDENTITY,G-CAPACITY,G-HOSTED-MCP",
+  );
+  // Owner decision 2026-10-05: deployments turn people search and hosted MCP
+  // on by default; the gates stay open and record the missing sign-offs.
+  for (const [id, part] of [
+    ["G-IDENTITY", "people-search-default"],
+    ["G-HOSTED-MCP", "deployment-default"],
+  ]) {
+    const gate = gates.find((item) => item.id === id);
+    assert.equal(gate.status, "open", id);
+    assert.deepEqual(
+      gate.partialDecisions.map((entry) => entry.part),
+      [part],
+      id,
+    );
+    for (const entry of gate.partialDecisions) {
+      assert.equal(entry.decidedBy, "Business Owner", id);
+      assert.equal(entry.decidedOn, "2026-10-05", id);
+      assert.match(entry.coSignOff, /not recorded/, id);
+    }
+  }
+  assert.match(
+    gates.find((gate) => gate.id === "G-REVOCATION").decision,
+    /15 minutes.*read-only.*one further hour.*revokes immediately/s,
+  );
+  assert.match(
+    gates.find((gate) => gate.id === "G-RESTRICTED-ADMIN").decision,
+    /administrator group.*audited.*no content read access/s,
+  );
+  assert.match(
+    gates.find((gate) => gate.id === "G-PROTECTED-DETACH").decision,
+    /cannot be detached in Internal V1.*used as published or replaced.*detach requests are refused/s,
+  );
+  for (const op of operations)
+    if (op["x-policy-gate"])
+      assert.ok(gates.some((gate) => gate.id === op["x-policy-gate"]));
+  assert.deepEqual(contract["x-deferred-v2"], [
+    "DG-29",
+    "DG-32",
+    "DG-33",
+    "DG-39",
+    "DG-40",
+    "DG-63",
+    "DG-66",
+  ]);
+  assert.match(contract["x-policy-invariants"].protectedDetachDefault, /^deny/);
+  assert.match(
+    contract["x-policy-invariants"].permanentPurgeDefault,
+    /^disabled/,
+  );
+});
+
+// Existing shape checker covers these grant fixtures (objects, arrays, strings,
+// enums, required and additional properties). Standards validation is separate.
+function expandReferences(value) {
+  if (!value || typeof value !== "object") return value;
+  if (value.$ref) return expandReferences(resolve(value));
+  if (Array.isArray(value)) return value.map(expandReferences);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [key, expandReferences(child)]),
+  );
+}
+
+test("grant replacement accepts new principals without fabricated IDs and rejects caller IDs", () => {
+  const fixtures = contract["x-request-shape-fixtures"];
+  assert.ok(
+    fixtures.some(
+      (fixture) =>
+        fixture.id === "fresh-grant-without-server-id" && fixture.valid,
+    ),
+  );
+  assert.ok(
+    fixtures.some(
+      (fixture) => fixture.id === "caller-supplied-grant-id" && !fixture.valid,
+    ),
+  );
+  for (const fixture of fixtures) {
+    const issue = checkArgs(
+      expandReferences(schemas[fixture.schema]),
+      fixture.value,
+    );
+    assert.equal(issue === null, fixture.valid, `${fixture.id}: ${issue}`);
+    if (fixture.valid)
+      assert.doesNotThrow(() =>
+        validateManagedModel(fixture.schema, fixture.value),
+      );
+    else
+      assert.throws(() => validateManagedModel(fixture.schema, fixture.value));
+  }
+  const request = resolve(schemas.SetGrants.properties.grants.items);
+  assert.ok(!request.required.includes("id"));
+  assert.ok(schemas.Grant.required.includes("id"));
+  assert.match(
+    schemas.SetGrants.description,
+    /preserves IDs for retained principals/,
+  );
+  assert.match(
+    schemas.SetGrants.description,
+    /Reject duplicate principal identities/,
+  );
+});
+
+test("proposal fixtures distinguish immutable origin from initial and reconciled review bases", () => {
+  const rules = contract["x-proposal-base-rules"];
+  for (const key of [
+    "submittedRevisionMustBelongToSubmittedDocument",
+    "submittedRevisionBaseMustEqualProposalBase",
+    "proposalBaseMustBeCurrentTargetPublication",
+    "privateOriginDocumentMustEqualTarget",
+    "privateOriginPublicationMayDifferFromReviewBase",
+    "initialSharedProposalAllowsNullLineageAndBase",
+    "reconciliationPreservesOriginRevocation",
+    "revisionAppendOnReviewBaseChange",
+  ])
+    assert.equal(rules[key], true);
+  const cases = contract["x-proposal-base-cases"];
+  const initial = cases.find(
+    (entry) => entry.id === "initial-shared-publication",
+  );
+  assert.equal(initial.expected, "allow");
+  assert.equal(
+    initial.request.submittedDocumentId,
+    initial.request.targetDocumentId,
+  );
+  assert.equal(initial.originLineage, null);
+  assert.equal(initial.request.expectedPublicationId, null);
+  assert.equal(initial.submittedRevisionReviewBasePublicationId, null);
+  assert.equal(initial.currentTargetPublicationId, null);
+  const reconciled = cases.find(
+    (entry) => entry.id === "private-origin-p7-review-base-p8",
+  );
+  assert.equal(reconciled.expected, "allow");
+  assert.equal(
+    reconciled.originLineage.sourceDocumentId,
+    reconciled.request.targetDocumentId,
+  );
+  assert.notEqual(
+    reconciled.originLineage.sourcePublicationId,
+    reconciled.request.expectedPublicationId,
+  );
+  assert.equal(
+    reconciled.submittedRevisionReviewBasePublicationId,
+    reconciled.request.expectedPublicationId,
+  );
+  assert.equal(
+    reconciled.reviewBaseTargetDocumentId,
+    reconciled.request.targetDocumentId,
+  );
+  assert.equal(
+    reconciled.currentTargetPublicationId,
+    reconciled.request.expectedPublicationId,
+  );
+  for (const id of [
+    "unrelated-review-base",
+    "reconciled-copy-source-revoked",
+    "proposal-base-does-not-match-submitted-revision",
+  ])
+    assert.equal(cases.find((entry) => entry.id === id).expected, "deny");
+  const revoked = cases.find(
+    (entry) => entry.id === "reconciled-copy-source-revoked",
+  );
+  assert.deepEqual(revoked.originLineage, reconciled.originLineage);
+  assert.equal(revoked.sourceAccess, false);
+  const baseOnly = cases.find(
+    (entry) => entry.id === "base-only-reconciliation-appends-revision",
+  );
+  assert.equal(baseOnly.expected, "allow");
+  assert.equal(baseOnly.previousYamlHash, baseOnly.submittedYamlHash);
+  assert.notEqual(
+    baseOnly.previousRevisionId,
+    baseOnly.request.submittedRevisionId,
+  );
+  assert.notEqual(
+    baseOnly.previousRevisionReviewBasePublicationId,
+    baseOnly.submittedRevisionReviewBasePublicationId,
+  );
+  assert.deepEqual(baseOnly.originLineage, reconciled.originLineage);
+  assert.ok(schemas.Revision.required.includes(rules.revisionBaseField));
+  assert.ok(schemas.SaveRevision.properties[rules.revisionBaseField]);
+  assert.ok(!schemas.SaveRevision.required.includes(rules.revisionBaseField));
+  assert.match(
+    schemas.SaveRevision.properties.reviewBasePublicationId.description,
+    /omission inherits the parent revision base/,
+  );
+  assert.match(
+    schemas.SaveRevision.properties.reviewBasePublicationId.description,
+    /even when YAML bytes\/contentHash are unchanged/,
+  );
+});
+
+function resultSchema(operationId, code) {
+  const op = operations.find((o) => o.operationId === operationId);
+  code ??= Object.keys(op?.responses ?? {}).find((key) => Number(key) < 300);
+  return op?.responses[code]?.content?.["application/json"]?.schema?.$ref;
+}
+test("authoring, public and review routes have explicit safe response contracts", () => {
+  for (const [operation, name] of Object.entries({
+    listDocuments: "DocumentPage",
+    getDocument: "Document",
+    listLibrary: "PublishedDocumentPage",
+    getPublishedDocument: "PublishedDocument",
+    getPublication: "PublicPublication",
+    listPublications: "PublicPublicationPage",
+    getPublicationSnapshot: "PublicationSnapshot",
+    getRevisionSnapshot: "RenderSnapshot",
+    getProposal: "ReviewProposal",
+    listProposals: "ReviewProposalPage",
+    decideProposal: "ReviewProposal",
+    approveProposal: "PublicPublication",
+    getProposalSnapshot: "RenderSnapshot",
+    getReview: "Review",
+    // DG-315: the approval merge of a stale suggestion.
+    getProposalMerge: "ProposalMerge",
+    // DG-301: the planned effective-access read gave way to the
+    // document's own grants (the single-asset sharing dialog).
+    getDocumentAccess: "GrantPage",
+    getFolderAccess: "FolderAccess",
+    searchPrincipals: "PrincipalPage",
+    listCatalog: "CatalogEntryPage",
+    resolveCatalog: "CatalogResolution",
+    readReference: "ScopedReference",
+    listDeletedDocuments: "DeletedDocumentPage",
+    getDeletedDocument: "DeletedDocumentItem",
+    restoreDeletedDocument: "Document",
+    listDeletedFolders: "DeletedFolderPage",
+    getDeletedFolder: "DeletedFolderItem",
+    restoreDeletedFolder: "Folder",
+    getExportMaterialization: "ExportMaterialization",
+    getCsrf: "CsrfToken",
+  }))
+    assert.equal(
+      resultSchema(operation),
+      `#/components/schemas/${name}`,
+      operation,
+    );
+  assert.equal(
+    resultSchema("uploadAsset", 201),
+    "#/components/schemas/StagedAsset",
+  );
+  assert.equal(
+    resultSchema("createExport", 201),
+    "#/components/schemas/Export",
+  );
+  assert.equal(
+    contract.paths["/api/v1/exports/{exportId}/download"],
+    undefined,
+  );
+  assert.equal(
+    contract.paths["/api/v1/documents/{documentId}/restore"].post[
+      "x-authorization-action"
+    ],
+    "history.restore",
+  );
+  assert.equal(
+    contract.paths["/api/v1/documents/{documentId}/restore-deleted"].post[
+      "x-authorization-action"
+    ],
+    "document.restore",
+  );
+  for (const op of operations) {
+    if (["post", "put", "patch", "delete"].includes(op.method))
+      assert.ok(
+        op.parameters
+          .map(resolve)
+          .some((p) => p.name === "Origin" && p.required),
+        op.operationId,
+      );
+    if (["/api/auth/login", "/api/auth/callback"].includes(op.path))
+      assert.match(op["x-auth-protocol-exception"], /state, nonce and PKCE/);
+    for (const raw of Object.values(op.responses)) {
+      const response = resolve(raw);
+      if (response.headers?.ETag)
+        assert.deepEqual(response.headers.ETag.schema, {
+          $ref: "#/components/schemas/MutationETag",
+        });
+      if (response.headers?.["Cache-Control"])
+        assert.equal(
+          response.headers["Cache-Control"].schema.const,
+          "no-store",
+        );
+    }
+  }
+});
+
+test("normative nested objects are closed; intentional content maps have explicit key/value bounds", () => {
+  for (const [name, schema] of Object.entries(schemas))
+    walk(schema, (node) => {
+      if (node.type === "object") {
+        assert.ok(
+          node.additionalProperties === false || node.propertyNames,
+          name,
+        );
+        if (node.additionalProperties !== false) {
+          assert.ok(node.maxProperties > 0, name);
+          assert.ok(
+            node.additionalProperties &&
+              typeof node.additionalProperties === "object",
+            name,
+          );
+        }
+      }
+      if (node.type === "array")
+        assert.ok(Number.isSafeInteger(node.maxItems), name);
+    });
+});
+
+test("folder parent display is separate from authoritative hierarchy and flat candidate discovery", () => {
+  assert.match(
+    contract.components.schemas.Folder.properties.parentId.description,
+    /inaccessible/,
+  );
+  assert.match(
+    contract.components.schemas.Folder.properties.parentId.description,
+    /never establishes root/,
+  );
+  const parameters = contract.paths["/api/v1/folders"].get.parameters.map(
+    (p) => p.name,
+  );
+  assert.ok(!parameters.includes("parentId"));
+});
+
+test("comparison contracts require explicit safe-YAML semantic availability", () => {
+  for (const name of ["Compare", "SnapshotCompare"]) {
+    assert.ok(
+      contract.components.schemas[name].required.includes("semanticStatus"),
+    );
+    assert.deepEqual(
+      contract.components.schemas[name].properties.semanticStatus.enum,
+      ["available", "unavailable"],
+    );
+  }
+});
+
+test("B3 authoring contract aligns exact source/diff bounds and publication title default", () => {
+  assert.equal(schemas.Revision.properties.yaml.maxLength, 2000000);
+  assert.equal(schemas.Compare.properties.exactYamlDiff.maxLength, 4000000);
+  assert.deepEqual(schemas.CreateCopy.required, ["sourcePublicationId"]);
+});
+
+test("DG-136: doc is a stored document kind only; its create takes exact Markdown without dependencies", () => {
+  // DG-145: every stored-kind enum also names the Image asset kind, which
+  // only the server's promote creates (CreateDocument's kinds never name it).
+  // DG-221: and the two Presentation kinds, which the generic create never
+  // makes either. DG-260: and the project kind, which only createProject
+  // makes. DG-256: and the product kind, which only createProduct makes.
+  const STORED = [
+    "diagram",
+    "component",
+    "catalog-entry",
+    "doc",
+    "image",
+    "story",
+    "story-template",
+    "project",
+    "product",
+    // DG-320: the theme and the document design, which the generic create never makes.
+    "theme",
+    "document-design",
+  ];
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"image"'));
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"theme"'));
+  assert.ok(
+    !JSON.stringify(schemas.CreateDocument).includes('"document-design"'),
+  );
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"presentation'));
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"story'));
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"project"'));
+  assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"product"'));
+  // Every stored-kind enum names all four kinds; nothing else in the contract names `doc`,
+  // so no dependency, pin or replacement kind admits a document yet.
+  const stored = [];
+  const docMentions = [];
+  walk(contract, (node) => {
+    if (Array.isArray(node.enum) && node.enum.includes("catalog-entry"))
+      stored.push(node.enum);
+    if (
+      (Array.isArray(node.enum) && node.enum.includes("doc")) ||
+      node.const === "doc"
+    )
+      docMentions.push(node);
+  });
+  // 13: DG-137 D5 adds ResolvedEmbedTarget.kind (a resolved part's stored kind).
+  // +1: DG-143 PartChange.kind (a changed part's stored kind).
+  // +3: DG-145 ReviewProposal.kind (the property and its two display-metadata branches).
+  // +1: DG-216 CommentSearchHit.documentKind (the commented document's kind).
+  // +2: DG-260 ProductAsset.kind and ProductPicture.kind (a referenced document's kind).
+  // +1: DG-301 UnreadableParts.parts[].kind (a part's stored kind).
+  assert.equal(stored.length, 21);
+  assert.ok(schemas.ReviewProposal.required.includes("kind"));
+  for (const branch of schemas.ReviewProposal.oneOf)
+    assert.ok(branch.required.includes("kind"));
+  for (const kinds of stored) assert.deepEqual(kinds, STORED);
+  // +1: DG-143 UsedInEntry.kind (diagram, component or doc and, DG-256, a
+  // product that pins the document; never a catalog entry).
+  // +1: DG-143 InboxEntry.part.kind (the part's kind: diagram, component or
+  // doc and, DG-145, an Image asset a document pins).
+  // +1: DG-258 ProductUseEntry.kind (a source that uses a product: diagram,
+  // component or doc).
+  // +1: DG-326 DesignFollowerKind (the kind of a document following a design).
+  assert.equal(docMentions.length, stored.length + 5);
+  assert.deepEqual(schemas.UsedInEntry.properties.kind.enum, [
+    "diagram",
+    "component",
+    "doc",
+    "product",
+  ]);
+  assert.deepEqual(schemas.ProductUseEntry.properties.kind.enum, [
+    "diagram",
+    "component",
+    "doc",
+  ]);
+  // DG-288: and a story whose shared section changed.
+  assert.deepEqual(schemas.InboxEntry.properties.part.properties.kind.enum, [
+    "diagram",
+    "component",
+    "doc",
+    "image",
+    "story",
+  ]);
+  for (const name of ["DependencySelection", "ScopedReference"])
+    walk(schemas[name], (node) => {
+      assert.ok(!(node.enum ?? []).includes("doc"), name);
+      assert.notEqual(node.const, "doc", name);
+    });
+  assert.deepEqual(schemas.ComponentReplacementCandidate.properties.kind.enum, [
+    "diagram",
+    "component",
+  ]);
+
+  // CreateDocument: catalog entry, then diagram/component (hosted MCP reads branch 1), then doc.
+  const branches = schemas.CreateDocument.oneOf;
+  assert.equal(branches.length, 3);
+  assert.equal(branches[0].properties.kind.const, "catalog-entry");
+  assert.deepEqual(branches[1].properties.kind.enum, ["diagram", "component"]);
+  const doc = branches[2];
+  assert.equal(doc.properties.kind.const, "doc");
+  assert.equal(doc.properties.yaml.maxLength, 2000000);
+  assert.equal(doc.properties.dependencySelections.maxItems, 0);
+  assert.deepEqual(doc.required, branches[1].required);
+  assert.equal(doc.additionalProperties, false);
+
+  const create = {
+    folderId: "00000000-0000-4000-8000-000000000001",
+    title: "Solution design",
+    kind: "doc",
+    yaml: "---\nkind: solution-design\n---\n# Solution design\r\n\ttrailing \n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  };
+  assert.deepEqual(validateManagedModel("CreateDocument", create), create);
+  validateManagedModel("CreateDocument", {
+    ...create,
+    yaml: "#".repeat(2000000),
+  });
+  const refused = [
+    {
+      ...create,
+      dependencySelections: [
+        { kind: "catalog", reference: "catalog/aws/lambda", sources: [] },
+      ],
+    },
+    {
+      ...create,
+      catalogSource: {
+        format: "atlas-catalog-v1",
+        role: "vendor",
+        vendor: "acme",
+      },
+    },
+    { ...create, yaml: "#".repeat(2000001) },
+    { ...create, kind: "document" },
+  ];
+  const missing = { ...create };
+  delete missing.dependencySelections;
+  refused.push(missing);
+  for (const body of refused)
+    assert.throws(() => validateManagedModel("CreateDocument", body));
+});
+
+const operation = (operationId) =>
+  operations.find((op) => op.operationId === operationId);
+
+test("Personal and Shared areas are cursor reads with a closed area model", () => {
+  const area = operation("getPersonalArea");
+  const sharedList = operation("listSharedFolders");
+  assert.equal(`${area.method} ${area.path}`, "get /api/v1/personal");
+  assert.equal(`${sharedList.method} ${sharedList.path}`, "get /api/v1/shared");
+  for (const op of [area, sharedList]) {
+    assert.equal(op["x-status"], "implemented");
+    assert.equal(op["x-work-item"], "DG-75");
+    assert.deepEqual(
+      op.parameters.map((p) => p.$ref),
+      ["#/components/parameters/Cursor", "#/components/parameters/Limit"],
+    );
+  }
+  assert.equal(area["x-authorization-action"], "folder.read");
+  assert.equal(sharedList["x-authorization-action"], "folder.list");
+  assert.equal(
+    resultSchema("getPersonalArea"),
+    "#/components/schemas/PersonalArea",
+  );
+  assert.equal(
+    resultSchema("listSharedFolders"),
+    "#/components/schemas/FolderPage",
+  );
+  assert.ok(area.responses[200].headers.ETag);
+  assert.equal(sharedList.responses[200].headers.ETag, undefined);
+  assert.deepEqual(schemas.PersonalArea.required, ["root", "children"]);
+  assert.equal(schemas.PersonalArea.additionalProperties, false);
+  const folder = {
+    id: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30",
+    parentId: null,
+    name: "Personal",
+    accessMode: "restricted",
+    ownerIds: ["0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b31"],
+    policyRevision: "1",
+  };
+  const value = { root: folder, children: { items: [], nextCursor: null } };
+  assert.deepEqual(validateManagedModel("PersonalArea", value), value);
+  assert.throws(() =>
+    validateManagedModel("PersonalArea", { ...value, owner: "x" }),
+  );
+  // Shared owner label: optional and only a bounded display name.
+  assert.ok(!schemas.Folder.required.includes("ownerDisplay"));
+  assert.deepEqual(Object.keys(schemas.Folder.properties.ownerDisplay).sort(), [
+    "description",
+    "maxLength",
+    "minLength",
+    "type",
+  ]);
+  assert.equal(schemas.Folder.properties.ownerDisplay.type, "string");
+  validateManagedModel("Folder", { ...folder, ownerDisplay: "Ada" });
+  assert.throws(() =>
+    validateManagedModel("Folder", { ...folder, ownerDisplay: "" }),
+  );
+  assert.throws(() =>
+    validateManagedModel("Folder", {
+      ...folder,
+      ownerDisplay: { id: folder.ownerIds[0], displayName: "Ada" },
+    }),
+  );
+});
+
+test("the Public area is a cursor read with fixed children named by slot (DG-126)", () => {
+  const area = operation("getPublicArea");
+  assert.equal(`${area.method} ${area.path}`, "get /api/v1/public");
+  assert.equal(area["x-status"], "implemented");
+  assert.equal(area["x-work-item"], "DG-126");
+  assert.equal(area["x-authorization-action"], "folder.read");
+  assert.deepEqual(
+    area.parameters.map((p) => p.$ref),
+    ["#/components/parameters/Cursor", "#/components/parameters/Limit"],
+  );
+  assert.equal(
+    resultSchema("getPublicArea"),
+    "#/components/schemas/PublicArea",
+  );
+  assert.ok(area.responses[200].headers.ETag);
+  assert.ok(area.responses[404]);
+  assert.deepEqual(schemas.PublicArea.required, ["root", "children"]);
+  assert.equal(schemas.PublicArea.additionalProperties, false);
+  // The slot is optional, closed to the fixed Public folders (DG-260 adds
+  // its Projects, DG-256 its Products), never required. DG-297: the four
+  // former Personal slots are gone. DG-298: Assets replaces the sections
+  // Diagrams, Documents and Components, which are ordinary folders now.
+  // DG-299: the Catalog is its own area; its root carries catalog-root.
+  // DG-320: the Design root and its three sections carry their own slots.
+  assert.ok(!schemas.Folder.required.includes("slot"));
+  assert.deepEqual(schemas.Folder.properties.slot.enum, [
+    "public-root",
+    "public-assets",
+    "public-templates",
+    "public-examples",
+    "public-projects",
+    "public-products",
+    "catalog-root",
+    "design-root",
+    "design-themes",
+    "design-stories",
+    "design-documents",
+  ]);
+  for (const slot of schemas.Folder.properties.slot.enum)
+    assert.ok(!slot.startsWith("personal-"), slot);
+  const root = {
+    id: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b40",
+    parentId: null,
+    name: "Public",
+    accessMode: "restricted",
+    ownerIds: ["0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b31"],
+    policyRevision: "1",
+    slot: "public-root",
+  };
+  const child = {
+    ...root,
+    id: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b41",
+    parentId: root.id,
+    name: "Assets",
+    accessMode: "inherited",
+    slot: "public-assets",
+  };
+  const value = { root, children: { items: [child], nextCursor: null } };
+  assert.deepEqual(validateManagedModel("PublicArea", value), value);
+  // DG-298: the former sections' slots are no longer valid.
+  for (const slot of [
+    "public-diagrams",
+    "public-documents",
+    "public-components",
+  ])
+    assert.throws(() => validateManagedModel("Folder", { ...root, slot }));
+  assert.throws(() =>
+    validateManagedModel("Folder", { ...root, slot: "public-anything" }),
+  );
+  assert.throws(() => validateManagedModel("Folder", { ...root, slot: null }));
+  // The MCP tool list names the Public area read.
+  const tool = contract["x-managed-mcp"].tools.find(
+    (t) => t.name === "public_get",
+  );
+  assert.deepEqual(tool, {
+    name: "public_get",
+    group: "documents",
+    operations: ["getPublicArea"],
+    actions: ["mcp.connect", "folder.read"],
+  });
+});
+
+// DG-320 (RS-27 concept §2.1, §2.3): the Design area is read like Public:
+// one root, its three fixed sections named by slot, everyone signed in reads.
+test("the Design area is a cursor read with its three sections named by slot (DG-320)", () => {
+  const area = operation("getDesignArea");
+  assert.equal(`${area.method} ${area.path}`, "get /api/v1/design-area");
+  assert.equal(area["x-status"], "implemented");
+  assert.equal(area["x-work-item"], "DG-320");
+  assert.equal(area["x-authorization-action"], "folder.read");
+  assert.deepEqual(area.security, [{ managedSession: [] }]);
+  assert.deepEqual(
+    area.parameters.map((p) => p.$ref),
+    ["#/components/parameters/Cursor", "#/components/parameters/Limit"],
+  );
+  assert.equal(
+    resultSchema("getDesignArea"),
+    "#/components/schemas/DesignArea",
+  );
+  assert.ok(area.responses[200].headers.ETag);
+  for (const status of [400, 401, 404, 429, 500, 503])
+    assert.ok(area.responses[status], String(status));
+  assert.match(area.description, /only an administrator changes the owners/i);
+  assert.match(area.description, /on one section only that section/);
+  assert.deepEqual(schemas.DesignArea.required, ["root", "children"]);
+  assert.equal(schemas.DesignArea.additionalProperties, false);
+  const root = {
+    id: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b50",
+    parentId: null,
+    name: "Design",
+    accessMode: "restricted",
+    ownerIds: ["0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b31"],
+    policyRevision: "1",
+    slot: "design-root",
+  };
+  const sections = [
+    ["design-themes", "Themes"],
+    ["design-stories", "Story designs"],
+    ["design-documents", "Document designs"],
+  ].map(([slot, name], i) => ({
+    ...root,
+    id: `0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b5${i + 1}`,
+    parentId: root.id,
+    name,
+    accessMode: "inherited",
+    slot,
+  }));
+  const value = { root, children: { items: sections, nextCursor: null } };
+  assert.deepEqual(validateManagedModel("DesignArea", value), value);
+  for (const slot of ["design-artwork", "design-theme", "Design"])
+    assert.throws(() => validateManagedModel("Folder", { ...root, slot }));
+  assert.throws(() =>
+    validateManagedModel("DesignArea", { ...value, extra: true }),
+  );
+});
+
+test("revision reads may carry the author display; it is never required", () => {
+  assert.equal(
+    schemas.Revision.properties.author.$ref,
+    "#/components/schemas/SubjectDisplay",
+  );
+  assert.ok(!schemas.Revision.required.includes("author"));
+  for (const id of ["listRevisions", "getRevision"])
+    assert.equal(operation(id)["x-status"], "implemented", id);
+});
+
+test("CreateFolder owners are optional only through the documented Personal default", () => {
+  assert.deepEqual(schemas.CreateFolder.required, [
+    "parentId",
+    "name",
+    "accessMode",
+    "grants",
+  ]);
+  const owners = schemas.CreateFolder.properties.owners;
+  assert.match(owners.description, /caller's own Personal tree/);
+  assert.match(owners.description, /400 invalid-request/);
+  assert.equal(owners.minItems, 1);
+});
+
+test("CreateCopy accepts an optional destination; the copy route is implemented", () => {
+  assert.deepEqual(schemas.CreateCopy.required, ["sourcePublicationId"]);
+  assert.equal(
+    schemas.CreateCopy.properties.destinationFolderId.format,
+    "uuid",
+  );
+  assert.match(
+    schemas.CreateCopy.properties.destinationFolderId.description,
+    /caller's own Personal tree.*404 not-found/s,
+  );
+  assert.equal(schemas.CreateCopy.additionalProperties, false);
+  const copy = operation("createPrivateCopy");
+  assert.equal(copy["x-status"], "implemented");
+  assert.equal(copy["x-authorization-action"], "copy.create");
+  for (const code of ["201", "400", "401", "403", "404", "409", "413", "503"])
+    assert.ok(copy.responses[code], code);
+});
+
+test("proposal and library reads document their reviewer and filter semantics, and the approval refusals", () => {
+  assert.match(
+    operation("listProposals").description,
+    /view=reviewable lists the proposals the caller may decide now/,
+  );
+  assert.match(operation("listProposals").description, /defaults to submitted/);
+  assert.match(operation("listProposals").description, /400 invalid-request/);
+  // The library filters are served (never refused), bound to the cursor, and on MCP too.
+  const library = operation("listLibrary").description;
+  assert.match(library, /folderId keeps the documents directly in that folder/);
+  assert.match(library, /unreadable folder is 404/);
+  assert.match(library, /query keeps those whose shown title contains/);
+  assert.match(library, /query \(1-256/);
+  assert.match(library, /matched only against already authorized items/);
+  assert.match(library, /repeat the same folderId and query/);
+  assert.doesNotMatch(library, /Partially implemented|refused with 400/);
+  assert.match(
+    contract["x-managed-mcp"].tools.find((t) => t.name === "library_list")
+      .authorization,
+    /folderId is a folder\.read of that folder first/,
+  );
+  // An approval names a draft link only to an approver who may read it.
+  const approval = operation("approveProposal").description;
+  assert.match(approval, /409 conflict whose message names the link/);
+  assert.match(approval, /approver may read that revision \(history\.read\)/);
+  assert.match(approval, /stays the bare 404/);
+  // DG-139 step 5: proposal and publication asset bytes are served, as the
+  // four image types (never application/octet-stream).
+  for (const id of [
+    "getAssetBytes",
+    "getProposalsAssetBytes",
+    "getPublicationsAssetBytes",
+  ]) {
+    assert.equal(operation(id)["x-status"], "implemented", id);
+    assert.deepEqual(
+      Object.keys(operation(id).responses["200"].content),
+      ["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+      id,
+    );
+  }
+  // Approval keeps both the proposal If-Match and the Idempotency-Key.
+  const approve = operation("approveProposal");
+  for (const name of ["If-Match", "Idempotency-Key"])
+    assert.ok(
+      approve.parameters
+        .map(resolve)
+        .some((p) => p.name === name && p.required),
+      name,
+    );
+});
+
+test("the administration contract is exactly what the server mounts and validates", () => {
+  // The registry is the content actions plus the administration and API key
+  // actions; they never overlap, and only content actions are Session
+  // capabilities.
+  assert.deepEqual(
+    Object.keys(actions).sort(),
+    [...POLICY_ACTIONS, ...ADMINISTRATION_ACTIONS, ...API_KEY_ACTIONS].sort(),
+  );
+  for (const action of ADMINISTRATION_ACTIONS) {
+    assert.ok(!POLICY_ACTIONS.includes(action), action);
+    assert.deepEqual(actions[action].roles, ["platform-administrator"]);
+    assert.ok(!Object.hasOwn(schemas.Capabilities.properties, action), action);
+  }
+  // The response and request models the services validate are the contract's.
+  for (const [name, model] of Object.entries(ADMINISTRATION_SCHEMAS))
+    assert.deepEqual(schemas[name], model, name);
+  // Every administration route is an implemented operation with an
+  // administration action, and nothing else uses those actions.
+  const adminOperations = operations.filter((op) =>
+    ADMINISTRATION_ACTIONS.includes(op["x-authorization-action"]),
+  );
+  // DG-217: the platform statistics are an administration read mounted
+  // with the other statistics routes (routes/stats.mjs).
+  const adminStats = statsRoutes.filter((r) =>
+    r.path.startsWith("/api/v1/admin/"),
+  );
+  // DG-308: the feedback administration routes (routes/feedback.mjs).
+  const adminFeedback = feedbackRoutes.filter((r) =>
+    r.path.startsWith("/api/v1/admin/"),
+  );
+  // DG-312: the announcement routes (routes/announcements.mjs).
+  assert.deepEqual(
+    [...adminRoutes, ...adminStats, ...adminFeedback, ...announcementRoutes]
+      .map((r) => `${r.method} ${r.path}`)
+      .sort(),
+    [
+      ...adminOperations.map((op) => `${op.method.toUpperCase()} ${op.path}`),
+      "POST /api/v1/recovery/{resourceId}/owner",
+    ].sort(),
+  );
+  const recovery = operation("recoverOwnership");
+  assert.equal(recovery["x-authorization-action"], "recovery.reassign");
+  for (const op of [...adminOperations, recovery]) {
+    const name = op.operationId,
+      parameters = op.parameters.map(resolve);
+    assert.equal(op["x-status"], "implemented", name);
+    assert.equal(op["x-policy-gate"], "G-RESTRICTED-ADMIN", name);
+    // Non-administrators get 404 before anything else is examined; 403 is
+    // csrf-invalid on the unsafe routes and declared everywhere.
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${name}: ${code}`);
+    if (op.method !== "get")
+      for (const header of ["X-CSRF-Token", "Origin"])
+        assert.ok(
+          parameters.some((p) => p.name === header && p.required),
+          `${name}: ${header}`,
+        );
+    const ifMatch = parameters.some((p) => p.name === "If-Match" && p.required);
+    assert.equal(ifMatch, Boolean(op["x-precondition-resource"]), name);
+    if (ifMatch) assert.ok(op.responses[412] && op.responses[428], name);
+    // No administration command takes an Idempotency-Key, except the
+    // announcement send (DG-312): a retried or doubled send to everyone must
+    // never send twice.
+    assert.equal(
+      parameters.some((p) => p.name === "Idempotency-Key"),
+      name === "sendAnnouncement",
+      name,
+    );
+  }
+  for (const id of [
+    "suspendUser",
+    "unsuspendUser",
+    "setAtlasAdministrator",
+    "cancelInvitation",
+  ])
+    assert.equal(
+      operation(id)["x-precondition-resource"],
+      "administration",
+      id,
+    );
+  assert.match(recovery.description, /404 not-found/);
+  assert.match(recovery.description, /409 conflict/);
+  assert.match(recovery.description, /403 is csrf-invalid only/);
+});
+
+test("DG-198 users table: bulk suspension and sign-out, and the invited filter, as the server mounts them", () => {
+  const list = operation("listAdminUsers");
+  const status = list.parameters.map(resolve).find((p) => p.name === "status");
+  assert.deepEqual(status.schema.enum, [...ADMIN_USER_STATUSES]);
+  assert.ok(status.schema.enum.includes("invited"));
+  assert.match(status.schema.description, /never signed in/);
+  for (const [id, path, action, request, result] of [
+    [
+      "bulkSuspendUsers",
+      "/api/v1/admin/bulk/suspension",
+      "admin.user.suspend",
+      "BulkSuspensionRequest",
+      "BulkSuspensionResult",
+    ],
+    [
+      "bulkSignOutUsers",
+      "/api/v1/admin/bulk/sign-out",
+      "admin.session.revoke",
+      "BulkSignOutRequest",
+      "BulkSignOutResult",
+    ],
+  ]) {
+    const op = operation(id);
+    assert.equal(op.path, path, id);
+    assert.equal(op.method, "post", id);
+    assert.equal(op["x-authorization-action"], action, id);
+    assert.equal(op["x-work-item"], "DG-198", id);
+    assert.equal(op["x-precondition-resource"], undefined, id);
+    assert.equal(
+      op.requestBody.content["application/json"].schema.$ref,
+      `#/components/schemas/${request}`,
+      id,
+    );
+    assert.equal(resultSchema(id), `#/components/schemas/${result}`, id);
+    assert.match(op.description, /all or nothing/, id);
+    assert.match(op.description, /404 not-found/, id);
+    assert.ok(
+      adminRoutes.some(
+        (r) => r.method === "POST" && r.path === path && r.maxBodyBytes,
+      ),
+      id,
+    );
+    for (const name of [request, result])
+      assert.equal(
+        schemas[name].properties[name.endsWith("Request") ? "people" : "items"]
+          .maxItems,
+        ADMIN_BULK_LIMIT,
+        name,
+      );
+  }
+  // Suspension keeps the single-person precondition: an ETag per person.
+  assert.deepEqual(
+    schemas.BulkSuspensionRequest.properties.people.items.required,
+    ["subjectId", "etag"],
+  );
+  assert.equal(schemas.BulkSuspensionRequest.properties.people.minItems, 1);
+  assert.equal(schemas.BulkSignOutRequest.properties.people.uniqueItems, true);
+  for (const code of [409, 412])
+    assert.ok(operation("bulkSuspendUsers").responses[code], code);
+});
+
+test("a browser's sign-in that did not complete lands on the documented fragments", () => {
+  const callback = contract.paths["/api/auth/callback"].get;
+  for (const fragment of [SIGN_IN_REFUSED, SIGN_IN_UNAVAILABLE]) {
+    assert.match(fragment, /^\/#signin-[a-z]+$/);
+    assert.ok(callback.description.includes(fragment), fragment);
+    assert.ok(callback.responses[303].description.includes(fragment), fragment);
+  }
+  // The JSON refusals stay declared for every other client.
+  for (const code of [400, 401, 503]) assert.ok(callback.responses[code]);
+});
+
+test("principal search and folder deletion: the mounted contract and the server's bounds", () => {
+  const search = operation("searchPrincipals");
+  assert.equal(search["x-status"], "implemented");
+  assert.equal(search["x-authorization-action"], "folder.manage");
+  const params = Object.fromEntries(
+    search.parameters.map(resolve).map((p) => [p.name, p]),
+  );
+  assert.deepEqual(Object.keys(params).sort(), [
+    "cursor",
+    "documentId",
+    "folderId",
+    "limit",
+    "query",
+    "type",
+  ]);
+  // DG-276: the document whose new owner is searched for, which its own owner may search.
+  assert.equal(params.documentId.required, undefined);
+  assert.equal(params.documentId.schema.format, "uuid");
+  assert.equal(params.query.required, true);
+  assert.equal(params.query.schema.minLength, PRINCIPAL_SEARCH.minQuery);
+  assert.equal(params.query.schema.maxLength, PRINCIPAL_SEARCH.rawQuery);
+  assert.match(params.query.description, /trimmed/);
+  assert.match(params.query.description, /2 to 100 Unicode code points/);
+  assert.equal(PRINCIPAL_SEARCH.maxQuery, 100);
+  assert.deepEqual(params.limit.schema, {
+    type: "integer",
+    minimum: 1,
+    maximum: PRINCIPAL_SEARCH.maxLimit,
+    default: PRINCIPAL_SEARCH.defaultLimit,
+  });
+  assert.deepEqual(params.type.schema.enum, ["user", "group"]);
+  assert.equal(
+    resultSchema("searchPrincipals"),
+    "#/components/schemas/PrincipalPage",
+  );
+  for (const code of [400, 401, 404, 409, 429, 503])
+    assert.ok(search.responses[code], `searchPrincipals: ${code}`);
+  assert.ok(search.description.includes(PRINCIPAL_SEARCH_ENVIRONMENT));
+  assert.match(search.description, /No total or hidden count/);
+
+  const rename = operation("renameFolder");
+  assert.equal(rename["x-status"], "implemented");
+  assert.equal(rename["x-authorization-action"], "folder.manage");
+  assert.equal(rename["x-precondition-resource"], "folder");
+  assert.equal(
+    rename.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/RenameFolder",
+  );
+  assert.deepEqual(schemas.RenameFolder.properties.name, {
+    ...schemas.CreateFolder.properties.name,
+  });
+  assert.equal(schemas.RenameFolder.additionalProperties, false);
+  assert.ok(rename.responses[200].headers.ETag);
+  for (const code of [400, 404, 409, 412, 428, 503])
+    assert.ok(rename.responses[code], `renameFolder: ${code}`);
+  assert.match(rename.description, /Personal root is never renamed/);
+  assert.deepEqual(
+    contract["x-managed-mcp"].tools.find(
+      (tool) => tool.name === "folder_rename",
+    ),
+    {
+      name: "folder_rename",
+      group: "documents",
+      operations: ["renameFolder"],
+      actions: ["mcp.connect", "folder.manage"],
+    },
+  );
+
+  const renameDoc = operation("renameDocument");
+  assert.equal(renameDoc["x-status"], "implemented");
+  assert.equal(renameDoc["x-authorization-action"], "document.write");
+  assert.equal(renameDoc["x-precondition-resource"], "document");
+  assert.equal(
+    renameDoc.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/RenameDocument",
+  );
+  assert.deepEqual(schemas.RenameDocument.properties.title, {
+    ...schemas.Document.properties.title,
+  });
+  assert.equal(schemas.RenameDocument.additionalProperties, false);
+  assert.deepEqual(schemas.RenameDocument.required, ["title"]);
+  assert.ok(renameDoc.responses[200].headers.ETag);
+  assert.equal(
+    renameDoc.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/Document",
+  );
+  for (const code of [400, 404, 412, 428, 503])
+    assert.ok(renameDoc.responses[code], `renameDocument: ${code}`);
+  assert.match(renameDoc.description, /never the YAML title/);
+  assert.deepEqual(
+    contract["x-managed-mcp"].tools.find(
+      (tool) => tool.name === "diagram_rename",
+    ),
+    {
+      name: "diagram_rename",
+      group: "diagrams",
+      operations: ["renameDocument"],
+      actions: ["mcp.connect", "document.write"],
+    },
+  );
+
+  const removal = operation("deleteFolder");
+  assert.equal(removal["x-status"], "implemented");
+  assert.equal(removal["x-authorization-action"], "folder.delete");
+  assert.equal(removal["x-precondition-resource"], "folder");
+  // A folder moved to the Trash has neither a body nor an ETag.
+  assert.equal(removal.responses[204].content, undefined);
+  assert.equal(removal.responses[204].headers.ETag, undefined);
+  for (const code of [404, 409, 412, 428, 503])
+    assert.ok(removal.responses[code], `deleteFolder: ${code}`);
+  // GitHub #16: the folder goes to the Trash with everything inside it.
+  assert.match(removal.description, /everything inside it to the Trash/);
+  assert.match(removal.description, /names what blocks it/);
+  assert.match(removal.description, /Personal root are never deleted/);
+  for (const [id, schema] of [
+    ["listDeletedFolders", "DeletedFolderPage"],
+    ["getDeletedFolder", "DeletedFolderItem"],
+    ["restoreDeletedFolder", "Folder"],
+  ]) {
+    const op = operation(id);
+    assert.equal(op["x-status"], "implemented", id);
+    assert.equal(op["x-authorization-action"], "folder.delete", id);
+    assert.equal(
+      op.responses[200].content["application/json"].schema.$ref,
+      `#/components/schemas/${schema}`,
+      id,
+    );
+  }
+  assert.equal(
+    operation("restoreDeletedFolder")["x-precondition-resource"],
+    "folder",
+  );
+  assert.deepEqual(schemas.DeletedFolderItem.required, [
+    "id",
+    "name",
+    "deletedAt",
+    "deletedBy",
+    "restore",
+  ]);
+  assert.deepEqual(actions["folder.delete"].roles, ["folder-owner"]);
+  assert.ok(POLICY_ACTIONS.includes("folder.delete"));
+  // Not a Session capability (the UI's Session parser lists them exactly).
+  assert.ok(!Object.hasOwn(schemas.Capabilities.properties, "folder.delete"));
+  assert.equal(FOLDER_DELETE_AUDIT_ACTION, "folder.delete");
+  assert.deepEqual(
+    contract["x-managed-mcp"].tools.find(
+      (tool) => tool.name === "folder_delete",
+    ),
+    {
+      name: "folder_delete",
+      group: "documents",
+      operations: ["deleteFolder"],
+      actions: ["mcp.connect", "folder.delete"],
+    },
+  );
+});
+
+test("DG-142: a resolved target's owner and publication number are optional, additive and strictly shaped", () => {
+  const target = schemas.ResolvedEmbedTarget;
+  assert.deepEqual(target.required, [
+    "documentId",
+    "kind",
+    "title",
+    "revisionId",
+    "publicationId",
+  ]);
+  assert.equal(
+    target.properties.owner.$ref,
+    "#/components/schemas/SubjectDisplay",
+  );
+  assert.deepEqual(
+    {
+      type: target.properties.publicationNumber.type,
+      minimum: target.properties.publicationNumber.minimum,
+    },
+    {
+      type: schemas.Publication.properties.number.type,
+      minimum: schemas.Publication.properties.number.minimum,
+    },
+  );
+  assert.equal(
+    target.properties.publicationNumber.maximum,
+    Number.MAX_SAFE_INTEGER,
+  );
+  assert.equal(target.additionalProperties, false);
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const references = (extra) => ({
+    view: "live",
+    documentId: id(1),
+    revisionId: id(2),
+    publicationId: null,
+    changedSinceApproval: 0,
+    embeds: [
+      {
+        directive: 0,
+        name: "include",
+        reference: `ws/${id(3)}`,
+        status: "published",
+        target: {
+          documentId: id(3),
+          kind: "doc",
+          title: "Chapter",
+          revisionId: id(4),
+          publicationId: id(5),
+          ...extra,
+        },
+        embeds: [],
+      },
+    ],
+    // DG-145: every DocumentReferences answer lists its images (none here).
+    images: [],
+  });
+  const owner = { id: id(6), displayName: "Alice" };
+  const valid = references({ owner, publicationNumber: 2 });
+  assert.deepEqual(validateManagedModel("DocumentReferences", valid), valid);
+  validateManagedModel("DocumentReferences", references({}));
+  for (const bad of [
+    { owner: { id: id(6) } },
+    { owner: { ...owner, email: "a@example.com" } },
+    { owner, publicationNumber: 0 },
+    { owner, publicationNumber: 1.5 },
+    { owner, publicationNumber: "2" },
+    { owner, publicationNumber: Number.MAX_SAFE_INTEGER + 1 },
+    { owner, folderId: id(7) },
+  ])
+    assert.throws(
+      () => validateManagedModel("DocumentReferences", references(bad)),
+      undefined,
+      JSON.stringify(bad),
+    );
+});
+
+test("DG-145 promoteImage: implemented, keyed, no If-Match, closed PromoteImage within the descriptor limits", () => {
+  const op = operations.find((item) => item.operationId === "promoteImage");
+  assert.ok(op);
+  assert.equal(op.method, "post");
+  assert.equal(op.path, "/api/v1/documents/{documentId}/image-assets");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-145");
+  assert.equal(op["x-authorization-action"], "document.write");
+  assert.deepEqual(op["x-supplemental-authorization-actions"], [
+    "document.create",
+  ]);
+  const parameters = op.parameters.map(resolve);
+  const key = parameters.find((item) => item.name === "Idempotency-Key");
+  assert.equal(key?.in, "header");
+  assert.equal(key.required, true);
+  assert.equal(key.schema.format, "uuid");
+  assert.match(key.description, /tenant \+ actor \+ operation/);
+  assert.equal(
+    parameters.find((item) => item.name === "If-Match"),
+    undefined,
+  );
+  assert.equal(
+    resultSchema("promoteImage", 201),
+    "#/components/schemas/Document",
+  );
+  assert.ok(op.responses[201].headers.ETag);
+  for (const code of [400, 401, 403, 404, 409, 413, 422, 429, 500, 503])
+    assert.ok(op.responses[code], `promoteImage: ${code}`);
+  assert.equal(
+    op.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/PromoteImage",
+  );
+  const body = schemas.PromoteImage;
+  assert.equal(body.additionalProperties, false);
+  assert.deepEqual(body.required, ["assetId", "folderId", "title"]);
+  assert.deepEqual(Object.keys(body.properties), [
+    "assetId",
+    "folderId",
+    "title",
+    "alt",
+    "caption",
+    "credit",
+  ]);
+  for (const [name, limit] of Object.entries(IMAGE_DESCRIPTOR_TEXT_LIMITS))
+    assert.equal(body.properties[name].maxLength, limit, name);
+  assert.equal(body.properties.title.minLength, 1);
+  for (const name of ["assetId", "folderId"])
+    assert.equal(body.properties[name].format, "uuid");
+});
+
+const HISTORY_ROUTES = {
+  "GET /api/v1/documents/{documentId}/history": "documents-history",
+  "GET /api/v1/documents/{documentId}/history/compare":
+    "documents-history-compare",
+  "PATCH /api/v1/documents/{documentId}/history/{revisionId}":
+    "documents-history-summary",
+};
+
+test("DG-212 history timeline operations: mounted, session only, authorized as history", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const historyOps = operations.filter((op) => op["x-work-item"] === "DG-212");
+  assert.deepEqual(
+    historyOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(HISTORY_ROUTES).sort(),
+  );
+  for (const op of historyOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(op["x-status"], "implemented", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.equal(
+      op["x-authorization-action"],
+      op.method === "patch" ? "history.restore" : "history.read",
+      key,
+    );
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, HISTORY_ROUTES[key], key);
+  }
+  // The stored kinds, and the existing Revision payload left unchanged (the
+  // MCP history tools return it).
+  assert.deepEqual(schemas.HistoryEntry.properties.kind.enum, [
+    "edit",
+    "autosave",
+    "restore",
+    "import",
+    "mcp",
+  ]);
+  assert.equal(schemas.Revision.properties.kind, undefined);
+  assert.equal(schemas.Revision.properties.digest, undefined);
+  assert.deepEqual(Object.keys(schemas.SummaryEditRequest.properties), [
+    "summary",
+  ]);
+  assert.equal(schemas.SummaryEditRequest.additionalProperties, false);
+  assert.deepEqual(
+    contract.paths["/api/v1/documents/{documentId}/history"].get.parameters
+      .filter((p) => p.name === "filter")
+      .map((p) => p.schema.enum),
+    [["all", "published", "comments", "mine"]],
+  );
+  for (const name of [
+    "HistoryCompare",
+    "HistoryEntry",
+    "HistoryPage",
+    "RevisionDigest",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+});
+
+test("DG-325 design default: administrator-only, mounted, closed request and the tenant's defaults back", () => {
+  const op = operations.find((o) => o.operationId === "setDesignDefault");
+  assert.equal(`${op.method} ${op.path}`, "put /api/v1/admin/design-defaults");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-325");
+  assert.equal(op["x-authorization-action"], "admin.design-defaults.manage");
+  assert.equal(op["x-policy-gate"], "G-RESTRICTED-ADMIN");
+  assert.deepEqual(actions["admin.design-defaults.manage"].roles, [
+    "platform-administrator",
+  ]);
+  assert.equal(managedRoute(op.path, "PUT")?.name, "admin-design-defaults-set");
+  assert.equal(
+    op.requestBody.content["application/json"].schema.$ref,
+    "#/components/schemas/DesignDefaultRequest",
+  );
+  assert.equal(schemas.DesignDefaultRequest.additionalProperties, false);
+  assert.deepEqual(schemas.DesignDefaultRequest.properties.kind.enum, [
+    "theme",
+    "story-template",
+    "document-design",
+  ]);
+  assert.equal(
+    op.responses["200"].content["application/json"].schema.$ref,
+    "#/components/schemas/DesignDefaults",
+  );
+  assert.ok(op.responses["409"]);
+  assert.match(
+    schemas.Error.properties.code.description,
+    /409 design-not-published/,
+  );
+  assert.match(
+    schemas.Error.properties.code.description,
+    /409 design-default-in-use/,
+  );
+});

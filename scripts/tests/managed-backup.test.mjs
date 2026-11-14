@@ -1,0 +1,2286 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BACKUP_DEFAULT_LIMITS,
+  BACKUP_HARD_LIMITS,
+  BACKUP_MANIFEST_NAME,
+  BACKUP_SCOPE,
+  BACKUP_DOCUMENT_IMAGES_SCOPE,
+  BACKUP_MAX_TAG_BYTES,
+  allocatePersonalAreas,
+  backupManifestFiles,
+  buildBackupManifest,
+  bytePages,
+  createBackupExportServices,
+  manifestBytes,
+  planBackup,
+  resolveBackupLimits,
+} from "../../server/managed/backup-export-services.mjs";
+import { backupStoreError } from "../../server/managed/backup-store.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
+import {
+  createBackupWriter,
+  describeBackupError,
+  loadBackupEnvironment,
+  parseBackupArgs,
+  runBackupCli,
+} from "../backup-managed.mjs";
+
+const tenant = "33333333-3333-4333-8333-333333333333";
+const id = (n) =>
+  `${String(n).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const sha = (b) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
+const code = (c) => (e) => e.code === c;
+
+// A small world: a team tree with a restricted subfolder, two Personal areas
+// whose owners share a display name, private drafts, a component and a
+// catalog document.
+function world() {
+  const ada = id(1),
+    bob = id(2),
+    bob2 = id(3),
+    stranger = id(4);
+  const folders = new Map(
+    [
+      { id: id(10), parentId: null, name: "Platform", personalOwnerId: null },
+      {
+        id: id(11),
+        parentId: id(10),
+        name: "Data/Lake",
+        personalOwnerId: null,
+      },
+      { id: id(12), parentId: null, name: "platform", personalOwnerId: null },
+      { id: id(20), parentId: null, name: "Personal", personalOwnerId: ada },
+      { id: id(21), parentId: id(20), name: "Ideas", personalOwnerId: null },
+      { id: id(30), parentId: null, name: "Personal", personalOwnerId: bob },
+      { id: id(40), parentId: null, name: "Personal", personalOwnerId: bob2 },
+    ].map((f) => [f.id, f]),
+  );
+  const subjects = new Map([
+    [ada, { tenantId: tenant, displayName: "Ada Lovelace" }],
+    [bob, { tenantId: tenant, displayName: "Bob" }],
+    [bob2, { tenantId: tenant, displayName: "bob" }],
+    [stranger, { tenantId: id(99), displayName: "Elsewhere" }],
+  ]);
+  const bytes = new Map();
+  const doc = (n, extra) => {
+    const text = Buffer.from(`diagram: "1"\ntitle: Doc ${n}\n`, "utf8");
+    bytes.set(id(100 + n), text);
+    return {
+      id: id(200 + n),
+      headRevisionId: id(100 + n),
+      contentHash: sha(text),
+      byteLength: text.byteLength,
+      ownerId: ada,
+      authorId: ada,
+      kind: "diagram",
+      visibility: "shared",
+      ...extra,
+    };
+  };
+  const documents = [
+    doc(1, { folderId: id(10), title: "Overview" }),
+    doc(2, { folderId: id(10), title: "Overview" }),
+    doc(3, { folderId: id(11), title: "Ingest" }),
+    doc(4, { folderId: id(12), title: "Ingest" }),
+    doc(5, {
+      folderId: id(10),
+      title: "Bob's draft",
+      visibility: "private",
+      ownerId: bob,
+      authorId: bob,
+    }),
+    doc(6, { folderId: id(10), title: "Gateway", kind: "component" }),
+    doc(7, { folderId: id(10), title: "Vendor parts", kind: "catalog-entry" }),
+    doc(8, {
+      folderId: id(21),
+      title: "Idea",
+      visibility: "private",
+    }),
+    doc(9, { folderId: id(20), title: "Root note" }),
+    doc(10, {
+      folderId: id(30),
+      title: "Notes",
+      ownerId: bob,
+      authorId: bob,
+    }),
+    doc(11, {
+      folderId: id(40),
+      title: "Notes",
+      ownerId: bob2,
+      authorId: bob2,
+      visibility: "private",
+    }),
+  ];
+  const catalogSources = new Map([
+    [id(207), { format: "atlas-catalog-v1", role: "parts", vendor: "acme" }],
+  ]);
+  return {
+    folders,
+    subjects,
+    documents,
+    catalogSources,
+    bytes,
+    ada,
+    bob,
+    bob2,
+    stranger,
+  };
+}
+
+test("backup limits have safe defaults and accept only bounded integers", () => {
+  assert.deepEqual(resolveBackupLimits(), BACKUP_DEFAULT_LIMITS);
+  assert.equal(BACKUP_DEFAULT_LIMITS.maxDocuments, 20000);
+  assert.equal(BACKUP_DEFAULT_LIMITS.maxTotalBytes, 1000000000);
+  assert.equal(
+    resolveBackupLimits({ maxDocuments: 5, maxTotalBytes: undefined })
+      .maxDocuments,
+    5,
+  );
+  for (const bad of [
+    { maxDocuments: 0 },
+    { maxDocuments: -1 },
+    { maxDocuments: 1.5 },
+    { maxDocuments: "10" },
+    { maxDocuments: BACKUP_HARD_LIMITS.maxDocuments + 1 },
+    { maxTotalBytes: BACKUP_HARD_LIMITS.maxTotalBytes + 1 },
+    { somethingElse: 1 },
+  ])
+    assert.throws(() => resolveBackupLimits(bad), code("invalid-input"));
+});
+
+test("layout separates team folders from Personal areas, each with its own kind roots", () => {
+  const w = world();
+  const { areas, items } = planBackup({ tenantId: tenant, ...w });
+  const byDoc = Object.fromEntries(items.map((i) => [i.documentId, i]));
+  const path = (n) => byDoc[id(200 + n)].path;
+  // Team: kind root first, then the folder chain from the team root.
+  assert.equal(path(1), "team/diagrams/Platform/Overview.yaml");
+  assert.equal(
+    path(2),
+    `team/diagrams/Platform/Overview-${id(202).slice(0, 8)}.yaml`,
+  );
+  assert.deepEqual(byDoc[id(202)].pathAdjustments, ["collision"]);
+  assert.equal(path(3), "team/diagrams/Platform/Data-Lake/Ingest.yaml");
+  // Team roots whose names differ only by case get distinct directories.
+  assert.equal(
+    path(4),
+    `team/diagrams/platform-${id(12).slice(0, 8)}/Ingest.yaml`,
+  );
+  assert.deepEqual(byDoc[id(204)].pathAdjustments, ["folder-name"]);
+  // A private draft in a team folder stays in the team tree and is marked.
+  assert.equal(path(5), "team/diagrams/Platform/Bob-s draft.yaml");
+  assert.equal(byDoc[id(205)].visibility, "private");
+  assert.deepEqual(byDoc[id(205)].owner, { id: w.bob, displayName: "Bob" });
+  assert.deepEqual(byDoc[id(205)].author, { id: w.bob, displayName: "Bob" });
+  assert.equal(path(6), "team/components/Platform/Gateway.yaml");
+  assert.equal(path(7), "team/catalog/Platform/Vendor parts.yaml");
+  assert.deepEqual(byDoc[id(207)].catalogSource, {
+    format: "atlas-catalog-v1",
+    role: "parts",
+    vendor: "acme",
+  });
+  // Personal areas: <display name>-<short id>, the Personal root itself omitted.
+  assert.equal(
+    path(8),
+    `personal/Ada Lovelace-${w.ada.slice(0, 8)}/diagrams/Ideas/Idea.yaml`,
+  );
+  assert.equal(
+    path(9),
+    `personal/Ada Lovelace-${w.ada.slice(0, 8)}/diagrams/Root note.yaml`,
+  );
+  // Two people whose names differ only by case get distinct directories.
+  assert.equal(
+    path(10),
+    `personal/Bob-${w.bob.slice(0, 8)}/diagrams/Notes.yaml`,
+  );
+  assert.equal(
+    path(11),
+    `personal/bob-${w.bob2.slice(0, 8)}/diagrams/Notes.yaml`,
+  );
+  // The import root and the path below it, so a restore can use --root <area>.
+  assert.equal(byDoc[id(203)].area, "team");
+  assert.equal(
+    byDoc[id(203)].importPath,
+    "diagrams/Platform/Data-Lake/Ingest.yaml",
+  );
+  assert.equal(byDoc[id(206)].importPath.split("/")[0], "components");
+  assert.equal(
+    byDoc[id(208)].area,
+    `personal/Ada Lovelace-${w.ada.slice(0, 8)}`,
+  );
+  assert.equal(byDoc[id(208)].importPath, "diagrams/Ideas/Idea.yaml");
+  // The manifest keeps the full folder chain, the Personal root included.
+  assert.deepEqual(
+    byDoc[id(208)].folderPath.map((f) => f.name),
+    ["Personal", "Ideas"],
+  );
+  assert.equal(byDoc[id(208)].folderId, id(21));
+  assert.deepEqual(
+    areas.map((a) => [a.path, a.kind, a.documentCount]),
+    [
+      [`personal/Ada Lovelace-${w.ada.slice(0, 8)}`, "personal", 2],
+      [`personal/Bob-${w.bob.slice(0, 8)}`, "personal", 1],
+      [`personal/bob-${w.bob2.slice(0, 8)}`, "personal", 1],
+      ["team", "team", 7],
+    ],
+  );
+  assert.equal(areas[0].rootFolderId, id(20));
+  assert.deepEqual(areas[0].owner, { id: w.ada, displayName: "Ada Lovelace" });
+  // Sorted by path, one file per path even case-insensitively.
+  assert.deepEqual(
+    items.map((i) => i.path),
+    [...items.map((i) => i.path)].sort(),
+  );
+  assert.equal(
+    new Set(items.map((i) => i.path.toLowerCase())).size,
+    items.length,
+  );
+  // Input order does not change the plan.
+  assert.deepEqual(
+    planBackup({
+      tenantId: tenant,
+      ...w,
+      documents: [...w.documents].reverse(),
+    }),
+    { areas, items },
+  );
+});
+
+test("Personal area names are sanitized and collision-free", () => {
+  const a = "aaaaaaaa-0000-4000-8000-000000000001",
+    b = "aaaaaaaa-0000-4000-8000-000000000002",
+    c = "cccccccc-0000-4000-8000-000000000003";
+  const paths = allocatePersonalAreas([
+    { id: b, displayName: "Eve" },
+    { id: a, displayName: "Eve" },
+    { id: c, displayName: "../..\u0000/con" },
+  ]);
+  // Same name and same short ID: the second falls back to the full ID.
+  assert.equal(paths.get(a), `personal/Eve-${a.slice(0, 8)}`);
+  assert.equal(paths.get(b), `personal/Eve-${b}`);
+  assert.match(paths.get(c), /^personal\/[^/]+-cccccccc$/);
+  for (const p of paths.values()) {
+    assert.ok(!p.split("/").includes(".."));
+    assert.ok(![...p].some((ch) => ch.codePointAt(0) < 32));
+  }
+  // An empty name still yields a usable directory.
+  assert.equal(
+    allocatePersonalAreas([{ id: c, displayName: "" }]).get(c),
+    `personal/person-${c.slice(0, 8)}`,
+  );
+});
+
+test("over-long paths fall back to _long-paths inside the area", () => {
+  const w = world();
+  const deep = new Map(w.folders);
+  let parent = id(10);
+  for (let i = 0; i < 20; i++) {
+    const fid = `${String(i).padStart(8, "0")}-1111-4000-8000-000000000000`;
+    deep.set(fid, {
+      id: fid,
+      parentId: parent,
+      name: "x".repeat(60),
+      personalOwnerId: null,
+    });
+    parent = fid;
+  }
+  const docs = [{ ...w.documents[0], folderId: parent }];
+  const { items } = planBackup({
+    tenantId: tenant,
+    ...w,
+    folders: deep,
+    documents: docs,
+  });
+  assert.equal(items[0].path, `team/diagrams/_long-paths/${docs[0].id}.yaml`);
+  assert.deepEqual(items[0].pathAdjustments, ["too-long"]);
+});
+
+test("inconsistent snapshots fail the whole plan", () => {
+  const w = world();
+  const fails = (patch) =>
+    assert.throws(
+      () => planBackup({ tenantId: tenant, ...w, ...patch }),
+      code("backup-inconsistent"),
+    );
+  // A person of another tenant.
+  fails({ documents: [{ ...w.documents[0], ownerId: w.stranger }] });
+  // An unknown person or folder.
+  fails({ documents: [{ ...w.documents[0], authorId: id(77) }] });
+  fails({ documents: [{ ...w.documents[0], folderId: id(77) }] });
+  // A folder cycle.
+  const cyclic = new Map(w.folders);
+  cyclic.set(id(10), { ...cyclic.get(id(10)), parentId: id(11) });
+  fails({ folders: cyclic });
+  // A catalog document without its descriptor, or a descriptor on a diagram.
+  fails({ catalogSources: new Map() });
+  fails({
+    catalogSources: new Map([
+      ...w.catalogSources,
+      [id(201), { format: "atlas-catalog-v1", role: "parts", vendor: "x" }],
+    ]),
+  });
+  fails({ documents: [{ ...w.documents[0], kind: "spreadsheet" }] });
+});
+
+test("the manifest is deterministic, carries no YAML and marks private drafts", () => {
+  const w = world();
+  const plan = planBackup({ tenantId: tenant, ...w });
+  const manifest = buildBackupManifest({
+    tenantId: tenant,
+    sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+    ...plan,
+  });
+  assert.equal(manifest.format, "atlas-backup");
+  assert.equal(manifest.formatVersion, 1);
+  assert.equal(manifest.tenantId, tenant);
+  assert.equal(manifest.sourceSchemaVersion, SUPPORTED_SCHEMA_VERSION);
+  assert.deepEqual(manifest.scope, BACKUP_SCOPE);
+  assert.equal(manifest.scope.privateDrafts, "included");
+  assert.equal(manifest.scope.deleted, "not-exported");
+  assert.equal(manifest.documentCount, w.documents.length);
+  assert.equal(manifest.privateDraftCount, 3);
+  assert.equal(
+    manifest.totalBytes,
+    w.documents.reduce((n, d) => n + d.byteLength, 0),
+  );
+  // No run ID or time: the same content gives the same bytes.
+  assert.equal(JSON.stringify(manifest).includes("runId"), false);
+  const again = manifestBytes(
+    buildBackupManifest({
+      tenantId: tenant,
+      sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+      ...planBackup({
+        tenantId: tenant,
+        ...w,
+        documents: [...w.documents].reverse(),
+      }),
+    }),
+  );
+  assert.ok(manifestBytes(manifest).equals(again));
+  assert.equal(manifestBytes(manifest).includes("diagram: "), false);
+  for (const item of manifest.items)
+    assert.deepEqual(Object.keys(item), [
+      "path",
+      "area",
+      "importPath",
+      "documentId",
+      "revisionId",
+      "contentHash",
+      "byteLength",
+      "kind",
+      "visibility",
+      "title",
+      "owner",
+      "author",
+      "folderId",
+      "folderPath",
+      "catalogSource",
+      "pathAdjustments",
+    ]);
+});
+
+test("byte pages are bounded by count and bytes and hold at least one item", () => {
+  const items = [5, 5, 5, 20, 1, 1].map((byteLength, n) => ({ n, byteLength }));
+  assert.deepEqual(
+    bytePages(items, { documents: 2, bytes: 10 }).map((p) => p.map((i) => i.n)),
+    [[0, 1], [2], [3], [4, 5]],
+  );
+});
+
+// A fake backup store answering the service's statements from a world.
+function fakeStore(
+  w,
+  { schema = SUPPORTED_SCHEMA_VERSION, tamper = null } = {},
+) {
+  const calls = [];
+  const live = w.documents;
+  const tx = {
+    async query(sql, values = []) {
+      const c = w.comments ?? {};
+      const page = (rows, key, after, limit) =>
+        rows
+          .filter((r) => after === null || r[key] > after)
+          .sort((a, b) => (a[key] < b[key] ? -1 : 1))
+          .slice(0, limit);
+      const arr = w.arrangements ?? {};
+      // Tags (DG-319): only rows of live documents and of folders outside
+      // the Trash (the statements' joins), by (item, key), one page.
+      for (const [table, column, liveIds] of [
+        ["document_tags", "document_id", new Set(live.map((d) => d.id))],
+        ["folder_tags", "folder_id", new Set(w.folders.keys())],
+      ])
+        if (sql.includes(`FROM ${table} t`)) {
+          const key = (r) => `${r[column]}/${r.tag_key}`;
+          const after = values[0] === null ? null : `${values[0]}/${values[1]}`;
+          return {
+            rows: (w.tags?.[table] ?? [])
+              .filter((r) => liveIds.has(r[column]) || r.leak)
+              .filter((r) => after === null || key(r) > after)
+              .sort((a, b) => (key(a) < key(b) ? -1 : 1))
+              .slice(0, values[2])
+              .map(({ leak: _leak, ...r }) => ({ ...r })),
+          };
+        }
+      if (sql.includes("FROM shared_arrangement_folders f"))
+        return {
+          rows: structuredClone(
+            page(arr.folders ?? [], "id", values[0], values[1]),
+          ),
+        };
+      if (sql.includes("FROM shared_placements p")) {
+        const key = (r) => `${r.subject_id}/${r.item_kind}/${r.item_id}`;
+        const after =
+          values[0] === null ? null : `${values[0]}/${values[1]}/${values[2]}`;
+        return {
+          rows: structuredClone(
+            (arr.placements ?? [])
+              .filter((r) => after === null || key(r) > after)
+              .sort((a, b) => (key(a) < key(b) ? -1 : 1))
+              .slice(0, values[3]),
+          ),
+        };
+      }
+      if (sql.includes("FROM comment_threads t JOIN documents d"))
+        return {
+          rows: structuredClone(
+            page(c.threads ?? [], "id", values[0], values[1]),
+          ),
+        };
+      if (sql.includes("FROM comment_entries e"))
+        return {
+          rows: structuredClone(
+            page(c.entries ?? [], "id", values[0], values[1]),
+          ),
+        };
+      if (sql.includes("FROM comment_participants p"))
+        return {
+          rows: structuredClone(
+            (c.participants ?? [])
+              .map((r) => ({ ...r, key: `${r.thread_id}/${r.subject_id}` }))
+              .filter(
+                (r) =>
+                  values[0] === null || r.key > `${values[0]}/${values[1]}`,
+              )
+              .sort((a, b) => (a.key < b.key ? -1 : 1))
+              .slice(0, values[2])
+              .map(({ key: _key, ...r }) => r),
+          ),
+        };
+      if (sql.includes("FROM comment_pictures c"))
+        return {
+          rows: (c.pictures ?? [])
+            .filter((r) => values[0].includes(r.asset_id))
+            .map(({ bytes: _bytes, ...r }) => ({ ...r })),
+        };
+      if (sql.includes("FROM documents d JOIN revision_assets ra")) {
+        // Only links of live heads, in (revision, asset) order, one page.
+        const heads = new Set(live.map((d) => d.headRevisionId));
+        const key = (r) => `${r.revision_id}/${r.asset_id}`;
+        const after = values[0] === null ? null : `${values[0]}/${values[1]}`;
+        return {
+          rows: (w.images ?? [])
+            .filter((r) => heads.has(r.revision_id) || r.anyRevision)
+            .filter((r) => after === null || key(r) > after)
+            .sort((a, b) => (key(a) < key(b) ? -1 : 1))
+            .slice(0, values[2])
+            .map(({ bytes: _b, anyRevision: _a, noBytes: _n, ...r }) => r),
+        };
+      }
+      if (sql.includes("FROM asset_bytes b")) {
+        calls.push(["pictures", values[0].length]);
+        return {
+          rows: [...(c.pictures ?? []), ...(w.images ?? [])]
+            .filter((r) => values[0].includes(r.object_key) && !r.noBytes)
+            .map((r) => ({
+              object_key: r.object_key,
+              bytes: tamper?.(r.object_key, Buffer.from(r.bytes)) ?? r.bytes,
+            })),
+        };
+      }
+      if (sql.includes("WHERE s.marker_color IS NOT NULL"))
+        return {
+          rows: page(
+            [...w.subjects]
+              .filter(([, s]) => (s.markerColor ?? null) !== null)
+              .map(([sid]) => ({ id: sid })),
+            "id",
+            values[0],
+            values[1],
+          ),
+        };
+      if (sql.includes("FROM hosted_catalog_sources")) {
+        const rows = w.hostedCatalog ?? [];
+        assert.equal(values[0], tenant);
+        if (sql.includes("AS sources"))
+          return {
+            rows: [
+              {
+                sources: String(rows.length),
+                bytes: String(
+                  rows.reduce(
+                    (sum, row) => sum + Buffer.byteLength(row.source_text),
+                    0,
+                  ),
+                ),
+              },
+            ],
+          };
+        return { rows: structuredClone(rows) };
+      }
+      if (sql.includes("FROM schema_migrations"))
+        return { rows: [{ count: schema, version: schema }] };
+      if (sql.startsWith("SELECT now()"))
+        return { rows: [{ started_at: new Date("2026-10-05T01:00:00.000Z") }] };
+      if (sql.includes("AS documents"))
+        return {
+          rows: [
+            {
+              documents: String(live.length),
+              bytes: String(live.reduce((n, d) => n + d.byteLength, 0)),
+              folders: String(w.folders.size),
+            },
+          ],
+        };
+      if (sql.includes("FROM folders WHERE"))
+        return {
+          rows: [...w.folders.values()]
+            .filter((f) => values[0] === null || f.id > values[0])
+            .sort((a, b) => (a.id < b.id ? -1 : 1))
+            .slice(0, values[1])
+            .map((f) => ({
+              id: f.id,
+              parent_id: f.parentId,
+              name: f.name,
+              personal_owner_id: f.personalOwnerId,
+            })),
+        };
+      if (sql.includes("FROM documents d JOIN revisions r"))
+        return {
+          rows: [...live]
+            .filter((d) => values[0] === null || d.id > values[0])
+            .sort((a, b) => (a.id < b.id ? -1 : 1))
+            .slice(0, values[1])
+            .map((d) => ({
+              id: d.id,
+              folder_id: d.folderId,
+              owner_id: d.ownerId,
+              title: d.title,
+              kind: d.kind,
+              visibility: d.visibility,
+              head_revision_id: d.headRevisionId,
+              content_hash: d.contentHash,
+              byte_length: String(d.byteLength),
+              root_actor_ids: [d.authorId],
+            })),
+        };
+      if (sql.includes("FROM subjects"))
+        return {
+          rows: values[0]
+            .filter((s) => w.subjects.has(s))
+            .map((s) => ({
+              id: s,
+              tenant_id: w.subjects.get(s).tenantId,
+              display_name: w.subjects.get(s).displayName,
+              marker_color: w.subjects.get(s).markerColor ?? null,
+            })),
+        };
+      if (sql.includes("FROM catalog_source_descriptors"))
+        return {
+          rows: values[0]
+            .filter((d) => w.catalogSources.has(d))
+            .map((d) => ({ document_id: d, ...w.catalogSources.get(d) })),
+        };
+      if (sql.includes("FROM revisions WHERE id=ANY"))
+        return {
+          rows: values[0].map((rid) => {
+            const d = live.find((x) => x.headRevisionId === rid);
+            const bytes = Buffer.from(w.bytes.get(rid));
+            return {
+              id: rid,
+              document_id: d.id,
+              content_hash: d.contentHash,
+              source_bytes: tamper?.(rid, bytes) ?? bytes,
+            };
+          }),
+        };
+      if (sql.startsWith("INSERT INTO backup_runs")) {
+        calls.push(["record", values]);
+        return {
+          rows: [{ completed_at: new Date("2026-10-05T01:00:05.000Z") }],
+        };
+      }
+      throw new Error(`unexpected SQL ${sql}`);
+    },
+  };
+  return {
+    calls,
+    snapshot: async (fn) => (calls.push(["snapshot"]), fn(tx)),
+    read: async (fn) => (calls.push(["read"]), fn(tx)),
+    write: async (fn) => (calls.push(["write"]), fn(tx)),
+    close: async () => calls.push(["close"]),
+  };
+}
+const memoryWriter = (log) => ({
+  async writeDocument(f) {
+    log.push(["document", f.path, sha(f.bytes) === f.contentHash]);
+  },
+  async writeManifest(m) {
+    log.push(["manifest", m.name, sha(m.bytes) === m.digest]);
+  },
+  async verify(v) {
+    log.push(["verify", v.documents.length, v.manifest.name]);
+  },
+});
+
+test("an export writes documents in path order, the manifest last, verifies, and records nothing", async () => {
+  const w = world(),
+    store = fakeStore(w),
+    log = [];
+  const backups = createBackupExportServices({
+    store,
+    tenantId: tenant,
+    page: { documents: 4, bytes: 1000000 },
+    idFactory: () => id(500),
+  });
+  const exported = await backups.exportBackup({ writer: memoryWriter(log) });
+  const docs = log.filter((l) => l[0] === "document");
+  assert.equal(docs.length, w.documents.length);
+  assert.ok(docs.every((l) => l[2]));
+  assert.deepEqual(
+    docs.map((l) => l[1]),
+    docs.map((l) => l[1]).sort(),
+  );
+  assert.deepEqual(log.at(-2), ["manifest", BACKUP_MANIFEST_NAME, true]);
+  assert.deepEqual(log.at(-1), [
+    "verify",
+    w.documents.length,
+    BACKUP_MANIFEST_NAME,
+  ]);
+  // One snapshot and bounded byte pages; no write: nothing is recorded yet.
+  assert.deepEqual(
+    store.calls.map((c) => c[0]),
+    ["snapshot", "read", "read", "read"],
+  );
+  assert.ok(Object.isFrozen(exported));
+  assert.deepEqual(
+    { ...exported, totalBytes: 0, manifestDigest: "" },
+    {
+      runId: id(500),
+      tenantId: tenant,
+      startedAt: "2026-10-05T01:00:00.000Z",
+      formatVersion: 1,
+      sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+      documentCount: w.documents.length,
+      totalBytes: 0,
+      privateDraftCount: 3,
+      teamDocumentCount: 7,
+      personalAreaCount: 3,
+      manifestDigest: "",
+    },
+  );
+  // The summary names no titles, paths or YAML.
+  assert.equal(JSON.stringify(exported).includes("Overview"), false);
+  assert.equal(JSON.stringify(exported).includes("diagram: "), false);
+});
+
+test("a run row is recorded once, for a real export, with where the backup went", async () => {
+  const w = world();
+  const prepared = async () => {
+    const store = fakeStore(w);
+    const backups = createBackupExportServices({
+      store,
+      tenantId: tenant,
+      idFactory: () => id(500),
+    });
+    return {
+      store,
+      backups,
+      exported: await backups.exportBackup({ writer: memoryWriter([]) }),
+    };
+  };
+  const commit = "a".repeat(40);
+  // A directory: no commit.
+  const directory = await prepared();
+  const report = await directory.backups.recordRun({
+    exported: directory.exported,
+    destination: "directory",
+  });
+  assert.deepEqual(
+    directory.store.calls.slice(-2).map((c) => c[0]),
+    ["write", "record"],
+  );
+  const recorded = directory.store.calls.at(-1)[1];
+  assert.deepEqual(recorded.slice(0, 5), [
+    id(500),
+    tenant,
+    "2026-10-05T01:00:00.000Z",
+    w.documents.length,
+    directory.exported.totalBytes,
+  ]);
+  assert.equal(recorded[5], directory.exported.manifestDigest);
+  assert.deepEqual(recorded.slice(6), [
+    1,
+    SUPPORTED_SCHEMA_VERSION,
+    "directory",
+    null,
+  ]);
+  assert.deepEqual(report, {
+    backup: "complete",
+    ...directory.exported,
+    completedAt: "2026-10-05T01:00:05.000Z",
+    destination: "directory",
+    gitCommit: null,
+  });
+  // Only once.
+  await assert.rejects(
+    directory.backups.recordRun({
+      exported: directory.exported,
+      destination: "directory",
+    }),
+    code("invalid-input"),
+  );
+  // Git: the verified commit, SHA-1 or SHA-256 object ID.
+  for (const gitCommit of [commit, "b".repeat(64)]) {
+    const git = await prepared();
+    const gitReport = await git.backups.recordRun({
+      exported: git.exported,
+      destination: "git",
+      gitCommit,
+    });
+    assert.deepEqual(git.store.calls.at(-1)[1].slice(8), ["git", gitCommit]);
+    assert.equal(gitReport.gitCommit, gitCommit);
+  }
+  // Refused, with nothing written: a forged or foreign export, an unknown
+  // destination, git without a valid commit, a directory with one.
+  const refused = await prepared();
+  const other = await prepared();
+  for (const args of [
+    { exported: { ...refused.exported }, destination: "directory" },
+    { exported: other.exported, destination: "directory" },
+    { exported: refused.exported, destination: "s3" },
+    { exported: refused.exported, destination: "git" },
+    { exported: refused.exported, destination: "git", gitCommit: "abc" },
+    {
+      exported: refused.exported,
+      destination: "git",
+      gitCommit: commit.toUpperCase(),
+    },
+    { exported: refused.exported, destination: "directory", gitCommit: commit },
+  ])
+    await assert.rejects(
+      refused.backups.recordRun(args),
+      code("invalid-input"),
+      JSON.stringify({ ...args, exported: undefined }),
+    );
+  assert.equal(
+    refused.store.calls.some((c) => c[0] === "write"),
+    false,
+  );
+});
+
+test("limits, schema, integrity and writer failures fail the export, which records nothing", async () => {
+  const w = world();
+  const attempt = async (options, storeOptions = {}, writer = null) => {
+    const store = fakeStore(w, storeOptions),
+      log = [];
+    const backups = createBackupExportServices({
+      store,
+      tenantId: tenant,
+      ...options,
+    });
+    const error = await backups
+      .exportBackup({ writer: writer ?? memoryWriter(log) })
+      .then(
+        () => null,
+        (e) => e,
+      );
+    assert.ok(error, "the export must fail");
+    assert.equal(
+      store.calls.some((c) => c[0] === "write" || c[0] === "record"),
+      false,
+      "no run row",
+    );
+    return { error, log };
+  };
+  // Over the document or byte limit: nothing is written at all.
+  for (const limits of [
+    { maxDocuments: w.documents.length - 1 },
+    { maxTotalBytes: 10 },
+  ]) {
+    const { error, log } = await attempt({ limits });
+    assert.equal(error.code, "backup-capacity-exceeded");
+    assert.deepEqual(log, []);
+  }
+  // Exactly at the limit is fine.
+  const fits = fakeStore(w);
+  const exactly = createBackupExportServices({
+    store: fits,
+    tenantId: tenant,
+    limits: { maxDocuments: w.documents.length },
+  });
+  await exactly.recordRun({
+    exported: await exactly.exportBackup({ writer: memoryWriter([]) }),
+    destination: "directory",
+  });
+  assert.equal(fits.calls.at(-1)[0], "record");
+  // Another schema version is refused before reading content.
+  const schema = await attempt({}, { schema: SUPPORTED_SCHEMA_VERSION - 1 });
+  assert.equal(schema.error.code, "backup-schema-unsupported");
+  assert.deepEqual(schema.log, []);
+  // Bytes that do not match their hash.
+  const tampered = await attempt(
+    {},
+    {
+      tamper: (rid, bytes) =>
+        rid === id(103) ? Buffer.concat([bytes, Buffer.from("#")]) : null,
+    },
+  );
+  assert.equal(tampered.error.code, "backup-integrity-failed");
+  // A failing writer, a failing manifest and a failing verification.
+  for (const failing of ["writeDocument", "writeManifest", "verify"]) {
+    const writer = memoryWriter([]);
+    writer[failing] = async () => {
+      throw Object.assign(new Error("disk"), { code: "write-failed" });
+    };
+    assert.equal((await attempt({}, {}, writer)).error.code, "write-failed");
+  }
+  // Another tenant's person anywhere fails the whole run.
+  await assert.rejects(
+    createBackupExportServices({
+      store: fakeStore({
+        ...w,
+        documents: [{ ...w.documents[0], ownerId: w.stranger }],
+      }),
+      tenantId: tenant,
+    }).exportBackup({ writer: memoryWriter([]) }),
+    code("backup-inconsistent"),
+  );
+});
+
+test("service and store inputs are validated", () => {
+  const store = fakeStore(world());
+  assert.throws(
+    () => createBackupExportServices({ store, tenantId: "TENANT" }),
+    code("invalid-input"),
+  );
+  assert.throws(
+    () => createBackupExportServices({ store: {}, tenantId: tenant }),
+    code("invalid-input"),
+  );
+  return assert.rejects(
+    createBackupExportServices({ store, tenantId: tenant }).exportBackup({
+      writer: {},
+    }),
+    code("invalid-input"),
+  );
+});
+
+test("missing grants and unknown schemas map to their own store codes", () => {
+  assert.equal(
+    backupStoreError({ code: "42501" }).code,
+    "backup-grant-missing",
+  );
+  assert.equal(
+    backupStoreError({ code: "42P01" }).code,
+    "backup-schema-unsupported",
+  );
+  assert.equal(
+    backupStoreError({ code: "42703" }).code,
+    "backup-schema-unsupported",
+  );
+  assert.equal(
+    backupStoreError({ code: "57014" }).code,
+    "transaction-retry-required",
+  );
+  assert.equal(backupStoreError(new Error("x")).code, "store-unavailable");
+});
+
+const goodEnv = {
+  ATLAS_BACKUP_DATABASE_URL:
+    "postgresql://atlas_backup:secret-password@db.example.test:5432/atlas",
+  ATLAS_BACKUP_TENANT_ID: tenant,
+};
+
+test("backup CLI arguments and environment are explicit and validated", () => {
+  assert.deepEqual(parseBackupArgs(["--out", "x"]), { out: "x" });
+  for (const argv of [
+    [],
+    ["--out"],
+    ["--out", "--json"],
+    ["--out", "a", "--out", "b"],
+    ["--json"],
+    ["x"],
+  ])
+    assert.throws(() => parseBackupArgs(argv), code("usage"));
+  const config = loadBackupEnvironment(goodEnv);
+  assert.equal(config.tls, "verify");
+  assert.equal(config.tenantId, tenant);
+  assert.deepEqual(
+    { ...config.limits },
+    { maxDocuments: undefined, maxTotalBytes: undefined },
+  );
+  assert.deepEqual(
+    {
+      ...loadBackupEnvironment({
+        ...goodEnv,
+        ATLAS_BACKUP_MAX_DOCUMENTS: "50",
+        ATLAS_BACKUP_MAX_BYTES: "1000",
+      }).limits,
+    },
+    { maxDocuments: 50, maxTotalBytes: 1000 },
+  );
+  const refused = (env, c) => {
+    let error;
+    try {
+      loadBackupEnvironment(env);
+    } catch (e) {
+      error = e;
+    }
+    assert.equal(error?.code, c, JSON.stringify(Object.keys(env)));
+    // Fixed messages: never the URL, password or host.
+    assert.equal(error.message.includes("secret-password"), false);
+    assert.equal(error.message.includes("db.example.test"), false);
+  };
+  refused({}, "database-config-required");
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_DATABASE_URL: "mysql://u@h/d" },
+    "database-config-required",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_DATABASE_URL: "not a url" },
+    "database-config-required",
+  );
+  refused(
+    {
+      ...goodEnv,
+      ATLAS_BACKUP_DATABASE_URL: `${goodEnv.ATLAS_BACKUP_DATABASE_URL}?sslmode=disable`,
+    },
+    "database-config-required",
+  );
+  refused(
+    {
+      ...goodEnv,
+      ATLAS_BACKUP_DATABASE_URL: "postgresql://db.example.test/atlas",
+    },
+    "database-config-required",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_DATABASE_TLS: "off" },
+    "database-config-required",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_DATABASE_TLS: "disable" },
+    "database-config-required",
+  );
+  assert.equal(
+    loadBackupEnvironment({
+      ...goodEnv,
+      ATLAS_BACKUP_DATABASE_URL: "postgresql://u:p@127.0.0.1:5432/atlas",
+      ATLAS_BACKUP_DATABASE_TLS: "disable",
+    }).tls,
+    "disable",
+  );
+  refused({ ...goodEnv, ATLAS_BACKUP_TENANT_ID: undefined }, "tenant-required");
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_TENANT_ID: `AAAAAAAA${tenant.slice(8)}` },
+    "tenant-required",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_MAX_DOCUMENTS: "0" },
+    "backup-config-invalid",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_MAX_DOCUMENTS: "1e3" },
+    "backup-config-invalid",
+  );
+  refused(
+    {
+      ...goodEnv,
+      ATLAS_BACKUP_MAX_BYTES: String(BACKUP_HARD_LIMITS.maxTotalBytes + 1),
+    },
+    "backup-config-invalid",
+  );
+});
+
+test("backup errors print fixed messages only", () => {
+  const leak = Object.assign(
+    new Error("postgresql://u:secret@host/db title: Secret"),
+    {
+      code: "store-unavailable",
+    },
+  );
+  const described = describeBackupError(leak);
+  assert.deepEqual(described, {
+    code: "store-unavailable",
+    message: "The backup database is unavailable.",
+  });
+  assert.deepEqual(describeBackupError(new Error("boom")), {
+    code: "backup-failed",
+    message: "Backup failed (backup-failed).",
+  });
+  assert.match(
+    describeBackupError({ code: "backup-capacity-exceeded" }).message,
+    /limit/,
+  );
+});
+
+test("the backup CLI writes a safe, verified tree and leaves nothing on a refused run", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-backup-cli-"));
+  try {
+    const w = world();
+    let store;
+    const deps = {
+      createStore: (options) => {
+        assert.equal(
+          options.connectionString,
+          goodEnv.ATLAS_BACKUP_DATABASE_URL,
+        );
+        assert.deepEqual(options.ssl, { rejectUnauthorized: true });
+        return (store = fakeStore(w));
+      },
+    };
+    // --out must not exist: refused before any database work.
+    await mkdir(join(base, "exists"));
+    await assert.rejects(
+      runBackupCli({
+        argv: ["--out", "exists"],
+        env: goodEnv,
+        cwd: base,
+        deps,
+      }),
+      code("out-exists"),
+    );
+    assert.equal(store, undefined);
+    // A parent others can write to without the sticky bit is refused.
+    await mkdir(join(base, "open"));
+    await chmod(join(base, "open"), 0o777);
+    await assert.rejects(
+      runBackupCli({
+        argv: ["--out", "open/x"],
+        env: goodEnv,
+        cwd: base,
+        deps,
+      }),
+      code("out-invalid"),
+    );
+    // Over a limit: refused, no directory is created and no run row is written.
+    await assert.rejects(
+      runBackupCli({
+        argv: ["--out", "limited"],
+        env: { ...goodEnv, ATLAS_BACKUP_MAX_DOCUMENTS: "2" },
+        cwd: base,
+        deps,
+      }),
+      code("backup-capacity-exceeded"),
+    );
+    await assert.rejects(lstat(join(base, "limited")), code("ENOENT"));
+    assert.equal(
+      store.calls.some((c) => c[0] === "record"),
+      false,
+    );
+    assert.equal(store.calls.at(-1)[0], "close");
+    // A complete run.
+    const report = await runBackupCli({
+      argv: ["--out", "backup"],
+      env: goodEnv,
+      cwd: base,
+      deps,
+    });
+    assert.equal(store.calls.at(-1)[0], "close");
+    assert.equal(store.calls.at(-2)[0], "record");
+    // Recorded as a directory backup, after the directory was verified.
+    assert.deepEqual(store.calls.at(-2)[1].slice(8), ["directory", null]);
+    assert.equal(report.destination, "directory");
+    assert.equal(report.gitCommit, null);
+    const out = join(base, "backup");
+    assert.equal((await stat(out)).mode & 0o777, 0o700);
+    const manifest = JSON.parse(
+      await readFile(join(out, BACKUP_MANIFEST_NAME), "utf8"),
+    );
+    assert.equal(
+      sha(await readFile(join(out, BACKUP_MANIFEST_NAME))),
+      report.manifestDigest,
+    );
+    assert.equal(manifest.items.length, w.documents.length);
+    for (const item of manifest.items) {
+      const file = join(out, ...item.path.split("/"));
+      assert.equal((await stat(file)).mode & 0o777, 0o600, item.path);
+      const bytes = await readFile(file);
+      assert.ok(bytes.equals(w.bytes.get(item.revisionId)), item.path);
+    }
+    assert.deepEqual((await readdir(out)).sort(), [
+      BACKUP_MANIFEST_NAME,
+      "personal",
+      "team",
+    ]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("the writer's verification catches extra, missing and changed files", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-backup-verify-"));
+  try {
+    const file = { path: "team/diagrams/a.yaml", bytes: Buffer.from("a: 1\n") };
+    file.contentHash = sha(file.bytes);
+    const manifest = Buffer.from("{}\n");
+    const expected = {
+      documents: [
+        {
+          path: file.path,
+          contentHash: file.contentHash,
+          byteLength: file.bytes.byteLength,
+        },
+      ],
+      manifest: {
+        name: BACKUP_MANIFEST_NAME,
+        digest: sha(manifest),
+        byteLength: manifest.byteLength,
+      },
+    };
+    const prepare = async (name) => {
+      const writer = createBackupWriter(name, base);
+      await writer.writeDocument(file);
+      await writer.writeManifest({
+        name: BACKUP_MANIFEST_NAME,
+        bytes: manifest,
+        digest: sha(manifest),
+      });
+      return writer;
+    };
+    await (await prepare("ok")).verify(expected);
+    const extra = await prepare("extra");
+    await writeFile(join(extra.root, "team", "stray.yaml"), "x");
+    await assert.rejects(extra.verify(expected), code("verify-failed"));
+    const changed = await prepare("changed");
+    await chmod(join(changed.root, "team/diagrams/a.yaml"), 0o600);
+    await writeFile(join(changed.root, "team/diagrams/a.yaml"), "a: 2\n");
+    await assert.rejects(changed.verify(expected), code("verify-failed"));
+    const missing = await prepare("missing");
+    await rm(join(missing.root, "team/diagrams/a.yaml"));
+    await assert.rejects(missing.verify(expected), code("verify-failed"));
+    // A document path may not take the manifest's name, and bytes must match.
+    const writer = createBackupWriter("reserved", base);
+    await assert.rejects(
+      writer.writeDocument({ ...file, path: BACKUP_MANIFEST_NAME }),
+      code("path-invalid"),
+    );
+    await assert.rejects(
+      writer.writeDocument({
+        ...file,
+        path: "team/b.yaml",
+        contentHash: sha(Buffer.from("other")),
+      }),
+      code("hash-mismatch"),
+    );
+    await assert.rejects(
+      writer.writeManifest({
+        name: BACKUP_MANIFEST_NAME,
+        bytes: manifest,
+        digest: sha(Buffer.from("x")),
+      }),
+      code("hash-mismatch"),
+    );
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+function hostedSource(role, vendor, source_text) {
+  return {
+    tenant_id: tenant,
+    role,
+    vendor,
+    source_text,
+    revision: sha(Buffer.from(source_text)).slice(7),
+  };
+}
+
+test("hosted catalog exact UTF-8 sources share snapshot, limits, manifest and verified output with documents", async () => {
+  const w = world();
+  w.hostedCatalog = [
+    hostedSource("vendor", "acme", "\uFEFF# Café\r\nname: naïve  \r\n"),
+    hostedSource("parts", "acme", "parts:\n  - id: one\n"),
+    hostedSource("hierarchy", "", "folders: []\r\n"),
+  ];
+  const originals = w.hostedCatalog.map((row) => ({ ...row }));
+  const base = fakeStore(w);
+  const store = {
+    ...base,
+    snapshot: async (fn) => {
+      const result = await base.snapshot(fn);
+      w.hostedCatalog[0].source_text = "changed after snapshot";
+      return result;
+    },
+  };
+  const files = new Map();
+  let manifest, verified;
+  const service = createBackupExportServices({ store, tenantId: tenant });
+  const exported = await service.exportBackup({
+    writer: {
+      writeDocument: async (file) => {
+        assert.equal(sha(file.bytes), file.contentHash);
+        assert.ok(!files.has(file.path));
+        files.set(file.path, Buffer.from(file.bytes));
+      },
+      writeManifest: async (file) => {
+        manifest = JSON.parse(file.bytes.toString("utf8"));
+      },
+      verify: async (proof) => {
+        verified = proof.documents;
+        for (const item of proof.documents) {
+          assert.equal(sha(files.get(item.path)), item.contentHash);
+          assert.equal(files.get(item.path).length, item.byteLength);
+        }
+      },
+    },
+  });
+  assert.equal(exported.documentCount, w.documents.length);
+  assert.equal(exported.catalogSourceCount, 3);
+  assert.equal(exported.yamlFileCount, w.documents.length + 3);
+  assert.equal(manifest.documentCount, w.documents.length);
+  assert.equal(manifest.items.length, w.documents.length);
+  assert.deepEqual(
+    manifest.catalogSources.map((item) => item.path),
+    ["catalog/.folders.yaml", "catalog/acme.yaml", "catalog/parts/acme.yaml"],
+  );
+  assert.deepEqual(
+    files.get("catalog/acme.yaml"),
+    Buffer.from(originals[0].source_text),
+  );
+  assert.deepEqual(
+    files.get("catalog/parts/acme.yaml"),
+    Buffer.from(originals[1].source_text),
+  );
+  assert.deepEqual(
+    files.get("catalog/.folders.yaml"),
+    Buffer.from(originals[2].source_text),
+  );
+  assert.ok(
+    files.has("team/catalog/Platform/Vendor parts.yaml"),
+    "document catalog and hosted catalog paths do not collide",
+  );
+  assert.equal(verified.length, w.documents.length + 3);
+  assert.equal(
+    manifest.totalBytes,
+    [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0),
+  );
+  assert.equal(exported.totalBytes, manifest.totalBytes);
+  assert.ok(!JSON.stringify(manifest).includes("naïve"));
+  assert.ok(!base.calls.some((call) => call[0] === "write"));
+});
+
+test("hosted catalog rejects wrong tenant, corrupt hash, unsafe names, duplicate paths and combined capacity", async () => {
+  for (const [change, expected] of [
+    [
+      (row) => {
+        row.tenant_id = id(999);
+      },
+      "backup-inconsistent",
+    ],
+    [
+      (row) => {
+        row.revision = "0".repeat(64);
+      },
+      "backup-integrity-failed",
+    ],
+    [
+      (row) => {
+        row.vendor = "../escape";
+      },
+      "backup-inconsistent",
+    ],
+    [
+      (row) => {
+        row.role = "unknown";
+      },
+      "backup-inconsistent",
+    ],
+  ]) {
+    const w = world();
+    w.hostedCatalog = [hostedSource("vendor", "acme", "name: acme\n")];
+    change(w.hostedCatalog[0]);
+    const log = [];
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w),
+        tenantId: tenant,
+      }).exportBackup({ writer: memoryWriter(log) }),
+      code(expected),
+    );
+    assert.equal(log.length, 0);
+  }
+  const w = world();
+  w.hostedCatalog = [hostedSource("vendor", "acme", "name: acme\n")];
+  const documentBytes = w.documents.reduce(
+    (sum, item) => sum + item.byteLength,
+    0,
+  );
+  for (const limits of [
+    { maxDocuments: w.documents.length },
+    { maxTotalBytes: documentBytes },
+  ]) {
+    const log = [];
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w),
+        tenantId: tenant,
+        limits,
+      }).exportBackup({ writer: memoryWriter(log) }),
+      code("backup-capacity-exceeded"),
+    );
+    assert.equal(log.length, 0);
+  }
+  w.hostedCatalog.push({ ...w.hostedCatalog[0] });
+  await assert.rejects(
+    createBackupExportServices({
+      store: fakeStore(w),
+      tenantId: tenant,
+    }).exportBackup({ writer: memoryWriter([]) }),
+    code("backup-inconsistent"),
+  );
+});
+
+// Comments (DG-203): threads of two documents, a reply, a deleted entry kept
+// as its tombstone, participants, a picture, and marker colours, one of a
+// person without any exported comment.
+function withComments(w) {
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    Buffer.from("comment picture bytes"),
+  ]);
+  w.subjects.get(w.ada).markerColor = 2;
+  w.subjects.get(w.bob2).markerColor = 0;
+  const at = (s) => new Date(`2026-10-24T08:00:${s}.000Z`);
+  const thread = (n, documentId, extra = {}) => ({
+    id: id(600 + n),
+    document_id: documentId,
+    anchor: { kind: "element", id: `node-${n}` },
+    anchor_label: `Node ${n}`,
+    revision_id: id(100 + Number(documentId.slice(-3)) - 200),
+    publication_id: null,
+    proposal_id: null,
+    mode: "comment",
+    patch: null,
+    status: "open",
+    created_by: w.ada,
+    created_at: at(String(10 + n)),
+    resolved_by: null,
+    resolved_at: null,
+    resolved_note: null,
+    resolved_revision_id: null,
+    orphaned: false,
+    orphaned_revision_id: null,
+    published_anchor: null,
+    published_anchor_label: null,
+    ...extra,
+  });
+  const entry = (n, threadId, extra = {}) => ({
+    id: id(700 + n),
+    thread_id: threadId,
+    author_id: w.ada,
+    body: `Entry ${n}`,
+    mentions: [],
+    mention_groups: [],
+    picture_id: null,
+    via: null,
+    created_at: at(String(20 + n)),
+    edited_at: null,
+    deleted_at: null,
+    ...extra,
+  });
+  w.comments = {
+    threads: [
+      thread(2, id(201), {
+        status: "resolved",
+        resolved_by: w.bob,
+        resolved_at: at("40"),
+        resolved_note: "Done",
+        resolved_revision_id: id(101),
+      }),
+      thread(1, id(201)),
+      thread(3, id(205), { created_by: w.bob }),
+    ],
+    entries: [
+      // Inserted out of order: the export orders by time, then ID.
+      entry(3, id(601), { author_id: w.bob, mentions: [w.ada], via: "mcp" }),
+      entry(1, id(601), { picture_id: id(800) }),
+      entry(2, id(602), {
+        body: "",
+        deleted_at: at("50"),
+        edited_at: at("45"),
+      }),
+      entry(4, id(603), { author_id: w.bob }),
+    ],
+    participants: [
+      {
+        thread_id: id(601),
+        subject_id: w.bob,
+        last_read_at: at("59"),
+        muted: true,
+      },
+      {
+        thread_id: id(601),
+        subject_id: w.ada,
+        last_read_at: null,
+        muted: false,
+      },
+    ],
+    pictures: [
+      {
+        asset_id: id(800),
+        document_id: id(201),
+        uploaded_by: w.ada,
+        created_at: at("05"),
+        object_key: "objects/comment-800",
+        content_type: "image/png",
+        content_hash: sha(png),
+        byte_length: png.byteLength,
+        bytes: png,
+      },
+    ],
+  };
+  return w;
+}
+const capture = (files) => ({
+  async writeDocument(f) {
+    assert.equal(files.has(f.path), false, `written twice: ${f.path}`);
+    files.set(f.path, Buffer.from(f.bytes));
+  },
+  async writeManifest(m) {
+    files.set(m.name, Buffer.from(m.bytes));
+  },
+  async verify(v) {
+    files.set("<verify>", v);
+  },
+});
+
+test("comments export as deterministic per-document files, pictures and people, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const store = fakeStore(w);
+    const exported = await createBackupExportServices({
+      store,
+      tenantId: tenant,
+      page: { documents: 4, bytes: 1000000 },
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported, calls: store.calls };
+  };
+  const a = await run(withComments(world()));
+  // Row order from the database does not change a single byte.
+  const shuffled = withComments(world());
+  for (const list of Object.values(shuffled.comments)) list.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  assert.deepEqual([...a.files.keys()].sort(), [...b.files.keys()].sort());
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  const commentPaths = [...a.files.keys()]
+    .filter((p) => p.startsWith("comments/"))
+    .sort();
+  assert.deepEqual(commentPaths, [
+    `comments/${id(201)}.json`,
+    `comments/${id(205)}.json`,
+    "comments/people.json",
+    `comments/pictures/${id(800)}.png`,
+  ]);
+  // Picture bytes are exact, fetched after the snapshot in one bounded page.
+  const w = withComments(world());
+  assert.ok(
+    a.files
+      .get(`comments/pictures/${id(800)}.png`)
+      .equals(w.comments.pictures[0].bytes),
+  );
+  assert.deepEqual(
+    a.calls.filter((c) => c[0] === "pictures"),
+    [["pictures", 1]],
+  );
+  const doc = JSON.parse(a.files.get(`comments/${id(201)}.json`));
+  assert.equal(doc.format, "atlas-backup-comments");
+  assert.deepEqual(
+    doc.threads.map((t) => t.id),
+    [id(601), id(602)],
+  );
+  const [first, second] = doc.threads;
+  assert.deepEqual(
+    first.entries.map((e) => [e.id, e.authorId, e.via, e.pictureId]),
+    [
+      [id(701), w.ada, null, id(800)],
+      [id(703), w.bob, "mcp", null],
+    ],
+  );
+  assert.deepEqual(first.entries[1].mentions, [w.ada]);
+  assert.deepEqual(first.participants, [
+    { subjectId: w.ada, lastReadAt: null, muted: false },
+    {
+      subjectId: w.bob,
+      lastReadAt: "2026-10-24T08:00:59.000Z",
+      muted: true,
+    },
+  ]);
+  // A deleted entry stays as its stored tombstone: no text, its times kept.
+  assert.deepEqual(second.entries, [
+    {
+      id: id(702),
+      authorId: w.ada,
+      body: "",
+      mentions: [],
+      mentionGroups: [],
+      pictureId: null,
+      via: null,
+      createdAt: "2026-10-24T08:00:22.000Z",
+      editedAt: "2026-10-24T08:00:45.000Z",
+      deletedAt: "2026-10-24T08:00:50.000Z",
+    },
+  ]);
+  assert.equal(second.status, "resolved");
+  assert.equal(second.resolvedBy, w.bob);
+  assert.equal(second.resolvedNote, "Done");
+  // Everyone named, plus every marker colour (bob, "bob", holds one without
+  // any exported comment); the person of another tenant is not named.
+  assert.deepEqual(JSON.parse(a.files.get("comments/people.json")).people, [
+    { id: w.ada, displayName: "Ada Lovelace", markerColor: 2 },
+    { id: w.bob, displayName: "Bob", markerColor: null },
+    { id: w.bob2, displayName: "bob", markerColor: 0 },
+  ]);
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.scope, BACKUP_SCOPE);
+  assert.equal(
+    manifest.comments.scope.entries,
+    "current-deleted-as-tombstones",
+  );
+  assert.equal(manifest.comments.scope.restore, "not-supported");
+  assert.deepEqual(
+    [
+      manifest.comments.documentCount,
+      manifest.comments.threadCount,
+      manifest.comments.entryCount,
+      manifest.comments.pictureCount,
+      manifest.comments.personCount,
+    ],
+    [2, 3, 4, 1, 3],
+  );
+  // The manifest describes every comment file by hash and length, holds no
+  // comment text, and the verification checks exactly those files too.
+  const described = [
+    ...manifest.comments.files,
+    ...manifest.comments.pictures,
+    manifest.comments.people,
+  ];
+  for (const d of described) {
+    assert.equal(sha(a.files.get(d.path)), d.contentHash);
+    assert.equal(a.files.get(d.path).byteLength, d.byteLength);
+  }
+  assert.equal(a.files.get(BACKUP_MANIFEST_NAME).includes("Entry 1"), false);
+  // Readers of a stored backup (the nightly commit check) list the same files.
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  assert.deepEqual(
+    verified.documents
+      .map((d) => d.path)
+      .filter((p) => p.startsWith("comments/"))
+      .sort(),
+    commentPaths,
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.commentFileCount, 4);
+  assert.equal(a.exported.documentCount, w.documents.length);
+});
+
+test("a database without comments or marker colours keeps the manifest without a comments section", async () => {
+  const files = new Map();
+  const exported = await createBackupExportServices({
+    store: fakeStore(world()),
+    tenantId: tenant,
+    idFactory: () => id(500),
+  }).exportBackup({ writer: capture(files) });
+  const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
+  assert.equal(Object.hasOwn(manifest, "comments"), false);
+  assert.equal(
+    [...files.keys()].some((p) => p.startsWith("comments/")),
+    false,
+  );
+  // Nor a document images section (DG-151).
+  assert.equal(Object.hasOwn(manifest, "documentImages"), false);
+  assert.equal(Object.hasOwn(exported, "documentImageCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) => p.startsWith("document-images/")),
+    false,
+  );
+  // Nor a Shared with me arrangement section (DG-300): the same manifest.
+  assert.equal(Object.hasOwn(manifest, "sharedArrangements"), false);
+  assert.equal(Object.hasOwn(exported, "arrangementFileCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) => p.startsWith("shared-arrangements/")),
+    false,
+  );
+  // Nor a tags section (DG-319): the same manifest.
+  assert.equal(Object.hasOwn(manifest, "tags"), false);
+  assert.equal(Object.hasOwn(exported, "tagFileCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) => p.startsWith("tags/")),
+    false,
+  );
+  const plan = planBackup({ tenantId: tenant, ...world() });
+  assert.ok(
+    files.get(BACKUP_MANIFEST_NAME).equals(
+      manifestBytes(
+        buildBackupManifest({
+          tenantId: tenant,
+          sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+          ...plan,
+        }),
+      ),
+    ),
+  );
+});
+
+// Shared with me arrangements (DG-300, owner decision 2026-11-01): Ada has
+// two folders (one inside the other) and three placements, one of them in a
+// folder; Bob has only a placement in the "Shared with everyone" group.
+function withArrangements(w) {
+  const at = (s) => new Date(`2026-11-01T09:00:${s}.000Z`);
+  const folder = (n, subjectId, extra = {}) => ({
+    id: id(900 + n),
+    tenant_id: tenant,
+    subject_id: subjectId,
+    parent_id: null,
+    name: `Folder ${n}`,
+    version: "1",
+    created_at: at(String(10 + n)),
+    updated_at: at(String(10 + n)),
+    ...extra,
+  });
+  const placement = (subjectId, item, extra = {}) => ({
+    subject_id: subjectId,
+    item_kind: "folder",
+    item_id: id(item),
+    area: "top",
+    folder_id: null,
+    basis: [id(990)],
+    placed_at: at("30"),
+    ...extra,
+  });
+  w.arrangements = {
+    folders: [
+      // Inserted out of order: the export orders by time, then ID.
+      folder(2, w.ada, {
+        parent_id: id(901),
+        name: "Archive",
+        version: "3",
+        updated_at: at("40"),
+      }),
+      folder(1, w.ada),
+    ],
+    placements: [
+      placement(w.ada, 952, { area: "folder", folder_id: id(902) }),
+      placement(w.bob, 951, { area: "everyone", basis: [] }),
+      placement(w.ada, 951, { basis: [id(992), id(991)] }),
+      placement(w.ada, 950, { item_kind: "document" }),
+    ],
+  };
+  return w;
+}
+
+test("each person's Shared with me arrangement exports as one deterministic file, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const exported = await createBackupExportServices({
+      store: fakeStore(w),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported };
+  };
+  const w = withArrangements(world());
+  const a = await run(w);
+  const shuffled = withArrangements(world());
+  for (const list of Object.values(shuffled.arrangements)) list.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  const paths = [...a.files.keys()]
+    .filter((p) => p.startsWith("shared-arrangements/"))
+    .sort();
+  assert.deepEqual(
+    paths,
+    [w.ada, w.bob].sort().map((s) => `shared-arrangements/${s}.json`),
+  );
+  const ada = JSON.parse(a.files.get(`shared-arrangements/${w.ada}.json`));
+  assert.deepEqual(ada, {
+    format: "atlas-backup-shared-arrangement",
+    formatVersion: 1,
+    person: { id: w.ada, displayName: "Ada Lovelace" },
+    folders: [
+      {
+        id: id(901),
+        parentId: null,
+        name: "Folder 1",
+        version: 1,
+        createdAt: "2026-11-01T09:00:11.000Z",
+        updatedAt: "2026-11-01T09:00:11.000Z",
+      },
+      {
+        id: id(902),
+        parentId: id(901),
+        name: "Archive",
+        version: 3,
+        createdAt: "2026-11-01T09:00:12.000Z",
+        updatedAt: "2026-11-01T09:00:40.000Z",
+      },
+    ],
+    placements: [
+      {
+        itemKind: "document",
+        itemId: id(950),
+        area: "top",
+        folderId: null,
+        basis: [id(990)],
+        placedAt: "2026-11-01T09:00:30.000Z",
+      },
+      {
+        itemKind: "folder",
+        itemId: id(951),
+        area: "top",
+        folderId: null,
+        // Stored order, not sorted.
+        basis: [id(992), id(991)],
+        placedAt: "2026-11-01T09:00:30.000Z",
+      },
+      {
+        itemKind: "folder",
+        itemId: id(952),
+        area: "folder",
+        folderId: id(902),
+        basis: [id(990)],
+        placedAt: "2026-11-01T09:00:30.000Z",
+      },
+    ],
+  });
+  const bob = JSON.parse(a.files.get(`shared-arrangements/${w.bob}.json`));
+  assert.deepEqual(bob.folders, []);
+  assert.deepEqual(
+    bob.placements.map((p) => [p.itemId, p.area, p.basis]),
+    [[id(951), "everyone", []]],
+  );
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.scope, BACKUP_SCOPE);
+  assert.deepEqual(manifest.sharedArrangements.scope, {
+    folders: "current",
+    placements: "as-stored",
+    restore: "not-supported",
+  });
+  assert.deepEqual(
+    [
+      manifest.sharedArrangements.personCount,
+      manifest.sharedArrangements.folderCount,
+      manifest.sharedArrangements.placementCount,
+    ],
+    [2, 2, 4],
+  );
+  for (const d of manifest.sharedArrangements.files) {
+    assert.equal(sha(a.files.get(d.path)), d.contentHash);
+    assert.equal(a.files.get(d.path).byteLength, d.byteLength);
+    assert.equal(d.path, `shared-arrangements/${d.subjectId}.json`);
+  }
+  // The manifest names no folder, and the verification and the nightly
+  // commit check list exactly the same files.
+  assert.equal(a.files.get(BACKUP_MANIFEST_NAME).includes("Archive"), false);
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.arrangementFileCount, 2);
+  assert.equal(a.exported.documentCount, w.documents.length);
+});
+
+test("arrangement rows of another tenant or person and the limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, limits = null) => {
+    const w = withArrangements(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(limits ? { limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  // A folder row of another tenant, and a person of another tenant.
+  await fails((w) => {
+    w.arrangements.folders[0].tenant_id = id(99);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.arrangements.placements[1].subject_id = w.stranger;
+  }, "backup-inconsistent");
+  // A placement in a folder that is not its person's, and a parent folder
+  // of another person.
+  await fails((w) => {
+    w.arrangements.placements[1].area = "folder";
+    w.arrangements.placements[1].folder_id = id(902);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.arrangements.folders[0].subject_id = w.bob;
+  }, "backup-inconsistent");
+  // An unknown area, and a folder area without a folder.
+  await fails((w) => {
+    w.arrangements.placements[0].area = "elsewhere";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.arrangements.placements[0].folder_id = null;
+  }, "backup-inconsistent");
+  // Arrangement files count towards the document limit (11 documents + 2).
+  await fails(() => {}, "backup-capacity-exceeded", { maxDocuments: 12 });
+});
+
+// Tags (DG-319): two live documents and two live folders carry tags (one of
+// them added out of position order), a deleted document and a folder in the
+// Trash carry tags that are not exported.
+function withTags(w) {
+  const tag = (column, item, label, position) => ({
+    [column]: item,
+    label,
+    position,
+    tag_key: label.toLowerCase(),
+  });
+  w.tags = {
+    document_tags: [
+      tag("document_id", id(201), "Customer X", 1),
+      tag("document_id", id(201), "alpha", 0),
+      tag("document_id", id(208), "Draft idea", 0),
+      // A deleted document is not in the snapshot.
+      tag("document_id", id(299), "Gone", 0),
+    ],
+    folder_tags: [
+      tag("folder_id", id(21), "Ideas", 0),
+      tag("folder_id", id(10), "Platform team", 0),
+      tag("folder_id", id(10), "EMEA", 1),
+      // A folder in the Trash is not in the snapshot.
+      tag("folder_id", id(77), "Binned", 0),
+    ],
+  };
+  return w;
+}
+
+test("the tags of every exported document and folder export as one deterministic file, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const exported = await createBackupExportServices({
+      store: fakeStore(w),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported };
+  };
+  const w = withTags(world());
+  const a = await run(w);
+  const shuffled = withTags(world());
+  for (const list of Object.values(shuffled.tags)) list.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  assert.deepEqual([...a.files.keys()].sort(), [...b.files.keys()].sort());
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  assert.deepEqual(
+    [...a.files.keys()].filter((p) => p.startsWith("tags/")),
+    ["tags/tags.json"],
+  );
+  const text = a.files.get("tags/tags.json").toString("utf8");
+  const file = JSON.parse(text);
+  // Labels keep their spelling and stored order; items are sorted by ID.
+  assert.deepEqual(file, {
+    format: "atlas-backup-tags",
+    formatVersion: 1,
+    documents: {
+      [id(201)]: ["alpha", "Customer X"],
+      [id(208)]: ["Draft idea"],
+    },
+    folders: {
+      [id(10)]: ["Platform team", "EMEA"],
+      [id(21)]: ["Ideas"],
+    },
+  });
+  assert.deepEqual(Object.keys(file.documents), [id(201), id(208)]);
+  assert.deepEqual(Object.keys(file.folders), [id(10), id(21)]);
+  assert.equal(text.includes("Gone"), false);
+  assert.equal(text.includes("Binned"), false);
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.tags, {
+    scope: {
+      documents: "live",
+      folders: "live",
+      order: "as-stored",
+      restore: "not-supported",
+    },
+    documentCount: 2,
+    folderCount: 2,
+    tagCount: 6,
+    files: [
+      {
+        path: "tags/tags.json",
+        documentCount: 2,
+        folderCount: 2,
+        tagCount: 6,
+        contentHash: sha(a.files.get("tags/tags.json")),
+        byteLength: a.files.get("tags/tags.json").byteLength,
+      },
+    ],
+  });
+  // The manifest holds no tag text, and the verification and the nightly
+  // commit check list exactly the same files.
+  assert.equal(a.files.get(BACKUP_MANIFEST_NAME).includes("Customer X"), false);
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.tagFileCount, 1);
+  assert.equal(a.exported.documentCount, w.documents.length);
+
+  // More tag rows than one metadata page: every one is read, in its order.
+  const many = withTags(world());
+  const labels = Array.from({ length: 1100 }, (_, n) => `Tag ${n}`);
+  many.tags.document_tags = labels.map((label, position) => ({
+    document_id: id(203),
+    label,
+    position,
+    tag_key: label.toLowerCase(),
+  }));
+  const paged = await run(many);
+  assert.deepEqual(JSON.parse(paged.files.get("tags/tags.json")).documents, {
+    [id(203)]: labels,
+  });
+});
+
+test("tag rows of items outside the export and the limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, limits = null) => {
+    const w = withTags(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(limits ? { limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+    assert.equal(files.has("tags/tags.json"), false);
+  };
+  // A tag of a document or folder the snapshot does not export.
+  await fails((w) => {
+    w.tags.document_tags[3].leak = true;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.tags.folder_tags[3].leak = true;
+  }, "backup-inconsistent");
+  // An empty label, a malformed position, and the same key twice.
+  await fails((w) => {
+    w.tags.document_tags[0].label = "";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.tags.folder_tags[0].position = -1;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.tags.document_tags.push({
+      document_id: id(201),
+      label: "ALPHA",
+      position: 2,
+      tag_key: "alpha",
+    });
+  }, "backup-inconsistent");
+  // More tag rows than the snapshot may hold.
+  await fails((w) => {
+    w.tags.folder_tags[0].label = "x".repeat(BACKUP_MAX_TAG_BYTES);
+  }, "backup-capacity-exceeded");
+  // The tag file counts towards the document limit (11 documents + 1).
+  await fails(() => {}, "backup-capacity-exceeded", { maxDocuments: 11 });
+});
+
+test("comment pictures, people and limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const w = withComments(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  // Picture bytes that do not match the snapshot's hash.
+  await fails(() => {}, "backup-integrity-failed", {
+    tamper: (key, bytes) =>
+      key === "objects/comment-800" ? Buffer.concat([bytes, bytes]) : null,
+  });
+  // A picture of another document, an unknown picture type, a missing
+  // picture row, and a commenter of another tenant.
+  await fails((w) => {
+    w.comments.pictures[0].document_id = id(202);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.comments.pictures[0].content_type = "image/gif";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.comments.pictures = [];
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.comments.entries[0].author_id = w.stranger;
+  }, "backup-inconsistent");
+  // A thread of a document outside the exported set.
+  await fails((w) => {
+    w.comments.threads[0].document_id = id(299);
+  }, "backup-inconsistent");
+  // Comment files count towards the document limit (11 documents + 4).
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: { maxDocuments: 14 },
+  });
+});
+
+test("the backup CLI writer stores comment files and pictures in their directories and verifies them", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-backup-comments-"));
+  try {
+    const out = join(base, "out");
+    const writer = createBackupWriter(out, base);
+    await createBackupExportServices({
+      store: fakeStore(withComments(world())),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer });
+    const names = await readdir(join(out, "comments"));
+    assert.deepEqual(names.sort(), [
+      `${id(201)}.json`,
+      `${id(205)}.json`,
+      "people.json",
+      "pictures",
+    ]);
+    const picture = await readFile(
+      join(out, "comments", "pictures", `${id(800)}.png`),
+    );
+    assert.equal(picture.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+// Document images (DG-151, owner decision 2026-11-02): Doc 1 links a PNG and
+// an SVG; Bob's Notes link the same PNG, so it is written once for each.
+function withImages(w) {
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    Buffer.from("document image bytes"),
+  ]);
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const image = (revision, asset, bytes, contentType, objectKey) => ({
+    revision_id: revision,
+    asset_id: asset,
+    object_key: objectKey,
+    content_type: contentType,
+    content_hash: sha(bytes),
+    byte_length: String(bytes.byteLength),
+    bytes,
+  });
+  w.images = [
+    image(id(101), id(900), png, "image/png", "image/doc-900"),
+    image(id(101), id(901), svg, "image/svg+xml", "image/doc-901"),
+    image(id(110), id(900), png, "image/png", "image/doc-900"),
+  ];
+  return w;
+}
+
+test("images every exported head links export under document-images/, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const store = fakeStore(w);
+    const exported = await createBackupExportServices({
+      store,
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported, calls: store.calls };
+  };
+  const a = await run(withImages(world()));
+  // Row order from the database does not change a single byte.
+  const shuffled = withImages(world());
+  shuffled.images.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  assert.deepEqual([...a.files.keys()].sort(), [...b.files.keys()].sort());
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  const imagePaths = [...a.files.keys()]
+    .filter((p) => p.startsWith("document-images/"))
+    .sort();
+  assert.deepEqual(imagePaths, [
+    `document-images/${id(201)}/${id(900)}.png`,
+    `document-images/${id(201)}/${id(901)}.svg`,
+    `document-images/${id(210)}/${id(900)}.png`,
+  ]);
+  const w = withImages(world());
+  for (const [path, image] of [
+    [imagePaths[0], w.images[0]],
+    [imagePaths[1], w.images[1]],
+    [imagePaths[2], w.images[0]],
+  ])
+    assert.ok(a.files.get(path).equals(image.bytes), path);
+  // The bytes come after the snapshot, each stored image fetched once.
+  assert.deepEqual(
+    a.calls.filter((c) => c[0] === "pictures"),
+    [["pictures", 2]],
+  );
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  assert.equal(manifest.scope.assets, "head-revision-images");
+  assert.deepEqual(manifest.documentImages.scope, BACKUP_DOCUMENT_IMAGES_SCOPE);
+  assert.equal(manifest.documentImages.documentCount, 2);
+  assert.equal(manifest.documentImages.imageCount, 3);
+  // Each image names its document and that document's exported text.
+  const textOf = new Map(manifest.items.map((i) => [i.documentId, i.path]));
+  for (const f of manifest.documentImages.files) {
+    assert.equal(f.documentPath, textOf.get(f.documentId));
+    assert.equal(sha(a.files.get(f.path)), f.contentHash);
+    assert.equal(a.files.get(f.path).byteLength, f.byteLength);
+    assert.equal(Object.hasOwn(f, "objectKey"), false);
+  }
+  assert.equal(a.files.get(BACKUP_MANIFEST_NAME).includes("image/doc-"), false);
+  // Readers of a stored backup list the same files the writer verified.
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.documentImageCount, 3);
+});
+
+test("document image rows, bytes and limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const w = withImages(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  // Image bytes that do not match the snapshot's hash.
+  await fails(() => {}, "backup-integrity-failed", {
+    tamper: (key, bytes) =>
+      key === "image/doc-901" ? Buffer.concat([bytes, bytes]) : null,
+  });
+  // A link of a revision that is no exported head, an unknown image type,
+  // a corrupt hash and missing bytes.
+  await fails((w) => {
+    w.images[1].revision_id = id(199);
+    w.images[1].anyRevision = true;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.images[1].content_type = "image/gif";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.images[1].content_hash = "sha256:nope";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.images[1].noBytes = true;
+  }, "backup-inconsistent");
+  // Image files count towards the document limit (11 documents + 3) and the
+  // byte limit.
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: { maxDocuments: 13 },
+  });
+  const w = world();
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: {
+      maxTotalBytes: w.documents.reduce((n, d) => n + d.byteLength, 0) + 10,
+    },
+  });
+});
+
+test("the backup CLI writer stores document images in one directory per document and verifies them", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-backup-images-"));
+  try {
+    const out = join(base, "out");
+    await createBackupExportServices({
+      store: fakeStore(withImages(world())),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: createBackupWriter(out, base) });
+    assert.deepEqual((await readdir(join(out, "document-images"))).sort(), [
+      id(201),
+      id(210),
+    ]);
+    const image = await readFile(
+      join(out, "document-images", id(210), `${id(900)}.png`),
+    );
+    assert.equal(image.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

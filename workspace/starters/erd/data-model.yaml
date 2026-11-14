@@ -1,0 +1,91 @@
+# starter-label: Data model
+# starter-summary: Order to cash across three schemas, with a view, keys, PII and every cardinality.
+diagram: "2"
+kind: erd
+title: Order to cash
+description: Customers, orders, payments and the reference data behind them.
+detail: columns
+schemas:
+  - { name: crm, title: CRM }
+  - { name: sales, title: Sales }
+  - { name: ref, title: Reference }
+entities:
+  - name: customers
+    schema: crm
+    rows: 120000
+    columns:
+      - id uuid pk
+      - name: Customer Name
+        type: text
+        pii: true
+      - email text pii
+      - phone text pii nullable
+      - country_code char(2) fk
+  - name: customer_profiles
+    schema: crm
+    columns: [customer_id uuid pk fk, segment text, notes text nullable]
+  - name: employees
+    schema: crm
+    columns: [id int pk, name text pii, manager_id int fk nullable]
+  - name: orders
+    schema: sales
+    rows: 2400000
+    columns:
+      - id uuid pk
+      - customer_id uuid fk
+      - sales_rep_id int fk nullable
+      - ordered_at timestamptz
+      - status text
+  - name: order_lines
+    schema: sales
+    rows: 9100000
+    columns:
+      - order_id uuid pk fk
+      - line_no int pk
+      - product_id int fk
+      - quantity int
+      - unit_price numeric(12,2)
+  - name: payments
+    schema: sales
+    columns:
+      - id uuid pk
+      - order_id uuid fk
+      - amount numeric(12,2)
+      - paid_at timestamptz nullable
+  - name: products
+    schema: sales
+    columns: [id int pk, sku text, name text, category_id int fk]
+  - name: tags
+    schema: sales
+    columns: [id int pk, label text]
+  - name: product_tags
+    schema: sales
+    columns: [product_id int pk fk, tag_id int pk fk]
+  - name: categories
+    schema: ref
+    columns: [id int pk, name text]
+  - name: countries
+    schema: ref
+    columns: [code char(2) pk, name text]
+views:
+  - name: customer_revenue
+    schema: sales
+    description: Revenue per customer, refreshed nightly.
+    columns: [customer_id uuid, revenue numeric(14,2)]
+relations:
+  - customers.country_code -> countries.code
+  - customer_profiles.customer_id -> customers.id: one-one
+  - employees.manager_id -> employees.id: zero-many-zero-one
+  - orders.customer_id -> customers.id
+  - orders.sales_rep_id -> employees.id: zero-many-one
+  - id: lines-of-order
+    from: order_lines.order_id
+    to: orders.id
+    cardinality: many-one
+    identifying: true
+    label: contains
+  - order_lines.product_id -> products.id
+  - payments.order_id -> orders.id: zero-many-one
+  - products.category_id -> categories.id
+  - product_tags.product_id -> products.id
+  - product_tags.tag_id -> tags.id

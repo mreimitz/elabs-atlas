@@ -1,0 +1,5 @@
+# Unknown kind: retained with a diagnostic, never coerced to architecture.
+diagram: "2"
+kind: swimlane
+title: Not a kind
+nodes: [{id: a}]

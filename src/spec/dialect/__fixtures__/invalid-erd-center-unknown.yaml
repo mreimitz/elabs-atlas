@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+arrangement: star
+center: ordrs
+entities:
+  - name: orders
+    columns: [id int pk]
+# expect: unknown-entity @ 5:9
+# expect-suggestion: unknown-entity @ 5:9 = orders

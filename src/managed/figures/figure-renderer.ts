@@ -1,0 +1,548 @@
+/**
+ * DG-138 step 2: the React-free core of document figures. It keys, queues and caches figure
+ * renders; the work itself (fetching a part, laying it out off-screen and serialising it) is
+ * injected, so it runs the same in the browser and in tests. `render-figure.tsx` is the public
+ * API built on it; read that file's header first.
+ *
+ * - Key: (publication or revision, lens, step, audience, theme). A cached key renders nothing.
+ * - Cache: memory only, at most `FIGURE_CACHE_LIMIT` figures, least recently used evicted with
+ *   its object URL revoked. Nothing goes to browser storage or to the server.
+ * - Shown figures (`hold`): a figure still on screen keeps its object URL when the cache lets
+ *   it go; the URL is revoked once the last holder releases it. A revoked URL keeps painting
+ *   the picture already decoded, but nothing can read it again: the feedback screenshot
+ *   re-reads every picture it copies and drew a shown, evicted figure blank (GitHub #20).
+ * - Queue: one off-screen layout at a time; parts are fetched before they queue. Requests for
+ *   a key already in flight share that render; it is cancelled when every requester aborts.
+ * - Step 4: a fetched part stays in memory for the next figure of the same part (the last
+ *   `FIGURE_SOURCE_LIMIT` parts), so a story chapter fetches its diagram once, not once per step;
+ *   a part's story (its steps in order, no layout) is kept the same way.
+ */
+import type { ComponentFiles } from "../../spec/compose/resolver";
+import type { CatalogLookup } from "../../spec/dialect/catalog-refs";
+import type { FigureStepAddress, FigureStory } from "./story-figure-model";
+import {
+  contentThemeKey,
+  type ContentThemeInput,
+} from "../../themes/content-root.mjs";
+
+export type FigureLens = "technical" | "visual";
+export type FigureAudience = "internal" | "customer";
+export type FigureTheme = "light" | "dark";
+/** The surface a picture is drawn for (`FigureRequest.surface`). */
+export type FigureSurface = "light" | "dark";
+
+/** Which part to draw: the identities a document's resolved embed carries (`EmbedEntry.part`). */
+export interface FigurePart {
+  documentId: string;
+  revisionId: string;
+  /** Set: the publication's snapshot is drawn; `null`: the revision's. */
+  publicationId: string | null;
+}
+
+export interface FigureRequest {
+  part: FigurePart;
+  lens: FigureLens;
+  /**
+   * Step 4: a story step, drawn as the diagram page's story mode shows it (see
+   * `render-figure.tsx`): its `st-` id, or its 1-based position in story order (`&step=n`).
+   */
+  step?: FigureStepAddress;
+  /** Default `internal`. */
+  audience?: FigureAudience;
+  /** Default: the page's theme when the figure is requested. */
+  theme?: FigureTheme;
+  /**
+   * The surface the picture sits on: `dark` (a document's dark band or quote) draws an
+   * illustration's free-standing text in paper so it stays readable, the shapes as on paper.
+   * Default `light`.
+   */
+  surface?: FigureSurface;
+  /**
+   * DG-177: what the picture shows besides the drawing (a document reference's look). Absent:
+   * the whole picture, title block, legend and canvas colour, as the diagram page exports it.
+   */
+  look?: FigureLook;
+  /**
+   * DG-324 (owner decision H12): the host's theme. A figure embedded in a story or a document is
+   * drawn under its host's theme, and its colours bake into the picture. Absent: the corporate
+   * default, which draws what a standalone figure draws today.
+   */
+  contentTheme?: ContentThemeInput | null;
+}
+
+/**
+ * DG-177: what a drawn diagram shows besides its drawing: the canvas colour behind it, the
+ * canvas's dots, its title block and its legend.
+ */
+export interface FigureLook {
+  background: boolean;
+  dots: boolean;
+  titleCard: boolean;
+  legend: boolean;
+}
+
+/** DG-177: a look as a short key (`b`, `d`, `t`, `l` for each flag that is on, `-` for none). */
+export function lookKey(look: FigureLook | undefined): string {
+  if (!look) return "";
+  const on = [
+    look.background ? "b" : "",
+    look.dots ? "d" : "",
+    look.titleCard ? "t" : "",
+    look.legend ? "l" : "",
+  ].join("");
+  return on || "-";
+}
+
+/** A drawn figure: an object URL of its SVG and its size in CSS pixels. */
+export interface Figure {
+  url: string;
+  width: number;
+  height: number;
+}
+
+/** A part's text and pinned dependencies, as the revision preview compiles them. */
+export interface FigureSource {
+  yaml: string;
+  files: ComponentFiles;
+  catalog: CatalogLookup;
+}
+
+/** A serialised picture (`io/export.ts` `Picture`). */
+export interface FigurePicture {
+  svg: string;
+  width: number;
+  height: number;
+}
+
+export type FigureUnsupported = "lens" | "step" | "audience";
+
+/** The request asks for something this build cannot draw yet; the embed keeps its placeholder. */
+export class FigureUnsupportedError extends Error {
+  override readonly name = "FigureUnsupportedError";
+  constructor(readonly reason: FigureUnsupported) {
+    super(`A figure with this ${reason} cannot be drawn yet.`);
+  }
+}
+
+/** The part was read but could not be drawn (not a diagram, a layout that never settled…). */
+export class FigureDrawError extends Error {
+  override readonly name = "FigureDrawError";
+}
+
+/** How many figures stay in memory. */
+export const FIGURE_CACHE_LIMIT = 48;
+/** How many fetched parts stay in memory for the next figure of the same part. */
+export const FIGURE_SOURCE_LIMIT = 4;
+/** How far outside its scroll area a figure starts rendering. */
+export const FIGURE_NEAR_MARGIN = "600px";
+
+/**
+ * What this build draws: the technical lens, with or without a story step, and the visual lens
+ * without one (story figures are technical), for internal readers and, step 6, for customers
+ * (`audience: "customer"`: drawn without its internal elements, see `offscreen-figure.tsx`). A
+ * step the part's story does not have is refused when the part is drawn (`step`), and so is the
+ * visual lens of a kind that has none (`lens`).
+ */
+export function unsupportedFigure(
+  request: FigureRequest,
+): FigureUnsupported | null {
+  if (request.lens === "visual" && request.step !== undefined) return "lens";
+  return null;
+}
+
+/** The memory key of a part: its publication, else its revision. */
+export function partKey(part: FigurePart): string {
+  return part.publicationId
+    ? `p:${part.publicationId}`
+    : `r:${part.revisionId}`;
+}
+
+/** The cache key of a request drawn in `theme`. */
+export function figureKey(request: FigureRequest, theme: FigureTheme): string {
+  return [
+    partKey(request.part),
+    request.lens,
+    request.step === undefined ? "" : String(request.step),
+    request.audience ?? "internal",
+    request.theme ?? theme,
+    request.surface ?? "light",
+    // DG-177: only a request with a look has the segment, so the whole picture keeps its key.
+    ...(request.look ? [lookKey(request.look)] : []),
+    // DG-324: only a figure under a theme of its own has the segment.
+    ...(contentThemeKey(request.contentTheme)
+      ? [`t:${contentThemeKey(request.contentTheme)}`]
+      : []),
+  ].join("|");
+}
+
+export interface FigureRendererDeps {
+  /** Fetches the part's text and pinned dependencies. */
+  load(part: FigurePart, signal: AbortSignal): Promise<FigureSource>;
+  /** Compiles, lays out and serialises one part; never called twice at once. */
+  draw(
+    source: FigureSource,
+    request: FigureRequest & { theme: FigureTheme },
+    signal: AbortSignal,
+  ): Promise<FigurePicture>;
+  /**
+   * Step 4: the part's story in order (compile only, no layout), for a chapter. Absent: a part
+   * has no story.
+   */
+  story?(source: FigureSource, audience: FigureAudience): FigureStory;
+  /** The page's theme, for a request that names none. */
+  theme(): FigureTheme;
+  createUrl(svg: string): string;
+  revokeUrl(url: string): void;
+  limit?: number;
+}
+
+export interface FigureRenderer {
+  /** The figure for `request`: from memory, from a render in flight, or rendered now. */
+  render(request: FigureRequest, signal?: AbortSignal): Promise<Figure>;
+  /** The cached figure for `request`, without any work; marks it recently used. */
+  peek(request: FigureRequest): Figure | undefined;
+  /**
+   * Step 4: the part's story, its steps in order (fetched once, then from memory). Step 6: as
+   * `audience` (default internal) may see it, kept apart per audience; a customer's steps keep
+   * their internal numbers.
+   */
+  story(
+    part: FigurePart,
+    signal?: AbortSignal,
+    audience?: FigureAudience,
+  ): Promise<FigureStory>;
+  /** The part's story from memory, without any work. */
+  peekStory(
+    part: FigurePart,
+    audience?: FigureAudience,
+  ): FigureStory | undefined;
+  /** The theme `request` is drawn in. */
+  themeOf(request: FigureRequest): FigureTheme;
+  /**
+   * Marks `figure` as shown until the returned release runs: while any holder keeps it, its
+   * object URL is not revoked, even when the cache evicts, replaces or clears the figure.
+   */
+  hold(figure: Figure): () => void;
+  /** Forgets every figure and revokes its URL (a held URL once it is released). */
+  clear(): void;
+  /** Cached figures (for tests). */
+  size(): number;
+}
+
+function abortError(): DOMException {
+  return new DOMException("The figure was cancelled.", "AbortError");
+}
+
+/** Runs one task at a time; a task whose signal aborts while it waits never starts. */
+export function createSerialQueue() {
+  let running = false;
+  const waiting: (() => void)[] = [];
+  const next = () => {
+    if (running) return;
+    const start = waiting.shift();
+    if (start) start();
+  };
+  const run = <T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(abortError());
+        return;
+      }
+      const cancel = () => {
+        const index = waiting.indexOf(start);
+        if (index >= 0) waiting.splice(index, 1);
+        reject(abortError());
+      };
+      const start = () => {
+        signal.removeEventListener("abort", cancel);
+        running = true;
+        let result: Promise<T>;
+        try {
+          result = task();
+        } catch (error) {
+          result = Promise.reject(error);
+        }
+        result.then(resolve, reject).finally(() => {
+          running = false;
+          next();
+        });
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      waiting.push(start);
+      next();
+    });
+  return {
+    run,
+    /** Whether a task runs now (for tests). */
+    busy: () => running,
+    /** Tasks waiting (for tests). */
+    waiting: () => waiting.length,
+  };
+}
+
+interface Job {
+  promise: Promise<Figure>;
+  controller: AbortController;
+  waiters: number;
+}
+
+export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
+  const limit = deps.limit ?? FIGURE_CACHE_LIMIT;
+  const cache = new Map<string, Figure>();
+  const jobs = new Map<string, Job>();
+  const queue = createSerialQueue();
+  const sources = new Map<string, FigureSource>();
+  const stories = new Map<string, FigureStory>();
+  /** Holders per shown object URL, and the shown URLs the cache has let go. */
+  const holders = new Map<string, number>();
+  const released = new Set<string>();
+  const retire = (url: string) => {
+    if (holders.has(url)) released.add(url);
+    else deps.revokeUrl(url);
+  };
+
+  /** Keeps `value` as the most recent of at most `bound` entries. */
+  const keep = <T>(
+    map: Map<string, T>,
+    key: string,
+    value: T,
+    bound: number,
+  ) => {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > bound) map.delete(map.keys().next().value!);
+  };
+  const loadSource = async (
+    part: FigurePart,
+    signal: AbortSignal,
+  ): Promise<FigureSource> => {
+    const key = partKey(part);
+    const kept = sources.get(key);
+    if (kept) {
+      keep(sources, key, kept, FIGURE_SOURCE_LIMIT);
+      return kept;
+    }
+    const source = await deps.load(part, signal);
+    if (!signal.aborted) keep(sources, key, source, FIGURE_SOURCE_LIMIT);
+    return source;
+  };
+
+  const themeOf = (request: FigureRequest) => request.theme ?? deps.theme();
+  const keyOf = (request: FigureRequest) =>
+    figureKey(request, themeOf(request));
+
+  const touch = (key: string): Figure | undefined => {
+    const hit = cache.get(key);
+    if (hit) {
+      cache.delete(key);
+      cache.set(key, hit);
+    }
+    return hit;
+  };
+
+  const remember = (key: string, figure: Figure) => {
+    const old = cache.get(key);
+    if (old && old.url !== figure.url) retire(old.url);
+    cache.delete(key);
+    cache.set(key, figure);
+    while (cache.size > limit) {
+      const [oldest, evicted] = cache.entries().next().value!;
+      cache.delete(oldest);
+      retire(evicted.url);
+    }
+  };
+
+  const start = (key: string, request: FigureRequest): Job => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const theme = themeOf(request);
+    const promise = (async () => {
+      const source = await loadSource(request.part, signal);
+      if (signal.aborted) throw abortError();
+      const picture = await queue.run(
+        () => deps.draw(source, { ...request, theme }, signal),
+        signal,
+      );
+      if (signal.aborted) throw abortError();
+      const figure: Figure = {
+        url: deps.createUrl(picture.svg),
+        width: picture.width,
+        height: picture.height,
+      };
+      remember(key, figure);
+      return figure;
+    })();
+    const job: Job = { promise, controller, waiters: 0 };
+    jobs.set(key, job);
+    const done = () => {
+      if (jobs.get(key) === job) jobs.delete(key);
+    };
+    promise.then(done, done);
+    return job;
+  };
+
+  const render = (
+    request: FigureRequest,
+    signal?: AbortSignal,
+  ): Promise<Figure> => {
+    const reason = unsupportedFigure(request);
+    if (reason) return Promise.reject(new FigureUnsupportedError(reason));
+    if (signal?.aborted) return Promise.reject(abortError());
+    const key = keyOf(request);
+    const hit = touch(key);
+    if (hit) return Promise.resolve(hit);
+    const running = jobs.get(key);
+    // A render every requester left is being cancelled: a new requester starts afresh.
+    const job =
+      running && !running.controller.signal.aborted
+        ? running
+        : start(key, request);
+    job.waiters += 1;
+    return new Promise<Figure>((resolve, reject) => {
+      let settled = false;
+      const leave = () => {
+        signal?.removeEventListener("abort", cancel);
+        job.waiters -= 1;
+      };
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        leave();
+        if (job.waiters === 0) job.controller.abort();
+        reject(abortError());
+      };
+      signal?.addEventListener("abort", cancel, { once: true });
+      job.promise.then(
+        (figure) => {
+          if (settled) return;
+          settled = true;
+          leave();
+          resolve(figure);
+        },
+        (error: unknown) => {
+          if (settled) return;
+          settled = true;
+          leave();
+          reject(error);
+        },
+      );
+    });
+  };
+
+  const storyKey = (part: FigurePart, audience: FigureAudience) =>
+    `${partKey(part)}|${audience}`;
+  const story = async (
+    part: FigurePart,
+    signal: AbortSignal = new AbortController().signal,
+    audience: FigureAudience = "internal",
+  ): Promise<FigureStory> => {
+    if (signal.aborted) throw abortError();
+    const key = storyKey(part, audience);
+    const kept = stories.get(key);
+    if (kept) return kept;
+    const source = await loadSource(part, signal);
+    if (signal.aborted) throw abortError();
+    const outline = deps.story?.(source, audience) ?? { steps: [] };
+    keep(stories, key, outline, limit);
+    return outline;
+  };
+
+  return {
+    render,
+    peek: (request) =>
+      unsupportedFigure(request) ? undefined : touch(keyOf(request)),
+    story,
+    peekStory: (part, audience = "internal") =>
+      stories.get(storyKey(part, audience)),
+    themeOf,
+    hold: (figure) => {
+      const { url } = figure;
+      holders.set(url, (holders.get(url) ?? 0) + 1);
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const left = (holders.get(url) ?? 1) - 1;
+        if (left > 0) {
+          holders.set(url, left);
+          return;
+        }
+        holders.delete(url);
+        if (released.delete(url)) deps.revokeUrl(url);
+      };
+    },
+    clear: () => {
+      for (const figure of cache.values()) retire(figure.url);
+      cache.clear();
+      sources.clear();
+      stories.clear();
+    },
+    size: () => cache.size,
+  };
+}
+
+/** The nearest ancestor that scrolls vertically: the root a figure's nearness is measured in. */
+export function scrollRoot(element: Element): Element | null {
+  for (
+    let node = element.parentElement;
+    node && node !== document.body && node !== document.documentElement;
+    node = node.parentElement
+  ) {
+    const { overflowY } = getComputedStyle(node);
+    if (
+      overflowY === "auto" ||
+      overflowY === "scroll" ||
+      overflowY === "overlay"
+    )
+      return node;
+  }
+  return null;
+}
+
+type ObserverConstructor = new (
+  callback: IntersectionObserverCallback,
+  options?: IntersectionObserverInit,
+) => Pick<IntersectionObserver, "observe" | "disconnect">;
+
+/**
+ * Calls `onNear` once, when `target` comes within `margin` of its scroll root (or the
+ * viewport), then stops observing. Without IntersectionObserver it calls at once. Returns the
+ * function that stops observing.
+ */
+export function observeNear(
+  target: Element,
+  onNear: () => void,
+  options: {
+    root?: Element | null;
+    margin?: string;
+    Observer?: ObserverConstructor;
+  } = {},
+): () => void {
+  const Observer =
+    options.Observer ??
+    (typeof IntersectionObserver === "function"
+      ? IntersectionObserver
+      : undefined);
+  if (!Observer) {
+    onNear();
+    return () => undefined;
+  }
+  let done = false;
+  const observer = new Observer(
+    (entries) => {
+      if (done || !entries.some((entry) => entry.isIntersecting)) return;
+      done = true;
+      observer.disconnect();
+      onNear();
+    },
+    {
+      root: options.root ?? null,
+      rootMargin: options.margin ?? FIGURE_NEAR_MARGIN,
+    },
+  );
+  observer.observe(target);
+  return () => {
+    done = true;
+    observer.disconnect();
+  };
+}

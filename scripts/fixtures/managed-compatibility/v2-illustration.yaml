@@ -1,0 +1,20 @@
+# Synthetic v2 flat illustration fixture.
+diagram: "2"
+kind: illustration
+title: One platform
+projection: flat
+elements:
+  - id: apps
+    type: card
+    at: [32, 32]
+    title: Apps
+  - id: platform
+    type: slab
+    at: [256, 32]
+    emphasis: subject
+  - id: store
+    type: cylinder
+    at: [512, 48]
+arrows:
+  - apps -> platform
+  - platform -> store: { line: dashed }

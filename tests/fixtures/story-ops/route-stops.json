@@ -1,0 +1,21 @@
+{
+  "description": "Add a stop to a named route, then remove another.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "addStop",
+      "route": "rt-exec",
+      "stop": "sc-arch",
+      "at": 1
+    },
+    {
+      "op": "removeStop",
+      "route": "rt-exec",
+      "stop": "s-end"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/route-stops.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "not-on-route"
+}

@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "bad-ref",
+      "path": "about"
+    },
+    {
+      "code": "out-of-range",
+      "path": "tags"
+    },
+    {
+      "code": "out-of-range",
+      "path": "gallery"
+    }
+  ],
+  "references": []
+}

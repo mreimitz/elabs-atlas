@@ -1,0 +1,17 @@
+{
+  "description": "Move s-second first on the default route (the stop move of story-ops; a slides-only story moves the slide's block).",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "moveSlide",
+      "slideId": "s-second",
+      "after": null
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slide-move.after.md",
+  "previews": [
+    "Slide s-second moved first."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

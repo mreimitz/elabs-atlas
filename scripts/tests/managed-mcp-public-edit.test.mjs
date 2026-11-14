@@ -1,0 +1,491 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  PUBLIC_EDIT_REASONS,
+  PUBLIC_GUARDED_TOOLS,
+  publicEditing,
+} from "../../server/managed/mcp/public-edit.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
+import { DOCUMENT_GUIDE } from "../../server/managed/mcp/document-guide.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+
+// DG-315 (owner decisions 2026-11-05): no MCP write changes Public without
+// editLive; without it a save goes to the person's Personal copy.
+
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const PUBLIC_ROOT = ID(1);
+const ASSETS = ID(2);
+const SUBFOLDER = ID(3);
+const PERSONAL = ID(4);
+const TEAM = ID(5);
+const PUBLIC_DOC = ID(10);
+const TEAM_DOC = ID(11);
+const HEAD = ID(20);
+const PUBLICATION = ID(30);
+const OWNER = { id: ID(100) };
+const READER = { id: ID(101) };
+
+const FOLDERS = new Map([
+  [PUBLIC_ROOT, { id: PUBLIC_ROOT, parentId: null, slot: "public-root" }],
+  [ASSETS, { id: ASSETS, parentId: PUBLIC_ROOT, slot: "public-assets" }],
+  [SUBFOLDER, { id: SUBFOLDER, parentId: ASSETS }],
+  [PERSONAL, { id: PERSONAL, parentId: null }],
+  [TEAM, { id: TEAM, parentId: null }],
+]);
+
+/** Fake route adapters: the owner authors PUBLIC_DOC, the reader only reads its publication. */
+function world() {
+  const calls = [];
+  const copies = [];
+  const documents = new Map([
+    [
+      PUBLIC_DOC,
+      {
+        id: PUBLIC_DOC,
+        folderId: SUBFOLDER,
+        title: "Platform",
+        kind: "diagram",
+        visibility: "shared",
+        headRevisionId: HEAD,
+        publicationId: PUBLICATION,
+        deletedAt: null,
+      },
+    ],
+    [
+      TEAM_DOC,
+      {
+        id: TEAM_DOC,
+        folderId: TEAM,
+        title: "Team",
+        kind: "diagram",
+        visibility: "shared",
+        headRevisionId: HEAD,
+        publicationId: null,
+        deletedAt: null,
+      },
+    ],
+  ]);
+  const visible = (actor, id) =>
+    copies.some((c) => c.id === id && c.authorId === actor.id) ||
+    (actor.id === OWNER.id && documents.has(id)) ||
+    (id === TEAM_DOC && actor.id === READER.id);
+  const reads = {
+    async getDocument({ actor, documentId }) {
+      calls.push(["getDocument", documentId]);
+      if (!visible(actor, documentId)) throw new StoreError("not-found");
+      const copy = copies.find((c) => c.id === documentId);
+      if (copy) return { value: copy, etag: `"copy-${copy.version}"` };
+      return { value: documents.get(documentId), etag: '"head"' };
+    },
+    async getFolder({ folderId }) {
+      calls.push(["getFolder", folderId]);
+      const folder = FOLDERS.get(folderId);
+      if (!folder) throw new StoreError("not-found");
+      return { value: folder };
+    },
+    async getRevision({ documentId, revisionId }) {
+      calls.push(["getRevision", documentId]);
+      const copy = copies.find((c) => c.id === documentId);
+      return {
+        id: revisionId,
+        reviewBasePublicationId: copy?.base ?? null,
+      };
+    },
+  };
+  const proposals = {
+    async getPublishedDocument({ documentId }) {
+      calls.push(["getPublishedDocument", documentId]);
+      const d = documents.get(documentId);
+      if (!d?.publicationId) throw new StoreError("not-found");
+      return {
+        document: d,
+        publication: { id: d.publicationId, revisionId: HEAD },
+      };
+    },
+  };
+  const copyAdapter = {
+    async createCopy({ actor, input }) {
+      calls.push(["createCopy", input]);
+      const copy = {
+        id: ID(200 + copies.length),
+        folderId: input.destinationFolderId ?? PERSONAL,
+        title: input.title ?? "Platform (copy)",
+        kind: "diagram",
+        visibility: "private",
+        authorId: actor.id,
+        headRevisionId: ID(300 + copies.length),
+        lineage: { sourceDocumentId: PUBLIC_DOC },
+        base: input.sourcePublicationId,
+        version: 1,
+        updatedAt: `2026-11-05T10:0${copies.length}:00Z`,
+      };
+      copies.push(copy);
+      return { value: { id: copy.id }, etag: '"copy"' };
+    },
+  };
+  const listMine = async (actor) =>
+    copies.filter((c) => c.authorId === actor.id);
+  return { calls, copies, documents, reads, proposals, copyAdapter, listMine };
+}
+
+/** A save tool shaped like diagram_write: records what it was asked. */
+function saveTool(name = "diagram_write") {
+  const runs = [];
+  return {
+    runs,
+    tool: {
+      name,
+      description: "Save.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          documentId: { type: "string" },
+          etag: { type: "string" },
+          expectedRevisionId: { type: "string" },
+          reviewBasePublicationId: { type: "string" },
+          yaml: { type: "string" },
+          dryRun: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      mapError: (error) => ({ mapped: error.code }),
+      run: async ({ args }) => {
+        runs.push(args);
+        return { revision: { id: ID(400 + runs.length) }, etag: '"saved"' };
+      },
+    },
+  };
+}
+
+function guarded(w, tool) {
+  return publicEditing({
+    reads: w.reads,
+    proposals: w.proposals,
+    copies: w.copyAdapter,
+    listMine: w.listMine,
+  }).guard(tool);
+}
+
+const context = (actor, args) => ({
+  actor,
+  args,
+  requestId: "request",
+  state: {},
+});
+const AS_AUTHOR = {
+  documentId: PUBLIC_DOC,
+  etag: '"head"',
+  expectedRevisionId: HEAD,
+  yaml: "x",
+};
+const AS_READER = {
+  documentId: PUBLIC_DOC,
+  etag: `"${PUBLICATION}"`,
+  expectedRevisionId: HEAD,
+  yaml: "x",
+};
+
+async function refusal(promise, ctx, tool) {
+  const error = await promise.then(
+    () => assert.fail("expected a refusal"),
+    (e) => e,
+  );
+  return {
+    error,
+    mapped: tool.mapError(error),
+    extra: tool.errorExtra(ctx.state),
+  };
+}
+
+test("every guarded tool takes editLive and says so", () => {
+  const w = world();
+  for (const name of PUBLIC_GUARDED_TOOLS) {
+    const tool = guarded(w, { ...saveTool(name).tool, name });
+    assert.equal(tool.inputSchema.properties.editLive.type, "boolean", name);
+    assert.match(
+      tool.inputSchema.properties.editLive.description,
+      /only after the person confirmed/,
+      name,
+    );
+    assert.match(tool.description, /editLive/, name);
+  }
+  // An unguarded tool is returned as it is.
+  const read = { ...saveTool("diagram_read").tool };
+  assert.equal(guarded(w, read), read);
+});
+
+test("a reader's save of a Public document lands in a new Personal copy", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const result = await save.run(context(READER, AS_READER));
+  assert.equal(w.copies.length, 1);
+  const [copy] = w.copies;
+  assert.deepEqual(
+    w.calls.filter(([m]) => m === "createCopy").map(([, input]) => input),
+    [{ sourcePublicationId: PUBLICATION }],
+  );
+  // The tool ran once, on the copy, with the copy's preconditions and the
+  // publication as its review base; editLive never reaches it.
+  assert.deepEqual(runs, [
+    {
+      documentId: copy.id,
+      etag: '"copy-1"',
+      expectedRevisionId: copy.headRevisionId,
+      reviewBasePublicationId: PUBLICATION,
+      yaml: "x",
+    },
+  ]);
+  assert.equal(result.live, false);
+  assert.equal(result.reusedCopy, false);
+  assert.equal(result.etag, '"saved"');
+  assert.equal(result.savedTo.documentId, copy.id);
+  assert.deepEqual(result.copiedFrom, {
+    documentId: PUBLIC_DOC,
+    title: "Platform",
+    publicationId: PUBLICATION,
+  });
+  assert.deepEqual(result.next, {
+    tool: "proposal_submit",
+    targetDocumentId: PUBLIC_DOC,
+    submittedDocumentId: copy.id,
+    submittedRevisionId: ID(401),
+    expectedPublicationId: PUBLICATION,
+  });
+  assert.match(result.message, /Public is unchanged/);
+});
+
+test("a second save reuses the copy based on the current publication", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  await save.run(context(READER, AS_READER));
+  const second = await save.run(context(READER, AS_READER));
+  assert.equal(w.copies.length, 1);
+  assert.equal(second.reusedCopy, true);
+  assert.equal(runs[1].documentId, w.copies[0].id);
+  // A copy based on an older publication is not reused.
+  w.copies[0].base = ID(31);
+  const third = await save.run(context(READER, AS_READER));
+  assert.equal(third.reusedCopy, false);
+  assert.equal(w.copies.length, 2);
+});
+
+test("an owner's save without editLive also copies; with editLive it is live", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const copied = await save.run(context(OWNER, AS_AUTHOR));
+  assert.equal(copied.live, false);
+  assert.equal(w.copies.length, 1);
+  assert.notEqual(runs[0].documentId, PUBLIC_DOC);
+  const live = await save.run(context(OWNER, { ...AS_AUTHOR, editLive: true }));
+  assert.equal(live.live, true);
+  assert.equal(runs[1].documentId, PUBLIC_DOC);
+  assert.equal(w.copies.length, 1);
+});
+
+test("a reader with editLive is refused before any write", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const ctx = context(READER, { ...AS_READER, editLive: true });
+  const { mapped, extra } = await refusal(save.run(ctx), ctx, save);
+  assert.equal(mapped.status, 403);
+  assert.equal(mapped.code, "forbidden");
+  assert.equal(extra.reason, PUBLIC_EDIT_REASONS.refused);
+  assert.match(extra.hint, /Drop editLive/);
+  assert.deepEqual(runs, []);
+  assert.equal(w.copies.length, 0);
+});
+
+test("a stale basis is refused as an ordinary stale save, with no copy", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const stale = context(READER, { ...AS_READER, etag: '"other"' });
+  const { error } = await refusal(save.run(stale), stale, save);
+  assert.equal(error.code, "precondition-failed");
+  const unknown = context(READER, {
+    ...AS_READER,
+    expectedRevisionId: ID(99),
+  });
+  assert.equal(
+    (await refusal(save.run(unknown), unknown, save)).error.code,
+    "conflict",
+  );
+  assert.deepEqual(runs, []);
+  assert.equal(w.copies.length, 0);
+  // The bare publication id is the same basis.
+  await save.run(context(READER, { ...AS_READER, etag: PUBLICATION }));
+  assert.equal(w.copies.length, 1);
+});
+
+test("a dry run makes no copy: an author's checks Public, a reader's is refused", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  await save.run(context(OWNER, { ...AS_AUTHOR, dryRun: true }));
+  assert.equal(runs[0].documentId, PUBLIC_DOC);
+  const ctx = context(READER, { ...AS_READER, dryRun: true });
+  const { mapped, extra } = await refusal(save.run(ctx), ctx, save);
+  assert.equal(mapped.status, 409);
+  assert.equal(extra.reason, PUBLIC_EDIT_REASONS.dryRun);
+  assert.equal(w.copies.length, 0);
+});
+
+test("outside Public nothing changes: the tool runs as asked", async () => {
+  const w = world();
+  const { tool, runs } = saveTool();
+  const save = guarded(w, tool);
+  const args = { ...AS_READER, documentId: TEAM_DOC, editLive: false };
+  const result = await save.run(context(READER, args));
+  assert.deepEqual(runs, [args]);
+  assert.equal(Object.hasOwn(result, "live"), false);
+  assert.equal(w.copies.length, 0);
+});
+
+test("a change with no copy needs editLive in Public and an author", async () => {
+  const w = world();
+  const runs = [];
+  const rename = guarded(w, {
+    ...saveTool("diagram_rename").tool,
+    run: async ({ args }) => (runs.push(args), { document: {} }),
+  });
+  const ctx = context(OWNER, { documentId: PUBLIC_DOC, title: "New" });
+  const required = await refusal(rename.run(ctx), ctx, rename);
+  assert.equal(required.mapped.status, 409);
+  assert.equal(required.mapped.code, "conflict");
+  assert.equal(required.extra.reason, PUBLIC_EDIT_REASONS.required);
+  assert.match(required.extra.hint, /Ask the person first/);
+  const reader = context(READER, {
+    documentId: PUBLIC_DOC,
+    title: "New",
+    editLive: true,
+  });
+  assert.equal(
+    (await refusal(rename.run(reader), reader, rename)).mapped.status,
+    403,
+  );
+  assert.deepEqual(runs, []);
+  const live = await rename.run(
+    context(OWNER, { documentId: PUBLIC_DOC, title: "New", editLive: true }),
+  );
+  assert.equal(live.live, true);
+  assert.equal(runs.length, 1);
+});
+
+test("a create in a Public folder goes to Personal unless editLive", async () => {
+  const w = world();
+  const runs = [];
+  const create = guarded(w, {
+    ...saveTool("diagram_create").tool,
+    run: async ({ args }) => (
+      runs.push(args),
+      { document: { id: ID(500), headRevisionId: ID(501) } }
+    ),
+  });
+  const result = await create.run(
+    context(READER, { folderId: SUBFOLDER, title: "Draft" }),
+  );
+  assert.deepEqual(runs[0], { title: "Draft" });
+  assert.equal(result.live, false);
+  assert.equal(result.createdIn, "personal");
+  assert.deepEqual(result.next, {
+    tool: "proposal_submit",
+    targetFolderId: SUBFOLDER,
+    submittedDocumentId: ID(500),
+    submittedRevisionId: ID(501),
+    expectedPublicationId: null,
+  });
+  const live = await create.run(
+    context(OWNER, { folderId: SUBFOLDER, title: "Live", editLive: true }),
+  );
+  assert.equal(runs[1].folderId, SUBFOLDER);
+  assert.equal(live.live, true);
+  // A Personal folder is not Public: unchanged.
+  await create.run(context(READER, { folderId: PERSONAL, title: "Mine" }));
+  assert.deepEqual(runs[2], { folderId: PERSONAL, title: "Mine" });
+});
+
+test("story_validate checks a Public folder's create at the Personal top unless editLive", async () => {
+  // DG-227: its folder check is story_create's dry run, so it follows the same redirect.
+  const w = world();
+  const runs = [];
+  const validate = guarded(w, {
+    ...saveTool("story_validate").tool,
+    run: async ({ args, personalTop }) => (
+      runs.push({ args, personalTop }),
+      { valid: true, checked: "create" }
+    ),
+  });
+  assert.match(validate.description, /checks the create in your Personal area/);
+  assert.match(
+    validate.inputSchema.properties.editLive.description,
+    /Nothing is written/,
+  );
+  const result = await validate.run(
+    context(READER, { folderId: SUBFOLDER, text: "x" }),
+  );
+  assert.deepEqual(runs[0], { args: { text: "x" }, personalTop: true });
+  // A check creates nothing: no Personal create to propose.
+  assert.deepEqual(result, { valid: true, checked: "create", live: false });
+  const live = await validate.run(
+    context(OWNER, { folderId: SUBFOLDER, text: "x", editLive: true }),
+  );
+  assert.equal(runs[1].args.folderId, SUBFOLDER);
+  assert.equal(runs[1].personalTop, undefined);
+  assert.equal(live.live, true);
+  // A Personal folder is not Public: unchanged.
+  await validate.run(context(READER, { folderId: PERSONAL, text: "x" }));
+  assert.deepEqual(runs[2], {
+    args: { folderId: PERSONAL, text: "x" },
+    personalTop: undefined,
+  });
+});
+
+test("document_copy and the guard are wired into the tool list", () => {
+  const stub = {};
+  const offered = (copies) =>
+    new Map(
+      createManagedTools({
+        reads: stub,
+        writes: stub,
+        history: stub,
+        deletions: stub,
+        personal: stub,
+        proposals: stub,
+        moves: stub,
+        copies,
+      }).map((tool) => [tool.name, tool]),
+    );
+  const without = offered(undefined);
+  assert.equal(without.has("document_copy"), false);
+  assert.equal(
+    without.get("diagram_write").inputSchema.properties.editLive.type,
+    "boolean",
+  );
+  const withCopies = offered({ createCopy() {} });
+  const copy = withCopies.get("document_copy");
+  assert.ok(copy);
+  assert.deepEqual(copy.inputSchema.required, ["documentId"]);
+  assert.deepEqual(Object.keys(copy.inputSchema.properties).sort(), [
+    "documentId",
+    "folderId",
+    "title",
+  ]);
+  assert.match(
+    withCopies.get("proposal_submit").description,
+    /suggested back here/,
+  );
+});
+
+test("the instructions and the document guide say Public is production", () => {
+  const text = instructionsFor(["document_write", "component_publish"]);
+  assert.match(text, /Public is production/);
+  assert.match(text, /Confirm with the person before any editLive: true,/);
+  assert.ok(
+    DOCUMENT_GUIDE.steps.some((step) => /Public is production/.test(step)),
+  );
+});

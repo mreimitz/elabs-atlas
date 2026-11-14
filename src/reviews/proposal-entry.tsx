@@ -1,0 +1,1136 @@
+/**
+ * DG-215 — the selected review in the Reviews modal: the centre column (the proposal as a release
+ * entry — title, status, destination, author and when, the note, what was decided, the summary
+ * tiles, the audience line — and its documents as expandable rows whose body is the comparison)
+ * and the right column (the threads on the proposal and the Decision block).
+ *
+ * A proposal's row compares the base publication's revision with the submitted one through the
+ * History comparison (DG-214) when the target document holds both. When it cannot (a draft
+ * submitted from another copy, a new document, an image, a refused read), the row shows the
+ * review page's own body: the server's comparison of the frozen snapshots and the submitted and
+ * published versions. A folder publication's rows open each document's exact snapshot.
+ */
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useId,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { ChevronRight } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  StatePanel,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+  cn,
+  toast,
+} from "@elabs-ai/components-ui";
+import { AuthorAvatar } from "../comments/thread-card";
+import { stepForKey } from "../history/compare/compare-model";
+import {
+  CompareReviewBody,
+  useCompareReview,
+} from "../history/compare/compare-review-body";
+import { swapPair, type ComparePair } from "../history/compare/compare-link";
+import { isAbort, managedErrorMessage } from "../managed/client";
+import { FolderPublicationStatusBadge } from "../managed/folder-publication-rows";
+import {
+  FolderBatchProgress,
+  useFolderBatches,
+} from "../managed/folder-publish-progress";
+import {
+  FOLDER_REVIEW_LABELS,
+  FOLDER_BATCH_LABELS,
+  folderSubmittedText,
+  type FolderPublication,
+  type FolderPublicationItemSnapshot,
+} from "../managed/folder-publications";
+import {
+  DOCUMENT_KINDS,
+  type AssetViews,
+  type DocumentKind,
+  type Publication,
+  type Review,
+} from "../managed/guards";
+import { ReconcileProposalButton } from "../managed/proposal-reconcile";
+import { UnfinishedSubmitWarning } from "../managed/proposals";
+import { RevisionBody } from "../managed/revision-body";
+import {
+  REVIEW_LABELS,
+  ReviewBody,
+  StatusBadge,
+  destinationText,
+} from "../managed/reviews-view";
+import { formatWhen } from "../managed/session";
+import { managedClient, managedNavActions } from "../managed/store";
+import { KeepSideBySideContext } from "../managed/yaml-diff";
+import { toHash } from "../routes/use-hash";
+import { FolderDecisionBlock, ProposalDecisionBlock } from "./decision-block";
+import {
+  DESIGN_IMPACT_LABELS,
+  DESIGN_PROPOSAL_KINDS,
+  designApprovalGate,
+  followerRoute,
+  impactProgress,
+} from "./design-impact-model";
+import { DesignImpactSkeleton } from "./design-impact-skeleton";
+import { DesignPublishedNotice } from "./design-published-notice";
+import { ReviewTiles } from "./review-tiles";
+import { useDesignImpact } from "./use-design-impact";
+import { ProposalThreads, type ThreadAnchorOption } from "./proposal-threads";
+import {
+  REVIEWS_MODAL_LABELS,
+  audienceText,
+  diffLineCounts,
+  lineCountText,
+  proposalItemTag,
+} from "./reviews-model";
+import { reviewsActions, type ReviewSelection } from "./reviews-store";
+
+const DesignImpactReport = lazy(() => import("./design-impact-report"));
+
+/** The kinds whose threads anchor to an element (the server's element anchors). */
+const ELEMENT_KINDS: readonly DocumentKind[] = [
+  "diagram",
+  "component",
+  "catalog-entry",
+];
+/** The kinds the History comparison draws (an image's picture is not a diagram). */
+const COMPARED_KINDS: readonly DocumentKind[] = [
+  "diagram",
+  "component",
+  "catalog-entry",
+  "doc",
+];
+
+type Loaded<T> =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | ({ kind: "ready"; etag: string; attempt: number } & T);
+
+/** Read `load` once per `key` and `attempt`. */
+function useTagged<T>(
+  key: string,
+  attempt: number,
+  load: (signal: AbortSignal) => Promise<{ value: T; etag: string }>,
+): Loaded<{ value: T }> {
+  const [state, setState] = useState<Loaded<{ value: T }>>({
+    kind: "loading",
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ kind: "loading" });
+    load(controller.signal).then(
+      ({ value, etag }) => {
+        if (!controller.signal.aborted)
+          setState({ kind: "ready", value, etag, attempt });
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted || isAbort(error)) return;
+        setState({ kind: "error", message: managedErrorMessage(error) });
+      },
+    );
+    return () => controller.abort();
+    // `load` is a fresh closure over `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, attempt]);
+  return state;
+}
+
+/** How much of the published notice has to show for its first line to be read. */
+const NOTICE_FIRST_LINE = 40;
+
+/** Room above the notice for its focus ring, which the pane would otherwise cut. */
+const LANDING_RING_ROOM = 4;
+
+/**
+ * A decision answers at the top of the entry, in the status and the published notice, while the
+ * reader pressed its button at the end. On a short screen the entry's reload leaves the loading
+ * panel taller than the pane, and when the entry returns the browser holds the pane on the decision
+ * column, at the end. So back to the top of whichever pane scrolls here (the entry's from 900 px,
+ * the modal's body below that); and when even that leaves the notice under the fold, to the notice.
+ *
+ * The reload also removed what had focus, so it falls to the modal. It lands on the notice if there
+ * is one and on the entry's heading if not, unless the person has already moved on during a slow
+ * reload: then it stays with them.
+ */
+function landOnDecision(head: HTMLElement) {
+  let pane = head.parentElement;
+  while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY))
+    pane = pane.parentElement;
+  const notice = head.querySelector<HTMLElement>(
+    '[data-slot="design-impact-published"]',
+  );
+  if (pane) {
+    pane.scrollTo({ top: 0 });
+    if (notice) {
+      const room = pane.getBoundingClientRect();
+      const top = notice.getBoundingClientRect().top;
+      if (top + NOTICE_FIRST_LINE > room.bottom)
+        pane.scrollTo({ top: top - room.top - LANDING_RING_ROOM });
+    }
+  }
+  const active = document.activeElement;
+  const focusWasLost =
+    !active || active === document.body || active.matches('[role="dialog"]');
+  if (focusWasLost)
+    (notice ?? head.querySelector<HTMLElement>("h2"))?.focus({
+      preventScroll: true,
+    });
+}
+
+/**
+ * Land once on the first read that follows a decision. A read is named by its attempt, because the
+ * commit that asks for it still holds the last one as ready; and a later reload, a Retry among them,
+ * has no decision to land on. A decided read that failed lands on the Retry that brings it back.
+ */
+function useDecisionLanding(state: Loaded<unknown>, attempt: number) {
+  const entryHead = useRef<HTMLElement>(null);
+  const decidedRead = useRef<number | null>(null);
+  const loaded = state.kind === "ready" ? state.attempt : null;
+  useLayoutEffect(() => {
+    if (decidedRead.current === null || loaded === null) return;
+    decidedRead.current = null;
+    if (entryHead.current) landOnDecision(entryHead.current);
+  }, [loaded]);
+  return {
+    entryHead,
+    awaitDecidedRead: () => {
+      decidedRead.current = attempt + 1;
+    },
+  };
+}
+
+/** The two columns of a review: the entry and the threads with the decision. */
+function EntryColumns({
+  entry,
+  side,
+  label,
+}: {
+  entry: ReactNode;
+  side: ReactNode;
+  label: string;
+}) {
+  return (
+    <>
+      <div
+        data-slot="reviews-entry"
+        aria-label={label}
+        role="region"
+        // A step into the gap at the start, given back as padding: room for a focus ring there.
+        className="-ms-1 flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto ps-1 pe-1 max-[899px]:ms-0 max-[899px]:shrink-0 max-[899px]:overflow-visible max-[899px]:px-0"
+      >
+        {entry}
+      </div>
+      <aside
+        data-slot="reviews-side"
+        aria-label={REVIEWS_MODAL_LABELS.decision}
+        className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-border max-[899px]:shrink-0 max-[899px]:overflow-visible max-[899px]:border-t max-[899px]:pt-3 min-[900px]:border-s min-[900px]:ps-4"
+      >
+        {side}
+      </aside>
+    </>
+  );
+}
+
+function Problem({
+  title,
+  message,
+  retry,
+}: {
+  title: string;
+  message: string;
+  retry: () => void;
+}) {
+  return (
+    <StatePanel
+      kind="error"
+      titleAs="h2"
+      title={title}
+      description={message}
+      actions={<Button onClick={retry}>{REVIEW_LABELS.retry}</Button>}
+    />
+  );
+}
+
+/** One document of a review: a chevron, its title, a tag, Open, and a body while expanded. */
+function DocumentRow({
+  title,
+  tag,
+  openHref,
+  openLabel,
+  expanded,
+  onToggle,
+  dataItem,
+  dataAction,
+  children,
+  onKeyDown,
+}: {
+  title: ReactNode;
+  tag: ReactNode;
+  openHref: string | null;
+  openLabel: string;
+  expanded: boolean;
+  onToggle: () => void;
+  dataItem?: string;
+  dataAction?: string;
+  children: ReactNode;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  const id = useId();
+  return (
+    <li
+      data-folder-item={dataItem}
+      data-action={dataAction}
+      data-expanded={expanded ? "true" : "false"}
+      className="flex min-w-0 flex-col rounded-md border border-border"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1.5">
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-expanded={expanded}
+          aria-controls={`${id}-body`}
+          aria-label={openLabel}
+          onClick={onToggle}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "transition-transform motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
+          />
+        </Button>
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        {tag}
+        {openHref ? (
+          <Button asChild size="sm" variant="ghost">
+            <a href={openHref}>{REVIEWS_MODAL_LABELS.open}</a>
+          </Button>
+        ) : null}
+      </div>
+      {expanded ? (
+        <div
+          id={`${id}-body`}
+          className="flex min-w-0 flex-col border-t border-border p-3"
+          onKeyDown={onKeyDown}
+        >
+          {children}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+// ── Proposal ───────────────────────────────────────────────────────────────────────────
+
+/** The base publication and the target document's views, for the row's pair and the audience. */
+function useAudience(review: Review | null) {
+  const publicationId = review?.proposal.expectedPublicationId ?? null;
+  const documentId = review?.proposal.targetDocumentId ?? null;
+  const [publication, setPublication] = useState<Publication | null>(null);
+  const [views, setViews] = useState<AssetViews | null>(null);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    setPublication(null);
+    setViews(null);
+    setSettled(false);
+    if (!publicationId) {
+      setSettled(true);
+      return;
+    }
+    const controller = new AbortController();
+    const client = managedClient();
+    client.getPublication(publicationId, controller.signal).then(
+      (value) => {
+        if (controller.signal.aborted) return;
+        setPublication(value);
+        setSettled(true);
+      },
+      () => {
+        if (!controller.signal.aborted) setSettled(true);
+      },
+    );
+    // The audience line hides when the views cannot be read.
+    if (documentId)
+      client.getDocumentViews(documentId, { signal: controller.signal }).then(
+        (value) => {
+          if (!controller.signal.aborted) setViews(value);
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [publicationId, documentId]);
+  return { publication, views, settled };
+}
+
+function ProposalEntry({
+  id,
+  subjectId,
+}: {
+  id: string;
+  subjectId: string | null;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const state = useTagged(id, attempt, (signal) =>
+    managedClient().getReview(id, signal),
+  );
+  const review = state.kind === "ready" ? state.value : null;
+  const { publication, views, settled } = useAudience(review);
+  const [openThreads, setOpenThreads] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(true);
+  const [swapped, setSwapped] = useState(false);
+  const [tab, setTab] = useState("changes");
+  const [reportOpened, setReportOpened] = useState(false);
+  const [published, setPublished] = useState<Publication | null>(null);
+  const impactTab = useRef<HTMLButtonElement>(null);
+  const { entryHead, awaitDecidedRead } = useDecisionLanding(state, attempt);
+  useEffect(() => {
+    setExpanded(true);
+    setSwapped(false);
+    setOpenThreads(null);
+    setTab("changes");
+    setReportOpened(false);
+    setPublished(null);
+  }, [id]);
+
+  const proposal = review?.proposal ?? null;
+  const targetId = proposal?.targetDocumentId ?? null;
+  const kind = proposal?.kind ?? "diagram";
+  // A design proposal that waits carries the impact report (DG-326). A decided one has none: the
+  // report is worked out against what is live now, not what was live when it was decided.
+  const waitingDesign =
+    proposal !== null &&
+    proposal.status === "submitted" &&
+    targetId !== null &&
+    DESIGN_PROPOSAL_KINDS.includes(kind);
+  const impact = useDesignImpact(waitingDesign ? id : null);
+  // Approve waits until the report has loaded and been opened, not merely until it was fetched.
+  useEffect(() => {
+    if (tab === "impact" && impact.load.status === "ready")
+      setReportOpened(true);
+  }, [tab, impact.load.status]);
+  const basePair = useMemo<ComparePair | null>(
+    () =>
+      publication && proposal
+        ? { from: publication.revisionId, to: proposal.submittedRevisionId }
+        : null,
+    [publication, proposal],
+  );
+  const pair = basePair && swapped ? swapPair(basePair) : basePair;
+  const compared =
+    targetId !== null && basePair !== null && COMPARED_KINDS.includes(kind);
+  const compare = useCompareReview({
+    documentId: targetId ?? "",
+    kind,
+    pair,
+    active: compared && expanded,
+  });
+  // The History comparison could not be read here: show the review's own comparison.
+  const fallback = !compared || compare.result.kind === "error";
+  const anchors = useMemo<ThreadAnchorOption[] | null>(() => {
+    if (!targetId || !ELEMENT_KINDS.includes(kind)) return null;
+    if (compare.result.kind !== "ready" || fallback) return null;
+    const seen = new Set<string>();
+    const options: ThreadAnchorOption[] = [];
+    for (const entry of compare.result.compare.structured) {
+      if (!entry.id || entry.change === "removed" || seen.has(entry.id))
+        continue;
+      seen.add(entry.id);
+      options.push({
+        elementId: entry.id,
+        label: entry.label || entry.name || entry.id,
+      });
+    }
+    return options;
+  }, [compare.result, fallback, kind, targetId]);
+
+  if (state.kind === "loading")
+    return (
+      <EntryColumns
+        label={REVIEW_LABELS.reviewLoading}
+        entry={
+          <StatePanel kind="loading" title={REVIEW_LABELS.reviewLoading} />
+        }
+        side={null}
+      />
+    );
+  if (state.kind === "error" || !review || !proposal)
+    return (
+      <EntryColumns
+        label={REVIEW_LABELS.reviewFailed}
+        entry={
+          <Problem
+            title={REVIEW_LABELS.reviewFailed}
+            message={state.kind === "error" ? state.message : ""}
+            retry={() => setAttempt((n) => n + 1)}
+          />
+        }
+        side={null}
+      />
+    );
+
+  const { etag } = state;
+  const open = proposal.status === "submitted";
+  const stale = proposal.baseStatus === "stale";
+  const isAuthor = proposal.author.id === subjectId;
+  // A proposal into a Public folder (DG-128) publishes a new document: nothing to bring up to date.
+  const toFolder = proposal.targetFolderId !== null;
+  const destination = destinationText(proposal);
+  // Changes requested stays open for its author, who may still bring it up to date.
+  const reconcilable =
+    !toFolder &&
+    stale &&
+    isAuthor &&
+    (proposal.status === "submitted" ||
+      proposal.status === "changes-requested");
+  const lines = diffLineCounts(review.comparison.exactYamlDiff);
+  const changed = lines.added + lines.removed > 0 ? 1 : 0;
+  const viewed =
+    publication && views
+      ? views.byPublication.find(
+          (entry) => entry.publicationId === publication.id,
+        )
+      : undefined;
+  const openHref = proposal.createdDocumentId
+    ? toHash({
+        kind: "managed",
+        view: "document",
+        id: proposal.createdDocumentId,
+      })
+    : targetId
+      ? toHash(followerRoute(kind, targetId))
+      : null;
+  const reload = () => setAttempt((n) => n + 1);
+  // A decision changes this entry and the row beside it: both are read again.
+  const decided = () => {
+    awaitDecidedRead();
+    reload();
+    reviewsActions.refresh();
+  };
+
+  const documents = (
+    <section className="flex min-w-0 flex-col gap-2">
+      <h3 className="text-meta font-medium">
+        {REVIEWS_MODAL_LABELS.documentsInProposal(1)}
+      </h3>
+      <ul className="flex flex-col gap-2">
+        <DocumentRow
+          title={proposal.submittedTitle}
+          tag={
+            <Badge variant="secondary" data-slot="proposal-item-tag">
+              {proposalItemTag(proposal, changed > 0)}
+            </Badge>
+          }
+          openHref={openHref}
+          openLabel={REVIEWS_MODAL_LABELS.toggleDocument(
+            proposal.submittedTitle,
+          )}
+          expanded={expanded}
+          onToggle={() => setExpanded((value) => !value)}
+          onKeyDown={(event) => {
+            if (fallback) return;
+            const delta = stepForKey(event);
+            if (delta === null || event.defaultPrevented) return;
+            event.preventDefault();
+            compare.step(delta);
+          }}
+        >
+          {compared && !settled ? null : fallback ? (
+            <div className="flex h-[36rem] min-h-0 min-w-0 flex-col">
+              <KeepSideBySideContext.Provider value={true}>
+                <ReviewBody review={review} />
+              </KeepSideBySideContext.Provider>
+            </div>
+          ) : targetId ? (
+            <CompareReviewBody
+              state={compare}
+              document={{ id: targetId, kind, headRevisionId: "" }}
+              pair={pair}
+              canRestore={false}
+              busy={false}
+              onSwap={() => setSwapped((value) => !value)}
+              onRestore={() => undefined}
+            />
+          ) : null}
+        </DocumentRow>
+      </ul>
+    </section>
+  );
+
+  const tiles = (
+    <ReviewTiles
+      label={REVIEWS_MODAL_LABELS.tiles}
+      tiles={[
+        {
+          slot: "reviews-tile-changed",
+          value: String(changed),
+          label: REVIEWS_MODAL_LABELS.documentsChanged(changed),
+        },
+        {
+          slot: "reviews-tile-unchanged",
+          value: String(1 - changed),
+          label: REVIEWS_MODAL_LABELS.unchanged,
+        },
+        {
+          slot: "reviews-tile-threads",
+          value: openThreads === null ? "…" : String(openThreads),
+          label: REVIEWS_MODAL_LABELS.openThreads(openThreads ?? 0),
+        },
+        {
+          slot: "reviews-tile-lines",
+          value: lineCountText(lines),
+          label: REVIEWS_MODAL_LABELS.lines,
+        },
+      ]}
+    />
+  );
+  const entry = (
+    <div
+      data-slot="managed-review"
+      data-proposal={proposal.id}
+      data-status={proposal.status}
+      className="flex min-w-0 flex-col gap-4"
+    >
+      <header ref={entryHead} className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2
+            tabIndex={-1}
+            className="focus-ring-inset -mx-1 min-w-0 truncate rounded-sm px-1 text-title"
+            title={proposal.submittedTitle}
+          >
+            {proposal.submittedTitle}
+          </h2>
+          <StatusBadge status={proposal.status} />
+          {open && stale ? (
+            <Badge variant="warning">{REVIEW_LABELS.stale}</Badge>
+          ) : null}
+        </div>
+        {open && review.unfinished?.length ? (
+          // Before any click, the reviewer sees what an approval would refuse (N8).
+          <UnfinishedSubmitWarning
+            sentences={review.unfinished}
+            slot="reviews-unfinished"
+          />
+        ) : null}
+        {destination ? (
+          <Text
+            variant="meta"
+            data-slot="managed-review-destination"
+            className="break-words"
+          >
+            {proposal.createdDocumentId ? (
+              <a
+                href={toHash({
+                  kind: "managed",
+                  view: "document",
+                  id: proposal.createdDocumentId,
+                })}
+                title={REVIEW_LABELS.openCreated}
+                className="rounded-sm underline underline-offset-2 focus-ring"
+              >
+                {destination}
+              </a>
+            ) : (
+              destination
+            )}
+          </Text>
+        ) : null}
+        <div className="flex min-w-0 items-center gap-2">
+          <AuthorAvatar
+            subjectId={proposal.author.id}
+            name={proposal.author.displayName}
+            resolved={false}
+          />
+          <Text variant="meta" tone="muted">
+            {REVIEW_LABELS.submittedBy(
+              proposal.author.displayName,
+              formatWhen(proposal.createdAt),
+            )}
+          </Text>
+        </div>
+        <Text className="break-words">
+          {proposal.summary || REVIEW_LABELS.noSummary}
+        </Text>
+        {proposal.decisionActor && proposal.decisionAt ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <AuthorAvatar
+              subjectId={proposal.decisionActor.id}
+              name={proposal.decisionActor.displayName}
+              resolved={false}
+            />
+            <Text
+              variant="meta"
+              tone="muted"
+              className="min-w-0 break-words"
+              data-slot="reviews-decided"
+            >
+              {REVIEW_LABELS.decidedBy(
+                REVIEW_LABELS.status[proposal.status],
+                proposal.decisionActor.displayName,
+                formatWhen(proposal.decisionAt),
+              )}
+              {proposal.decisionComment
+                ? `: “${proposal.decisionComment}”`
+                : ""}
+            </Text>
+          </div>
+        ) : null}
+        {(open && stale) || reconcilable ? (
+          <Alert variant="warning">
+            <AlertTitle>
+              {toFolder
+                ? REVIEW_LABELS.folderStaleTitle
+                : REVIEW_LABELS.staleTitle}
+            </AlertTitle>
+            <AlertDescription>
+              {toFolder
+                ? REVIEW_LABELS.folderStaleBody
+                : REVIEW_LABELS.staleBody}
+            </AlertDescription>
+            {reconcilable ? (
+              <div className="mt-2">
+                <ReconcileProposalButton proposal={proposal} etag={etag} />
+              </div>
+            ) : null}
+          </Alert>
+        ) : null}
+        {published?.designMigrationReport ? (
+          <DesignPublishedNotice report={published.designMigrationReport} />
+        ) : null}
+      </header>
+      {waitingDesign ? null : tiles}
+      {DESIGN_PROPOSAL_KINDS.includes(kind) ? null : publication &&
+        viewed !== undefined &&
+        views ? (
+        <Text variant="meta" tone="muted" data-slot="reviews-audience">
+          {audienceText(publication.number, viewed.count, views.uniqueViewers)}
+        </Text>
+      ) : publication && views ? (
+        <Text variant="meta" tone="muted" data-slot="reviews-audience">
+          {audienceText(publication.number, 0, views.uniqueViewers)}
+        </Text>
+      ) : null}
+      {waitingDesign ? (
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+          <TabsList aria-label={DESIGN_IMPACT_LABELS.tabs}>
+            <TabsTrigger value="changes">
+              {DESIGN_IMPACT_LABELS.changesTab}
+            </TabsTrigger>
+            <TabsTrigger
+              ref={impactTab}
+              value="impact"
+              data-slot="design-impact-tab"
+            >
+              {DESIGN_IMPACT_LABELS.tab}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="changes" className="flex min-w-0 flex-col gap-4">
+            {tiles}
+            {documents}
+          </TabsContent>
+          <TabsContent value="impact" className="min-w-0">
+            <Suspense fallback={<DesignImpactSkeleton />}>
+              <DesignImpactReport
+                load={impact.load}
+                onRetry={impact.retry}
+                author={isAuthor}
+              />
+            </Suspense>
+          </TabsContent>
+        </Tabs>
+      ) : (
+        documents
+      )}
+    </div>
+  );
+
+  return (
+    <EntryColumns
+      label={proposal.submittedTitle}
+      entry={entry}
+      side={
+        <>
+          <ProposalThreads
+            proposalId={proposal.id}
+            documentId={targetId}
+            viewerId={subjectId}
+            anchors={anchors}
+            onOpenCount={setOpenThreads}
+          />
+          <ProposalDecisionBlock
+            review={review}
+            etag={etag}
+            subjectId={subjectId}
+            openThreads={openThreads}
+            onDone={decided}
+            onStale={decided}
+            approval={
+              waitingDesign
+                ? designApprovalGate(
+                    // Open now counts for what the aside says when the report did not load; only
+                    // a loaded report that was opened lifts the wait on Approve (the effect above).
+                    impactProgress(
+                      impact.load,
+                      reportOpened || tab === "impact",
+                    ),
+                    { stale, author: isAuthor },
+                  )
+                : null
+            }
+            onOpenReport={
+              tab === "impact"
+                ? null
+                : () => {
+                    setTab("impact");
+                    // The tab sits above the fold of a scrolled pane: bring the top of the entry back.
+                    impactTab.current?.focus({ preventScroll: true });
+                    impactTab.current
+                      ?.closest('[data-slot="reviews-entry"]')
+                      ?.scrollTo({ top: 0 });
+                  }
+            }
+            onApproved={setPublished}
+          />
+        </>
+      }
+    />
+  );
+}
+
+// ── Folder publication ─────────────────────────────────────────────────────────────────
+
+type ItemState =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; snapshot: FolderPublicationItemSnapshot };
+
+/** The kind `RevisionBody` draws a snapshot as: a known document kind, else a diagram. */
+function bodyKind(kind: string): DocumentKind | undefined {
+  return (DOCUMENT_KINDS as readonly string[]).includes(kind)
+    ? (kind as DocumentKind)
+    : undefined;
+}
+
+/** One folder publication document's exact snapshot. */
+function FolderItemBody({
+  publicationId,
+  documentId,
+}: {
+  publicationId: string;
+  documentId: string;
+}) {
+  const [state, setState] = useState<ItemState>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ kind: "loading" });
+    managedClient()
+      .getFolderPublicationItem(publicationId, documentId, controller.signal)
+      .then(
+        (snapshot) => {
+          if (!controller.signal.aborted) setState({ kind: "ready", snapshot });
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted || isAbort(error)) return;
+          setState({ kind: "error", message: managedErrorMessage(error) });
+        },
+      );
+    return () => controller.abort();
+  }, [publicationId, documentId, attempt]);
+  return (
+    <section
+      data-slot="managed-folder-review-item"
+      className="flex h-[30rem] min-h-0 min-w-0 flex-col"
+    >
+      {state.kind === "loading" ? (
+        <StatePanel kind="loading" title={FOLDER_REVIEW_LABELS.itemLoading} />
+      ) : state.kind === "error" ? (
+        <StatePanel
+          kind="error"
+          title={FOLDER_REVIEW_LABELS.itemFailed}
+          description={state.message}
+          actions={
+            <Button onClick={() => setAttempt((n) => n + 1)}>
+              {FOLDER_REVIEW_LABELS.retry}
+            </Button>
+          }
+        />
+      ) : (
+        <RevisionBody
+          title={state.snapshot.title}
+          revision={{ yaml: state.snapshot.text, diagnostics: [] }}
+          kind={bodyKind(state.snapshot.kind)}
+        />
+      )}
+    </section>
+  );
+}
+
+function FolderEntry({
+  id,
+  subjectId,
+}: {
+  id: string;
+  subjectId: string | null;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const state = useTagged(id, attempt, (signal) =>
+    managedClient().getFolderPublication(id, signal),
+  );
+  const { entryHead, awaitDecidedRead } = useDecisionLanding(state, attempt);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setExpanded(new Set()), [id]);
+  // DG-341: an approved request that still publishes keeps its batches going from here.
+  const [ranHere, setRanHere] = useState(false);
+  const batches = useFolderBatches((last) => {
+    if (last.value.status === "approved") {
+      toast.success(FOLDER_REVIEW_LABELS.published);
+      void managedNavActions.refreshAll();
+      setAttempt((n) => n + 1);
+    }
+  });
+  const { adopt } = batches;
+  // Only a request that is publishing or stopped has batches to follow: a submitted one keeps
+  // reloading through its loading state, so a decision's confirmation closes onto the reload and
+  // its focus lands on the result (useDecisionLanding).
+  useEffect(() => {
+    if (
+      state.kind === "ready" &&
+      (state.value.status === "publishing" || state.value.status === "stopped")
+    )
+      adopt({ value: state.value, etag: state.etag });
+  }, [state, adopt]);
+  // The batches' own answers are newer than a reload that is still on its way.
+  const live = batches.current?.value.id === id ? batches.current : null;
+
+  if (!live && state.kind === "loading")
+    return (
+      <EntryColumns
+        label={FOLDER_REVIEW_LABELS.loading}
+        entry={
+          <StatePanel kind="loading" title={FOLDER_REVIEW_LABELS.loading} />
+        }
+        side={null}
+      />
+    );
+  if (!live && state.kind === "error")
+    return (
+      <EntryColumns
+        label={FOLDER_REVIEW_LABELS.openFailed}
+        entry={
+          <Problem
+            title={FOLDER_REVIEW_LABELS.openFailed}
+            message={state.message}
+            retry={() => setAttempt((n) => n + 1)}
+          />
+        }
+        side={null}
+      />
+    );
+
+  const shown = live ?? (state.kind === "ready" ? state : null);
+  if (!shown) return null;
+  const publication: FolderPublication = shown.value;
+  const { etag } = shown;
+  const showBatches =
+    ranHere ||
+    publication.status === "publishing" ||
+    publication.status === "stopped";
+  const name =
+    publication.folders.find((folder) => folder.depth === 0)?.name ??
+    publication.folders[0]?.name ??
+    "";
+  const approved = publication.status === "approved";
+  const decidedByYou =
+    subjectId !== null && publication.decisionActorId === subjectId;
+  const unchanged = publication.items.filter(
+    (item) => item.action === "unchanged",
+  ).length;
+  const changed = publication.items.length - unchanged;
+  const toggle = (documentId: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(documentId)) next.delete(documentId);
+      else next.add(documentId);
+      return next;
+    });
+  const reload = () => setAttempt((n) => n + 1);
+  // A decision changes this entry and the row beside it: both are read again.
+  const decided = () => {
+    awaitDecidedRead();
+    reload();
+    reviewsActions.refresh();
+  };
+
+  const entry = (
+    <div
+      data-slot="managed-folder-review"
+      data-status={publication.status}
+      data-publication={publication.id}
+      className="flex min-w-0 flex-col gap-4"
+    >
+      <header ref={entryHead} className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h2
+            tabIndex={-1}
+            className="focus-ring-inset -mx-1 min-w-0 truncate rounded-sm px-1 text-title"
+            title={name}
+          >
+            {name}
+          </h2>
+          <FolderPublicationStatusBadge status={publication.status} />
+        </div>
+        <Text variant="meta" tone="muted">
+          {folderSubmittedText(
+            publication,
+            subjectId,
+            formatWhen(publication.createdAt),
+          )}
+        </Text>
+        <Text variant="meta">
+          {FOLDER_REVIEW_LABELS.documents(publication.items.length)}
+        </Text>
+        <Text className="break-words">
+          {publication.summary || FOLDER_REVIEW_LABELS.noSummary}
+        </Text>
+        {publication.decisionAt && publication.mode === "request" ? (
+          <Text variant="meta" tone="muted" data-slot="reviews-decided">
+            {FOLDER_REVIEW_LABELS.decided(
+              // DG-341: the decision of one still publishing, or stopped later, was approval.
+              publication.status === "publishing" ||
+                publication.status === "stopped"
+                ? FOLDER_REVIEW_LABELS.approvedDecision
+                : FOLDER_REVIEW_LABELS.status[publication.status],
+              decidedByYou,
+              formatWhen(publication.decisionAt),
+            )}
+            {publication.decisionComment
+              ? `: “${publication.decisionComment}”`
+              : ""}
+          </Text>
+        ) : null}
+      </header>
+      <ReviewTiles
+        label={REVIEWS_MODAL_LABELS.tiles}
+        tiles={[
+          {
+            slot: "reviews-tile-changed",
+            value: String(changed),
+            label: REVIEWS_MODAL_LABELS.documentsChanged(changed),
+          },
+          {
+            slot: "reviews-tile-unchanged",
+            value: String(unchanged),
+            label: REVIEWS_MODAL_LABELS.unchanged,
+          },
+        ]}
+      />
+      <section
+        aria-label={FOLDER_REVIEW_LABELS.contents}
+        className="flex min-w-0 flex-col gap-2"
+      >
+        <h3 className="text-meta font-medium">
+          {REVIEWS_MODAL_LABELS.documentsInProposal(publication.items.length)}
+        </h3>
+        <ul className="flex flex-col gap-2">
+          {publication.items.map((item) => (
+            <DocumentRow
+              key={item.sourceDocumentId}
+              dataItem={item.sourceDocumentId}
+              dataAction={item.action}
+              title={
+                approved ? (
+                  <a
+                    href={toHash({
+                      kind: "managed",
+                      view: "document",
+                      id: item.publicDocumentId,
+                    })}
+                    title={FOLDER_REVIEW_LABELS.openPublic(item.title)}
+                    className="rounded-sm underline underline-offset-2 focus-ring"
+                  >
+                    {item.title}
+                  </a>
+                ) : (
+                  item.title
+                )
+              }
+              tag={
+                <Badge variant="secondary">
+                  {FOLDER_REVIEW_LABELS.action[item.action]}
+                </Badge>
+              }
+              openHref={null}
+              openLabel={`${FOLDER_REVIEW_LABELS.open} ${item.title}`}
+              expanded={expanded.has(item.sourceDocumentId)}
+              onToggle={() => toggle(item.sourceDocumentId)}
+            >
+              <FolderItemBody
+                publicationId={publication.id}
+                documentId={item.sourceDocumentId}
+              />
+            </DocumentRow>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+
+  return (
+    <EntryColumns
+      label={name}
+      entry={entry}
+      side={
+        <>
+          {showBatches ? (
+            <FolderBatchProgress
+              batches={batches}
+              subjectId={subjectId}
+              onStopped={() => toast.success(FOLDER_BATCH_LABELS.stopped)}
+            />
+          ) : null}
+          <FolderDecisionBlock
+            publication={publication}
+            etag={etag}
+            subjectId={subjectId}
+            onDone={decided}
+            onStale={decided}
+            onPublishing={(next) => {
+              setRanHere(true);
+              adopt(next, true);
+            }}
+          />
+        </>
+      }
+    />
+  );
+}
+
+/** The selected review's columns. */
+export function ReviewEntry({
+  selection,
+  subjectId,
+}: {
+  selection: ReviewSelection;
+  subjectId: string | null;
+}) {
+  return selection.kind === "proposal" ? (
+    <ProposalEntry key={selection.id} id={selection.id} subjectId={subjectId} />
+  ) : (
+    <FolderEntry key={selection.id} id={selection.id} subjectId={subjectId} />
+  );
+}

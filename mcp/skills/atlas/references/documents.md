@@ -1,0 +1,93 @@
+# Documents and whitepapers (hosted Atlas)
+
+A document (kind `doc`) is a Markdown page that embeds diagrams and other documents by
+reference and, with `design: whitepaper` in its front matter, is laid out on A4 pages by the page
+view and the PDF export. `guide` with verb `write` and kind `doc` returns the full guide, including the
+`whitepaper` section this page summarises. Learned while recreating a printed 14-page brand
+whitepaper 1:1 (DG-179, 2026-10-19).
+
+## Workflow for a 1:1 recreation of a printed paper
+
+1. Read the source page by page: note each page's blocks (opener band, columns, figure, feature
+   grid, steps, quote, call to action) and its artwork (a streak top right, data lines at the
+   foot, a swoosh behind a figure).
+2. Make the figures first: one `illustration` diagram per figure (see `kinds.md`); keep each
+   compact (a 352 px sheet for a column, 560 px for a page width) because the document scales the
+   whole figure down to its slot.
+3. Start the document from `Public/Templates/Documents/Whitepaper` (`document_create` with
+   `from: {kind: "template", templateDocumentId}`) and fill `{{title}}`, `{{subtitle}}`, `{{type}}`, `{{category}}` with
+   `template_fields`.
+4. Write one source page at a time, ending each with `::pagebreak`. `document_validate`, then
+   `document_write` with the etag and `expectedRevisionId` of your last read; re-read before every
+   write, because a person may have edited in the app meanwhile.
+5. Compare in the app's page view (the **Pages** button) against the source after every write.
+   A page that spills moves its last block on: use `size="small"` on the features or steps
+   block first, then shorter columns. Match the page count exactly before polishing.
+
+## Blocks (container directives; a container closes with a line that is exactly `:::`)
+
+| Block      | Directive                                                                                                                                              | Notes                                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Band       | `:::band{tone="dark\|teal\|light" page="true" size="…"} … :::`                                                                                         | The first band on a page sticks to the page top, the last to the bottom (the footer disappears under it). `page="true"` is a whole page in that colour. A `::decoration` inside is the band's artwork. |
+| Lead       | `:::lead{size="…"} … :::`                                                                                                                              | The opener paragraph in large type; inside the opener band.                                                                                                                                            |
+| Callout    | `:::callout{icon="{{pack:blockIconSet}}/<icon>" tone="teal\|green\|navy" size="…"} … :::`                                                              | Boxed aside with an icon. The icon is required: the organization's illustration icons, or base line icons (`lucide/<name>`, such as `lucide/sparkles`) under a pack without them.                      |
+| Quote      | `:::quote{by="…" role="…" tone="dark"} … :::`                                                                                                          | `tone="dark"` puts it on its own dark band (top level only).                                                                                                                                           |
+| Features   | `:::features{columns="2" layout="grid\|list" size="…"}` + `:::feature{icon="{{pack:blockIconSet}}/<icon>" title="…"} … :::`                            | `size="small"` fits six on a page.                                                                                                                                                                     |
+| Steps      | `:::steps{columns="2" size="small"}` + a numbered Markdown list                                                                                        | Brand discs; two small columns fit ten steps.                                                                                                                                                          |
+| Columns    | `:::columns{ratio="1:1\|5:7" divider="true"}` + `:::column … :::`                                                                                      | Text beside a figure, a CTA beside a conclusion.                                                                                                                                                       |
+| CTA        | `:::cta{title="…" href="https://…" label="…"} :::`                                                                                                     |                                                                                                                                                                                                        |
+| Page break | `::pagebreak`                                                                                                                                          | The next block starts the next page.                                                                                                                                                                   |
+| Artwork    | `::decoration{ref="design/<piece>" at="top-right" size="0.7" bleed="true"}`                                                                            | `x`/`y` (both, -0.5…1.5) pin the centre when an author drags it. Pieces: `find` with verb `catalog` and vendor `design`.                                                                               |
+| Figure     | `::diagram{ref="ws/<id>" lens="technical" frame="card" width="80%" align="center" background="none" titlecard="false" legend="false" details="false"}` | `frame="card"` on a band; the chrome switches drop the picture's own title card, legend and hover card.                                                                                                |
+| Footnote   | `text.[^1]` … `[^1]: Source, year.`                                                                                                                    | Printed at the foot of its page, numbered as written.                                                                                                                                                  |
+
+Every text block takes `size="small|normal|large"`. There is no colour, font or margin
+attribute: the design decides (body 10pt, lead 14pt, callouts 12pt, steps 8.5pt; green
+headings, navy bands, teal page bands). Headings end with `{#id}`; keep ids stable.
+
+## Referencing other documents (includes)
+
+A document can bring in another document, or one section of it, as part of its own text. The
+included text stays owned by its source: edit it there, and every document that includes it
+follows. Find what to include with `find`: verb `search` with `kind: "include"` and a `query` finds
+documents, each with a ready directive; verb `parts` with `kind: "section"` and that document's
+`documentId` lists each of its headings with its `{#id}` and directive. Write the directive exactly as
+returned, on its own line.
+
+| Include          | Directive                                                | What the reader sees                                                                                                                                         |
+| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Whole document   | `::include{ref=ws/<document id>}`                        | A chapter on a new page, under a title heading one level below the heading the include sits under; the document's own headings shift one level further down. |
+| Renamed chapter  | `::include{ref=ws/<document id> title="Security model"}` | The same, with these words as the chapter title instead of the document's title.                                                                             |
+| No title heading | `::include{ref=ws/<document id> heading=false}`          | The document's text only, its headings shifted under the heading above the include. Use it when the host heading already names the chapter.                  |
+| One section      | `::include{ref=ws/<document id> section=<heading id>}`   | That heading and everything under it, re-levelled under the host heading. No new page and no extra title. `title` and `heading` are refused here.            |
+| Authors only     | add `internal=true`                                      | Kept in the internal copy, removed from a customer export.                                                                                                   |
+
+What a whole include leaves out, because it belongs to the stand-alone document: its front
+matter, its cover, its contents page (both come from the host's design, never from the included
+document) and a full-page band (`:::band{page="true"}`) that ends it. Every other block and every
+`::pagebreak` inside it stay and still break the page. A top-level heading that opens the included
+text with the same words as the title is not repeated.
+
+A product's documentation is included through the product: `::include{ref=ws/<product file id>
+part=documentation}` places the document the product names as its documentation, whole. A
+product without documentation you may read shows as not available.
+
+## Products in a document
+
+`::product{ref=ws/<product file id>}` shows a product's card: its icon, name and summary,
+linking to its Product page. `show=icon` puts only the icon at text height (the name is its
+tooltip); `show=name` only the name, as a link. Find products with `find`
+(verb `search`, `kind: "product"`), and copy the directive it returns.
+
+Limits: includes nest at most 3 levels, a document never includes itself (directly or through
+another), and one document shows at most 60 parts and 2,000,000 bytes; past that the reader sees a
+note instead of the text. To check the result, read the host with `document_read_flattened`
+(includes expanded exactly as the reader sees them) and look at the page view.
+
+## What the page view does for you
+
+- Bands stick to the page edges and colour the header or footer area they cover.
+- A figure on a dark or teal band with `frame="card"` draws its text in ink inside the card and in
+  paper outside, without any attribute.
+- Footnotes are numbered as written and printed on their own page.
+- The paper prints white and the bands print their colours (`print-color-adjust: exact`).

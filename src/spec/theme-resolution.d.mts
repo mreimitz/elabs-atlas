@@ -1,0 +1,185 @@
+/** Types of theme-resolution.mjs (DG-321). */
+export type Scheme = "light" | "dark";
+export type DesignKind = "theme" | "story-template" | "document-design";
+export type SubjectKind =
+  | "story"
+  | "document"
+  | "diagram"
+  | "illustration"
+  | "story-template"
+  | "document-design"
+  | "theme";
+export type FollowRule =
+  "pin" | "as-approved" | "same-major" | "latest" | "own" | "host" | "base";
+
+export interface BaseTheme {
+  name: "base";
+  version: string;
+  contract: string | null;
+  tokens: Record<Scheme, Record<string, string>>;
+  atlas: Record<Scheme, Record<string, string>>;
+  defaults: Record<string, Record<string, string>>;
+}
+export const SCHEMES: readonly Scheme[];
+export const BASE_THEME: "base";
+export const BASE_ALIASES: readonly string[];
+export const MAX_THEME_DEPTH: number;
+export const SHIPPED_BASE: BaseTheme;
+export function createBaseTheme(spec: {
+  version: string;
+  contract?: string | null;
+  tokens: Record<Scheme, Record<string, string>>;
+  atlas?: Record<Scheme, Record<string, string>>;
+  defaults?: Record<string, Record<string, string>>;
+}): BaseTheme;
+
+/** An already loaded publication of a design kind. */
+export interface DesignRecord {
+  publicationId: string;
+  createdAt?: string;
+  /** The parsed, validated manifest; its name and version are read from it. */
+  manifest: Record<string, unknown>;
+  /** As-approved: the version each of its links resolved to at approval. */
+  approved?: { theme?: string | null; extends?: string | null } | null;
+  readable?: boolean;
+}
+export interface IndexedRecord extends DesignRecord {
+  name: string;
+  version: string;
+}
+export interface DesignIndex {
+  publications(kind: DesignKind, name: string): IndexedRecord[];
+}
+export function createDesignIndex(records?: {
+  themes?: DesignRecord[];
+  storyDesigns?: DesignRecord[];
+  documentDesigns?: DesignRecord[];
+}): DesignIndex;
+
+export function selectPublication<
+  T extends {
+    publicationId?: string;
+    version: string;
+    createdAt?: string;
+    readable?: boolean;
+  },
+>(
+  candidates: T[],
+  options?: {
+    pin?: string | null;
+    approved?: string | null;
+    view?: "live" | "as-approved";
+  },
+): { publication: T | null; rule: FollowRule; heldBack: string | null };
+
+export interface Link {
+  kind?: DesignKind;
+  name: string;
+  pin: string | null;
+}
+export function contentLinks(
+  kind: SubjectKind,
+  data: unknown,
+): { design: Link | null; theme: Link | null };
+
+export interface EffectiveTheme {
+  name: string;
+  version: string | null;
+  base: string;
+  contract: string | null;
+  light: {
+    tokens: Record<string, string>;
+    roles: Record<string, string | null>;
+  };
+  dark: {
+    tokens: Record<string, string>;
+    roles: Record<string, string | null>;
+  };
+  fonts: Record<string, string | null>;
+  /** An artwork slug, or null for brand-ui's own lockup. */
+  logos: Record<string, string | null>;
+  artwork: Record<string, Record<string, unknown>>;
+  /** The layer (`content`, `design:<name>`, `theme:<name>`) that wrote each key. */
+  origin: {
+    light: Record<string, string>;
+    dark: Record<string, string>;
+    fonts: Record<string, string>;
+    logos: Record<string, string>;
+    artwork: Record<string, string>;
+  };
+}
+export function mergeThemeLayers(
+  layers: { origin: string; layer: Record<string, unknown> }[],
+  base?: BaseTheme,
+  nearest?: { name?: string; version?: string | null },
+): EffectiveTheme;
+export function designLayer(
+  kind: DesignKind,
+  manifest: unknown,
+): Record<string, unknown>;
+
+export interface ChainLayer {
+  layer: "host" | "content" | "design" | "theme" | "parent" | "base";
+  kind: string;
+  name: string | null;
+  version: string | null;
+  publicationId: string | null;
+  rule: FollowRule;
+  heldBack: string | null;
+}
+export interface ResolutionProblem {
+  code:
+    | "design-not-found"
+    | "design-version-not-found"
+    | "theme-not-found"
+    | "theme-version-not-found"
+    | "theme-too-deep";
+  link: string;
+  name: string;
+  message: string;
+}
+export interface Resolution {
+  effective: EffectiveTheme;
+  theme: { name: string; version: string | null; publicationId: string | null };
+  design: {
+    kind: DesignKind;
+    name: string | null;
+    version: string | null;
+    publicationId: string | null;
+    manifest: Record<string, unknown>;
+  } | null;
+  chain: ChainLayer[];
+  problems: ResolutionProblem[];
+}
+export function resolveTheme(
+  subject: {
+    kind: SubjectKind;
+    data?: unknown;
+    publicationId?: string | null;
+    approved?: {
+      design?: string | null;
+      theme?: string | null;
+      extends?: string | null;
+    } | null;
+    overrides?: Record<string, unknown> | null;
+    embedded?: boolean;
+  },
+  index: DesignIndex,
+  options?: {
+    defaultTheme?: string | null;
+    host?: Resolution | null;
+    view?: "live" | "as-approved";
+    base?: BaseTheme;
+  },
+): Resolution;
+export const TEMPLATE_FONT_WEIGHTS: Readonly<{
+  light: number;
+  regular: number;
+  medium: number;
+  bold: number;
+}>;
+export function effectiveManifest(
+  kind: DesignKind,
+  manifest: unknown,
+  effective: EffectiveTheme,
+): (Record<string, unknown> & { effective: EffectiveTheme }) | null;

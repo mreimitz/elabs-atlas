@@ -1,0 +1,287 @@
+/**
+ * DG-223b: the slide scene adapter over the DG-289 contract (`../adapter.ts`). The navigation
+ * controller decides every scene and beat; this adapter only draws the slide it is told to, at
+ * the beat it is told to, through `SlideView` (the shipped static renderer plus the Atlas
+ * stepper).
+ *
+ * - Beats: beat 0 is the slide as opened with every build hidden; build n shows at beat n (lead
+ *   ruling, DG-223a). `beats.count()` is the slide's own count (`deckSlides`), which the manifest
+ *   repeats as the scene's `beats`.
+ * - Capture and restore: the beat the slide showed when it was left, so Return after a detour
+ *   shows the same fragment again. Nothing else of a slide is transient.
+ * - A scene left and later entered without a beat or a capture (Continue or Go to into a scene
+ *   still in the adjacent cache) opens at beat 0 again, as a scene that was never mounted would.
+ * - Keys: none. The adapter binds no key, pointer or gesture; author links in the slide leave
+ *   the Tab order (`SlideStage`). Right, Space, Escape and the map key reach the controller.
+ * - Controls and progress: none. `SlideStage` draws neither; `mode="render"` also turns motion off.
+ * - The draft-versus-publication banner (P37) is drawn here, above the slide, from the scene's
+ *   manifest entry, for reader surfaces (`slide-banner.tsx`). Presentation
+ *   stages suppress it; only a draft otherwise carries it.
+ * - Size: the scene fills its container, which the chrome gives a definite size (its stage box).
+ *   The banner takes its own height; the slide's whole canvas is scaled into the rest, at the
+ *   template's ratio, centred and letterboxed, so no part of a slide is ever cut off.
+ *
+ * Loading goes through the caller's `load` (the authorized asset route, DG-288 scope 5); the
+ * adapter fetches nothing itself.
+ */
+import { createElement, type CSSProperties } from "react";
+import type { ContentThemeInput } from "../../themes/content-root.mjs";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import type { TemplateManifest } from "../../../server/managed/story-template.mjs";
+import {
+  SCENE_CAPABILITIES,
+  type SceneAdapter,
+  type SceneCapabilities,
+  type SceneContainer,
+  type StaticFallback,
+} from "../adapter";
+import type { ReadableScene } from "../manifest";
+import {
+  SlideSceneBanner,
+  sceneRevisionKind,
+  type SceneRevisionKind,
+} from "./slide-banner";
+import type { DeckSlide } from "./slide-deck";
+import { clampBeat } from "./slide-steps";
+import { storyStage, storyStageStyle } from "../../spec/story-stage.mjs";
+import {
+  SlideView,
+  canvasOf,
+  slideTitle,
+  type SlideRenderOptions,
+  type SlideStageMode,
+} from "./slide-view";
+
+/** What a slide scene needs to draw: its compiled slide, its template and renderer options. */
+export interface LoadedSlide {
+  readonly slide: DeckSlide;
+  readonly template: TemplateManifest;
+  readonly options?: SlideRenderOptions;
+  /** Release figures held for this scene, after its view unmounts. */
+  readonly release?: () => void;
+  /** DG-324: the story's resolved theme, from its template's contract. */
+  readonly contentTheme?: ContentThemeInput | null;
+}
+
+/** Fetches a slide scene's content through the authorized asset route. */
+export type SlideLoader = (
+  scene: ReadableScene,
+  signal?: AbortSignal,
+) => Promise<LoadedSlide>;
+
+export interface SlideAdapterOptions {
+  readonly load: SlideLoader;
+  /** `present` (default): designed stage and motion; `render`: bare canvas for captures/print. */
+  readonly mode?: SlideStageMode;
+  /** Presentation stages omit publication status while preserving the underlying revision. */
+  readonly showRevisionBanner?: boolean;
+}
+
+/** The capture of a slide scene: the beat it showed when it was left. */
+export interface SlideCapture {
+  readonly kind: "slide";
+  readonly beat: number;
+}
+
+/** The slide's entry in the one capability list (`SCENE_CAPABILITIES`, `../adapter.ts`). */
+export const SLIDE_CAPABILITIES: SceneCapabilities = SCENE_CAPABILITIES.slide;
+
+/** The scene: the banner (when shown) on top, the stage taking the rest of the container. */
+const SCENE_STYLE: CSSProperties = Object.freeze({
+  display: "flex",
+  flexDirection: "column",
+  width: "100%",
+  height: "100%",
+});
+/** The stage: a size container the slide is fitted into, centred. */
+const STAGE_STYLE: CSSProperties = Object.freeze({
+  flex: "1 1 auto",
+  minHeight: 0,
+  containerType: "size",
+  display: "grid",
+  placeItems: "center",
+  overflow: "hidden",
+});
+
+const isSlideCapture = (value: unknown): value is SlideCapture =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as { kind?: unknown }).kind === "slide" &&
+  Number.isFinite((value as { beat?: unknown }).beat);
+
+/** The slide adapter, with the beat it shows (for the chrome and tests). */
+export interface SlideSceneAdapter extends SceneAdapter {
+  readonly beats: NonNullable<SceneAdapter["beats"]>;
+  /** The beat drawn now. */
+  beat(): number;
+  /** Which revision the scene shows; a draft draws the banner. */
+  readonly revision: SceneRevisionKind;
+}
+
+export function createSlideAdapter(
+  scene: ReadableScene,
+  options: SlideAdapterOptions,
+): SlideSceneAdapter {
+  const mode = options.mode ?? "present";
+  const revision = sceneRevisionKind(scene);
+  let loaded: LoadedSlide | null = null;
+  let generation = 0;
+  let host: HTMLElement | null = null;
+  let root: Root | null = null;
+  let beat = 0;
+  /** Left and not yet told a beat or a capture: the next `focus` opens it at beat 0. */
+  let left = false;
+
+  const count = () => Math.max(1, loaded?.slide.beats ?? scene.beats ?? 1);
+
+  const draw = () => {
+    if (!root || !loaded) return;
+    const { width, height } = canvasOf(loaded.template);
+    const framed = mode === "present";
+    const stage = storyStage(loaded.template);
+    // The compiled node distinguishes an authored "none" from an absent transition.
+    const transition =
+      typeof loaded.slide.slide.transition === "string"
+        ? loaded.slide.transition
+        : stage.transition;
+    const view = createElement(
+      "div",
+      {
+        "data-slot": "slide-scene",
+        "data-scene": scene.id,
+        "data-revision": revision,
+        "data-slide-transition": framed ? transition : "none",
+        style: SCENE_STYLE,
+      },
+      options.showRevisionBanner === false
+        ? null
+        : createElement(SlideSceneBanner, { kind: revision }),
+      createElement(
+        "div",
+        {
+          "data-slot": "slide-scene-stage",
+          "data-stage-framed": framed ? "" : undefined,
+          style: framed
+            ? {
+                ...STAGE_STYLE,
+                ...storyStageStyle(loaded.template, {
+                  resolve: loaded.options?.resolve,
+                }),
+                boxSizing: "border-box",
+                padding: "clamp(12px, 2vmin, 32px)",
+              }
+            : STAGE_STYLE,
+        },
+        createElement(SlideView, {
+          slide: loaded.slide,
+          manifest: loaded.template,
+          beat,
+          options: loaded.options,
+          contentTheme: loaded.contentTheme,
+          mode,
+          focusable: true,
+          // The largest box of the canvas's ratio that fits the stage (letterboxed).
+          style: {
+            width: `min(100cqw, calc(100cqh * ${width} / ${height}))`,
+            ...(framed
+              ? {
+                  boxShadow: "var(--shadow-md)",
+                }
+              : {}),
+          },
+        }),
+      ),
+    );
+    const current = root;
+    flushSync(() => current.render(view));
+  };
+
+  const goTo = (n: number) => {
+    left = false;
+    const next = clampBeat(n, count());
+    if (next === beat) return;
+    beat = next;
+    draw();
+  };
+
+  const title = () =>
+    (loaded ? slideTitle(loaded.slide.slide) : null) ?? scene.title;
+  const description = () => {
+    const text = scene.explanation?.trim() || title();
+    return revision === "draft" ? `${text} (draft)` : text;
+  };
+
+  return {
+    capabilities: SLIDE_CAPABILITIES,
+    revision,
+
+    async load(signal) {
+      if (signal?.aborted) throw new Error("slide scene: load aborted");
+      const request = ++generation;
+      const next = await options.load(scene, signal);
+      if (signal?.aborted || request !== generation) {
+        next.release?.();
+        throw new Error("slide scene: load aborted");
+      }
+      loaded?.release?.();
+      loaded = next;
+    },
+
+    render(container: SceneContainer) {
+      if (!loaded) throw new Error(`slide scene ${scene.id}: not loaded`);
+      host = container.ownerDocument.createElement("div");
+      host.setAttribute("data-slot", "slide-scene-root");
+      host.style.height = "100%";
+      container.append(host);
+      root = createRoot(host);
+      draw();
+    },
+
+    focus() {
+      if (left) goTo(0);
+      const target = host?.querySelector<HTMLElement>(
+        '[aria-roledescription="slide"]',
+      );
+      target?.focus({ preventScroll: true });
+    },
+
+    beats: {
+      count,
+      goTo,
+      next: () => goTo(beat + 1),
+      previous: () => goTo(beat - 1),
+    },
+
+    beat: () => beat,
+
+    pause() {
+      // A slide has no media; leaving only marks it, so a later plain entry opens at beat 0.
+      left = true;
+    },
+
+    capture(): SlideCapture {
+      return { kind: "slide", beat };
+    },
+
+    restore(value) {
+      if (isSlideCapture(value)) goTo(value.beat);
+    },
+
+    dispose() {
+      generation++;
+      const r = root;
+      root = null;
+      r?.unmount();
+      host?.remove();
+      host = null;
+      loaded?.release?.();
+      loaded = null;
+    },
+
+    staticFallback: (): StaticFallback | null =>
+      scene.fallback ? { text: scene.fallback } : null,
+
+    accessibleDescription: description,
+  };
+}

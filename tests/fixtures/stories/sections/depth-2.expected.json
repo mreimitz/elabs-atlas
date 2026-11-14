@@ -1,0 +1,38 @@
+{
+  "instances": [
+    {
+      "path": "in-d3",
+      "id": "in-d3",
+      "link": "depth-3#se-d3",
+      "parent": null,
+      "depth": 1,
+      "title": "Level 3",
+      "scenes": [
+        "in-d3/s-d3",
+        "in-d3/in-d4"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    },
+    {
+      "path": "in-d3/in-d4",
+      "id": "in-d4",
+      "link": "depth-4#se-d4",
+      "parent": "in-d3",
+      "depth": 2,
+      "title": "Level 4",
+      "scenes": [
+        "in-d3/in-d4/s-d4"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    }
+  ],
+  "scenes": [
+    "in-d3/s-d3",
+    "in-d3/in-d4/s-d4"
+  ],
+  "diagnostics": []
+}

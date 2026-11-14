@@ -1,0 +1,3640 @@
+import { StoreError } from "./store-errors.mjs";
+import {
+  closedInput,
+  createAdministratorAuthority,
+  requireUuid,
+} from "./facts.mjs";
+import {
+  createServiceContext,
+  validateRequest,
+  commandAudit,
+  requireDecision,
+} from "./service-context.mjs";
+import {
+  authorizeFolderManager,
+  authorizePublicationApprover,
+  evaluatePolicy,
+  folderReadable,
+  provePublicationAudience,
+} from "./policy.mjs";
+import * as tags from "./preconditions.mjs";
+import {
+  projectPublicPublication,
+  projectReviewProposal,
+  reviewProposalModel,
+  validateManagedModel,
+  ProjectionValidationError,
+  mapScopedDiagnostic,
+} from "./projections.mjs";
+import {
+  boundedMetadata,
+  createSourceSelection,
+  INFRASTRUCTURE,
+} from "./source-selection.mjs";
+import {
+  catalogPlace,
+  claimCatalogSlot,
+  kindsPlaceable,
+  projectCatalogDocument,
+} from "./catalog-documents.mjs";
+import {
+  canonicalMetadata,
+  createContentCompatibility,
+} from "./content-compatibility.mjs";
+import { assetKind, folderProposalPlaceable } from "./asset-kinds.mjs";
+import { releaseNote } from "./project-release.mjs";
+import {
+  freeProjectSlug,
+  productDefaultsPublished,
+  profilesPlaceable,
+} from "./profile-placement.mjs";
+import { fileIntoMedia, sourceMediaNames } from "./asset-services.mjs";
+import {
+  recordPartPublished,
+  recordTemplateEntries,
+} from "./notification-services.mjs";
+import { checkSectionCompatibility } from "./story-consumers.mjs";
+import {
+  freeCatalogBinding,
+  productsDrawnBy,
+  projectProductIcon,
+} from "./product-catalog.mjs";
+import { followPublicationAnchors } from "./comment-anchors.mjs";
+import { hasCatalogEntry, withCatalogEntry } from "./catalog-entry-text.mjs";
+import {
+  assertRewriteOnly,
+  pinFields,
+  publicRevision,
+  switchPlan,
+} from "./public-copies.mjs";
+import {
+  mergeIntoCurrent,
+  proposalMergeMode,
+  reconcileMerge,
+} from "./proposal-merge.mjs";
+import { compareExactTexts } from "./snapshot-assembly.mjs";
+import {
+  RESOLVER_KIND,
+  checkDesignApproval,
+  effectivePair,
+  previousRecords,
+  recordApprovalDesigns,
+  designIdentity,
+} from "./design-resolution.mjs";
+import {
+  designMigrationReport,
+  fanOutOf,
+  followerReader,
+  publishedFollowers,
+} from "./design-impact.mjs";
+import {
+  checkTemplateApproval,
+  publicationReader,
+  recordStoryTemplate,
+  templateFanOut,
+  templateMigrationReport,
+} from "./story-templates.mjs";
+import {
+  compilePresentation,
+  presentationReferences,
+} from "./story-compile.mjs";
+import {
+  embedDocumentId,
+  storyEmbedResolver,
+  storySectionLoader,
+} from "./story-embeds.mjs";
+import { SECTION_CODES } from "./story-diagnostics.mjs";
+import {
+  isUnfinishedFinding,
+  plainFinding,
+  unfinishedRefusal,
+  unfinishedSlides,
+} from "./story-save-problems.mjs";
+import {
+  createReviewPreparation,
+  approvalFingerprint,
+  validateSuccessBinding,
+} from "./review-preparation.mjs";
+const subject = (s) => ({ id: s.id, displayName: s.displayName });
+// DG-315 (owner decision 2026-11-05): the kinds a publication into Public
+// copies along from its author's Personal area, and the most documents one
+// publication publishes or copies along with it.
+const COPIED_ALONG = new Set(["doc", "diagram", "component", "image"]);
+const MAX_TOGETHER = 50;
+// Production 2026-11-07: the one-time Public catch-up stops while this much
+// of its administrator's evidence is left (a head took up to 18 s live).
+const CATCH_UP_ACTOR_MARGIN_MS = 60_000;
+/**
+ * The catch-up's heads (`[{ id, kind, pins }]`) with every head after the
+ * pending drafts it names, otherwise in the order given. Of heads that name
+ * each other (they publish together either way), the first given goes last.
+ */
+export function draftsFirst(pending) {
+  const byId = new Map(pending.map((item) => [item.id, item]));
+  const ordered = [],
+    seen = new Set();
+  const visit = (item) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    for (const id of item.pins ?? []) if (byId.has(id)) visit(byId.get(id));
+    ordered.push(item);
+  };
+  pending.forEach(visit);
+  return ordered;
+}
+const authorityOf = (pin) => pin?.authority?.type ?? "direct";
+// `waitsOn` (GitHub #25): the documents a run is publishing now whose
+// publication a pin of this plan waits for (`draftPlan`).
+const emptyPlan = () => ({
+  ids: new Map(),
+  pins: new Map(),
+  waitsOn: new Set(),
+});
+const planned = (plan) => plan !== null && (plan.ids.size || plan.pins.size);
+/**
+ * DG-238: every publication insert. In the same transaction, the reader
+ * anchor of each comment thread on the document follows its current anchor
+ * when the published revision has it, with an empty reader label
+ * (comment-anchors.mjs).
+ */
+async function insertPublication(tx, kind, publication) {
+  const pub = await tx.publications.insert(publication);
+  await followPublicationAnchors(tx, {
+    documentId: publication.documentId,
+    kind,
+    revisionDocumentId: publication.revisionDocumentId,
+    revisionId: publication.revisionId,
+  });
+  return pub;
+}
+function publicationDto(p) {
+  const n = BigInt(p.number);
+  if (n < 1n || n > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new StoreError("capacity-exceeded");
+  return projectPublicPublication({
+    id: p.id,
+    documentId: p.documentId,
+    number: Number(n),
+    revisionId: p.revisionId,
+    author: subject(p.author),
+    approver: subject(p.approver),
+    createdAt: p.createdAt,
+    rendererVersion: p.rendererVersion,
+    displayMetadata: { ...p.displayMetadata },
+  });
+}
+function reviewDto(p, f, actor, now) {
+  return projectReviewProposal(
+    reviewProposalModel(p, f, folderReadable(p, f, actor, now)),
+  );
+}
+function authorDto(p) {
+  return validateManagedModel(
+    "Proposal",
+    Object.fromEntries(
+      [
+        "id",
+        "targetDocumentId",
+        "targetFolderId",
+        "submittedDocumentId",
+        "authorId",
+        "submittedRevisionId",
+        "expectedPublicationId",
+        "status",
+        "createdAt",
+        "decisionActorId",
+        "decisionAt",
+        "createdDocumentId",
+      ].map((k) => [k, p[k]]),
+    ),
+  );
+}
+/**
+ * DG-137 (D11): the first of `pins` that `readable(pin)` admits (it resolves), or null when none
+ * does. A store refusal of one pin (not found, not readable) moves on to the next; an
+ * infrastructure, budget or session error (`INFRASTRUCTURE`) and any other error propagate, so
+ * an approval fails closed instead of answering with the unnamed refusal.
+ */
+export async function firstReadablePin(pins, readable) {
+  for (const pin of pins)
+    try {
+      await readable(pin);
+      return pin;
+    } catch (e) {
+      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+    }
+  return null;
+}
+export function createReviewServices(config) {
+  const c = createServiceContext(config),
+    preconditions = config.preconditions ?? tags,
+    preparation = createReviewPreparation(config),
+    // DG-129: runs after a commit that rewrote the hosted catalog.
+    catalogChanged =
+      typeof config.onCatalogChange === "function"
+        ? config.onCatalogChange
+        : () => {},
+    // DG-210: submission and decision notes, delivered after the commit.
+    notifier = config.notifier ?? null;
+  // DG-143 step 9: the content engine the approval hook hashes override
+  // sources with, obtained as the references read obtains it.
+  let content;
+  const overrideContent = () =>
+    (content ??= config.contentCompatibility ?? createContentCompatibility());
+  // DG-224: the approver's view of a story's slide-body embeds, built only
+  // by the approval of a story.
+  let selection;
+  const storySources = () =>
+    (selection ??=
+      config.sources ?? createSourceSelection({ ...config, context: c }));
+  // DG-181: the content engine's `ws/` reference rewrite, loaded only by an
+  // approval that switches references to Public copies.
+  let engine;
+  const contentEngine = () =>
+    (engine ??= Promise.resolve()
+      .then(
+        config.loadEngine ??
+          (() => import("../../.managed/content-engine.mjs")),
+      )
+      .catch((cause) => {
+        engine = undefined;
+        throw new StoreError("unavailable", { cause });
+      }));
+  const proposalTag = (p) =>
+    tags.aggregateEtag({
+      tenantId: c.settings.tenantId,
+      kind: "proposal",
+      id: p.id,
+      version: p.version,
+    });
+  async function authorized(
+    tx,
+    actor,
+    state,
+    action,
+    resource,
+    operation = {},
+  ) {
+    const f = await c.load(tx, actor, state, action, resource);
+    c.decide(f, actor, state.now, action, resource, operation);
+    return f;
+  }
+  async function structuralProposal(tx, actor, state, id, action) {
+    return c.load(tx, actor, state, action, { kind: "proposal", id });
+  }
+  function charge(state, bytes) {
+    if (BigInt(bytes) > BigInt(state.readBudget.metadataBytes))
+      throw new StoreError("capacity-exceeded");
+    state.readBudget.metadataBytes = (
+      BigInt(state.readBudget.metadataBytes) - BigInt(bytes)
+    ).toString();
+  }
+  async function lock(tx, actor, state, ids, proposalId) {
+    const ordered = [...new Set(ids)].sort();
+    if (ordered.length > Number(state.readBudget.nodes))
+      throw new StoreError("capacity-exceeded");
+    charge(state, 36n * BigInt(ordered.length + (proposalId ? 1 : 0)));
+    await tx.documents.lockIds(ordered);
+    if (proposalId) await tx.proposals.lockId(proposalId);
+    await c.refresh(tx, actor, state);
+    return ordered;
+  }
+  /**
+   * The first `ws/` link in the closure of `revisionId` (the submitted
+   * revision, then the revisions it pins) that is pinned to a revision of
+   * its own document that was never published, and whose pinned revision the
+   * approver may read directly (the ordinary `history.read` decision, as a
+   * snapshot's component source): naming it reveals nothing the approver
+   * could not open. Null when there is none.
+   */
+  function unpublishedDraft(f, revisionId, actor, state) {
+    const publications = Object.values(f.publications ?? {});
+    const seen = new Set(),
+      queue = [revisionId];
+    while (queue.length) {
+      const rev = f.revisions?.[queue.shift()];
+      if (!rev || seen.has(rev.id)) continue;
+      seen.add(rev.id);
+      for (const d of rev.dependencies ?? []) {
+        if (d?.kind !== "diagram") continue;
+        queue.push(d.revisionId);
+        // A publication pin is published by definition.
+        if ((d.authority?.type ?? "direct") !== "direct") continue;
+        const published = publications.some(
+          (pub) =>
+            pub.documentId === d.documentId &&
+            pub.revisionDocumentId === d.documentId &&
+            pub.revisionId === d.revisionId,
+        );
+        if (
+          !published &&
+          evaluatePolicy({
+            facts: f,
+            actor,
+            now: state.now,
+            action: "history.read",
+            resource: {
+              kind: "document",
+              id: d.documentId,
+              revisionId: d.revisionId,
+            },
+            operation: {},
+          }).allowed === true
+        )
+          return d;
+      }
+    }
+    return null;
+  }
+  /**
+   * DG-137 (D11): the refusal of a document approval while its submitted
+   * revision holds a pin without publication authority (the author's own
+   * draft, which no reader would see), or null when every pin has one or
+   * the submitted kind's pins are closure. A document's pins are followed
+   * references (D9), absent from `f`: the refusal names the first such
+   * reference whose exact pinned revision the approver may read directly
+   * (the ordinary `history.read` decision, as `unpublishedDraft`), each read
+   * in its own facts load; when there is none it names nothing. An
+   * infrastructure or budget error of such a read propagates. `revisionId`
+   * is the revision the approval publishes (DG-181: the target's switched
+   * revision instead of the submitted one). DG-315: `plan` (`draftPlan`)
+   * replaces the pins the publication resolves before it is checked.
+   * GitHub #25: a pin of a document in `waitsOn` (a head the same run
+   * publishes, `draftPlan`) is accepted; the run pins it once published.
+   */
+  async function unpublishedReference(
+    tx,
+    actor,
+    state,
+    f,
+    p,
+    revisionId = p.submittedRevisionId,
+    plan = null,
+    waitsOn = null,
+  ) {
+    if (
+      assetKind(
+        (f.documents[p.submittedDocumentId] ?? f.documents[p.targetDocumentId])
+          ?.kind,
+      )?.references !== "follow"
+    )
+      return null;
+    const drafts = f.revisions[revisionId].dependencies
+      .map((pin) => plan?.pins.get(pin.reference) ?? pin)
+      .filter((pin) => (pin.authority?.type ?? "direct") !== "publication")
+      .filter((pin) => !waitsOn?.has(pin.documentId));
+    if (!drafts.length) return null;
+    const named = await firstReadablePin(drafts, (pin) =>
+      authorized(tx, actor, state, "history.read", {
+        kind: "document",
+        id: pin.documentId,
+        revisionId: pin.revisionId,
+      }),
+    );
+    return named
+      ? { followed: true, reference: named.reference }
+      : { followed: true };
+  }
+  /**
+   * The first catalog reference in the closure of `revisionId` (the
+   * revision, then the revisions it pins) whose catalog file is pinned
+   * directly to a document revision rather than through a publication: a
+   * Personal or unpublished catalog file (DG-129). Such a diagram is not
+   * published into Public until that file is approved into the Catalog area
+   * (owner decision 2026-10-11). Null when there is none.
+   */
+  function directCatalogPin(f, revisionId) {
+    const seen = new Set(),
+      queue = [revisionId];
+    while (queue.length) {
+      const rev = f.revisions?.[queue.shift()];
+      if (!rev || seen.has(rev.id)) continue;
+      seen.add(rev.id);
+      for (const d of rev.dependencies ?? [])
+        if (d?.kind === "diagram") queue.push(d.revisionId);
+      for (const snapshot of rev.catalogSnapshots ?? [])
+        if (
+          (snapshot.sources ?? []).some(
+            (source) => (source.authority?.type ?? "direct") === "direct",
+          )
+        )
+          return snapshot.reference;
+    }
+    return null;
+  }
+  function sameLocks(f, ids) {
+    if (Object.keys(f.documents).some((id) => !ids.includes(id)))
+      throw new StoreError("transaction-retry-required");
+  }
+  /**
+   * Whether `folderId` may receive a folder proposal of `kind` (DG-128,
+   * DG-129): a catalog entry goes into the Catalog area (DG-299: its root
+   * or any folder below it), anything else into a folder of the Public area
+   * outside the sections that refuse the kind (DG-298: a project only in Public ›
+   * Projects, a product only in Public › Products; Assets, Templates and
+   * Examples take any other kind in any structure). DG-323: a story design goes
+   * only to Design › Story designs or a folder below it, never to Public or
+   * another Design section (`folderProposalPlaceable`).
+   */
+  async function publicPlacement(tx, state, folderId, kind) {
+    if (kind === "catalog-entry")
+      return (await catalogPlace(tx, c, state, folderId)) === "catalog";
+    const slots = await boundedMetadata(tx, c, state, (r) =>
+      r.folders.areaSlots({
+        tenantId: c.settings.tenantId,
+        id: folderId,
+        maxDepth: c.settings.limits.maxFolderDepth - 1,
+      }),
+    );
+    return folderProposalPlaceable(kind, slots);
+  }
+  /**
+   * `catalog-slot-taken` when another document already holds the catalog
+   * entry `d`'s (role, vendor) slot (DG-129): a new entry goes into the
+   * Catalog area (DG-299) only for a free slot; a change to the holder is a
+   * proposal to that document instead.
+   */
+  async function freeCatalogSlot(tx, d) {
+    if (d.kind !== "catalog-entry") return;
+    const holder = await tx.catalogs.holder(d.catalogSource);
+    if (holder !== null && holder !== d.id)
+      throw new StoreError("catalog-slot-taken");
+  }
+  /**
+   * A proposal into a folder (DG-128): the author reads the target folder,
+   * owns the submitted shared document (no copy origin, not yet published
+   * into Public) and wrote the submitted revision. An unknown or unreadable
+   * folder is the policy's `not-found`; a folder outside the Public, Catalog
+   * and Design › Story designs places (DG-323), a catalog entry outside the
+   * Catalog area or anything else inside it is `invalid-input` (DG-299); a
+   * catalog entry whose slot another document holds is `catalog-slot-taken`
+   * (DG-129).
+   */
+  async function folderSubmitFacts(tx, actor, state, input) {
+    const f = await authorized(tx, actor, state, "document.read", {
+        kind: "document",
+        id: input.submittedDocumentId,
+        revisionId: input.submittedRevisionId,
+      }),
+      d = f.documents[input.submittedDocumentId],
+      r = f.revisions[input.submittedRevisionId];
+    await authorized(tx, actor, state, "folder.read", {
+      kind: "folder",
+      id: input.targetFolderId,
+    });
+    if (
+      d.ownerId !== actor.id ||
+      d.visibility !== "shared" ||
+      d.lineage !== null ||
+      (d.publishedAs ?? null) !== null ||
+      r.actorId !== actor.id ||
+      r.reviewTargetId !== d.id ||
+      !(await publicPlacement(tx, state, input.targetFolderId, d.kind))
+    )
+      throw new StoreError("invalid-input");
+    await freeCatalogSlot(tx, d);
+    // DG-260: a project file goes only where one may sit, with a free slug.
+    await profilesPlaceable(tx, c, state, input.targetFolderId, [d.kind]);
+    await freeProjectSlug(tx, { kind: d.kind, text: r.yaml });
+    // DG-258: one Public product per catalog entry (RS-22 §3).
+    await freeCatalogBinding(tx, c, actor, state, {
+      kind: d.kind,
+      text: r.yaml,
+      except: [d.id],
+    });
+    return { f, d, target: null, ids: Object.keys(f.documents) };
+  }
+  async function submitFacts(tx, actor, state, input) {
+    if (input.targetFolderId !== undefined)
+      return folderSubmitFacts(tx, actor, state, input);
+    const resource = {
+        kind: "document",
+        id: input.submittedDocumentId,
+        revisionId: input.submittedRevisionId,
+      },
+      f = await authorized(tx, actor, state, "document.read", resource),
+      target = await boundedMetadata(tx, c, state, (r) =>
+        r.documents.getProjectionRecord({
+          tenantId: c.settings.tenantId,
+          id: input.targetDocumentId,
+        }),
+      ),
+      d = f.documents[input.submittedDocumentId],
+      r = f.revisions[input.submittedRevisionId];
+    const folderResource = { kind: "folder", id: target.folderId };
+    await authorized(tx, actor, state, "folder.read", folderResource);
+    if (
+      target.visibility !== "shared" ||
+      r.actorId !== actor.id ||
+      target.kind !== d.kind ||
+      r.reviewTargetId !== target.id ||
+      r.reviewBasePublicationId !== input.expectedPublicationId ||
+      (d.visibility === "private"
+        ? d.lineage?.sourceDocumentId !== target.id
+        : (d.publishedAs ?? d.id) !== target.id) ||
+      canonicalMetadata(d.catalogSource) !==
+        canonicalMetadata(target.catalogSource)
+    )
+      throw new StoreError("invalid-input");
+    // DG-327: a theme is published in Design › Themes alone. One anywhere else (a new theme's
+    // draft in Personal) is proposed into Themes (`targetFolderId`), never published in place.
+    if (
+      target.kind === "theme" &&
+      !(await publicPlacement(tx, state, target.folderId, "theme"))
+    )
+      throw new StoreError("invalid-input");
+    // DG-315 (owner decision 2026-11-05): a suggestion to a Public document
+    // of a kind that merges may be based on an earlier publication of it
+    // (the owner saved since the copy was made); its approval merges it
+    // with the current publication. Anything else must be current.
+    const stale = target.publicationId !== input.expectedPublicationId;
+    if (
+      stale &&
+      (input.expectedPublicationId === null ||
+        target.publicationId === null ||
+        d.id === target.id ||
+        proposalMergeMode(target.kind) === null ||
+        (await catalogPlace(tx, c, state, target.folderId)) !== "public")
+    )
+      throw new StoreError("conflict");
+    let base;
+    if (input.expectedPublicationId !== null)
+      try {
+        base = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: input.expectedPublicationId,
+        });
+      } catch (e) {
+        // An earlier publication that is not the target's, or not readable,
+        // is the same refusal as any stale base.
+        if (stale && e instanceof StoreError && e.code === "not-found")
+          throw new StoreError("conflict");
+        throw e;
+      }
+    if (
+      stale &&
+      base.publications[input.expectedPublicationId]?.documentId !== target.id
+    )
+      throw new StoreError("conflict");
+    return {
+      f,
+      d,
+      target,
+      ids: [
+        target.id,
+        ...Object.keys(f.documents),
+        ...Object.keys(base?.documents ?? {}),
+      ],
+    };
+  }
+  /**
+   * One write transaction; `fn(tx, notify)` may name DG-210 notes, which are
+   * delivered in order once the transaction committed (a retried attempt
+   * starts without any).
+   */
+  async function withProjection(fn, options) {
+    let notes = [];
+    const notify = (value) => {
+      if (value) notes.push(value);
+    };
+    const result = await c.store.transaction(async (tx) => {
+      notes = [];
+      try {
+        return await fn(tx, notify);
+      } catch (e) {
+        if (e instanceof ProjectionValidationError)
+          throw new StoreError("capacity-exceeded");
+        throw e;
+      }
+    }, options);
+    if (notifier) for (const note of notes) await notifier.deliver(note);
+    return result;
+  }
+  const decidedNote = (actor, p) => ({
+    event: "review-decided",
+    actorId: actor.id,
+    documentId: p.targetDocumentId ?? p.submittedDocumentId,
+    proposalId: p.id,
+    recipientIds: [p.authorId],
+  });
+  async function submit(args) {
+    closedInput(args, ["actor", "input", "requestId"]);
+    const { actor, requestId } = args,
+      input = structuredClone(validateRequest("CreateProposal", args.input));
+    commandAudit(actor, "proposal.submit", requestId);
+    return withProjection(async (tx, notify) => {
+      const state = await c.authenticate(tx, actor),
+        initial = await submitFacts(tx, actor, state, input),
+        ids = await lock(tx, actor, state, initial.ids),
+        current = await submitFacts(tx, actor, state, input);
+      sameLocks(current.f, ids);
+      if (current.ids.some((id) => !ids.includes(id)))
+        throw new StoreError("transaction-retry-required");
+      // DG-129: into Public only with catalog files from Public/Catalog. The
+      // reference comes from the author's own YAML; the target's place is
+      // looked up only for a revision that pins one directly.
+      const pinned = directCatalogPin(current.f, input.submittedRevisionId);
+      const reference =
+        pinned &&
+        (input.targetFolderId !== undefined ||
+          (await catalogPlace(tx, c, state, current.target.folderId)) !==
+            "other") &&
+        pinned;
+      if (reference)
+        throw Object.assign(new StoreError("dependency-unpublished"), {
+          reference,
+        });
+      const p = await tx.proposals.insert({
+        ...(input.targetFolderId !== undefined
+          ? { targetFolderId: input.targetFolderId }
+          : { targetDocumentId: input.targetDocumentId }),
+        submittedDocumentId: input.submittedDocumentId,
+        submittedRevisionId: input.submittedRevisionId,
+        expectedPublicationId: input.expectedPublicationId,
+        authorId: actor.id,
+        tenantId: c.settings.tenantId,
+        // A change to an existing document keeps that document's title: the
+        // publication's title comes from here, and a Personal copy's title
+        // ("Flow (copy)") would otherwise rename the Public document for
+        // its readers (DG-315).
+        submittedTitle:
+          input.targetDocumentId !== undefined && current.target
+            ? current.target.title
+            : current.d.title,
+        submittedKind: current.d.kind,
+        submissionSummary: input.summary,
+        audit: commandAudit(actor, "proposal.submit", requestId),
+      });
+      // The policy's `proposal.submit` decision requires a current base. A
+      // stale base that `submitFacts` allowed above (DG-315: a Public
+      // document of a kind that merges, based on an earlier publication of
+      // it, checked under the locks) is read back as its author reads it.
+      const staleBase =
+        input.targetDocumentId !== undefined &&
+        current.target.publicationId !== input.expectedPublicationId;
+      const f = await authorized(
+        tx,
+        actor,
+        state,
+        staleBase ? "proposal.read" : "proposal.submit",
+        { kind: "proposal", id: p.id },
+      );
+      if (f.proposals[p.id]?.authorId !== actor.id)
+        throw new StoreError("not-found");
+      notify({
+        event: "review-requested",
+        actorId: actor.id,
+        documentId: input.targetDocumentId ?? input.submittedDocumentId,
+        proposalId: p.id,
+        folderId: input.targetFolderId ?? current.target.folderId,
+      });
+      return authorDto(f.proposals[p.id]);
+    });
+  }
+  async function decide(args) {
+    closedInput(args, ["actor", "proposalId", "input", "ifMatch", "requestId"]);
+    const { actor, proposalId, ifMatch, requestId } = args,
+      input = structuredClone(validateRequest("DecisionRequest", args.input));
+    requireUuid(proposalId);
+    preconditions.validateIfMatch(ifMatch);
+    commandAudit(actor, "proposal.decide", requestId);
+    return withProjection(async (tx, notify) => {
+      const state = await c.authenticate(tx, actor),
+        resource = { kind: "proposal", id: proposalId },
+        initial = await authorized(
+          tx,
+          actor,
+          state,
+          "proposal.decide",
+          resource,
+          input,
+        ),
+        ids = await lock(
+          tx,
+          actor,
+          state,
+          Object.keys(initial.documents),
+          proposalId,
+        ),
+        f = await authorized(
+          tx,
+          actor,
+          state,
+          "proposal.decide",
+          resource,
+          input,
+        ),
+        p = f.proposals[proposalId];
+      sameLocks(f, ids);
+      preconditions.requireIfMatch({
+        ifMatch,
+        tenantId: c.settings.tenantId,
+        kind: "proposal",
+        id: proposalId,
+        lockedVersion: p.version,
+      });
+      await tx.proposals.decide({
+        id: proposalId,
+        expectedVersion: p.version,
+        decision: input.decision,
+        actorId: actor.id,
+        decisionAt: state.now,
+        comment: input.comment,
+        audit: commandAudit(actor, "proposal.decide", requestId),
+      });
+      tx.outbox.enqueue({
+        type: "document.changed",
+        resourceId: p.targetDocumentId ?? p.submittedDocumentId,
+        requestId,
+      });
+      notify(decidedNote(actor, p));
+      const fresh = await authorized(
+          tx,
+          actor,
+          state,
+          "proposal.read",
+          resource,
+        ),
+        q = fresh.proposals[proposalId];
+      return {
+        value: reviewDto(q, fresh, actor, state.now),
+        etag: proposalTag(q),
+      };
+    });
+  }
+  /**
+   * The approval of a folder proposal (DG-128), after every approval check:
+   * in the same transaction, a new shared document of the submitted kind
+   * and title in the target folder, owned by the proposal's author, whose
+   * revision 1 carries the submitted revision's exact bytes and metadata
+   * (its author stays the proposal's author); the decision recording that
+   * document; its publication 1; and the submitted document's one-time link
+   * to it, so its later revisions propose to that document.
+   */
+  async function approveIntoFolder(tx, actor, state, f, p, input, replay) {
+    const { q, pub } = await intoFolder(tx, actor, state, f, p, input, replay);
+    return finishApproval(tx, actor, state, p, q, pub, replay);
+  }
+  /**
+   * The writes of a folder proposal's approval (`approveIntoFolder`) without
+   * its idempotent result: the created document, the decision, publication
+   * 1 and the submitted document's link. Answers `{ q, pub, created }`.
+   */
+  async function intoFolder(tx, actor, state, f, p, input, replay) {
+    const audit = commandAudit(actor, "publication.approve", replay.requestId),
+      submitted = f.documents[p.submittedDocumentId],
+      r = f.revisions[p.submittedRevisionId],
+      bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+      engine = replay.plan?.ids.size ? await contentEngine() : null,
+      // DG-315: the revision with the pins (and `ws/` ids) of the parts
+      // published along with it (`draftPlan`).
+      next = replay.plan ? publicRevision(engine, r, bases, replay.plan) : null;
+    // DG-315 (migration 072): its text differs from the submitted one only
+    // by the Public documents its parts were published as, or nothing is
+    // written.
+    if (engine)
+      assertRewriteOnly(
+        engine,
+        r.sourceBytes,
+        next.sourceBytes,
+        replay.plan.ids,
+      );
+    // DG-222-D: a brand template's first publication still takes a free template name.
+    if (submitted.kind === "story-template")
+      await checkTemplateApproval(tx, { documentId: null, text: r.yaml });
+    // DG-321 D2: a theme's or a document design's first publication takes a free name.
+    if (submitted.kind === "theme" || submitted.kind === "document-design")
+      await checkDesignApproval(tx, {
+        kind: submitted.kind,
+        documentId: null,
+        text: r.yaml,
+        readable: publicationReader(c, tx, actor, state),
+        tenantId: c.settings.tenantId,
+      });
+    // DG-224 (D11): a story's slide-body embeds are published.
+    if (submitted.kind === "story")
+      await checkStoryApproval(tx, actor, state, {
+        documentId: p.submittedDocumentId,
+        text: r.yaml,
+        revision: r,
+      });
+    // Owner report 2026-11-06 (production defect): the person who published
+    // it owns the copy, not the reviewer who approved it.
+    const created = await tx.documents.createWithRevision({
+      folderId: p.targetFolderId,
+      ownerId: p.authorId,
+      title: p.displayMetadata.title,
+      kind: submitted.kind,
+      visibility: "shared",
+      catalogSource: submitted.catalogSource ?? null,
+      revision: {
+        sourceBytes: next?.sourceBytes ?? r.sourceBytes,
+        actorId: p.authorId,
+        schemaVersion: r.schemaVersion,
+        rendererVersion: r.rendererVersion,
+        summary: "",
+        valid: r.valid,
+        diagnostics: r.diagnostics,
+        reviewBasePublicationId: null,
+        dependencies: next?.dependencies ?? r.dependencies,
+        // DG-138: the submitted revision's override bases, with its pins.
+        overrideBases: next?.overrideBases ?? bases,
+        manifest: r.manifest.version === 2 ? r.manifest : undefined,
+        assetIds: r.assetIds,
+      },
+      audit,
+    });
+    // DG-319: tags travel with the publication: the Public copy carries
+    // the submitted document's tags.
+    if (tx.tags) await tx.tags.copyDocumentTags(submitted.id, created.id);
+    // DG-157: every picture a Markdown head links is in its Media. The
+    // created document's Media holds exactly the pictures its revision
+    // links, at the top level, named as the submitted document's Media names
+    // them when the approver may see that Media (`sourceMediaNames`), else
+    // "Picture N", as for a private copy. Nobody sees the new document before
+    // this transaction commits, so its Media lock is never contended.
+    if (
+      assetKind(submitted.kind)?.references === "follow" &&
+      r.assetIds.length
+    ) {
+      const named = await sourceMediaNames(tx, c, actor, state, {
+        documentId: submitted.id,
+        revisionId: r.id,
+      });
+      await fileIntoMedia(tx, {
+        documentId: created.id,
+        revisionId: created.headRevisionId,
+        pictures: r.assetIds.map((assetId) => ({
+          assetId,
+          name: named.get(assetId) ?? null,
+        })),
+        createdBy: actor.id,
+        createdAt: new Date(state.now).toISOString(),
+      });
+    }
+    // DG-129: an approved catalog entry takes its free slot; the check
+    // before is a clear refusal, the registration's own is the guarantee.
+    if (submitted.kind === "catalog-entry")
+      await claimCatalogSlot(tx, {
+        documentId: created.id,
+        descriptor: submitted.catalogSource,
+        audit,
+      });
+    const q = await tx.proposals.decide({
+      id: p.id,
+      expectedVersion: p.version,
+      decision: "approve",
+      actorId: actor.id,
+      decisionAt: state.now,
+      comment: input.comment,
+      createdDocumentId: created.id,
+      createdRevisionId: created.headRevisionId,
+      audit,
+    });
+    const pub = await insertPublication(tx, submitted.kind, {
+      tenantId: c.settings.tenantId,
+      documentId: created.id,
+      number: "1",
+      revisionDocumentId: created.id,
+      revisionId: created.headRevisionId,
+      proposalId: p.id,
+      authorId: p.authorId,
+      approverId: actor.id,
+      rendererVersion: r.rendererVersion,
+      boundedReturn: true,
+      audit,
+    });
+    await tx.documents.advancePublication({
+      documentId: created.id,
+      expectedVersion: created.version,
+      expectedPublicationId: null,
+      publicationId: pub.id,
+      audit,
+    });
+    await recordPartPublished(tx, {
+      partId: created.id,
+      publicationId: pub.id,
+      approverId: actor.id,
+      authorId: p.authorId,
+      previousPublicationId: null,
+      content: overrideContent(),
+    });
+    await templateRecords(tx, actor, state, submitted.kind, {
+      documentId: created.id,
+      publicationId: pub.id,
+      number: 1,
+      revisionId: created.headRevisionId,
+    });
+    await projectCatalog(tx, actor, created.id, replay.changes);
+    await projectProducts(tx, actor, state, created, {
+      changes: replay.changes,
+      requestId: replay.requestId,
+      profile: replay.profile,
+    });
+    await tx.documents.linkPublishedAs({
+      id: submitted.id,
+      expectedVersion: submitted.version,
+      publishedAs: created.id,
+      audit,
+    });
+    tx.outbox.enqueue({
+      type: "document.changed",
+      resourceId: submitted.id,
+      requestId: replay.requestId,
+    });
+    return { q, pub, created };
+  }
+  /**
+   * Rewrites the hosted catalog source of a registered catalog entry from
+   * its new publication (DG-129), in the approval's transaction.
+   */
+  async function projectCatalog(tx, actor, documentId, changes) {
+    const written = await projectCatalogDocument(tx, {
+      tenantId: c.settings.tenantId,
+      documentId,
+      actorId: actor.id,
+    });
+    if (written?.changed) changes.catalog = true;
+  }
+  /** The approval's publication DTO and its stored idempotent result. */
+  async function finishApproval(tx, actor, state, p, q, pub, replay) {
+    const fresh = await authorized(tx, actor, state, "publication.read", {
+        kind: "publication",
+        id: pub.id,
+      }),
+      value = publicationDto(fresh.publications[pub.id]),
+      binding = {
+        version: 1,
+        proposalId: p.id,
+        publicationId: pub.id,
+        proposalVersion: q.version,
+        etag: proposalTag(q),
+      };
+    validateSuccessBinding(binding, {
+      tenantId: c.settings.tenantId,
+      proposalId: p.id,
+    });
+    const written = await tx.idempotency.putBounded({
+      ...replay.identity,
+      fingerprint: replay.fingerprint,
+      result: binding,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    charge(state, written.metadataBytes);
+    return { value, etag: binding.etag };
+  }
+  /**
+   * DG-224 (RS-18 template contract section 8, D11): an approval refuses a
+   * story (`text`, story `documentId`) whose slide-body embeds the approver
+   * cannot see published: the references stage under purpose `approve`
+   * (story-compile.mjs), over the targets as the approver reads them
+   * (source-selection.mjs `storyEmbeds`), finds an L-301 error (a target that
+   * is missing or unreadable, has only a draft, or lacks the embedded
+   * slide). Refused `dependency-unpublished`; the first draft target is
+   * named (the approver may author it, so naming it reveals nothing), any
+   * other finding names nothing. L-302 already refused the save; L-303
+   * (withdrawn) never blocks.
+   *
+   * DG-294: the same pass reads the story's linked-section sources as the
+   * approver reads them (source-selection.mjs `storySections`), so the
+   * section instance tree runs too; its errors refuse the approval
+   * (`refuseSectionErrors`).
+   *
+   * Owner ruling 2026-11-09: a slide with an empty required region saved as unfinished, and is
+   * refused here, naming the slide. This pass compiles without a contract, so it cannot see the
+   * region itself: the save's compile, against the template it resolved, stored the finding with
+   * `revision` (`unfinishedRefusal`).
+   */
+  async function checkStoryApproval(
+    tx,
+    actor,
+    state,
+    { documentId, text, revision },
+  ) {
+    const refusal = unfinishedRefusal(revision);
+    if (refusal) throw refusal;
+    const embeds = await storySources().storyEmbeds(tx, actor, state, {
+      yamlText: text,
+      documentId,
+    });
+    const resolver = storyEmbedResolver(embeds, text);
+    resolver.loadStory = storySectionLoader(
+      await storySources().storySections(tx, actor, state, {
+        yamlText: text,
+        documentId,
+      }),
+    );
+    const { diagnostics } = compilePresentation(text, null, resolver, {
+      purpose: "approve",
+    });
+    if (diagnostics.some((d) => d.code === "L-301" && d.severity === "error"))
+      refuseUnpublishedEmbed(text, embeds);
+    refuseSectionErrors(diagnostics, text);
+  }
+  /**
+   * DG-294 (criterion 4): a story whose section instance tree has an error
+   * at approval is refused `story-sections-refused` (422
+   * `validation-failed`) with those diagnostics (`{ stage, code, severity,
+   * path, message }`): an instance whose required input is empty (L-502,
+   * a warning on the save that kept the draft), an undeclared or ill-typed
+   * input (L-503), a disconnected section (L-501), a cycle (L-312) or too
+   * deep a nesting (L-314). Every message is the compiler's, over the
+   * consumer's own text and the sources the approver may read; a cycle
+   * through a source they may not read names no part of it.
+   */
+  function refuseSectionErrors(diagnostics, text) {
+    const found = diagnostics
+      .filter(
+        (d) => Object.hasOwn(SECTION_CODES, d.code) && d.severity === "error",
+      )
+      .map((d) => ({
+        stage: d.stage,
+        code: d.code,
+        severity: "error",
+        path: "",
+        message: d.message,
+        // What the refusal says; the compiler's own sentence stays for an MCP client.
+        sentence: plainFinding(d, text),
+      }));
+    if (found.length)
+      throw Object.assign(new StoreError("story-sections-refused"), {
+        diagnostics: found,
+      });
+  }
+  /** DG-224 (D11): the refusal of a story embedding a slide that is not published. */
+  function refuseUnpublishedEmbed(text, embeds) {
+    const draft = presentationReferences(text)
+      .map((reference) => embedDocumentId(reference.ref))
+      .find((id) => id && embeds.targets[id]?.status === "draft");
+    throw Object.assign(
+      new StoreError("dependency-unpublished"),
+      draft ? { reference: `ws/${draft}` } : {},
+    );
+  }
+  /**
+   * The approval policy of proposal `p` over its locked facts `f`: the
+   * ordinary `publication.approve` decision, then DG-137's refusal of a
+   * document part that is still the author's draft. A link pinned to an
+   * unpublished draft is named only when the approver may read that draft.
+   */
+  async function approvalPolicy(
+    tx,
+    actor,
+    state,
+    f,
+    p,
+    plan = null,
+    waitsOn = null,
+  ) {
+    const decision = evaluatePolicy({
+      facts: f,
+      actor,
+      now: state.now,
+      action: "publication.approve",
+      resource: { kind: "proposal", id: p.id },
+      operation: {},
+    });
+    if (!decision.allowed && decision.code === "audience-unproven") {
+      const draft = unpublishedDraft(f, p.submittedRevisionId, actor, state);
+      if (draft)
+        throw Object.assign(new StoreError("dependency-unpublished"), {
+          reference: draft.reference,
+        });
+    }
+    requireDecision(decision);
+    const followed = await unpublishedReference(
+      tx,
+      actor,
+      state,
+      f,
+      p,
+      p.submittedRevisionId,
+      plan,
+      waitsOn,
+    );
+    if (followed)
+      throw Object.assign(new StoreError("dependency-unpublished"), followed);
+  }
+  /**
+   * DG-181 (owner decision 4): the switch plan of a document proposal whose
+   * submitted revision pins documents a folder publication copied to Public,
+   * or null when it pins none (the approval is then exactly as before). Only
+   * direct pins on another document are considered, and only copies that
+   * are live, shared and published (`switchPlan`).
+   */
+  async function publicCopySwitch(tx, f, p) {
+    if (!tx.folderPublications) return null;
+    const pins = f.revisions[p.submittedRevisionId].dependencies ?? [];
+    const sources = [
+      ...new Set(
+        pins
+          .filter(
+            (pin) =>
+              (pin.authority?.type ?? "direct") === "direct" &&
+              pin.documentId !== p.submittedDocumentId &&
+              pin.documentId !== p.targetDocumentId,
+          )
+          .map((pin) => pin.documentId),
+      ),
+    ];
+    if (!sources.length) return null;
+    const copies = [];
+    for (let i = 0; i < sources.length; i += 200)
+      copies.push(
+        ...(await tx.folderPublications.copiesOf(sources.slice(i, i + 200))),
+      );
+    const plan = switchPlan(pins, copies);
+    return plan.ids.size ? plan : null;
+  }
+  /**
+   * DG-315 (owner decision 2026-11-05): one publication publishes what it
+   * contains. The state one publication operation carries into the
+   * publications it makes along the way: the documents being published (a
+   * reference back to one of them is never published again), how many it
+   * made, and what each of them records.
+   *
+   * GitHub #25: in a run that `settles` (an owner's save in Public and the
+   * catch-up), a document that names one of the heads the run is
+   * publishing (`heads`, still `active`: a product and its documentation
+   * naming each other) is published first with that pin as it is, and
+   * listed in `waiting` under that head; once the head is published, the
+   * document is published again pinning the head's publication
+   * (`resealIn`, at most MAX_TOGETHER times a run).
+   */
+  function togetherRun({
+    requestId,
+    changes,
+    profile,
+    notify,
+    active = [],
+    settles = false,
+  }) {
+    return {
+      active: new Set(active),
+      count: 0,
+      requestId,
+      changes,
+      profile,
+      notify: notify ?? (() => {}),
+      settles,
+      heads: new Set(),
+      waiting: new Map(),
+      resealed: 0,
+    };
+  }
+  /** The heads of `run` a pin may wait for, `self` aside. */
+  function pendingHeads(run, self) {
+    return new Set(
+      run.settles
+        ? [...run.heads].filter((id) => id !== self && run.active.has(id))
+        : [],
+    );
+  }
+  /** The document row `id`, or null when it does not exist. */
+  async function documentRow(tx, id) {
+    try {
+      return (await tx.documents.get(id)) ?? null;
+    } catch (e) {
+      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+      return null;
+    }
+  }
+  /** The pin `pin` becomes on publication `pub`, with its authority. */
+  async function publicationPin(tx, pin, pub) {
+    const r = await tx.revisions.get(pub.revisionId);
+    return {
+      reference: pin.reference,
+      kind: pin.kind,
+      documentId: pub.revisionDocumentId,
+      revisionId: pub.revisionId,
+      contentHash: r.contentHash,
+      authority: {
+        type: "publication",
+        publicationId: pub.id,
+        targetDocumentId: pub.documentId,
+      },
+    };
+  }
+  /**
+   * Whether `actor` manages folder `folderId` now (reads it and holds the
+   * folder-owner role there; an administrator owns every Public folder), as
+   * the folder publication services decide it. A refusal is false; a
+   * failure to decide propagates.
+   */
+  async function managesFolder(tx, actor, state, folderId) {
+    const resource = { kind: "folder", id: folderId };
+    let facts;
+    try {
+      facts = await c.load(tx, actor, state, "folder.read", resource);
+    } catch (e) {
+      if (e instanceof StoreError && e.code === "not-found") return false;
+      throw e;
+    }
+    for (const decision of [
+      evaluatePolicy({
+        facts,
+        actor,
+        now: state.now,
+        action: "folder.read",
+        resource,
+        operation: {},
+      }),
+      authorizeFolderManager({ actor, folderId, facts, now: state.now }),
+    ])
+      if (!decision.allowed) {
+        if (
+          [
+            "policy-unavailable",
+            "capacity-exceeded",
+            "authentication-required",
+          ].includes(decision.code)
+        )
+          requireDecision(decision);
+        return false;
+      }
+    return true;
+  }
+  /**
+   * Whether `actor` may publish the head of document row `d` as an owner's
+   * save in Public publishes (`publishPublicHead`): a live shared original
+   * in the Public area, not a catalog entry, whose valid head is not its
+   * publication, and the actor its owner or an owner of its folder (the
+   * approver rule of a self-approval). Never a document this operation is
+   * publishing already.
+   */
+  async function publishableHead(tx, actor, state, run, d) {
+    if (
+      d.deletedAt ||
+      d.visibility !== "shared" ||
+      (d.lineage ?? null) !== null ||
+      (d.publishedAs ?? null) !== null ||
+      d.kind === "catalog-entry" ||
+      d.kind === "story-template" ||
+      run.active.has(d.id)
+    )
+      return false;
+    if (
+      d.publicationId &&
+      (await tx.publications.get(d.publicationId)).revisionId ===
+        d.headRevisionId
+    )
+      return false;
+    if ((await catalogPlace(tx, c, state, d.folderId)) !== "public")
+      return false;
+    const head = await tx.revisions.get(d.headRevisionId);
+    if (head.valid !== true || unfinishedSlides(head).length) return false;
+    return (
+      d.ownerId === actor.id ||
+      (await managesFolder(tx, actor, state, d.folderId))
+    );
+  }
+  /**
+   * Whether `actor` may read publication `publicationId`; a refusal is
+   * false.
+   */
+  async function readablePublication(tx, actor, state, publicationId) {
+    try {
+      await authorized(tx, actor, state, "publication.read", {
+        kind: "publication",
+        id: publicationId,
+      });
+      return true;
+    } catch (e) {
+      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+      return false;
+    }
+  }
+  /**
+   * Runs `work`, one publication made together in a run (counted toward
+   * MAX_TOGETHER), on its own folder-member allowance. A transaction's
+   * facts loads otherwise share one, and each part copied along, updated
+   * along or published here re-reads the same folders (production
+   * 2026-11-07: Public heads naming many Personal parts ran out after about
+   * 165 loads). What the caller has left is unchanged by it, so a
+   * transaction reads at most 2 × MAX_TOGETHER + 1 allowances.
+   */
+  async function ownAllowance(state, work) {
+    const left = state.readBudget.folderMembers;
+    state.readBudget = {
+      ...state.readBudget,
+      folderMembers: c.settings.readBudget.folderMembers,
+    };
+    try {
+      return await work();
+    } finally {
+      state.readBudget = { ...state.readBudget, folderMembers: left };
+    }
+  }
+  /**
+   * The Public document that stands for document row `d`, from its
+   * author's Personal area, when a publication into Public (`where`) takes
+   * it along: the Public document it was already published as, else a new
+   * copy of its head in the destination folder, published in this
+   * transaction through a folder proposal of the author's that `actor`
+   * approves (`intoFolder`: owned by `actor`, written by the author, the
+   * original linked to it so its later revisions propose to it). Null when it cannot be: not the author's own
+   * shared original in their Personal area, a kind that is not copied
+   * along, or one the destination refuses. A document already published
+   * as a live shared Public document is updated along first when its head
+   * is not what that document last received from it (`updatedAlong`).
+   */
+  async function publicTwin(tx, actor, state, run, d, where) {
+    if ((d.publishedAs ?? null) !== null) {
+      const e = await documentRow(tx, d.publishedAs);
+      if (
+        !e ||
+        e.deletedAt ||
+        e.visibility !== "shared" ||
+        (await catalogPlace(tx, c, state, e.folderId)) !== "public"
+      )
+        return null;
+      await updatedAlong(tx, actor, state, run, d, e, where);
+      return tx.documents.get(e.id);
+    }
+    if (
+      !tx.folderPublications ||
+      !COPIED_ALONG.has(d.kind) ||
+      d.visibility !== "shared" ||
+      (d.lineage ?? null) !== null ||
+      d.ownerId !== where.authorId ||
+      run.active.has(d.id) ||
+      (await tx.folderPublications.area(d.folderId)).personalOwnerId !==
+        where.authorId ||
+      !(await kindsPlaceable(tx, c, state, where.folderId, [d.kind]))
+    )
+      return null;
+    if (++run.count > MAX_TOGETHER) throw new StoreError("capacity-exceeded");
+    return ownAllowance(state, async () => {
+      await lock(tx, actor, state, [d.id]);
+      const source = await tx.documents.get(d.id);
+      if (source.deletedAt || (source.publishedAs ?? null) !== null)
+        throw new StoreError("conflict");
+      const r = await tx.revisions.get(source.headRevisionId);
+      // Copied along only as its author last wrote it, and reviewed against
+      // itself (never published, no copy source): the folder proposal that
+      // records the copy (the database's one way to link a copy) is the
+      // author's, approved by `actor` like the author's own proposal.
+      if (
+        r.valid !== true ||
+        r.actorId !== where.authorId ||
+        r.reviewTargetId !== source.id
+      )
+        return null;
+      const proposal = await tx.proposals.insert({
+        targetFolderId: where.folderId,
+        submittedDocumentId: source.id,
+        submittedRevisionId: source.headRevisionId,
+        expectedPublicationId: null,
+        authorId: where.authorId,
+        tenantId: c.settings.tenantId,
+        submittedTitle: source.title,
+        submittedKind: source.kind,
+        submissionSummary: "",
+        audit: commandAudit(actor, "publication.approve", run.requestId),
+      });
+      const initial = await structuralProposal(
+        tx,
+        actor,
+        state,
+        proposal.id,
+        "publication.approve",
+      );
+      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const f = await structuralProposal(
+          tx,
+          actor,
+          state,
+          proposal.id,
+          "publication.approve",
+        ),
+        p = f.proposals[proposal.id];
+      sameLocks(f, ids);
+      requireDecision(
+        authorizePublicationApprover({
+          actor,
+          proposalId: p.id,
+          facts: f,
+          now: state.now,
+        }),
+      );
+      run.active.add(source.id);
+      const plan = await draftPlan(tx, actor, state, run, {
+        revision: f.revisions[p.submittedRevisionId],
+        kind: source.kind,
+        selfIds: [source.id],
+        folderId: where.folderId,
+        authorId: where.authorId,
+      });
+      const { created } = await intoFolder(
+        tx,
+        actor,
+        state,
+        f,
+        p,
+        { comment: "" },
+        {
+          requestId: run.requestId,
+          changes: run.changes,
+          profile: run.profile,
+          plan: planned(plan) ? plan : null,
+        },
+      );
+      run.active.delete(source.id);
+      return tx.documents.get(created.id);
+    });
+  }
+  /**
+   * DG-315: for a folder publication of `authorId`'s that names their
+   * Personal document `documentId`, already published into Public as
+   * another document: that Public document's current publication, after its
+   * original's newer head is published into it (`updatedAlong`), in the
+   * caller's transaction. Answers what the folder publication pins
+   * (`publicDocumentId`, `publicationId`, the publication's revision and
+   * its hash), or null when the document is no longer published into a
+   * live shared Public document `actor` may read.
+   */
+  async function twinPublication(
+    tx,
+    actor,
+    state,
+    { documentId, authorId, requestId, changes, profile },
+  ) {
+    const d = await tx.documents.get(documentId);
+    if (d.deletedAt || (d.publishedAs ?? null) === null) return null;
+    const run = togetherRun({ requestId, changes, profile }),
+      e = await publicTwin(tx, actor, state, run, d, {
+        folderId: null,
+        authorId,
+      });
+    if (
+      !e ||
+      !e.publicationId ||
+      !(await readablePublication(tx, actor, state, e.publicationId))
+    )
+      return null;
+    const pub = await tx.publications.get(e.publicationId);
+    return {
+      publicDocumentId: e.id,
+      publicationId: pub.id,
+      revisionDocumentId: pub.revisionDocumentId,
+      revisionId: pub.revisionId,
+      contentHash: (await tx.revisions.get(pub.revisionId)).contentHash,
+    };
+  }
+  /**
+   * DG-315 (owner decision 2026-11-05): the author's own Personal original
+   * `d`, published earlier into Public as document `e` by a proposal, whose
+   * head `e` has not received yet, is published into `e` with what it
+   * names, in this transaction: a proposal of the author's from `d` to `e`
+   * that `actor` approves (the approval's own checks), as copying along
+   * would (`publicTwin`). Nothing happens when `d` is not the author's own
+   * shared original of a kind copied along, its head is not the author's
+   * valid revision, or `e` never received anything from it through a
+   * proposal (a folder publication's copy follows its folder). The head's
+   * review base is the publication `d` was last written against; when `e`
+   * was published again since only from `d` itself, the head carries all
+   * of that and is written on top of `e`'s current publication; when anyone
+   * else published `e` since, the head would need a merge, which is
+   * `conflict` (the author proposes it themselves).
+   */
+  async function updatedAlong(tx, actor, state, run, d, e, where) {
+    if (
+      !tx.folderPublications ||
+      typeof tx.proposals.lastReceived !== "function" ||
+      !COPIED_ALONG.has(d.kind) ||
+      d.kind !== e.kind ||
+      d.visibility !== "shared" ||
+      (d.lineage ?? null) !== null ||
+      d.ownerId !== where.authorId ||
+      run.active.has(d.id) ||
+      run.active.has(e.id) ||
+      (await tx.folderPublications.area(d.folderId)).personalOwnerId !==
+        where.authorId
+    )
+      return;
+    const received = await tx.proposals.lastReceived(d.id, e.id);
+    if (received === null || received === d.headRevisionId) return;
+    const r = await tx.revisions.get(d.headRevisionId);
+    if (r.valid !== true || r.actorId !== where.authorId) return;
+    if (++run.count > MAX_TOGETHER) throw new StoreError("capacity-exceeded");
+    return ownAllowance(state, async () => {
+      await lock(tx, actor, state, [d.id, e.id]);
+      const source = await tx.documents.get(d.id),
+        target = await tx.documents.get(e.id);
+      if (
+        source.deletedAt ||
+        source.headRevisionId !== d.headRevisionId ||
+        source.publishedAs !== e.id ||
+        target.deletedAt ||
+        !target.publicationId
+      )
+        throw new StoreError("conflict");
+      const current = target.publicationId,
+        base = r.reviewBasePublicationId ?? null,
+        onTop = base !== current;
+      if (
+        onTop &&
+        (base === null ||
+          typeof tx.proposals.deliveredSince !== "function" ||
+          !(await tx.proposals.deliveredSince(source.id, target.id, base)))
+      )
+        throw new StoreError("conflict");
+      const proposal = await tx.proposals.insert({
+        targetDocumentId: target.id,
+        submittedDocumentId: source.id,
+        submittedRevisionId: source.headRevisionId,
+        // The database holds a proposal to its revision's own base.
+        expectedPublicationId: base,
+        authorId: where.authorId,
+        tenantId: c.settings.tenantId,
+        // Migration 071: the Public document keeps its title.
+        submittedTitle: target.title,
+        submittedKind: target.kind,
+        submissionSummary: "",
+        audit: commandAudit(actor, "publication.approve", run.requestId),
+      });
+      const initial = await structuralProposal(
+        tx,
+        actor,
+        state,
+        proposal.id,
+        "publication.approve",
+      );
+      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const f = await structuralProposal(
+          tx,
+          actor,
+          state,
+          proposal.id,
+          "publication.approve",
+        ),
+        p = f.proposals[proposal.id];
+      sameLocks(f, ids);
+      requireDecision(
+        authorizePublicationApprover({
+          actor,
+          proposalId: p.id,
+          facts: f,
+          now: state.now,
+        }),
+      );
+      if (
+        f.documents[target.id].publicationId !== current ||
+        f.documents[source.id].headRevisionId !== p.submittedRevisionId
+      )
+        throw new StoreError("conflict");
+      run.active.add(source.id);
+      run.active.add(target.id);
+      const drafts = await draftPlan(tx, actor, state, run, {
+        revision: f.revisions[p.submittedRevisionId],
+        kind: target.kind,
+        selfIds: [target.id, source.id],
+        folderId: target.folderId,
+        authorId: where.authorId,
+      });
+      // On top of a newer publication `d` itself delivered: the head (with
+      // what it names) is appended to `e` as the author's revision against
+      // the proposal's base and published on top of the current publication,
+      // as a merged approval is (`merged`).
+      let merged = null;
+      if (onTop) {
+        const bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+          next = publicRevision(
+            drafts.ids.size ? await contentEngine() : null,
+            r,
+            bases,
+            drafts,
+          ),
+          t = await tx.documents.get(target.id),
+          appended = await tx.documents.append({
+            documentId: target.id,
+            expectedHeadRevisionId: t.headRevisionId,
+            expectedVersion: t.version,
+            revision: {
+              sourceBytes: next.sourceBytes,
+              actorId: where.authorId,
+              schemaVersion: r.schemaVersion,
+              rendererVersion: r.rendererVersion,
+              summary: "",
+              valid: r.valid,
+              diagnostics: r.diagnostics,
+              reviewBasePublicationId: base,
+              dependencies: next.dependencies,
+              overrideBases: next.overrideBases,
+              manifest: r.manifest.version === 2 ? r.manifest : undefined,
+              assetIds: r.assetIds,
+            },
+            audit: commandAudit(actor, "publication.approve", run.requestId),
+          });
+        merged = {
+          headRevisionId: appended.headRevisionId,
+          version: appended.version,
+          rendererVersion: r.rendererVersion,
+        };
+      }
+      await publishDocumentProposal(tx, actor, state, {
+        f,
+        p,
+        comment: "",
+        requestId: run.requestId,
+        changes: run.changes,
+        profile: run.profile,
+        run,
+        drafts,
+        merged,
+      });
+      run.active.delete(source.id);
+      run.active.delete(target.id);
+    });
+  }
+  /**
+   * DG-315 (owner decision 2026-11-05: whoever publishes a document
+   * publishes everything it contains, together): the plan (`ids`, `pins`
+   * as `publicRevision` takes them) that replaces each direct pin of
+   * `revision` (a document of `kind` whose references are followed) on
+   * another document D, in this order:
+   *
+   * 1. the pinned revision is D's current publication: the same revision,
+   *    with publication authority;
+   * 2. D is a draft in the Public area that `actor` may publish
+   *    (`publishableHead`): its head is published first, in this
+   *    transaction and under these same rules, and pinned;
+   * 3. D has a current publication `actor` may read: that publication;
+   * 4. while publishing into Public (`folderId` there) from the author's
+   *    (`authorId`) own Personal draft D: the Public document D was
+   *    published as, or a copy published now (`publicTwin`), under rules
+   *    1 to 3, its `ws/` references in the text rewritten (`ids`; for a
+   *    folder proposal's approval, the only change the database lets its
+   *    created revision make, migration 072).
+   *
+   * A pin no rule resolves stays as it is, and the approval's own check
+   * refuses it. `selfIds` are the documents being published (never
+   * resolved here); pins already in `taken` (DG-181's switch) are left to
+   * it. Every publication made here counts toward MAX_TOGETHER.
+   */
+  async function draftPlan(
+    tx,
+    actor,
+    state,
+    run,
+    { revision, kind, selfIds, folderId, authorId, taken = null },
+  ) {
+    const plan = emptyPlan();
+    if (assetKind(kind)?.references !== "follow") return plan;
+    let intoPublic;
+    for (const pin of revision.dependencies ?? []) {
+      if (
+        authorityOf(pin) !== "direct" ||
+        selfIds.includes(pin.documentId) ||
+        taken?.has(pin.reference)
+      )
+        continue;
+      let d = await documentRow(tx, pin.documentId);
+      if (!d || d.deletedAt) continue;
+      let place = await catalogPlace(tx, c, state, d.folderId);
+      if (place === "other") {
+        intoPublic ??=
+          (await catalogPlace(tx, c, state, folderId)) === "public";
+        const twin = intoPublic
+          ? await publicTwin(tx, actor, state, run, d, { folderId, authorId })
+          : null;
+        if (twin) {
+          d = twin;
+          place = "public";
+        }
+      }
+      let pub = null;
+      if (d.id === pin.documentId && d.publicationId) {
+        const current = await tx.publications.get(d.publicationId);
+        if (
+          current.revisionDocumentId === pin.documentId &&
+          current.revisionId === pin.revisionId
+        )
+          pub = current;
+      }
+      if (
+        !pub &&
+        place === "public" &&
+        (await publishableHead(tx, actor, state, run, d))
+      )
+        pub = await publishHeadIn(tx, actor, state, run, d.id);
+      if (!pub) {
+        const now = await tx.documents.get(d.id);
+        if (
+          now.publicationId &&
+          (await readablePublication(tx, actor, state, now.publicationId))
+        )
+          pub = await tx.publications.get(now.publicationId);
+      }
+      if (!pub) {
+        // GitHub #25: a head this run is publishing; pinned once it is.
+        if (run.settles && run.heads.has(d.id) && run.active.has(d.id))
+          plan.waitsOn.add(d.id);
+        continue;
+      }
+      if (d.id !== pin.documentId) plan.ids.set(pin.documentId, d.id);
+      plan.pins.set(pin.reference, await publicationPin(tx, pin, pub));
+    }
+    return plan;
+  }
+  /** `text` with the `ws/` references `plan` rewrites. */
+  async function plannedText(text, plan) {
+    return plan?.ids.size
+      ? (await contentEngine()).rewriteWsRefs(
+          text,
+          Object.fromEntries(plan.ids),
+        ).text
+      : text;
+  }
+  /** `base` with every entry of `extra` it does not have. */
+  function mergedPlan(base, extra) {
+    if (!planned(extra)) return base;
+    const plan = {
+      ids: new Map(base?.ids ?? []),
+      pins: new Map(base?.pins ?? []),
+    };
+    for (const [from, to] of extra.ids)
+      if (!plan.ids.has(from)) plan.ids.set(from, to);
+    for (const [reference, pin] of extra.pins)
+      if (!plan.pins.has(reference)) plan.pins.set(reference, pin);
+    return plan;
+  }
+  /**
+   * DG-315: publishes the head of document `documentId` in the caller's
+   * transaction, as `actor`'s approval of a self-targeted proposal by the
+   * head's writer (the
+   * checks of `publishPublicHead`, its pins resolved by `draftPlan` first).
+   * Returns the publication.
+   */
+  async function publishHeadIn(tx, actor, state, run, documentId) {
+    if (++run.count > MAX_TOGETHER) throw new StoreError("capacity-exceeded");
+    return ownAllowance(state, async () => {
+      await lock(tx, actor, state, [documentId]);
+      const d = await tx.documents.get(documentId);
+      const proposal = await tx.proposals.insert({
+        targetDocumentId: d.id,
+        submittedDocumentId: d.id,
+        submittedRevisionId: d.headRevisionId,
+        expectedPublicationId: d.publicationId,
+        // The head's writer proposes it (the database's proposal display
+        // check): a manager of the folder publishes another person's draft
+        // as that person's suggestion they approve.
+        authorId: (await tx.revisions.get(d.headRevisionId)).actorId,
+        tenantId: c.settings.tenantId,
+        submittedTitle: d.title,
+        submittedKind: d.kind,
+        submissionSummary: "",
+        audit: commandAudit(actor, "publication.approve", run.requestId),
+      });
+      const initial = await structuralProposal(
+        tx,
+        actor,
+        state,
+        proposal.id,
+        "publication.approve",
+      );
+      const ids = await lock(tx, actor, state, Object.keys(initial.documents));
+      const f = await structuralProposal(
+          tx,
+          actor,
+          state,
+          proposal.id,
+          "publication.approve",
+        ),
+        p = f.proposals[proposal.id],
+        target = f.documents[d.id];
+      sameLocks(f, ids);
+      requireDecision(
+        authorizePublicationApprover({
+          actor,
+          proposalId: p.id,
+          facts: f,
+          now: state.now,
+        }),
+      );
+      // A save or publication landed between the read above and the locks.
+      if (
+        target.headRevisionId !== p.submittedRevisionId ||
+        target.publicationId !== p.expectedPublicationId
+      )
+        throw new StoreError("conflict");
+      const text = f.revisions[p.submittedRevisionId].yaml;
+      await freeProjectSlug(tx, { kind: target.kind, text, except: target.id });
+      await freeCatalogBinding(tx, c, actor, state, {
+        kind: target.kind,
+        text,
+        except: [target.id],
+      });
+      run.active.add(target.id);
+      run.heads.add(target.id);
+      const drafts = await draftPlan(tx, actor, state, run, {
+        revision: f.revisions[p.submittedRevisionId],
+        kind: target.kind,
+        selfIds: [target.id],
+        folderId: target.folderId,
+        authorId: p.authorId,
+      });
+      const publishedText = await plannedText(text, drafts);
+      // GitHub #25: what names back a head this run is publishing waits for it.
+      const waitsOn = new Set([
+        ...drafts.waitsOn,
+        ...(await productDefaultsPublished(tx, c, actor, state, {
+          kind: target.kind,
+          text: publishedText,
+          folderId: target.folderId,
+          pending: pendingHeads(run, target.id),
+        })),
+      ]);
+      const { pub } = await publishDocumentProposal(tx, actor, state, {
+        f,
+        p,
+        comment: "",
+        requestId: run.requestId,
+        changes: run.changes,
+        profile: run.profile,
+        switchCopies: false,
+        run,
+        drafts,
+        waitsOn,
+      });
+      run.active.delete(target.id);
+      for (const head of waitsOn) {
+        const list = run.waiting.get(head) ?? new Set();
+        list.add(target.id);
+        run.waiting.set(head, list);
+      }
+      const waiting = run.waiting.get(target.id) ?? new Set();
+      run.waiting.delete(target.id);
+      for (const id of waiting) await resealIn(tx, actor, state, run, id);
+      // DG-262: a publication of a project's releases document tells the
+      // project's members and followers, as an approval does.
+      run.notify(
+        await releaseNote(tx, {
+          actorId: actor.id,
+          document: target,
+          text: publishedText,
+          publicationId: pub.id,
+        }),
+      );
+      return tx.publications.get(pub.id);
+    });
+  }
+  /**
+   * GitHub #25: publishes again, in the caller's transaction, the published
+   * head of document `documentId` that this run published while a document
+   * it names was still being published (`togetherRun`): a new revision with
+   * the same text whose pins `draftPlan` now resolves, published as the
+   * server publication of that same decision (`publishServerRevision`'s
+   * path). Nothing when no pin resolves now or the head moved.
+   */
+  async function resealIn(tx, actor, state, run, documentId) {
+    if (++run.resealed > MAX_TOGETHER)
+      throw new StoreError("capacity-exceeded");
+    return ownAllowance(state, async () => {
+      await lock(tx, actor, state, [documentId]);
+      const d = await tx.documents.get(documentId);
+      if (!d || d.deletedAt || !d.publicationId) return;
+      const current = await tx.publications.get(d.publicationId);
+      if (current.revisionId !== d.headRevisionId) return;
+      const r = await tx.revisions.get(current.revisionId);
+      const plan = await draftPlan(tx, actor, state, run, {
+        revision: r,
+        kind: d.kind,
+        selfIds: [d.id],
+        folderId: d.folderId,
+        authorId: r.actorId,
+      });
+      for (const head of plan.waitsOn) {
+        const list = run.waiting.get(head) ?? new Set();
+        list.add(d.id);
+        run.waiting.set(head, list);
+      }
+      if (!planned(plan)) return;
+      const next = publicRevision(
+          plan.ids.size ? await contentEngine() : null,
+          r,
+          tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+          plan,
+        ),
+        details = { from: "publish-together", documentId: d.id },
+        audit = {
+          ...commandAudit(actor, "publication.approve", run.requestId),
+          details,
+        };
+      const head = await tx.documents.append({
+        documentId: d.id,
+        expectedHeadRevisionId: d.headRevisionId,
+        expectedVersion: d.version,
+        revision: {
+          ...revisionFrom(
+            r,
+            Buffer.from(next.sourceBytes).toString("utf8"),
+            "",
+            actor,
+            d.publicationId,
+          ),
+          dependencies: next.dependencies,
+          overrideBases: next.overrideBases,
+        },
+        audit,
+      });
+      await fileRevisionMedia(tx, actor, state, {
+        kind: d.kind,
+        documentId: d.id,
+        revisionId: head.headRevisionId,
+        source: r,
+      });
+      const proposal = await tx.proposals.insert({
+        targetDocumentId: d.id,
+        submittedDocumentId: d.id,
+        submittedRevisionId: head.headRevisionId,
+        expectedPublicationId: d.publicationId,
+        authorId: actor.id,
+        tenantId: c.settings.tenantId,
+        submittedTitle: d.title,
+        submittedKind: d.kind,
+        submissionSummary: "",
+        audit,
+      });
+      const f = await c.load(tx, actor, state, "publication.approve", {
+        kind: "proposal",
+        id: proposal.id,
+      });
+      await publishDocumentProposal(tx, actor, state, {
+        f,
+        p: f.proposals[proposal.id],
+        comment: "",
+        requestId: run.requestId,
+        changes: run.changes,
+        profile: run.profile,
+        switchCopies: false,
+        server: details,
+      });
+    });
+  }
+  /**
+   * DG-181 (owner decision 4): appends to the target the submitted
+   * revision with its `ws/` references switched by `plan`, written by the
+   * proposal's author against the expected publication, and files into the
+   * target's Media the pictures it links that are not there yet. Returns
+   * the appended document row (its head is the new revision).
+   */
+  async function appendSwitched(tx, actor, state, f, p, target, plan, audit) {
+    const r = f.revisions[p.submittedRevisionId],
+      next = publicRevision(
+        plan.ids.size ? await contentEngine() : null,
+        r,
+        tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+        plan,
+      );
+    const head = await tx.documents.append({
+      documentId: target.id,
+      expectedHeadRevisionId: target.headRevisionId,
+      expectedVersion: target.version,
+      revision: {
+        sourceBytes: next.sourceBytes,
+        actorId: p.authorId,
+        schemaVersion: r.schemaVersion,
+        rendererVersion: r.rendererVersion,
+        summary: "",
+        valid: r.valid,
+        diagnostics: r.diagnostics,
+        reviewBasePublicationId: p.expectedPublicationId,
+        dependencies: next.dependencies,
+        overrideBases: next.overrideBases,
+        manifest: r.manifest.version === 2 ? r.manifest : undefined,
+        assetIds: r.assetIds,
+      },
+      audit,
+    });
+    await fileRevisionMedia(tx, actor, state, {
+      kind: target.kind,
+      documentId: target.id,
+      revisionId: head.headRevisionId,
+      source: r,
+      sourceDocumentId: p.submittedDocumentId,
+    });
+    return head;
+  }
+  /**
+   * Files into the media of revision `revisionId` of document `documentId`
+   * the pictures its source revision `source` (of `sourceDocumentId`) uses
+   * that it does not file yet, under the source's names.
+   */
+  async function fileRevisionMedia(
+    tx,
+    actor,
+    state,
+    { kind, documentId, revisionId, source, sourceDocumentId = documentId },
+  ) {
+    if (assetKind(kind)?.references !== "follow" || !source.assetIds.length)
+      return;
+    const filed = new Set(
+      (await tx.documentMedia.items(documentId, revisionId)).map(
+        (item) => item.assetId,
+      ),
+    );
+    const missing = source.assetIds.filter((id) => !filed.has(id));
+    if (!missing.length) return;
+    const named = await sourceMediaNames(tx, c, actor, state, {
+      documentId: sourceDocumentId,
+      revisionId: source.id,
+    });
+    await fileIntoMedia(tx, {
+      documentId,
+      revisionId,
+      pictures: missing.map((assetId) => ({
+        assetId,
+        name: named.get(assetId) ?? null,
+      })),
+      createdBy: actor.id,
+      createdAt: new Date(state.now).toISOString(),
+    });
+  }
+  /**
+   * Publishes the approved document proposal `p` (its target a document)
+   * over its locked facts `f`, after the caller checked authority, status,
+   * If-Match and staleness: the approval policy, the retained renderer,
+   * the catalog slot, then the decision, the publication, the target's
+   * pointer, the part notification and the catalog projection, all in
+   * `tx`. Returns `{q, pub}`: the decided proposal and the publication.
+   *
+   * DG-181 (owner decision 4): when the submitted revision pins documents
+   * a folder publication copied to Public, the approval publishes instead a
+   * revision of the target it appends (`appendSwitched`), whose references
+   * name those copies, and proves the audience on that revision.
+   *
+   * The folder publication services publish each item through this same
+   * core over an internal self-targeted proposal, with `switchCopies`
+   * false: they wrote the item's Public revision themselves.
+   */
+  async function publishDocumentProposal(
+    tx,
+    actor,
+    state,
+    {
+      f,
+      p,
+      comment,
+      requestId,
+      changes,
+      profile,
+      switchCopies = true,
+      server = null,
+      merged = null,
+      run = null,
+      drafts = null,
+      waitsOn = null,
+    },
+  ) {
+    const target = f.documents[p.targetDocumentId],
+      audit = {
+        ...commandAudit(actor, "publication.approve", requestId),
+        ...(server ? { details: server } : {}),
+      },
+      switched = switchCopies ? await publicCopySwitch(tx, f, p) : null,
+      // Owner decision 2026-11-05 (DG-315): what sits in Public is what
+      // readers see, so a change approved from another document (a private
+      // copy, or the Personal original of a Public copy) is written into the
+      // Public document itself. Publishing the other document's revision
+      // alone would leave the Public head old, and the next owner save or
+      // the one-time catch-up would publish the old content again.
+      base =
+        switched ??
+        (merged !== null ||
+        (switchCopies &&
+          server === null &&
+          p.submittedDocumentId !== target.id &&
+          target.visibility === "shared" &&
+          (await catalogPlace(tx, c, state, target.folderId)) === "public")
+          ? emptyPlan()
+          : null),
+      // DG-315: a stale proposal's approval merged it with the current
+      // publication and appended the merged text to the target already
+      // (`merged`: that head); it publishes that revision on top of the
+      // current publication instead of the proposal's own base.
+      previousPublicationId =
+        merged === null ? p.expectedPublicationId : target.publicationId,
+      // DG-315 (owner decision 2026-11-05): the parts the document pins as
+      // drafts are published with it (`draftPlan`), and it pins them so.
+      own =
+        server === null && merged === null
+          ? (drafts ??
+            (await draftPlan(
+              tx,
+              actor,
+              state,
+              run ??
+                togetherRun({
+                  requestId,
+                  changes,
+                  profile,
+                  active: [target.id, p.submittedDocumentId],
+                }),
+              {
+                revision: f.revisions[p.submittedRevisionId],
+                kind: target.kind,
+                selfIds: [target.id, p.submittedDocumentId],
+                folderId: target.folderId,
+                authorId: p.authorId,
+                taken: switched?.pins ?? null,
+              },
+            )))
+          : null,
+      plan = planned(own) ? mergedPlan(base, own) : base;
+    // DG-319: a change approved from the Personal original of a Public copy
+    // brings the original's tags along (a private copy's never do: its tags
+    // are its author's own).
+    const original = f.documents[p.submittedDocumentId];
+    if (
+      tx.tags &&
+      server === null &&
+      switchCopies &&
+      original &&
+      original.id !== target.id &&
+      original.publishedAs === target.id
+    )
+      await tx.tags.copyDocumentTags(original.id, target.id);
+    let published = {
+        documentId: p.submittedDocumentId,
+        revisionId: p.submittedRevisionId,
+      },
+      targetVersion = target.version;
+    // DG-258: a server write (`publishServerRevision`) follows a decision
+    // already made on another document, so this file's own policy is not
+    // asked again.
+    if (plan === null) {
+      if (server === null)
+        await approvalPolicy(tx, actor, state, f, p, null, waitsOn);
+    } else {
+      // The approver's authority over the proposal was decided by the
+      // caller (`authorizePublicationApprover`); the audience is proven on
+      // the revision that is published, as for any approval.
+      const head =
+        merged ??
+        (await appendSwitched(tx, actor, state, f, p, target, plan, audit));
+      published = { documentId: target.id, revisionId: head.headRevisionId };
+      targetVersion = head.version;
+      // The facts for the audience proof of the head this approval just
+      // wrote, loaded without deciding the approver's own read of it: the
+      // approver was decided above, and the target's owner approves while
+      // reading Public only as a reader of published revisions (owner report
+      // 2026-11-06: the publisher owns the Public copy and approves its
+      // updates). The proof itself is actor-independent.
+      const g = await c.load(tx, actor, state, "document.read", {
+        kind: "document",
+        id: target.id,
+        revisionId: published.revisionId,
+      });
+      const proof = provePublicationAudience({
+        targetDocumentId: target.id,
+        revisionId: published.revisionId,
+        facts: g,
+      });
+      if (!proof.allowed && proof.code === "audience-unproven") {
+        const draft = unpublishedDraft(g, published.revisionId, actor, state);
+        if (draft)
+          throw Object.assign(new StoreError("dependency-unpublished"), {
+            reference: draft.reference,
+          });
+      }
+      requireDecision(proof);
+      const followed = await unpublishedReference(
+        tx,
+        actor,
+        state,
+        g,
+        p,
+        published.revisionId,
+        null,
+        waitsOn,
+      );
+      if (followed)
+        throw Object.assign(new StoreError("dependency-unpublished"), followed);
+    }
+    preparation.assertRetainedCompatible(f, p.id, profile);
+    // DG-222-D: a brand template's version rules against its current publication
+    // (DG-321 D2: on effective manifests, as theme and document design approvals).
+    if (target.kind === "story-template")
+      await checkTemplateApproval(tx, {
+        documentId: target.id,
+        text: f.revisions[p.submittedRevisionId].yaml,
+        effective: (manifest) =>
+          effectivePair(tx, {
+            kind: "story-template",
+            documentId: target.id,
+            manifest,
+            readable: publicationReader(c, tx, actor, state),
+            tenantId: c.settings.tenantId,
+          }),
+      });
+    if (target.kind === "theme" || target.kind === "document-design")
+      await checkDesignApproval(tx, {
+        kind: target.kind,
+        documentId: target.id,
+        text: f.revisions[p.submittedRevisionId].yaml,
+        readable: publicationReader(c, tx, actor, state),
+        tenantId: c.settings.tenantId,
+      });
+    // DG-224 (D11): a story's slide-body embeds are published.
+    if (target.kind === "story")
+      await checkStoryApproval(tx, actor, state, {
+        documentId: target.id,
+        text: f.revisions[p.submittedRevisionId].yaml,
+        revision: f.revisions[p.submittedRevisionId],
+      });
+    // DG-294 (S22): a republished story keeps the section interfaces its
+    // consumers rely on (story-consumers.mjs).
+    if (target.kind === "story")
+      await checkSectionCompatibility(tx, c, actor, state, {
+        documentId: target.id,
+        previousPublicationId: target.publicationId,
+        revisionId: published.revisionId,
+      });
+    // DG-129, DG-299: a catalog entry in the Catalog area holds its slot
+    // (the projection below rewrites it); one anywhere else claims none.
+    if (
+      target.kind === "catalog-entry" &&
+      (await catalogPlace(tx, c, state, target.folderId)) === "catalog" &&
+      (await tx.catalogs.holder(target.catalogSource)) !== target.id
+    )
+      throw new StoreError("unavailable");
+    const number = await tx.publications.nextNumber({
+      documentId: target.id,
+    });
+    const q = await tx.proposals.decide({
+      id: p.id,
+      expectedVersion: p.version,
+      decision: "approve",
+      actorId: actor.id,
+      decisionAt: state.now,
+      comment,
+      ...(plan === null ? {} : { approvedRevisionId: published.revisionId }),
+      audit,
+    });
+    const pub = await insertPublication(tx, target.kind, {
+      tenantId: c.settings.tenantId,
+      documentId: target.id,
+      number,
+      revisionDocumentId: published.documentId,
+      revisionId: published.revisionId,
+      proposalId: p.id,
+      authorId: p.authorId,
+      approverId: actor.id,
+      rendererVersion:
+        merged?.rendererVersion ??
+        f.revisions[p.submittedRevisionId].rendererVersion,
+      boundedReturn: true,
+      audit,
+    });
+    await tx.documents.advancePublication({
+      documentId: target.id,
+      expectedVersion: targetVersion,
+      expectedPublicationId: previousPublicationId,
+      publicationId: pub.id,
+      audit,
+    });
+    await recordPartPublished(tx, {
+      partId: target.id,
+      publicationId: pub.id,
+      approverId: actor.id,
+      authorId: p.authorId,
+      previousPublicationId: previousPublicationId ?? null,
+      content: overrideContent(),
+    });
+    await templateRecords(tx, actor, state, target.kind, {
+      documentId: target.id,
+      publicationId: pub.id,
+      number: Number(number),
+      revisionId: published.revisionId,
+    });
+    await projectCatalog(tx, actor, target.id, changes);
+    await projectProducts(tx, actor, state, target, {
+      changes,
+      requestId,
+      profile,
+    });
+    return { q, pub };
+  }
+  /**
+   * DG-258 (RS-22 §9): after a publication of a product, or of an Image
+   * asset a Public product draws, each bound catalog entry is projected to
+   * draw the product's icon (product-catalog.mjs).
+   */
+  async function projectProducts(
+    tx,
+    actor,
+    state,
+    target,
+    { changes, requestId, profile },
+  ) {
+    const ids =
+      target.kind === "product"
+        ? [target.id]
+        : target.kind === "image"
+          ? await productsDrawnBy(tx, target.id)
+          : [];
+    for (const productDocumentId of ids)
+      await projectProductIcon(tx, c, actor, state, {
+        productDocumentId,
+        // DG-259: an icon the entry draws already writes nothing.
+        shippedIcon: config.shippedIcon ?? null,
+        publish: (t, input) =>
+          publishServerRevision(t, actor, state, {
+            ...input,
+            changes,
+            requestId,
+            profile,
+          }),
+      });
+  }
+  /**
+   * DG-258: publishes `text` as the next revision of the Public document
+   * `documentId` (a catalog file) in the caller's transaction, through a
+   * self-targeted proposal as the folder publication does. No system
+   * subject exists (owner decision logged 2026-10-31), so `actor`, whose
+   * approval caused it, is its author and approver; `details` goes into
+   * every audit row. A shared draft above the publication is kept: it is
+   * appended again on top, with the same edit, when that edit applies.
+   */
+  async function publishServerRevision(
+    tx,
+    actor,
+    state,
+    {
+      documentId,
+      text,
+      summary,
+      details,
+      changes,
+      requestId,
+      profile,
+      redraft,
+    },
+  ) {
+    const d = await tx.documents.get(documentId);
+    if (!d || d.deletedAt || !d.publicationId) return null;
+    const published = await tx.publications.get(d.publicationId);
+    const r = await tx.revisions.get(published.revisionId);
+    const audit = {
+      ...commandAudit(actor, "publication.approve", requestId),
+      details,
+    };
+    const draft =
+      d.headRevisionId === r.id
+        ? null
+        : await tx.revisions.get(d.headRevisionId);
+    const head = await tx.documents.append({
+      documentId,
+      expectedHeadRevisionId: d.headRevisionId,
+      expectedVersion: d.version,
+      revision: revisionFrom(r, text, summary, actor, d.publicationId),
+      audit,
+    });
+    const proposal = await tx.proposals.insert({
+      targetDocumentId: documentId,
+      submittedDocumentId: documentId,
+      submittedRevisionId: head.headRevisionId,
+      expectedPublicationId: d.publicationId,
+      authorId: actor.id,
+      tenantId: c.settings.tenantId,
+      submittedTitle: d.title,
+      submittedKind: d.kind,
+      submissionSummary: summary,
+      audit,
+    });
+    const f = await c.load(tx, actor, state, "publication.approve", {
+      kind: "proposal",
+      id: proposal.id,
+    });
+    const { pub } = await publishDocumentProposal(tx, actor, state, {
+      f,
+      p: f.proposals[proposal.id],
+      comment: summary,
+      requestId,
+      changes,
+      profile,
+      switchCopies: false,
+      server: details,
+    });
+    const redrafted =
+      draft && redraft?.(Buffer.from(draft.sourceBytes).toString("utf8"));
+    if (redrafted) {
+      const now = await tx.documents.get(documentId);
+      await tx.documents.append({
+        documentId,
+        expectedHeadRevisionId: now.headRevisionId,
+        expectedVersion: now.version,
+        revision: revisionFrom(draft, redrafted, draft.summary, actor, pub.id),
+        audit,
+      });
+    }
+    return pub;
+  }
+  /**
+   * Owner decision 2026-11-04: everything in the Public area is readable by
+   * every signed-in user by default, so a document an owner of its Public
+   * folder (or an administrator) creates or saves there is published at
+   * once. Runs after the save committed, in its own transaction, as the
+   * caller's own approval of a self-targeted proposal: the same checks as
+   * `approve` (approver, product slug and catalog binding, published product
+   * defaults, the approval policy with its unpublished-part refusal) and
+   * the same release note for a project's releases document, with no
+   * review note, no Public copy switch (the published revision is the saved
+   * head) and no idempotency record. Returns the new publication's id and the
+   * document's version after it, or
+   * null when there was nothing to publish: not shared, deleted, a catalog
+   * entry, outside the Public area, or its head already published. Any
+   * refusal rolls back only this publication; the save stands as a draft.
+   */
+  async function publishPublicHead({ actor, documentId, requestId }) {
+    requireUuid(documentId);
+    commandAudit(actor, "publication.approve", requestId);
+    const profile = await preparation.prepareCompatibility(),
+      changes = { catalog: false };
+    const published = await withProjection(async (tx, notify) => {
+      const state = await c.authenticate(tx, actor),
+        d = await tx.documents.get(documentId);
+      if (
+        !d ||
+        d.deletedAt ||
+        d.visibility !== "shared" ||
+        d.kind === "catalog-entry"
+      )
+        return null;
+      if (
+        d.publicationId &&
+        (await tx.publications.get(d.publicationId))?.revisionId ===
+          d.headRevisionId
+      )
+        return null;
+      if ((await catalogPlace(tx, c, state, d.folderId)) !== "public")
+        return null;
+      // Owner ruling 2026-11-09: a story with an unfinished slide saves and stays on its last
+      // good version; the slide's flag says why. Not a refusal: nothing went wrong.
+      if (unfinishedSlides(await tx.revisions.get(d.headRevisionId)).length)
+        return null;
+      // DG-315: with the drafts it pins, in this transaction.
+      const pub = await publishHeadIn(
+        tx,
+        actor,
+        state,
+        togetherRun({ requestId, changes, profile, notify, settles: true }),
+        d.id,
+      );
+      const { version } = await tx.documents.get(d.id);
+      return { publicationId: pub.id, version };
+    });
+    if (changes.catalog) catalogChanged();
+    return published;
+  }
+  /** The catch-up stopped for its actor's evidence, `left` heads to go. */
+  const paused = (published, left) => ({
+    published,
+    failed: 0,
+    stuck: [],
+    skipped: null,
+    paused: { left },
+  });
+  /**
+   * Owner decision 2026-11-04 (one-time catch-up): publishes, as `actor`,
+   * every Public original whose head is not published, as an owner's save
+   * there now does. Only owners write in Public, so this publishes nothing
+   * an owner did not write. A head that cannot be published yet (one that
+   * names a draft published later in the list) is tried again in the next
+   * pass, while a pass publishes something; one that never can stays a
+   * draft and is counted, never thrown. Returns `{ published, failed,
+   * stuck, skipped }`: `stuck` lists each head left a draft with the
+   * refusal of its last try; `skipped` is "not-administrator" for anyone else and
+   * "starter-run" while a starter content run holds a live lease, else null.
+   * `started(pending)`, when given, is called once the heads to publish are
+   * known (how many), before the first is published; never when skipped.
+   *
+   * Production 2026-11-07 (54 heads left drafts):
+   * - The run acts on `actor`'s evidence, which ends (`expiresAt`) minutes
+   *   after its last directory check, while the run can take longer. Once
+   *   less than CATCH_UP_ACTOR_MARGIN_MS is left, or a head is refused for
+   *   authentication, the run stops with `paused: { left }` (how many
+   *   heads it did not reach, none of them stuck), and a later administrator's read continues it.
+   * - A head published before the drafts it names publishes them all in
+   *   its one transaction (DG-315) and ran out of its read budget. The
+   *   heads are taken drafts first (`draftsFirst`), so each is published
+   *   in its own transaction and a head finds its drafts published.
+   * - `tried({ documentId, published, error, waitMs, durationMs })`, when
+   *   given, is called after each try of a head: whether it published, its
+   *   refusal, how long it waited for exclusive work and how long it took.
+   */
+  async function publishUnpublishedPublic({
+    actor,
+    requestId,
+    started,
+    tried,
+  }) {
+    const administrators = createAdministratorAuthority({
+      tenantId: c.settings.tenantId,
+      groupEvidence: config.administratorEvidence,
+    });
+    const pending = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      if (!(await administrators.evidence(tx, { actor, now: state.now })))
+        return "not-administrator";
+      return tx.documents.unpublishedPublic();
+    });
+    if (pending === "not-administrator")
+      return { published: 0, failed: 0, skipped: "not-administrator" };
+    if (pending === null)
+      return { published: 0, failed: 0, skipped: "starter-run" };
+    // Production incident 2026-11-07: the caller answers its read here and
+    // lets the publishing below continue (public-catch-up.mjs).
+    started?.(pending.length);
+    let left = draftsFirst(pending),
+      published = 0;
+    const refusals = new Map();
+    const actorEnds = Math.min(actor.expiresAt, actor.writableUntil);
+    for (let pass = 0; pass < 5 && left.length; pass++) {
+      const failed = [];
+      for (const [at, item] of left.entries()) {
+        // Production incident 2026-11-07: each head holds the policy row
+        // shared for seconds; an approval or folder change waiting for it
+        // exclusively goes first, or its lock wait runs out.
+        const asked = c.clock();
+        await c.store.exclusiveIdle?.();
+        if (!(actorEnds - c.clock() > CATCH_UP_ACTOR_MARGIN_MS))
+          return paused(published, failed.length + left.length - at);
+        const began = c.clock();
+        const report = (outcome) =>
+          tried?.({
+            documentId: item.id,
+            ...outcome,
+            waitMs: began - asked,
+            durationMs: c.clock() - began,
+          });
+        try {
+          const done = Boolean(
+            await publishPublicHead({ actor, documentId: item.id, requestId }),
+          );
+          if (done) published++;
+          report({ published: done });
+        } catch (error) {
+          report({ published: false, error });
+          if (error?.code === "authentication-required")
+            return paused(published, failed.length + left.length - at);
+          refusals.set(item.id, error);
+          failed.push(item);
+        }
+      }
+      if (failed.length === left.length) break;
+      left = failed;
+    }
+    // GitHub #25: each head left a draft, with the refusal of its last try,
+    // so the caller can log what holds it back.
+    const stuck = left.map((item) => ({
+      documentId: item.id,
+      error: refusals.get(item.id),
+    }));
+    return { published, failed: left.length, stuck, skipped: null };
+  }
+  /** A new revision input with `text`, otherwise as revision `r`. */
+  function revisionFrom(r, text, summary, actor, basePublicationId) {
+    return {
+      sourceBytes: Buffer.from(text, "utf8"),
+      actorId: actor.id,
+      schemaVersion: r.schemaVersion,
+      rendererVersion: r.rendererVersion,
+      summary,
+      valid: r.valid,
+      diagnostics: r.diagnostics,
+      reviewBasePublicationId: basePublicationId,
+      dependencies: r.dependencies,
+      manifest: r.manifest.version === 2 ? r.manifest : undefined,
+      assetIds: r.assetIds,
+    };
+  }
+  /**
+   * DG-228 D3, in the approval's own transaction after the publication is
+   * written: a story publication records the template publication its text
+   * resolves for the approver (story_publication_templates, the as-approved
+   * view's template); a brand template publication writes its inbox fan-out
+   * (`templateFanOut`: entries, and for a major step the migration
+   * diagnostics of every following story, compiled under the new manifest).
+   */
+  async function templateRecords(tx, actor, state, kind, publication) {
+    // DG-321 D2: every kind that resolves a theme records what its approved
+    // text resolves for the approver (content_theme_publications, and for a
+    // document document_publication_designs), following the majors the
+    // document's previous publication recorded.
+    if (RESOLVER_KIND[kind]) {
+      const row = await tx.presentationTemplates.revisionText(
+        publication.revisionId,
+      );
+      if (!row) throw new StoreError("unavailable");
+      const readable = publicationReader(c, tx, actor, state);
+      if (kind === "story") {
+        const previous = await previousRecords(
+          tx,
+          publication.documentId,
+          publication.number,
+        );
+        await recordStoryTemplate(tx, {
+          publicationId: publication.publicationId,
+          documentId: publication.documentId,
+          text: row.text,
+          readable,
+          // Its recorded `{ name, version }`: applied only to the template it was recorded for.
+          approved: previous?.template ?? null,
+        });
+      }
+      await recordApprovalDesigns(tx, {
+        kind,
+        publicationId: publication.publicationId,
+        documentId: publication.documentId,
+        number: publication.number,
+        text: row.text,
+        readable,
+        tenantId: c.settings.tenantId,
+      });
+    }
+    if (kind === "theme" || kind === "document-design") {
+      await designFanOut(tx, actor, state, kind, publication);
+      return;
+    }
+    if (kind !== "story-template") return;
+    const fanOut = await templateFanOut(tx, {
+      ...publication,
+      inspect: async (yamlText, manifest) => {
+        const inspection = await overrideContent().inspectContent({
+          kind: "story",
+          yamlText,
+          presentationTemplate: { manifest },
+        });
+        return {
+          // A slide a template's new required region leaves empty saves, but needs its author.
+          valid:
+            inspection.canPublish === true &&
+            !(inspection.issues ?? []).some(isUnfinishedFinding),
+          issues: inspection.issues ?? [],
+        };
+      },
+    });
+    if (fanOut)
+      await recordTemplateEntries(tx, {
+        templateDocumentId: publication.documentId,
+        publicationId: publication.publicationId,
+        entries: fanOut.entries,
+      });
+  }
+  /**
+   * DG-326: what a publication of a theme or document design did to its followers (null for a
+   * first publication, or none newer under the same name), as `publishedFollowers`.
+   */
+  async function designFollowers(tx, actor, state, kind, publication) {
+    const previous = await tx.presentationTemplates.previousPublication(
+      publication.documentId,
+      publication.number,
+    );
+    if (!previous) return null;
+    const texts = await tx.designRecords.revisionTexts([
+      publication.revisionId,
+      previous.revisionId,
+    ]);
+    return publishedFollowers(tx, {
+      kind,
+      documentId: publication.documentId,
+      identity: designIdentity(kind, texts.get(publication.revisionId)),
+      previous: designIdentity(kind, texts.get(previous.revisionId)),
+      readable: publicationReader(c, tx, actor, state),
+      tenantId: c.settings.tenantId,
+    });
+  }
+  /** DG-326: a theme's or document design's inbox entries and diagnostics rows, in the approval. */
+  async function designFanOut(tx, actor, state, kind, publication) {
+    const result = await designFollowers(tx, actor, state, kind, publication);
+    if (!result) return;
+    const { entries, rows } = fanOutOf(result);
+    await tx.designRecords.recordMigrations({
+      publicationId: publication.publicationId,
+      templateDocumentId: publication.documentId,
+      rows,
+    });
+    await recordTemplateEntries(tx, {
+      templateDocumentId: publication.documentId,
+      publicationId: publication.publicationId,
+      entries,
+    });
+  }
+  /**
+   * DG-222-D: an approval result `{ value, etag }` with the migration report of a brand
+   * template publication that is a major step (`migrationReport`, else unchanged). A replay
+   * recomputes it for the same publication. Only stories the approver may read
+   * (`document.read` on their head revision) are listed; a denial skips one silently.
+   */
+  async function withMigration(tx, actor, state, result) {
+    if (
+      result.value.kind === "theme" ||
+      result.value.kind === "document-design"
+    ) {
+      const report = await designMigrationReport(
+        await designFollowers(
+          tx,
+          actor,
+          state,
+          result.value.kind,
+          result.value,
+        ),
+        {
+          mayRead: followerReader((action, resource) =>
+            authorized(tx, actor, state, action, resource),
+          ),
+        },
+      );
+      return report ? { ...result, designMigrationReport: report } : result;
+    }
+    if (result.value.kind !== "story-template") return result;
+    const report = await templateMigrationReport(tx, {
+      documentId: result.value.documentId,
+      number: result.value.number,
+      revisionId: result.value.revisionId,
+      readable: async ({ documentId, headRevisionId }) => {
+        try {
+          await authorized(tx, actor, state, "document.read", {
+            kind: "document",
+            id: documentId,
+            revisionId: headRevisionId,
+          });
+          return true;
+        } catch (e) {
+          if (
+            e instanceof StoreError &&
+            ["not-found", "forbidden", "invalid-input"].includes(e.code)
+          )
+            return false;
+          throw e;
+        }
+      },
+      inspect: async (yamlText, manifest) => {
+        const inspection = await overrideContent().inspectContent({
+          kind: "story",
+          yamlText,
+          presentationTemplate: { manifest },
+        });
+        return {
+          // A slide a template's new required region leaves empty saves, but needs its author.
+          valid:
+            inspection.canPublish === true &&
+            !(inspection.issues ?? []).some(isUnfinishedFinding),
+          diagnostics: (inspection.issues ?? []).map(mapScopedDiagnostic),
+        };
+      },
+    });
+    return report ? { ...result, migrationReport: report } : result;
+  }
+  /**
+   * DG-315 (owner decision 2026-11-05): the three-way merge of proposal `p`
+   * (over facts `f`) whose target document was published again since the
+   * proposal was submitted. Base: the text of the publication the proposal
+   * was submitted against (none: empty); ours: the target's current
+   * publication; theirs: the submitted revision. Null when the proposal is
+   * not stale (or has no document target).
+   *
+   * Only a shared document in the Public area whose current publication is
+   * its head (no draft above it), proposed from another document (a private
+   * copy or a Personal original), of a kind `proposalMergeMode` merges, and
+   * pinning no document a folder publication copied to Public (DG-181), is
+   * merged; anything else, and a publication `actor` may not read, is
+   * `{ outcome: "unavailable" }`. Otherwise `{ outcome: "merged", text }` or
+   * `{ outcome: "conflicts", conflicts, truncated }` (proposal-merge.mjs).
+   * Every result names `currentPublicationId`, `headRevisionId` and
+   * `version`: the target state the merge was made against.
+   */
+  async function staleMerge(tx, actor, state, f, p) {
+    const target =
+      p.targetDocumentId === null
+        ? null
+        : (f.documents[p.targetDocumentId] ?? null);
+    if (target === null || target.publicationId === p.expectedPublicationId)
+      return null;
+    const against = {
+        currentPublicationId: target.publicationId,
+        headRevisionId: target.headRevisionId,
+        version: String(target.version),
+      },
+      unavailable = { outcome: "unavailable", ...against };
+    if (
+      target.publicationId === null ||
+      target.visibility !== "shared" ||
+      p.submittedDocumentId === target.id ||
+      proposalMergeMode(target.kind) === null ||
+      (await catalogPlace(tx, c, state, target.folderId)) !== "public" ||
+      (await publicCopySwitch(tx, f, p)) !== null
+    )
+      return unavailable;
+    const sourceText = async (revisionId) =>
+      Buffer.from((await tx.revisions.get(revisionId)).sourceBytes).toString(
+        "utf8",
+      );
+    const published = async (publicationId) => {
+      try {
+        const g = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: publicationId,
+        });
+        const pub = g.publications[publicationId];
+        return pub?.documentId === target.id ? pub : null;
+      } catch (e) {
+        if (
+          e instanceof StoreError &&
+          ["not-found", "forbidden"].includes(e.code)
+        )
+          return null;
+        throw e;
+      }
+    };
+    const current = await published(target.publicationId),
+      base =
+        p.expectedPublicationId === null
+          ? null
+          : await published(p.expectedPublicationId);
+    if (
+      current === null ||
+      (p.expectedPublicationId !== null && base === null) ||
+      current.revisionId !== target.headRevisionId
+    )
+      return unavailable;
+    const result = mergeIntoCurrent({
+      kind: target.kind,
+      base: base === null ? null : await sourceText(base.revisionId),
+      current: await sourceText(current.revisionId),
+      submitted: await sourceText(p.submittedRevisionId),
+    });
+    return { ...result, ...against };
+  }
+  /**
+   * DG-315: before an approval's transaction, the merge it would make of a
+   * stale proposal, saved as `actor` (the approver) through the content
+   * services' prepared save: the merged text is inspected and its references
+   * captured as any save of the target is. Null when there is nothing to
+   * merge or the approval would be refused anyway (the transaction then
+   * refuses as before); `{ outcome: "conflicts" }` for a clash or a merged
+   * text that is not valid content; `{ outcome: "merged", text, handle,
+   * ... }` with the prepared save. The approval's transaction checks the
+   * target is still in the state the merge was made against.
+   */
+  async function approvalMerge({
+    actor,
+    proposalId,
+    ifMatch,
+    input,
+    requestId,
+  }) {
+    const commands = config.contentServices?.preparedCommands;
+    if (typeof commands?.prepareSave !== "function") return null;
+    const planned = await c.store.read(async (tx) => {
+      try {
+        const state = await c.authenticate(tx, actor),
+          f = await structuralProposal(
+            tx,
+            actor,
+            state,
+            proposalId,
+            "publication.approve",
+          ),
+          p = f.proposals[proposalId];
+        if (
+          !authorizePublicationApprover({
+            actor,
+            proposalId,
+            facts: f,
+            now: state.now,
+          }).allowed ||
+          p.status !== "submitted" ||
+          input.expectedPublicationId !== p.expectedPublicationId ||
+          input.submittedRevisionId !== p.submittedRevisionId
+        )
+          return null;
+        preconditions.requireIfMatch({
+          ifMatch,
+          tenantId: c.settings.tenantId,
+          kind: "proposal",
+          id: proposalId,
+          lockedVersion: p.version,
+        });
+        const merge = await staleMerge(tx, actor, state, f, p);
+        return merge && merge.outcome !== "unavailable"
+          ? {
+              ...merge,
+              targetDocumentId: p.targetDocumentId,
+              schemaVersion: f.revisions[p.submittedRevisionId].schemaVersion,
+            }
+          : null;
+      } catch (e) {
+        if (e instanceof StoreError || e instanceof ProjectionValidationError)
+          return null;
+        throw e;
+      }
+    });
+    if (planned?.outcome !== "merged") return planned;
+    try {
+      const handle = await commands.prepareSave({
+        actor,
+        documentId: planned.targetDocumentId,
+        input: {
+          expectedRevisionId: planned.headRevisionId,
+          yaml: planned.text,
+          schemaVersion: planned.schemaVersion,
+          summary: "Suggestion merged with the current version",
+        },
+        ifMatch: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: planned.targetDocumentId,
+          version: planned.version,
+        }),
+        requestId,
+      });
+      return {
+        ...planned,
+        handle,
+        policyMutation: commands.requiresPolicyMutation(handle) === true,
+      };
+    } catch (e) {
+      if (e instanceof StoreError && e.code === "invalid-content")
+        return {
+          ...planned,
+          outcome: "conflicts",
+          conflicts: [],
+          invalid: true,
+        };
+      if (
+        e instanceof StoreError &&
+        ["conflict", "precondition-failed", "forbidden", "not-found"].includes(
+          e.code,
+        )
+      )
+        return null;
+      throw e;
+    }
+  }
+  /**
+   * DG-315: `mergePreview({actor, proposalId})`, the ProposalMerge of a
+   * proposal `actor` may read (`proposal.read`; unknown and unreadable are
+   * the same `not-found`), in one read transaction: `current` when the
+   * proposal is open and its target was not published again since its
+   * submission; for a stale one `merged` (with the merged text and its exact
+   * diff against the current publication), `conflicts` (each clash, as
+   * ReconcileConflict, `ours` the suggestion and `theirs` the current
+   * version) or `unavailable` (not merged automatically, or a publication
+   * `actor` may not read); `unavailable` for a decided or withdrawn
+   * proposal. Advisory: an approval recomputes the merge and may still find
+   * that the merged text is not valid content (`merge-conflict`).
+   */
+  async function mergePreview(args) {
+    closedInput(args, ["actor", "proposalId"]);
+    const { actor, proposalId } = args;
+    requireUuid(proposalId);
+    return c.store.read(async (tx) => {
+      try {
+        const state = await c.authenticate(tx, actor),
+          f = await authorized(tx, actor, state, "proposal.read", {
+            kind: "proposal",
+            id: proposalId,
+          }),
+          p = f.proposals[proposalId],
+          target =
+            p.targetDocumentId === null
+              ? null
+              : (f.documents[p.targetDocumentId] ?? null),
+          open = ["submitted", "changes-requested"].includes(p.status),
+          merge = open ? await staleMerge(tx, actor, state, f, p) : null;
+        const value = {
+          proposalId,
+          status:
+            target === null || !open
+              ? "unavailable"
+              : merge === null
+                ? "current"
+                : merge.outcome,
+          basePublicationId: p.expectedPublicationId,
+          currentPublicationId:
+            merge?.outcome === "merged" || merge?.outcome === "conflicts"
+              ? merge.currentPublicationId
+              : null,
+          yaml: null,
+          exactYamlDiff: null,
+          conflicts: [],
+          conflictsTruncated: false,
+        };
+        if (merge?.outcome === "merged") {
+          const current = await tx.revisions.get(merge.headRevisionId);
+          value.yaml = merge.text;
+          value.exactYamlDiff = compareExactTexts({
+            before: Buffer.from(current.sourceBytes).toString("utf8"),
+            after: merge.text,
+            kind: target.kind,
+          }).exactYamlDiff;
+        } else if (merge?.outcome === "conflicts") {
+          value.conflicts = merge.conflicts;
+          value.conflictsTruncated = merge.truncated;
+        }
+        return { value: validateManagedModel("ProposalMerge", value) };
+      } catch (e) {
+        if (e instanceof ProjectionValidationError)
+          throw new StoreError("capacity-exceeded");
+        throw e;
+      }
+    });
+  }
+  async function approve(args) {
+    closedInput(args, [
+      "actor",
+      "proposalId",
+      "input",
+      "ifMatch",
+      "idempotencyKey",
+      "requestId",
+    ]);
+    const { actor, proposalId, ifMatch, idempotencyKey, requestId } = args,
+      input = structuredClone(validateRequest("ApproveRequest", args.input));
+    requireUuid(proposalId);
+    requireUuid(idempotencyKey);
+    preconditions.validateIfMatch(ifMatch);
+    commandAudit(actor, "publication.approve", requestId);
+    const profile = await preparation.prepareCompatibility(),
+      identity = {
+        tenantId: c.settings.tenantId,
+        actorId: actor.id,
+        operation: "publication.approve",
+        key: idempotencyKey,
+      },
+      fingerprint = approvalFingerprint({
+        tenantId: c.settings.tenantId,
+        actorId: actor.id,
+        proposalId,
+        input,
+      }),
+      changes = { catalog: false },
+      // DG-129: an approval that registers a catalog slot holds the policy
+      // lock exclusively. DG-275: in the registry mode, which leaves the
+      // policy epoch alone (a slot is no authorization fact).
+      registers = await c.store.read((tx) =>
+        tx.proposals.registersCatalog(proposalId),
+      ),
+      // DG-315: a stale proposal into a Public document is merged with the
+      // document's current publication; the transaction below publishes the
+      // merge only while the target is still as it was merged against.
+      merge = await approvalMerge({
+        actor,
+        proposalId,
+        ifMatch,
+        input,
+        requestId,
+      });
+    const result = await withProjection(
+      async (tx, notify) => {
+        const state = await c.authenticate(tx, actor),
+          initial = await structuralProposal(
+            tx,
+            actor,
+            state,
+            proposalId,
+            "publication.approve",
+          );
+        requireDecision(
+          authorizePublicationApprover({
+            actor,
+            proposalId,
+            facts: initial,
+            now: state.now,
+          }),
+        );
+        const ids = await lock(
+          tx,
+          actor,
+          state,
+          Object.keys(initial.documents),
+          proposalId,
+        );
+        await tx.idempotency.lockOnly(identity);
+        await c.refresh(tx, actor, state);
+        const f = await structuralProposal(
+            tx,
+            actor,
+            state,
+            proposalId,
+            "publication.approve",
+          ),
+          p = f.proposals[proposalId];
+        sameLocks(f, ids);
+        requireDecision(
+          authorizePublicationApprover({
+            actor,
+            proposalId,
+            facts: f,
+            now: state.now,
+          }),
+        );
+        const stored = await tx.idempotency.getBounded({
+          ...identity,
+          maxBytes: state.readBudget.metadataBytes,
+        });
+        charge(state, stored.metadataBytes);
+        if (stored.record) {
+          if (stored.record.fingerprint !== fingerprint)
+            throw new StoreError("conflict");
+          const binding = validateSuccessBinding(stored.record.result, {
+            tenantId: c.settings.tenantId,
+            proposalId,
+          });
+          if (
+            p.status !== "approved" ||
+            p.version !== binding.proposalVersion ||
+            p.decisionActorId !== actor.id
+          )
+            throw new StoreError("unavailable");
+          const read = await authorized(tx, actor, state, "publication.read", {
+              kind: "publication",
+              id: binding.publicationId,
+            }),
+            pub = read.publications[binding.publicationId];
+          // A folder proposal's publication (DG-128) is of the document
+          // its approval created, from that document's own revision; a
+          // switched approval's (DG-181) of the target's own revision.
+          const folder = p.targetDocumentId === null,
+            switched = (p.approvedRevisionId ?? null) !== null;
+          if (
+            pub.proposalId !== p.id ||
+            pub.documentId !==
+              (folder ? p.createdDocumentId : p.targetDocumentId) ||
+            pub.revisionDocumentId !==
+              (folder
+                ? p.createdDocumentId
+                : switched
+                  ? p.targetDocumentId
+                  : p.submittedDocumentId) ||
+            pub.revisionId !==
+              (folder
+                ? p.createdRevisionId
+                : switched
+                  ? p.approvedRevisionId
+                  : p.submittedRevisionId) ||
+            pub.authorId !== p.authorId ||
+            pub.approverId !== actor.id
+          )
+            throw new StoreError("unavailable");
+          return withMigration(tx, actor, state, {
+            value: publicationDto(pub),
+            etag: binding.etag,
+          });
+        }
+        if (p.status !== "submitted") throw new StoreError("conflict");
+        preconditions.requireIfMatch({
+          ifMatch,
+          tenantId: c.settings.tenantId,
+          kind: "proposal",
+          id: proposalId,
+          lockedVersion: p.version,
+        });
+        // Delivered only if the approval commits; a replay above notifies no one.
+        notify(decidedNote(actor, p));
+        if (
+          input.expectedPublicationId !== p.expectedPublicationId ||
+          input.submittedRevisionId !== p.submittedRevisionId
+        )
+          throw new StoreError("conflict");
+        const target =
+          p.targetDocumentId === null ? null : f.documents[p.targetDocumentId];
+        let folderPlan = null;
+        if (target === null) {
+          // A stale folder target (DG-128): the folder no longer fits the
+          // submitted kind (DG-129), or the submitted document changed hands
+          // or was published into Public by another proposal. A deleted
+          // target folder has no reviewer and is already `not-found`.
+          const d = f.documents[p.submittedDocumentId];
+          if (
+            d.ownerId !== p.authorId ||
+            (d.publishedAs ?? null) !== null ||
+            !(await publicPlacement(tx, state, p.targetFolderId, d.kind))
+          )
+            throw new StoreError("invalid-input");
+          await freeCatalogSlot(tx, d);
+          // DG-260: the folder may have changed since the submission.
+          await profilesPlaceable(tx, c, state, p.targetFolderId, [d.kind]);
+          await freeProjectSlug(tx, {
+            kind: d.kind,
+            text: f.revisions[p.submittedRevisionId].yaml,
+          });
+          await freeCatalogBinding(tx, c, actor, state, {
+            kind: d.kind,
+            text: f.revisions[p.submittedRevisionId].yaml,
+            except: [d.id],
+          });
+          // DG-315: the parts the document pins as drafts are published
+          // with it, the author's own Personal ones copied into the folder
+          // (migration 072: its text then names those copies only).
+          folderPlan = await draftPlan(
+            tx,
+            actor,
+            state,
+            togetherRun({
+              requestId,
+              changes,
+              profile,
+              notify,
+              active: [d.id],
+            }),
+            {
+              revision: f.revisions[p.submittedRevisionId],
+              kind: d.kind,
+              selfIds: [d.id],
+              folderId: p.targetFolderId,
+              authorId: p.authorId,
+            },
+          );
+          // DG-256: a Public product names published defaults only.
+          await productDefaultsPublished(tx, c, actor, state, {
+            kind: d.kind,
+            text: await plannedText(
+              f.revisions[p.submittedRevisionId].yaml,
+              folderPlan,
+            ),
+            folderId: p.targetFolderId,
+          });
+        } else if (target.publicationId !== p.expectedPublicationId) {
+          const against =
+            merge !== null &&
+            merge.targetDocumentId === target.id &&
+            merge.currentPublicationId === target.publicationId &&
+            merge.headRevisionId === target.headRevisionId &&
+            merge.version === String(target.version);
+          if (!against) throw new StoreError("conflict");
+          if (merge.outcome === "conflicts")
+            throw new StoreError("merge-conflict");
+        }
+        if (target === null) {
+          await approvalPolicy(tx, actor, state, f, p, folderPlan);
+          preparation.assertRetainedCompatible(f, proposalId, profile);
+          return approveIntoFolder(tx, actor, state, f, p, input, {
+            identity,
+            fingerprint,
+            requestId,
+            changes,
+            profile,
+            plan: planned(folderPlan) ? folderPlan : null,
+          });
+        }
+        // DG-315: the text published is the merge when the proposal was
+        // stale (checked above to be still current), else the submission.
+        const merging = target.publicationId !== p.expectedPublicationId,
+          text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
+        // DG-260: a published project's new slug must be free in Public.
+        await freeProjectSlug(tx, {
+          kind: target.kind,
+          text,
+          except: target.id,
+        });
+        // DG-258: one Public product per catalog entry (RS-22 §3).
+        await freeCatalogBinding(tx, c, actor, state, {
+          kind: target.kind,
+          text,
+          except: [target.id, p.submittedDocumentId],
+        });
+        // DG-315: the parts the document pins as drafts are published with
+        // it, so a product's defaults are checked as it will name them.
+        const run = togetherRun({
+            requestId,
+            changes,
+            profile,
+            notify,
+            active: [target.id, p.submittedDocumentId],
+          }),
+          // A stale proposal's merge is saved as the approver wrote it; its
+          // parts are taken along below, from what that save pinned.
+          drafts = merging
+            ? null
+            : await draftPlan(tx, actor, state, run, {
+                revision: f.revisions[p.submittedRevisionId],
+                kind: target.kind,
+                selfIds: [target.id, p.submittedDocumentId],
+                folderId: target.folderId,
+                authorId: p.authorId,
+                taken: (await publicCopySwitch(tx, f, p))?.pins ?? null,
+              });
+        if (!merging)
+          await productDefaultsPublished(tx, c, actor, state, {
+            kind: target.kind,
+            text: await plannedText(text, drafts),
+            folderId: target.folderId,
+          });
+        let merged = null;
+        if (merging) {
+          // The merged text is saved to the target as the approver's save
+          // (the content services' prepared save, rechecked under the locks
+          // here: inspected, its references captured); a change since the
+          // merge is the same `conflict`.
+          try {
+            await config.contentServices.preparedCommands.execute(tx, {
+              actor,
+              prepared: merge.handle,
+            });
+          } catch (e) {
+            if (e instanceof StoreError && e.code === "precondition-failed")
+              throw new StoreError("conflict");
+            throw e;
+          }
+          // A publication is of a revision its proposal's author wrote
+          // (the database's publication_content check), as a switched
+          // approval's (`appendSwitched`): that save is appended once more,
+          // unchanged, as the suggester's revision against the proposal's
+          // base (the policy's publication check), and that one published.
+          const saved = await tx.documents.get(target.id),
+            r = await tx.revisions.get(saved.headRevisionId),
+            bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [];
+          // DG-315: the parts the merge pins as drafts are published with
+          // it (`draftPlan`), and the appended revision pins them so.
+          const along = await draftPlan(tx, actor, state, run, {
+              revision: r,
+              kind: target.kind,
+              selfIds: [target.id, p.submittedDocumentId],
+              folderId: target.folderId,
+              authorId: p.authorId,
+            }),
+            next = planned(along)
+              ? publicRevision(
+                  along.ids.size ? await contentEngine() : null,
+                  r,
+                  bases,
+                  along,
+                )
+              : null;
+          await productDefaultsPublished(tx, c, actor, state, {
+            kind: target.kind,
+            text: await plannedText(text, along),
+            folderId: target.folderId,
+          });
+          const d = await tx.documents.append({
+            documentId: target.id,
+            expectedHeadRevisionId: saved.headRevisionId,
+            expectedVersion: saved.version,
+            revision: {
+              sourceBytes: next?.sourceBytes ?? r.sourceBytes,
+              actorId: p.authorId,
+              schemaVersion: r.schemaVersion,
+              rendererVersion: r.rendererVersion,
+              summary: "",
+              valid: r.valid,
+              diagnostics: r.diagnostics,
+              reviewBasePublicationId: p.expectedPublicationId,
+              dependencies: next?.dependencies ?? r.dependencies.map(pinFields),
+              overrideBases:
+                next?.overrideBases ??
+                bases.map((base) => ({
+                  directive: base.directive,
+                  reference: base.reference,
+                  fragment: base.fragment,
+                  occurrence: base.occurrence,
+                  bodyHash: base.bodyHash,
+                  sourceHash: base.sourceHash ?? null,
+                  basisRevisionId: base.basisRevisionId ?? null,
+                })),
+              manifest: r.manifest.version === 2 ? r.manifest : undefined,
+              assetIds: r.assetIds,
+            },
+            audit: commandAudit(actor, "publication.approve", requestId),
+          });
+          merged = {
+            headRevisionId: d.headRevisionId,
+            version: d.version,
+            rendererVersion: r.rendererVersion,
+          };
+        }
+        const { q, pub } = await publishDocumentProposal(tx, actor, state, {
+          f,
+          p,
+          comment: input.comment,
+          requestId,
+          changes,
+          profile,
+          merged,
+          run,
+          drafts,
+        });
+        // DG-262: a publication of a project's releases document tells the
+        // project's members and followers (contract §5).
+        notify(
+          await releaseNote(tx, {
+            actorId: actor.id,
+            document: target,
+            text: merging
+              ? merge.text
+              : (f.revisions[pub.revisionId]?.yaml ??
+                f.revisions[p.submittedRevisionId]?.yaml),
+            publicationId: pub.id,
+          }),
+        );
+        return withMigration(
+          tx,
+          actor,
+          state,
+          await finishApproval(tx, actor, state, p, q, pub, {
+            identity,
+            fingerprint,
+          }),
+        );
+      },
+      {
+        registry: registers,
+        ...(merge?.policyMutation ? { policyMutation: true } : {}),
+      },
+    );
+    if (changes.catalog) catalogChanged();
+    return result;
+  }
+  /**
+   * `proposal({actor,proposalId})`: the ReviewProposal and its strong
+   * proposal aggregate ETag, read in one read-only transaction under
+   * `proposal.read`. It is the only way a client obtains the If-Match for
+   * decisions and approval (submission returns no ETag). A read transaction
+   * stays available during outage grace. Unknown and unreadable proposals are
+   * the same `not-found`.
+   */
+  async function proposal(args) {
+    closedInput(args, ["actor", "proposalId"]);
+    const { actor, proposalId } = args;
+    requireUuid(proposalId);
+    return c.store.read(async (tx) => {
+      try {
+        const state = await c.authenticate(tx, actor),
+          f = await authorized(tx, actor, state, "proposal.read", {
+            kind: "proposal",
+            id: proposalId,
+          }),
+          p = f.proposals[proposalId];
+        return {
+          value: reviewDto(p, f, actor, state.now),
+          etag: proposalTag(p),
+        };
+      } catch (e) {
+        if (e instanceof ProjectionValidationError)
+          throw new StoreError("capacity-exceeded");
+        throw e;
+      }
+    });
+  }
+  /**
+   * Read-only preparation of a stale-proposal reconcile (DG-76 step 5). In
+   * one read transaction: the caller must read the proposal and be its
+   * author (anyone else gets the same `not-found` as an unknown ID), the
+   * proposal If-Match must be current (412), the proposal must be open
+   * (`submitted` or `changes-requested`), submitted from a private copy and
+   * stale (a newer target publication exists), else `conflict`. The author
+   * must read that current publication and still write the copy; either
+   * refusal is the sanitized `not-found`, so the current publication is never
+   * disclosed. Returns identities and the copy head only, no content.
+   */
+  async function reconcilePlan(args) {
+    closedInput(args, ["actor", "proposalId", "ifMatch"]);
+    const { actor, proposalId, ifMatch } = args;
+    requireUuid(proposalId);
+    preconditions.validateIfMatch(ifMatch);
+    return c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        f = await authorized(tx, actor, state, "proposal.read", {
+          kind: "proposal",
+          id: proposalId,
+        }),
+        p = f.proposals[proposalId];
+      if (p.authorId !== actor.id) throw new StoreError("not-found");
+      preconditions.requireIfMatch({
+        ifMatch,
+        tenantId: c.settings.tenantId,
+        kind: "proposal",
+        id: proposalId,
+        lockedVersion: p.version,
+      });
+      const target = f.documents[p.targetDocumentId],
+        copy = f.documents[p.submittedDocumentId];
+      // DG-136: reconciling merges YAML structurally; a kind compared as
+      // text is never parsed as YAML. DG-315: a Markdown document or a
+      // presentation merges line by line instead (proposal-merge.mjs).
+      if (target && reconcileMerge(target.kind) === null)
+        throw new StoreError("invalid-input");
+      // DG-315: the copy is a private copy of the target, or the Personal
+      // original the target was published from (it proposes to its Public
+      // copy, `publishedAs`).
+      if (
+        !["submitted", "changes-requested"].includes(p.status) ||
+        !(
+          copy.visibility === "private" ||
+          (copy.publishedAs ?? null) === target.id
+        ) ||
+        copy.id === target.id ||
+        target.publicationId === null ||
+        target.publicationId === p.expectedPublicationId
+      )
+        throw new StoreError("conflict");
+      await authorized(tx, actor, state, "publication.read", {
+        kind: "publication",
+        id: target.publicationId,
+      });
+      const w = await authorized(tx, actor, state, "document.write", {
+          kind: "document",
+          id: copy.id,
+        }),
+        d = w.documents[copy.id],
+        head = w.revisions[d.headRevisionId];
+      return {
+        proposalId,
+        targetDocumentId: target.id,
+        kind: target.kind,
+        submittedDocumentId: copy.id,
+        submittedRevisionId: p.submittedRevisionId,
+        expectedPublicationId: p.expectedPublicationId,
+        currentPublicationId: target.publicationId,
+        documentVersion: String(d.version),
+        head: {
+          id: d.headRevisionId,
+          contentHash: head.contentHash,
+          reviewBasePublicationId: head.reviewBasePublicationId,
+        },
+      };
+    });
+  }
+  /**
+   * DG-259 (owner decision 2026-10-31): appends `entryText`, the release text
+   * of catalog entry `key`, to the published Public/Catalog file of `vendor`
+   * when that file has no `key` entry, as its next revision published by
+   * `actor` (the administrator the starter products are seeded as) through
+   * `publishServerRevision`, with `details` in every audit row. Another entry
+   * is never rewritten or reordered. Returns `{ result }`: `unconverted` (no
+   * published file: the startup correction adds the entry to the source),
+   * `present` (the key is there, any text), `unreadable` (a file the text
+   * cannot be appended to) or `published`. A concurrent change fails the
+   * transaction (`conflict`, `precondition-failed`) and writes nothing.
+   * Internal: no route and no MCP tool reaches it.
+   */
+  async function addCatalogEntry(args) {
+    closedInput(args, [
+      "actor",
+      "vendor",
+      "key",
+      "entryText",
+      "details",
+      "requestId",
+    ]);
+    const { actor, vendor, key, entryText, details, requestId } = args;
+    commandAudit(actor, "publication.approve", requestId);
+    const profile = await preparation.prepareCompatibility(),
+      changes = { catalog: false };
+    const result = await withProjection(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      const holder = await tx.catalogs.holder({
+        format: "atlas-catalog-v1",
+        role: "vendor",
+        vendor,
+      });
+      if (holder === null) return { result: "unconverted" };
+      await lock(tx, actor, state, [holder]);
+      const projection = await tx.catalogs.projection(holder);
+      if (!projection?.registered || projection.text === null)
+        return { result: "unconverted" };
+      const present = hasCatalogEntry(projection.text, key);
+      if (present) return { result: "present" };
+      const edit = (from) => {
+        const next = withCatalogEntry(from, key, entryText);
+        return next === from ? null : next;
+      };
+      const text = present === null ? null : edit(projection.text);
+      if (text === null) return { result: "unreadable" };
+      const pub = await publishServerRevision(tx, actor, state, {
+        documentId: holder,
+        text,
+        summary: `Catalog entry ${key} for the starter products`,
+        details,
+        changes,
+        requestId,
+        profile,
+        redraft: edit,
+      });
+      return { result: pub ? "published" : "unconverted" };
+    });
+    if (changes.catalog) catalogChanged();
+    return result;
+  }
+  return {
+    submit,
+    decide,
+    approve,
+    mergePreview,
+    proposal,
+    reconcilePlan,
+    // DG-181: the in-transaction publication core the folder publication
+    // services publish each item with; not a transport operation.
+    publishDocumentProposal,
+    // DG-315: a Personal part's Public document for a folder publication.
+    twinPublication,
+    // DG-259: the starter products' catalog entry; not a transport operation.
+    addCatalogEntry,
+    // Owner decision 2026-11-04: a save in Public publishes; not a transport operation.
+    publishPublicHead,
+    publishUnpublishedPublic,
+  };
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "file": "tests/fixtures/presentations/lint/L-009-story-step-beyond.md",
+    "sha256": "83aaff7e3b353a0910b5df14cc5d6b2fb0a137bc9a4aa8383f69580a3c7075f1",
+    "story": [
+      {
+        "name": "story",
+        "container": false,
+        "attributes": {},
+        "attributeRanges": {},
+        "range": [121, 183],
+        "headRange": [121, 183],
+        "nameRange": [123, 128],
+        "internal": false
+      }
+    ]
+  },
+  {
+    "file": "scripts/tests/fixtures/web-document-contract/01-roles-parse.md",
+    "sha256": "38bc1965a818e7430c302588acb19418f1afe097171131a27cca360b6f5b5131",
+    "story": [
+      {
+        "name": "story",
+        "container": false,
+        "attributes": {
+          "ref": "ws/9ab1aaaa-0000-4000-8000-00000000000b"
+        },
+        "attributeRanges": {
+          "ref": {
+            "key": [1625, 1628],
+            "value": [1629, 1668]
+          }
+        },
+        "range": [1617, 1669],
+        "headRange": [1617, 1669],
+        "nameRange": [1619, 1624],
+        "internal": false,
+        "parent": 9,
+        "ref": {
+          "form": "ws",
+          "documentId": "9ab1aaaa-0000-4000-8000-00000000000b"
+        },
+        "expands": "steps"
+      }
+    ]
+  },
+  {
+    "file": "scripts/tests/fixtures/web-document-contract/06-gallery-sequences.md",
+    "sha256": "9ef8616a9fbab3272a0820955a34aea707ca8410eb5a3cb61e133a4f74c2f35c",
+    "story": [
+      {
+        "name": "story",
+        "container": false,
+        "attributes": {
+          "ref": "ws/9ab1aaaa-0000-4000-8000-00000000000b",
+          "caption": "The data flows"
+        },
+        "attributeRanges": {
+          "ref": {
+            "key": [440, 443],
+            "value": [444, 483]
+          },
+          "caption": {
+            "key": [484, 491],
+            "value": [493, 507]
+          }
+        },
+        "range": [432, 509],
+        "headRange": [432, 509],
+        "nameRange": [434, 439],
+        "internal": false,
+        "ref": {
+          "form": "ws",
+          "documentId": "9ab1aaaa-0000-4000-8000-00000000000b"
+        }
+      },
+      {
+        "name": "story",
+        "container": false,
+        "attributes": {
+          "ref": "ws/9ab1aaaa-0000-4000-8000-00000000000b"
+        },
+        "attributeRanges": {
+          "ref": {
+            "key": [642, 645],
+            "value": [646, 685]
+          }
+        },
+        "range": [634, 686],
+        "headRange": [634, 686],
+        "nameRange": [636, 641],
+        "internal": false,
+        "parent": 6,
+        "ref": {
+          "form": "ws",
+          "documentId": "9ab1aaaa-0000-4000-8000-00000000000b"
+        },
+        "expands": "steps"
+      }
+    ]
+  }
+]

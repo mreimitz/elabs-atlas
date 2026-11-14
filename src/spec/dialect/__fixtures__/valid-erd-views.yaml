@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: Views first, then tables
+views:
+  - name: v_orders
+    columns: [id int, total numeric(12,2)]
+entities:
+  - name: orders
+    columns: [id int pk, total numeric(12,2)]
+relations:
+  - v_orders.id -> orders.id: one-one

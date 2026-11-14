@@ -1,0 +1,38 @@
+[
+  {
+    "version": null,
+    "date": null,
+    "note": "",
+    "changes": [
+      {
+        "type": "improved",
+        "text": "Shipped the beta"
+      }
+    ],
+    "heading": "Beta drop"
+  },
+  {
+    "version": "2.0",
+    "date": null,
+    "note": "",
+    "changes": [
+      {
+        "type": "improved",
+        "text": "Big rewrite"
+      }
+    ],
+    "heading": "2.0 \u2014 not-a-date"
+  },
+  {
+    "version": "v2.1",
+    "date": null,
+    "note": "",
+    "changes": [
+      {
+        "type": "improved",
+        "text": "No date"
+      }
+    ],
+    "heading": "v2.1"
+  }
+]

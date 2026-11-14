@@ -1,0 +1,18 @@
+# Synthetic compatibility fixture — no employee or customer data.
+diagram: "1" # authored version
+title: "Zürich → 東京"
+documentation: |+
+  Exact prose with Unicode: café, 🧭.  
+
+nodes:
+  - id: reader
+    type: actor
+    title: Reader
+  - id: store
+    type: datastore
+    title: Archive
+flows:
+  - reader -> store: {label: Save, protocol: HTTPS 443, secure: tls}
+# retained footer
+
+  

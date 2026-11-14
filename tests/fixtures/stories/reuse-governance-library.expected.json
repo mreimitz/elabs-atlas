@@ -1,0 +1,88 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-why",
+        "type": "slide",
+        "title": "Why governance",
+        "line": 24,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-how",
+        "type": "slide",
+        "title": "How it works",
+        "line": 27,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-gov",
+        "kind": "owned",
+        "title": "Governance",
+        "line": 7,
+        "link": null,
+        "scenes": [
+          "s-why",
+          "s-how"
+        ],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": null
+          },
+          {
+            "name": "deep",
+            "to": null
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-live",
+        "from": "s-how",
+        "to": null,
+        "exit": "deep",
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 12
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-lib",
+        "title": "All",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "se-gov"
+        ],
+        "optional": [],
+        "line": 18
+      }
+    ],
+    "defaultRoute": "rt-lib",
+    "layout": {}
+  },
+  "diagnostics": []
+}

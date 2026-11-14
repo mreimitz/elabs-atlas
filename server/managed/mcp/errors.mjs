@@ -1,0 +1,395 @@
+import { domainError } from "../routes/domain.mjs";
+import { publicError } from "../routes/transport.mjs";
+import { limitReasonOf } from "../store-errors.mjs";
+
+/**
+ * Tool results and tool errors of the hosted MCP endpoint (DG-82).
+ *
+ * A failing tool answers a normal `tools/call` result with `isError: true`
+ * whose text is the compact JSON `{error, code, requestId[, hint][, ...]}`.
+ * `code` and `error` are exactly what the equivalent HTTP route answers: the
+ * tool passes the service failure through that route's own error mapper
+ * (`domainError`, `writeError`, `createFolderError`, `deleteFolderError`,
+ * `previewError` or `adminError`) and then `publicError`. Unknown failures become
+ * `service-unavailable` without detail. A tool may add advice the person
+ * could read anyway (`issues`, `diagnostics`, a specific `hint`); it never
+ * changes `code` or `error`. DG-332: the one exception is the read budget,
+ * which the HTTP route answers as 429 `capacity-exceeded` and a tool as
+ * `read-budget` (see READ_BUDGET), so `capacity-exceeded` stays the
+ * endpoint limiter's alone; image_create's download limits answer
+ * `image-download-limited` (image-tools.mjs, a tool without an HTTP twin).
+ */
+
+/** Invalid tool arguments; `issues` are bounded, value-free messages. */
+export class ToolArgumentError extends Error {
+  constructor(issues = []) {
+    super("Invalid request.");
+    this.name = "ToolArgumentError";
+    this.issues = issues;
+  }
+}
+
+/**
+ * DG-144 (owner decision 2026-10-16, extending D32): an AI client reads,
+ * creates, writes and validates a Markdown document (kind `doc`) with the
+ * document tools, and renames, moves, trashes, restores and proposes it for
+ * publication with the tools that do so for diagrams. Every other tool that
+ * would change, compose, compile, render, link or publish one refuses it and
+ * names the tool to use instead. A document's proposal or publication is
+ * reviewed, approved, rejected, sent back or withdrawn only by a person in
+ * Atlas, never through MCP.
+ */
+
+/** `instead` for the proposal decisions: a person decides in Atlas. */
+export const PERSON_DECIDES = "person";
+/** The refusal of every proposal decision on a document. */
+export const PUBLICATION_DECISION_REFUSAL =
+  "A person approves, rejects or withdraws a document's publication in Atlas.";
+/** The refusal's `hint` for a proposal decision. */
+export const PUBLICATION_DECISION_HINT =
+  "Only a person reviews, approves, rejects, requests changes on or withdraws a document's proposal, in Atlas. proposal_get and proposal_list show its status.";
+/** The refusal's `hint` for every other refused tool: what a client can do. */
+export const DOCUMENT_HINT =
+  'A document (kind "doc") is Markdown, not a diagram. document_read reads it, document_read_flattened reads it with its parts as text, document_validate checks a text, document_write and template_fields change it and document_create makes one; diagram_rename, diagram_move, diagram_trash, deleted_restore, history_restore and proposal_submit take it too.';
+/**
+ * DG-145: `instead` for an Image asset (kind `image`). No tool reads or
+ * writes its descriptor as a diagram or Markdown: a person changes it in
+ * Atlas.
+ */
+export const IMAGE_ASSET = "image-asset";
+/** The refusal of a diagram or Markdown tool on an Image asset. */
+export const IMAGE_REFUSAL =
+  "This is an Image asset, not a diagram or a Markdown document: change it in Atlas.";
+/** The refusal's `hint` for an Image asset. */
+export const IMAGE_HINT =
+  'An Image asset (kind "image") is a picture with its title, alt text, caption and credit. find (verb search) with kind "image" gives the Markdown image that shows it in a document.';
+/**
+ * DG-221, renamed by DG-287: `instead` for a story (kind `story`). No diagram or
+ * Markdown tool reads or writes its slides: story_read and
+ * story_write (DG-227) do.
+ */
+export const STORY_ASSET = "story";
+/** The refusal of a diagram or Markdown tool on a story. */
+export const STORY_REFUSAL =
+  'This is a story (kind "story"), not a diagram or a Markdown document: read it with story_read and change it with story_write.';
+/** The refusal's `hint` for a story. */
+export const STORY_HINT =
+  'A story (kind "story") is Markdown slides and scenes on a brand template; story_read reads it and story_write changes it, never diagram_read, diagram_write, document_read or document_write.';
+/**
+ * DG-221: `instead` for a brand template (kind `story-template`). No
+ * diagram or Markdown tool reads or writes its manifest: a person changes it
+ * in Atlas.
+ */
+export const STORY_TEMPLATE_ASSET = "story-template";
+/** The refusal of a diagram or Markdown tool on a brand template. */
+export const STORY_TEMPLATE_REFUSAL =
+  'This is a story template (kind "story-template"), not a diagram or a Markdown document: change it in Atlas.';
+/** The refusal's `hint` for a brand template. */
+export const STORY_TEMPLATE_HINT =
+  'A story template (kind "story-template") is the brand template stories render with; a person changes it in Atlas.';
+/**
+ * DG-260 (RS-23 contract §9): `instead` for a project file (kind
+ * `project`). No diagram or Markdown tool reads or writes it: project_get
+ * reads it and the project_* tools change it.
+ */
+export const PROJECT_FILE = "project-file";
+/** The refusal of a diagram or Markdown tool on a project file. */
+export const PROJECT_REFUSAL =
+  "This is a project file, not a diagram or a Markdown document: use project_get and the project_* tools.";
+/** The refusal's `hint` for a project file. */
+export const PROJECT_HINT =
+  'A project file (kind "project") is the YAML profile of a project folder: its name, slug, type, stage, owner, links, tags and references. project_get reads it resolved, project_set changes its keys and project_list lists projects.';
+/**
+ * DG-256 (RS-22 contract §11): `instead` for a product file (kind
+ * `product`). No diagram or Markdown tool reads or writes it: product_get
+ * reads it and the product_* tools change it.
+ */
+export const PRODUCT_FILE = "product-file";
+/** The refusal of a diagram or Markdown tool on a product file. */
+export const PRODUCT_REFUSAL =
+  "This is a product file, not a diagram or a Markdown document: use product_get and the product_* tools.";
+/** The refusal's `hint` for a product file. */
+export const PRODUCT_HINT =
+  'A product file (kind "product") is the YAML profile of a product folder in Public › Products: its name, slug, summary, catalog entry, default assets, sub-products and people. product_get reads it resolved, product_list lists the product tree and product_create makes a new one.';
+/** A tool name: lower-case words joined by underscores. */
+const TOOL_NAME = /^[a-z]+(?:_[a-z]+)+$/;
+
+/**
+ * The one issue of a refusal: which tool to use for a document instead
+ * (`instead`, a tool name), for PERSON_DECIDES that a person decides, for
+ * IMAGE_ASSET that an Image asset is changed in Atlas, for STORY_ASSET
+ * that story_write changes a story, or for
+ * STORY_TEMPLATE_ASSET that a story template is changed in Atlas, or
+ * for PROJECT_FILE that the project_* tools change a project file (DG-256:
+ * PRODUCT_FILE, the product_* tools a product file). A missing
+ * or malformed name still refuses, naming the document tools.
+ */
+export function documentRefusal(instead) {
+  if (instead === PERSON_DECIDES) return PUBLICATION_DECISION_REFUSAL;
+  if (instead === IMAGE_ASSET) return IMAGE_REFUSAL;
+  if (instead === STORY_ASSET) return STORY_REFUSAL;
+  if (instead === STORY_TEMPLATE_ASSET) return STORY_TEMPLATE_REFUSAL;
+  if (instead === PROJECT_FILE) return PROJECT_REFUSAL;
+  if (instead === PRODUCT_FILE) return PRODUCT_REFUSAL;
+  return typeof instead === "string" && TOOL_NAME.test(instead)
+    ? `Use ${instead} for a document (kind "doc").`
+    : 'Use the document tools (document_read, document_write) for a document (kind "doc").';
+}
+
+/**
+ * A tool asked to do for a document (kind `doc`) what only another tool or
+ * a person does. Raised before any write and before any content engine
+ * call. It is an argument refusal, so it keeps the route shape of every
+ * other one: 400 `invalid-request`, documentRefusal(instead) as its one
+ * issue and the matching hint.
+ */
+export class DocumentReadOnlyError extends ToolArgumentError {
+  constructor(instead) {
+    super([documentRefusal(instead)]);
+    this.name = "DocumentReadOnlyError";
+    this.instead = instead;
+    this.hint =
+      instead === PERSON_DECIDES
+        ? PUBLICATION_DECISION_HINT
+        : instead === IMAGE_ASSET
+          ? IMAGE_HINT
+          : instead === STORY_ASSET
+            ? STORY_HINT
+            : instead === STORY_TEMPLATE_ASSET
+              ? STORY_TEMPLATE_HINT
+              : instead === PROJECT_FILE
+                ? PROJECT_HINT
+                : instead === PRODUCT_FILE
+                  ? PRODUCT_HINT
+                  : DOCUMENT_HINT;
+  }
+}
+
+/**
+ * A request larger than the tool's own limit (the equivalent HTTP route's
+ * body limit plus the JSON-RPC envelope), refused before validation.
+ */
+export class ToolSizeError extends Error {
+  constructor(limitBytes) {
+    super("Request body is too large.");
+    this.name = "ToolSizeError";
+    this.limitBytes = limitBytes;
+  }
+}
+
+/**
+ * A tool call that did not answer within the call budget (protocol.mjs
+ * MCP_CALL_BUDGET_MS). Its work keeps running, so a change may still be
+ * saved: the hint says so for a writing tool.
+ */
+export class ToolTimeoutError extends Error {
+  constructor(write) {
+    super("The call did not finish in time.");
+    this.name = "ToolTimeoutError";
+    this.hint = write
+      ? "It may still be saved. Read the item again before retrying, so the change is not made twice."
+      : "Nothing was returned. Narrow the request (for example folderId, query or a smaller limit), or retry in a minute.";
+  }
+}
+
+/**
+ * Short recovery advice for a model; never resource or policy detail.
+ * DG-333: guide verb errors serves the same table.
+ */
+export const ERROR_HINTS = Object.freeze({
+  "not-found":
+    "It does not exist or this person cannot access it. Do not guess another ID; list or search again.",
+  "precondition-failed":
+    "The etag is stale. Read the resource again and retry with the new values.",
+  "precondition-required":
+    "Pass the etag returned by the latest read of this resource.",
+  conflict:
+    "It conflicts with the current state (a concurrent change, a stale expected revision, a stale proposal base, an unacknowledged wider audience or a refused rule). Read again before retrying.",
+  locked:
+    "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again.",
+  "validation-failed":
+    "The YAML is not valid for this document. Fix the YAML (see diagnostics when present) and retry.",
+  "request-too-large":
+    "The request exceeds this tool's size limit. Send less, for example fewer items, or split the change.",
+  "invalid-cursor": "Start the listing again without a cursor.",
+  "invalid-request": "Check the arguments against the tool's input schema.",
+  "session-read-only":
+    "Atlas cannot verify this person's access right now. Reads still work; retry the change later.",
+  "service-unavailable": "A temporary failure. Retry later.",
+  // DG-332: only the endpoint's limiter answers it, as HTTP 429 with
+  // Retry-After before any tool runs; a tool result never carries it.
+  "capacity-exceeded":
+    "A request limit was reached. Wait the Retry-After seconds, then retry.",
+  "read-budget":
+    "This call would read more than one call may. Retrying the same call fails the same way: narrow it (a folderId, a query, a smaller limit or one documentId).",
+  "image-download-limited":
+    "Atlas is limiting picture downloads. Wait retryAfterSeconds, or send the picture as data instead of url.",
+  "limit-reached":
+    "A limit on this person's or this item's stored state was reached. Narrowing the call does not help; see what frees the limit before retrying.",
+  "authentication-required":
+    "The API key is no longer valid. The person must create a new key in Atlas.",
+  forbidden: "This person is not permitted to do this.",
+  "directory-sign-in-required":
+    "Looking people up needs this person's Microsoft sign-in. They must sign in to Atlas in a browser once more; then retry.",
+});
+
+/**
+ * DG-332: a tool runs only after the endpoint's limiter admitted its request
+ * (429 `capacity-exceeded` with Retry-After, routes/mcp.mjs), so a
+ * `capacity-exceeded` a tool's service answers is never the limiter: it is
+ * the call's read budget (a folder chain with too many owners and shares
+ * for the members budget, content past its byte or count cap, a listing
+ * past its cap). A tool answers it as `read-budget`, which retrying never
+ * cures. The HTTP routes still answer 429 `capacity-exceeded` for it.
+ *
+ * The limits that are no read budget carry a `reason` (store-errors.mjs
+ * LIMIT_REASONS) and answer `limit-reached` with LIMIT_HINTS' advice, since
+ * narrowing never cures them and some clear on their own.
+ */
+const READ_BUDGET = Object.freeze({
+  status: 429,
+  code: "read-budget",
+  message: "The call would read more than one call may.",
+});
+
+const LIMIT_REACHED = Object.freeze({
+  status: 429,
+  code: "limit-reached",
+  message: "A limit was reached.",
+});
+
+/** The advice for each `limit-reached` reason (store-errors.mjs LIMIT_REASONS). */
+const LIMIT_HINTS = Object.freeze({
+  "move-previews":
+    "This person has as many open move previews as one person may. Each expires a few minutes after it was made: wait, then preview again. Narrowing the call does not help.",
+  "thread-full":
+    "This comment thread holds as many entries as one thread may. Start a new thread instead; retrying the same call fails the same way.",
+  "unused-pictures":
+    "This person has as many uploaded comment pictures on this document as may wait unused. Post a comment that uses one of them first; retrying the same upload fails the same way.",
+  busy: "Too many of this person's reads or searches are running at once. Wait a few seconds, then retry the same call.",
+  "renderer-busy":
+    "The renderer is busy: wait a few seconds, then call story_render again.",
+  "builder-busy":
+    "The illustration builder is busy: wait a few seconds, then call the same tool again.",
+});
+
+/** The `reason` of `error` or one of its causes (at most five), if any. */
+function limitReason(error) {
+  let link = error;
+  for (let depth = 0; depth < 5 && link && typeof link === "object"; depth++) {
+    try {
+      const reason = limitReasonOf(link);
+      if (reason !== undefined && Object.hasOwn(LIMIT_HINTS, reason))
+        return reason;
+      link = link.cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The advice of a read-budget refusal whose cause is a folder chain's
+ * members (facts.mjs and the ancestry walk mark one with `budget` counts).
+ * It names the cause, never the counts, folders or people: an item's reader
+ * may not see who else its folders are shared with.
+ */
+export const READ_BUDGET_FOLDER_HINT =
+  "The folders above the items this call reads (their folder chain) are shared with more people and groups than one call may read. Retrying the same call fails the same way: read fewer items per call (a folderId, a query, a smaller limit or one documentId). If one item alone still fails, tell the person that the sharing on its folder chain is too wide for MCP.";
+
+/** Whether `error` or one of its causes (at most five) is a folder-member refusal. */
+function folderChainRefusal(error) {
+  let link = error;
+  for (let depth = 0; depth < 5 && link && typeof link === "object"; depth++) {
+    try {
+      if (Object.hasOwn(link, "budget")) return true;
+      link = link.cause;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+const text = (value) => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+});
+
+/** Successful tool result: compact JSON text. */
+export const toolResult = (value) => text(value);
+
+/**
+ * The public `{status, code, message}` a tool failure answers with: what the
+ * equivalent HTTP route would answer. `status` lets the caller log a 5xx.
+ */
+export function toolFailure(error, mapError = domainError) {
+  if (error instanceof ToolArgumentError)
+    return {
+      status: 400,
+      code: "invalid-request",
+      message: "Invalid request.",
+    };
+  if (error instanceof ToolTimeoutError)
+    return {
+      status: 504,
+      code: "timed-out",
+      message: "The call did not finish in time.",
+    };
+  if (error instanceof ToolSizeError)
+    return {
+      status: 413,
+      code: "request-too-large",
+      message: "Request body is too large.",
+    };
+  let mapped;
+  try {
+    mapped = mapError(error);
+  } catch {
+    mapped = undefined;
+  }
+  const failure = publicError(mapped);
+  if (failure.code !== "capacity-exceeded") return failure;
+  return limitReason(error) ? { ...LIMIT_REACHED } : { ...READ_BUDGET };
+}
+
+/**
+ * Tool error result for `error`, mapped like the equivalent HTTP route.
+ * `extra` adds tool-specific fields (for example the idempotency key an
+ * approval used, so a retry can reuse it, or the diagnostics of rejected
+ * YAML); its `hint` replaces the generic one. `error`, `code` and
+ * `requestId` always stay the mapped values. `failure` is `toolFailure`'s
+ * result when the caller already has it.
+ */
+export function toolError(
+  error,
+  {
+    mapError = domainError,
+    requestId,
+    extra,
+    failure = toolFailure(error, mapError),
+  },
+) {
+  const body = { error: failure.message, code: failure.code, requestId };
+  if (error instanceof ToolArgumentError) body.issues = error.issues;
+  else if (error instanceof ToolSizeError) body.limitBytes = error.limitBytes;
+  // A document refusal's hint is the decision itself, and a timed-out call's
+  // depends on whether it writes: no tool advice replaces either.
+  const own =
+    error instanceof DocumentReadOnlyError || error instanceof ToolTimeoutError;
+  const hint = own
+    ? error.hint
+    : body.code === "read-budget" && folderChainRefusal(error)
+      ? READ_BUDGET_FOLDER_HINT
+      : body.code === "limit-reached"
+        ? (LIMIT_HINTS[limitReason(error)] ?? ERROR_HINTS[body.code])
+        : ERROR_HINTS[body.code];
+  const merged = own
+    ? { ...body, hint }
+    : { ...body, ...(hint ? { hint } : {}), ...(extra ?? {}) };
+  // Advice never replaces the mapped outcome.
+  merged.error = body.error;
+  merged.code = body.code;
+  merged.requestId = body.requestId;
+  return { ...text(merged), isError: true };
+}

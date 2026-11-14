@@ -1,0 +1,167 @@
+// One module graph for the Settings, API key, administration, Access and managed Home tests:
+// the stores the components read are the ones the tests prepare.
+export {
+  SETTINGS_DIALOG_CLASS,
+  SETTINGS_SHEET_LABELS,
+  SettingsSheet,
+} from "../../../src/settings/settings-sheet";
+export {
+  ADMIN_TABS,
+  GENERAL_TABS,
+  SETTINGS_TAB_LABELS,
+  isAdministratorSession,
+  resolveTab,
+  visibleTabs,
+} from "../../../src/settings/settings-tabs";
+export {
+  API_KEY_PLACEHOLDER,
+  hostedMcpConnection,
+} from "../../../src/settings/hosted-mcp";
+export {
+  API_KEY_LABELS,
+  ApiKeysSection,
+  SecretBody,
+  keyNameError,
+} from "../../../src/managed/api-keys/api-keys-section";
+export {
+  API_KEY_ERRORS,
+  activeKeyCount,
+  apiKeysActions,
+  apiKeysStore,
+  createKeyErrorMessage,
+} from "../../../src/managed/api-keys/store";
+export { createKeyFlow } from "../../../src/managed/api-keys/create-flow";
+export * as apiKeyGuards from "../../../src/managed/api-keys/guards";
+export * as adminGuards from "../../../src/managed/admin/guards";
+export {
+  ADMIN_LABELS,
+  AdministratorBadges,
+  OneLineField,
+  PersonFacts,
+  StatusBadge as AdminStatusBadge,
+  adminErrorMessage,
+  byDisplayName,
+  isAdminUnavailable,
+  listState,
+  oneLineTextError,
+} from "../../../src/managed/admin/common";
+export {
+  AdminUsersTab,
+  SUSPENSION_REASON_MAX,
+  USERS_LABELS,
+  reactivateRefusal,
+  reasonError,
+  signOutRefusal,
+  suspendRefusal,
+} from "../../../src/managed/admin/users-tab";
+export {
+  ROLES_LABELS,
+  administrators,
+  grantCandidates,
+  inactiveAdministrators,
+  inactiveRole,
+  roleRefusal,
+} from "../../../src/managed/admin/roles-tab";
+export {
+  HANDOVER_LABELS,
+  HANDOVER_TEXT_MAX,
+  HandoverFolderList,
+  PersonFoldersDialog,
+  handoverError,
+  handoverOwners,
+  handoverTextError,
+} from "../../../src/managed/admin/handover-tab";
+export { ACCESS_LABELS, AccessBody } from "../../../src/managed/access-dialog";
+export {
+  MANAGED_HOME_LABELS,
+  ManagedHome,
+} from "../../../src/managed/managed-home";
+export {
+  forgetManagedOpen,
+  recentManagedStore,
+  recordManagedOpen,
+} from "../../../src/managed/recent";
+export { setStorageAccount } from "../../../src/managed/account-storage";
+export {
+  createManagedClient,
+  ManagedApiError,
+} from "../../../src/managed/client";
+export { createPager } from "../../../src/managed/pager";
+export { configureManaged, managedNavStore } from "../../../src/managed/store";
+export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
+export { BrowserToolbarControls } from "../../../src/home/browser-toolbar-controls";
+export { browserStateStore } from "../../../src/home/browser-state";
+export {
+  Dialog,
+  SidebarProvider,
+  TooltipProvider,
+} from "@elabs-ai/components-ui";
+export { ThemeProvider } from "@elabs-ai/components-tokens";
+export { appThemes, LIGHT_THEME } from "../../../src/themes/app-theme";
+// The Settings preview with sample data (`#dev/settings-preview`, review round 2).
+export {
+  PREVIEW_CSRF_TOKEN,
+  PREVIEW_ORIGIN,
+  PREVIEW_SELF_ID,
+  createPreviewServer,
+  previewSession,
+} from "../../../src/settings/preview/preview-server";
+export {
+  PREVIEW_LABELS,
+  SettingsPreviewPage,
+} from "../../../src/settings/preview/settings-preview";
+export {
+  PERSONAL_LABELS,
+  PersonalTab,
+} from "../../../src/settings/personal-tab";
+export {
+  ABOUT_LABELS,
+  AboutTab,
+  focusedNoteIndex,
+} from "../../../src/settings/about-tab";
+export {
+  RELEASE_NOTES,
+  currentNoteIndex,
+  parseVersionResponse,
+  releaseTime,
+} from "../../../src/settings/release-notes";
+export {
+  SETTINGS_PREVIEW_ROUTE,
+  parseRoute,
+  toHash,
+} from "../../../src/routes/use-hash";
+export { loginUrl, parseSession } from "../../../src/workspace/client";
+export {
+  INVITE_LABELS,
+  InviteDialog,
+  directoryQuery,
+  directorySearchMessage,
+  invitationEmailRefusal,
+  invitationMessage,
+  inviteRefusalMessage,
+} from "../../../src/managed/admin/invite-dialog";
+export { cancelInvitationRefusal } from "../../../src/managed/admin/users-tab";
+export {
+  StatusPill,
+  TABLE_LABELS,
+  UserTableRow,
+  UsersTable,
+  ROW_MENU_SIDE_OFFSET,
+  formatDay,
+} from "../../../src/managed/admin/users-table";
+export {
+  filterUsers,
+  foldersLeftBy,
+  personStatus,
+  serverStatus,
+  sortUsers,
+} from "../../../src/managed/admin/users-model";
+export {
+  BULK_LABELS,
+  BulkSignOutDialog,
+  BulkSuspendDialog,
+} from "../../../src/managed/admin/bulk-dialogs";
+export {
+  parseBulkSignOutResult,
+  parseBulkSuspensionResult,
+} from "../../../src/managed/admin/bulk-guards";

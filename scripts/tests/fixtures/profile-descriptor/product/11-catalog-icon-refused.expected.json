@@ -1,0 +1,22 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "bad-ref",
+      "path": "defaults.icon"
+    },
+    {
+      "code": "bad-ref",
+      "path": "defaults.illustration"
+    },
+    {
+      "code": "bad-ref",
+      "path": "defaults.documentation"
+    },
+    {
+      "code": "bad-ref",
+      "path": "defaults.presentation"
+    }
+  ],
+  "references": []
+}

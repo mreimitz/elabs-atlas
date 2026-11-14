@@ -1,0 +1,16 @@
+Atlas (elabs-atlas)
+Copyright 2026 Manuel Reimitz
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material distributed with this product keeps its own licence:
+
+- Icon sets under public/icons/ and the Lucide glyphs: source, version and
+  licence of each set are listed in THIRD_PARTY_ICONS.md. Vendor and product
+  logos remain the trademarks of their owners and are used only to name the
+  product a diagram node stands for.
+- patches/: changes to monaco-editor 0.55.1 (MIT), @xyflow/react 12.11.1 (MIT)
+  and @elabs-ai/components-editor 6.0.0 (MIT), applied at install time. Each
+  patched package stays under its own licence.
+- npm dependencies listed in package.json and pinned in pnpm-lock.yaml are not
+  part of this repository; each is distributed under its own licence.

@@ -1,0 +1,16 @@
+{
+  "description": "Delete the last slide of a slides-only story (the scene removal of story-ops).",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "deleteSlide",
+      "slideId": "s-second"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slide-delete.after.md",
+  "previews": [
+    "Slide s-second deleted."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-id"
+}

@@ -1,0 +1,23 @@
+{
+  "description": "Set a box's geometry and build attributes in its directive line only.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "setBox",
+      "slideId": "s-layer",
+      "boxId": "b-left",
+      "set": {
+        "x": 6,
+        "w": 34,
+        "z": 2,
+        "reveal": "2"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/box-set.after.md",
+  "previews": [
+    "Slide s-layer: box b-left x, w, z, reveal set."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

@@ -1,0 +1,19 @@
+[
+  {
+    "code": "L-401",
+    "severity": "error",
+    "stage": "story",
+    "message": "Connection: id cn-next is used twice (first on line 8).",
+    "line": 12,
+    "connectionId": "cn-next",
+    "repair": "Give the element an id of lower-case letters, digits and hyphens that no other element of the story uses, or delete its id line and save to get a new one."
+  },
+  {
+    "code": "L-401",
+    "severity": "error",
+    "stage": "story",
+    "message": "Route: id rt_Main is not a valid id.",
+    "line": 17,
+    "repair": "Give the element an id of lower-case letters, digits and hyphens that no other element of the story uses, or delete its id line and save to get a new one."
+  }
+]

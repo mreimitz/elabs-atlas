@@ -1,0 +1,871 @@
+/**
+ * Settings → About Atlas: the release notes (owner decision of 2026-10-14), newest first, in
+ * plain language for the people who use Atlas. The history starts at the hosted go-live
+ * (2026-10-11).
+ *
+ * `/release` drafts the entry for what it is about to put live, before the release runs, so a
+ * new entry has no `version` yet; once the release has its name, `/release` records it here
+ * and that edit ships with the next release (`.claude/commands/release.md`). React-free, so the
+ * order, shape and wording rules are unit-tested on their own (settings-ui.test.mjs).
+ */
+
+import { packText } from "../themes/base-theme-data.mjs";
+
+export type ReleaseChangeType = "new" | "improved" | "fixed";
+
+export interface ReleaseChange {
+  type: ReleaseChangeType;
+  text: string;
+}
+
+/**
+ * One piece of user feedback this release fixed (DG-309). `feedbackId` is the submission's
+ * Atlas id (in its GitHub issue as `<!-- atlas-feedback:<id> -->`); the first start of the
+ * release marks it fixed and tells its sender. `issue` is the GitHub issue number, kept for
+ * the record only. The About tab shows the title alone.
+ */
+export interface FixedFeedback {
+  feedbackId: string;
+  issue?: number;
+  kind: "bug" | "feature";
+  title: string;
+}
+
+export interface ReleaseNote {
+  /** The release day, `YYYY-MM-DD` (UTC). */
+  date: string;
+  /** The release name (`ATLAS_RELEASE_VERSION`), once the release has run. */
+  version?: string;
+  title: string;
+  summary?: string;
+  /** A change everyone should know about, shown as a callout above the list. */
+  important?: { title: string; detail: string };
+  changes: ReleaseChange[];
+  /** DG-309: the feedback this release fixed, proposed by `/release`; at most 1000. */
+  fixedFeedback?: FixedFeedback[];
+}
+
+/**
+ * The release history in the core's words. A pack words some of its texts itself
+ * (`product.releaseNotes`, by release version and field; docs/organization-pack.md, Wording):
+ * `RELEASE_NOTES` is this list with those texts in place.
+ */
+const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
+  {
+    date: "2026-11-07",
+    version: "1.261107.185743",
+    title: "Public loads again",
+    changes: [
+      {
+        type: "fixed",
+        text: "The Public section loads again right away, and Atlas is as fast as before. Since the last release, a one-time background job ran while Public was loading and slowed down everything else.",
+      },
+    ],
+  },
+  {
+    date: "2026-11-07",
+    version: "1.261107.173410",
+    title: "Tags, link previews and a new Publish to Public",
+    important: {
+      title: "What you publish to Public stays yours",
+      detail:
+        "When an owner approves your request, you now own the Public copy, not the person who approved it. Copies approved earlier have been handed back to the people who asked for them.",
+    },
+    changes: [
+      {
+        type: "new",
+        text: "Give any folder, document, diagram, image, product or project tags. Atlas suggests tags already in use, shows them in the details panel and on Explorer cards, and you can filter the Explorer and search by tag.",
+      },
+      {
+        type: "new",
+        text: "Links to Atlas pages show a preview inside the page, and links to Atlas's earlier address open in Atlas.",
+      },
+      {
+        type: "new",
+        text: "Publishing to Public goes step by step: choose where in a searchable folder tree, choose who can see a folder (everyone, or only people you pick), then review.",
+      },
+      {
+        type: "improved",
+        text: "Links to sites that refuse a preview show a card with the site's title, summary and picture, and a button to open it in a new tab.",
+      },
+      {
+        type: "improved",
+        text: "Before a folder goes to Public, Atlas shows it as a tree and marks each file new, updated or unchanged. A file that cannot go says why and opens with one click, and you can publish the rest without it.",
+      },
+      {
+        type: "improved",
+        text: "Picking a reference shows the same folders as the side bar, and a product can be what a diagram element stands for.",
+      },
+      {
+        type: "improved",
+        text: "A shared folder in the side bar fits on one line again, with its owner's picture at the end; point at the picture to see who shared it.",
+      },
+      {
+        type: "fixed",
+        text: "Saving a product and its documentation in Public publishes both, so project icons show on the Projects board again.",
+      },
+      {
+        type: "fixed",
+        text: "A hidden Public folder's Access dialog keeps the readers you add.",
+      },
+    ],
+    fixedFeedback: [
+      {
+        feedbackId: "9b634e75-2113-4ef1-8c3e-690da57009b1",
+        issue: 26,
+        kind: "bug",
+        title: "Shared folders in the side bar took two lines each",
+      },
+    ],
+  },
+  {
+    date: "2026-11-06",
+    version: "1.261106.82040",
+    title:
+      "Public without a publish step, a Trash for folders and your feedback fixed",
+    important: {
+      title: "Saving in Public now publishes",
+      detail:
+        "Public has no separate publish step any more. When an owner saves in Public, everyone sees the change. Anyone else works on a copy in Personal and suggests it back; an owner approves it.",
+    },
+    changes: [
+      {
+        type: "new",
+        text: "Deleting a folder moves it to the Trash with everything in it. Restoring it brings all of it back where it was.",
+      },
+      {
+        type: "new",
+        text: "AI assistants can upload pictures and read and fill in product facts and the catalog.",
+      },
+      {
+        type: "improved",
+        text: "Documents in Edit show their title, subtitle and description lines, and you can change them there.",
+      },
+      {
+        type: "improved",
+        text: "The figure dialog shows a live preview, and alignment buttons appear only when a figure is narrower than the text.",
+      },
+      {
+        type: "improved",
+        text: "The Web view keeps a readable width on a wide screen.",
+      },
+      {
+        type: "improved",
+        text: "Collapse all and Expand all now live in View options.",
+      },
+      {
+        type: "improved",
+        text: "The folder tree sorts names the way people read them: Item 2 comes before Item 10.",
+      },
+      {
+        type: "improved",
+        text: "Two lines with the same label share it only where they run together.",
+      },
+      {
+        type: "improved",
+        text: "Sending feedback shows your comments beside the picture.",
+      },
+      {
+        type: "fixed",
+        text: "Project and product logos show for everyone who can read the page.",
+      },
+      {
+        type: "fixed",
+        text: "Using the contents panel no longer resets the page zoom.",
+      },
+      {
+        type: "fixed",
+        text: "The change notification closes, and reviewed changes no longer come back.",
+      },
+      {
+        type: "fixed",
+        text: "On a phone, Escape in the toolbar's More menu closes one menu at a time instead of leaving Edit.",
+      },
+      {
+        type: "fixed",
+        text: "The Form and Source switch shows on a project page in Edit.",
+      },
+    ],
+    fixedFeedback: [
+      {
+        feedbackId: "2b225ccd-6a69-4a36-9559-2ad57ea4fc67",
+        issue: 13,
+        kind: "bug",
+        title: "Two lines could not have the same label",
+      },
+      {
+        feedbackId: "1a40092a-48b1-4471-a998-24957ae01f66",
+        issue: 15,
+        kind: "bug",
+        title: "Using the contents panel changed the page zoom back to default",
+      },
+      {
+        feedbackId: "58bf1291-b839-46f8-905c-566b0cfab372",
+        issue: 16,
+        kind: "bug",
+        title: "Deleting a folder did not work",
+      },
+      {
+        feedbackId: "ab581ea9-01ae-49d8-b5a5-33ff12d189a0",
+        issue: 17,
+        kind: "bug",
+        title: "Expand and collapse",
+      },
+      {
+        feedbackId: "87fd10f3-36a2-41be-bec8-bd350f4befd7",
+        issue: 18,
+        kind: "bug",
+        title: "Sorting in the folder tree",
+      },
+      {
+        feedbackId: "1b9efc94-43bd-4f14-be20-95cfeea89799",
+        issue: 19,
+        kind: "bug",
+        title: "Change notification",
+      },
+      {
+        feedbackId: "a95947f6-226e-4f0f-ae75-4faf5ce65a2b",
+        issue: 20,
+        kind: "bug",
+        title: "Figure editing in Edit mode",
+      },
+      {
+        feedbackId: "2642da23-8cb9-4627-b72c-9cb56c8e2609",
+        issue: 21,
+        kind: "bug",
+        title: "Missing text in the document Edit mode",
+      },
+      {
+        feedbackId: "c7060a01-bc2b-4f79-8440-a8039d68e0b4",
+        issue: 22,
+        kind: "bug",
+        title: "Web layout too wide",
+      },
+      {
+        feedbackId: "5974e234-86a8-4cb7-900b-b33668526921",
+        issue: 23,
+        kind: "bug",
+        title: "Project icons",
+      },
+      {
+        feedbackId: "f69e1e06-29ba-42cd-ae29-f5e530880757",
+        issue: 24,
+        kind: "bug",
+        title: "Read labels button",
+      },
+    ],
+  },
+  {
+    date: "2026-11-03",
+    version: "1.261103.140001",
+    title: "Products, a new folder layout and announcements",
+    important: {
+      title: "Atlas has a new address and a new folder layout",
+      detail:
+        "Atlas runs at a new address. Update your bookmarks and the Atlas address in your AI assistant. Public now has one Assets section, and the Catalog has its own place beside Public.",
+    },
+    changes: [
+      {
+        type: "new",
+        text: "Products: every product gets a page that reads like a document, with its logo, its documentation, illustration and presentation, and where it is used.",
+      },
+      {
+        type: "new",
+        text: "Project pages read like a document, with the facts in a margin.",
+      },
+      {
+        type: "new",
+        text: "Personal is yours to arrange: any kind of file in any folder. Shared with me is your own tree.",
+      },
+      {
+        type: "new",
+        text: "Share a single diagram or document, and hand over a shared item to another owner.",
+      },
+      {
+        type: "new",
+        text: "Send feedback from the lightbulb. When it is fixed, Atlas tells you.",
+      },
+      {
+        type: "new",
+        text: "Administrators can email an announcement to everyone, with a test to themselves first.",
+      },
+      {
+        type: "new",
+        text: "Galleries in documents. Click any picture to open it in a viewer.",
+      },
+      {
+        type: "new",
+        text: "Edit a diagram's parts in one dialog, and edit one section of a document in the source editor.",
+      },
+      {
+        type: "new",
+        text: "Side notes and footnotes, and a customer story document kind.",
+      },
+      {
+        type: "new",
+        text: "Links to Atlas items open in Atlas tabs, with a preview on hover.",
+      },
+      {
+        type: "improved",
+        text: "Tabs switch instantly; the toolbar and library are tidier.",
+      },
+      {
+        type: "improved",
+        text: "Comments show in every view, and a comment on a chart stays on that chart.",
+      },
+      {
+        type: "improved",
+        text: "Pictures appear in Markdown and PDF exports.",
+      },
+      {
+        type: "improved",
+        text: "AI assistants get answers faster and time out less often.",
+      },
+      {
+        type: "fixed",
+        text: "When your session ends, signing in brings you back to your document.",
+      },
+      {
+        type: "fixed",
+        text: "A design change by an administrator reaches open pages within seconds.",
+      },
+      {
+        type: "fixed",
+        text: "Atlas waits and tries again instead of failing when it is busy.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-28",
+    version: "1.261028.202823",
+    title: "A wider Web view for documents",
+    changes: [
+      {
+        type: "improved",
+        text: "Documents in Web view use much more of the screen. Text, columns, charts and coloured bands now share one column with the same left and right edges, and it grows with your window.",
+      },
+      {
+        type: "fixed",
+        text: "Text pulled in from another document no longer appears squeezed into a narrow column.",
+      },
+      {
+        type: "fixed",
+        text: "A stray green line no longer shows in the right margin where included text has a page break.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-28",
+    version: "1.261028.182509",
+    title: "Comments, projects and one editor at a time",
+    important: {
+      title: "Only one person edits at a time",
+      detail:
+        "When someone is editing a diagram or document, others see who it is and can ask to take over. If the editor is idle for two minutes, someone else can take over. Changes from anyone else, including AI assistants, wait until then.",
+    },
+    changes: [
+      {
+        type: "new",
+        text: "Comment on diagrams and documents: pin a comment to a part, reply in place, mention colleagues, and filter or search the comment panel.",
+      },
+      {
+        type: "new",
+        text: "In a document, right-click a word to comment on it or suggest a change. The author accepts or rejects each suggestion.",
+      },
+      {
+        type: "new",
+        text: "Your inbox tells you about comments, replies, reviews and requests to take over. Watch or mute any item from its menu.",
+      },
+      {
+        type: "new",
+        text: "The Projects board: follow a project, see its people and releases, and move it between stages.",
+      },
+      {
+        type: "new",
+        text: "History is now a timeline of releases. Compare any two versions, and review proposals in one Reviews window.",
+      },
+      {
+        type: "new",
+        text: "Documents open in a Web view with a section menu, hero banners with pictures, figures you can enlarge, and metrics and FAQ blocks.",
+      },
+      {
+        type: "new",
+        text: "Import Markdown files and whole folders.",
+      },
+      {
+        type: "new",
+        text: "Browse icons when you add a catalog part, and upload icons or make folders in the Public Catalog.",
+      },
+      {
+        type: "new",
+        text: "Type @ in the editor to link a diagram, a document or a person.",
+      },
+      {
+        type: "new",
+        text: "Diagrams can show a chosen level of detail, stages across the top and bars that cross a group, and you can mark the parts that matter most.",
+      },
+      {
+        type: "improved",
+        text: "Flows are calm, thin gray lines. Moving flows can pulse or run, at three speeds.",
+      },
+      {
+        type: "improved",
+        text: "The document editor has toolbars next to the text, a menu on each block, highlighting, search and replace, and a new chart editor.",
+      },
+      {
+        type: "improved",
+        text: "Search lives in the command palette, finds comments too, and stays fast in large workspaces.",
+      },
+      {
+        type: "improved",
+        text: "Every person is shown with their picture.",
+      },
+      {
+        type: "improved",
+        text: "Atlas warns you before a move or narrower access would lock people out of a diagram.",
+      },
+      {
+        type: "improved",
+        text: "Create offers a blank start, a template or an example for every kind.",
+      },
+      {
+        type: "improved",
+        text: "Escape always backs out one step.",
+      },
+      {
+        type: "improved",
+        text: "Administrators see usage statistics, and downloads of a diagram are recorded.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-22",
+    version: "1.261022.205215",
+    title: "Faster documents and owner pictures on cards",
+    changes: [
+      {
+        type: "improved",
+        text: "Documents and diagrams open noticeably faster, especially documents with several embedded diagrams.",
+      },
+      {
+        type: "improved",
+        text: "Atlas checks your company sign-in in the background, so pages no longer pause now and then while it asks Microsoft.",
+      },
+      {
+        type: "improved",
+        text: "An open document checks for changes less often once nobody has changed it for a minute, and right away when you come back to its tab. This keeps Atlas responsive for everyone.",
+      },
+      {
+        type: "improved",
+        text: "Opening a large folder tree no longer slows down the document you are opening.",
+      },
+      {
+        type: "new",
+        text: "Cards on Home and in the explorer show the owner's picture and name, with the item's status on the cover and all its actions in one \"…\" menu.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-21",
+    version: "1.261021.184733",
+    title: "Clearer documents and more reliable publishing",
+    changes: [
+      {
+        type: "improved",
+        text: "Headings in a document now step down clearly in size, with more space above a heading than below it, so a document's structure is easy to follow. The editor shows the same sizes.",
+      },
+      {
+        type: "improved",
+        text: 'When you read a document, a page break now shows as a green line with space above and below, so a new section is easy to see. While editing, it is still marked "Page break".',
+      },
+      {
+        type: "fixed",
+        text: "Choosing a chapter on a document's contents page now goes to that chapter's page instead of opening Home.",
+      },
+      {
+        type: "fixed",
+        text: "Long lines in a code block now wrap instead of running off the page, in the preview, on the pages and in the PDF.",
+      },
+      {
+        type: "fixed",
+        text: 'Publishing a folder no longer fails with "service unavailable" because of items saved before an icon update. If an item uses an icon Atlas no longer has, the message now says so.',
+      },
+      {
+        type: "fixed",
+        text: 'AI assistants connected to Atlas no longer run into "too many requests" errors after a slow request.',
+      },
+    ],
+  },
+  {
+    date: "2026-10-20",
+    version: "1.261020.232533",
+    title: "Resizable charts and more control over page layout",
+    changes: [
+      {
+        type: "new",
+        text: "Charts in a document can be resized: drag their right or bottom edge, or set width, height and position in the chart editor.",
+      },
+      {
+        type: "new",
+        text: "An empty line you leave in the editor now shows as space on the page, in the preview and in the PDF.",
+      },
+      {
+        type: "new",
+        text: "An included document has a switch to choose whether it starts on a new page or flows on after the text before it.",
+      },
+      {
+        type: "improved",
+        text: "In Edit mode, the editor marks where empty lines and line breaks sit, so you can find and delete them. Reading view shows no marks.",
+      },
+      {
+        type: "improved",
+        text: "A zone's header badge is now text you choose; it is off unless you turn it on.",
+      },
+      {
+        type: "fixed",
+        text: "Design pictures drawn inside a coloured band can now be moved and removed with Edit artwork.",
+      },
+      {
+        type: "fixed",
+        text: "A personal API key keeps working however long ago you last signed in.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-20",
+    version: "1.261020.200852",
+    title: "Contents panel and chapters from other documents",
+    changes: [
+      {
+        type: "new",
+        text: "While reading a document, a contents panel beside the page lists its chapters and sections. Click one to jump there; the part you are reading stays marked as you scroll. You can hide the panel, and Atlas remembers that.",
+      },
+      {
+        type: "improved",
+        text: "A whole document referenced inside another one now reads as a chapter of it: it starts on a new page under its own title, which you can rename or hide, and its headings fit in below the surrounding heading. Its cover, contents page and closing page are left out.",
+      },
+      {
+        type: "fixed",
+        text: "The Insert menu in the document editor no longer runs off the bottom of a small window; it scrolls instead.",
+      },
+      {
+        type: "fixed",
+        text: "Selecting a piece of document artwork in the Explorer shows its picture controls again (Replace picture, Undo, Restore original) for administrators.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-20",
+    version: "1.261020.152438",
+    title: "Documents, illustrations and folder publishing",
+    summary: "Atlas now holds written documents next to your diagrams.",
+    changes: [
+      {
+        type: "new",
+        text: "Write documents in Atlas: solution designs, reference architectures, product descriptions, research and whitepapers, starting from templates. Embed diagrams, story steps, catalog cards and parts of other documents; they stay up to date.",
+      },
+      {
+        type: "new",
+        text: "Export a document as a branded PDF with cover, table of contents and page numbers, or as Markdown with its pictures.",
+      },
+      {
+        type: "new",
+        text: "Documents hold pictures, charts, data tables, callouts, quotes, step lists and brand artwork. Each document keeps its pictures in its own Media folder.",
+      },
+      {
+        type: "new",
+        text: "A paged view shows a document's pages as the PDF will print them, with zoom.",
+      },
+      {
+        type: "new",
+        text: "Public and Personal each have a Documents section; new documents land there.",
+      },
+      {
+        type: "new",
+        text: "Publish a whole folder with its documents, diagrams and pictures to Public in one step. Owners publish directly; others send a request that the folder's owners or an administrator approve.",
+      },
+      {
+        type: "new",
+        text: "Illustrations: flat or isometric pictures in the brand colours, with parts that react on hover and stories that walk through them. Architecture and marketecture diagrams can show an illustration instead of an icon.",
+      },
+      {
+        type: "new",
+        text: "A picture can become a reusable item that several documents share.",
+      },
+      {
+        type: "new",
+        text: "Diagrams, documents and pictures show where they are used, and document owners get a note in Atlas when a part they use changes.",
+      },
+      {
+        type: "new",
+        text: "AI assistants connected through MCP can read, write and check documents and create them from templates.",
+      },
+      {
+        type: "improved",
+        text: "A diagram element can open the document section that explains it.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-14",
+    version: "1.261014.134039",
+    title: "Tidier diagrams",
+    changes: [
+      {
+        type: "improved",
+        text: "Architecture diagrams are laid out more compactly: boxes close up where there is room, so large drawings need less scrolling.",
+      },
+      {
+        type: "improved",
+        text: "Connections take tidier routes with fewer bends.",
+      },
+      {
+        type: "fixed",
+        text: "Story markers no longer sit on a box's border, a zone's frame or the line they point to; they move to a clear spot beside it.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-14",
+    version: "1.261014.85245",
+    title: "AI assistants build diagrams more reliably",
+    changes: [
+      {
+        type: "fixed",
+        text: "AI assistants connected through MCP can save diagrams that use the connectivity and capability parts of the catalog.",
+      },
+      {
+        type: "improved",
+        text: "When a save is refused, the message names the part that caused it and why.",
+      },
+      {
+        type: "new",
+        text: "Assistants can check a diagram exactly as a save would without saving it, and they get links that open what they made in Atlas.",
+      },
+      {
+        type: "new",
+        text: "Assistants without a browser can ask for a simple sketch of a diagram's layout and a short list of the components available to reuse.",
+      },
+      {
+        type: "fixed",
+        text: "Tabs with published diagrams stay open for readers when Atlas reloads.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-12",
+    version: "1.261012.90132",
+    title: "Sign-in for every colleague, and faster lists",
+    important: {
+      title: "Signing in no longer needs administrator approval",
+      detail:
+        "Atlas now asks only for your basic profile when you sign in. Searching for colleagues by name uses a separate permission; where it is missing, sign-in still works and Atlas says that search is unavailable.",
+    },
+    changes: [
+      {
+        type: "improved",
+        text: "Folder and document lists load faster, also in folders with many items.",
+      },
+      {
+        type: "fixed",
+        text: "Public › Catalog shows its folders instead of the catalog's internal files.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-12",
+    version: "1.261012.72233",
+    title: "Import, co-owners and sharing emails",
+    changes: [
+      {
+        type: "new",
+        text: "Import YAML… in every folder you can create in. Atlas checks the references first, lets you review any that are broken, and links files that you import together.",
+      },
+      {
+        type: "new",
+        text: "One Access dialog to find people, add them and remove them.",
+      },
+      {
+        type: "new",
+        text: "Public folders can have co-owners, who manage and approve the diagrams in that folder.",
+      },
+      {
+        type: "new",
+        text: "People get an email when a share adds them.",
+      },
+      {
+        type: "new",
+        text: "Catalog parts live in folders like diagrams: draft your own in Personal › Catalog and propose them to Public › Catalog.",
+      },
+      {
+        type: "improved",
+        text: "Comparing two versions shows them side by side.",
+      },
+      {
+        type: "improved",
+        text: "Home shows the newest Public diagrams first.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-11",
+    version: "1.261011.191518",
+    title: "Invitations by email",
+    changes: [
+      {
+        type: "new",
+        text: "Administrators can send an invitation email straight from Atlas, from their own mailbox.",
+      },
+      {
+        type: "improved",
+        text: "Pages answer faster: Atlas checks your directory membership at most every ten minutes instead of on every request.",
+      },
+      {
+        type: "fixed",
+        text: "A document you move shows once in the sidebar, not twice.",
+      },
+      {
+        type: "fixed",
+        text: "Folders that an assistant creates outside Personal get the right owners.",
+      },
+    ],
+  },
+  {
+    date: "2026-10-11",
+    version: "1.0.0",
+    title: "Atlas is live",
+    summary:
+      "Atlas now runs as one hosted service. Sign in with your organization account; your diagrams keep their full history, are shared through folders and reach Public after a review.",
+    important: {
+      title: "The hosted Atlas replaces the local version",
+      detail:
+        "The file-based version that ran on your own computer is being retired. Create and keep your diagrams here.",
+    },
+    changes: [
+      { type: "new", text: "Sign in with your organization account." },
+      {
+        type: "new",
+        text: "Personal, Shared with me and Public areas, with access set per folder.",
+      },
+      {
+        type: "new",
+        text: "Publishing through review: propose a change, and an approver accepts it into Public.",
+      },
+      {
+        type: "new",
+        text: "Every diagram keeps its versions, which you can compare and restore.",
+      },
+      {
+        type: "new",
+        text: "Personal API keys let an AI assistant work in Atlas as you, through MCP.",
+      },
+    ],
+  },
+];
+
+/** `notes` with the texts `table` words (release version → field → text) in their place. */
+export function withPackReleaseTexts(
+  notes: readonly ReleaseNote[],
+  table: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): readonly ReleaseNote[] {
+  return notes.map((note) => {
+    const own = note.version ? table[note.version] : undefined;
+    if (!own) return note;
+    const text = (field: string, base: string): string =>
+      (Object.prototype.hasOwnProperty.call(own, field)
+        ? own[field]
+        : undefined) ?? base;
+    return {
+      ...note,
+      title: text("title", note.title),
+      ...(note.summary === undefined
+        ? {}
+        : { summary: text("summary", note.summary) }),
+      ...(note.important === undefined
+        ? {}
+        : {
+            important: {
+              title: text("important.title", note.important.title),
+              detail: text("important.detail", note.important.detail),
+            },
+          }),
+      changes: note.changes.map((change, index) => ({
+        ...change,
+        text: text(`changes.${index}`, change.text),
+      })),
+    };
+  });
+}
+
+export const RELEASE_NOTES: readonly ReleaseNote[] = withPackReleaseTexts(
+  BASE_RELEASE_NOTES,
+  packText.releaseNotes,
+);
+
+/** `1.<yymmdd>.<hhmmss>`: the name `scripts/deploy/azure-release.sh` gives a release. */
+const RELEASE_NAME = /^1\.(\d{1,6})\.(\d{1,6})$/;
+
+/**
+ * When a release went live, read from its name: `1.<yymmdd>.<hhmmss>` in UTC, each part
+ * without its leading zeros (`1.261014.85245` is 2026-10-14 08:52:45 UTC). `null` for any
+ * other name (`1.0.0`, `dev` from `pnpm dev`), since only these names carry their time.
+ */
+export function releaseTime(version: string | null | undefined): Date | null {
+  const match = version ? RELEASE_NAME.exec(version) : null;
+  if (!match?.[1] || !match[2]) return null;
+  const digits = match[1].padStart(6, "0") + match[2].padStart(6, "0");
+  const [yy, mo, dd, hh, mi, ss] = [0, 2, 4, 6, 8, 10].map((at) =>
+    Number(digits.slice(at, at + 2)),
+  ) as [number, number, number, number, number, number];
+  const date = new Date(Date.UTC(2000 + yy, mo - 1, dd, hh, mi, ss));
+  // Reject what `Date.UTC` would roll over (month 13, 25 o'clock).
+  return date.getUTCMonth() === mo - 1 &&
+    date.getUTCDate() === dd &&
+    date.getUTCHours() === hh &&
+    date.getUTCMinutes() === mi &&
+    date.getUTCSeconds() === ss
+    ? date
+    : null;
+}
+
+/**
+ * The entry for the release this server runs: the one carrying its name, else the newest
+ * entry when it has no name yet (drafted for this release before it ran). -1 for a
+ * development build, or when the notes have no entry for this release.
+ */
+export function currentNoteIndex(
+  notes: readonly ReleaseNote[],
+  version: string | null,
+): number {
+  if (!version) return -1;
+  const named = notes.findIndex((note) => note.version === version);
+  if (named !== -1) return named;
+  return notes[0] && !notes[0].version ? 0 : -1;
+}
+
+/** What `GET /api/version` says about the running release; `null` where the server was given none. */
+export interface RunningRelease {
+  version: string | null;
+  commit: string | null;
+}
+
+/** The server's own rule for release metadata (`server/managed/config.mjs`). */
+const RELEASE_METADATA = /^[a-zA-Z0-9._+-]{1,128}$/;
+
+/** `GET /api/version`'s body as a `RunningRelease`, or `null` when it is not one. */
+export function parseVersionResponse(value: unknown): RunningRelease | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  const field = (name: string): string | null | undefined => {
+    const item = body[name];
+    if (item === null) return null;
+    return typeof item === "string" && RELEASE_METADATA.test(item)
+      ? item
+      : undefined;
+  };
+  const version = field("releaseVersion");
+  const commit = field("releaseCommit");
+  if (body.version !== 1 || version === undefined || commit === undefined)
+    return null;
+  return { version, commit };
+}

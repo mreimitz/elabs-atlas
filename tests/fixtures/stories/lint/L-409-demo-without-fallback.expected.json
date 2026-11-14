@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-409",
+    "severity": "error",
+    "stage": "story",
+    "message": "Scene sc-demo is a demo without a static fallback.",
+    "line": 8,
+    "sceneId": "sc-demo",
+    "repair": "Add a fallback: what the audience sees when the demo cannot be shown."
+  }
+]

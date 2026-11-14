@@ -1,0 +1,182 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 47,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-mid",
+        "type": "slide",
+        "title": "Between the sections",
+        "line": 50,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 53,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-live",
+        "type": "slide",
+        "title": "Live demo",
+        "line": 56,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-acme-intro",
+        "type": "slide",
+        "title": "Who the customer is",
+        "line": 59,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-acme-ask",
+        "type": "slide",
+        "title": "What they ask for",
+        "line": 62,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-acme-estate",
+        "type": "diagram",
+        "title": "Their estate",
+        "line": 7,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/diagrams/customer-estate.yaml"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-brief",
+        "kind": "owned",
+        "title": "Customer brief",
+        "line": 12,
+        "link": null,
+        "scenes": [
+          "s-acme-intro",
+          "s-acme-ask"
+        ],
+        "details": [
+          "sc-acme-estate"
+        ],
+        "exits": [],
+        "inputs": {},
+        "provenance": "brief#se-brief"
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-on",
+        "from": "s-open",
+        "to": "s-mid",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 22
+      },
+      {
+        "id": "cn-demo",
+        "from": "s-close",
+        "to": "s-live",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 26
+      },
+      {
+        "id": "cn-acme-estate",
+        "from": "s-acme-ask",
+        "to": "sc-acme-estate",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Their estate",
+        "estimate": null,
+        "line": 31
+      },
+      {
+        "id": "cn-acme-done",
+        "from": "in-brief",
+        "to": "s-close",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 36
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-mid",
+          "in-brief",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 41
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

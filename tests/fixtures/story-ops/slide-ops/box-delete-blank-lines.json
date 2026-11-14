@@ -1,0 +1,17 @@
+{
+  "description": "Delete a box that stands between blank lines: the box and one of the two blank lines go, so the slide keeps one blank line between its blocks.",
+  "before": "tests/fixtures/story-ops/slide-ops/box-blank-lines.md",
+  "operations": [
+    {
+      "op": "deleteBox",
+      "slideId": "s-layer",
+      "boxId": "b-right"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/box-delete-blank-lines.after.md",
+  "previews": [
+    "Slide s-layer: box b-right deleted."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-id"
+}

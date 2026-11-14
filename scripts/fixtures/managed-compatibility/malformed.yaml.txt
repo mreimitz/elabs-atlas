@@ -1,0 +1,4 @@
+# A draft must survive this parse failure.
+diagram: "1"
+nodes: [
+  {id: unfinished}

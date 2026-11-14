@@ -1,0 +1,60 @@
+{
+  "story": "ping",
+  "title": "Ping",
+  "revisionId": "ping-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-a",
+      "status": "ok",
+      "type": "slide",
+      "title": "A",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "ping",
+      "revisionId": "ping-r1"
+    },
+    {
+      "id": "s-b",
+      "status": "ok",
+      "type": "slide",
+      "title": "B",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "ping",
+      "revisionId": "ping-r1"
+    }
+  ],
+  "sections": [],
+  "routes": [
+    {
+      "id": "rt-m",
+      "title": "Main",
+      "default": true,
+      "stops": [
+        "s-a"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cn-ab",
+      "from": "s-a",
+      "to": "s-b",
+      "meaning": "explore",
+      "label": "To B",
+      "via": null
+    },
+    {
+      "id": "cn-ba",
+      "from": "s-b",
+      "to": "s-a",
+      "meaning": "explore",
+      "label": "To A",
+      "via": null
+    }
+  ],
+  "diagnostics": []
+}

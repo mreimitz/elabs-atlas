@@ -1,0 +1,639 @@
+import { useEffect, useMemo, useState } from "react";
+import { ID_RE } from "../spec/dialect/ids";
+import { MAX_DRILL_HOPS } from "../interaction/drill-target"; // DG-93 D4b
+import { LENS_PARAM } from "../interaction/lens-mode";
+import { PRESENT_PARAM } from "../interaction/presentation-mode";
+import {
+  browserParams,
+  parseBrowserParams,
+  type BrowserState,
+} from "../home/browser-state";
+import { flushAuthoring } from "../state/authoring-flush";
+import { isCanonicalUuid } from "../managed/uuid";
+import { FIGURE_ID } from "../managed/figures/figure-ids";
+import {
+  COMPARE_PARAM,
+  compareFromParts,
+  formatComparePair,
+  type ComparePair,
+} from "../history/compare/compare-link";
+import {
+  readBundleAddress,
+  writeBundleAddress,
+  type BundlePlace,
+} from "../managed/bundle-parts";
+import {
+  isManagedPath,
+  managedDocumentId,
+  managedPath,
+} from "../state/managed-path";
+
+/**
+ * The live `location.hash`, as it is. `useHash()` below is what the galleries read.
+ * Added by DG-04, shared by every gallery since; DG-22 adds the Atlas routes on top.
+ */
+function useRawHash(): string {
+  // DG-251: drawn without a browser (a static render) there is no address yet.
+  const [hash, setHash] = useState(() =>
+    typeof window === "undefined" ? "" : window.location.hash,
+  );
+  useEffect(() => {
+    const onHashChange = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+  return hash;
+}
+
+// ── DG-22: the Atlas routes ─────────────────────────────────────────────────────────────
+// `#home` · `#d/<path>[&present][&step=n]` · `#catalog[/vendor[/entry]]` · `#settings[&release=<v>]` ·
+// `#dev/<gallery>`. No router dependency: a handful of routes over `location.hash`.
+
+/** The v1 dev galleries, now under `#dev/<name>` (their own grammar follows the name). */
+export const DEV_ROUTES = [
+  "nodes",
+  "zones",
+  "edges",
+  "legend",
+  "spec-check",
+  "lens-check", // maintainer 2026-09-27 (lens switch): deriveVisualLens has no test runner
+  "icons",
+  "sequence", // DG-92: the sequence renderers on a hand-built fixture
+  "process", // DG-94: the process renderers on a hand-built fixture (`#dev/process/lr` for left-to-right)
+  "erd", // DG-95: the ERD renderers on hand-built layouts (`#dev/erd/keys`, `/names`, `/cardinalities`, `/hints`)
+  "tree", // DG-96: the tree renderers on real layouts (`#dev/tree/lr`, `/radial`, `/forest`)
+  // Review round 2 of 2026-10-04: Settings with sample data (development builds only).
+  "settings-preview",
+  // DG-322: the Design area prototype on fixture data (development builds only).
+  "design-prototype",
+] as const;
+
+/** The Settings preview with sample data: API keys and Administration without a server. */
+export const SETTINGS_PREVIEW_ROUTE: Route = {
+  kind: "dev",
+  name: "settings-preview",
+};
+
+/** `#d/<path>`: a workspace diagram. */
+const DOC_PREFIX = "d/";
+const DEV_PREFIX = "dev/";
+const STEP_PARAM = "step";
+const MANAGED_DOC_PREFIX = "m/doc/";
+const MANAGED_TRASH = "m/trash";
+const MANAGED_REVIEWS = "m/reviews";
+const MANAGED_PROJECTS = "m/projects";
+const MANAGED_DESIGN = "m/design";
+/** DG-325: the Design area's sections, as `#m/design/<section>[/<id>]` names them. */
+export const DESIGN_SECTIONS = [
+  "themes",
+  "artwork",
+  "stories",
+  "documents",
+] as const;
+export type DesignSection = (typeof DESIGN_SECTIONS)[number];
+const MANAGED_REVIEW_PREFIX = "m/review/";
+const MANAGED_FOLDER_REVIEW_PREFIX = "m/folder-review/";
+const MANAGED_PUBLICATION_PREFIX = "m/pub/";
+
+/**
+ * DG-56: `#m/…` routes exist only for a managed (version 2) session. The session gate sets
+ * this once, before the app mounts; until then (and in local mode) a hand-typed `#m/…` link
+ * parses as Home, exactly as it did before managed routes existed.
+ */
+let managedRoutes = false;
+export function setManagedRoutes(enabled: boolean): void {
+  managedRoutes = enabled;
+}
+
+export type Route =
+  | { kind: "home"; browser?: BrowserState }
+  | { kind: "empty" }
+  | { kind: "view"; path: string; theme?: "light" | "dark" }
+  | {
+      kind: "doc";
+      /**
+       * The workspace path (`examples/lakehouse-aws.yaml`). `null` is the document the tab
+       * holds that is no workspace file: an old `#doc=…` share link (kept for one release,
+       * see `share`) or DG-18's bare `#present`.
+       */
+      path: string | null;
+      present?: boolean;
+      /** URL-scoped read-only canvas preview, without workspace or canvas chrome. */
+      canvasOnly?: boolean;
+      /** Explicit story-authoring entry, distinct from opening its reading view. */
+      editStory?: boolean;
+      /**
+       * `&lens=visual` (maintainer 2026-09-27, "the switch from technical to visual"): carried
+       * on the `Route` itself, not just read ambiently off `location.hash`
+       * (`lens-mode.ts`/`shell/lens-store.ts` still do that for the live tween), so that a
+       * `navigate({ ...route, … })` call built from the CURRENT route — `syncDocRoute`'s
+       * "put the path back" after Present, the `P` keyboard shortcut — carries it forward
+       * instead of silently dropping back to technical (a regression fixed 2026-09-27).
+       */
+      lens?: "visual";
+      /** Nested instance ids inspected without replacing the parent document. */
+      into?: readonly string[];
+      /** Plan V11's story link (`&step=n`); DG-31 reads it. */
+      step?: number;
+      /**
+       * DG-206: `&focus=<elementId>`, "Copy link to here" on a node or flow. The diagram opens
+       * with that element selected and framed (`interaction/use-focus-on-open.ts`).
+       */
+      focus?: string;
+      /**
+       * DG-146: a managed research bundle's shown part (`&part=<path>`), with the chapter whose
+       * heading id is `section` (`&part=<path>/section:<id>`); a topic chapter is
+       * `&section=<id>` alone. The document link's grammar (`bundle-parts.ts`); a malformed
+       * value is not read.
+       */
+      part?: string;
+      section?: string;
+      /** DG-214: `&compare=<from>..<to>` opens the compare review on these two versions. */
+      compare?: ComparePair;
+      /** DG-213: `&history=<revisionId>` opens Versions on that version (an entry's Copy link). */
+      history?: string;
+      /** DG-251: `&figure=<id>` opens the Web presentation's lightbox on that figure. */
+      figure?: string;
+      /** One release: an old `#doc=<text>` share link (DG-16) maps here. */
+      share?: string;
+    }
+  | { kind: "catalog"; vendor?: string; entry?: string; browser?: BrowserState }
+  /** DG-309: `#settings&release=<v>` opens About on release `<v>`'s entry. */
+  | { kind: "settings"; release?: string }
+  | { kind: "dev"; name: string }
+  /**
+   * DG-56/DG-77/DG-65: a managed-server page (`#m/trash`, `#m/reviews`, `#m/review/<uuid>`).
+   * Parsed only after `setManagedRoutes(true)`; in local mode the hash is Home, as before.
+   * A managed document (`#m/doc/<uuid>`) parses as a `doc` route whose path is its reserved
+   * text-store path (`state/managed-path.ts`, owner decision of 2026-10-06: the same document
+   * page, bar, tabs, presenting and stories as local mode). `{ view: "document" }` is kept as a
+   * shorthand that `toHash`/`navigate` accept; `parseRoute` never returns it.
+   */
+  | { kind: "managed"; view: "document"; id: string }
+  | { kind: "managed"; view: "trash" }
+  /** DG-76: `#m/reviews` (proposals list) and `#m/review/<uuid>` (one proposal's review). */
+  | { kind: "managed"; view: "reviews" }
+  /** DG-261: `#m/projects`, the Projects board (Public › Projects). */
+  | { kind: "managed"; view: "projects" }
+  /**
+   * DG-325 (RS-27 concept §2.1): the Design area, `#m/design` (Overview),
+   * `#m/design/<section>` and `#m/design/<section>/<uuid>` (one theme, story design or document
+   * design; Artwork has no entries of its own).
+   */
+  | { kind: "managed"; view: "design"; section?: DesignSection; id?: string }
+  | { kind: "managed"; view: "review"; id: string }
+  /** DG-181: `#m/folder-review/<uuid>`, one folder publication (a request, or one published). */
+  | { kind: "managed"; view: "folder-review"; id: string }
+  /** DG-58: `#m/pub/<uuid>`, a stable link to one pinned publication snapshot (read-only). */
+  | { kind: "managed"; view: "publication"; id: string }
+  /**
+   * DG-289: the story player, `#story/<uuid>[/<scene-key>[/<beat>]][&present]`. `at` is the
+   * deep-link remainder (scene key and beat, segments decoded), read by the navigation
+   * controller once the story's manifest is known (a scene key may itself contain `/`).
+   * `present` opens Present mode (DG-291); without it the page is Explore (DG-292). Parsed only
+   * after `setManagedRoutes(true)`, like every managed page.
+   *
+   * DG-226: `&print-pdf` (`print`) opens the story's print page instead, the handout of its
+   * default route (the browser's print, and the page the render service loads); `&render`
+   * (`render`, read only beside `print-pdf`) marks the service's load: no print dialog, no
+   * toolbar. Both win over `present`. DG-227: `&draft` (`draft`, read only beside `print-pdf`)
+   * draws the story's head revision (manifest view `revision-live`, which the server answers to
+   * the story's authors only) instead of its current publication; `story_render` asks for it.
+   * `&scene=<key>` (`scene`, read only beside `print-pdf`, a runtime scene key) prints that one
+   * scene's page instead of the default route: the render service's thumbnail of a scene off
+   * the default route (server/managed/story-exports.mjs).
+   */
+  | {
+      kind: "story";
+      id: string;
+      at?: string;
+      /** The story version family selected by the source reading surface. */
+      view?:
+        | "publication-live"
+        | "publication-approved"
+        | "revision-live"
+        | "revision-pinned";
+      /** Expected root revision; presentation refuses a silently changed version. */
+      revision?: string;
+      present?: boolean;
+      print?: boolean;
+      render?: boolean;
+      draft?: boolean;
+      scene?: string;
+    };
+
+/** DG-289: the story player's hash prefix (navigation.ts `DEEP_LINK_PREFIX` without the `#`). */
+export const STORY_ROUTE_PREFIX = "story/";
+/** DG-226: the story route's print part (`#story/<uuid>&print-pdf`), reveal.js's own name. */
+export const STORY_PRINT_PARAM = "print-pdf";
+/** DG-226: beside `print-pdf`, the render service's load (`&print-pdf&render`). */
+export const STORY_RENDER_PARAM = "render";
+/** DG-227: beside `print-pdf`, the story's head revision instead of its publication. */
+export const STORY_DRAFT_PARAM = "draft";
+/** Beside `print-pdf`, one scene's page only (`&scene=<key>`): an off-route thumbnail. */
+export const STORY_SCENE_PARAM = "scene";
+/** A runtime scene key (server/managed/render-jobs.mjs `SCENE_KEY`). */
+const STORY_SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/** DG-309: a release name (`ATLAS_RELEASE_VERSION`'s rule, `server/managed/config.mjs`). */
+const RELEASE_NAME = /^[a-zA-Z0-9._+-]{1,128}$/;
+
+const encodePath = (path: string) =>
+  path.split("/").map(encodeURIComponent).join("/");
+const decodePath = (path: string) =>
+  path.split("/").map(decodeSegment).join("/");
+
+/** `dev/legend/none` or v1's bare `legend/none` → `legend/none`; not a gallery → `null`. */
+function devName(head: string): string | null {
+  const name = head.startsWith(DEV_PREFIX)
+    ? head.slice(DEV_PREFIX.length)
+    : head;
+  const gallery = name.split("/")[0] ?? "";
+  return (DEV_ROUTES as readonly string[]).includes(gallery) ? name : null;
+}
+
+/**
+ * The route a hash names. `#` and `#home` are Home; an unknown hash is Home too. The hash is
+ * read as `&`-separated parts: the route itself, then `present`, `step=n` and (one release)
+ * DG-16's `doc=<text>`. v1's bare gallery hashes (`#nodes`, `#legend/none`) map to the
+ * `#dev/…` routes for one release, so old bookmarks keep working; v1's bare `#icons[/<vendor>]`
+ * opens the catalog (DG-24), and the icon sheet stays at `#dev/icons[/<vendor>]`.
+ */
+export function parseRoute(hash: string): Route {
+  const parts = hash
+    .replace(/^#/, "")
+    .split("&")
+    .filter((part) => part !== "");
+  const present = parts.some(
+    (part) => part === PRESENT_PARAM || part.startsWith(`${PRESENT_PARAM}=`),
+  );
+  const stepPart = parts.find((part) => part.startsWith(`${STEP_PARAM}=`));
+  const step = stepPart
+    ? Number(stepPart.slice(STEP_PARAM.length + 1))
+    : Number.NaN;
+  const focusPart = parts.find((part) => part.startsWith("focus="));
+  const focus = focusPart ? decodeSegment(focusPart.slice(6)) : "";
+  const lensVisual = parts.some((part) => part === `${LENS_PARAM}=visual`);
+  const intoPart = parts.find((part) => part.startsWith("into="));
+  const into = intoPart ? decodeSegment(intoPart.slice(5)).split(".") : [];
+  // DG-93 D4b: up to MAX_DRILL_HOPS (16) hops; a chain may name a document twice (drill-ins
+  // may point both ways), drill-target.ts keeps it within the bound.
+  const validInto =
+    into.length > 0 &&
+    into.length <= MAX_DRILL_HOPS &&
+    into.every((id) => ID_RE.test(id));
+  const flags = {
+    ...(parts.includes("canvas=only") ? { canvasOnly: true } : {}),
+    ...(validInto ? { into } : {}),
+    ...(present ? { present: true } : {}),
+    ...(Number.isInteger(step) && step >= 0 ? { step } : {}),
+    ...(focus !== "" && focus.length <= 200 ? { focus } : {}),
+    ...(lensVisual ? { lens: "visual" as const } : {}),
+  };
+  const head =
+    parts.find((part) => !part.includes("=") && part !== PRESENT_PARAM) ?? "";
+
+  if (head.startsWith("v/") && head.length > 2) {
+    const theme = parts
+      .find((part) => part === "theme=light" || part === "theme=dark")
+      ?.slice(6) as "light" | "dark" | undefined;
+    return {
+      kind: "view",
+      path: decodePath(head.slice(2)),
+      ...(theme ? { theme } : {}),
+    };
+  }
+  // A managed document's reserved path is reached only through `#m/doc/<uuid>`, never as a
+  // hand-written workspace path (that hash is Home).
+  if (
+    head.startsWith(DOC_PREFIX) &&
+    head.length > DOC_PREFIX.length &&
+    !isManagedPath(decodePath(head.slice(DOC_PREFIX.length)))
+  ) {
+    return {
+      kind: "doc",
+      path: decodePath(head.slice(DOC_PREFIX.length)),
+      ...flags,
+    };
+  }
+  if (head === "" || head === "home") {
+    // One release: an old share link, `#doc=<text>[&present]`, is the document it carries.
+    const share = new URLSearchParams(hash.replace(/^#/, "")).get("doc");
+    if (share !== null) return { kind: "doc", path: null, share, ...flags };
+    // DG-18's Present button writes a bare `#present` (it keeps only `key=value` parts).
+    if (present) return { kind: "doc", path: null, ...flags };
+    return { kind: "home", browser: parseBrowserParams(hash) };
+  }
+  if (head === "catalog" || head.startsWith("catalog/")) {
+    const [, vendor, ...entryParts] = head.split("/").map(decodeSegment);
+    const entry = entryParts.join("/");
+    return {
+      kind: "catalog",
+      ...(vendor ? { vendor } : {}),
+      ...(entry ? { entry } : {}),
+      browser: parseBrowserParams(hash),
+    };
+  }
+  if (head === "workspace") return { kind: "empty" };
+  if (managedRoutes && head === MANAGED_TRASH)
+    return { kind: "managed", view: "trash" };
+  if (managedRoutes && head === MANAGED_REVIEWS)
+    return { kind: "managed", view: "reviews" };
+  if (managedRoutes && head === MANAGED_PROJECTS)
+    return { kind: "managed", view: "projects" };
+  if (
+    managedRoutes &&
+    (head === MANAGED_DESIGN || head.startsWith(`${MANAGED_DESIGN}/`))
+  ) {
+    // `m/design/<section>/<id>`: the first two parts are the prefix.
+    const [, , section, id, ...rest] = head.split("/");
+    if (!section) return { kind: "managed", view: "design" };
+    if (
+      (DESIGN_SECTIONS as readonly string[]).includes(section) &&
+      rest.length === 0
+    ) {
+      const known = section as DesignSection;
+      if (id === undefined)
+        return { kind: "managed", view: "design", section: known };
+      if (known !== "artwork" && isCanonicalUuid(id))
+        return { kind: "managed", view: "design", section: known, id };
+    }
+    return { kind: "managed", view: "design" };
+  }
+  if (
+    managedRoutes &&
+    head.startsWith(MANAGED_REVIEW_PREFIX) &&
+    isCanonicalUuid(head.slice(MANAGED_REVIEW_PREFIX.length))
+  )
+    return {
+      kind: "managed",
+      view: "review",
+      id: head.slice(MANAGED_REVIEW_PREFIX.length),
+    };
+  if (
+    managedRoutes &&
+    head.startsWith(MANAGED_FOLDER_REVIEW_PREFIX) &&
+    isCanonicalUuid(head.slice(MANAGED_FOLDER_REVIEW_PREFIX.length))
+  )
+    return {
+      kind: "managed",
+      view: "folder-review",
+      id: head.slice(MANAGED_FOLDER_REVIEW_PREFIX.length),
+    };
+  if (
+    managedRoutes &&
+    head.startsWith(MANAGED_PUBLICATION_PREFIX) &&
+    isCanonicalUuid(head.slice(MANAGED_PUBLICATION_PREFIX.length))
+  )
+    return {
+      kind: "managed",
+      view: "publication",
+      id: head.slice(MANAGED_PUBLICATION_PREFIX.length),
+    };
+  if (
+    managedRoutes &&
+    head.startsWith(MANAGED_DOC_PREFIX) &&
+    isCanonicalUuid(head.slice(MANAGED_DOC_PREFIX.length))
+  ) {
+    const id = head.slice(MANAGED_DOC_PREFIX.length);
+    const compare = compareFromParts(parts);
+    const historyPart = parts.find((part) => part.startsWith("history="));
+    const history = historyPart?.slice("history=".length);
+    const figurePart = parts.find((part) => part.startsWith("figure="));
+    const figure = figurePart?.slice("figure=".length);
+    return {
+      kind: "doc",
+      path: managedPath(id),
+      ...flags,
+      ...(parts.includes("edit-story") ? { editStory: true } : {}),
+      ...(compare ? { compare } : {}),
+      ...(history && isCanonicalUuid(history) ? { history } : {}),
+      ...(figure && FIGURE_ID.test(figure) ? { figure } : {}),
+      ...readBundleAddress(id, parts),
+    };
+  }
+  if (managedRoutes && head.startsWith(STORY_ROUTE_PREFIX)) {
+    const [id = "", ...rest] = head.slice(STORY_ROUTE_PREFIX.length).split("/");
+    if (isCanonicalUuid(id)) {
+      const at = rest.map(decodeSegment).join("/");
+      const print = parts.includes(STORY_PRINT_PARAM);
+      const view = parts.find((part) => part.startsWith("view="))?.slice(5);
+      const revision = parts
+        .find((part) => part.startsWith("revision="))
+        ?.slice(9);
+      const storyView =
+        view === "publication-live" ||
+        view === "publication-approved" ||
+        view === "revision-live" ||
+        view === "revision-pinned"
+          ? view
+          : undefined;
+      const scenePart = print
+        ? parts.find((part) => part.startsWith(`${STORY_SCENE_PARAM}=`))
+        : undefined;
+      const scene = scenePart?.slice(STORY_SCENE_PARAM.length + 1);
+      return {
+        kind: "story",
+        id,
+        ...(at ? { at } : {}),
+        ...(storyView ? { view: storyView } : {}),
+        ...(revision && isCanonicalUuid(revision) ? { revision } : {}),
+        ...(present ? { present: true } : {}),
+        ...(print ? { print: true } : {}),
+        ...(print && parts.includes(STORY_RENDER_PARAM)
+          ? { render: true }
+          : {}),
+        ...(print && parts.includes(STORY_DRAFT_PARAM) ? { draft: true } : {}),
+        ...(scene && STORY_SCENE_KEY.test(scene) ? { scene } : {}),
+      };
+    }
+  }
+  if (head === "settings") {
+    const releasePart = parts.find((part) => part.startsWith("release="));
+    const release = releasePart
+      ? decodeSegment(releasePart.slice("release=".length))
+      : undefined;
+    return release && RELEASE_NAME.test(release)
+      ? { kind: "settings", release }
+      : { kind: "settings" };
+  }
+  // DG-24: v1's bare `#icons[/<vendor>]` opens the catalog; `#dev/icons` stays the dev sheet.
+  if (head === "icons" || head.startsWith("icons/")) {
+    const [, vendor] = head.split("/").map(decodeSegment);
+    return {
+      kind: "catalog",
+      ...(vendor ? { vendor } : {}),
+      browser: {
+        ...parseBrowserParams(hash),
+        collection: "catalog",
+        vendor: vendor ?? "",
+      },
+    };
+  }
+  const dev = devName(head);
+  if (dev !== null) return { kind: "dev", name: dev };
+  return { kind: "home", browser: parseBrowserParams(hash) };
+}
+
+/** The canonical hash of a route (`parseRoute(toHash(r))` equals `r`). */
+export function toHash(route: Route): string {
+  switch (route.kind) {
+    case "empty":
+      return "#workspace";
+    case "home":
+      return `#home${route.browser ? browserParams(route.browser) : ""}`;
+    case "view":
+      return `#v/${encodePath(route.path)}${route.theme ? `&theme=${route.theme}` : ""}`;
+    case "doc": {
+      const params = [
+        ...(route.canvasOnly ? ["canvas=only"] : []),
+        ...(route.into?.length
+          ? [`into=${encodeURIComponent(route.into.join("."))}`]
+          : []),
+        ...(route.present ? [PRESENT_PARAM] : []),
+        ...(route.step !== undefined ? [`${STEP_PARAM}=${route.step}`] : []),
+        ...(route.focus ? [`focus=${encodeURIComponent(route.focus)}`] : []),
+        ...(route.lens === "visual" ? [`${LENS_PARAM}=visual`] : []),
+      ];
+      const managedId = managedDocumentId(route.path);
+      if (managedId !== null && route.editStory) params.push("edit-story");
+      const place =
+        managedId !== null
+          ? writeBundleAddress(managedId, {
+              ...(route.part !== undefined ? { part: route.part } : {}),
+              ...(route.section !== undefined
+                ? { section: route.section }
+                : {}),
+            })
+          : null;
+      if (place !== null) params.push(place);
+      if (managedId !== null && route.compare)
+        params.push(`${COMPARE_PARAM}=${formatComparePair(route.compare)}`);
+      if (managedId !== null && route.history)
+        params.push(`history=${route.history}`);
+      if (
+        managedId !== null &&
+        route.figure !== undefined &&
+        FIGURE_ID.test(route.figure)
+      )
+        params.push(`figure=${route.figure}`);
+      const head =
+        managedId !== null
+          ? `${MANAGED_DOC_PREFIX}${managedId}`
+          : route.path !== null
+            ? `${DOC_PREFIX}${encodePath(route.path)}`
+            : route.share !== undefined
+              ? new URLSearchParams({ doc: route.share }).toString()
+              : "";
+      const body = [head, ...params].filter((part) => part !== "").join("&");
+      return body === "" ? "#home" : `#${body}`;
+    }
+    case "catalog":
+      return `#${[
+        "catalog",
+        route.vendor,
+        route.vendor ? route.entry : undefined,
+      ]
+        .filter((part): part is string => Boolean(part))
+        .map(encodePath)
+        .join(
+          "/",
+        )}${route.browser ? browserParams(route.browser, Boolean(route.entry)) : ""}`;
+    case "settings":
+      return route.release && RELEASE_NAME.test(route.release)
+        ? `#settings&release=${encodeURIComponent(route.release)}`
+        : "#settings";
+    case "dev":
+      return `#${DEV_PREFIX}${route.name}`;
+    case "story":
+      return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}`;
+    case "managed":
+      switch (route.view) {
+        case "trash":
+          return `#${MANAGED_TRASH}`;
+        case "reviews":
+          return `#${MANAGED_REVIEWS}`;
+        case "projects":
+          return `#${MANAGED_PROJECTS}`;
+        case "design":
+          return `#${MANAGED_DESIGN}${route.section ? `/${route.section}${route.id && route.section !== "artwork" ? `/${route.id}` : ""}` : ""}`;
+        case "review":
+          return `#${MANAGED_REVIEW_PREFIX}${route.id}`;
+        case "folder-review":
+          return `#${MANAGED_FOLDER_REVIEW_PREFIX}${route.id}`;
+        case "publication":
+          return `#${MANAGED_PUBLICATION_PREFIX}${route.id}`;
+        case "document":
+          return `#${MANAGED_DOC_PREFIX}${route.id}`;
+      }
+  }
+}
+
+/** DG-146: the bundle part and chapter `route` names for the document at `path` (else none). */
+export function bundlePlaceOf(route: Route, path: string): BundlePlace {
+  if (route.kind !== "doc" || route.path !== path) return {};
+  return {
+    ...(route.part !== undefined ? { part: route.part } : {}),
+    ...(route.section !== undefined ? { section: route.section } : {}),
+  };
+}
+
+/**
+ * DG-146: the route of the document at `path` showing `place`: `route`'s other params (a step,
+ * presenting, the lens) kept when it is that document's, its old part and chapter replaced.
+ */
+export function withBundlePlace(
+  route: Route,
+  path: string,
+  place: BundlePlace,
+): Route {
+  const base: Extract<Route, { kind: "doc" }> =
+    route.kind === "doc" && route.path === path
+      ? { ...route }
+      : { kind: "doc", path };
+  delete base.part;
+  delete base.section;
+  return {
+    ...base,
+    ...(place.part !== undefined ? { part: place.part } : {}),
+    ...(place.section !== undefined ? { section: place.section } : {}),
+  };
+}
+
+/** Go to a route. `replace`: no new Back step (a redirect, a renamed file). */
+export function navigate(
+  route: Route,
+  options: { replace?: boolean } = {},
+): void {
+  const hash = toHash(route);
+  if (hash === window.location.hash) return;
+  if (!flushAuthoring()) return;
+  // A fragment-only `replace` fires `hashchange` like an assignment does.
+  if (options.replace) window.location.replace(hash);
+  else window.location.hash = hash;
+}
+
+/** The current route. */
+export function useRoute(): Route {
+  const hash = useRawHash();
+  return useMemo(() => parseRoute(hash), [hash]);
+}
+
+/**
+ * The hash the v1 galleries read. Under `#dev/…` it is given back in v1's form (`#dev/legend/
+ * none` → `#legend/none`), so each gallery keeps parsing its own grammar unchanged.
+ */
+export function useHash(): string {
+  const hash = useRawHash();
+  return hash.startsWith(`#${DEV_PREFIX}`)
+    ? `#${hash.slice(DEV_PREFIX.length + 1)}`
+    : hash;
+}

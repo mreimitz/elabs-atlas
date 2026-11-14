@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+entities:
+  - name: warehouse_facts
+    ref: catalog/connectivity/warehouse
+    columns: [id int pk]
+  - name: people
+    title: People
+    ref: catalog/generic/data-engineer
+    columns: [id int pk]
+  - name: sign_in
+    ref: ws/drill/sign-in
+    columns: [id int pk]

@@ -1,0 +1,26 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "not-in-enum",
+      "path": "type"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "stage"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "links[0].kind"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "links[1].url"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "tags[1]"
+    }
+  ],
+  "references": []
+}

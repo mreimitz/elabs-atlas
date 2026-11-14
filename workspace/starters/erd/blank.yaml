@@ -1,0 +1,13 @@
+# starter-label: Blank
+# starter-summary: Two tables and one relation, ready to extend.
+diagram: "2"
+kind: erd
+title: "Untitled data model"
+description: Tables, their columns and how they refer to each other.
+entities:
+  - name: customers
+    columns: [id int pk, name text]
+  - name: orders
+    columns: [id int pk, customer_id int fk, ordered_at timestamp]
+relations:
+  - orders.customer_id -> customers.id

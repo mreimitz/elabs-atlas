@@ -1,0 +1,32 @@
+diagram: "2"
+kind: illustration
+projection: flat
+title: Retrieval-augmented generation
+description: A question finds the relevant passages first, so the model answers from the company's own documents.
+elements:
+  - { id: user, type: screen, at: [32, 64] }
+  - { id: retriever, type: tile, label: Retriever, at: [256, 64] }
+  - { id: llm, type: tile, label: Language model, at: [480, 64], emphasis: subject }
+  - { id: vectors, type: disc-stack, at: [312, 320] }
+  - { id: vectors-name, type: label, text: Vector index, anchor: middle, at: [312, 360], for: vectors }
+  - { id: documents, type: card, title: Documents, at: [32, 256], size: [144, 96] }
+  - { id: answer, type: card, title: Answer, at: [464, 256], size: [160, 96] }
+arrows:
+  - user -> retriever: { id: ask, label: question }
+  - retriever -> vectors: { id: search, label: nearest passages }
+  - documents -> vectors: { id: embed, label: embed }
+  - retriever -> llm: { id: prompt, label: context }
+  - llm -> answer: { id: respond, label: grounded answer }
+story:
+  steps:
+    - title: Ask
+      targets: [user, ask]
+    - title: Search
+      targets: [search, vectors]
+    - title: Prompt
+      targets: [prompt, llm]
+    - title: Answer
+      targets: [respond, answer]
+      callouts:
+        - at: answer
+          text: Every sentence points back to a source document.

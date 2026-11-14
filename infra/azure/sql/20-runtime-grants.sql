@@ -1,0 +1,456 @@
+-- Least-privilege grants of atlas_runtime, the role of ATLAS_DATABASE_URL
+-- (the managed server and the administrator bootstrap job), for schema 13.
+--
+-- Applied by `node scripts/db-roles-managed.mjs --phase grants` after every
+-- migration, as atlas_migrator (the owner of every table and function), in
+-- one transaction. It first removes every privilege atlas_runtime holds on
+-- tables, sequences and functions of schema public, then grants exactly the
+-- list below, so a repeated run leaves the same privileges and a run after a
+-- manual change restores them. A migration that adds a table, column use or
+-- function changes this file in the same change; scripts/tests/
+-- managed-db-roles.test.mjs fails until every table of the migrations has a
+-- decision here and every statement the server runs is covered.
+--
+-- atlas_runtime holds no DDL, no ownership, no TRUNCATE, no REFERENCES or
+-- TRIGGER privilege, no write on seals, receipts or migration records, no
+-- DELETE on anything the database treats as permanent, and nothing on
+-- `backup_runs` (only the backup role
+-- atlas_backup reads and writes it, 30-backup-role.sql). Foreign-key checks run with the table
+-- owner's rights and need no grant. Triggers that are not SECURITY DEFINER
+-- run with the rights of the statement's role; the privileges they need are
+-- noted below. The migrations create no sequences (no serial or identity
+-- columns), so there is no sequence grant.
+--
+-- Column-level UPDATE: PostgreSQL requires UPDATE on at least one column of
+-- a table for SELECT ... FOR UPDATE [SKIP LOCKED], and UPDATE on the
+-- assigned columns for INSERT ... ON CONFLICT DO UPDATE. Where the server
+-- never updates rows otherwise, only that column is granted.
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM atlas_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM atlas_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM atlas_runtime;
+REVOKE CREATE ON SCHEMA public FROM atlas_runtime;
+GRANT USAGE ON SCHEMA public TO atlas_runtime;
+
+-- Migration records: readiness reads the schema version.
+GRANT SELECT ON public.schema_migrations TO atlas_runtime;
+
+-- Singletons: every transaction locks policy_state (FOR SHARE, or FOR UPDATE
+-- for a policy mutation) and a committed policy mutation advances its epoch;
+-- the outbox counter is advanced with UPDATE ... RETURNING.
+GRANT SELECT, UPDATE ON public.policy_state TO atlas_runtime;
+GRANT SELECT, UPDATE ON public.event_clock TO atlas_runtime;
+
+-- People and sign-in. subjects: upsert at sign-in (ON CONFLICT DO UPDATE),
+-- suspension, administration version, eligibility marker, and the
+-- record_subject_sign_in trigger on session insert. sessions: create,
+-- touch, revoke. login_attempts: create, atomic consume (DELETE ...
+-- RETURNING) and the expired-attempt sweep, which locks rows with
+-- FOR UPDATE SKIP LOCKED (hence UPDATE on one column, never used to update).
+GRANT SELECT, INSERT, UPDATE ON public.subjects TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.sessions TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.login_attempts TO atlas_runtime;
+GRANT UPDATE (expires_at) ON public.login_attempts TO atlas_runtime;
+
+-- Administration (schema 9): grants are inserted and revoked, never deleted.
+GRANT SELECT, INSERT, UPDATE ON public.administrator_grants TO atlas_runtime;
+
+-- Invitations (schema 20): inserted and cancelled, never deleted.
+GRANT SELECT, INSERT, UPDATE ON public.subject_invitations TO atlas_runtime;
+
+-- Personal API keys (schema 10): created, used and revoked, never deleted.
+-- UPDATE is also needed by the subject_api_keys and audit_sign_out_api_keys
+-- triggers on every suspension, forced sign-out and loss of eligibility.
+-- Readiness checks SELECT, INSERT and UPDATE one by one.
+GRANT SELECT, INSERT, UPDATE ON public.api_keys TO atlas_runtime;
+
+-- Folders and access. folders: create, version and grant changes, moves,
+-- and the move to the Trash and back (GitHub #16, folders.trash and
+-- folders.untrash: an UPDATE of deleted_at, deleted_by and deleted_root_id;
+-- no folder row is ever deleted, so there is no DELETE). folder_grants:
+-- grant replacement deletes and inserts; grants.add is an upsert that
+-- updates only `role`.
+GRANT SELECT, INSERT, UPDATE ON public.folders TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.folder_owners TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.folder_grants TO atlas_runtime;
+GRANT UPDATE (role) ON public.folder_grants TO atlas_runtime;
+
+-- Single-asset grants (schema 65, DG-301): grant replacement on one shared
+-- document deletes and inserts its asset_grants rows and updates only
+-- `role` of a kept principal; asset_access holds the version of the grant
+-- set (inserted on the first change, then its version advanced). Neither is
+-- deleted with the document: trashed documents keep their sharing.
+GRANT SELECT, INSERT, DELETE ON public.asset_grants TO atlas_runtime;
+GRANT UPDATE (role) ON public.asset_grants TO atlas_runtime;
+GRANT SELECT, INSERT ON public.asset_access TO atlas_runtime;
+GRANT UPDATE (version, updated_at) ON public.asset_access TO atlas_runtime;
+
+-- Move previews (schema 5): stored, consumed by DELETE and swept. Both the
+-- per-person admission and the global sweep lock expired rows with
+-- FOR UPDATE SKIP LOCKED (hence UPDATE on one column, never used to update).
+GRANT SELECT, INSERT, DELETE ON public.move_previews TO atlas_runtime;
+GRANT UPDATE (expires_at) ON public.move_previews TO atlas_runtime;
+
+-- Mutable aggregates: documents (head, title, owner, folder, publication
+-- pointer, soft deletion; never deleted) and proposals (decisions).
+GRANT SELECT, INSERT, UPDATE ON public.documents TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.proposals TO atlas_runtime;
+
+-- Append-only records: inserted once, never updated or deleted (their
+-- triggers refuse UPDATE and DELETE as well).
+GRANT SELECT, INSERT ON public.revisions TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_dependencies TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_override_bases TO atlas_runtime;
+-- DG-212 (schema 42): a revision's change digest, sealed with the revision, and
+-- the append-only summary edits; the latest edit is the summary history shows.
+GRANT SELECT, INSERT ON public.revision_digests TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_summary_edits TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_assets TO atlas_runtime;
+GRANT SELECT, INSERT ON public.copy_origins TO atlas_runtime;
+GRANT SELECT, INSERT ON public.asset_objects TO atlas_runtime;
+GRANT SELECT, INSERT ON public.publications TO atlas_runtime;
+GRANT SELECT, INSERT ON public.publication_dependencies TO atlas_runtime;
+GRANT SELECT, INSERT ON public.proposal_display_metadata TO atlas_runtime;
+GRANT SELECT, INSERT ON public.publication_display_metadata TO atlas_runtime;
+GRANT SELECT, INSERT ON public.catalog_source_descriptors TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_catalog_manifests TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_catalog_snapshots TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_catalog_sources TO atlas_runtime;
+GRANT SELECT, INSERT ON public.idempotency_results TO atlas_runtime;
+GRANT SELECT, INSERT ON public.audit TO atlas_runtime;
+GRANT SELECT, INSERT ON public.event_outbox TO atlas_runtime;
+-- DG-339 (event time, schema 87): access marks, append-only. The runtime
+-- writes one at the outbox step of a transaction that creates a publication
+-- (postgres.mjs, `markAccess`) and through the invoker triggers
+-- mark_policy_epoch and mark_subject_evidence (policy epoch advance, new
+-- session, changed directory group evidence), and the change stream reads
+-- them; neither trigger function needs EXECUTE for the runtime. Schema 90:
+-- the daily pruning job (access-mark-prune.mjs) deletes marks that are not
+-- the newest of their group; the invoker trigger guard_access_mark_delete
+-- refuses deleting the newest one, and UPDATE stays refused.
+GRANT SELECT, INSERT, DELETE ON public.access_marks TO atlas_runtime;
+-- DG-339 (schema 91): announced releases, append-only. A server start of a
+-- named release inserts its version once (release-announcement.mjs) and, only
+-- when that insert added the row, writes one `release.available` event.
+GRANT SELECT, INSERT ON public.release_announcements TO atlas_runtime;
+
+-- Catalog registrations (schema 22): a slot is registered by a document in
+-- Public/Catalog and released (deleted, with its audit row) when that
+-- document goes to the trash; a restore registers it again.
+GRANT SELECT, INSERT, DELETE ON public.catalog_registrations TO atlas_runtime;
+
+-- Permanent seals and approval receipts: read only. They are written only
+-- by the migration owner's SECURITY DEFINER triggers (commit_manifest_seal,
+-- commit_proposal_seal, record_review_approval).
+GRANT SELECT ON public.document_manifest_seals TO atlas_runtime;
+GRANT SELECT ON public.revision_manifest_seals TO atlas_runtime;
+GRANT SELECT ON public.publication_manifest_seals TO atlas_runtime;
+GRANT SELECT ON public.proposal_manifest_seals TO atlas_runtime;
+GRANT SELECT ON public.review_approval_receipts TO atlas_runtime;
+
+-- Reference index (schema 27): derived from the pins of every document's head
+-- and current publication and written only by the migration owner's SECURITY
+-- DEFINER trigger refresh_reference_edges; the runtime reads it. Neither
+-- reference_edges_of nor the trigger function needs EXECUTE for the runtime.
+GRANT SELECT ON public.reference_edges TO atlas_runtime;
+
+-- Catalog pin index (schema 58): the catalog sibling of reference_edges,
+-- derived from every document's head and current publication catalog
+-- snapshots and written only by the migration owner's SECURITY DEFINER
+-- trigger refresh_catalog_reference_edges; the runtime reads it. Neither
+-- catalog_reference_edges_of nor the trigger function needs EXECUTE.
+GRANT SELECT ON public.catalog_reference_edges TO atlas_runtime;
+
+-- Shared with me arrangement (schema 59, DG-300): each person's own folders
+-- in Shared with me and where they put each shared item. The shared-
+-- arrangement services list, create, rename, move and delete a person's
+-- folders (UPDATE, DELETE) and set an item's place (INSERT ... ON CONFLICT
+-- DO UPDATE); deleting a folder returns its items to the top (UPDATE).
+-- No DELETE on placements: there is no remove, and a placement whose
+-- access ended is simply never shown.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.shared_arrangement_folders TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.shared_placements TO atlas_runtime;
+
+-- Owner inbox (schema 27): the approval and trash services insert entries
+-- and trim each recipient to the newest 500 (DELETE); the inbox routes list
+-- them and mark them read (UPDATE of read_at).
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.notification_entries TO atlas_runtime;
+
+-- Reader change marks (schema 27): the visit route reads a reader's marks
+-- for one document, inserts and replaces them (UPDATE) and deletes the marks
+-- of parts no longer embedded.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.reader_marks TO atlas_runtime;
+
+-- Asset views (schema 41, DG-205): the visit route and the MCP read hook
+-- insert one row per opening and extend a row within 30 minutes (UPDATE of
+-- last_seen_at and duration_s only); the views routes and asset_stats read
+-- them. Rows are never deleted by the runtime.
+GRANT SELECT, INSERT ON public.asset_views TO atlas_runtime;
+GRANT UPDATE (last_seen_at, duration_s) ON public.asset_views TO atlas_runtime;
+
+-- Draft lock and presence (schema 43, DG-204): the lock routes acquire,
+-- renew, hand over and release a document's one lock row (insert, upsert,
+-- UPDATE of the holder, times and pending request, DELETE on release) and
+-- the revision hook reads it. Presence is one row per person and document,
+-- extended in place (UPDATE of seen_at only) and never deleted.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.editing_locks TO atlas_runtime;
+GRANT SELECT, INSERT ON public.asset_presence TO atlas_runtime;
+GRANT UPDATE (seen_at) ON public.asset_presence TO atlas_runtime;
+
+-- Backup runs (schema 11): written and read only by atlas_backup
+-- (30-backup-role.sql); no runtime module touches the table.
+-- public.backup_runs: no privilege.
+
+-- Hosted catalog (schema 12). versions: the seed claims a tenant's row, every
+-- change locks it (FOR UPDATE, hence UPDATE) and bumps the version. sources:
+-- current texts, inserted for a new vendor file and updated on every change;
+-- since schema 22 they project the published Public/Catalog documents, so a
+-- source whose document goes to the trash is deleted. images and history:
+-- add-only (their triggers refuse UPDATE
+-- and DELETE as well). The backup role has no access yet: the export does not
+-- carry the catalog. Schema 93 (DG-354): three neutral receipt columns beside
+-- the earlier ones, kept equal by the trigger mirror_catalog_receipts (no
+-- EXECUTE needed); the table-level grant covers them, no grant change.
+GRANT SELECT, INSERT, UPDATE ON public.hosted_catalog_versions TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.hosted_catalog_sources TO atlas_runtime;
+GRANT SELECT, INSERT ON public.hosted_catalog_images TO atlas_runtime;
+GRANT SELECT, INSERT ON public.hosted_catalog_history TO atlas_runtime;
+
+-- Personal profiles (schema 13): a person's display name override and profile
+-- picture. Inserted on first save, updated afterwards, never deleted (removing
+-- a picture clears its columns). The backup role has no access yet.
+GRANT SELECT, INSERT, UPDATE ON public.subject_profiles TO atlas_runtime;
+
+-- Starter content marker (schema 18): one row per tenant, inserted when an
+-- administrator starts the starter content and updated (lease, completion)
+-- under a row lock (FOR UPDATE); its trigger refuses DELETE and any change
+-- after completion. The backup role has no access yet.
+GRANT SELECT, INSERT, UPDATE ON public.starter_content TO atlas_runtime;
+
+-- Starter deliveries (schema 34): one row per starter item a tenant has
+-- received, inserted by the starter seed and the delivery of starters a later
+-- release adds; a delivering row is updated under its run token (claim,
+-- document, completion, release; the claim is an upsert, hence UPDATE on its
+-- assigned columns). Its trigger refuses DELETE and any change after delivery.
+-- The backup role has no access.
+GRANT SELECT, INSERT, UPDATE ON public.starter_deliveries TO atlas_runtime;
+
+-- Design changes (schema 35): append-only logs of a tenant's design piece
+-- pictures and page design layouts; their triggers refuse UPDATE, DELETE and
+-- TRUNCATE. Writers of one key serialize on a transaction advisory lock,
+-- which needs no grant. The backup role has no access yet.
+GRANT SELECT, INSERT ON public.hosted_design_art TO atlas_runtime;
+GRANT SELECT, INSERT ON public.hosted_design_layouts TO atlas_runtime;
+
+-- Added and retired design pieces (schema 50): an append-only log of pieces an
+-- administrator added or retired, and the permanent marker of the release's
+-- pieces a tenant was seeded with (inserted once, ON CONFLICT DO NOTHING);
+-- their triggers refuse UPDATE, DELETE and TRUNCATE. The backup role has no
+-- access yet.
+GRANT SELECT, INSERT ON public.hosted_design_pieces TO atlas_runtime;
+GRANT SELECT, INSERT ON public.hosted_design_seeds TO atlas_runtime;
+
+-- Frozen design changes (schema 82, DG-323): the four tables above refuse
+-- every insert (their frozen_design triggers), whatever the grant, so the
+-- grants above only read now. design_artwork_folds marks, once per tenant,
+-- that its changes were folded into its default theme; its triggers refuse
+-- UPDATE, DELETE and TRUNCATE. The backup role has no access yet.
+GRANT SELECT, INSERT ON public.design_artwork_folds TO atlas_runtime;
+
+-- Document images (schema 28): asset_bytes holds the bytes of an uploaded
+-- image, inserted with its asset_objects row; asset_uploads stages it for
+-- its uploader's next save of that document. Both are immutable (their
+-- triggers refuse UPDATE and DELETE); the exact_asset_bytes trigger reads
+-- asset_objects with the runtime's own SELECT. The backup role has no
+-- access yet.
+GRANT SELECT, INSERT ON public.asset_bytes TO atlas_runtime;
+GRANT SELECT, INSERT ON public.asset_uploads TO atlas_runtime;
+
+-- Document export records (schema 29): the export-records route inserts one
+-- record row into exports and its rendered parts into export_parts, in the
+-- transaction that writes the record's audit row. Record rows and parts are
+-- immutable (their triggers refuse UPDATE and DELETE); no runtime module
+-- writes an expiring materialization row yet, and no route reads a record
+-- (operators read them). The backup role has no access yet.
+GRANT SELECT, INSERT ON public.exports TO atlas_runtime;
+GRANT SELECT, INSERT ON public.export_parts TO atlas_runtime;
+-- A record's part seal: read only, by the invoker trigger seal_export_part on
+-- every part insert. It is written only by the migration owner's SECURITY
+-- DEFINER trigger commit_export_part_seal when the record's transaction
+-- commits; neither trigger function needs EXECUTE for the runtime.
+GRANT SELECT ON public.export_part_seals TO atlas_runtime;
+
+-- Document Media (schema 32): a Markdown document's Media folders and the
+-- pictures filed in them (server/managed/media-services.mjs). Both tables are
+-- mutable: an upload inserts a picture, a folder is created, renamed, moved
+-- and deleted, a picture renamed, moved and deleted (its Media row only;
+-- asset_objects and asset_bytes are never deleted). UPDATE is granted only
+-- on the columns a rename or move sets (the name, the parent or folder, and
+-- the row version); a row never changes document, root, asset, kind,
+-- creator or creation time. Those column grants also cover the FOR UPDATE
+-- and FOR SHARE row locks the services take; the per-document Media lock is
+-- a transaction advisory lock and needs no grant. The foreign keys to
+-- documents, subjects and asset_objects run with the owner's rights. The
+-- backup role has no access yet.
+GRANT SELECT, INSERT, DELETE ON public.document_folders TO atlas_runtime;
+GRANT UPDATE (name, parent_id, version) ON public.document_folders TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.document_media_items TO atlas_runtime;
+GRANT UPDATE (name, folder_id, version) ON public.document_media_items TO atlas_runtime;
+
+-- Folder publications (schema 37, DG-181): a request or direct publication
+-- of a whole Personal folder to Public. The publication row is inserted and
+-- decided once (approved, rejected or withdrawn); UPDATE is granted only on
+-- the decision columns and the row version, which also covers the FOR
+-- UPDATE lock an approval or decision takes. Its snapshot (folders and
+-- documents) is append-only: inserted with the publication and never
+-- updated or deleted (their triggers refuse both).
+GRANT SELECT, INSERT ON public.folder_publications TO atlas_runtime;
+GRANT UPDATE (status, decision_actor_id, decision_at, decision_comment, version, folders_done, published_count, batch_count, failure_code, failure_position, failure_at, stopped_actor_id, stopped_at) ON public.folder_publications TO atlas_runtime;
+GRANT SELECT, INSERT ON public.folder_publication_folders TO atlas_runtime;
+GRANT SELECT, INSERT ON public.folder_publication_items TO atlas_runtime;
+
+-- Held directory tokens (schema 38, owner decision 2026-10-21): each
+-- signed-in person's delegated Graph refresh token, sealed by the server
+-- (never plain text). Stored at sign-in (an upsert where the later sign-in
+-- wins), replaced when Entra rotates it (sealed, updated_at), and deleted at
+-- sign-out, on Entra's refusal, when its hold ends, and by the
+-- subject_directory_tokens and audit_sign_out_directory_tokens triggers on
+-- every suspension, loss of eligibility and forced sign-out (hence DELETE,
+-- which readiness checks). The row's person never changes. The backup role
+-- has no access.
+GRANT SELECT, INSERT, DELETE ON public.held_directory_tokens TO atlas_runtime;
+GRANT UPDATE (sealed, hold_until, updated_at) ON public.held_directory_tokens TO atlas_runtime;
+
+-- Comments (DG-203): threads, their entries, the people taking part and the
+-- pictures uploaded for entries. Threads change status, anchor and orphan
+-- state (resolve, reopen, re-attach, the re-anchoring revision hook; a
+-- change locks its thread FOR UPDATE); entries are edited and soft-deleted
+-- (body cleared, deleted_at set; an edit or delete locks the entry FOR
+-- UPDATE); participants upsert their read mark and mute. Nothing is deleted
+-- here: rows go only with their document (ON DELETE CASCADE). Pictures are
+-- insert-only. The author marker colour is an UPDATE of subjects, already
+-- granted above. The backup role has no access.
+GRANT SELECT, INSERT ON public.comment_threads TO atlas_runtime;
+GRANT UPDATE (status, resolved_by, resolved_at, resolved_note, resolved_revision_id, anchor, anchor_label, orphaned, orphaned_revision_id, published_anchor, published_anchor_label) ON public.comment_threads TO atlas_runtime;
+GRANT SELECT, INSERT ON public.comment_entries TO atlas_runtime;
+GRANT UPDATE (body, mentions, mention_groups, picture_id, edited_at, deleted_at) ON public.comment_entries TO atlas_runtime;
+GRANT SELECT, INSERT ON public.comment_participants TO atlas_runtime;
+GRANT UPDATE (last_read_at, muted) ON public.comment_participants TO atlas_runtime;
+GRANT SELECT, INSERT ON public.comment_pictures TO atlas_runtime;
+
+-- Search index (DG-245, schema 44): derived text of each document's head
+-- and current publication, upserted (INSERT ... ON CONFLICT DO UPDATE) by
+-- the revision hook, publication and rename in their own transactions, and
+-- inserted by the startup backfill (ON CONFLICT DO NOTHING), which records
+-- its completion in search_index_state. Rows are replaced in place, never
+-- deleted by the server (they go with their document, ON DELETE CASCADE).
+-- `search_text` is generated and never assigned. The runtime needs nothing
+-- on schema `extensions` (pg_trgm): the trigram index serves LIKE without a
+-- function call by the role. The backup role has no access.
+GRANT SELECT, INSERT ON public.document_search_text TO atlas_runtime;
+GRANT UPDATE (revision_id, publication_id, title_text, body_text, extracted, updated_at) ON public.document_search_text TO atlas_runtime;
+GRANT SELECT ON public.search_index_state TO atlas_runtime;
+GRANT UPDATE (backfilled_at) ON public.search_index_state TO atlas_runtime;
+
+-- Comment notifications (DG-210, schema 45): notification_entries keeps its
+-- schema 27 grant (the new columns are covered by it). A person's watch or
+-- mute of an asset is set (INSERT ... ON CONFLICT DO UPDATE) and cleared
+-- (DELETE); their switched-off event kinds are upserted the same way.
+GRANT SELECT, INSERT, DELETE ON public.asset_watches TO atlas_runtime;
+GRANT UPDATE (state, updated_at) ON public.asset_watches TO atlas_runtime;
+GRANT SELECT, INSERT ON public.notification_settings TO atlas_runtime;
+GRANT UPDATE (off_events, updated_at) ON public.notification_settings TO atlas_runtime;
+
+-- Project applications and follows (DG-262, schema 51): an application is
+-- inserted open and decided once (status, decider, time and the decider's
+-- comment, always WHERE status='open'); it is never deleted by the server
+-- (it goes with its project, ON DELETE CASCADE). A follow is inserted
+-- (ON CONFLICT DO NOTHING) and deleted. notification_entries keeps its
+-- schema 27 grant (the new application_id column is covered by it).
+GRANT SELECT, INSERT ON public.project_applications TO atlas_runtime;
+GRANT UPDATE (status, decided_by, decided_at, comment) ON public.project_applications TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.project_follows TO atlas_runtime;
+
+-- Collaboration statistics (DG-217, schema 53): the daily rollup replaces a day's rows
+-- (DELETE then INSERT in one transaction, never UPDATE) and records the day
+-- as rolled up the same way; the activity routes read them. Derived data:
+-- the sources (asset_views, comment_entries, comment_threads, revisions)
+-- keep their own grants and are only read.
+GRANT SELECT, INSERT, DELETE ON public.stats_asset_daily TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.stats_user_daily TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.stats_platform_daily TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.stats_rollup_days TO atlas_runtime;
+
+-- User feedback (DG-308, schema 66): a submission and its screenshot are
+-- inserted once and never deleted; the filing worker claims due rows
+-- (FOR UPDATE SKIP LOCKED, covered by the UPDATE grant) and records each
+-- filing step and the GitHub state in the listed columns. The tenant's
+-- filing settings are inserted once and then updated under their version.
+GRANT SELECT, INSERT ON public.feedback TO atlas_runtime;
+GRANT UPDATE (next_attempt_at, lease_until, attempts, updated_at, screenshot_path, repository, issue_requested_at, status, issue_number, issue_url, last_error, github_checked_at) ON public.feedback TO atlas_runtime;
+GRANT SELECT, INSERT ON public.feedback_screenshots TO atlas_runtime;
+GRANT SELECT, INSERT ON public.feedback_settings TO atlas_runtime;
+GRANT UPDATE (repository, sealed_token, token_hint, updated_by, version, updated_at) ON public.feedback_settings TO atlas_runtime;
+
+-- Feedback fixes announced (DG-309, schema 67): the first start of a release
+-- marks the rows its release note names fixed (once, WHERE fixed_in_version
+-- IS NULL), and a fix notice email claims and, if not sent, releases its
+-- rows. The new feedback-fixed inbox entry is covered by the schema 27 grant
+-- on notification_entries.
+GRANT UPDATE (fixed_in_version, fixed_at, fix_emailed_at, fix_emailed_by) ON public.feedback TO atlas_runtime;
+
+-- Announcement emails (DG-312, schema 70): an announcement, its batches and
+-- an administrator's tests are inserted once and never deleted. A batch is
+-- claimed and finished in the listed columns; an announcement records only
+-- when every batch has left; a test only how it ended.
+GRANT SELECT, INSERT ON public.announcements TO atlas_runtime;
+GRANT UPDATE (sent_at) ON public.announcements TO atlas_runtime;
+GRANT SELECT, INSERT ON public.announcement_batches TO atlas_runtime;
+GRANT UPDATE (status, attempts, addressed, skipped, reason, claimed_by, claimed_at, finished_at) ON public.announcement_batches TO atlas_runtime;
+GRANT SELECT, INSERT ON public.announcement_tests TO atlas_runtime;
+GRANT UPDATE (status) ON public.announcement_tests TO atlas_runtime;
+
+-- Tags (DG-319, schema 77): a document's or folder's tags are replaced in
+-- one transaction (the removed rows DELETEd, the new ones INSERTed); a row
+-- is never updated in place and `tag_key` is generated, never assigned. The
+-- startup step that adopts project-file tags records its end in
+-- tag_adoption_state.
+GRANT SELECT, INSERT, DELETE ON public.document_tags TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.folder_tags TO atlas_runtime;
+GRANT SELECT ON public.tag_adoption_state TO atlas_runtime;
+GRANT UPDATE (adopted_at) ON public.tag_adoption_state TO atlas_runtime;
+
+-- Template versions (DG-228, schema 79): the approval's recorded template
+-- publication, a major template publication's per-story migration
+-- diagnostics and a template proposal's chosen review stories are append-only
+-- records, written by the DG-228 D3 services (story approval, template
+-- publication fan-out, the review-story choice): SELECT and INSERT only, no
+-- UPDATE or DELETE. The two template inbox events are covered by the schema
+-- 27 grant on notification_entries.
+GRANT SELECT, INSERT ON public.story_publication_templates TO atlas_runtime;
+GRANT SELECT, INSERT ON public.template_migration_diagnostics TO atlas_runtime;
+GRANT SELECT, INSERT ON public.template_review_stories TO atlas_runtime;
+
+-- Design records (DG-320, schema 81): the tenant's design defaults (one row
+-- per change, the newest of a kind is current), an approved publication's
+-- as-approved theme publication and a document publication's document
+-- design publication. All three are append-only with immutability triggers,
+-- as the template versions above. INSERT comes with each table's first
+-- writer, and UPDATE and DELETE never; design_defaults is granted below.
+-- DG-321 D2: theme resolution writes the two as-approved records in the
+-- approval's own transaction (server/managed/design-resolution.mjs
+-- `recordApprovalDesigns`): INSERT only; the seal and immutability triggers
+-- refuse every later write.
+GRANT SELECT, INSERT ON public.content_theme_publications TO atlas_runtime;
+GRANT SELECT, INSERT ON public.document_publication_designs TO atlas_runtime;
+-- DG-323 A2: the release seed writes each kind's first design default, as an
+-- administrator, once (server/managed/starter-seed.mjs `seedStarterDesigns`):
+-- INSERT only, the immutability triggers refuse every change and removal.
+-- The Design area's default choice (DG-329) appends further rows the same way.
+GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
+
+-- Invoker CHECK-constraint helpers of the catalog tables (schema 3); the
+-- server's bounded preflight also calls canonical_catalog_json.
+GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;
+GRANT EXECUTE ON FUNCTION public.canonical_catalog_json(jsonb) TO atlas_runtime;
+GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;

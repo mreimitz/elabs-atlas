@@ -1,0 +1,1835 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import pg from "pg";
+import { migrateManaged } from "../migrate-managed.mjs";
+import {
+  FRESH_MIGRATION,
+  MIGRATION_FILES,
+  SUPPORTED_SCHEMA_VERSION,
+  migratedFrom,
+  prefixMigration,
+} from "./migration-expectations.mjs";
+import { buildManagedEngine } from "../build-managed-engine.mjs";
+import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { createBackupStore } from "../../server/managed/backup-store.mjs";
+import {
+  BACKUP_MANIFEST_NAME,
+  createBackupExportServices,
+} from "../../server/managed/backup-export-services.mjs";
+import { createImportServices } from "../../server/managed/import-services.mjs";
+import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
+import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
+import { runBackupCli } from "../backup-managed.mjs";
+import { runNightlyBackup } from "../backup-nightly.mjs";
+
+const url = process.env.ATLAS_DB_TEST_URL,
+  container = process.env.ATLAS_DB_TEST_CONTAINER;
+if (
+  process.env.ATLAS_DB_TEST_HARNESS !== "disposable-v1" ||
+  !/^atlas-storage-test-[a-f0-9-]+$/.test(container ?? "") ||
+  !url?.includes("@127.0.0.1:")
+)
+  throw Error("Disposable harness required");
+const code = (c) => (e) => e.code === c;
+const sha = (b) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
+const denied = (e) => e.code === "42501";
+const grantFile = new URL(
+  "../../infra/azure/sql/30-backup-role.sql",
+  import.meta.url,
+);
+const hasGit = spawnSync("git", ["--version"]).status === 0;
+
+test("nightly backup of every live document as the atlas_backup role against actual PostgreSQL", async () => {
+  const admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  const db = `atlas_backup_${randomUUID().replaceAll("-", "")}`,
+    connection = new URL(url);
+  connection.pathname = `/${db}`;
+  const password = randomBytes(24).toString("hex");
+  const backupUrl = new URL(connection.href);
+  backupUrl.username = "atlas_backup";
+  backupUrl.password = password;
+  let client, store, role, temp, out;
+  const now = Date.now(),
+    tenantId = randomUUID(),
+    group = randomUUID();
+  try {
+    await admin.query(`CREATE DATABASE ${db}`);
+    client = new pg.Client({ connectionString: connection.href });
+    await client.connect();
+    assert.deepEqual(
+      await migrateManaged({ connectionString: connection.href, ssl: false }),
+      FRESH_MIGRATION,
+    );
+    assert.equal(SUPPORTED_SCHEMA_VERSION, FRESH_MIGRATION.version);
+    // The deployment runner creates the role; this suite stands in for it.
+    // The grant file is applied by the migration owner, twice (idempotent).
+    const exists = (
+      await admin.query("SELECT 1 FROM pg_roles WHERE rolname='atlas_backup'")
+    ).rowCount;
+    await admin.query(
+      `${exists ? "ALTER" : "CREATE"} ROLE atlas_backup LOGIN PASSWORD '${password}'`,
+    );
+    const grants = await readFile(grantFile, "utf8");
+    // Its statements create no role, set no password or attribute, and only
+    // grant to or revoke from atlas_backup.
+    const statements = grants
+      .replace(/--.*$/gm, "")
+      .split(";")
+      .map((s) => s.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+    assert.equal(statements.length, 24);
+    for (const s of statements)
+      assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
+    assert.equal(
+      /\b(?:CREATE ROLE|ALTER ROLE|ALTER DEFAULT|PASSWORD|SUPERUSER|BYPASSRLS)\b/i.test(
+        statements.join(" "),
+      ),
+      false,
+    );
+    await client.query(grants);
+    await client.query(grants);
+    role = new pg.Client({ connectionString: backupUrl.href });
+    await role.connect();
+
+    store = createPostgresStore({
+      connectionString: connection.href,
+      ssl: false,
+    });
+    temp = await realpath(await mkdtemp(join(tmpdir(), "atlas-backup-db-")));
+    await buildManagedEngine({ outDir: temp });
+    const engine = await import(
+      pathToFileURL(join(temp, "content-engine.mjs")).href
+    );
+    const settings = {
+      store,
+      tenantId,
+      clock: () => now,
+      contentCompatibility: createContentCompatibility({
+        loadEngine: () => engine,
+      }),
+      catalogCompatibility: createCatalogCompatibility({
+        loadEngine: () => engine,
+      }),
+    };
+    async function person(name) {
+      const s = await store.transaction((tx) =>
+          tx.subjects.upsert({
+            tenantId,
+            objectId: randomUUID(),
+            displayName: name,
+          }),
+        ),
+        session = await store.transaction((tx) =>
+          tx.sessions.create({
+            subjectId: s.id,
+            tokenHash: createHash("sha256").update(randomUUID()).digest("hex"),
+            csrfHash: "b".repeat(64),
+            absoluteExpiresAt: new Date(now + 3600000),
+            idleExpiresAt: new Date(now + 3600000),
+          }),
+        );
+      return {
+        ...s,
+        eligible: true,
+        complete: true,
+        groupIds: [group],
+        verifiedAt: now - 1,
+        expiresAt: now + 600000,
+        writableUntil: now + 600000,
+        identityVersion: "1",
+        sessionId: session.id,
+        sessionVersion: session.version,
+      };
+    }
+    const alice = await person("Alice Example"),
+      bob = await person("Bob"),
+      bob2 = await person("bob"),
+      carol = await person("Carol");
+    const userGrant = (who, role) => ({
+      principal: { tenantId, type: "user", objectId: who.objectId },
+      role,
+    });
+    const fixture = (who) => ({
+      actorId: who.id,
+      action: "fixture",
+      requestId: randomUUID(),
+    });
+    const folder = (name, owner, extra = {}) =>
+      store.transaction(
+        (tx) =>
+          tx.folders.create({
+            name,
+            ownerIds: [owner.id],
+            grants: [userGrant(owner, "folder-owner"), ...(extra.grants ?? [])],
+            tenantId,
+            accessMode: extra.accessMode ?? "restricted",
+            parentId: extra.parentId ?? null,
+            audit: fixture(owner),
+          }),
+        { policyMutation: true },
+      );
+    const personalRoot = (who) =>
+      store.transaction(
+        async (tx) =>
+          (
+            await tx.folders.createPersonalRoot({
+              ownerId: who.id,
+              grants: [userGrant(who, "folder-owner")],
+              tenantId,
+              audit: fixture(who),
+            })
+          ).value,
+        { policyMutation: true },
+      );
+    const platform = await folder("Platform", alice, {
+        grants: [userGrant(bob, "contributor"), userGrant(carol, "reader")],
+      }),
+      data = await folder("Data/Lake", alice, {
+        parentId: platform.id,
+        accessMode: "inherited",
+      }),
+      restricted = await folder("Restricted", alice, { parentId: platform.id }),
+      twin = await folder("platform", carol);
+    const alicePersonal = await personalRoot(alice),
+      bobPersonal = await personalRoot(bob),
+      bob2Personal = await personalRoot(bob2),
+      carolPersonal = await personalRoot(carol);
+    const ideas = await folder("Ideas", alice, {
+        parentId: alicePersonal.id,
+        accessMode: "inherited",
+      }),
+      deep = await folder("Deep", alice, {
+        parentId: ideas.id,
+        accessMode: "inherited",
+      });
+    assert.ok(carolPersonal.id);
+
+    const yaml = (title, extra = "") =>
+      `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a${extra}\nedges: []\n`;
+    const create = (who, f, title, text, extra = {}) =>
+      store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          folderId: f.id,
+          ownerId: who.id,
+          title,
+          kind: extra.kind ?? "diagram",
+          visibility: extra.visibility ?? "shared",
+          catalogSource: extra.catalogSource ?? null,
+          revision: {
+            sourceBytes: Buffer.from(text, "utf8"),
+            actorId: who.id,
+            valid: extra.valid ?? true,
+            schemaVersion: "1",
+            rendererVersion: "fixture",
+          },
+          audit: {
+            actorId: who.id,
+            action: "document.create",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+    const docs = {
+      overview: await create(
+        alice,
+        platform,
+        "Overview",
+        `\ufeff# exact\r\n${yaml("Overview")}# trailing  \r\n`,
+      ),
+      overviewTwin: await create(
+        bob,
+        platform,
+        "Overview",
+        yaml("Overview", "\n  - id: b"),
+      ),
+      lake: await create(alice, data, "Ingest", yaml("Ingest")),
+      secret: await create(
+        alice,
+        restricted,
+        "Secret plan",
+        yaml("Secret plan"),
+      ),
+      twinRoot: await create(carol, twin, "Ingest", yaml("Twin")),
+      bobDraft: await create(
+        bob,
+        platform,
+        "Bob draft",
+        'diagram: "1"\nnodes: [\n  - broken\u0000\n',
+        { visibility: "private", valid: false },
+      ),
+      bobValidDraft: await create(
+        bob,
+        platform,
+        "Bob valid draft",
+        yaml("Bob valid draft"),
+        { visibility: "private" },
+      ),
+      gateway: await create(alice, platform, "Gateway", yaml("Gateway"), {
+        kind: "component",
+      }),
+      vendor: await create(
+        alice,
+        platform,
+        "Vendor parts",
+        "\ufefflambda: {name: Governed Lambda}\r\n",
+        {
+          kind: "catalog-entry",
+          catalogSource: {
+            format: "atlas-catalog-v1",
+            role: "parts",
+            vendor: "acme",
+          },
+        },
+      ),
+      aliceIdea: await create(alice, deep, "Idea", yaml("Idea"), {
+        visibility: "private",
+      }),
+      aliceShared: await create(
+        alice,
+        alicePersonal,
+        "Shared note",
+        yaml("Shared note"),
+      ),
+      aliceComponent: await create(alice, ideas, "Widget", yaml("Widget"), {
+        kind: "component",
+      }),
+      bobNotes: await create(bob, bobPersonal, "Notes", yaml("Notes")),
+      bob2Notes: await create(
+        bob2,
+        bob2Personal,
+        "Notes",
+        yaml("Notes", "\n  - id: c"),
+        { visibility: "private" },
+      ),
+      gone: await create(alice, platform, "Deleted plan", yaml("Deleted plan")),
+    };
+    // Document images (DG-151, owner decision 2026-11-02): a stored image
+    // linked to a revision in that revision's own transaction, as every
+    // upload and image document does.
+    const linkImage = async (tx, revisionId, bytes) => {
+      const objectKey = `image/${randomUUID()}`;
+      const asset = await tx.assets.createValidated({
+        objectKey,
+        contentHash: sha(bytes),
+        byteLength: bytes.byteLength,
+        contentType: "image/png",
+      });
+      await tx.assetBytes.put(objectKey, bytes);
+      await tx.assets.linkRevision(revisionId, asset.id);
+      return asset.id;
+    };
+    const png = () =>
+      Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(48)]);
+    const lakeImage = { bytes: png() };
+    const goneImage = { bytes: png() };
+    // A saved head: the backup exports the current revision, not the first.
+    const savedText = `${yaml("Ingest")}# saved\n`;
+    const saved = await store.transaction(async (tx) => {
+      const d = await tx.documents.get(docs.lake.id);
+      const appended = await tx.documents.append({
+        documentId: d.id,
+        expectedHeadRevisionId: d.headRevisionId,
+        expectedVersion: d.version,
+        revision: {
+          sourceBytes: Buffer.from(savedText, "utf8"),
+          actorId: bob.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: "fixture",
+        },
+        audit: {
+          actorId: bob.id,
+          action: "document.save",
+          requestId: randomUUID(),
+        },
+      });
+      lakeImage.id = await linkImage(
+        tx,
+        appended.headRevisionId,
+        lakeImage.bytes,
+      );
+      return appended;
+    });
+    // The deleted document's head links an image too; it is not exported.
+    await store.transaction(async (tx) => {
+      const d = await tx.documents.get(docs.gone.id);
+      const appended = await tx.documents.append({
+        documentId: d.id,
+        expectedHeadRevisionId: d.headRevisionId,
+        expectedVersion: d.version,
+        revision: {
+          sourceBytes: Buffer.from(`${yaml("Deleted plan")}# saved\n`),
+          actorId: alice.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: "fixture",
+        },
+        audit: {
+          actorId: alice.id,
+          action: "document.save",
+          requestId: randomUUID(),
+        },
+      });
+      goneImage.id = await linkImage(
+        tx,
+        appended.headRevisionId,
+        goneImage.bytes,
+      );
+    });
+    // A tombstoned document is not exported.
+    const softDelete = (d, who) =>
+      store.transaction(
+        async (tx) => {
+          const current = await tx.documents.get(d.id);
+          return tx.documents.softDelete({
+            id: d.id,
+            expectedVersion: current.version,
+            audit: fixture(who),
+          });
+        },
+        { policyMutation: true },
+      );
+    await softDelete(docs.gone, alice);
+
+    // --- Comments (DG-203): a thread with a picture, a mention, a deleted
+    // entry and participants on a shared document, a resolved thread on a
+    // private draft, and a thread on the deleted document (not exported).
+    const picture = Buffer.concat([
+      Buffer.from("89504e470d0a1a0a", "hex"),
+      randomBytes(64),
+    ]);
+    const comment = {
+      lakeThread: randomUUID(),
+      secretThread: randomUUID(),
+      goneThread: randomUUID(),
+      picture: randomUUID(),
+      reply: randomUUID(),
+      tombstone: randomUUID(),
+      note: randomUUID(),
+      gone: randomUUID(),
+    };
+    const pictureKey = `comments/${comment.picture}`;
+    await client.query(
+      "INSERT INTO asset_objects(id,object_key,content_hash,byte_length,content_type,status) VALUES($1,$2,$3,$4,'image/png','validated')",
+      [comment.picture, pictureKey, sha(picture), picture.byteLength],
+    );
+    await client.query(
+      "INSERT INTO asset_bytes(object_key,bytes) VALUES($1,$2)",
+      [pictureKey, picture],
+    );
+    await client.query(
+      "INSERT INTO comment_pictures(asset_id,document_id,uploaded_by) VALUES($1,$2,$3)",
+      [comment.picture, docs.lake.id, alice.id],
+    );
+    const thread = (id, doc, by, extra = "") =>
+      client.query(
+        `INSERT INTO comment_threads(id,document_id,anchor,anchor_label,revision_id,mode,created_by,created_at${extra ? ",status,resolved_by,resolved_at,resolved_note,resolved_revision_id" : ""}) VALUES($1,$2,'{"kind":"element","id":"a"}','Node a',$3,'comment',$4,'2026-10-24T08:00:00.123Z'${extra})`,
+        [id, doc.id, doc.headRevisionId, by.id],
+      );
+    await thread(comment.lakeThread, docs.lake, alice);
+    await thread(
+      comment.secretThread,
+      docs.secret,
+      alice,
+      `,'resolved','${bob.id}','2026-10-24T09:00:00.000Z','Fixed','${docs.secret.headRevisionId}'`,
+    );
+    await thread(comment.goneThread, docs.gone, carol);
+    const entry = (id, threadId, by, body, at, extra = {}) =>
+      client.query(
+        "INSERT INTO comment_entries(id,thread_id,author_id,body,mentions,picture_id,via,created_at,deleted_at) VALUES($1,$2,$3,$4,$5::uuid[],$6,$7,$8,$9)",
+        [
+          id,
+          threadId,
+          by.id,
+          body,
+          extra.mentions ?? [],
+          extra.picture ?? null,
+          extra.via ?? null,
+          at,
+          extra.deletedAt ?? null,
+        ],
+      );
+    await entry(
+      comment.reply,
+      comment.lakeThread,
+      alice,
+      "See the picture, @Bob",
+      "2026-10-24T08:00:01.000Z",
+      { mentions: [bob.id], picture: comment.picture, via: "mcp" },
+    );
+    await entry(
+      comment.tombstone,
+      comment.lakeThread,
+      bob,
+      "",
+      "2026-10-24T08:00:02.000Z",
+      { deletedAt: "2026-10-24T08:30:00.000Z" },
+    );
+    await entry(
+      comment.note,
+      comment.secretThread,
+      alice,
+      "Draft note",
+      "2026-10-24T08:00:03.000Z",
+    );
+    await entry(
+      comment.gone,
+      comment.goneThread,
+      carol,
+      "Deleted document comment",
+      "2026-10-24T08:00:04.000Z",
+    );
+    await client.query(
+      "INSERT INTO comment_participants(thread_id,subject_id,last_read_at,muted) VALUES($1,$2,'2026-10-24T10:00:00.000Z',false),($1,$3,NULL,true)",
+      [comment.lakeThread, alice.id, bob.id],
+    );
+    // Carol holds a colour; her only comment is on the deleted document.
+    await client.query(
+      "UPDATE subjects SET marker_color=CASE WHEN id=$1 THEN 3 ELSE 1 END WHERE id=ANY($2::uuid[])",
+      [alice.id, [alice.id, carol.id]],
+    );
+    // --- Tags (DG-319): a live document with two tags (the second added
+    // first), a team folder and a Personal subfolder with one each, and the
+    // deleted document with one, which is not exported. ---
+    await client.query(
+      "INSERT INTO document_tags(document_id,label,position) VALUES($1,'Customer X',1),($1,'alpha',0),($2,'Gone tag',0)",
+      [docs.lake.id, docs.gone.id],
+    );
+    await client.query(
+      "INSERT INTO folder_tags(folder_id,label,position) VALUES($1,'Platform team',0),($2,'Ideas',0)",
+      [platform.id, ideas.id],
+    );
+
+    const live = async () =>
+      (
+        await client.query(
+          "SELECT d.id, d.kind, d.visibility, d.head_revision_id, r.source_bytes, r.content_hash FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.deleted_at IS NULL ORDER BY d.id",
+        )
+      ).rows;
+    const runRows = async () =>
+      (
+        await client.query(
+          "SELECT * FROM backup_runs ORDER BY completed_at, id",
+        )
+      ).rows;
+    const contentCounts = async () =>
+      (
+        await client.query(
+          "SELECT (SELECT count(*) FROM documents)::int AS documents,(SELECT count(*) FROM revisions)::int AS revisions,(SELECT count(*) FROM audit)::int AS audit,(SELECT count(*) FROM event_outbox)::int AS events,(SELECT epoch FROM policy_state) AS epoch",
+        )
+      ).rows[0];
+
+    // --- The grant is exactly what the backup needs. ---
+    const tableGrants = (
+      await client.query(
+        "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee='atlas_backup' ORDER BY 1,2",
+      )
+    ).rows.map((r) => `${r.table_name}:${r.privilege_type}`);
+    assert.deepEqual(tableGrants, ["backup_runs:INSERT", "backup_runs:SELECT"]);
+    const columnGrants = (
+      await client.query(
+        "SELECT table_name, column_name FROM information_schema.column_privileges WHERE grantee='atlas_backup' AND privilege_type='SELECT' AND table_name<>'backup_runs' ORDER BY 1,2",
+      )
+    ).rows.map((r) => `${r.table_name}.${r.column_name}`);
+    assert.deepEqual(columnGrants, [
+      "asset_bytes.bytes",
+      "asset_bytes.object_key",
+      "asset_objects.byte_length",
+      "asset_objects.content_hash",
+      "asset_objects.content_type",
+      "asset_objects.id",
+      "asset_objects.object_key",
+      "catalog_source_descriptors.document_id",
+      "catalog_source_descriptors.format",
+      "catalog_source_descriptors.role",
+      "catalog_source_descriptors.vendor",
+      "comment_entries.author_id",
+      "comment_entries.body",
+      "comment_entries.created_at",
+      "comment_entries.deleted_at",
+      "comment_entries.edited_at",
+      "comment_entries.id",
+      "comment_entries.mention_groups",
+      "comment_entries.mentions",
+      "comment_entries.picture_id",
+      "comment_entries.thread_id",
+      "comment_entries.via",
+      "comment_participants.last_read_at",
+      "comment_participants.muted",
+      "comment_participants.subject_id",
+      "comment_participants.thread_id",
+      "comment_pictures.asset_id",
+      "comment_pictures.created_at",
+      "comment_pictures.document_id",
+      "comment_pictures.uploaded_by",
+      "comment_threads.anchor",
+      "comment_threads.anchor_label",
+      "comment_threads.created_at",
+      "comment_threads.created_by",
+      "comment_threads.document_id",
+      "comment_threads.id",
+      "comment_threads.mode",
+      "comment_threads.orphaned",
+      "comment_threads.orphaned_revision_id",
+      "comment_threads.patch",
+      "comment_threads.proposal_id",
+      "comment_threads.publication_id",
+      "comment_threads.published_anchor",
+      "comment_threads.published_anchor_label",
+      "comment_threads.resolved_at",
+      "comment_threads.resolved_by",
+      "comment_threads.resolved_note",
+      "comment_threads.resolved_revision_id",
+      "comment_threads.revision_id",
+      "comment_threads.status",
+      "document_tags.document_id",
+      "document_tags.label",
+      "document_tags.position",
+      "document_tags.tag_key",
+      "documents.deleted_at",
+      "documents.folder_id",
+      "documents.head_revision_id",
+      "documents.id",
+      "documents.kind",
+      "documents.owner_id",
+      "documents.title",
+      "documents.visibility",
+      "folder_tags.folder_id",
+      "folder_tags.label",
+      "folder_tags.position",
+      "folder_tags.tag_key",
+      "folders.deleted_at",
+      "folders.id",
+      "folders.name",
+      "folders.parent_id",
+      "folders.personal_owner_id",
+      "hosted_catalog_sources.revision",
+      "hosted_catalog_sources.role",
+      "hosted_catalog_sources.source_text",
+      "hosted_catalog_sources.tenant_id",
+      "hosted_catalog_sources.vendor",
+      "revision_assets.asset_id",
+      "revision_assets.revision_id",
+      "revisions.actor_id",
+      "revisions.content_hash",
+      "revisions.document_id",
+      "revisions.id",
+      "revisions.parent_revision_id",
+      "revisions.source_bytes",
+      "schema_migrations.version",
+      "shared_arrangement_folders.created_at",
+      "shared_arrangement_folders.id",
+      "shared_arrangement_folders.name",
+      "shared_arrangement_folders.parent_id",
+      "shared_arrangement_folders.subject_id",
+      "shared_arrangement_folders.tenant_id",
+      "shared_arrangement_folders.updated_at",
+      "shared_arrangement_folders.version",
+      "shared_placements.area",
+      "shared_placements.basis",
+      "shared_placements.folder_id",
+      "shared_placements.item_id",
+      "shared_placements.item_kind",
+      "shared_placements.placed_at",
+      "shared_placements.subject_id",
+      "subjects.display_name",
+      "subjects.id",
+      "subjects.marker_color",
+      "subjects.tenant_id",
+    ]);
+    assert.equal(
+      (
+        await client.query(
+          "SELECT count(*)::int AS n FROM information_schema.column_privileges WHERE grantee='atlas_backup' AND privilege_type<>'SELECT' AND table_name<>'backup_runs'",
+        )
+      ).rows[0].n,
+      0,
+    );
+    // ...and nothing else: no content writes, no audit, no secrets, no DDL.
+    const before = await contentCounts();
+    for (const sql of [
+      "UPDATE documents SET title='x'",
+      "DELETE FROM documents",
+      "UPDATE revisions SET summary='x'",
+      "DELETE FROM revisions",
+      "TRUNCATE revisions",
+      "INSERT INTO folders(id,name,access_mode,policy_revision) VALUES (gen_random_uuid(),'x','inherited',gen_random_uuid())",
+      `INSERT INTO audit(id,actor_id,action,resource_id,request_id) VALUES (gen_random_uuid(),'${alice.id}','backup.forged',gen_random_uuid(),'r')`,
+      "SELECT * FROM audit LIMIT 1",
+      "SELECT token_hash FROM sessions LIMIT 1",
+      "SELECT * FROM sessions LIMIT 1",
+      "SELECT * FROM api_keys LIMIT 1",
+      "SELECT secret_hash FROM api_keys LIMIT 1",
+      "SELECT * FROM login_attempts LIMIT 1",
+      "SELECT * FROM folder_grants LIMIT 1",
+      "SELECT * FROM folder_owners LIMIT 1",
+      "SELECT * FROM proposals LIMIT 1",
+      "SELECT object_id FROM subjects LIMIT 1",
+      "SELECT suspension_reason FROM subjects LIMIT 1",
+      "SELECT diagnostics FROM revisions LIMIT 1",
+      "SELECT * FROM documents LIMIT 1",
+      "SELECT epoch FROM policy_state FOR SHARE",
+      "UPDATE backup_runs SET document_count=0",
+      "DELETE FROM backup_runs",
+      "TRUNCATE backup_runs",
+      "CREATE TABLE backup_scratch(id int)",
+      "UPDATE schema_migrations SET name='x'",
+      "SELECT * FROM asset_objects LIMIT 1",
+      "SELECT status FROM asset_objects LIMIT 1",
+      "SELECT * FROM asset_uploads LIMIT 1",
+      "INSERT INTO revision_assets(revision_id,asset_id) VALUES (gen_random_uuid(),gen_random_uuid())",
+      "DELETE FROM revision_assets",
+      "UPDATE comment_threads SET status='open'",
+      "DELETE FROM comment_entries",
+      "INSERT INTO comment_participants(thread_id,subject_id) VALUES (gen_random_uuid(),gen_random_uuid())",
+      "UPDATE subjects SET marker_color=0",
+      "SELECT * FROM notification_entries LIMIT 1",
+      // DG-300: the arrangement is read-only for the backup.
+      "UPDATE shared_placements SET area='top'",
+      "DELETE FROM shared_arrangement_folders",
+      `INSERT INTO shared_arrangement_folders(id,tenant_id,subject_id,name) VALUES (gen_random_uuid(),'${tenantId}','${alice.id}','x')`,
+      // DG-319: tags are read-only for the backup, and only these columns.
+      "UPDATE document_tags SET position=0",
+      "DELETE FROM folder_tags",
+      `INSERT INTO document_tags(document_id,label,position) VALUES ('${docs.lake.id}','x',9)`,
+      "SELECT created_at FROM document_tags LIMIT 1",
+      "SELECT * FROM folder_tags LIMIT 1",
+      "SELECT * FROM tag_adoption_state",
+    ])
+      await assert.rejects(role.query(sql), denied, sql);
+    assert.deepEqual(await contentCounts(), before);
+
+    // --- Shared with me arrangements (DG-300, owner decision 2026-11-01). ---
+    // Nobody has arranged anything yet: the export, as atlas_backup, has no
+    // arrangement file and no manifest section (compared with the CLI run
+    // below). Through the service with an in-memory writer, so no run row.
+    const memoryExport = async () => {
+      const files = new Map();
+      const memoryStore = createBackupStore({
+        connectionString: backupUrl.href,
+        ssl: false,
+      });
+      try {
+        await createBackupExportServices({
+          store: memoryStore,
+          tenantId,
+        }).exportBackup({
+          writer: {
+            writeDocument: async (f) => files.set(f.path, Buffer.from(f.bytes)),
+            writeManifest: async (m) => files.set(m.name, Buffer.from(m.bytes)),
+            verify: async () => {},
+          },
+        });
+      } finally {
+        await memoryStore.close();
+      }
+      return files;
+    };
+    const unarranged = await memoryExport();
+    const unarrangedManifest = JSON.parse(
+      unarranged.get(BACKUP_MANIFEST_NAME).toString("utf8"),
+    );
+    assert.equal(
+      Object.hasOwn(unarrangedManifest, "sharedArrangements"),
+      false,
+    );
+    assert.equal(
+      [...unarranged.keys()].some((p) => p.startsWith("shared-arrangements/")),
+      false,
+    );
+    // Alice keeps a folder with one item in it; Bob moved one item into the
+    // "Shared with everyone" group.
+    const arrangement = {
+      folder: randomUUID(),
+      item: randomUUID(),
+      bobItem: randomUUID(),
+      grantRow: randomUUID(),
+    };
+    await client.query(
+      "INSERT INTO shared_arrangement_folders(id,tenant_id,subject_id,name,created_at,updated_at) VALUES($1,$2,$3,'Archive','2026-11-01T09:00:00.000Z','2026-11-01T09:00:00.000Z')",
+      [arrangement.folder, tenantId, alice.id],
+    );
+    await client.query(
+      "INSERT INTO shared_placements(subject_id,item_kind,item_id,area,folder_id,basis,placed_at) VALUES($1,'folder',$2,'folder',$3,ARRAY[$4::uuid],'2026-11-01T09:01:00.000Z'),($5,'folder',$6,'everyone',NULL,'{}','2026-11-01T09:02:00.000Z')",
+      [
+        alice.id,
+        arrangement.item,
+        arrangement.folder,
+        arrangement.grantRow,
+        bob.id,
+        arrangement.bobItem,
+      ],
+    );
+
+    // --- A complete backup through the CLI, as the atlas_backup role. ---
+    const backupEnv = {
+      ATLAS_BACKUP_DATABASE_URL: backupUrl.href,
+      ATLAS_BACKUP_DATABASE_TLS: "disable",
+      ATLAS_BACKUP_TENANT_ID: tenantId,
+    };
+    out = await realpath(await mkdtemp(join(tmpdir(), "atlas-backup-out-")));
+    const report = await runBackupCli({
+      argv: ["--out", "backup"],
+      env: backupEnv,
+      cwd: out,
+    });
+    assert.deepEqual(
+      await contentCounts(),
+      before,
+      "the backup changes no content, audit or policy",
+    );
+    const root = join(out, "backup");
+    const manifestFile = await readFile(join(root, BACKUP_MANIFEST_NAME));
+    const manifest = JSON.parse(manifestFile.toString("utf8"));
+    assert.equal(sha(manifestFile), report.manifestDigest);
+    // Every live head, byte-exact; nothing deleted.
+    const heads = await live();
+    assert.equal(heads.length, Object.keys(docs).length - 1);
+    assert.deepEqual(
+      manifest.items.map((i) => i.documentId).sort(),
+      heads.map((h) => h.id).sort(),
+    );
+    assert.equal(
+      manifest.items.some((i) => i.documentId === docs.gone.id),
+      false,
+    );
+    for (const h of heads) {
+      const item = manifest.items.find((i) => i.documentId === h.id);
+      const bytes = await readFile(join(root, ...item.path.split("/")));
+      assert.ok(bytes.equals(h.source_bytes), item.path);
+      assert.equal(item.contentHash, h.content_hash);
+      assert.equal(item.revisionId, h.head_revision_id);
+      assert.equal(item.byteLength, h.source_bytes.byteLength);
+      assert.equal(item.kind, h.kind);
+      assert.equal(item.visibility, h.visibility);
+    }
+    const deletedBytes = Buffer.from(yaml("Deleted plan"));
+    for (const item of manifest.items)
+      assert.equal(
+        (await readFile(join(root, ...item.path.split("/")))).equals(
+          deletedBytes,
+        ),
+        false,
+      );
+    assert.equal(JSON.stringify(manifest).includes("Deleted plan"), false);
+
+    // Comments: one file per exported document with threads, the picture
+    // byte-exact, every named person and marker colour; nothing of the
+    // deleted document.
+    const commentFile = async (path) =>
+      readFile(join(root, ...path.split("/")));
+    assert.deepEqual(
+      manifest.comments.files.map((f) => f.documentId).sort(),
+      [docs.lake.id, docs.secret.id].sort(),
+    );
+    for (const f of [
+      ...manifest.comments.files,
+      ...manifest.comments.pictures,
+      manifest.comments.people,
+    ]) {
+      const bytes = await commentFile(f.path);
+      assert.equal(sha(bytes), f.contentHash, f.path);
+      assert.equal(bytes.byteLength, f.byteLength, f.path);
+    }
+    const lakeComments = JSON.parse(
+      await commentFile(`comments/${docs.lake.id}.json`),
+    );
+    assert.equal(lakeComments.threads.length, 1);
+    const [lakeThread] = lakeComments.threads;
+    assert.equal(lakeThread.id, comment.lakeThread);
+    assert.deepEqual(lakeThread.anchor, { id: "a", kind: "element" });
+    assert.equal(lakeThread.createdAt, "2026-10-24T08:00:00.123Z");
+    assert.deepEqual(
+      lakeThread.entries.map((e) => [e.id, e.body, e.deletedAt]),
+      [
+        [comment.reply, "See the picture, @Bob", null],
+        [comment.tombstone, "", "2026-10-24T08:30:00.000Z"],
+      ],
+    );
+    assert.deepEqual(lakeThread.entries[0].mentions, [bob.id]);
+    assert.equal(lakeThread.entries[0].pictureId, comment.picture);
+    assert.equal(lakeThread.entries[0].via, "mcp");
+    assert.deepEqual(
+      lakeThread.participants.map((x) => [x.subjectId, x.muted]),
+      [
+        [alice.id, false],
+        [bob.id, true],
+      ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    );
+    const secretComments = JSON.parse(
+      await commentFile(`comments/${docs.secret.id}.json`),
+    );
+    assert.equal(secretComments.threads[0].status, "resolved");
+    assert.equal(secretComments.threads[0].resolvedBy, bob.id);
+    assert.equal(secretComments.threads[0].resolvedNote, "Fixed");
+    assert.deepEqual(manifest.comments.pictures, [
+      {
+        path: `comments/pictures/${comment.picture}.png`,
+        pictureId: comment.picture,
+        documentId: docs.lake.id,
+        uploadedBy: alice.id,
+        createdAt: manifest.comments.pictures[0].createdAt,
+        contentType: "image/png",
+        contentHash: sha(picture),
+        byteLength: picture.byteLength,
+      },
+    ]);
+    assert.ok(
+      (await commentFile(`comments/pictures/${comment.picture}.png`)).equals(
+        picture,
+      ),
+    );
+    const people = JSON.parse(await commentFile("comments/people.json")).people;
+    assert.deepEqual(
+      people,
+      [
+        { id: alice.id, displayName: "Alice Example", markerColor: 3 },
+        { id: bob.id, displayName: "Bob", markerColor: null },
+        { id: carol.id, displayName: "Carol", markerColor: 1 },
+      ].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+    for (const f of manifest.comments.files)
+      assert.equal(
+        (await commentFile(f.path)).includes("Deleted document comment"),
+        false,
+      );
+    assert.equal(
+      manifestFile.includes("See the picture"),
+      false,
+      "the manifest holds no comment text",
+    );
+
+    // Shared with me arrangements: one file per person, byte-checked against
+    // the manifest, which names no folder.
+    assert.deepEqual(
+      manifest.sharedArrangements.files.map((f) => f.subjectId).sort(),
+      [alice.id, bob.id].sort(),
+    );
+    assert.deepEqual(manifest.sharedArrangements.scope, {
+      folders: "current",
+      placements: "as-stored",
+      restore: "not-supported",
+    });
+    for (const f of manifest.sharedArrangements.files) {
+      assert.equal(f.path, `shared-arrangements/${f.subjectId}.json`);
+      const bytes = await commentFile(f.path);
+      assert.equal(sha(bytes), f.contentHash, f.path);
+      assert.equal(bytes.byteLength, f.byteLength, f.path);
+    }
+    assert.deepEqual(
+      JSON.parse(await commentFile(`shared-arrangements/${alice.id}.json`)),
+      {
+        format: "atlas-backup-shared-arrangement",
+        formatVersion: 1,
+        person: { id: alice.id, displayName: "Alice Example" },
+        folders: [
+          {
+            id: arrangement.folder,
+            parentId: null,
+            name: "Archive",
+            version: 1,
+            createdAt: "2026-11-01T09:00:00.000Z",
+            updatedAt: "2026-11-01T09:00:00.000Z",
+          },
+        ],
+        placements: [
+          {
+            itemKind: "folder",
+            itemId: arrangement.item,
+            area: "folder",
+            folderId: arrangement.folder,
+            basis: [arrangement.grantRow],
+            placedAt: "2026-11-01T09:01:00.000Z",
+          },
+        ],
+      },
+    );
+    const bobArrangement = JSON.parse(
+      await commentFile(`shared-arrangements/${bob.id}.json`),
+    );
+    assert.deepEqual(bobArrangement.folders, []);
+    assert.deepEqual(bobArrangement.placements, [
+      {
+        itemKind: "folder",
+        itemId: arrangement.bobItem,
+        area: "everyone",
+        folderId: null,
+        basis: [],
+        placedAt: "2026-11-01T09:02:00.000Z",
+      },
+    ]);
+    assert.equal(manifestFile.includes("Archive"), false);
+    // Tags: one file, byte-checked against the manifest, which holds no tag
+    // text; labels in their stored spelling and order; nothing of the
+    // deleted document.
+    const tagFile = await commentFile("tags/tags.json");
+    assert.deepEqual(manifest.tags, {
+      scope: {
+        documents: "live",
+        folders: "live",
+        order: "as-stored",
+        restore: "not-supported",
+      },
+      documentCount: 1,
+      folderCount: 2,
+      tagCount: 4,
+      files: [
+        {
+          path: "tags/tags.json",
+          documentCount: 1,
+          folderCount: 2,
+          tagCount: 4,
+          contentHash: sha(tagFile),
+          byteLength: tagFile.byteLength,
+        },
+      ],
+    });
+    const byId = (entries) =>
+      Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
+    assert.deepEqual(JSON.parse(tagFile), {
+      format: "atlas-backup-tags",
+      formatVersion: 1,
+      documents: { [docs.lake.id]: ["alpha", "Customer X"] },
+      folders: byId([
+        [platform.id, ["Platform team"]],
+        [ideas.id, ["Ideas"]],
+      ]),
+    });
+    assert.equal(tagFile.includes("Gone tag"), false);
+    assert.equal(manifestFile.includes("Customer X"), false);
+    assert.equal(report.tagFileCount, 1);
+    // Without the arrangement the manifest is exactly the one from before
+    // anyone arranged anything: only the section and its bytes differ.
+    {
+      const { sharedArrangements, ...rest } = manifest;
+      assert.deepEqual(
+        {
+          ...rest,
+          totalBytes:
+            rest.totalBytes -
+            sharedArrangements.files.reduce((n, f) => n + f.byteLength, 0),
+        },
+        unarrangedManifest,
+      );
+    }
+    const at = (d) => manifest.items.find((i) => i.documentId === d.id);
+    // Document images: the image the saved head links, byte-exact, beside
+    // its document's text; nothing of the deleted document, and no image
+    // that only a comment uses.
+    assert.equal(manifest.scope.assets, "head-revision-images");
+    assert.deepEqual(manifest.documentImages.files, [
+      {
+        path: `document-images/${docs.lake.id}/${lakeImage.id}.png`,
+        documentId: docs.lake.id,
+        documentPath: at(docs.lake).path,
+        assetId: lakeImage.id,
+        contentType: "image/png",
+        contentHash: sha(lakeImage.bytes),
+        byteLength: lakeImage.bytes.byteLength,
+      },
+    ]);
+    assert.equal(manifest.documentImages.imageCount, 1);
+    assert.ok(
+      (
+        await commentFile(`document-images/${docs.lake.id}/${lakeImage.id}.png`)
+      ).equals(lakeImage.bytes),
+    );
+    assert.equal(report.documentImageCount, 1);
+    assert.equal(JSON.stringify(manifest).includes(goneImage.id), false);
+    assert.match(saved.headRevisionId, /^[0-9a-f-]{36}$/);
+    assert.equal(at(docs.lake).revisionId, saved.headRevisionId);
+    assert.notEqual(saved.headRevisionId, docs.lake.headRevisionId);
+    assert.equal(
+      (await readFile(join(root, ...at(docs.lake).path.split("/")))).toString(
+        "utf8",
+      ),
+      savedText,
+    );
+    // Layout: team and Personal areas, each with kind roots.
+    const short = (p) => p.id.slice(0, 8);
+    // Same title in one folder: the lower document ID keeps the plain name.
+    const [first, second] = [docs.overview, docs.overviewTwin].sort((x, y) =>
+      x.id < y.id ? -1 : 1,
+    );
+    assert.equal(at(first).path, "team/diagrams/Platform/Overview.yaml");
+    assert.equal(
+      at(second).path,
+      `team/diagrams/Platform/Overview-${second.id.slice(0, 8)}.yaml`,
+    );
+    assert.deepEqual(at(second).pathAdjustments, ["collision"]);
+    assert.equal(
+      at(docs.lake).path,
+      "team/diagrams/Platform/Data-Lake/Ingest.yaml",
+    );
+    assert.equal(
+      at(docs.secret).path,
+      "team/diagrams/Platform/Restricted/Secret plan.yaml",
+    );
+    assert.equal(
+      at(docs.twinRoot).path,
+      `team/diagrams/platform-${twin.id.slice(0, 8)}/Ingest.yaml`,
+    );
+    assert.equal(
+      at(docs.gateway).path,
+      "team/components/Platform/Gateway.yaml",
+    );
+    assert.equal(
+      at(docs.vendor).path,
+      "team/catalog/Platform/Vendor parts.yaml",
+    );
+    assert.deepEqual(at(docs.vendor).catalogSource, {
+      format: "atlas-catalog-v1",
+      role: "parts",
+      vendor: "acme",
+    });
+    // Private drafts of everyone, also in team folders, marked in the manifest.
+    assert.equal(
+      at(docs.bobDraft).path,
+      "team/diagrams/Platform/Bob draft.yaml",
+    );
+    assert.equal(at(docs.bobDraft).visibility, "private");
+    assert.deepEqual(at(docs.bobDraft).owner, {
+      id: bob.id,
+      displayName: "Bob",
+    });
+    assert.deepEqual(at(docs.bobDraft).author, {
+      id: bob.id,
+      displayName: "Bob",
+    });
+    assert.deepEqual(at(docs.lake).author, {
+      id: alice.id,
+      displayName: "Alice Example",
+    });
+    const aliceArea = `personal/Alice Example-${short(alice)}`;
+    assert.equal(
+      at(docs.aliceIdea).path,
+      `${aliceArea}/diagrams/Ideas/Deep/Idea.yaml`,
+    );
+    assert.equal(at(docs.aliceIdea).visibility, "private");
+    assert.deepEqual(
+      at(docs.aliceIdea).folderPath.map((f) => f.name),
+      ["Personal", "Ideas", "Deep"],
+    );
+    assert.equal(
+      at(docs.aliceShared).path,
+      `${aliceArea}/diagrams/Shared note.yaml`,
+    );
+    assert.equal(
+      at(docs.aliceComponent).path,
+      `${aliceArea}/components/Ideas/Widget.yaml`,
+    );
+    assert.equal(
+      at(docs.aliceComponent).importPath,
+      "components/Ideas/Widget.yaml",
+    );
+    assert.equal(
+      at(docs.bobNotes).path,
+      `personal/Bob-${short(bob)}/diagrams/Notes.yaml`,
+    );
+    assert.equal(
+      at(docs.bob2Notes).path,
+      `personal/bob-${short(bob2)}/diagrams/Notes.yaml`,
+    );
+    assert.deepEqual(
+      manifest.areas.map((a) => [a.path, a.kind, a.documentCount]),
+      [
+        [aliceArea, "personal", 3],
+        [`personal/Bob-${short(bob)}`, "personal", 1],
+        [`personal/bob-${short(bob2)}`, "personal", 1],
+        ["team", "team", 9],
+      ],
+    );
+    assert.equal(manifest.privateDraftCount, 4);
+    assert.equal(manifest.sourceSchemaVersion, SUPPORTED_SCHEMA_VERSION);
+    assert.equal(manifest.tenantId, tenantId);
+    // The run row: recorded once, after the files, matching the report.
+    const rows = await runRows();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].id, report.runId);
+    assert.equal(rows[0].tenant_id, tenantId);
+    assert.equal(rows[0].document_count, heads.length);
+    assert.equal(rows[0].total_bytes, String(report.totalBytes));
+    assert.equal(rows[0].manifest_digest, report.manifestDigest);
+    assert.equal(rows[0].format_version, 1);
+    assert.equal(rows[0].source_schema_version, SUPPORTED_SCHEMA_VERSION);
+    assert.equal(new Date(rows[0].started_at).toISOString(), report.startedAt);
+    assert.ok(rows[0].completed_at >= rows[0].started_at);
+    // The CLI wrote a directory: recorded as such, without a commit.
+    assert.equal(rows[0].destination, "directory");
+    assert.equal(rows[0].git_commit, null);
+    assert.deepEqual(
+      [report.destination, report.gitCommit],
+      ["directory", null],
+    );
+    // The database enforces where a backup went: git needs a commit object
+    // ID, a directory has none, and nothing else is a destination.
+    const forged = (destination, commit) =>
+      client.query(
+        "INSERT INTO backup_runs(id,tenant_id,started_at,document_count,total_bytes,manifest_digest,format_version,source_schema_version,destination,git_commit) VALUES($1,$2,clock_timestamp(),0,0,$3,1,13,$4,$5)",
+        [
+          randomUUID(),
+          tenantId,
+          `sha256:${"0".repeat(64)}`,
+          destination,
+          commit,
+        ],
+      );
+    for (const [destination, commit] of [
+      ["git", null],
+      ["git", "abc"],
+      ["git", "A".repeat(40)],
+      ["directory", "a".repeat(40)],
+      ["s3", null],
+    ])
+      await assert.rejects(
+        forged(destination, commit),
+        (e) => e.code === "23514",
+        `${destination} ${commit}`,
+      );
+    assert.equal((await runRows()).length, 1);
+    // Run rows are immutable, even for the migration owner.
+    await assert.rejects(
+      client.query("UPDATE backup_runs SET document_count=0"),
+      (e) => e.code === "23514",
+    );
+    await assert.rejects(
+      client.query("DELETE FROM backup_runs"),
+      (e) => e.code === "23514",
+    );
+    await assert.rejects(
+      client.query("TRUNCATE backup_runs"),
+      (e) => e.code === "23514",
+    );
+    // The runtime role needs no grant on it: a least-privilege runtime role
+    // (as the other suites model it) without any privilege on backup_runs is
+    // ready and cannot read the run rows.
+    assert.equal(await store.ready(), true);
+    const runtimeRole = `atlas_backup_runtime_${randomUUID().replaceAll("-", "")}`,
+      runtimePassword = randomBytes(24).toString("hex");
+    await admin.query(
+      `CREATE ROLE ${runtimeRole} LOGIN PASSWORD '${runtimePassword}'`,
+    );
+    const runtimeUrl = new URL(connection.href);
+    runtimeUrl.username = runtimeRole;
+    runtimeUrl.password = runtimePassword;
+    const runtime = createPostgresStore({
+      connectionString: runtimeUrl.href,
+      ssl: false,
+    });
+    try {
+      for (const sql of [
+        `GRANT USAGE ON SCHEMA public TO ${runtimeRole}`,
+        `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
+        `REVOKE INSERT,UPDATE,DELETE ON document_manifest_seals,revision_manifest_seals,publication_manifest_seals,proposal_manifest_seals,review_approval_receipts,schema_migrations FROM ${runtimeRole}`,
+        `REVOKE ALL ON backup_runs FROM ${runtimeRole}`,
+        `GRANT EXECUTE ON FUNCTION valid_catalog_descriptor(text,text),canonical_catalog_json(jsonb),valid_catalog_metadata(jsonb) TO ${runtimeRole}`,
+      ])
+        await client.query(sql);
+      assert.equal(await runtime.ready(), true);
+      assert.equal(
+        (
+          await client.query(
+            "SELECT has_table_privilege($1,'public.backup_runs','SELECT') AS granted",
+            [runtimeRole],
+          )
+        ).rows[0].granted,
+        false,
+      );
+    } finally {
+      await runtime.close();
+      await client.query(`DROP OWNED BY ${runtimeRole}`);
+      await admin.query(`DROP ROLE ${runtimeRole}`);
+    }
+
+    // --- Limits fail the whole run without a run row or any file. ---
+    await assert.rejects(
+      runBackupCli({
+        argv: ["--out", "limited"],
+        env: {
+          ...backupEnv,
+          ATLAS_BACKUP_MAX_DOCUMENTS: String(heads.length - 1),
+        },
+        cwd: out,
+      }),
+      code("backup-capacity-exceeded"),
+    );
+    await assert.rejects(
+      runBackupCli({
+        argv: ["--out", "limited"],
+        env: { ...backupEnv, ATLAS_BACKUP_MAX_BYTES: "100" },
+        cwd: out,
+      }),
+      code("backup-capacity-exceeded"),
+    );
+    assert.equal((await readdir(out)).includes("limited"), false);
+    assert.equal((await runRows()).length, 1);
+    // A failure after files were written (verification) records no run either.
+    const backupStore = createBackupStore({
+      connectionString: backupUrl.href,
+      ssl: false,
+    });
+    try {
+      const services = createBackupExportServices({
+        store: backupStore,
+        tenantId,
+      });
+      await assert.rejects(
+        services.exportBackup({
+          writer: {
+            writeDocument: async () => {},
+            writeManifest: async () => {},
+            verify: async () => {
+              throw Object.assign(new Error("tampered"), {
+                code: "verify-failed",
+              });
+            },
+          },
+        }),
+        code("verify-failed"),
+      );
+      assert.equal((await runRows()).length, 1);
+      // Another tenant's backup credential configuration is refused.
+      await assert.rejects(
+        createBackupExportServices({
+          store: backupStore,
+          tenantId: randomUUID(),
+        }).exportBackup({
+          writer: {
+            writeDocument: async () => {},
+            writeManifest: async () => {},
+            verify: async () => {},
+          },
+        }),
+        code("backup-inconsistent"),
+      );
+      // The snapshot fixes the plan: a save and a delete committed after it
+      // do not change this run, whose bytes come from immutable revisions.
+      const captured = [];
+      let hook = async () => {
+        hook = async () => {};
+        await store.transaction(async (tx) => {
+          const d = await tx.documents.get(docs.overview.id);
+          return tx.documents.append({
+            documentId: d.id,
+            expectedHeadRevisionId: d.headRevisionId,
+            expectedVersion: d.version,
+            revision: {
+              sourceBytes: Buffer.from(yaml("Overview after snapshot")),
+              actorId: alice.id,
+              valid: true,
+              schemaVersion: "1",
+              rendererVersion: "fixture",
+            },
+            audit: {
+              actorId: alice.id,
+              action: "document.save",
+              requestId: randomUUID(),
+            },
+          });
+        });
+        await softDelete(docs.secret, alice);
+      };
+      const hooked = createBackupExportServices({
+        store: {
+          snapshot: (fn) => backupStore.snapshot(fn),
+          read: async (fn) => (await hook(), backupStore.read(fn)),
+          write: (fn) => backupStore.write(fn),
+        },
+        tenantId,
+      });
+      const snapshotExport = await hooked.exportBackup({
+        writer: {
+          writeDocument: async (f) => captured.push(f),
+          writeManifest: async () => {},
+          verify: async () => {},
+        },
+      });
+      // An export alone records nothing; recording is a separate step.
+      assert.equal((await runRows()).length, 1);
+      const snapshotReport = await hooked.recordRun({
+        exported: snapshotExport,
+        destination: "directory",
+      });
+      assert.equal(snapshotReport.documentCount, heads.length);
+      const overview = captured.find((f) => f.path === at(docs.overview).path);
+      assert.ok(
+        overview.bytes.equals(
+          heads.find((h) => h.id === docs.overview.id).source_bytes,
+        ),
+      );
+      assert.ok(captured.some((f) => f.path === at(docs.secret).path));
+      assert.equal((await runRows()).length, 2);
+    } finally {
+      await backupStore.close();
+    }
+
+    // --- Restore with the existing dry-run-first import into empty folders. ---
+    const imports = createImportServices(settings);
+    const restoreArea = async (area, into) => {
+      const base = join(root, ...area.split("/"));
+      const files = [];
+      const walk = async (dir, prefix) => {
+        for (const e of await readdir(dir, { withFileTypes: true }))
+          if (e.isDirectory())
+            await walk(join(dir, e.name), `${prefix}${e.name}/`);
+          else
+            files.push({
+              path: `${prefix}${e.name}`,
+              bytes: new Uint8Array(await readFile(join(dir, e.name))),
+            });
+      };
+      await walk(base, "");
+      const request = {
+        actor: alice,
+        folderId: into.id,
+        items: files,
+        requestId: randomUUID(),
+      };
+      const plan = await imports.preview(request);
+      const applied = await imports.apply({
+        ...request,
+        requestId: randomUUID(),
+        expectedPlanDigest: plan.planDigest,
+      });
+      return { files, plan, applied };
+    };
+    const restoredTeam = await folder("Restored team", alice);
+    const team = await restoreArea("team", restoredTeam);
+    const teamItems = manifest.items.filter((i) => i.area === "team");
+    assert.equal(team.files.length, teamItems.length);
+    for (const item of teamItems) {
+      const result = team.applied.items.find(
+        (i) => i.sourcePath === item.importPath,
+      );
+      assert.equal(result.result, "created", item.importPath);
+      const restored = (
+        await client.query(
+          "SELECT d.kind, d.visibility, d.owner_id, d.folder_id, r.source_bytes FROM revisions r JOIN documents d ON d.id=r.document_id WHERE r.id=$1",
+          [result.revisionId],
+        )
+      ).rows[0];
+      // Bytes always survive.
+      assert.ok(
+        Buffer.from(restored.source_bytes).equals(
+          await readFile(join(root, ...item.path.split("/"))),
+        ),
+        item.path,
+      );
+      // Kinds survive for diagrams and components; catalog documents come
+      // back as diagrams (the import has no catalog path).
+      assert.equal(
+        restored.kind,
+        item.kind === "catalog-entry" ? "diagram" : item.kind,
+        item.path,
+      );
+      // What the import cannot restore: everything lands flat in the one
+      // target folder, owned by the importing operator, shared when the
+      // content compiles and the operator's private draft otherwise,
+      // whatever the original owner, folder and visibility were.
+      assert.equal(restored.folder_id, restoredTeam.id);
+      assert.equal(restored.owner_id, alice.id);
+    }
+    const restoredOf = (d) =>
+      team.applied.items.find((i) => i.sourcePath === at(d).importPath);
+    // Bob's valid private draft becomes shared content of the operator.
+    assert.equal(restoredOf(docs.bobValidDraft).disposition, "shared");
+    assert.equal(restoredOf(docs.bobDraft).disposition, "private-draft");
+    // A Personal area restores from its own directory, kinds included.
+    const restoredPersonal = await folder("Restored personal", alice);
+    const personal = await restoreArea(aliceArea, restoredPersonal);
+    assert.deepEqual(
+      personal.applied.items
+        .map((i) => [i.sourcePath, i.result, i.kind])
+        .sort(),
+      [
+        ["components/Ideas/Widget.yaml", "created", "component"],
+        ["diagrams/Ideas/Deep/Idea.yaml", "created", "diagram"],
+        ["diagrams/Shared note.yaml", "created", "diagram"],
+      ],
+    );
+
+    // --- The nightly job end to end: export as atlas_backup, git over file://. ---
+    if (hasGit) {
+      const remote = join(out, "remote.git"),
+        work = join(out, "work");
+      await mkdir(work, { mode: 0o700 });
+      execFileSync(
+        "git",
+        ["-c", "init.defaultBranch=main", "init", "--quiet", "--bare", remote],
+        {
+          env: { PATH: process.env.PATH, HOME: out, GIT_CONFIG_NOSYSTEM: "1" },
+        },
+      );
+      const nightlyEnv = {
+        ...backupEnv,
+        ATLAS_BACKUP_GIT_URL: `file://${remote}`,
+        PATH: process.env.PATH,
+      };
+      const ls = (rev = "main") =>
+        execFileSync(
+          "git",
+          ["--git-dir", remote, "ls-tree", "-r", "--name-only", rev],
+          { encoding: "utf8" },
+        )
+          .trim()
+          .split("\n");
+      const remoteHead = () =>
+        execFileSync("git", ["--git-dir", remote, "rev-parse", "main"], {
+          encoding: "utf8",
+        }).trim();
+      // file:// remotes exist only for tests: the environment alone is refused.
+      await assert.rejects(
+        runNightlyBackup({ env: nightlyEnv, deps: { tmpRoot: work } }),
+        code("git-url-invalid"),
+      );
+      const nightly = () =>
+        runNightlyBackup({
+          env: nightlyEnv,
+          deps: { tmpRoot: work, allowFileRemote: true },
+        });
+      const rowsBefore = (await runRows()).length;
+      const lastRow = async () => (await runRows()).at(-1);
+      const first = await nightly();
+      assert.equal(first.backup, "pushed");
+      const pushedSecret = (await live()).length;
+      // The live heads, the manifest, the comment files (the lake's thread
+      // file, its picture and the people file; the secret draft's comments
+      // left with the draft), Alice's and Bob's arrangement files, the
+      // image the lake's head links and the tags file (DG-319).
+      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1);
+      assert.deepEqual(
+        ls().filter((p) => p.startsWith("tags/")),
+        ["tags/tags.json"],
+      );
+      assert.deepEqual(
+        ls()
+          .filter((p) => p.startsWith("shared-arrangements/"))
+          .sort(),
+        [alice.id, bob.id].sort().map((s) => `shared-arrangements/${s}.json`),
+      );
+      assert.deepEqual(
+        ls()
+          .filter((p) => p.startsWith("comments/"))
+          .sort(),
+        [
+          `comments/${docs.lake.id}.json`,
+          "comments/people.json",
+          `comments/pictures/${comment.picture}.png`,
+        ],
+      );
+      assert.deepEqual(
+        ls().filter((p) => p.startsWith("document-images/")),
+        [`document-images/${docs.lake.id}/${lakeImage.id}.png`],
+      );
+      assert.equal(
+        ls().includes(at(docs.secret).path),
+        false,
+        "deleted after the snapshot test",
+      );
+      // Recorded last, as a git backup naming the pushed remote head.
+      assert.equal((await runRows()).length, rowsBefore + 1);
+      assert.deepEqual(
+        await lastRow().then((r) => [r.id, r.destination, r.git_commit]),
+        [first.runId, "git", remoteHead()],
+      );
+      assert.equal(first.gitCommit, remoteHead());
+      const unchanged = await nightly();
+      assert.deepEqual(
+        [unchanged.backup, unchanged.commit],
+        ["unchanged", null],
+      );
+      // An unchanged backup is recorded with the confirmed existing head.
+      assert.deepEqual(
+        await lastRow().then((r) => [r.id, r.destination, r.git_commit]),
+        [unchanged.runId, "git", remoteHead()],
+      );
+      await softDelete(docs.bobNotes, bob);
+      const third = await nightly();
+      assert.equal(third.backup, "pushed");
+      assert.equal(ls().includes(at(docs.bobNotes).path), false);
+      assert.ok(
+        ls("main~1").includes(at(docs.bobNotes).path),
+        "history keeps it",
+      );
+      assert.equal((await lastRow()).git_commit, remoteHead());
+      // A rejected push leaves no row: the export ran, the push failed.
+      const hook = join(remote, "hooks", "pre-receive");
+      await writeFile(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      await softDelete(docs.bob2Notes, bob2);
+      const head = remoteHead(),
+        recorded = (await runRows()).length;
+      await assert.rejects(nightly(), code("git-push-rejected"));
+      assert.equal(remoteHead(), head);
+      assert.equal((await runRows()).length, recorded);
+      // Every successful run, changed or not, recorded exactly one row.
+      assert.equal(recorded, rowsBefore + 3);
+      assert.deepEqual(await readdir(work), []);
+    }
+
+    // --- GitHub #16: a folder in the Trash is not exported. Deleting a
+    // folder moves it, its subfolders and their documents to the Trash; the
+    // backup leaves all of it out, and it does not count against the folder
+    // limit (a backup of exactly the live folders still runs).
+    const retired = await folder("Retired", alice),
+      retiredInside = await folder("Old", alice, {
+        parentId: retired.id,
+        accessMode: "inherited",
+      });
+    const retiredDocs = [
+      await create(alice, retired, "Retired plan", yaml("Retired plan")),
+      await create(alice, retiredInside, "Old plan", yaml("Old plan")),
+    ];
+    // Their tags stay in the database for a restore, but not in the backup.
+    await client.query(
+      "INSERT INTO folder_tags(folder_id,label,position) VALUES($1,'Retired tag',0),($2,'Old tag',0)",
+      [retired.id, retiredInside.id],
+    );
+    await client.query(
+      "INSERT INTO document_tags(document_id,label,position) VALUES($1,'Retired doc tag',0)",
+      [retiredDocs[0].id],
+    );
+    await store.transaction(
+      async (tx) => {
+        for (const d of retiredDocs) {
+          const current = await tx.documents.get(d.id);
+          await tx.documents.softDelete({
+            id: d.id,
+            expectedVersion: current.version,
+            withFolderId: retired.id,
+            audit: { ...fixture(alice), action: "document.delete" },
+          });
+        }
+        await tx.folders.trash({
+          rootId: retired.id,
+          ids: [retired.id, retiredInside.id],
+          documentIds: retiredDocs.map((d) => d.id),
+          actorId: alice.id,
+          audit: { ...fixture(alice), action: "folder.delete" },
+        });
+      },
+      { policyMutation: true },
+    );
+    const trashedIds = new Set([retired.id, retiredInside.id]);
+    const liveFolders = Number(
+      (
+        await client.query(
+          "SELECT count(*) AS n FROM folders WHERE deleted_at IS NULL",
+        )
+      ).rows[0].n,
+    );
+    const afterTrash = new Map();
+    const trashStore = createBackupStore({
+      connectionString: backupUrl.href,
+      ssl: false,
+    });
+    try {
+      await createBackupExportServices({
+        store: trashStore,
+        tenantId,
+        limits: { maxFolders: liveFolders },
+      }).exportBackup({
+        writer: {
+          writeDocument: async (f) =>
+            afterTrash.set(f.path, Buffer.from(f.bytes)),
+          writeManifest: async (m) =>
+            afterTrash.set(m.name, Buffer.from(m.bytes)),
+          verify: async () => {},
+        },
+      });
+    } finally {
+      await trashStore.close();
+    }
+    const trashManifest = JSON.parse(
+      afterTrash.get(BACKUP_MANIFEST_NAME).toString("utf8"),
+    );
+    assert.deepEqual(
+      trashManifest.items.map((i) => i.documentId).sort(),
+      (await live()).map((h) => h.id).sort(),
+    );
+    for (const item of trashManifest.items) {
+      assert.equal(trashedIds.has(item.folderId), false, item.path);
+      assert.equal(
+        item.folderPath.some((f) => trashedIds.has(f.id)),
+        false,
+        item.path,
+      );
+    }
+    assert.equal(
+      [...afterTrash.keys()].some(
+        (p) => p.includes("Retired") || p.includes("Old plan"),
+      ),
+      false,
+    );
+    const trashTags = JSON.parse(afterTrash.get("tags/tags.json"));
+    assert.equal(
+      (
+        await client.query(
+          "SELECT count(*)::int AS n FROM folder_tags WHERE folder_id=ANY($1::uuid[])",
+          [[...trashedIds]],
+        )
+      ).rows[0].n,
+      2,
+    );
+    for (const trashed of trashedIds)
+      assert.equal(Object.hasOwn(trashTags.folders, trashed), false);
+    assert.equal(Object.hasOwn(trashTags.documents, retiredDocs[0].id), false);
+    assert.deepEqual(trashTags.folders[platform.id], ["Platform team"]);
+    assert.deepEqual(trashTags.documents[docs.lake.id], [
+      "alpha",
+      "Customer X",
+    ]);
+    // The export without the Trash still restores: the team area imports.
+    const trashTeam = [...afterTrash]
+      .filter(([p]) => p.startsWith("team/"))
+      .map(([p, bytes]) => ({
+        path: p.slice("team/".length),
+        bytes: new Uint8Array(bytes),
+      }));
+    assert.ok(trashTeam.length > 0);
+    const trashInto = await folder("Restored after trash", alice);
+    const trashRequest = {
+      actor: alice,
+      folderId: trashInto.id,
+      items: trashTeam,
+      requestId: randomUUID(),
+    };
+    const trashPlan = await imports.preview(trashRequest);
+    const trashApplied = await imports.apply({
+      ...trashRequest,
+      requestId: randomUUID(),
+      expectedPlanDigest: trashPlan.planDigest,
+    });
+    assert.deepEqual(
+      [...new Set(trashApplied.items.map((i) => i.result))],
+      ["created"],
+    );
+    assert.equal(trashApplied.items.length, trashTeam.length);
+  } finally {
+    await role?.end();
+    await store?.close();
+    await client?.end();
+    if (temp) await rm(temp, { recursive: true, force: true });
+    if (out) await rm(out, { recursive: true, force: true });
+    await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    await admin.query("DROP ROLE IF EXISTS atlas_backup").catch(() => {});
+    await admin.end();
+  }
+});
+
+test("schema 11 is additive: a schema 10 runtime refuses it, the schema 11 runtime and backup refuse schema 10", async () => {
+  const admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  const db = `atlas_backup_schema_${randomUUID().replaceAll("-", "")}`,
+    connection = new URL(url);
+  connection.pathname = `/${db}`;
+  let temp, current, old, backupStore;
+  try {
+    await admin.query(`CREATE DATABASE ${db}`);
+    temp = await realpath(await mkdtemp(join(tmpdir(), "atlas-schema10-")));
+    const prefix = MIGRATION_FILES.slice(0, 10);
+    assert.equal(prefix.at(-1), "010-api-keys.sql");
+    await mkdir(join(temp, "migrations"));
+    for (const name of prefix)
+      await writeFile(
+        join(temp, "migrations", name),
+        await readFile(
+          new URL(`../../server/managed/migrations/${name}`, import.meta.url),
+        ),
+      );
+    assert.deepEqual(
+      await migrateManaged({
+        connectionString: connection.href,
+        ssl: false,
+        directory: join(temp, "migrations"),
+      }),
+      prefixMigration(prefix),
+    );
+    current = createPostgresStore({
+      connectionString: connection.href,
+      ssl: false,
+    });
+    // The schema 11 runtime refuses a schema 10 database...
+    assert.equal(await current.ready(), false);
+    // ...and so does the backup, before reading any content.
+    backupStore = createBackupStore({
+      connectionString: connection.href,
+      ssl: false,
+    });
+    const noWriter = {
+      writeDocument: async () => {},
+      writeManifest: async () => {},
+      verify: async () => {},
+    };
+    await assert.rejects(
+      createBackupExportServices({
+        store: backupStore,
+        tenantId: randomUUID(),
+      }).exportBackup({ writer: noWriter }),
+      code("backup-schema-unsupported"),
+    );
+    // Migrating applies only 011; the checksums of 001-010 still match.
+    assert.deepEqual(
+      await migrateManaged({ connectionString: connection.href, ssl: false }),
+      migratedFrom(10),
+    );
+    assert.equal(await current.ready(), true);
+    // A schema 10 runtime (the real store with its pinned version set to 10)
+    // refuses the schema 11 database.
+    const source = await readFile("server/managed/postgres.mjs", "utf8"),
+      pinned =
+        'import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";';
+    assert.equal(source.split(pinned).length, 2);
+    assert.match(
+      await readFile("server/managed/schema-version.mjs", "utf8"),
+      new RegExp(
+        `export const SUPPORTED_SCHEMA_VERSION = ${SUPPORTED_SCHEMA_VERSION};`,
+      ),
+    );
+    const absolute = (p) =>
+      JSON.stringify(pathToFileURL(join(process.cwd(), p)).href);
+    await writeFile(
+      join(temp, "schema10-runtime.mjs"),
+      source
+        .replace(pinned, "const SUPPORTED_SCHEMA_VERSION = 10;")
+        .replace(
+          '"./postgres-options.mjs"',
+          absolute("server/managed/postgres-options.mjs"),
+        )
+        .replace(
+          '"./repositories/index.mjs"',
+          absolute("server/managed/repositories/index.mjs"),
+        )
+        .replace(
+          '"./store-errors.mjs"',
+          absolute("server/managed/store-errors.mjs"),
+        )
+        .replace('"pg"', JSON.stringify(import.meta.resolve("pg"))),
+    );
+    old = (
+      await import(pathToFileURL(join(temp, "schema10-runtime.mjs")).href)
+    ).createPostgresStore({ connectionString: connection.href, ssl: false });
+    assert.equal(await old.ready(), false);
+  } finally {
+    await old?.close();
+    await current?.close();
+    await backupStore?.close();
+    if (temp) await rm(temp, { recursive: true, force: true });
+    await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    await admin.end();
+  }
+});

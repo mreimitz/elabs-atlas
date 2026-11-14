@@ -1,0 +1,10 @@
+name: People
+slug: people
+type: extension
+stage: testing
+owner: {subject: 00000001-0000-4000-8000-000000000001}
+contributors:
+  - {subject: 00000002-0000-4000-8000-000000000002, since: 2026-09-12}
+  - {subject: 00000002-0000-4000-8000-000000000002, since: 2026-09-13}
+  - {subject: 00000001-0000-4000-8000-000000000001, since: 2026-09-14}
+  - {subject: 00000003-0000-4000-8000-000000000003, since: yesterday}

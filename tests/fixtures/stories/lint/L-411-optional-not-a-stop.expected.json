@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-411",
+    "severity": "error",
+    "stage": "story",
+    "message": "Route rt-short: optional stop s-b is not one of its stops.",
+    "line": 17,
+    "routeId": "rt-short",
+    "repair": "Add the id to the route's stops, or remove it from the route's optional list."
+  }
+]

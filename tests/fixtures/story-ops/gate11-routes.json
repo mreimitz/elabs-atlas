@@ -1,0 +1,46 @@
+{
+  "description": "Criterion 11: a second named route sharing four scenes with the default, set as default and back.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "createRoute",
+      "id": "rt-arch",
+      "title": "Architecture deep dive",
+      "audience": "Architects",
+      "stops": [
+        "s-open",
+        "sc-arch",
+        "sc-detail",
+        "sc-demo",
+        "s-end"
+      ]
+    },
+    {
+      "op": "setDefaultRoute",
+      "route": "rt-arch"
+    },
+    {
+      "op": "setDefaultRoute",
+      "route": "rt-tech"
+    },
+    {
+      "op": "markStopOptional",
+      "route": "rt-arch",
+      "stop": "sc-detail"
+    },
+    {
+      "op": "markStopOptional",
+      "route": "rt-arch",
+      "stop": "sc-demo"
+    },
+    {
+      "op": "markStopEssential",
+      "route": "rt-arch",
+      "stop": "sc-detail"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/gate11-routes.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

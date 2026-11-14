@@ -1,0 +1,17 @@
+{
+  "description": "Label a connection that had no label.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "relabelConnection",
+      "id": "cn-end",
+      "label": "Wrap up"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-relabel.after.md",
+  "previews": [
+    "Continue connection cn-end from \"The live app\" (sc-demo) to \"Thank you\" (s-end): the label changes from no label to \"Wrap up\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

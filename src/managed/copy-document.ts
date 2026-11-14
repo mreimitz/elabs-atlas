@@ -1,0 +1,123 @@
+/**
+ * "Copy to Personal" ("Make a copy" inside Personal) in the managed document menus. A private copy of a published document lands in
+ * the caller's Personal root and opens at once. Every hosted server mounts
+ * `POST /api/v1/copies` (DG-109); an old server answers 401 or 503, which reads as "not
+ * available on this server", and a 404 means the source is no longer readable.
+ */
+import { toast } from "@elabs-ai/components-ui";
+import { navigate } from "../routes/use-hash";
+import { openDoc } from "../shell/mode-store";
+import { managedPath } from "../state/managed-path";
+import { isManagedApiError, managedErrorMessage } from "./client";
+import type { ManagedDocument } from "./guards";
+import type { AtlasSession, ManagedSession } from "../workspace/client";
+import { allDocuments } from "./library-collections";
+import { offered } from "./session";
+import { managedClient, managedNavActions } from "./store";
+
+export const COPY_LABELS = {
+  /** Inside the person's own Personal area (DG-315). */
+  menu: "Make a copy",
+  /** Everywhere else: the copy lands in Personal (DG-315). */
+  toPersonal: "Copy to Personal",
+  unavailable: "Copying is not available on this server.",
+  gone: "This document is no longer available to copy.",
+  failed: "Atlas could not make a copy",
+  made: (title: string) => `Copy made: ${title}`,
+  open: "Open copy",
+  /** Where the copy sits, under its "Copy made" notice. */
+  madeWhere: "It is private and sits in your Personal area.",
+  /** DG-315: a reader's copy, made because they started to edit or suggest a change. */
+  readerCopy: "This is your copy in Personal. Suggest your changes when ready.",
+} as const;
+
+/**
+ * DG-315: the copy entry's words. Inside the person's own Personal area it stays "Make a copy";
+ * anywhere else the copy lands in Personal, so it says so ("Copy to Personal"). `inPersonal` is
+ * the one Personal check (`inPersonalFolder`).
+ */
+export function copyMenuLabel(inPersonal: boolean): string {
+  return inPersonal ? COPY_LABELS.menu : COPY_LABELS.toPersonal;
+}
+
+/** How a copy opens (DG-315). */
+export interface CopyOpening {
+  /** Open the copy in edit mode: the person asked to edit (the Edit choice, a reader's Edit). */
+  edit?: boolean;
+  /** A reader's copy for a change to suggest: its notice says so (`COPY_LABELS.readerCopy`). */
+  suggest?: boolean;
+}
+
+/** Whether the menu offers a copy: a published document and a session that may copy. */
+export function canMakeCopy(
+  session: ManagedSession | null,
+  document: Pick<ManagedDocument, "publicationId">,
+): boolean {
+  return document.publicationId !== null && offered(session, "copy.create");
+}
+
+type DocsByFolder = Parameters<typeof allDocuments>[0];
+
+/**
+ * The published document behind a hosted template's "Create from template": the loaded
+ * document with this ID, when it has a publication and the session may copy. An unpublished
+ * draft, an unloaded document or a session without `copy.create` gives `null` (no action).
+ */
+export function templateCopySource(
+  session: AtlasSession | null,
+  documents: DocsByFolder,
+  documentId: string,
+): Pick<ManagedDocument, "publicationId" | "title"> | null {
+  if (!session || session.version !== 2) return null;
+  const document = allDocuments(documents).find((d) => d.id === documentId);
+  return document && canMakeCopy(session, document) ? document : null;
+}
+
+/** Server answers that mean "this server has no copy route" (an old server refuses with 401). */
+export function copyUnavailable(error: unknown): boolean {
+  return isManagedApiError(error) && [401, 503].includes(error.status);
+}
+
+/** The route exists: its source document or publication is no longer readable (404). */
+export function copySourceGone(error: unknown): boolean {
+  return isManagedApiError(error) && error.status === 404;
+}
+
+export async function makeCopy(
+  document: Pick<ManagedDocument, "publicationId" | "title">,
+  opening: CopyOpening = {},
+): Promise<boolean> {
+  if (document.publicationId === null) return false;
+  try {
+    const copy = await managedClient().createCopy({
+      sourcePublicationId: document.publicationId,
+    });
+    void managedNavActions.refreshAll();
+    const open = () =>
+      navigate({ kind: "managed", view: "document", id: copy.documentId });
+    // DG-315: asked for to edit, the copy opens in edit mode (in Personal: nothing asks first).
+    if (opening.edit || opening.suggest)
+      openDoc(managedPath(copy.documentId), { mode: "edit" });
+    else open();
+    if (opening.suggest)
+      toast.success(COPY_LABELS.readerCopy, {
+        description: COPY_LABELS.made(`${document.title} (copy)`),
+      });
+    else
+      toast.success(COPY_LABELS.made(`${document.title} (copy)`), {
+        description: COPY_LABELS.madeWhere,
+        ...(opening.edit
+          ? {}
+          : { action: { label: COPY_LABELS.open, onClick: open } }),
+      });
+    return true;
+  } catch (error) {
+    if (copyUnavailable(error)) toast.error(COPY_LABELS.unavailable);
+    else if (copySourceGone(error)) toast.error(COPY_LABELS.gone);
+    else
+      toast.error(COPY_LABELS.failed, {
+        description: managedErrorMessage(error),
+      });
+    return false;
+  }
+}

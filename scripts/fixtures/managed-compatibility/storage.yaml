@@ -1,0 +1,5 @@
+diagram: "1"
+title: Storage component
+component: {state: published}
+nodes:
+  - {id: db, ref: "catalog/aws/rds"}

@@ -1,0 +1,3983 @@
+// DG-325: hosted Atlas's Design area (overview, Themes, Artwork, Story designs, Document designs
+// and the read screens of their entries) in a real browser, on the harness tests/design-area/
+// served by a throwaway Vite server (port 5310, ATLAS_DESIGN_AREA_PORT; never 5180-5182). No
+// Docker, no Atlas server: the page is the hosted `DesignAreaPage` with the real managed client,
+// and the test answers every `/api/` request (request interception) with bodies the managed API
+// contract accepts (each is validated against schema/managed-api.v1.json before it is served).
+// The designs are the release's own: the shipped theme and document designs exactly as the
+// release seed publishes them (`starterDesignContent`), and the corporate story design, which
+// reaches the Story designs section with DG-323's story design move.
+//
+// - Reader (Chris): every section and every entry's read screen, with no create action, no Set
+//   as default, no "restricted" notice and no edit control.
+// - Section owner (Dana, Document designs): the server's hint names Document designs only, and
+//   "New draft" shows in that section alone (DG-326).
+// - Administrator (Erin): "New draft" in every section with a version to start from, Set as default on every published entry that
+//   is not the default (none on the default, none on a phone), in the title row and off the
+//   picture; using it sends `{kind, name}` and moves the Default badge.
+// - Stored looks: the story screen opens on the design's first layout, with its presenter and date
+//   as text fields and its stored artwork; Plain and Whitepaper draw different pictures; a zone
+//   never lets its content out of its box; the Versions tab reads a date and no empty note.
+// - Real slide: for each of the stored story design's layouts, the canvas against a slide the engine
+//   rendered from the same YAML (ground, every picture's box and flip, every zone's box and type).
+// - First view: the overview is ready under 1 s after the address is opened (warm page).
+// - Every state: loading (the area's read held), error (its read refused, then Retry), a part
+//   failing (Set as default refused: an error toast, the badge stays), empty (no design
+//   published), filled, read-only (each entry), and the area not opened yet (404).
+// - Keyboard: the overview's cards are reached with Tab with a visible focus ring (3:1 against
+//   the page), Enter opens a section, the phone's sections sheet closes with Escape and gives
+//   focus back. Text contrast AA (4.5:1, 3:1 for large text) on every screen, light and dark.
+//   Reduced motion: the cards do not move.
+// - At 390 px no screen scrolls sideways, light and dark. No page or console error.
+// - ATLAS_DESIGN_AREA_SHOTS=<dir> saves every screen in light and dark at 1280 and 390, filled
+//   and empty, and each state.
+// - ATLAS_DESIGN_AREA_ONLY=<text> runs only the checks whose name contains it.
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse } from "yaml";
+import tailwindcss from "@tailwindcss/vite";
+import { atlasPack } from "../../server/organization-pack-plugin.mjs";
+import { chromium } from "@playwright/test";
+import { testViteServer } from "./helpers/vite-server.mjs";
+import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
+import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
+import { starterDesignContent } from "../build-managed.mjs";
+import { designSrc } from "../../server/managed/design-files.mjs";
+import { buildPreview } from "../../server/managed/story-preview.mjs";
+import { presentationStylesheet } from "../../server/managed/story-render.mjs";
+import {
+  releaseDesignFile,
+  releaseDesignText,
+} from "./helpers/release-design.mjs";
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+// The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
+const { CORPORATE_1_1_2 } = await import(
+  pathToFileURL(
+    testFixturePath("tests/fixtures/presentation-contract/corporate-1.1.2.mjs"),
+  ).href
+);
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? 5310);
+if (port >= 5180 && port <= 5182)
+  throw new Error("Ports 5180-5182 belong to the dev servers; choose another.");
+const shots = process.env.ATLAS_DESIGN_AREA_SHOTS ?? null;
+if (shots) await mkdir(shots, { recursive: true });
+const only = process.env.ATLAS_DESIGN_AREA_ONLY ?? null;
+
+// ── The release's designs, as the seeded tenant publishes them ─────────────────────────────
+
+const PEOPLE = {
+  erin: {
+    id: "00000000-0000-4000-8000-00000000e001",
+    displayName: "Erin Admin",
+  },
+  dana: {
+    id: "00000000-0000-4000-8000-00000000d001",
+    displayName: "Dana Owner",
+  },
+  chris: {
+    id: "00000000-0000-4000-8000-00000000c001",
+    displayName: "Chris Reader",
+  },
+};
+const id = (n) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+const FOLDERS = {
+  root: id(0x100),
+  themes: id(0x101),
+  stories: id(0x102),
+  documents: id(0x103),
+};
+const SLOTS = {
+  themes: "design-themes",
+  stories: "design-stories",
+  documents: "design-documents",
+};
+const KINDS = {
+  themes: "theme",
+  stories: "story-template",
+  documents: "document-design",
+};
+const NAME_KEYS = { themes: "theme", stories: "template", documents: "design" };
+
+// The active pack's corporate story design when its starters ship one, else the frozen 1.1.2
+// corporate design (a test fixture), so the scenario runs under every organization pack.
+async function corporateStoryText() {
+  const pack = loadOrganizationPack({ root });
+  const file = pack.manifest.starters?.folder
+    ? join(
+        pack.directory,
+        pack.manifest.starters.folder,
+        "templates/corporate.story-template.yaml",
+      )
+    : null;
+  return file && existsSync(file) ? readFile(file, "utf8") : CORPORATE_1_1_2;
+}
+
+const shipped = await starterDesignContent(root);
+const storyText = await corporateStoryText();
+const DESIGNS = [];
+let next = 0x200;
+for (const [path, text] of shipped) {
+  const section = path.startsWith("designs/themes/")
+    ? "themes"
+    : path.startsWith("designs/document-designs/")
+      ? "documents"
+      : null;
+  if (section) DESIGNS.push({ section, text });
+}
+DESIGNS.push({ section: "stories", text: storyText });
+for (const design of DESIGNS) {
+  const manifest = parse(design.text);
+  design.id = id(next++);
+  design.publicationId = id(next++);
+  design.revisionId = id(next++);
+  design.name = manifest[NAME_KEYS[design.section]];
+  design.title = manifest.label ?? design.name;
+}
+const byName = (section, name) =>
+  DESIGNS.find((d) => d.section === section && d.name === name);
+assert.ok(
+  byName("themes", "corporate"),
+  "the release ships the corporate theme",
+);
+assert.ok(byName("documents", "plain") && byName("documents", "whitepaper"));
+assert.ok(byName("stories", "corporate"));
+
+const FIRST_DEFAULTS = {
+  theme: byName("themes", "corporate").id,
+  "story-template": byName("stories", "corporate").id,
+  "document-design": byName("documents", "plain").id,
+};
+
+function valid(name, body) {
+  const validate = managedValidator(name);
+  assert.ok(
+    validate(body),
+    `${name} fixture: ${JSON.stringify(validate.errors?.slice(0, 3))}`,
+  );
+  return body;
+}
+
+const folder = (key, parentId, name, slot) => ({
+  id: FOLDERS[key],
+  parentId,
+  name,
+  accessMode: "inherited",
+  ownerIds: [PEOPLE.erin.id],
+  policyRevision: "1",
+  slot,
+});
+
+const ROLES = {
+  admin: {
+    administrator: true,
+    changes: { themes: true, stories: true, documents: true },
+  },
+  owner: {
+    administrator: false,
+    changes: { themes: false, stories: false, documents: true },
+  },
+  reader: {
+    administrator: false,
+    changes: { themes: false, stories: false, documents: false },
+  },
+};
+
+function designArea(role, defaults) {
+  return valid("DesignArea", {
+    root: folder("root", null, "Design", "design-root"),
+    children: {
+      items: [
+        folder("themes", FOLDERS.root, "Themes", SLOTS.themes),
+        folder("stories", FOLDERS.root, "Story designs", SLOTS.stories),
+        folder("documents", FOLDERS.root, "Document designs", SLOTS.documents),
+      ],
+      nextCursor: null,
+    },
+    viewer: {
+      administrator: ROLES[role].administrator,
+      sections: ["themes", "stories", "documents"].map((section) => ({
+        folderId: FOLDERS[section],
+        changes: ROLES[role].changes[section],
+        owners:
+          section === "documents" ? [PEOPLE.erin, PEOPLE.dana] : [PEOPLE.erin],
+      })),
+    },
+    defaults,
+  });
+}
+
+/** The long name the `long-name` scenario gives every design. */
+const longNamed = (design) => {
+  const title = `${design.title} for the northern region with every appendix, annex and supplementary reference table kept together, along with the regional rollout notes of each quarter so far and the people who wrote them`;
+  return {
+    ...design,
+    title,
+    text: design.text.replace(/^label: .*$/m, `label: ${title}`),
+  };
+};
+
+const item = (design) => ({
+  id: design.id,
+  folderId: FOLDERS[design.section],
+  title: design.title,
+  kind: KINDS[design.section],
+  owner: PEOPLE.erin,
+  publicationId: design.publicationId,
+  publicationNumber: 1,
+  publishedAt: "2026-11-08T09:00:00.000Z",
+  displayMetadataStatus: "recorded",
+});
+
+function published(design) {
+  return valid("PublishedDocument", {
+    document: item(design),
+    publication: {
+      id: design.publicationId,
+      documentId: design.id,
+      number: 1,
+      revisionId: design.revisionId,
+      author: PEOPLE.erin,
+      approver: PEOPLE.erin,
+      createdAt: "2026-11-08T09:00:00.000Z",
+      rendererVersion: "atlas-1",
+      title: design.title,
+      kind: KINDS[design.section],
+      displayMetadataStatus: "recorded",
+    },
+    snapshot: {
+      root: {
+        snapshotId: `snapshot:${design.revisionId.replaceAll("-", "")}`,
+        revisionId: design.revisionId,
+        yaml: design.text,
+        schemaVersion: "1",
+        contentHash: `sha256:${"a".repeat(64)}`,
+        valid: true,
+        diagnostics: [],
+      },
+      components: [],
+      catalog: [],
+      assets: [],
+      rendererVersion: "atlas-1",
+      manifestVersion: 2,
+      manifestHash: `sha256:${"a".repeat(64)}`,
+    },
+    access: { role: "reader", capabilities: {}, boundaryId: null },
+  });
+}
+
+// ── The server, answered by interception ──────────────────────────────────────────────────
+
+/**
+ * Answers the page's `/api/` requests as the hosted server would for `role`. `scenario`:
+ * `filled` (every design published), `empty` (none), `absent` (no administrator opened the
+ * area yet: 404), `error` (the area's read refused until `recover()`), `hold` (the area's read
+ * waits until `release()`), `default-fails` (Set as default refused), `long-name` (every design
+ * with a very long name).
+ */
+async function serve(page, { role, scenario = "filled" }) {
+  const nothing = scenario === "empty" || scenario === "hold-empty";
+  const state = {
+    defaults: nothing ? emptyDefaults() : { ...FIRST_DEFAULTS },
+    failing: scenario === "error",
+    puts: [],
+    unexpected: [],
+    release: null,
+  };
+  const held = new Promise((resolve) => (state.release = resolve));
+  if (!scenario.startsWith("hold")) state.release();
+  const json = (route, status, body) =>
+    route.fulfill({
+      status,
+      contentType: "application/json",
+      headers: { "cache-control": "no-store", etag: '"1"' },
+      body: JSON.stringify(body),
+    });
+  const refusal = (code, error) => ({ code, error, requestId: "test" });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (
+      method === "GET" &&
+      (path === "/api/v1/shared" || path === "/api/v1/folders")
+    )
+      return json(route, 200, { items: [], nextCursor: null });
+    if (method === "GET" && path === "/api/v1/shared/folders")
+      return json(route, 200, { items: [] });
+    if (path.startsWith("/api/avatars/"))
+      return route.fulfill({ status: 404, body: "" });
+    if (method === "GET" && path === "/api/v1/design-area") {
+      await held;
+      if (state.failing)
+        return json(route, 503, refusal("unavailable", "Unavailable."));
+      if (scenario === "absent")
+        return json(route, 404, refusal("not-found", "Not found."));
+      return json(route, 200, designArea(role, state.defaults));
+    }
+    if (method === "GET" && path === "/api/v1/library") {
+      const folderId = url.searchParams.get("folderId");
+      const items = nothing
+        ? []
+        : DESIGNS.filter((d) => FOLDERS[d.section] === folderId)
+            .map((d) => (scenario === "long-name" ? longNamed(d) : d))
+            .map(item);
+      return json(
+        route,
+        200,
+        valid("PublishedDocumentPage", { items, nextCursor: null }),
+      );
+    }
+    const publishedPath = path.match(
+      /^\/api\/v1\/documents\/([0-9a-f-]{36})\/published$/,
+    );
+    if (method === "GET" && publishedPath) {
+      const design = DESIGNS.find((d) => d.id === publishedPath[1]);
+      return design
+        ? json(
+            route,
+            200,
+            published(scenario === "long-name" ? longNamed(design) : design),
+          )
+        : json(route, 404, refusal("not-found", "Not found."));
+    }
+    if (method === "GET" && path === "/api/auth/csrf")
+      return json(route, 200, valid("CsrfToken", { token: "c".repeat(43) }));
+    if (method === "PUT" && path === "/api/v1/admin/design-defaults") {
+      const body = JSON.parse(request.postData() ?? "{}");
+      valid("DesignDefaultRequest", body);
+      state.puts.push(body);
+      if (!ROLES[role].administrator)
+        return json(route, 404, refusal("not-found", "Not found."));
+      if (scenario === "default-fails")
+        return json(route, 503, refusal("unavailable", "Unavailable."));
+      const section = Object.keys(KINDS).find((k) => KINDS[k] === body.kind);
+      const design = byName(section, body.name);
+      if (!design)
+        return json(
+          route,
+          409,
+          refusal("design-not-published", "Not published."),
+        );
+      state.defaults = { ...state.defaults, [body.kind]: design.id };
+      return json(route, 200, valid("DesignDefaults", state.defaults));
+    }
+    if (method === "GET" && path === "/api/v1/proposals")
+      return json(route, 200, { items: [], nextCursor: null });
+    state.unexpected.push(`${method} ${path}`);
+    return json(route, 404, refusal("not-found", "Not found."));
+  });
+  return {
+    state,
+    recover: () => (state.failing = false),
+  };
+}
+
+function emptyDefaults() {
+  return { theme: null, "story-template": null, "document-design": null };
+}
+
+// ── Browser ───────────────────────────────────────────────────────────────────────────────
+
+const server = await testViteServer({
+  root,
+  configFile: false,
+  logLevel: "error",
+  publicDir: `${root}public`,
+  plugins: [atlasPack(), tailwindcss()],
+  server: {
+    host: "127.0.0.1",
+    port,
+    strictPort: true,
+    hmr: false,
+    fs: { allow: [root, realpathSync(`${root}node_modules`)] },
+  },
+  optimizeDeps: {
+    noDiscovery: false,
+    entries: ["tests/design-area/index.html"],
+  },
+});
+await server.listen();
+const harness = `http://127.0.0.1:${port}/tests/design-area/index.html`;
+const browser = await chromium.launch();
+let failed = false;
+
+async function check(name, fn) {
+  if (only && !name.includes(only)) return;
+  try {
+    await fn();
+    console.log(`ok - ${name}`);
+  } catch (error) {
+    failed = true;
+    console.log(`not ok - ${name}`);
+    console.log(
+      `  ${String(error?.stack ?? error)
+        .split("\n")
+        .slice(0, 6)
+        .join("\n  ")}`,
+    );
+  }
+}
+
+const IGNORED = [
+  /\/api\/avatars\//,
+  // The refusals the scenarios answer on purpose (404 absent area, 503 error, avatars).
+  /Failed to load resource: the server responded with a status of (404|503)/,
+];
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 820 };
+
+async function open({
+  role = "reader",
+  scenario = "filled",
+  hash = "#m/design",
+  theme = "light",
+  viewport = DESKTOP,
+  reducedMotion = "no-preference",
+  wait = true,
+  shell = false,
+} = {}) {
+  const context = await browser.newContext({ viewport, reducedMotion });
+  if (shell)
+    await context.addCookies([
+      { name: "sidebar_state", value: "true", url: harness },
+    ]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    if (IGNORED.some((pattern) => pattern.test(text))) return;
+    errors.push(text);
+  });
+  const api = await serve(page, { role, scenario });
+  await page.goto(
+    `${harness}?theme=${theme}${shell ? "&shell=1" : ""}${hash}`,
+    { timeout: 120_000 },
+  );
+  await page.waitForSelector("html[data-harness=ready]");
+  if (wait)
+    await ready(page).catch((error) => {
+      throw new Error(`${error.message}\nPage errors: ${errors.join(" | ")}`);
+    });
+  return { page, errors, api, close: () => context.close() };
+}
+
+const ready = (page) =>
+  page
+    .locator("[data-design-hosted][data-design-ready]")
+    .waitFor({ timeout: 15_000 });
+
+async function go(page, hash) {
+  await page.evaluate((next) => (location.hash = next), hash);
+  await ready(page);
+  await page.waitForFunction((next) => location.hash === next, hash);
+}
+
+async function shot(page, name) {
+  if (!shots) return;
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: false });
+}
+
+async function noSidewaysScroll(page, where) {
+  const { scroll, width } = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    width: window.innerWidth,
+  }));
+  assert.ok(
+    scroll <= width + 1,
+    `${where} scrolls sideways: ${scroll} > ${width}`,
+  );
+}
+
+/** The selected segment of a screen's one or more SegmentedFields, against its track (sRGB). */
+async function segmentRing(page) {
+  return page
+    .locator('[data-slot="segmented-field-segment"][data-state="on"]')
+    .first()
+    .evaluate((node) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const rgba = (color) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = "#000";
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+        return [r, g, b, a / 255];
+      };
+      const over = (top, bottom) =>
+        [0, 1, 2]
+          .map((i) => top[i] * top[3] + bottom[i] * (1 - top[3]))
+          .concat(1);
+      const lum = ([r, g, b]) => {
+        const f = (v) => {
+          const c = v / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const ratio = (a, b) => {
+        const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+        return (x + 0.05) / (y + 0.05);
+      };
+      const track = node.closest('[data-slot="segmented-field-options"]');
+      const layers = [];
+      for (let at = track; at; at = at.parentElement)
+        layers.push(rgba(getComputedStyle(at).backgroundColor));
+      const ground = layers.reduceRight(
+        (under, layer) => over(layer, under),
+        [255, 255, 255, 1],
+      );
+      // Computed shadows split on the commas outside a colour's own brackets.
+      const shadows = (
+        getComputedStyle(node).boxShadow.match(
+          /(?:[a-z-]+\([^)]*\)|#[0-9a-f]+)[^,]*(?:,(?![^(]*\))[^,]*)?/gi,
+        ) ?? []
+      )
+        .map((shadow) => shadow.trim())
+        .map((shadow) => {
+          const colour = shadow.match(/^[a-z-]+\([^)]*\)|^#[0-9a-f]+/i)[0];
+          const [, , , spread = 0] = [
+            ...shadow.slice(colour.length).matchAll(/(-?[\d.]+)px/g),
+          ].map((match) => parseFloat(match[1]));
+          return {
+            inset: shadow.includes("inset"),
+            spread,
+            alpha: rgba(colour)[3],
+            ratio: ratio(over(rgba(colour), ground), ground),
+          };
+        })
+        .filter((shadow) => shadow.alpha > 0 && shadow.spread > 0);
+      return {
+        label: node.textContent,
+        focused: node === document.activeElement,
+        shadows,
+        best: Math.max(0, ...shadows.map((shadow) => shadow.ratio)),
+      };
+    });
+}
+
+const CREATE =
+  /^(New theme|Add artwork|New story design|New document design|New draft)$/;
+const createActions = (page) =>
+  page
+    .locator("[data-design-area] main")
+    .getByRole("button", { name: CREATE })
+    .count();
+
+const SECTIONS = ["themes", "artwork", "stories", "documents"];
+const ENTRIES = [
+  ["themes", "corporate", "[data-surface=theme-editor]"],
+  ["stories", "corporate", "[data-surface=story-design-editor]"],
+  ["documents", "plain", "[data-surface=document-design-editor]"],
+  ["documents", "whitepaper", "[data-surface=document-design-editor]"],
+];
+const RAIL = '[data-design-area] aside[aria-label="Design"]';
+const SECTION_LABELS = {
+  themes: "Themes",
+  stories: "Story designs",
+  documents: "Document designs",
+};
+// Every shape `COLOUR_PATTERN` (server/managed/theme-schema.mjs) lets through, valid or not.
+const COLOUR_FORMS = [
+  "#abc",
+  "#ABC8",
+  "#aabbcc",
+  "#aabbcc80",
+  "#0000",
+  "rgb(10 20 30)",
+  "rgb(10, 20, 30)",
+  "rgba(10, 20, 30, 0.5)",
+  "rgb(10 20 30 / 50%)",
+  "rgb(10% 20% 30%)",
+  "rgb(10%, 20%, 30%)",
+  "rgb(10% 20 30)",
+  "rgb(300 -20 30)",
+  "rgb(none 20 30)",
+  "rgb(1.5e2 20 30)",
+  "rgb(+10 20 30)",
+  "rgb(.5 1 3)",
+  "rgb(10, 20%, 30)",
+  "rgb(10 20, 30)",
+  "rgb(1, 2, 3 / 0.5)",
+  "rgb(none, 2, 3)",
+  "rgb(1. 2 3)",
+  "rgb(from red r g b)",
+  "rgb(1 2)",
+  "rgb(1 2 3 4)",
+  "rgb(1deg 2 3)",
+  "rgb(foo)",
+  "hsl(200 50% 40%)",
+  "hsl(200, 50%, 40%)",
+  "hsla(200, 50%, 40%, 0.25)",
+  "hsl(200deg 50% 40% / 0.5)",
+  "hsl(3.49rad 50% 40%)",
+  "hsl(0.5turn 50% 40%)",
+  "hsl(200grad 50% 40%)",
+  "hsl(-160 50% 40%)",
+  "hsl(560 50% 40%)",
+  "hsl(200 50 40)",
+  "hsl(none 50% 40%)",
+  "hsl(200 150% 40%)",
+  "hsl(200 50% 140%)",
+  "hsl(200, 50, 40)",
+  "hsl(10% 50% 40%)",
+  "oklch(0.471 0.089 224.4)",
+  "oklch(0.523 0.087 220.7)",
+  "oklch(0.594 0.163 150)",
+  "oklch(0.373 0.086 251.7)",
+  "OKLCH(0.471 0.089 224.4)",
+  "oklch(47.1% 0.089 224.4)",
+  "oklch(0.6 25% 150)",
+  "oklch(0.6 0.1 3.14rad)",
+  "oklch(0.6 0.1 150 / 0.5)",
+  "oklch(0.6 0.1 none)",
+  "oklch(none 0.1 150)",
+  "oklch(0.6 0.4 150)",
+  "oklch(1.5 0 0)",
+  "oklch(0.5 -0.1 150)",
+  "oklch(0.6, 0.1, 150)",
+  "oklch(from red l c h)",
+  "oklch(foo)",
+  "oklch(0.6 0.1 150%)",
+  "oklab(0.5 0.1 -0.1)",
+  "oklab(50% 25% -25%)",
+  "oklab(0.5 0.1 -0.1 / 40%)",
+  "oklab(0.5 0.4 0.4)",
+  "oklab(0.5, 0.1, 0.1)",
+  "oklab(0.5 0.1deg 0)",
+  "var(--foreground)",
+];
+
+const entryHash = (section, name) =>
+  `#m/design/${section}/${byName(section, name).id}`;
+
+// What a deep link's skeleton draws, against what lands: [label, skeleton, landed, axes, index].
+// On a phone a pane may not exist; `desktop` marks those.
+const EVERY_EDGE = ["x", "y", "width", "height"];
+const RAIL_PROBES = [
+  ["Artwork", "artwork"],
+  ["Story designs", "stories"],
+  ["Document designs", "documents"],
+].map(([label, id]) => [
+  `rail, ${label}`,
+  `${RAIL} [data-tree-id=${id}]`,
+  `${RAIL} [data-tree-id=${id}]`,
+  ["x", "y"],
+  0,
+  "rail",
+]);
+const LANDINGS = {
+  themes: {
+    editor: "[data-surface=theme-editor]",
+    probes: [
+      ...RAIL_PROBES,
+      [
+        "notice",
+        "[data-skeleton-notice]",
+        "[data-design-notice=readonly]",
+        EVERY_EDGE,
+      ],
+      ["tabs", "[data-skeleton-tabs]", "[role=tablist]", EVERY_EDGE],
+      ["first role", "[data-skeleton-role]", "[data-role]", EVERY_EDGE, 0],
+      ["last role", "[data-skeleton-role]", "[data-role]", EVERY_EDGE, -1],
+      ...[0, 1, 2, 3].map((index) => [
+        `tile ${index + 1}`,
+        "[data-skeleton-tile]",
+        "[data-theme-preview] figure > div",
+        ["x", "y", "width"],
+        index,
+      ]),
+    ],
+  },
+  stories: {
+    editor: "[data-surface=story-design-editor]",
+    probes: [
+      ...RAIL_PROBES,
+      [
+        "notice",
+        "[data-skeleton-notice]",
+        "[data-design-notice=readonly]",
+        EVERY_EDGE,
+      ],
+      [
+        "tabs",
+        "[data-skeleton-tabs]",
+        "[role=tablist] [role=tab]",
+        ["x", "y"],
+        0,
+      ],
+      ["tab row", "[data-skeleton-tab-row]", "[role=tablist]", EVERY_EDGE],
+      [
+        "master",
+        "[data-skeleton-thumbnail]",
+        "[data-rail-thumbnail]",
+        EVERY_EDGE,
+        0,
+      ],
+      [
+        "first layout",
+        "[data-skeleton-thumbnail]",
+        "[data-rail-thumbnail]",
+        EVERY_EDGE,
+        1,
+      ],
+      [
+        "heading",
+        "[data-skeleton-heading]",
+        "main h2.text-subtitle",
+        ["x", "y", "height"],
+        0,
+        "desktop",
+      ],
+      [
+        "canvas",
+        "[data-skeleton-canvas]",
+        "[data-canvas-pane] > div",
+        EVERY_EDGE,
+        0,
+        "desktop",
+      ],
+      [
+        "inspector",
+        "[data-skeleton-inspector]",
+        "[data-inspector-slot]",
+        EVERY_EDGE,
+        0,
+        "desktop",
+      ],
+    ],
+  },
+  documents: {
+    editor: "[data-surface=document-design-editor]",
+    probes: [
+      ...RAIL_PROBES,
+      ["settings", "[data-skeleton-first]", "main dl", ["x", "y", "width"]],
+      ...[0, 1].map((index) => [
+        `page ${index + 1}`,
+        "[data-skeleton-page]",
+        "[data-page-preview] > li > :first-child",
+        ["x", "y", "width", "height"],
+        index,
+      ]),
+    ],
+  },
+};
+// A pair where only one side follows the app is still a pair with no single ratio.
+const TOKEN_REASON =
+  "A colour in this pair follows the app’s theme, so the pair has no single ratio.";
+const nth = (locator, index = 0) =>
+  index < 0 ? locator.last() : locator.nth(index);
+
+try {
+  await check("the overview's first view is ready under 1 s", async () => {
+    const { page, errors, close } = await open({ role: "admin" });
+    const timings = [];
+    for (const [n, target] of [
+      "#m/design",
+      "#m/design/themes",
+      "#m/design/documents",
+    ].entries()) {
+      // A full load of the address (a new document, never a same-page hash change), with the
+      // browser's cache warm from the load before, as a person opening Design again. The time
+      // is the document's own: from the start of its navigation to the screen being ready.
+      await page.goto(`${harness}?theme=light&load=${n}${target}`);
+      await ready(page);
+      timings.push([
+        target,
+        Math.round(
+          await page.evaluate(() => {
+            const [entry] = performance.getEntriesByType("navigation");
+            if (entry.type !== "navigate") throw new Error(entry.type);
+            return performance.now();
+          }),
+        ),
+      ]);
+    }
+    for (const [target, elapsed] of timings)
+      assert.ok(elapsed < 1000, `${target} took ${elapsed} ms`);
+    console.log(`  ${timings.map(([t, ms]) => `${t} ${ms} ms`).join(", ")}`);
+    assert.deepEqual(errors, []);
+    await close();
+  });
+
+  await check(
+    "a reader opens every section and entry with no edit control and no restricted notice",
+    async () => {
+      const { page, errors, api, close } = await open({ role: "reader" });
+      for (const section of [null, ...SECTIONS]) {
+        await go(page, `#m/design${section ? `/${section}` : ""}`);
+        const where = section ?? "overview";
+        assert.equal(await createActions(page), 0, `${where}: create action`);
+        assert.equal(
+          await page.locator("[data-set-default]").count(),
+          0,
+          where,
+        );
+        assert.equal(
+          await page.locator('[data-design-notice="restricted"]').count(),
+          0,
+          `${where}: restricted`,
+        );
+        assert.equal(
+          await page
+            .locator("[data-design-hosted]")
+            .getAttribute("data-design-changes"),
+          null,
+        );
+      }
+      await go(page, "#m/design/documents");
+      assert.equal(await page.locator("[data-open^=document-]").count(), 2);
+      await go(page, "#m/design/stories");
+      assert.equal(await page.locator("[data-open^=story-]").count(), 1);
+      await go(page, "#m/design/themes");
+      assert.ok((await page.locator("[data-open^=theme-]").count()) >= 1);
+      for (const [section, name, surface] of ENTRIES) {
+        await go(page, entryHash(section, name));
+        const editor = page.locator(surface);
+        await editor.waitFor({ timeout: 15_000 });
+        assert.equal(
+          await editor
+            .locator('[role="combobox"],[role="switch"],input[type=color]')
+            .count(),
+          0,
+          `${section}/${name}: an edit control`,
+        );
+        assert.equal(
+          await editor
+            .getByRole("button", {
+              name: /^(Propose|Set as default|New draft)/,
+            })
+            .count(),
+          0,
+          `${section}/${name}: a change action`,
+        );
+        assert.ok(
+          (await editor.getByText(/You are looking at version/).count()) > 0 ||
+            section === "documents",
+          `${section}/${name}: the read-only notice`,
+        );
+      }
+      await go(page, entryHash("documents", "whitepaper"));
+      const doc = page.locator("[data-surface=document-design-editor]");
+      assert.ok(
+        (await doc.getByText("Whitepaper", { exact: true }).count()) > 0,
+      );
+      assert.equal(await doc.getByText("Contents page").count(), 1);
+      await go(page, entryHash("stories", "corporate"));
+      assert.ok(
+        (await page
+          .locator("[data-surface=story-design-editor]")
+          .getByText("Cover", { exact: true })
+          .count()) > 0,
+      );
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(api.state.puts, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "stored looks: the story opens on its first layout, draws its stored parts, and clips them",
+    async () => {
+      const { page, errors, close } = await open({ role: "reader" });
+      await go(page, entryHash("stories", "corporate"));
+      const editor = page.locator("[data-surface=story-design-editor]");
+      await editor.waitFor({ timeout: 15_000 });
+      await editor
+        .locator("[data-zone-text=presenter]")
+        .first()
+        .waitFor({ timeout: 5_000 });
+      assert.equal(
+        await editor
+          .locator('[data-layout="cover"]')
+          .first()
+          .getAttribute("aria-current"),
+        "true",
+        "the first real layout is the one open",
+      );
+      for (const id of ["presenter", "date"]) {
+        const zone = editor.locator(`[data-zone-box=${id}]`).first();
+        assert.equal(
+          await zone.locator(`[data-zone-text=${id}]`).count(),
+          1,
+          id,
+        );
+        assert.equal(await zone.locator("li,ul").count(), 0, `${id}: bullets`);
+      }
+      assert.equal(
+        (await editor.locator('[data-zone-art="slide-contrail-top"]').count()) >
+          0,
+        true,
+        "the master's stored artwork",
+      );
+      assert.equal(await editor.locator('[data-zone-art="sample"]').count(), 0);
+      const src = await editor
+        .locator('[data-zone-art="slide-contrail-top"]')
+        .first()
+        .getAttribute("src");
+      assert.match(src, /slide-contrail-top/);
+      assert.doesNotMatch(src, /wash-corner/);
+      const open_ = await editor
+        .locator("[data-zone]")
+        .evaluateAll((zones) =>
+          zones
+            .filter((zone) => getComputedStyle(zone).overflow !== "hidden")
+            .map((zone) => zone.getAttribute("data-zone")),
+        );
+      assert.deepEqual(open_, [], "every zone clips its content");
+
+      // The Versions tab: the full version, a person's date, no empty note row.
+      await page.getByRole("tab", { name: "Versions" }).click();
+      const tab = page.getByRole("tabpanel", { name: "Versions" });
+      await tab.waitFor({ timeout: 5_000 });
+      const versions = await tab.innerText();
+      assert.match(versions, /\b\d+\.\d+\.\d+\b/, "the full version");
+      assert.doesNotMatch(versions, /\d{4}-\d{2}-\d{2}T/, "a raw timestamp");
+      assert.doesNotMatch(versions, /undefined|null/);
+      await shot(page, "stories-corporate-versions-light-1280");
+      assert.deepEqual(errors, []);
+      await close();
+
+      for (const [theme, label, viewport] of [
+        ["dark", "1280", DESKTOP],
+        ["light", "390", PHONE],
+        ["dark", "390", PHONE],
+      ]) {
+        const other = await open({ role: "reader", theme, viewport });
+        await go(other.page, entryHash("stories", "corporate"));
+        await other.page
+          .getByRole("tab", { name: "Versions" })
+          .click({ timeout: 15_000 });
+        await other.page
+          .getByRole("tabpanel", { name: "Versions" })
+          .waitFor({ timeout: 5_000 });
+        if (viewport === PHONE)
+          await noSidewaysScroll(other.page, `versions (${theme})`);
+        await shot(other.page, `stories-corporate-versions-${theme}-${label}`);
+        assert.deepEqual(other.errors, []);
+        await other.close();
+      }
+    },
+  );
+
+  await check(
+    "stored looks: the cards draw each design's own picture, not a shared stand-in",
+    async () => {
+      const { page, errors, close } = await open({ role: "reader" });
+      await go(page, "#m/design/documents");
+      const picture = (name) =>
+        page.locator(`[data-document-thumbnail="${name}"]`);
+      await picture("plain").waitFor({ timeout: 15_000 });
+      assert.equal(await picture("plain").locator("[data-art]").count(), 0);
+      assert.ok(
+        (await picture("whitepaper")
+          .locator('[data-art="streak-light"]')
+          .count()) > 0,
+      );
+      assert.ok(
+        (await picture("whitepaper")
+          .locator('[data-art="data-lines"]')
+          .count()) > 0,
+      );
+      const [plain, whitepaper] = await Promise.all([
+        picture("plain").screenshot(),
+        picture("whitepaper").screenshot(),
+      ]);
+      assert.notEqual(
+        Buffer.compare(plain, whitepaper),
+        0,
+        "Plain and Whitepaper draw the same picture",
+      );
+      await go(page, "#m/design/stories");
+      const cover = page.locator('[data-story-cover="cover"]').first();
+      await cover.waitFor({ timeout: 15_000 });
+      await cover
+        .locator("[data-zone-text=presenter]")
+        .waitFor({ timeout: 5_000 });
+      // The cover stands on its own stored art, and that art must have loaded: an element whose
+      // file answers nothing draws nothing.
+      const art = cover.locator('[data-layout-art="slide-cover-a"]');
+      assert.equal(await art.count(), 1, "the cover's stored art");
+      assert.ok(
+        await art.evaluate((image) => image.complete && image.naturalWidth > 0),
+        "the cover's stored art has drawn",
+      );
+      // Corporate 1.2.0: the cover's art runs the top edge, so it carries no contrail.
+      assert.equal(
+        await cover.locator('[data-zone-art="slide-contrail-top"]').count(),
+        0,
+        "the cover carries no contrail",
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "a section owner's hint names their section, and New draft shows in that section alone",
+    async () => {
+      const { page, errors, close } = await open({ role: "owner" });
+      for (const section of ["themes", "artwork", "stories", "documents"]) {
+        await go(page, `#m/design/${section}`);
+        const creates = await page.locator("[data-create-draft]").count();
+        if (section === "documents") assert.ok(creates > 0, "New draft");
+        else assert.equal(creates, 0, `${section}: New draft`);
+      }
+      assert.equal(
+        await page
+          .locator("[data-design-hosted]")
+          .getAttribute("data-design-changes"),
+        "documents",
+      );
+      assert.equal(await page.locator("[data-set-default]").count(), 0);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "an administrator sees Set as default on the entries that are not the default, and it moves the badge",
+    async () => {
+      const { page, errors, api, close } = await open({
+        role: "admin",
+        hash: "#m/design/documents",
+      });
+      assert.ok((await createActions(page)) > 0, "New draft");
+      assert.equal(
+        await page.locator('[data-set-default="documents-whitepaper"]').count(),
+        1,
+      );
+      // Nothing covers a picture: the button sits below the card's picture, in the title row,
+      // and a title row has the same height on the default card, so the meta lines line up.
+      const inTitleRow = await page
+        .locator('[data-set-default="documents-whitepaper"]')
+        .evaluate((node) => {
+          const card = node.closest("li");
+          const picture = card
+            .querySelector("[data-document-thumbnail]")
+            .getBoundingClientRect();
+          const row = card
+            .querySelector("[data-card-title]")
+            .getBoundingClientRect();
+          const box = node.getBoundingClientRect();
+          return {
+            below: box.top >= picture.bottom,
+            inRow: box.top >= row.top - 1 && box.bottom <= row.bottom + 1,
+            inCard:
+              box.right <= card.getBoundingClientRect().right &&
+              box.width < card.getBoundingClientRect().width,
+          };
+        });
+      assert.deepEqual(inTitleRow, { below: true, inRow: true, inCard: true });
+      const metaTops = await page
+        .locator("li:has([data-card-title])")
+        .evaluateAll((cards) =>
+          cards.map((card) =>
+            Math.round(
+              card.querySelector("[data-card-title]").getBoundingClientRect()
+                .bottom,
+            ),
+          ),
+        );
+      assert.equal(new Set(metaTops).size, 1, `title rows: ${metaTops}`);
+      assert.equal(
+        await page.locator('[data-set-default="documents-plain"]').count(),
+        0,
+      );
+      await go(page, "#m/design/themes");
+      assert.equal(
+        await page.locator('[data-set-default="themes-corporate"]').count(),
+        0,
+      );
+      await go(page, "#m/design/stories");
+      assert.equal(
+        await page.locator('[data-set-default="stories-corporate"]').count(),
+        0,
+      );
+      await go(page, "#m/design/documents");
+      await shot(page, "admin-documents-light-1280-filled");
+      const button = page.locator('[data-set-default="documents-whitepaper"]');
+      // The button is a sibling of the card's open button, never nested in it.
+      assert.equal(
+        await page
+          .locator('[data-open="document-whitepaper"] [data-set-default]')
+          .count(),
+        0,
+      );
+      await button.click();
+      await page
+        .locator('[data-set-default="documents-plain"]')
+        .waitFor({ timeout: 15_000 });
+      assert.deepEqual(api.state.puts, [
+        { kind: "document-design", name: "whitepaper" },
+      ]);
+      assert.equal(
+        await page
+          .locator(
+            'li:has([data-open="document-whitepaper"]) [data-card-action]',
+          )
+          .getByText("Default", { exact: true })
+          .count(),
+        1,
+      );
+      await page
+        .getByText("Whitepaper is now the default")
+        .waitFor({ timeout: 5_000 });
+      await shot(page, "state-set-default-done-light-1280");
+      const dark = await open({
+        role: "admin",
+        hash: "#m/design/documents",
+        theme: "dark",
+      });
+      assert.equal(await dark.page.locator("[data-set-default]").count(), 1);
+      await shot(dark.page, "admin-documents-dark-1280-filled");
+      assert.deepEqual(dark.errors, []);
+      await dark.close();
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "a refused Set as default says so and keeps the card (one part failed)",
+    async () => {
+      const { page, errors, close } = await open({
+        role: "admin",
+        scenario: "default-fails",
+        hash: "#m/design/documents",
+      });
+      await page.locator('[data-set-default="documents-whitepaper"]').click();
+      await page
+        .getByText("Whitepaper was not made the default")
+        .waitFor({ timeout: 10_000 });
+      assert.equal(
+        await page
+          .locator('[data-set-default="documents-whitepaper"]')
+          .isEnabled(),
+        true,
+      );
+      assert.equal(
+        await page
+          .locator('li:has([data-open="document-plain"]) [data-card-action]')
+          .getByText("Default", { exact: true })
+          .count(),
+        1,
+      );
+      await shot(page, "state-part-error-light-1280");
+      // POLISH 7: a toast reads in the page's font, not Sonner's system font stack.
+      const fonts = await page.evaluate(() => {
+        const toaster = document.querySelector("[data-sonner-toaster]");
+        const sheet = [...document.styleSheets].flatMap((each) => {
+          try {
+            return [...each.cssRules];
+          } catch {
+            return [];
+          }
+        });
+        return {
+          toast: getComputedStyle(toaster.querySelector("[data-sonner-toast]"))
+            .fontFamily,
+          page: getComputedStyle(document.body).fontFamily,
+          rules: sheet
+            .filter(
+              (rule) =>
+                rule.selectorText?.includes("data-sonner-toaster") &&
+                rule.style?.fontFamily,
+            )
+            .map((rule) => `${rule.selectorText} ${rule.style.fontFamily}`),
+        };
+      });
+      assert.equal(fonts.toast, fonts.page, JSON.stringify(fonts.rules));
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "on a phone an administrator sees no Set as default",
+    async () => {
+      const { page, errors, close } = await open({
+        role: "admin",
+        hash: "#m/design/documents",
+        viewport: PHONE,
+      });
+      assert.equal(await page.locator("[data-set-default]").count(), 0);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "loading, error with Retry, and the area not opened yet",
+    async () => {
+      const held = await open({ scenario: "hold", wait: false });
+      await held.page
+        .locator('[aria-busy="true"][aria-label="Loading"]')
+        .waitFor({ timeout: 15_000 });
+      assert.equal(
+        await held.page.locator("[data-overview-skeleton]").count(),
+        1,
+      );
+      await shot(held.page, "state-loading-light-1280");
+      held.api.state.release();
+      await ready(held.page);
+      assert.deepEqual(held.errors, []);
+      await held.close();
+
+      const heldDark = await open({
+        scenario: "hold",
+        theme: "dark",
+        wait: false,
+      });
+      await heldDark.page
+        .locator('[aria-busy="true"][aria-label="Loading"]')
+        .waitFor({ timeout: 15_000 });
+      await shot(heldDark.page, "state-loading-dark-1280");
+      heldDark.api.state.release();
+      await ready(heldDark.page);
+      assert.deepEqual(heldDark.errors, []);
+      await heldDark.close();
+
+      for (const theme of ["light", "dark"]) {
+        const failing = await open({ scenario: "error", wait: false, theme });
+        const panel = failing.page.locator("[data-design-error]");
+        await panel.waitFor({ timeout: 15_000 });
+        assert.ok(
+          (await panel.getByText("The Design area did not load").count()) > 0,
+        );
+        await shot(failing.page, `state-error-${theme}-1280`);
+        failing.api.recover();
+        await panel.getByRole("button", { name: "Retry" }).click();
+        await ready(failing.page);
+        await failing.page.locator("[data-section-cards]").waitFor();
+        assert.deepEqual(failing.errors, []);
+        await failing.close();
+      }
+
+      const absent = await open({ scenario: "absent" });
+      assert.ok(
+        (await absent.page.locator("[data-section-cards]").count()) === 1,
+      );
+      assert.equal(await createActions(absent.page), 0);
+      await shot(absent.page, "state-not-opened-light-1280");
+      assert.deepEqual(absent.errors, []);
+      await absent.close();
+    },
+  );
+
+  await check(
+    "dark: a selected segment has a 3:1 ring against its track, keyboard focus keeps its own, light is as it was",
+    async () => {
+      const { page, errors, close } = await open({
+        theme: "dark",
+        hash: entryHash("themes", "corporate"),
+      });
+      await page.locator("[data-surface=theme-editor]").waitFor();
+      const rest = await segmentRing(page);
+      assert.ok(
+        rest.best >= 3,
+        `dark: "${rest.label}" ring ${rest.best.toFixed(2)}:1 against its track`,
+      );
+      assert.ok(
+        rest.shadows.some((shadow) => shadow.inset && shadow.spread === 1),
+        "dark: the ring is one inset pixel",
+      );
+      await shot(page, "theme-segment-dark-1280");
+      let focused = false;
+      for (let i = 0; i < 80 && !focused; i += 1) {
+        await page.keyboard.press("Tab");
+        focused = (await segmentRing(page)).focused;
+      }
+      assert.ok(focused, "Tab reaches the selected segment");
+      const focus = await segmentRing(page);
+      assert.ok(
+        focus.shadows.some((shadow) => !shadow.inset && shadow.spread >= 2),
+        `dark: keyboard focus keeps its ring: ${JSON.stringify(focus.shadows)}`,
+      );
+      await shot(page, "theme-segment-focus-dark-1280");
+      assert.deepEqual(errors, []);
+      await close();
+      const light = await open({
+        hash: entryHash("themes", "corporate"),
+      });
+      await light.page.locator("[data-surface=theme-editor]").waitFor();
+      assert.equal(
+        (await segmentRing(light.page)).shadows.filter((shadow) => shadow.inset)
+          .length,
+        0,
+        "light keeps its look",
+      );
+      await shot(light.page, "theme-segment-light-1280");
+      assert.deepEqual(light.errors, []);
+      await light.close();
+    },
+  );
+
+  await check(
+    "a theme's read screen rests with no role open, and its notice keeps its distance",
+    async () => {
+      const { page, errors, close } = await open({
+        hash: entryHash("themes", "corporate"),
+      });
+      await page.locator("[data-surface=theme-editor]").waitFor();
+      await page.locator("[data-role]").first().waitFor();
+      assert.equal(
+        await page
+          .locator(
+            "[data-surface=theme-editor] [data-role] button[aria-expanded=true]",
+          )
+          .count(),
+        0,
+        "no role row is open",
+      );
+      const gap = await page
+        .locator("[data-design-notice=readonly]")
+        .evaluate(
+          (node) =>
+            node.parentElement.nextElementSibling.getBoundingClientRect().top -
+            node.getBoundingClientRect().bottom,
+        );
+      assert.ok(gap >= 12, `${gap} px under the read-only notice`);
+      await shot(page, "theme-read-rest-light-1280");
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "a wide screen has no secondary rail while an address to one entry loads",
+    async () => {
+      const held = await open({
+        scenario: "hold",
+        wait: false,
+        viewport: { width: 1500, height: 820 },
+        hash: entryHash("themes", "corporate"),
+      });
+      await held.page.locator("[data-editor-skeleton]").waitFor({
+        timeout: 15_000,
+      });
+      const rail = held.page.locator(RAIL);
+      assert.equal(await rail.count(), 0);
+      held.api.state.release();
+      await ready(held.page);
+      await held.page.locator("[data-surface=theme-editor]").waitFor();
+      assert.equal(await rail.count(), 0);
+      assert.deepEqual(held.errors, []);
+      await held.close();
+    },
+  );
+
+  // The contrast maths against the one authority on these strings: what the browser paints. A
+  // form it refuses, this never reads; a form it paints, the channels agree. The one exception
+  // reads as not measured on purpose: the relative `from` syntax needs a second colour. The
+  // canvas works in 8 bits, so 2 of 255 is rounding, on an alpha colour's composite too.
+  await check(
+    "contrast: every colour form reads as the browser paints it, or not at all",
+    async () => {
+      const { page, errors, close } = await open();
+      const report = await page.evaluate(async (forms) => {
+        const model = await import("/src/design/design-model.ts");
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        const accepted = (form) => {
+          context.fillStyle = "#000000";
+          context.fillStyle = form;
+          const first = context.fillStyle;
+          context.fillStyle = "#ffffff";
+          context.fillStyle = form;
+          return first === context.fillStyle;
+        };
+        const painted = (form, ground) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = ground;
+          context.fillRect(0, 0, 1, 1);
+          context.fillStyle = form;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        return forms.map((form) => {
+          const colour = model.parseColour(form);
+          const browser = accepted(form);
+          const onWhite = browser ? painted(form, "#ffffff") : null;
+          const onBlack = browser ? painted(form, "#000000") : null;
+          const mix = (ground) =>
+            colour
+              ? [colour.r, colour.g, colour.b].map(
+                  (value) =>
+                    255 * (value * colour.alpha + ground * (1 - colour.alpha)),
+                )
+              : null;
+          return {
+            form,
+            browser,
+            read: Boolean(colour),
+            onWhite,
+            onBlack,
+            mineWhite: mix(1),
+            mineBlack: mix(0),
+          };
+        });
+      }, COLOUR_FORMS);
+      const wrong = report.filter(
+        ({ form, browser, read, onWhite, onBlack, mineWhite, mineBlack }) =>
+          (read && !browser) ||
+          (browser && !read && !/\(from /.test(form)) ||
+          (read &&
+            [...onWhite, ...onBlack].some(
+              (value, index) =>
+                Math.abs(value - [...mineWhite, ...mineBlack][index]) > 2,
+            )),
+      );
+      if (process.env.ATLAS_DESIGN_COLOUR_REPORT)
+        console.log(JSON.stringify(report));
+      assert.deepEqual(wrong, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // The default theme's every role, as a reader sees it: all five tabs, each row in turn, in both
+  // app themes. Its roles hold `oklch` and `var(--token)` values, which the prototype's hex
+  // fixtures cannot show, and a tall window so the shots hold the whole list.
+  for (const theme of ["light", "dark"])
+    await check(
+      `contrast, ${theme}: every chip of hosted Corporate says a true ratio or Not measured`,
+      async () => {
+        const { page, errors, close } = await open({
+          theme,
+          hash: entryHash("themes", "corporate"),
+        });
+        await page.locator("[data-surface=theme-editor]").waitFor();
+        await page.setViewportSize({ width: 1280, height: 2000 });
+        const seen = [];
+        const readChips = async (where, scope) => {
+          for (const chip of await scope.locator("[data-contrast]").all()) {
+            const text = (await chip.innerText())
+              .replace(/^(Light|Dark):\s*/, "")
+              .trim();
+            const state = await chip.getAttribute("data-contrast");
+            const title = await chip.getAttribute("title");
+            seen.push({ where, text, state });
+            assert.ok(!text.includes("NaN"), `${where}: "${text}"`);
+            if (state === "unknown") {
+              assert.equal(text, "Not measured", where);
+              assert.equal(title, TOKEN_REASON, where);
+              assert.equal(
+                await chip.locator("svg.lucide-triangle-alert").count(),
+                0,
+                `${where}: no warning sign on a colour nobody measured`,
+              );
+              assert.notEqual(
+                await chip.getAttribute("data-variant"),
+                "warning",
+                where,
+              );
+            } else {
+              assert.match(
+                text,
+                /^(AAA|AAA large|AA|AA large|AA graphics|Below AA|Below AA graphics) \d+\.\d:1$/,
+                where,
+              );
+              assert.equal(
+                state,
+                text.startsWith("Below") ? "fail" : "pass",
+                `${where}: "${text}"`,
+              );
+            }
+          }
+        };
+        for (const tab of [
+          "Brand",
+          "Slides",
+          "Documents",
+          "Diagrams",
+          "Illustrations",
+        ]) {
+          await page.getByRole("tab", { name: tab, exact: true }).click();
+          const key = tab.toLowerCase();
+          const rows = page.locator("[data-role]");
+          await rows.first().waitFor();
+          await shot(page, `theme-tab-${key}-${theme}-1280`);
+          await readChips(
+            `${tab} folded`,
+            page.locator("[data-surface=theme-editor]"),
+          );
+          const roles = await rows.evaluateAll((all) =>
+            all.map((row) => row.getAttribute("data-role")),
+          );
+          assert.ok(roles.length > 0, `${tab} has roles`);
+          for (const role of roles) {
+            const row = page.locator(`[data-role="${role}"]`);
+            const toggle = row.locator("button[aria-expanded]").first();
+            await toggle.click();
+            await row.locator("[data-scheme-field]").first().waitFor();
+            await readChips(
+              `${tab} ${role} open`,
+              row.locator("[data-field-contrast]"),
+            );
+            assert.equal(
+              await row.locator("[data-contrast-reason]").count(),
+              await row
+                .locator('[data-field-contrast] [data-contrast="unknown"]')
+                .count(),
+              `${tab} ${role}: each unmeasured pair says why`,
+            );
+            if (shots)
+              await row.screenshot({
+                path: `${shots}/theme-role-${role.replace(".", "-")}-${theme}-1280.png`,
+              });
+            // The tab's last row that speaks of contrast, open in the whole list.
+            if (await row.locator("[data-field-contrast]").count())
+              await shot(page, `theme-tab-${key}-open-${theme}-1280`);
+            await toggle.click();
+          }
+        }
+        if (process.env.ATLAS_DESIGN_COLOUR_REPORT)
+          console.log(JSON.stringify(seen));
+        const chipOf = (where) =>
+          seen.filter((entry) => entry.where === where).map(({ text }) => text);
+        // Second accent and its text colour hold `oklch`; Illustrations' dark inks hold tokens.
+        // Second accent's light and dark agree, so its open row has one field and one chip
+        // (DG-327 round 6).
+        assert.deepEqual(chipOf("Brand brand.accent-2 open"), [
+          "AA graphics 6.6:1",
+        ]);
+        // Its text colour agrees too: one field, one chip.
+        assert.deepEqual(chipOf("Brand brand.accent-2-ink open"), ["AA 5.2:1"]);
+        const inkOpen = chipOf("Illustrations illustration.ink open");
+        assert.match(inkOpen[0], /^AA/, "light is measured");
+        assert.equal(inkOpen[1], "Not measured", "dark follows the app");
+        assert.ok(
+          chipOf("Illustrations folded").every(
+            (text) => text === "Not measured",
+          ),
+          "a folded row does not let light's pass speak for dark",
+        );
+        assert.ok(chipOf("Illustrations folded").length > 0);
+        await page.getByRole("tab", { name: "Brand", exact: true }).click();
+        assert.equal(
+          (
+            await page
+              .locator('[data-role="brand.accent-2"] [data-contrast]')
+              .innerText()
+          )
+            .replace(/^(Light|Dark):\s*/, "")
+            .trim(),
+          "AA graphics 6.6:1",
+          "the folded row too",
+        );
+        // The Brand tab read to its end at a normal window, as the list first meets a reader.
+        await page.setViewportSize(DESKTOP);
+        await page.locator("[data-role]").last().scrollIntoViewIfNeeded();
+        await shot(page, `theme-tab-brand-end-${theme}-1280`);
+        // A phone: "Not measured" keeps its row, with no sideways scroll.
+        await page.setViewportSize(PHONE);
+        await page.getByRole("tab", { name: "Illustrations" }).click();
+        await page
+          .locator('[data-role="illustration.ink"] [data-contrast="unknown"]')
+          .waitFor();
+        await noSidewaysScroll(page, `${theme} Illustrations on a phone`);
+        await shot(page, `theme-tab-illustrations-${theme}-390`);
+        // The reason is words on the page: `title` reaches neither a phone nor a keyboard.
+        const offLine = [];
+        for (const viewport of [PHONE, DESKTOP]) {
+          await page.setViewportSize(viewport);
+          const accent = page.locator('[data-role="illustration.accent"]');
+          await accent.locator("button[aria-expanded]").first().click();
+          const dark = accent.locator("[data-scheme-field]").nth(1);
+          await dark.waitFor();
+          const reason = dark.locator("[data-contrast-reason]");
+          await reason.scrollIntoViewIfNeeded();
+          assert.ok(
+            await reason.isVisible(),
+            `${viewport.width}: reason shown`,
+          );
+          assert.equal(await reason.innerText(), TOKEN_REASON);
+          // A screen reader gets the sentence with the row it explains.
+          assert.equal(
+            await dark
+              .locator("p:has(.font-mono)")
+              .getAttribute("aria-describedby"),
+            await reason.getAttribute("id"),
+            `${viewport.width}: the row names its reason`,
+          );
+          assert.equal(
+            await dark.locator('[data-contrast="unknown"]').innerText(),
+            "Not measured",
+          );
+          // The sentence sits under its row: the value and its chip keep one line.
+          const chipBox = await dark
+            .locator('[data-contrast="unknown"]')
+            .boundingBox();
+          const valueBox = await dark.locator(".font-mono").boundingBox();
+          const reasonBox = await reason.boundingBox();
+          const centre = (box) => box.y + box.height / 2;
+          if (Math.abs(centre(chipBox) - centre(valueBox)) > 2)
+            offLine.push(
+              `${theme} ${viewport.width}: chip centre ${centre(chipBox)}, value centre ${centre(valueBox)}`,
+            );
+          if (
+            reasonBox.y <
+            Math.max(chipBox.y + chipBox.height, valueBox.y + valueBox.height)
+          )
+            offLine.push(
+              `${theme} ${viewport.width}: reason top ${reasonBox.y}, chip ${JSON.stringify(chipBox)}, value ${JSON.stringify(valueBox)}`,
+            );
+          const light = accent.locator("[data-scheme-field]").first();
+          assert.equal(
+            await light.locator("[data-contrast-reason]").count(),
+            0,
+            "a measured pair has nothing to explain",
+          );
+          await noSidewaysScroll(page, `${theme} open row, ${viewport.width}`);
+          await shot(
+            page,
+            `theme-tab-illustrations-open-${theme}-${viewport.width}`,
+          );
+          await accent.locator("button[aria-expanded]").first().click();
+        }
+        assert.deepEqual(offLine, []);
+        // A real failure on a phone: the chip stays whole in its row.
+        await page.setViewportSize(PHONE);
+        for (const tab of ["Brand", "Slides", "Diagrams"]) {
+          await page.getByRole("tab", { name: tab, exact: true }).click();
+          const chip = page
+            .locator('[data-role] [data-contrast="fail"]')
+            .first();
+          await chip.scrollIntoViewIfNeeded();
+          assert.ok(await chip.isVisible(), `${tab}: a failing chip shows`);
+          assert.match(await chip.innerText(), /Below AA/);
+          const box = await chip.boundingBox();
+          assert.ok(
+            box.x >= 0 && box.x + box.width <= PHONE.width,
+            `${tab}: chip ${box.x} to ${box.x + box.width} fits the phone`,
+          );
+          await noSidewaysScroll(page, `${theme} ${tab} on a phone`);
+          await shot(page, `theme-tab-${tab.toLowerCase()}-fail-${theme}-390`);
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  for (const [section, name] of [
+    ["themes", "corporate"],
+    ["stories", "corporate"],
+    ["documents", "plain"],
+  ])
+    await check(
+      `an address to one of ${section}: loading, error with Retry, then the entry`,
+      async () => {
+        const editor = {
+          themes: "[data-surface=theme-editor]",
+          stories: "[data-surface=story-design-editor]",
+          documents: "[data-surface=document-design-editor]",
+        }[section];
+        for (const theme of ["light", "dark"]) {
+          // While the area is read, the entry's own skeleton stands for it, in its final place.
+          const held = await open({
+            scenario: "hold",
+            wait: false,
+            theme,
+            hash: entryHash(section, name),
+          });
+          await held.page
+            .locator('[data-editor-skeleton][aria-busy="true"]')
+            .waitFor({ timeout: 15_000 });
+          assert.equal(
+            await held.page.locator("[data-design-error]").count(),
+            0,
+            "loading is not an error",
+          );
+          assert.equal(
+            await held.page
+              .locator('[aria-label="Loading"], [data-surface=section]')
+              .count(),
+            0,
+            "no list tile of the section under an address to one entry",
+          );
+          assert.deepEqual(
+            (await held.page.locator("[data-design-bar] li").allInnerTexts())
+              .map((text) => text.trim())
+              .filter(Boolean),
+            ["Design", SECTION_LABELS[section], "Loading"],
+            "the trail knows the section; the name is still to come",
+          );
+          assert.ok(
+            await held.page.locator("[data-crumb-skeleton]").isVisible(),
+            "a name-sized placeholder holds the last crumb",
+          );
+          const railBefore = await held.page.locator(RAIL).count();
+          const firstBlock = await held.page
+            .locator("[data-skeleton-first]")
+            .boundingBox();
+          await shot(held.page, `route-loading-${section}-${theme}-1280`);
+          held.api.state.release();
+          await ready(held.page);
+          await held.page.locator(editor).waitFor();
+          assert.equal(
+            await held.page.locator(RAIL).count(),
+            railBefore,
+            "the rail stays as it was when the entry lands",
+          );
+          // The first thing under the bar. The check below this one holds every pane to its
+          // place, for every entry at both widths.
+          const landed = await held.page
+            .locator(
+              section === "documents"
+                ? `${editor} dl`
+                : `${editor} [data-design-notice=readonly]`,
+            )
+            .boundingBox();
+          for (const axis of ["x", "y"])
+            assert.ok(
+              Math.abs(firstBlock[axis] - landed[axis]) <= 8,
+              `${section} ${theme}: skeleton ${axis} ${firstBlock[axis]}, landed ${landed[axis]}`,
+            );
+          assert.deepEqual(held.errors, []);
+          await held.close();
+
+          const failing = await open({
+            scenario: "error",
+            wait: false,
+            theme,
+            hash: entryHash(section, name),
+          });
+          const panel = failing.page.locator("[data-design-error]");
+          await panel.waitFor({ timeout: 15_000 });
+          assert.match(await panel.innerText(), /did not load/);
+          await shot(failing.page, `route-error-${section}-${theme}-1280`);
+          failing.api.recover();
+          await panel.getByRole("button", { name: "Retry" }).click();
+          await ready(failing.page);
+          await failing.page.locator(editor).waitFor();
+          assert.deepEqual(failing.errors, []);
+          await failing.close();
+
+          // The same address on a phone, held and landed, for the eye.
+          const phoneHeld = await open({
+            scenario: "hold",
+            wait: false,
+            theme,
+            viewport: PHONE,
+            hash: entryHash(section, name),
+          });
+          await phoneHeld.page
+            .locator('[data-editor-skeleton][aria-busy="true"]')
+            .waitFor({ timeout: 15_000 });
+          await noSidewaysScroll(phoneHeld.page, `${section} loading, phone`);
+          await shot(phoneHeld.page, `route-loading-${section}-${theme}-390`);
+          phoneHeld.api.state.release();
+          await ready(phoneHeld.page);
+          await phoneHeld.page.locator(editor).waitFor();
+          await shot(phoneHeld.page, `route-landed-${section}-${theme}-390`);
+          assert.deepEqual(phoneHeld.errors, []);
+          await phoneHeld.close();
+        }
+      },
+    );
+
+  // A window narrowed past the phone width and back, or a rotated tablet: the layout around the
+  // preview changes, and the preview keeps its colours.
+  await check(
+    "a theme's preview keeps its colours when the window crosses the phone width",
+    async () => {
+      const { page, errors, close } = await open({
+        hash: entryHash("themes", "corporate"),
+      });
+      await page.locator("[data-surface=theme-editor]").waitFor();
+      const fills = () =>
+        page
+          .locator("[data-preview=slide] rect")
+          .first()
+          .evaluate((rect) => getComputedStyle(rect).fill);
+      const wide = await fills();
+      assert.notEqual(wide, "rgb(0, 0, 0)", "the slide has its own background");
+      for (const viewport of [PHONE, DESKTOP]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(150);
+        assert.equal(await fills(), wide, `at ${viewport.width}`);
+        // A phone stacks the preview under the roles, and the shot has to show it.
+        await page.locator("[data-preview=slide]").scrollIntoViewIfNeeded();
+        await shot(page, `theme-preview-crossed-to-${viewport.width}`);
+      }
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // Every entry, not a sample: a skeleton that fits one design and jumps on another is the fault
+  // this guards. Nothing here moves by more than the 8 px bar when the entry lands.
+  await check(
+    "every deep link's skeleton draws what lands, within 8 px, from 390 to 1920",
+    async () => {
+      const report = [];
+      const atWidth = (width) => ({ width, height: 820 });
+      const views = process.env.ATLAS_DESIGN_SKELETON_WIDTHS
+        ? process.env.ATLAS_DESIGN_SKELETON_WIDTHS.split(",").map((width) =>
+            atWidth(Number(width)),
+          )
+        : [DESKTOP, atWidth(1440), atWidth(1680), atWidth(1920), PHONE];
+      // Whitepaper's settings stack over its two pages up to the phone's edge: its tallest case.
+      const viewsOf = (design) =>
+        design.name === "whitepaper" &&
+        !process.env.ATLAS_DESIGN_SKELETON_WIDTHS
+          ? [...views, atWidth(600)]
+          : views;
+      for (const [section, { editor, probes }] of Object.entries(LANDINGS))
+        for (const design of DESIGNS.filter((d) => d.section === section))
+          for (const viewport of viewsOf(design)) {
+            const held = await open({
+              scenario: "hold",
+              wait: false,
+              viewport,
+              hash: entryHash(section, design.name),
+            });
+            await held.page
+              .locator('[data-editor-skeleton][aria-busy="true"]')
+              .waitFor({ timeout: 15_000 });
+            const phone = viewport.width < 768;
+            const railOpen = (await held.page.locator(RAIL).count()) > 0;
+            const active = probes.filter((probe) =>
+              probe[5] === "rail" ? railOpen : !(phone && probe[5]),
+            );
+            const before = [];
+            for (const [, skeleton, , , index] of active)
+              before.push(
+                await nth(held.page.locator(skeleton), index).boundingBox(),
+              );
+            await shot(
+              held.page,
+              `deep-${section}-${design.name}-${viewport.width}-loading`,
+            );
+            const settingsBefore =
+              section === "documents"
+                ? await held.page.locator("[data-skeleton-first]").boundingBox()
+                : null;
+            held.api.state.release();
+            await ready(held.page);
+            await held.page.locator(editor).waitFor();
+            // A slide and its thumbnails are fitted once their pane has been measured.
+            await held.page.waitForTimeout(250);
+            await shot(
+              held.page,
+              `deep-${section}-${design.name}-${viewport.width}-landed`,
+            );
+            // The one honest exception. A document's settings stack above its pages on a phone,
+            // and how many settings it has is unknown until the read: only that growth may move
+            // a page there, and it is reported by name. Everything else keeps the full bar.
+            const settingsGrowth =
+              settingsBefore && phone
+                ? Math.abs(
+                    (await held.page.locator("main dl").boundingBox()).height -
+                      settingsBefore.height,
+                  )
+                : 0;
+            for (const [
+              i,
+              [label, , landed, edges, index],
+            ] of active.entries()) {
+              const after = await nth(
+                held.page.locator(landed),
+                index,
+              ).boundingBox();
+              for (const edge of edges) {
+                const off = Math.abs(before[i][edge] - after[edge]);
+                report.push({
+                  explained:
+                    edge === "y" && label.startsWith("page")
+                      ? settingsGrowth
+                      : 0,
+                  section,
+                  name: design.name,
+                  width: viewport.width,
+                  label,
+                  edge,
+                  skeleton: before[i][edge],
+                  landed: after[edge],
+                  off,
+                });
+              }
+            }
+            assert.deepEqual(held.errors, []);
+            await held.close();
+          }
+      if (process.env.ATLAS_DESIGN_SKELETON_REPORT)
+        console.log(`SKELETONS ${JSON.stringify(report)}`);
+      const moved = report
+        .filter(({ off, explained = 0 }) => Math.abs(off - explained) > 8)
+        .map(
+          ({ section, name, width, label, edge, skeleton, landed }) =>
+            `${section}/${name} at ${width}, ${label} ${edge}: skeleton ${skeleton}, landed ${landed}`,
+        );
+      // A page's size follows the pane, never how many pages the design has.
+      const firstPage = (name, width) =>
+        report.find(
+          (entry) =>
+            entry.name === name &&
+            entry.width === width &&
+            entry.label === "page 1" &&
+            entry.edge === "width",
+        )?.landed;
+      const sizes = [1280, 1440, 1680, 1920]
+        .filter((width) => firstPage("plain", width) !== undefined)
+        .map((width) => [
+          width,
+          firstPage("plain", width),
+          firstPage("whitepaper", width),
+        ]);
+      for (const [width, plain, whitepaper] of sizes)
+        assert.equal(
+          plain,
+          whitepaper,
+          `first page at ${width}: Plain ${plain}, Whitepaper ${whitepaper}`,
+        );
+      console.log(
+        `  first page, Plain and Whitepaper: ${JSON.stringify(sizes)}`,
+      );
+      assert.deepEqual(moved, []);
+    },
+  );
+
+  // Owner 2026-11-13: the global library tree replaces the Design-only rail and sheet.
+  for (const theme of ["light", "dark"])
+    for (const viewport of [DESKTOP, PHONE])
+      await check(
+        `global navigation: one tree, one breadcrumb row and no Design tab, ${theme}, ${viewport.width}`,
+        async () => {
+          const { page, errors, close } = await open({
+            theme,
+            viewport,
+            shell: true,
+          });
+          const toolbar = page.locator('[data-slot="diagram-toolbar"]');
+          assert.equal(
+            await page.locator("[data-design-area] aside").count(),
+            0,
+          );
+          assert.equal(
+            await page.locator("[data-design-area] [data-design-bar]").count(),
+            0,
+          );
+          assert.equal(await page.locator("[data-sections-toggle]").count(), 0);
+          assert.equal(await toolbar.locator("nav").count(), 1);
+          assert.equal(await toolbar.innerText(), "Design");
+          assert.equal(
+            await page
+              .locator('[data-slot="nav-final"]')
+              .getByRole("link", { name: "Design", exact: true })
+              .count(),
+            0,
+          );
+          assert.equal(
+            await page
+              .getByRole("tab", { name: "Design", exact: true })
+              .count(),
+            0,
+          );
+          const mobile = viewport.width < 768;
+          const openTabs = async () => {
+            if (!mobile)
+              return page
+                .locator('[data-slot="doc-tabs"] [role="tab"]')
+                .allTextContents();
+            await page.locator('[data-slot="document-tab-switcher"]').click();
+            const names = await page
+              .locator(
+                '[data-slot="document-tab-switcher-menu"] [role="menuitemcheckbox"]',
+              )
+              .allTextContents();
+            await page.keyboard.press("Escape");
+            return names;
+          };
+          const tabs = await openTabs();
+          const toggle = page
+            .getByRole("button", { name: "Toggle Sidebar", exact: true })
+            .first();
+          if (mobile) await toggle.click();
+          const root = page.locator("#managed-area-design");
+          await root.waitFor();
+          assert.equal(await root.count(), 1);
+          assert.equal(
+            tabs.length,
+            2,
+            "Home and the existing document tab remain open",
+          );
+          assert.equal(
+            await page
+              .locator('[data-slot="nav-final"]')
+              .getByRole("link", { name: "Reviews", exact: true })
+              .count(),
+            1,
+          );
+          assert.equal(
+            await page
+              .locator('[data-slot="nav-final"]')
+              .getByRole("link", { name: "Trash", exact: true })
+              .count(),
+            1,
+          );
+          await page.locator("[data-design-entry]").first().waitFor();
+          const themes = page.locator("#managed-design-themes");
+          await themes.focus();
+          await page.keyboard.press("ArrowLeft");
+          await page
+            .locator(
+              `[data-design-entry="${byName("themes", "corporate").id}"]`,
+            )
+            .waitFor({ state: "hidden" });
+          assert.equal(
+            await page
+              .locator(
+                `[data-design-entry="${byName("themes", "corporate").id}"]`,
+              )
+              .isVisible(),
+            false,
+          );
+          await page.keyboard.press("ArrowRight");
+          const entry = page.locator(
+            `[data-design-entry="${byName("themes", "corporate").id}"]`,
+          );
+          await entry.waitFor();
+          await entry.click();
+          await page.waitForFunction(
+            (hash) => location.hash === hash,
+            entryHash("themes", "corporate"),
+          );
+          await page.locator('[data-surface="theme-editor"]').waitFor();
+          assert.deepEqual(
+            await openTabs(),
+            tabs,
+            "the existing tabs and their order are unchanged",
+          );
+          assert.equal(await toolbar.locator("nav").count(), 1);
+          const crumbs = (await toolbar.locator("nav").innerText()).replace(
+            /\s+/g,
+            " ",
+          );
+          assert.match(
+            crumbs,
+            mobile ? /Corporate/ : /Design Themes Corporate/,
+          );
+          assert.equal(
+            await page.locator("[data-design-area] [data-design-bar]").count(),
+            0,
+          );
+          if (mobile) {
+            await toggle.click();
+            await entry.waitFor();
+            await shot(page, `global-design-tree-${theme}-${viewport.width}`);
+            await page.keyboard.press("Escape");
+            await entry.waitFor({ state: "hidden" });
+            assert.equal(await entry.isVisible(), false);
+          }
+          await noSidewaysScroll(
+            page,
+            `global navigation ${theme} ${viewport.width}`,
+          );
+          await shot(page, `global-design-${theme}-${viewport.width}`);
+          assert.deepEqual(errors, []);
+          await close();
+        },
+      );
+
+  for (const viewport of [DESKTOP, PHONE])
+    await check(
+      `global navigation: long names and page actions fit one toolbar at ${viewport.width}`,
+      async () => {
+        const { page, errors, close } = await open({
+          shell: true,
+          role: "admin",
+          scenario: "long-name",
+          viewport,
+          hash: entryHash("documents", "whitepaper"),
+        });
+        const toolbar = page.locator('[data-slot="diagram-toolbar"]');
+        await toolbar.getByText("for the northern region").waitFor();
+        const bounds = await toolbar.boundingBox();
+        assert.ok(
+          bounds.height <= 49,
+          `global toolbar height ${bounds.height}`,
+        );
+        assert.ok(bounds.x + bounds.width <= viewport.width);
+        assert.equal(
+          await page.locator("[data-design-area] [data-design-bar]").count(),
+          0,
+        );
+        await noSidewaysScroll(page, `global long name ${viewport.width}`);
+        if (viewport.width < 768)
+          await page
+            .getByRole("button", { name: "Toggle Sidebar", exact: true })
+            .first()
+            .click();
+        await page.locator("[data-design-entry]").first().waitFor();
+        await shot(page, `global-long-name-${viewport.width}`);
+        if (viewport.width > 768) {
+          await go(page, "#m/design/themes");
+          await toolbar.locator("[data-create-theme]").waitFor();
+          assert.equal(
+            await toolbar.locator("[data-create-draft]").count(),
+            1,
+            "section actions use the global toolbar",
+          );
+          assert.equal(
+            await page
+              .locator("[data-design-area] [data-create-draft]")
+              .count(),
+            0,
+          );
+          assert.ok((await toolbar.boundingBox()).height <= 49);
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // A long group's tabs stay, as the story editor's do.
+  for (const theme of ["light", "dark"])
+    for (const viewport of [DESKTOP, PHONE])
+      await check(
+        `theme tabs stay over a long group, ${theme}, ${viewport.width}: nothing hides under them`,
+        async () => {
+          const { page, errors, close } = await open({
+            theme,
+            viewport,
+            hash: entryHash("themes", "corporate"),
+          });
+          await page.locator("[data-surface=theme-editor]").waitFor();
+          const where = `${theme} ${viewport.width}`;
+          const tabs = page.locator("[role=tablist]");
+          const rows = page.locator("[data-role]");
+          // The gap a reader meets at rest, which every later stop has to keep.
+          const opening = async () => {
+            const band = await tabs.boundingBox();
+            return (await rows.first().boundingBox()).y - band.y - band.height;
+          };
+          const atRest = await opening();
+          assert.ok(
+            atRest > 0,
+            `${where}: the list opens ${atRest} under the tabs`,
+          );
+          await rows
+            .last()
+            .evaluate((row) => row.scrollIntoView({ block: "end" }));
+          await page.waitForTimeout(100);
+          const bar = await page.locator("[data-design-bar]").boundingBox();
+          const stuck = await tabs.boundingBox();
+          assert.ok(
+            stuck.y >= bar.y + bar.height - 1,
+            `${where}: tabs at ${stuck.y}, the bar ends ${bar.y + bar.height}`,
+          );
+          assert.ok(stuck.y + stuck.height <= viewport.height, where);
+          // The list has really moved under them, and they keep the pane's own ground.
+          const first = await rows.first().boundingBox();
+          assert.ok(first.y < stuck.y, `${where}: nothing scrolled`);
+          const grounds = await tabs.evaluate((list) => ({
+            tabs: getComputedStyle(list.parentElement).backgroundColor,
+            pane: getComputedStyle(list.closest("[data-design-area]"))
+              .backgroundColor,
+          }));
+          assert.equal(
+            grounds.tabs,
+            grounds.pane,
+            `${where}: the tabs' ground`,
+          );
+          if (viewport.width < 768) {
+            const notice = await page
+              .locator("[data-design-notice=readonly]")
+              .boundingBox();
+            assert.ok(
+              notice.y + notice.height <= stuck.y,
+              `${where}: the notice has scrolled away`,
+            );
+          }
+          // No row shows through above them: their ground reaches the scroller's top, and the
+          // tabs keep the room they have at rest.
+          const above = await tabs.evaluate((list) => {
+            let scroller = list.parentElement;
+            while (getComputedStyle(scroller).overflowY !== "auto")
+              scroller = scroller.parentElement;
+            const top = scroller.getBoundingClientRect().top;
+            const box = list.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + 8, top + 2);
+            return {
+              room: box.top - top,
+              ground: list.parentElement.contains(hit)
+                ? "tabs"
+                : hit?.closest("[data-role]")
+                  ? "a row"
+                  : "other",
+            };
+          });
+          assert.deepEqual(above, { room: 16, ground: "tabs" }, where);
+          await shot(page, `theme-tabs-stuck-${theme}-${viewport.width}`);
+          // Walking back through the rows by keyboard, no focus is hidden under the tabs.
+          await rows
+            .last()
+            .locator("button")
+            .first()
+            .evaluate((button) => button.focus());
+          for (let step = 0; step < 16; step += 1) {
+            await page.keyboard.press("Shift+Tab");
+            // The ring is part of what has to show: its top, not the button's.
+            const seen = await page.evaluate(() => {
+              const active = document.activeElement;
+              const row = active?.closest("[data-role]");
+              if (!row) return null;
+              const style = getComputedStyle(active);
+              const outline =
+                style.outlineStyle === "none"
+                  ? 0
+                  : parseFloat(style.outlineWidth) +
+                    parseFloat(style.outlineOffset);
+              const spreads = [
+                ...style.boxShadow.matchAll(/(?:-?[\d.]+px ){3}(-?[\d.]+)px/g),
+              ].map((match) => Number(match[1]));
+              return {
+                top: active.getBoundingClientRect().top,
+                ring: Math.max(outline, ...spreads),
+              };
+            });
+            if (seen === null) break;
+            assert.ok(seen.ring > 0, `${where}: a focused row shows a ring`);
+            const under = await tabs.boundingBox();
+            assert.ok(
+              seen.top - seen.ring >= under.y + under.height,
+              `${where}: ring top at ${seen.top - seen.ring}, tabs end ${under.y + under.height}`,
+            );
+          }
+          // From the end of the list another tab answers, and its group starts at its first role.
+          await rows
+            .last()
+            .evaluate((row) => row.scrollIntoView({ block: "end" }));
+          await page.getByRole("tab", { name: "Slides", exact: true }).click();
+          assert.equal(
+            await page
+              .getByRole("tab", { name: "Slides", exact: true })
+              .getAttribute("aria-selected"),
+            "true",
+            where,
+          );
+          await page.waitForTimeout(100);
+          const changed = await opening();
+          assert.ok(
+            Math.abs(changed - atRest) <= 1,
+            `${where}: the new group opens ${changed} under the tabs, at rest ${atRest}`,
+          );
+          await shot(page, `theme-tabs-changed-${theme}-${viewport.width}`);
+          assert.deepEqual(errors, []);
+          await close();
+        },
+      );
+
+  await check("the overview's card counts share one line", async () => {
+    for (const theme of ["light", "dark"]) {
+      const { page, errors, close } = await open({ theme });
+      await page.locator("[data-card-count]").first().waitFor();
+      const lines = await page
+        .locator("[data-card-count]")
+        .evaluateAll((all) =>
+          all.map((count) => Math.round(count.getBoundingClientRect().bottom)),
+        );
+      assert.ok(lines.length >= 4, "the four cards");
+      assert.ok(
+        Math.max(...lines) - Math.min(...lines) <= 1,
+        `${theme}: ${lines}`,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    }
+  });
+
+  await check("the Layouts count ends with its thumbnails", async () => {
+    for (const viewport of [DESKTOP, { width: 1024, height: 820 }, PHONE]) {
+      const { page, errors, close } = await open({
+        viewport,
+        hash: entryHash("stories", "corporate"),
+      });
+      await page.locator("[data-surface=story-design-editor]").waitFor();
+      if (viewport.width >= 768) {
+        const count = await page
+          .locator('nav[aria-label="Master and layouts"] h3 + span')
+          .boundingBox();
+        const thumbnail = await page
+          .locator("[data-rail-thumbnail]")
+          .first()
+          .boundingBox();
+        assert.ok(
+          Math.abs(count.x + count.width - thumbnail.x - thumbnail.width) <= 1,
+          `at ${viewport.width}: the count ends ${count.x + count.width}, the thumbnail ${thumbnail.x + thumbnail.width}`,
+        );
+      }
+      assert.deepEqual(errors, []);
+      await close();
+    }
+  });
+
+  await check(
+    "a version row has no column for a note nobody wrote",
+    async () => {
+      const { page, errors, close } = await open({
+        hash: entryHash("stories", "corporate"),
+      });
+      await page.getByRole("tab", { name: "Versions" }).click();
+      const gaps = await page
+        .locator("[role=tabpanel][data-state=active] ol li")
+        .first()
+        .evaluate((row) => {
+          // What a reader sees: an empty spacer is the hole, not one of the things it separates.
+          const boxes = [...row.children]
+            .filter((child) => child.textContent.trim())
+            .map((child) => child.getBoundingClientRect())
+            .sort((a, b) => a.left - b.left);
+          return boxes.slice(1).map((box, at) => box.left - boxes[at].right);
+        });
+      assert.ok(Math.max(...gaps) <= 16, `gaps ${gaps}`);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "a document's settings and pages share a right edge while they stack",
+    async () => {
+      for (const width of [390, 600]) {
+        const viewport = { width, height: 820 };
+        const held = await open({
+          scenario: "hold",
+          wait: false,
+          viewport,
+          hash: entryHash("documents", "whitepaper"),
+        });
+        await held.page.locator("[data-editor-skeleton]").waitFor();
+        const edge = (locator) =>
+          locator.evaluate((node) => node.getBoundingClientRect().right);
+        assert.equal(
+          await edge(held.page.locator("[data-skeleton-first]")),
+          await edge(
+            held.page
+              .locator("[data-skeleton-page]")
+              .first()
+              .locator("xpath=ancestor::div[contains(@class, 'grid')][1]"),
+          ),
+          `skeleton at ${width}`,
+        );
+        held.api.state.release();
+        await ready(held.page);
+        await held.page.locator("[data-page-preview]").waitFor();
+        assert.equal(
+          await edge(held.page.locator("main dl")),
+          await edge(held.page.locator("[data-page-preview]")),
+          `landed at ${width}`,
+        );
+        assert.deepEqual(held.errors, []);
+        await held.close();
+      }
+      // Side by side, the settings keep their measure.
+      const { page, errors, close } = await open({
+        hash: entryHash("documents", "whitepaper"),
+      });
+      await page.locator("[data-page-preview]").waitFor();
+      assert.ok((await page.locator("main dl").boundingBox()).width <= 448);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "a long name runs up to what stands beside it, the Default badge or Set as default",
+    async () => {
+      const { page, errors, close } = await open({
+        role: "admin",
+        scenario: "long-name",
+        hash: "#m/design/documents",
+      });
+      const actions = page.locator("[data-card-action]");
+      await actions.first().waitFor();
+      const gaps = await page
+        .locator("li:has([data-card-action])")
+        .evaluateAll((all) =>
+          all.map((card) => {
+            const title = card.querySelector("[data-card-title] .truncate");
+            const action = card.querySelector("[data-card-action] > *");
+            return {
+              action: action.textContent.trim(),
+              cut: title.scrollWidth > title.clientWidth,
+              gap:
+                action.getBoundingClientRect().left -
+                title.getBoundingClientRect().right,
+            };
+          }),
+        );
+      assert.deepEqual(gaps.map(({ action }) => action).sort(), [
+        "Default",
+        "Set as default",
+      ]);
+      for (const { action, cut, gap } of gaps) {
+        assert.ok(
+          cut,
+          `${action}: the fixture's name is long enough to be cut`,
+        );
+        // The inset is a spacing step, so what is left is the 4 px floor plus at
+        // most one of the 16 px between the steps that fit.
+        assert.ok(gap >= 4 && gap <= 20, `${action}: ${gap} px between them`);
+      }
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  for (const viewport of [
+    { width: 1920, height: 820 },
+    { width: 1680, height: 820 },
+    DESKTOP,
+  ])
+    await check(
+      `a story design's heading stays with its slide at ${viewport.width} by ${viewport.height}`,
+      async () => {
+        const held = await open({
+          scenario: "hold",
+          wait: false,
+          viewport,
+          hash: entryHash("stories", "corporate"),
+        });
+        await held.page.locator("[data-skeleton-canvas]").waitFor();
+        const slideBefore = await held.page
+          .locator("[data-skeleton-canvas]")
+          .boundingBox();
+        const headingBefore = await held.page
+          .locator("[data-skeleton-heading]")
+          .boundingBox();
+        assert.ok(
+          Math.abs(headingBefore.x - slideBefore.x) <= 1,
+          `skeleton: heading ${headingBefore.x}, slide ${slideBefore.x}`,
+        );
+        await shot(held.page, `story-heading-loading-${viewport.width}`);
+        held.api.state.release();
+        await ready(held.page);
+        await held.page.locator("[data-surface=story-design-editor]").waitFor();
+        await held.page.waitForTimeout(250);
+        const slide = await held.page
+          .locator("[data-canvas-pane] > div")
+          .boundingBox();
+        const heading = await held.page
+          .locator("main h2.text-subtitle")
+          .first()
+          .boundingBox();
+        const row = await held.page
+          .locator("[data-canvas-heading]")
+          .boundingBox();
+        assert.ok(
+          Math.abs(heading.x - slide.x) <= 1,
+          `heading ${heading.x}, slide ${slide.x}`,
+        );
+        assert.ok(
+          Math.abs(row.x + row.width - slide.x - slide.width) <= 1,
+          `the row ends ${row.x + row.width}, the slide ${slide.x + slide.width}`,
+        );
+        await shot(held.page, `story-heading-landed-${viewport.width}`);
+        assert.deepEqual(held.errors, []);
+        await held.close();
+      },
+    );
+
+  // A nudge is a list past its rest by no more than the gap it opens with: still clear of the
+  // tabs, and a new group has to open as far under them as ever. So does one from far under them.
+  for (const viewport of [{ width: 1280, height: 480 }, PHONE])
+    await check(
+      `a new theme group opens at its gap after a small nudge at ${viewport.width}, and stays put at rest`,
+      async () => {
+        const { page, errors, close } = await open({
+          viewport,
+          hash: entryHash("themes", "corporate"),
+        });
+        await page.locator("[data-surface=theme-editor]").waitFor();
+        const tabs = page.locator("[role=tablist]");
+        const rows = page.locator("[data-role]");
+        const opening = async () => {
+          const band = await tabs.boundingBox();
+          return (await rows.first().boundingBox()).y - band.y - band.height;
+        };
+        // A real press where the tab already stands. Playwright's own click first scrolls the
+        // tab out of the scroll padding, back to the top, and would hide the nudge.
+        const change = async (name) => {
+          const box = await page
+            .getByRole("tab", { name, exact: true })
+            .boundingBox();
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+          await page.waitForTimeout(100);
+        };
+        const scroller = () =>
+          tabs.evaluate((list) => {
+            let at = list.parentElement;
+            while (getComputedStyle(at).overflowY !== "auto")
+              at = at.parentElement;
+            return at.scrollTop;
+          });
+        const atRest = await opening();
+        // At rest a tab change moves nothing, on a phone not even the notice above the tabs.
+        assert.equal(await scroller(), 0, "the editor opens at the top");
+        await change("Slides");
+        assert.equal(await scroller(), 0, "at rest nothing scrolls");
+        await change("Brand");
+        for (const nudge of [1, 5, 12, 200]) {
+          await page.locator("ul:has(> [data-role])").evaluate((list, by) => {
+            let at = list.parentElement;
+            while (getComputedStyle(at).overflowY !== "auto")
+              at = at.parentElement;
+            list.scrollIntoView({ block: "start" });
+            at.scrollTop += by;
+          }, nudge);
+          const nudged = await opening();
+          assert.ok(
+            Math.abs(nudged - (atRest - nudge)) <= 1,
+            `${nudge} px: the old group opens ${nudged}, at rest ${atRest}`,
+          );
+          await change("Slides");
+          const changed = await opening();
+          assert.ok(
+            Math.abs(changed - atRest) <= 1,
+            `${nudge} px: the new group opens ${changed}, at rest ${atRest}`,
+          );
+          await change("Brand");
+          assert.ok(
+            Math.abs((await opening()) - atRest) <= 1,
+            `${nudge} px: back on the first group`,
+          );
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // The colour a person sees at an element: its own over everything behind it, as drawn.
+  const seenFill = (locator) =>
+    locator.evaluate((element) => {
+      const layers = [];
+      for (let at = element; at; at = at.parentElement)
+        layers.unshift(getComputedStyle(at).backgroundColor);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, 1, 1);
+      for (const layer of layers) {
+        context.fillStyle = layer;
+        context.fillRect(0, 0, 1, 1);
+      }
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
+  for (const theme of ["light", "dark"])
+    await check(
+      `an Overridden chip keeps its shape in an open row, ${theme}, under the pointer or not`,
+      async () => {
+        const { page, errors, close } = await open({
+          theme,
+          hash: entryHash("themes", "corporate"),
+        });
+        await page.locator("[data-surface=theme-editor]").waitFor();
+        const row = page.locator("[data-role][data-overridden]").first();
+        const chip = row.locator("[data-row-status] [data-slot=badge]");
+        const apart = async (when) => {
+          await page.waitForTimeout(300);
+          const fill = await seenFill(chip);
+          const ground = await seenFill(chip.locator("xpath=.."));
+          const step = Math.max(
+            ...fill.map((channel, at) => Math.abs(channel - ground[at])),
+          );
+          console.log(`  ${theme}, ${when}: chip ${fill}, row ${ground}`);
+          assert.ok(step >= 8, `${theme}, ${when}: chip ${fill} on ${ground}`);
+        };
+        await row.locator("button[aria-expanded]").first().click();
+        await apart("open, under the pointer");
+        await page.mouse.move(0, 0);
+        await apart("open");
+        if (shots)
+          await row.screenshot({
+            path: `${shots}/open-row-overridden-${theme}-1280.png`,
+          });
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // Every frame of the landing, from the first: a stable picture at rest says nothing about one
+  // frame drawn before the pane was measured.
+  for (const viewport of [DESKTOP, { width: 1680, height: 820 }])
+    await check(
+      `a story design lands whole at ${viewport.width}: no frame has the heading elsewhere or the slide at another size`,
+      async () => {
+        const held = await open({
+          scenario: "hold",
+          wait: false,
+          viewport,
+          hash: entryHash("stories", "corporate"),
+        });
+        await held.page.locator("[data-skeleton-canvas]").waitFor();
+        await held.page.evaluate(() => {
+          const frames = (window.landingFrames = []);
+          const read = () => {
+            const heading = document.querySelector("[data-canvas-heading] h2");
+            const slide = document.querySelector("[data-canvas-pane] > div");
+            if (heading && slide)
+              frames.push({
+                heading: heading.getBoundingClientRect().left,
+                slide: slide.getBoundingClientRect().width,
+              });
+            requestAnimationFrame(read);
+          };
+          requestAnimationFrame(read);
+        });
+        held.api.state.release();
+        await held.page.locator("[data-surface=story-design-editor]").waitFor();
+        await held.page.waitForTimeout(400);
+        const frames = await held.page.evaluate(() => window.landingFrames);
+        const last = frames.at(-1);
+        assert.ok(last, "frames were read");
+        console.log(
+          `  landing at ${viewport.width}: ${frames.length} frames, first ${JSON.stringify(frames[0])}, last ${JSON.stringify(last)}`,
+        );
+        assert.deepEqual(
+          frames.filter(
+            ({ heading, slide }) =>
+              Math.abs(heading - last.heading) > 1 ||
+              Math.abs(slide - last.slide) > 1,
+          ),
+          [],
+        );
+        assert.deepEqual(held.errors, []);
+        await held.close();
+      },
+    );
+
+  // What a skeleton's panes are made of, not only where they sit: a pane that changes colour on
+  // landing jumps as surely as one that moves.
+  await check(
+    "a skeleton's panes, lines and tab labels are the ones that land, in both schemes",
+    async () => {
+      // The colour a person sees behind an element: its own, or the nearest fill behind it.
+      const fillOf = (locator) =>
+        locator.evaluate((element) => {
+          for (let at = element; at; at = at.parentElement) {
+            const { backgroundColor } = getComputedStyle(at);
+            if (!/^(transparent|rgba\(0, 0, 0, 0\))$/.test(backgroundColor))
+              return backgroundColor;
+          }
+          return "none";
+        });
+      const ruleOf = (locator) =>
+        locator.evaluate((element) => {
+          const { borderBottomColor, borderBottomWidth, borderBottomStyle } =
+            getComputedStyle(element);
+          return {
+            color: borderBottomColor,
+            width: borderBottomWidth,
+            style: borderBottomStyle,
+          };
+        });
+      for (const theme of ["light", "dark"]) {
+        for (const viewport of [DESKTOP, PHONE]) {
+          const phone = viewport.width < 768;
+          for (const [section, labels] of [
+            ["themes", 5],
+            ["stories", 3],
+          ]) {
+            const held = await open({
+              scenario: "hold",
+              wait: false,
+              theme,
+              viewport,
+              hash: entryHash(section, "corporate"),
+            });
+            const where = `${section} ${theme} ${viewport.width}`;
+            const skeleton = held.page.locator("[data-editor-skeleton]");
+            await skeleton.waitFor({ timeout: 15_000 });
+            const labelBlocks = held.page.locator(
+              "[data-skeleton-tabs] [data-skeleton-tab-label]",
+            );
+            assert.equal(await labelBlocks.count(), labels, where);
+            for (const box of await labelBlocks.all())
+              assert.equal((await box.boundingBox()).height, 20, where);
+            const inspector = held.page.locator("[data-skeleton-inspector]");
+            const roles = held.page.locator("[data-skeleton-roles]");
+            const before = {
+              rule: await ruleOf(
+                held.page
+                  .locator("[data-skeleton-tab-row], [data-skeleton-tabs]")
+                  .first(),
+              ),
+              inspector:
+                !phone && section === "stories"
+                  ? {
+                      header: await fillOf(inspector.locator("> :first-child")),
+                      body: await fillOf(inspector.locator("> :last-child")),
+                    }
+                  : null,
+              inspectorInk:
+                !phone && section === "stories"
+                  ? {
+                      band: await fillOf(inspector.locator("> :first-child")),
+                      label: await fillOf(
+                        inspector.locator("[data-skeleton-inspector-label]"),
+                      ),
+                      labelX: (
+                        await inspector
+                          .locator("[data-skeleton-inspector-label]")
+                          .boundingBox()
+                      ).x,
+                      lineX: (
+                        await inspector
+                          .locator("[data-skeleton-inspector-line]")
+                          .first()
+                          .boundingBox()
+                      ).x,
+                      lines: await inspector
+                        .locator("[data-skeleton-inspector-line]")
+                        .evaluateAll((all) => ({
+                          count: all.length,
+                          height:
+                            all.at(-1).getBoundingClientRect().bottom -
+                            all[0].getBoundingClientRect().top,
+                        })),
+                    }
+                  : null,
+              split:
+                !phone && section === "themes"
+                  ? await roles.evaluate((element) => ({
+                      color: getComputedStyle(element).borderRightColor,
+                      line: getComputedStyle(element).borderRightWidth,
+                      right: element.getBoundingClientRect().right,
+                    }))
+                  : null,
+            };
+            held.api.state.release();
+            await ready(held.page);
+            await held.page.locator(LANDINGS[section].editor).waitFor();
+            assert.deepEqual(
+              before.rule,
+              await ruleOf(held.page.locator("[role=tablist]")),
+              `${where}: the tab row's rule`,
+            );
+            if (before.inspector) {
+              const panel = held.page.locator(
+                "[data-inspector-slot] [data-slot=inspector-panel-container] > div",
+              );
+              assert.deepEqual(
+                before.inspector,
+                {
+                  header: await fillOf(panel.locator("> :first-child")),
+                  body: await fillOf(panel.locator("> :last-child")),
+                },
+                `${where}: the inspector`,
+              );
+              // Its label shows on the band, and label and lines start and end where the text does.
+              const ink = before.inspectorInk;
+              assert.notEqual(ink.label, ink.band, `${where}: label on band`);
+              const textOf = (part) =>
+                panel.locator(part).evaluate((element) => {
+                  const walker = document.createTreeWalker(
+                    element,
+                    NodeFilter.SHOW_TEXT,
+                  );
+                  const range = document.createRange();
+                  const boxes = [];
+                  while (walker.nextNode()) {
+                    if (!walker.currentNode.textContent.trim()) continue;
+                    range.selectNodeContents(walker.currentNode);
+                    boxes.push(range.getBoundingClientRect());
+                  }
+                  return {
+                    left: boxes[0].left,
+                    height: boxes.at(-1).bottom - boxes[0].top,
+                  };
+                });
+              const label = await textOf("> :first-child");
+              const body = await textOf("> :last-child");
+              assert.ok(
+                Math.abs(ink.labelX - label.left) <= 1,
+                `${where}: label x ${ink.labelX}, text ${label.left}`,
+              );
+              assert.ok(
+                Math.abs(ink.lineX - body.left) <= 1,
+                `${where}: line x ${ink.lineX}, text ${body.left}`,
+              );
+              assert.ok(
+                Math.abs(ink.lines.height - body.height) <= 8,
+                `${where}: lines ${ink.lines.height} tall, text ${body.height}`,
+              );
+            }
+            if (before.split) {
+              const handle = held.page.locator(
+                "[data-resize-handle], [data-panel-resize-handle-id]",
+              );
+              const landed = await handle.first().evaluate((element) => ({
+                color: getComputedStyle(element).backgroundColor,
+                line: `${element.getBoundingClientRect().width}px`,
+                right: element.getBoundingClientRect().right,
+              }));
+              assert.equal(before.split.color, landed.color, `${where}: split`);
+              assert.equal(before.split.line, landed.line, `${where}: split`);
+              assert.ok(
+                Math.abs(before.split.right - landed.right) <= 8,
+                `${where}: split at ${before.split.right}, lands at ${landed.right}`,
+              );
+            }
+            assert.deepEqual(held.errors, []);
+            await held.close();
+          }
+        }
+      }
+    },
+  );
+
+  // A sentence read once does not keep a fifth of a phone for as long as the screen is open.
+  await check(
+    "on a phone the read-only notice is the scroller's first child and scrolls away with it",
+    async () => {
+      for (const theme of ["light", "dark"]) {
+        for (const [section, tabs] of [
+          ["themes", []],
+          ["stories", ["Preview", "Versions"]],
+        ]) {
+          const where = `${section} ${theme}`;
+          const { page, errors, close } = await open({
+            theme,
+            viewport: PHONE,
+            hash: entryHash(section, "corporate"),
+          });
+          await page.locator(LANDINGS[section].editor).waitFor();
+          const notice = page.locator("[data-design-notice=readonly]");
+          // The screen's scroller, found from the bar: the check holds wherever the notice is.
+          const scrollAway = () =>
+            notice.evaluate((element) => {
+              const bar = document.querySelector("[data-design-bar]");
+              const scroller =
+                bar.parentElement.querySelector(".overflow-y-auto");
+              const room = scroller.scrollHeight - scroller.clientHeight;
+              scroller.scrollTop = scroller.scrollHeight;
+              return {
+                room,
+                bottom: element.getBoundingClientRect().bottom,
+                bar: bar.getBoundingClientRect().bottom,
+              };
+            });
+          await scrollAway();
+          await page.waitForTimeout(100);
+          const end = await scrollAway();
+          assert.ok(end.room > 0, `${where}: the list has somewhere to scroll`);
+          assert.ok(
+            end.bottom < end.bar,
+            `${where}: notice bottom ${end.bottom}, bar bottom ${end.bar}`,
+          );
+          assert.ok(
+            await notice.evaluate(
+              (element) =>
+                element.closest(".overflow-y-auto")?.firstElementChild ===
+                element,
+            ),
+            `${where}: the scroller's first child`,
+          );
+          await noSidewaysScroll(page, where);
+          await shot(page, `phone-notice-scrolled-${section}-${theme}-390`);
+          // Every other tab of the same screen says it too, in the same way.
+          for (const tab of tabs) {
+            await page.getByRole("tab", { name: tab, exact: true }).click();
+            await notice.waitFor();
+            await noSidewaysScroll(page, `${where} ${tab}`);
+            await shot(page, `phone-notice-${tab}-${section}-${theme}-390`);
+          }
+          assert.deepEqual(errors, []);
+          await close();
+          // And its skeleton holds the place inside the same scroller.
+          const held = await open({
+            scenario: "hold",
+            wait: false,
+            theme,
+            viewport: PHONE,
+            hash: entryHash(section, "corporate"),
+          });
+          const block = held.page.locator("[data-skeleton-notice]");
+          await block.waitFor({ timeout: 15_000 });
+          assert.ok(
+            await block.evaluate(
+              (element) =>
+                element.closest(".overflow-y-auto")?.firstElementChild ===
+                element,
+            ),
+            `${where}: the skeleton's notice is the scroller's first child`,
+          );
+          held.api.state.release();
+          await held.close();
+        }
+      }
+    },
+  );
+
+  await check(
+    "keyboard: Tab reaches the cards with a visible ring and Enter opens",
+    async () => {
+      for (const theme of ["light", "dark"]) {
+        const { page, errors, close } = await open({ theme });
+        let ring = null;
+        for (let i = 0; i < 30; i += 1) {
+          await page.keyboard.press("Tab");
+          ring = await focusRing(page);
+          if (ring.open === "section-themes") break;
+        }
+        assert.equal(
+          ring?.open,
+          "section-themes",
+          "Tab reaches the Themes card",
+        );
+        assert.ok(ring.visible, `${theme}: no focus ring`);
+        assert.ok(
+          ring.contrast >= 3,
+          `${theme}: focus ring ${ring.contrast.toFixed(2)}:1 ${JSON.stringify(ring)}`,
+        );
+        await shot(page, `keyboard-focus-${theme}-1280`);
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => location.hash === "#m/design/themes");
+        await page.locator("[data-surface=section]").waitFor();
+        assert.deepEqual(errors, []);
+        await close();
+      }
+    },
+  );
+
+  // FIX 1-4 (fix round 2): the canvas and a real rendered slide, for each layout of the stored
+  // design. The real side comes from the slide engine alone (`buildPreview`, the shipped stylesheet)
+  // with no help from the canvas, so a drifting canvas fails here.
+  await check(
+    "real slide: every layout's canvas draws what the slide engine draws",
+    async () => {
+      const { page, errors, close } = await open({
+        hash: entryHash("stories", "corporate"),
+      });
+      const manifest = parse(storyText);
+      const origin = new URL(harness).origin;
+      const { slides } = buildPreview(manifest, {
+        resolve: (ref) =>
+          ref.startsWith("design/")
+            ? `${origin}${designSrc(ref.slice("design/".length))}`
+            : null,
+        footnote: "Q3 business review",
+        confidentiality: "Internal",
+      });
+      const editor = page.locator("[data-surface=story-design-editor]");
+      await editor.locator("[data-zone-box]").first().waitFor();
+      // The app's own Inter, so the real slide wraps its lines as it does in the app.
+      const fontFaces = await page.evaluate(() =>
+        [...document.styleSheets].flatMap((sheet) =>
+          [...sheet.cssRules]
+            .filter((rule) => rule instanceof CSSFontFaceRule)
+            .map((rule) => rule.cssText),
+        ),
+      );
+      const stylesheet = `${fontFaces.join("\n")}\n${presentationStylesheet(manifest)}\nbody { margin: 0; }`;
+      const real = await page.context().newPage();
+      await real.setViewportSize({ width: 1920, height: 1080 });
+
+      // What one drawing shows, in canvas pixels: its images, and for each zone its box and the type
+      // of the first text inside it.
+      const measure = (slide) => {
+        const box = slide.getBoundingClientRect();
+        const scale = box.width / 1920;
+        const rect = (node) => {
+          const r = node.getBoundingClientRect();
+          return {
+            x: (r.x - box.x) / scale,
+            y: (r.y - box.y) / scale,
+            w: r.width / scale,
+            h: r.height / scale,
+          };
+        };
+        const firstText = (root) => {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          for (let t = walker.nextNode(); t; t = walker.nextNode())
+            if (t.textContent.trim()) return t;
+          return null;
+        };
+        const images = {};
+        // The design's own pictures: a sample photo in a region is the preview's, not the design's.
+        for (const img of slide.querySelectorAll(
+          'img[src*="/icons/design/"]',
+        )) {
+          const slug = decodeURIComponent(
+            new URL(img.src).pathname.split("/").pop(),
+          ).replace(/\.[a-z]+$/, "");
+          const style = getComputedStyle(img);
+          images[slug] = { ...rect(img), transform: style.transform };
+        }
+        const zones = {};
+        for (const zone of slide.querySelectorAll(
+          ":scope > [data-region], :scope > [data-zone], [data-zone-box]",
+        )) {
+          const id =
+            zone.dataset.region ?? zone.dataset.zone ?? zone.dataset.zoneBox;
+          const text = firstText(zone);
+          const entry = { box: rect(zone) };
+          if (text) {
+            const style = getComputedStyle(text.parentElement);
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const line = range.getClientRects()[0];
+            entry.type = {
+              size: Number.parseFloat(style.fontSize),
+              leading: Number.parseFloat(style.lineHeight),
+              weight: style.fontWeight,
+              colour: style.color,
+              family: style.fontFamily.split(",")[0].replaceAll('"', ""),
+              align: style.textAlign,
+            };
+            entry.line = {
+              x: (line.x - box.x) / scale,
+              y: (line.y - box.y) / scale,
+              right: (line.right - box.x) / scale,
+            };
+            entry.words = text.textContent;
+            // Distinct tops, not rects: a truncated line is one line of several fragments.
+            entry.lines = new Set(
+              [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+            ).size;
+          }
+          const item = zone.querySelector("li");
+          const list = item?.parentElement;
+          if (item) {
+            const range = document.createRange();
+            range.selectNodeContents(item);
+            entry.list = {
+              x: (range.getClientRects()[0].x - box.x) / scale,
+              gap: Number.parseFloat(getComputedStyle(list).rowGap),
+              marker: getComputedStyle(list).listStyleType,
+            };
+            entry.startsWithItem = text.parentElement === item;
+          }
+          zones[id] = entry;
+        }
+        // The slide's ground: the engine paints the slide itself, the canvas its inner sheet
+        // (DG-327: inside the clip that keeps the part handles' layer outside it), so the first
+        // painted node down the first-child line.
+        let ground;
+        for (let node = slide; node && !ground; node = node.firstElementChild) {
+          const colour = getComputedStyle(node).backgroundColor;
+          if (colour !== "rgba(0, 0, 0, 0)") ground = colour;
+        }
+        return { images, zones, ground };
+      };
+      const near = (a, b, tolerance = 2) => Math.abs(a - b) <= tolerance;
+
+      const mismatches = [];
+      const compared = [];
+      for (const [layoutId, layout] of Object.entries(manifest.layouts)) {
+        const surface = layout.surface ?? manifest.defaultSurface;
+        const slide =
+          slides.find((s) => s.layout === layoutId && s.surface === surface) ??
+          slides.find((s) => s.layout === layoutId);
+        assert.ok(slide, `the engine has a preview of ${layoutId}`);
+        const url = `${origin}/__real-slide/${layoutId}`;
+        await real.route(url, (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="en"><head><style>${stylesheet}</style></head><body>${slide.html}</body></html>`,
+          }),
+        );
+        await real.goto(url);
+        await real.evaluate(() => document.fonts.ready);
+        await real.waitForFunction(() =>
+          [...document.images].every((img) => img.complete),
+        );
+        const realLook = await real.locator(".pr-slide").evaluate(measure);
+
+        await editor.locator(`[data-layout="${layoutId}"]`).first().click();
+        // The rail's tiles draw canvases too: the open one is the largest.
+        const canvases = editor.locator(`[data-canvas="${layoutId}"]`);
+        let canvas = canvases.first();
+        let widest = 0;
+        for (const candidate of await canvases.all()) {
+          const width = (await candidate.boundingBox())?.width ?? 0;
+          if (width > widest) {
+            widest = width;
+            canvas = candidate;
+          }
+        }
+        await page.waitForFunction(() =>
+          [...document.images].every((img) => img.complete),
+        );
+        const canvasLook = await canvas.evaluate(measure);
+
+        const fail = (what, wanted, got) =>
+          mismatches.push(
+            `${layoutId}: ${what}: engine ${JSON.stringify(wanted)}, canvas ${JSON.stringify(got)}`,
+          );
+        if (canvasLook.ground !== realLook.ground)
+          fail("ground", realLook.ground, canvasLook.ground);
+        for (const [slug, want] of Object.entries(realLook.images)) {
+          const got = canvasLook.images[slug];
+          if (!got) {
+            fail(`picture ${slug}`, want, null);
+            continue;
+          }
+          for (const edge of ["x", "y", "w", "h"])
+            if (!near(want[edge], got[edge]))
+              fail(`picture ${slug} ${edge}`, want[edge], got[edge]);
+          if (want.transform !== got.transform)
+            fail(`picture ${slug} transform`, want.transform, got.transform);
+        }
+        for (const [id, want] of Object.entries(realLook.zones)) {
+          const got = canvasLook.zones[id];
+          if (!got) {
+            fail(`zone ${id}`, want.box, null);
+            continue;
+          }
+          for (const edge of ["x", "y", "w", "h"])
+            if (!near(want.box[edge], got.box[edge]))
+              fail(`zone ${id} box ${edge}`, want.box[edge], got.box[edge]);
+          if (!want.type) continue;
+          if (!got.type) {
+            fail(`zone ${id} text`, want.type, null);
+            continue;
+          }
+          for (const key of Object.keys(want.type)) {
+            const same =
+              typeof want.type[key] === "number"
+                ? near(want.type[key], got.type[key], 0.5)
+                : want.type[key] === got.type[key];
+            if (!same) fail(`zone ${id} ${key}`, want.type[key], got.type[key]);
+          }
+          if (!near(want.line.y, got.line.y))
+            fail(`zone ${id} first line top`, want.line.y, got.line.y);
+          // A text slot shows sample copy, never its own name; a quote wraps as a slide's does.
+          if (got.words.trim().toLowerCase() === id.replaceAll("-", " "))
+            fail(`zone ${id} sample copy`, "sample copy", got.words);
+          if (id === "quote" && got.lines < 2)
+            fail(`zone ${id} wraps`, "two lines or more", got.lines);
+          // The sample words differ, so a line's start (or its end, right aligned) is compared.
+          // A real block may open with a paragraph where the sample opens with its list: then the
+          // list's items are what compares.
+          const edge = want.type.align === "right" ? "right" : "x";
+          if (
+            !(want.list && !want.startsWithItem) &&
+            !near(want.line[edge], got.line[edge])
+          )
+            fail(
+              `zone ${id} first line ${edge}`,
+              want.line[edge],
+              got.line[edge],
+            );
+          if (want.list) {
+            if (!got.list) fail(`zone ${id} list`, want.list, null);
+            else {
+              if (!near(want.list.x, got.list.x))
+                fail(`zone ${id} list items x`, want.list.x, got.list.x);
+              if (!near(want.list.gap, got.list.gap, 0.5))
+                fail(`zone ${id} list gap`, want.list.gap, got.list.gap);
+              if (want.list.marker !== got.list.marker)
+                fail(
+                  `zone ${id} list marker`,
+                  want.list.marker,
+                  got.list.marker,
+                );
+            }
+          }
+        }
+        compared.push(
+          `${layoutId}: ${Object.keys(realLook.images).join("+") || "no pictures"}; ${Object.keys(realLook.zones).length} zones`,
+        );
+        if (shots) {
+          const left = (await canvas.screenshot()).toString("base64");
+          const right = (await real.screenshot()).toString("base64");
+          const sheet = await page.context().newPage();
+          await sheet.setViewportSize({ width: 1624, height: 480 });
+          await sheet.setContent(
+            `<body style="margin:0;display:flex;align-items:flex-start;gap:24px;background:#888"><img style="width:800px" src="data:image/png;base64,${left}"><img style="width:800px" src="data:image/png;base64,${right}"></body>`,
+          );
+          await sheet.waitForFunction(() =>
+            [...document.images].every((img) => img.complete),
+          );
+          await sheet.screenshot({ path: `${shots}/compare-${layoutId}.png` });
+          await sheet.close();
+        }
+      }
+      console.log(`  compared with the engine:\n  ${compared.join("\n  ")}`);
+      for (const line of mismatches) console.log(`  differs: ${line}`);
+      assert.equal(mismatches.length, 0, "the canvas differs from the engine");
+      assert.deepEqual(errors, []);
+      await real.close();
+      await close();
+    },
+  );
+
+  // POLISH 1: an empty media slot is a dashed outline on the canvas, and nothing on a card.
+  await check(
+    "an empty media slot: dashed on the canvas, absent from a card",
+    async () => {
+      const { page, errors, close } = await open();
+      await page.locator("[data-open=section-stories]").click();
+      await ready(page);
+      const card = page.locator("[data-card-title]").first();
+      await card.waitFor();
+      assert.equal(
+        await page
+          .locator("[data-canvas=cover] [data-zone-box=customer-logo]")
+          .count(),
+        0,
+        "the card's picture has no empty logo slot",
+      );
+      await go(page, entryHash("stories", "corporate"));
+      const slot = page
+        .locator(
+          "[data-canvas-pane] [data-canvas=cover] [data-zone-box=customer-logo] > *",
+        )
+        .first();
+      await slot.waitFor();
+      const look = await slot.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          fill: style.backgroundColor,
+          border: style.borderTopStyle,
+        };
+      });
+      assert.deepEqual(look, { fill: "rgba(0, 0, 0, 0)", border: "dashed" });
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // POLISH 3: the skeleton has the loaded overview's shape, so nothing jumps when it arrives.
+  await check(
+    "loading: the skeleton's cards and panels sit where the loaded ones do",
+    async () => {
+      const held = await open({ scenario: "hold", wait: false });
+      const main = held.page.locator("[data-design-area] main");
+      await held.page.locator("[data-design-hosted]").waitFor();
+      const shape = () =>
+        main.evaluate((node) => {
+          const grids = [...node.querySelectorAll(".grid")];
+          const cards = grids[0] ? [...grids[0].children] : [];
+          const first = cards[0]?.getBoundingClientRect();
+          const next = grids[0]?.nextElementSibling?.getBoundingClientRect();
+          return { card: first?.height, panel: next?.top };
+        });
+      await held.page.waitForFunction(() =>
+        document.querySelector("[data-design-area] main .grid"),
+      );
+      const before = await shape();
+      held.api.state.release();
+      await ready(held.page);
+      const after = await shape();
+      assert.ok(
+        Math.abs(before.card - after.card) <= 2,
+        `card height ${before.card} then ${after.card}`,
+      );
+      assert.ok(
+        Math.abs(before.panel - after.panel) <= 2,
+        `panel top ${before.panel} then ${after.panel}`,
+      );
+      await held.close();
+    },
+  );
+
+  // POLISH 8: a read screen's pages take the whole column, with no empty track beside them.
+  // On a phone a page takes the whole column (300 px or more), so its sample copy can be read.
+  for (const [where, viewport, floor] of [
+    ["desktop", DESKTOP, 272],
+    ["phone", PHONE, 300],
+  ])
+    await check(
+      `a document design's pages fill their column (${where})`,
+      async () => {
+        const { page, errors, close } = await open({
+          hash: entryHash("documents", "plain"),
+          viewport,
+        });
+        const row = page.locator("[data-page-preview]").first();
+        await row.waitFor();
+        const { gap, narrowest } = await row.evaluate((node) => {
+          const pages = [...node.children].map((item) =>
+            item.getBoundingClientRect(),
+          );
+          return {
+            gap:
+              node.getBoundingClientRect().right -
+              Math.max(...pages.map((page) => page.right)),
+            narrowest: Math.min(...pages.map((page) => page.width)),
+          };
+        });
+        assert.ok(gap <= 1, `the pages stop ${gap} px short of the column`);
+        // Wide enough that the sample copy's type can be judged (272 px is the 17rem track).
+        assert.ok(narrowest >= floor, `a page is only ${narrowest} px wide`);
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // The read screen shows what the design prints: Plain's cover title follows its card.
+  await check(
+    "a document design's cover title follows its own card",
+    async () => {
+      const { page, errors, close } = await open({
+        hash: entryHash("documents", "plain"),
+      });
+      const colours = async () =>
+        page
+          .locator("[data-page-preview]")
+          .first()
+          .evaluate((row) => {
+            const title = [...row.querySelectorAll("span")].find(
+              (span) => span.textContent === "The year on one platform",
+            );
+            const probe = (value) => {
+              const element = document.createElement("span");
+              element.style.color = value;
+              row.append(element);
+              const colour = getComputedStyle(element).color;
+              element.remove();
+              return colour;
+            };
+            return {
+              title: getComputedStyle(title).color,
+              ink: probe("var(--atlas-brand-ink)"),
+              heading: probe("var(--atlas-brand-document-heading-1)"),
+            };
+          });
+      const plain = await colours();
+      assert.equal(plain.title, plain.ink);
+      assert.notEqual(plain.ink, plain.heading);
+      await go(page, entryHash("documents", "whitepaper"));
+      await page.locator("[data-page-preview]").first().waitFor();
+      const whitepaper = await colours();
+      assert.equal(whitepaper.title, whitepaper.heading);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // The scroll ends on the screen's padding, never with the last caption on the window's edge.
+  for (const theme of ["light", "dark"])
+    for (const [label, viewport, floor] of [
+      ["1280", DESKTOP, 24],
+      ["390", PHONE, 16],
+    ])
+      await check(
+        `a document design's scroll ends with padding under its last page (${theme}, ${label})`,
+        async () => {
+          const { page, errors, close } = await open({
+            hash: entryHash("documents", "plain"),
+            theme,
+            viewport,
+          });
+          const row = page.locator("[data-page-preview]").first();
+          await row.waitFor();
+          const padding = await row.evaluate((node) => {
+            let scroller = node.parentElement;
+            while (scroller && getComputedStyle(scroller).overflowY !== "auto")
+              scroller = scroller.parentElement;
+            scroller.scrollTop = scroller.scrollHeight;
+            return (
+              scroller.getBoundingClientRect().bottom -
+              node.lastElementChild.getBoundingClientRect().bottom
+            );
+          });
+          // A half pixel for the whole-pixel scroll position under fractional page heights.
+          assert.ok(
+            padding >= floor - 0.5,
+            `${padding} px under the last page, want ${floor}`,
+          );
+          await shot(page, `documents-plain-${theme}-${label}-filled-scrolled`);
+          assert.deepEqual(errors, []);
+          await close();
+        },
+      );
+
+  // The wide windows the rest of the shots leave out.
+  for (const [width, height] of [
+    [1440, 900],
+    [1680, 1050],
+    [1920, 1080],
+  ])
+    await check(
+      `document designs at ${width}: the pages fill their column, or leave one whole slot`,
+      async () => {
+        const { page, errors, close } = await open({
+          viewport: { width, height },
+        });
+        for (const name of ["plain", "whitepaper"]) {
+          await go(page, entryHash("documents", name));
+          const row = page.locator("[data-page-preview]").first();
+          await row.waitFor();
+          const { gap, tracks, slot, pages } = await row.evaluate((node) => {
+            const style = getComputedStyle(node);
+            const widths = style.gridTemplateColumns.split(" ").map(parseFloat);
+            return {
+              gap:
+                node.getBoundingClientRect().right -
+                Math.max(
+                  ...[...node.children].map(
+                    (item) => item.getBoundingClientRect().right,
+                  ),
+                ),
+              tracks: widths.length,
+              slot: widths[0] + parseFloat(style.columnGap),
+              pages: node.children.length,
+            };
+          });
+          assert.ok(tracks <= 3, `${name}: ${tracks} tracks`);
+          // A page keeps one size whatever the count (the deep-link check measures it), so a
+          // design with fewer pages than tracks leaves exactly its empty slots, and nothing else.
+          const empty = Math.max(0, tracks - pages) * slot;
+          assert.ok(
+            Math.abs(gap - empty) <= 1,
+            `${name}: the pages stop ${gap} px short, ${empty} expected`,
+          );
+          await shot(page, `documents-${name}-light-${width}-filled`);
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // A design's long name stays inside its window, on every screen that names it.
+  for (const [label, viewport] of [
+    ["1280", DESKTOP],
+    ["1024", { width: 1024, height: 820 }],
+    ["390", PHONE],
+  ])
+    await check(
+      `a long design name stays in the window at ${label}`,
+      async () => {
+        const { page, errors, close } = await open({
+          scenario: "long-name",
+          viewport,
+        });
+        for (const [name, hash] of [
+          ["themes", "#m/design/themes"],
+          ["stories", "#m/design/stories"],
+          ["documents", "#m/design/documents"],
+          ["themes-corporate", entryHash("themes", "corporate")],
+          ["stories-corporate", entryHash("stories", "corporate")],
+          ["documents-plain", entryHash("documents", "plain")],
+        ]) {
+          await go(page, hash);
+          // The bar first: the sheet below covers it.
+          const bar = await page.evaluate(() => {
+            const header = document.querySelector("[data-design-bar]");
+            return {
+              height: header.getBoundingClientRect().height,
+              crumbs: [
+                ...header.querySelectorAll("nav li:not([role=presentation])"),
+              ].map((item) => item.getBoundingClientRect().height),
+            };
+          });
+          // The overview's cards name no design: on a phone its long names are in the sections
+          // sheet, so a shot of the page alone would prove nothing about them.
+          const inSheet = name === "overview" && viewport === PHONE;
+          if (inSheet) await page.locator("[data-sections-toggle]").click();
+          // The long name itself, in the window: on the screen, not only in the rail beside it.
+          const longName = (
+            name === "overview"
+              ? page
+              : page.locator("[data-design-bar], [data-open]")
+          )
+            .getByText("for the northern region")
+            .locator("visible=true")
+            .first();
+          await longName.waitFor({ timeout: 10_000 }).catch(() => {
+            throw new Error(`${name}: no long name on the screen`);
+          });
+          await longName.scrollIntoViewIfNeeded();
+          const named = await longName.boundingBox();
+          assert.ok(
+            named.y >= 0 && named.y + named.height <= viewport.height,
+            `${name}: the long name is outside the window, at ${named.y}`,
+          );
+          await noSidewaysScroll(page, `long name on ${name}`);
+          // The name truncates; it never breaks the bar or a crumb over more rows.
+          assert.ok(
+            bar.height <= 49,
+            `${name}: the bar is ${bar.height} px tall`,
+          );
+          assert.ok(
+            bar.crumbs.every((height) => height <= 24),
+            `${name}: a crumb wraps (${bar.crumbs})`,
+          );
+          // A card's meta line stops at two lines, like the title beside it stops at one.
+          if (name === "stories" || name === "documents") {
+            const metas = await page
+              .locator(
+                "button[data-open] > span:nth-child(3) > span:first-child",
+              )
+              .evaluateAll((nodes) =>
+                nodes.map((node) => {
+                  const style = getComputedStyle(node);
+                  return (
+                    node.getBoundingClientRect().height /
+                    parseFloat(style.lineHeight)
+                  );
+                }),
+              );
+            assert.ok(metas.length > 0, `${name}: no card meta found`);
+            assert.ok(
+              metas.every((lines) => lines <= 2.05),
+              `${name}: a card's meta runs to ${Math.max(...metas)} lines`,
+            );
+          }
+          const beyond = await page.evaluate((width) => {
+            const main = document.querySelector("[data-design-hosted]");
+            return [...main.querySelectorAll("h1,h2,h3,[data-design-title]")]
+              .filter((node) => node.getBoundingClientRect().right > width + 1)
+              .map((node) => node.textContent.slice(0, 40));
+          }, viewport.width);
+          assert.deepEqual(beyond, [], name);
+          await shot(page, `${name}-light-${label}-long-name`);
+          if (inSheet) {
+            await page.keyboard.press("Escape");
+            await page.getByRole("dialog").waitFor({ state: "hidden" });
+          }
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // Art made to bleed reaches its tile's edge, as it runs off a slide; a logo keeps clear space.
+  await check(
+    "artwork fills its tile, a logo keeps its clear space",
+    async () => {
+      const { page, errors, close } = await open({ hash: "#m/design/artwork" });
+      await page.locator("[data-artwork] img").first().waitFor();
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("[data-artwork] img")].every(
+          (image) => image.complete && image.naturalWidth > 0,
+        ),
+      );
+      const pieces = await page.locator("[data-artwork]").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const image = node.querySelector("img");
+          const tile = image.parentElement;
+          const padding = parseFloat(getComputedStyle(image).paddingLeft);
+          const scale = Math.min(
+            (tile.clientWidth - 2 * padding) / image.naturalWidth,
+            (tile.clientHeight - 2 * padding) / image.naturalHeight,
+          );
+          return {
+            id: node.dataset.artwork,
+            logo: /^Logo\b/.test(
+              node.querySelector("span.text-caption").textContent,
+            ),
+            padding,
+            // The band each side of the drawn piece, across and down the tile.
+            bandX: (tile.clientWidth - image.naturalWidth * scale) / 2,
+            bandY: (tile.clientHeight - image.naturalHeight * scale) / 2,
+            shape: image.naturalWidth / image.naturalHeight,
+          };
+        }),
+      );
+      assert.ok(pieces.some((piece) => piece.logo));
+      for (const piece of pieces)
+        assert.equal(piece.padding, piece.logo ? 12 : 0, piece.id);
+      // A piece of the tile's own shape (16:9, as a slide) fills it, within the tile's border.
+      // One of another shape shows whole, with bands; the full list is on one shot.
+      assert.deepEqual(
+        pieces
+          .filter(
+            (piece) =>
+              !piece.logo &&
+              Math.abs(piece.shape / (16 / 9) - 1) < 0.01 &&
+              (piece.bandX > 2 || piece.bandY > 2),
+          )
+          .map((piece) => piece.id),
+        [],
+        "art that stops short of its tile",
+      );
+      await page.setViewportSize({ width: 1280, height: 2300 });
+      await shot(page, "artwork-light-1280-every-piece");
+      await page.setViewportSize(DESKTOP);
+      await go(page, "#m/design");
+      assert.equal(
+        await page
+          .locator("[data-artwork-mosaic] img")
+          .first()
+          .evaluate((image) => parseFloat(getComputedStyle(image).paddingLeft)),
+        0,
+        "the overview's lead picture",
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // DG-325 (critic r6): a panel's picture has no shape of its own (`preserveAspectRatio="none"`), so
+  // whatever box it gets is what is drawn. The box is its catalog share of the tile, a small slide,
+  // flush to the side the catalog anchors it on.
+  const catalog = parse(releaseDesignText());
+  const viewBoxRatio = async (slug) => {
+    const svg = await readFile(releaseDesignFile(`${slug}.svg`), "utf8");
+    const tag = svg.match(/<svg[^>]*>/)[0];
+    assert.match(tag, /preserveAspectRatio="none"/, slug);
+    const [, , width, height] = tag
+      .match(/viewBox="([^"]*)"/)[1]
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    return width / height;
+  };
+  const PANELS = [
+    "slide-cover-c",
+    "slide-cover-e",
+    "slide-cover-f",
+    "slide-divider-c",
+    "slide-divider-e",
+    "slide-divider-f",
+  ];
+  // Other background pieces under the whole width: on their anchor's side too. `slide-agenda-c` is
+  // a solid band whose viewBox says nothing of its shape, so its width is what is asserted.
+  const FLUSH = ["slide-agenda-c", "wash-corner", "slide-appendix"];
+  const tilesOf = (page, slugs) =>
+    page.evaluate((ids) => {
+      const tiles = {};
+      for (const id of ids) {
+        const image = document.querySelector(`[data-artwork="${id}"] img`);
+        const tile = image.parentElement.getBoundingClientRect();
+        const box = image.getBoundingClientRect();
+        tiles[id] = {
+          width: box.width,
+          height: box.height,
+          share: box.width / tile.width,
+          left: box.left - tile.left,
+          right: tile.right - box.right,
+          top: box.top - tile.top,
+          position: getComputedStyle(image).objectPosition,
+        };
+      }
+      return tiles;
+    }, slugs);
+  for (const [label, viewport] of [
+    ["1280", DESKTOP],
+    ["390", PHONE],
+  ])
+    await check(
+      `a panel is drawn at its own shape, on its anchor's side at ${label}`,
+      async () => {
+        const { page, errors, close } = await open({
+          hash: "#m/design/artwork",
+          viewport,
+        });
+        await page.locator("[data-artwork] img").first().waitFor();
+        const tiles = await tilesOf(page, [...PANELS, ...FLUSH]);
+        for (const id of PANELS) {
+          const drawn = tiles[id].width / tiles[id].height;
+          // `slide-divider-e` is held to the catalog's .5, not its picture's true .546: documents
+          // read `size` as a decoration's default width (`decorationMarker` in
+          // server/managed/design-catalog.mjs), so correcting it would move their art. It is the
+          // one piece of the six under this exception; the other five keep the 3% to their shape.
+          const expected =
+            id === "slide-divider-e"
+              ? (catalog[id].size * 16) / 9
+              : await viewBoxRatio(id);
+          assert.ok(
+            Math.abs(drawn / expected - 1) <= 0.03,
+            `${id} is drawn ${drawn.toFixed(3)}, its shape is ${expected.toFixed(3)}`,
+          );
+        }
+        for (const id of [...PANELS, ...FLUSH]) {
+          const gap = catalog[id].anchor.includes("left")
+            ? tiles[id].left
+            : tiles[id].right;
+          assert.ok(
+            Math.abs(gap) <= 1,
+            `${id} stops ${gap} px short of its ${catalog[id].anchor} side`,
+          );
+          assert.ok(
+            Math.abs(tiles[id].top) <= 1,
+            `${id}, top ${tiles[id].top}`,
+          );
+        }
+        // The agenda band is a band on a light tile, not a tile of navy.
+        assert.ok(
+          Math.abs(
+            tiles["slide-agenda-c"].share - catalog["slide-agenda-c"].size,
+          ) <= 0.01,
+          `the agenda band takes ${tiles["slide-agenda-c"].share} of its tile`,
+        );
+        // A wash meant for the corner starts there, so its own square ends on the tile's side.
+        assert.equal(tiles["wash-corner"].position, "100% 0%");
+        assert.equal(tiles["slide-appendix"].position, "0% 50%");
+        // A contrail lands as every slide draws it: .82 of the width on the light ground, along
+        // the top, flush right, mirrored so its dense end is at that side.
+        const contrail = await page
+          .locator('[data-artwork="slide-contrail-top"]')
+          .evaluate((node) => {
+            const image = node.querySelector("img");
+            const tile = image.parentElement.getBoundingClientRect();
+            const box = image.getBoundingClientRect();
+            const style = getComputedStyle(image);
+            return {
+              over: Math.abs(box.width - 0.82 * tile.width),
+              top: box.top - tile.top,
+              right: tile.right - box.right,
+              ground: image.parentElement.dataset.artworkGround,
+              position: style.objectPosition,
+              // Tailwind's `-scale-x-100` is the `scale` property, not `transform`.
+              scaleX: Number(style.scale.split(" ")[0]),
+            };
+          });
+        assert.ok(
+          contrail.over <= 1,
+          `the contrail is ${contrail.over} px off`,
+        );
+        assert.ok(Math.abs(contrail.top) <= 1, `contrail top ${contrail.top}`);
+        assert.ok(
+          Math.abs(contrail.right) <= 1,
+          `contrail right ${contrail.right}`,
+        );
+        assert.equal(contrail.scaleX, -1, "the contrail is mirrored");
+        assert.equal(contrail.ground, "light");
+        assert.equal(contrail.position, "100% 0%");
+        assert.deepEqual(errors, []);
+        await close();
+      },
+    );
+
+  // DG-325 (critic r7): the overview's section cards settle in rows of two or four, never one card
+  // alone on a row, and four only where four fit beside the rail. Its skeleton shares the grid.
+  await check(
+    "the overview's cards keep a settled grid around 1180, and its skeleton matches",
+    async () => {
+      const columnsOf = (page, grid) =>
+        grid.evaluate((node) => {
+          const cards = [...node.children].map((card) =>
+            card.getBoundingClientRect(),
+          );
+          return {
+            columns:
+              getComputedStyle(node).gridTemplateColumns.split(" ").length,
+            cards: cards.length,
+            narrowest: Math.min(...cards.map((card) => card.width)),
+            overflow: node.scrollWidth - node.clientWidth,
+          };
+        });
+      for (const [width, columns] of [
+        [390, 1],
+        [640, 2],
+        [1024, 2],
+        [1100, 2],
+        [1179, 2],
+        [1180, 4],
+        [1181, 4],
+        [1280, 4],
+        [1920, 4],
+      ]) {
+        const { page, errors, close } = await open({
+          viewport: { width, height: 820 },
+        });
+        const grid = page.locator("ul:has(> li > [data-open^=section-])");
+        const loaded = await columnsOf(page, grid);
+        assert.equal(loaded.columns, columns, `${width}: cards across`);
+        assert.equal(loaded.cards, 4, `${width}: four cards`);
+        assert.equal(loaded.overflow, 0, `${width}: the grid overflows`);
+        if (columns === 4)
+          assert.ok(
+            loaded.narrowest >= 207.5,
+            `${width}: a card is ${loaded.narrowest} px wide`,
+          );
+        await noSidewaysScroll(page, `the overview at ${width}`);
+        assert.deepEqual(errors, []);
+        await close();
+      }
+      for (const width of [1024, 1280]) {
+        const held = await open({
+          scenario: "hold",
+          wait: false,
+          viewport: { width, height: 820 },
+        });
+        await held.page
+          .locator("[data-overview-skeleton]")
+          .waitFor({ timeout: 15_000 });
+        const skeleton = await columnsOf(
+          held.page,
+          held.page.locator("[data-overview-skeleton] > ul").first(),
+        );
+        assert.equal(skeleton.columns, width === 1024 ? 2 : 4, `${width}`);
+        assert.equal(skeleton.cards, 4);
+        held.api.state.release();
+        await ready(held.page);
+        const grid = held.page.locator("ul:has(> li > [data-open^=section-])");
+        const loaded = await columnsOf(held.page, grid);
+        assert.equal(loaded.columns, skeleton.columns, `${width}`);
+        assert.ok(Math.abs(loaded.narrowest - skeleton.narrowest) <= 1);
+        assert.deepEqual(held.errors, []);
+        await held.close();
+      }
+    },
+  );
+
+  // DG-325 (critic r7): the inspector draws its own line (`InspectorPanel`); nothing doubles it.
+  await check(
+    "the story design's inspector has one divider, in both schemes",
+    async () => {
+      for (const theme of ["light", "dark"])
+        for (const width of [1280, 1024]) {
+          const { page, errors, close } = await open({
+            hash: entryHash("stories", "corporate"),
+            theme,
+            viewport: { width, height: 820 },
+          });
+          const slot = page.locator("[data-inspector-slot]");
+          await slot.waitFor();
+          // Every line at the inspector's edge counts: the slot, whatever the
+          // panel nests inside it, and the far side of the canvas beside it.
+          const lines = await slot.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const atEdge = [node, ...node.querySelectorAll("*")].filter(
+              (element) => {
+                const own = element.getBoundingClientRect();
+                return (
+                  // A line on the slot pushes the panel's own line 1 px in.
+                  Math.abs(own.left - box.left) <= 2 &&
+                  own.height >= box.height * 0.9
+                );
+              },
+            );
+            const canvas = node.previousElementSibling;
+            return [
+              ...atEdge.map((element) => ({
+                at: element.dataset.slot ?? element.tagName,
+                width: parseFloat(getComputedStyle(element).borderLeftWidth),
+              })),
+              ...(canvas
+                ? [
+                    {
+                      at: "canvas",
+                      width: parseFloat(
+                        getComputedStyle(canvas).borderRightWidth,
+                      ),
+                    },
+                  ]
+                : []),
+            ].filter((line) => line.width > 0);
+          });
+          assert.equal(lines.length, 1, JSON.stringify(lines));
+          assert.equal(lines[0].width, 1, JSON.stringify(lines));
+          await shot(page, `stories-corporate-${theme}-${width}-inspector`);
+          assert.deepEqual(errors, []);
+          await close();
+        }
+    },
+  );
+
+  // Evidence the critic asked for: the middle width, and a tile below the phone's fold.
+  await check("artwork at 1024, and the agenda tile on a phone", async () => {
+    for (const theme of ["light", "dark"]) {
+      const wide = await open({
+        hash: "#m/design/artwork",
+        theme,
+        viewport: { width: 1024, height: 820 },
+      });
+      await wide.page.locator("[data-artwork] img").first().waitFor();
+      await noSidewaysScroll(wide.page, "artwork at 1024");
+      await shot(wide.page, `artwork-${theme}-1024`);
+      assert.deepEqual(wide.errors, []);
+      await wide.close();
+      const phone = await open({
+        hash: "#m/design/artwork",
+        theme,
+        viewport: PHONE,
+      });
+      const agenda = phone.page.locator('[data-artwork="slide-agenda-c"]');
+      await agenda.scrollIntoViewIfNeeded();
+      await noSidewaysScroll(phone.page, "artwork on a phone");
+      await shot(phone.page, `artwork-${theme}-390-agenda`);
+      assert.deepEqual(phone.errors, []);
+      await phone.close();
+    }
+  });
+
+  await check("reduced motion: the cards do not move", async () => {
+    const { page, errors, close } = await open({ reducedMotion: "reduce" });
+    const motion = await page
+      .locator("[data-open^=section-]")
+      .first()
+      .evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          property: style.transitionProperty,
+          duration: style.transitionDuration,
+        };
+      });
+    assert.ok(
+      motion.property === "none" ||
+        motion.duration.split(",").every((d) => parseFloat(d) <= 0.01),
+      `card still moves: ${JSON.stringify(motion)}`,
+    );
+    assert.deepEqual(errors, []);
+    await close();
+  });
+
+  // Every screen, light and dark, 1280 and 390, filled and empty: contrast, no sideways
+  // scroll on a phone, and the screenshot set.
+  const SCREENS = [
+    ["overview", "#m/design", true],
+    ...SECTIONS.map((s) => [s, `#m/design/${s}`, s !== "artwork"]),
+    ...ENTRIES.map(([section, name]) => [
+      `${section}-${name}`,
+      entryHash(section, name),
+      false,
+    ]),
+  ];
+  for (const scenario of ["filled", "empty"])
+    for (const theme of ["light", "dark"])
+      for (const [label, viewport] of [
+        ["1280", DESKTOP],
+        ["390", PHONE],
+      ])
+        await check(
+          `${scenario} screens in ${theme} at ${label}: contrast AA${label === "390" ? ", no sideways scroll" : ""}`,
+          async () => {
+            const { page, errors, api, close } = await open({
+              role: "reader",
+              scenario,
+              theme,
+              viewport,
+            });
+            const problems = [];
+            for (const [name, hash, hasEmpty] of SCREENS) {
+              if (scenario === "empty" && !hasEmpty) continue;
+              await go(page, hash);
+              await page.waitForTimeout(100);
+              if (scenario === "empty" && name !== "overview")
+                await page
+                  .getByText(/^No .* yet$/)
+                  .first()
+                  .waitFor({ timeout: 5_000 });
+              if (viewport === PHONE)
+                await noSidewaysScroll(page, `${name} (${theme})`);
+              for (const problem of await contrastProblems(page))
+                problems.push(`${name}: ${problem}`);
+              await shot(page, `${name}-${theme}-${label}-${scenario}`);
+            }
+            assert.deepEqual(problems, []);
+            assert.deepEqual(api.state.unexpected, []);
+            assert.deepEqual(errors, []);
+            await close();
+          },
+        );
+} finally {
+  await browser.close();
+  await server.close();
+}
+
+if (failed) process.exitCode = 1;

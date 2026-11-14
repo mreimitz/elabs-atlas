@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+title: Thirty-three levels, one too many
+nodes:
+  - { title: L1, children: [{ title: L2, children: [{ title: L3, children: [{ title: L4, children: [{ title: L5, children: [{ title: L6, children: [{ title: L7, children: [{ title: L8, children: [{ title: L9, children: [{ title: L10, children: [{ title: L11, children: [{ title: L12, children: [{ title: L13, children: [{ title: L14, children: [{ title: L15, children: [{ title: L16, children: [{ title: L17, children: [{ title: L18, children: [{ title: L19, children: [{ title: L20, children: [{ title: L21, children: [{ title: L22, children: [{ title: L23, children: [{ title: L24, children: [{ title: L25, children: [{ title: L26, children: [{ title: L27, children: [{ title: L28, children: [{ title: L29, children: [{ title: L30, children: [{ title: L31, children: [{ title: L32, children: [L33] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }] }
+cross:
+  - l1 -> l32
+  - l1 -> l33
+notes:
+  - { at: l33, text: Not drawn so not reported again. }
+# expect: bad-node @ 6:795

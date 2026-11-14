@@ -1,0 +1,51 @@
+# starter-label: Deployment
+# starter-summary: What runs where: versioned artifacts on each node, replica counts, and flows that cross zones.
+diagram: "1"
+title: Deployment overview
+description: Which artifacts run in which zone, at how many replicas, and how traffic crosses the zone borders.
+direction: LR
+nodeStyle: card
+legend: auto
+zones:
+  - id: edge
+    owner: customer
+    kind: on-prem
+    title: Customer network
+    children:
+      - id: gateway
+        title: Data gateway
+        subtitle: Outbound only
+        icon: lucide/server
+        replicas: 2
+        artifacts:
+          - { name: gateway-agent, version: 2.14.1 }
+          - { name: tls-proxy, version: 1.8.0 }
+  - id: platform
+    owner: saas
+    kind: cloud-account
+    title: Platform cluster
+    children:
+      - id: api
+        title: Order API
+        subtitle: Stateless service
+        icon: lucide/box
+        replicas: 3
+        artifacts:
+          - { name: order-api, version: 5.2.0 }
+          - { name: otel-collector, version: 0.96.0 }
+      - id: worker
+        title: Order worker
+        icon: lucide/layers
+        replicas: 2
+        artifacts:
+          - { name: order-worker, version: 5.2.0 }
+      - id: db
+        type: datastore
+        title: Orders database
+        icon: lucide/database
+        artifacts:
+          - { name: postgres, version: "16.4" }
+flows:
+  - gateway -> api: HTTPS
+  - api -> worker: queue
+  - worker -> db: SQL

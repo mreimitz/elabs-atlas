@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+lanes:
+  - { id: team, title: Team }
+steps:
+  - { id: start, type: start, lane: team }
+  - { id: check, type: decision, title: OK?, lane: team }
+  - { id: work, title: Work, lane: team }
+  - { id: done, type: end, lane: team }
+  - { id: note, type: annotation, title: A note, lane: team }
+  - { id: again, type: decision, title: Again?, lane: team }
+next:
+  - start -> check
+  - check -> work: { label: Yes, default: true, step: 1 }
+  - check -> wrok: { label: No, default: true }
+  - id: second-default
+    from: check
+    to: done
+    default: true
+    step: 1
+  - work -> note
+  - work -> team
+  - work => done
+  - done -> start
+  - work -> again
+  - again -> work: Yes
+# expect: decision-branches @ 12:24
+# expect: unknown-endpoint @ 16:14
+# expect: bad-next @ 20:14
+# expect: duplicate-step @ 21:11
+# expect: bad-next @ 22:13
+# expect: bad-next @ 23:13
+# expect: bad-next @ 24:5
+# expect: terminal-flow @ 25:5
+# expect: terminal-flow @ 25:13
+# expect-suggestion: unknown-endpoint @ 16:14 = work

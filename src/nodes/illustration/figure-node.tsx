@@ -1,0 +1,103 @@
+/**
+ * DG-174 — `illustration/figure`: a whole illustration file, drawn as one contract SVG by the
+ * same renderer the compile measured it with (`renderIllustration`), once its icons and art are
+ * loaded, and shown through `InlineIllustration`, so hover, keyboard stepping, light and dark
+ * tokens and a story step's parts (keyed by this node's id) work as on any inline illustration.
+ * Until the marks load, it draws with placeholders at the same size.
+ * DG-183: a free drawing (`data.svg`) is drawn as written, in `InlineIllustration`'s figure mode:
+ * its own and declared motion play, and a documented part shows its title and documentation.
+ */
+import { useContext, useEffect, useMemo, useState } from "react";
+import type { Node, NodeProps } from "../../compat/flow";
+import { InlineIllustration } from "../../illustration/inline";
+import { renderIllustration } from "../../illustration/kind/render-scene";
+import { IllustrationSurfaceContext } from "../../illustration/kind/surface-context";
+import type { IllustrationFigureData } from "../../spec/flow-spec/illustration";
+import { ILLUSTRATION_FIGURE_TYPE } from "../../spec/flow-spec/illustration";
+import { loadFigureMarks, type FigureMarks } from "./figure-loads";
+import { pickPart } from "../../state/part-pick";
+
+export type IllustrationFigureNode = Node<
+  IllustrationFigureData & Record<string, unknown>,
+  typeof ILLUSTRATION_FIGURE_TYPE
+>;
+
+const NONE: FigureMarks = { icons: new Map(), arts: new Map() };
+
+function useFigureMarks(data: IllustrationFigureData): FigureMarks {
+  const key = JSON.stringify([data.icons, data.arts]);
+  const [state, setState] = useState<{ key: string; marks: FigureMarks }>({
+    key: "",
+    marks: NONE,
+  });
+  useEffect(() => {
+    let live = true;
+    const [icons, arts] = JSON.parse(key) as [string[], string[]];
+    void loadFigureMarks(icons ?? [], arts ?? []).then((marks) => {
+      if (live) setState({ key, marks });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return state.key === key ? state.marks : NONE;
+}
+
+export function IllustrationFigure({
+  id,
+  data,
+}: NodeProps<IllustrationFigureNode>) {
+  const marks = useFigureMarks(data);
+  const surface = useContext(IllustrationSurfaceContext);
+  const drawn = useMemo(
+    () =>
+      data.svg !== undefined
+        ? {
+            svg: data.svg,
+            width: data.width,
+            height: data.height,
+            growth: undefined,
+          }
+        : renderIllustration(data.illustration, {
+            title: data.title,
+            icons: (name) => marks.icons.get(name),
+            art: (ref) => marks.arts.get(ref),
+            ...(surface === "dark" ? { labelInk: "paper" as const } : {}),
+          }),
+    [
+      data.svg,
+      data.width,
+      data.height,
+      data.illustration,
+      data.title,
+      marks,
+      surface,
+    ],
+  );
+  if (!drawn.svg) return null;
+  return (
+    <div
+      data-slot="illustration-figure"
+      style={{ width: drawn.width, height: drawn.height }}
+      // Owner walk-through 2026-10-19: a click on a part picks that element for the inspector
+      // (a layer or segment picks its element: the id before `#`). A free drawing (DG-183) has no
+      // elements to inspect; its parts show their cards instead.
+      onClick={(event) => {
+        if (data.svg !== undefined) return;
+        const part = (event.target as Element).closest?.("[data-part]");
+        const id = part?.getAttribute("data-part") ?? null;
+        pickPart(id ? id.split("#")[0]! : null);
+      }}
+    >
+      <InlineIllustration
+        svg={drawn.svg}
+        growth={drawn.growth}
+        title={data.title}
+        elementId={id}
+        {...(data.svg !== undefined
+          ? { figure: true, parts: data.parts ?? {} }
+          : {})}
+      />
+    </div>
+  );
+}

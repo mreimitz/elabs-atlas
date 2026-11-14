@@ -1,0 +1,5 @@
+name: Demo
+slug: demo
+type: demo
+stage: planning
+owner: {subject: 00000001-0000-4000-8000-000000000001}

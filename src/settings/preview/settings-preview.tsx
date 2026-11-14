@@ -1,0 +1,232 @@
+/**
+ * `#dev/settings-preview` (development builds only; review round 2 of 2026-10-04). The local
+ * workspace has no accounts, so its Settings cannot show the sections that belong to a hosted
+ * Atlas: Personal → API keys, the hosted MCP connection and, for administrators, Users
+ * (with roles and folder handover), and local mode never serves their routes. This page opens the real
+ * Settings dialog with a sample session and answers its requests from `createPreviewServer`,
+ * in memory: nothing is saved or sent anywhere. "Not offered" shows what Settings shows when a
+ * server does not serve those routes.
+ *
+ * While the page is shown the managed client is the preview's own; leaving the page puts the
+ * previous client back and forgets the sample keys. Inside a real managed session the page
+ * refuses to run, so it can never stand in for that session's data.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Settings, TriangleAlert } from "lucide-react";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  SectionHeader,
+  SegmentedField,
+  StatePanel,
+  Text,
+  toast,
+} from "@elabs-ai/components-ui";
+import { createOperationsPreview } from "./operations-preview";
+import { createManagedClient } from "../../managed/client";
+import { apiKeysActions } from "../../managed/api-keys/store";
+import { configureManaged, managedClient } from "../../managed/store";
+import { toHash } from "../../routes/use-hash";
+import {
+  SettingsDialog,
+  type SettingsPreview,
+} from "../../shell/settings-dialog";
+import { useGateSession } from "../../shell/sign-in-screen";
+import {
+  PREVIEW_ORIGIN,
+  createPreviewServer,
+  previewSession,
+  type PreviewRole,
+} from "./preview-server";
+import { RELEASE_NOTES } from "../release-notes";
+
+/** About Atlas in the preview shows a released build, as on the hosted Atlas. */
+const PREVIEW_RELEASE = {
+  version: RELEASE_NOTES.find((note) => note.version)?.version ?? null,
+  commit: "0123456789abcdef0123456789abcdef01234567",
+};
+
+export const PREVIEW_LABELS = {
+  eyebrow: "Development preview",
+  title: "Settings with sample data",
+  description:
+    "Try the Settings sections that need a hosted Atlas: your API keys, the hosted MCP connection and, for administrators, Users (with roles and folder handover).",
+  notice: "Sample data only. Nothing you do here is saved or sent to a server.",
+  noticeDetail:
+    "Local mode has no accounts, so it never offers these sections: a sample server stands in for a hosted Atlas. When a server does not offer a section, Settings shows it as not available, which “Not offered” shows below.",
+  viewAs: "View as",
+  roles: {
+    "platform-administrator": "Administrator",
+    employee: "Employee",
+  } satisfies Record<PreviewRole, string>,
+  server: "Server",
+  servers: { offered: "Offered", withheld: "Not offered" },
+  serverHint:
+    "Not offered: what Settings shows when the server does not offer API keys or Administration.",
+  open: "Open Settings",
+  back: "Back to Atlas",
+  signOut: "This is a preview: signing out does nothing here.",
+  managedOnly: "The preview runs in local mode only",
+  managedOnlyDetail:
+    "You are signed in to a hosted Atlas: its Settings show what this server really offers.",
+} as const;
+
+type ServerMode = keyof typeof PREVIEW_LABELS.servers;
+
+export function SettingsPreviewPage() {
+  const gate = useGateSession();
+  // Never inside a real managed session: its client and keys are that session's own.
+  if (gate?.version === 2)
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-background p-8 text-foreground">
+        <StatePanel
+          kind="empty"
+          titleAs="h1"
+          title={PREVIEW_LABELS.managedOnly}
+          description={PREVIEW_LABELS.managedOnlyDetail}
+          actions={
+            <Button variant="outline" asChild>
+              <a href={toHash({ kind: "home" })}>{PREVIEW_LABELS.back}</a>
+            </Button>
+          }
+        />
+      </main>
+    );
+  return <Preview />;
+}
+
+function Preview() {
+  const [server] = useState(() => createPreviewServer({ latencyMs: 250 }));
+  const [operations] = useState(() =>
+    createOperationsPreview(
+      () => server.offered && server.role === "platform-administrator",
+    ),
+  );
+  const [ready, setReady] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [role, setRole] = useState<PreviewRole>(server.role);
+  const [mode, setMode] = useState<ServerMode>("offered");
+  const opener = useRef<HTMLButtonElement>(null);
+
+  // The Settings sections read `managedClient()`: point it at the sample server while this page
+  // is shown, and put the previous one back when it goes.
+  useEffect(() => {
+    const previous = managedClient();
+    configureManaged({ client: createManagedClient(server.fetch) });
+    apiKeysActions.reset();
+    setReady(true);
+    return () => {
+      configureManaged({ client: previous });
+      apiKeysActions.reset();
+    };
+  }, [server]);
+
+  // The page exists to show Settings: open it as soon as the sample server is in place.
+  useEffect(() => {
+    if (ready) setOpen(true);
+  }, [ready]);
+
+  const preview = useMemo<SettingsPreview>(
+    () => ({
+      session: previewSession(role),
+      mcpOrigin: PREVIEW_ORIGIN,
+      operationsClient: operations,
+      release: PREVIEW_RELEASE,
+      signOut: async () => {
+        toast.info(PREVIEW_LABELS.signOut);
+      },
+    }),
+    [role, operations],
+  );
+
+  const chooseRole = (next: PreviewRole) => {
+    server.role = next;
+    setRole(next);
+  };
+  const chooseMode = (next: ServerMode) => {
+    server.offered = next === "offered";
+    // The keys list is read again on the next opening, from the chosen server.
+    apiKeysActions.reset();
+    setMode(next);
+  };
+
+  return (
+    <main
+      data-slot="settings-preview"
+      className="min-h-dvh bg-background text-foreground"
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 sm:py-12">
+        <SectionHeader
+          as="h1"
+          eyebrow={PREVIEW_LABELS.eyebrow}
+          title={PREVIEW_LABELS.title}
+          description={PREVIEW_LABELS.description}
+        />
+        <Alert variant="warning" data-slot="settings-preview-notice">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>{PREVIEW_LABELS.notice}</AlertTitle>
+          <AlertDescription>{PREVIEW_LABELS.noticeDetail}</AlertDescription>
+        </Alert>
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+          <SegmentedField
+            label={PREVIEW_LABELS.viewAs}
+            value={role}
+            onValueChange={(next) => chooseRole(next as PreviewRole)}
+            options={(Object.keys(PREVIEW_LABELS.roles) as PreviewRole[]).map(
+              (value) => ({
+                value,
+                label: PREVIEW_LABELS.roles[value],
+              }),
+            )}
+          />
+          <div className="flex max-w-sm flex-col gap-1">
+            <SegmentedField
+              label={PREVIEW_LABELS.server}
+              value={mode}
+              onValueChange={(next) => chooseMode(next as ServerMode)}
+              options={(
+                Object.keys(PREVIEW_LABELS.servers) as ServerMode[]
+              ).map((value) => ({
+                value,
+                label: PREVIEW_LABELS.servers[value],
+              }))}
+            />
+            <Text variant="meta" tone="muted">
+              {PREVIEW_LABELS.serverHint}
+            </Text>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            ref={opener}
+            aria-haspopup="dialog"
+            disabled={!ready}
+            onClick={() => setOpen(true)}
+          >
+            <Settings aria-hidden="true" />
+            {PREVIEW_LABELS.open}
+          </Button>
+          <Button variant="outline" asChild>
+            <a href={toHash({ kind: "home" })}>
+              <ArrowLeft aria-hidden="true" />
+              {PREVIEW_LABELS.back}
+            </a>
+          </Button>
+        </div>
+      </div>
+      {ready ? (
+        <SettingsDialog
+          open={open}
+          onOpenChange={setOpen}
+          preview={preview}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current?.focus();
+          }}
+        />
+      ) : null}
+    </main>
+  );
+}

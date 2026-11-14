@@ -1,0 +1,1941 @@
+{
+  "entries": [
+    {
+      "category": "kind",
+      "id": "architecture",
+      "versions": ["1", "2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "catalog-entry",
+      "versions": ["1"],
+      "operations": ["catalog_update"]
+    },
+    {
+      "category": "kind",
+      "id": "component",
+      "versions": ["1"],
+      "operations": ["component_create"]
+    },
+    {
+      "category": "kind",
+      "id": "doc",
+      "versions": ["1"],
+      "operations": ["document_create", "document_validate", "document_write"]
+    },
+    {
+      "category": "kind",
+      "id": "erd",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "illustration",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "marketecture",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "process",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "product",
+      "versions": ["1"],
+      "operations": ["product_create"]
+    },
+    {
+      "category": "kind",
+      "id": "project",
+      "versions": ["1"],
+      "operations": ["project_create", "project_set"]
+    },
+    {
+      "category": "kind",
+      "id": "sequence",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "kind",
+      "id": "tree",
+      "versions": ["2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "schema",
+      "id": "catalog-entry",
+      "versions": ["1"],
+      "operations": ["catalog_update"]
+    },
+    {
+      "category": "schema",
+      "id": "component",
+      "versions": ["1"],
+      "operations": ["component_create"]
+    },
+    {
+      "category": "schema",
+      "id": "diagram",
+      "versions": ["1", "2"],
+      "operations": ["spec_schema", "spec_validate"]
+    },
+    {
+      "category": "schema",
+      "id": "doc",
+      "versions": ["1"],
+      "operations": ["document_create", "document_validate", "document_write"]
+    },
+    {
+      "category": "schema",
+      "id": "product",
+      "versions": ["1"],
+      "operations": ["product_create"]
+    },
+    {
+      "category": "schema",
+      "id": "project",
+      "versions": ["1"],
+      "operations": ["project_create", "project_set"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_orphaned_folders",
+      "versions": ["3.3.0"],
+      "operations": ["admin_orphaned_folders"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_recover_owner",
+      "versions": ["3.3.0"],
+      "operations": ["admin_recover_owner"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_set_administrator",
+      "versions": ["3.3.0"],
+      "operations": ["admin_set_administrator"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_user_get",
+      "versions": ["3.3.0"],
+      "operations": ["admin_user_get"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_user_sign_out",
+      "versions": ["3.3.0"],
+      "operations": ["admin_user_sign_out"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_user_suspend",
+      "versions": ["3.3.0"],
+      "operations": ["admin_user_suspend"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_user_unsuspend",
+      "versions": ["3.3.0"],
+      "operations": ["admin_user_unsuspend"]
+    },
+    {
+      "category": "tool",
+      "id": "admin_users_list",
+      "versions": ["3.3.0"],
+      "operations": ["admin_users_list"]
+    },
+    {
+      "category": "tool",
+      "id": "asset_access_get",
+      "versions": ["3.3.0"],
+      "operations": ["asset_access_get"]
+    },
+    {
+      "category": "tool",
+      "id": "asset_access_set",
+      "versions": ["3.3.0"],
+      "operations": ["asset_access_set"]
+    },
+    {
+      "category": "tool",
+      "id": "asset_parts_unreadable",
+      "versions": ["3.3.0"],
+      "operations": ["asset_parts_unreadable"]
+    },
+    {
+      "category": "tool",
+      "id": "asset_stats",
+      "versions": ["3.3.0"],
+      "operations": ["asset_stats"]
+    },
+    {
+      "category": "tool",
+      "id": "authoring_capabilities",
+      "versions": ["3.3.0"],
+      "operations": ["authoring_capabilities"]
+    },
+    {
+      "category": "tool",
+      "id": "catalog_get",
+      "versions": ["3.3.0"],
+      "operations": ["catalog_get"]
+    },
+    {
+      "category": "tool",
+      "id": "catalog_missing",
+      "versions": ["3.3.0"],
+      "operations": ["catalog_missing"]
+    },
+    {
+      "category": "tool",
+      "id": "catalog_read",
+      "versions": ["3.3.0"],
+      "operations": ["catalog_read"]
+    },
+    {
+      "category": "tool",
+      "id": "catalog_update",
+      "versions": ["3.3.0"],
+      "operations": ["catalog_update"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_create",
+      "versions": ["3.3.0"],
+      "operations": ["comment_create"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_list",
+      "versions": ["3.3.0"],
+      "operations": ["comment_list"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_read",
+      "versions": ["3.3.0"],
+      "operations": ["comment_read"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_reattach",
+      "versions": ["3.3.0"],
+      "operations": ["comment_reattach"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_reopen",
+      "versions": ["3.3.0"],
+      "operations": ["comment_reopen"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_reply",
+      "versions": ["3.3.0"],
+      "operations": ["comment_reply"]
+    },
+    {
+      "category": "tool",
+      "id": "comment_resolve",
+      "versions": ["3.3.0"],
+      "operations": ["comment_resolve"]
+    },
+    {
+      "category": "tool",
+      "id": "component_create",
+      "versions": ["3.3.0"],
+      "operations": ["component_create"]
+    },
+    {
+      "category": "tool",
+      "id": "component_link",
+      "versions": ["3.3.0"],
+      "operations": ["component_link"]
+    },
+    {
+      "category": "tool",
+      "id": "component_list",
+      "versions": ["3.3.0"],
+      "operations": ["component_list"]
+    },
+    {
+      "category": "tool",
+      "id": "component_matches",
+      "versions": ["3.3.0"],
+      "operations": ["component_matches"]
+    },
+    {
+      "category": "tool",
+      "id": "component_publish",
+      "versions": ["3.3.0"],
+      "operations": ["component_publish"]
+    },
+    {
+      "category": "tool",
+      "id": "component_replace",
+      "versions": ["3.3.0"],
+      "operations": ["component_replace"]
+    },
+    {
+      "category": "tool",
+      "id": "component_replacements",
+      "versions": ["3.3.0"],
+      "operations": ["component_replacements"]
+    },
+    {
+      "category": "tool",
+      "id": "component_status",
+      "versions": ["3.3.0"],
+      "operations": ["component_status"]
+    },
+    {
+      "category": "tool",
+      "id": "compose_add_flows",
+      "versions": ["3.3.0"],
+      "operations": ["compose_add_flows"]
+    },
+    {
+      "category": "tool",
+      "id": "compose_add_nodes",
+      "versions": ["3.3.0"],
+      "operations": ["compose_add_nodes"]
+    },
+    {
+      "category": "tool",
+      "id": "compose_set",
+      "versions": ["3.3.0"],
+      "operations": ["compose_set"]
+    },
+    {
+      "category": "tool",
+      "id": "deleted_get",
+      "versions": ["3.3.0"],
+      "operations": ["deleted_get"]
+    },
+    {
+      "category": "tool",
+      "id": "deleted_list",
+      "versions": ["3.3.0"],
+      "operations": ["deleted_list"]
+    },
+    {
+      "category": "tool",
+      "id": "deleted_restore",
+      "versions": ["3.3.0"],
+      "operations": ["deleted_restore"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_create",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_create"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_kinds",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_kinds"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_move",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_move"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_read",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_read"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_rename",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_rename"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_render",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_render"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_trash",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_trash"]
+    },
+    {
+      "category": "tool",
+      "id": "diagram_write",
+      "versions": ["3.3.0"],
+      "operations": ["diagram_write"]
+    },
+    {
+      "category": "tool",
+      "id": "document_copy",
+      "versions": ["3.3.0"],
+      "operations": ["document_copy"]
+    },
+    {
+      "category": "tool",
+      "id": "document_create",
+      "versions": ["3.3.0"],
+      "operations": ["document_create"]
+    },
+    {
+      "category": "tool",
+      "id": "document_list",
+      "versions": ["3.3.0"],
+      "operations": ["document_list"]
+    },
+    {
+      "category": "tool",
+      "id": "document_read",
+      "versions": ["3.3.0"],
+      "operations": ["document_read"]
+    },
+    {
+      "category": "tool",
+      "id": "document_read_flattened",
+      "versions": ["3.3.0"],
+      "operations": ["document_read_flattened"]
+    },
+    {
+      "category": "tool",
+      "id": "document_validate",
+      "versions": ["3.3.0"],
+      "operations": ["document_validate"]
+    },
+    {
+      "category": "tool",
+      "id": "document_write",
+      "versions": ["3.3.0"],
+      "operations": ["document_write"]
+    },
+    {
+      "category": "tool",
+      "id": "find",
+      "versions": ["3.3.0"],
+      "operations": ["find"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_access_get",
+      "versions": ["3.3.0"],
+      "operations": ["folder_access_get"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_access_set",
+      "versions": ["3.3.0"],
+      "operations": ["folder_access_set"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_create",
+      "versions": ["3.3.0"],
+      "operations": ["folder_create"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_delete",
+      "versions": ["3.3.0"],
+      "operations": ["folder_delete"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_get",
+      "versions": ["3.3.0"],
+      "operations": ["folder_get"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_list",
+      "versions": ["3.3.0"],
+      "operations": ["folder_list"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_approve",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_approve"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_continue",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_continue"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_decide",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_decide"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_get",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_get"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_item",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_item"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publication_list",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publication_list"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publish",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publish"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_publish_preview",
+      "versions": ["3.3.0"],
+      "operations": ["folder_publish_preview"]
+    },
+    {
+      "category": "tool",
+      "id": "folder_rename",
+      "versions": ["3.3.0"],
+      "operations": ["folder_rename"]
+    },
+    {
+      "category": "tool",
+      "id": "guide",
+      "versions": ["3.3.0"],
+      "operations": ["guide"]
+    },
+    {
+      "category": "tool",
+      "id": "history_compare",
+      "versions": ["3.3.0"],
+      "operations": ["history_compare"]
+    },
+    {
+      "category": "tool",
+      "id": "history_list",
+      "versions": ["3.3.0"],
+      "operations": ["history_list"]
+    },
+    {
+      "category": "tool",
+      "id": "history_restore",
+      "versions": ["3.3.0"],
+      "operations": ["history_restore"]
+    },
+    {
+      "category": "tool",
+      "id": "history_snapshot",
+      "versions": ["3.3.0"],
+      "operations": ["history_snapshot"]
+    },
+    {
+      "category": "tool",
+      "id": "image_create",
+      "versions": ["3.3.0"],
+      "operations": ["image_create"]
+    },
+    {
+      "category": "tool",
+      "id": "layout_report",
+      "versions": ["3.3.0"],
+      "operations": ["layout_report"]
+    },
+    {
+      "category": "tool",
+      "id": "library_list",
+      "versions": ["3.3.0"],
+      "operations": ["library_list"]
+    },
+    {
+      "category": "tool",
+      "id": "personal_get",
+      "versions": ["3.3.0"],
+      "operations": ["personal_get"]
+    },
+    {
+      "category": "tool",
+      "id": "product_attributes_set",
+      "versions": ["3.3.0"],
+      "operations": ["product_attributes_set"]
+    },
+    {
+      "category": "tool",
+      "id": "product_catalog_set",
+      "versions": ["3.3.0"],
+      "operations": ["product_catalog_set"]
+    },
+    {
+      "category": "tool",
+      "id": "product_children_set",
+      "versions": ["3.3.0"],
+      "operations": ["product_children_set"]
+    },
+    {
+      "category": "tool",
+      "id": "product_create",
+      "versions": ["3.3.0"],
+      "operations": ["product_create"]
+    },
+    {
+      "category": "tool",
+      "id": "product_gallery_set",
+      "versions": ["3.3.0"],
+      "operations": ["product_gallery_set"]
+    },
+    {
+      "category": "tool",
+      "id": "product_get",
+      "versions": ["3.3.0"],
+      "operations": ["product_get"]
+    },
+    {
+      "category": "tool",
+      "id": "product_list",
+      "versions": ["3.3.0"],
+      "operations": ["product_list"]
+    },
+    {
+      "category": "tool",
+      "id": "product_people_set",
+      "versions": ["3.3.0"],
+      "operations": ["product_people_set"]
+    },
+    {
+      "category": "tool",
+      "id": "product_set_default",
+      "versions": ["3.3.0"],
+      "operations": ["product_set_default"]
+    },
+    {
+      "category": "tool",
+      "id": "product_uses",
+      "versions": ["3.3.0"],
+      "operations": ["product_uses"]
+    },
+    {
+      "category": "tool",
+      "id": "project_application_decide",
+      "versions": ["3.3.0"],
+      "operations": ["project_application_decide"]
+    },
+    {
+      "category": "tool",
+      "id": "project_apply",
+      "versions": ["3.3.0"],
+      "operations": ["project_apply"]
+    },
+    {
+      "category": "tool",
+      "id": "project_create",
+      "versions": ["3.3.0"],
+      "operations": ["project_create"]
+    },
+    {
+      "category": "tool",
+      "id": "project_follow",
+      "versions": ["3.3.0"],
+      "operations": ["project_follow"]
+    },
+    {
+      "category": "tool",
+      "id": "project_get",
+      "versions": ["3.3.0"],
+      "operations": ["project_get"]
+    },
+    {
+      "category": "tool",
+      "id": "project_list",
+      "versions": ["3.3.0"],
+      "operations": ["project_list"]
+    },
+    {
+      "category": "tool",
+      "id": "project_release_add",
+      "versions": ["3.3.0"],
+      "operations": ["project_release_add"]
+    },
+    {
+      "category": "tool",
+      "id": "project_set",
+      "versions": ["3.3.0"],
+      "operations": ["project_set"]
+    },
+    {
+      "category": "tool",
+      "id": "project_stage_set",
+      "versions": ["3.3.0"],
+      "operations": ["project_stage_set"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_approve",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_approve"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_decide",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_decide"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_get",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_get"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_list",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_list"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_review",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_review"]
+    },
+    {
+      "category": "tool",
+      "id": "proposal_submit",
+      "versions": ["3.3.0"],
+      "operations": ["proposal_submit"]
+    },
+    {
+      "category": "tool",
+      "id": "public_get",
+      "versions": ["3.3.0"],
+      "operations": ["public_get"]
+    },
+    {
+      "category": "tool",
+      "id": "publication_read",
+      "versions": ["3.3.0"],
+      "operations": ["publication_read"]
+    },
+    {
+      "category": "tool",
+      "id": "publications_list",
+      "versions": ["3.3.0"],
+      "operations": ["publications_list"]
+    },
+    {
+      "category": "tool",
+      "id": "published_read",
+      "versions": ["3.3.0"],
+      "operations": ["published_read"]
+    },
+    {
+      "category": "tool",
+      "id": "session_get",
+      "versions": ["3.3.0"],
+      "operations": ["session_get"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_documents",
+      "versions": ["3.3.0"],
+      "operations": ["shared_documents"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_folder_create",
+      "versions": ["3.3.0"],
+      "operations": ["shared_folder_create"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_folder_delete",
+      "versions": ["3.3.0"],
+      "operations": ["shared_folder_delete"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_folder_update",
+      "versions": ["3.3.0"],
+      "operations": ["shared_folder_update"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_folders",
+      "versions": ["3.3.0"],
+      "operations": ["shared_folders"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_item_move",
+      "versions": ["3.3.0"],
+      "operations": ["shared_item_move"]
+    },
+    {
+      "category": "tool",
+      "id": "shared_list",
+      "versions": ["3.3.0"],
+      "operations": ["shared_list"]
+    },
+    {
+      "category": "tool",
+      "id": "spec_compile",
+      "versions": ["3.3.0"],
+      "operations": ["spec_compile"]
+    },
+    {
+      "category": "tool",
+      "id": "spec_schema",
+      "versions": ["3.3.0"],
+      "operations": ["spec_schema"]
+    },
+    {
+      "category": "tool",
+      "id": "spec_validate",
+      "versions": ["3.3.0"],
+      "operations": ["spec_validate"]
+    },
+    {
+      "category": "tool",
+      "id": "story_contract",
+      "versions": ["3.3.0"],
+      "operations": ["story_contract"]
+    },
+    {
+      "category": "tool",
+      "id": "story_create",
+      "versions": ["3.3.0"],
+      "operations": ["story_create"]
+    },
+    {
+      "category": "tool",
+      "id": "story_read",
+      "versions": ["3.3.0"],
+      "operations": ["story_read"]
+    },
+    {
+      "category": "tool",
+      "id": "story_render",
+      "versions": ["3.3.0"],
+      "operations": ["story_render"]
+    },
+    {
+      "category": "tool",
+      "id": "story_validate",
+      "versions": ["3.3.0"],
+      "operations": ["story_validate"]
+    },
+    {
+      "category": "tool",
+      "id": "story_write",
+      "versions": ["3.3.0"],
+      "operations": ["story_write"]
+    },
+    {
+      "category": "tool",
+      "id": "tags_get",
+      "versions": ["3.3.0"],
+      "operations": ["tags_get"]
+    },
+    {
+      "category": "tool",
+      "id": "tags_set",
+      "versions": ["3.3.0"],
+      "operations": ["tags_set"]
+    },
+    {
+      "category": "tool",
+      "id": "tags_suggest",
+      "versions": ["3.3.0"],
+      "operations": ["tags_suggest"]
+    },
+    {
+      "category": "tool",
+      "id": "template_fields",
+      "versions": ["3.3.0"],
+      "operations": ["template_fields"]
+    },
+    {
+      "category": "tool",
+      "id": "tools_enable",
+      "versions": ["3.3.0"],
+      "operations": ["tools_enable"]
+    },
+    {
+      "category": "tool",
+      "id": "workspace_tree",
+      "versions": ["3.3.0"],
+      "operations": ["workspace_tree"]
+    }
+  ],
+  "operations": [
+    {
+      "name": "admin_orphaned_folders",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ddd426d2304aa053c20add15ba8439d9af0b17326a4fdcce14c91d092060cad7"
+    },
+    {
+      "name": "admin_recover_owner",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "f27c43fc042f60187adc08c0f6b18b015dfdac81d53dc99a9e335a3dc480e40d"
+    },
+    {
+      "name": "admin_set_administrator",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 17408,
+      "cost": 1,
+      "inputSchemaHash": "38d11721c5f3e1bc780dbb8196e614350b232b2edd23a2383f2264893b0b6eb6"
+    },
+    {
+      "name": "admin_user_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "1f286a6524b7e069d3cdf253d8a6f84bd38a773f9d278830bc660f1e50448af4"
+    },
+    {
+      "name": "admin_user_sign_out",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "1f286a6524b7e069d3cdf253d8a6f84bd38a773f9d278830bc660f1e50448af4"
+    },
+    {
+      "name": "admin_user_suspend",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 24576,
+      "cost": 1,
+      "inputSchemaHash": "64ea9803a2941826d7c6e6217048bdcb66f93a454abb8d554389c34a9e31bebc"
+    },
+    {
+      "name": "admin_user_unsuspend",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "3ee72f8b84cee3d93a6742eb7b0e4d3d76dd7967118f5b4014b2e679f1f46a6d"
+    },
+    {
+      "name": "admin_users_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "04600cdad29d6c08046009b31a436db666f02d5e51704069d7cb24c9bfe8fe12"
+    },
+    {
+      "name": "asset_access_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "4a38da2da6f391b1c9ce5a57e979aaadb556d3bdda65f22f9df55dd46a7f5615"
+    },
+    {
+      "name": "asset_access_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 1,
+      "inputSchemaHash": "32b500a367c0067fea7392054614015d8709ff7f47b2040f5dda7b5ab92d1c48"
+    },
+    {
+      "name": "asset_parts_unreadable",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "770530c1705d85996e061b33369b08c66bba7393fc4319a8a16f69d027690353"
+    },
+    {
+      "name": "asset_stats",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "9ef9943dbdd5b8cc410c8afa05555e2fdb43f9c95c191c4d2cf6a0d5d13c92a4"
+    },
+    {
+      "name": "authoring_capabilities",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "a6b26d32bc2da4a4270aa031f6267f82de6174670d92e9c787db0b1b1e8861d1"
+    },
+    {
+      "name": "catalog_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "cf07263088b4ae09a814c7ebf5958fdfe20174fae8c32b2094d9666176be9f68"
+    },
+    {
+      "name": "catalog_missing",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "61cc0d924ebb36e8d134af3b08d7eaf9fa2eb33515bc367cee5262490feb9570"
+    },
+    {
+      "name": "catalog_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "b364ace32f7fc07a1d858b91a8907012815bab93fdde33e1aacff062537ae3c2"
+    },
+    {
+      "name": "catalog_update",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 2,
+      "inputSchemaHash": "991cffc3c8879b14104629ee7507b13e3560daf0c804f1d0417fd9ecdedb3303"
+    },
+    {
+      "name": "comment_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 2,
+      "inputSchemaHash": "955946791a0b9fda89e0e7e43e57b65d7529025f44fefd5c60bb0bacfedebd1e"
+    },
+    {
+      "name": "comment_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "1ac4270bc3bab221c7b3a7ea996aa9c4958e67f23a74934cbe0f1d18620b5a0a"
+    },
+    {
+      "name": "comment_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "08b7059e1ef745a588b28326acdab7b44e51cd02feaedfd8f0ee943fbc600bc0"
+    },
+    {
+      "name": "comment_reattach",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 2,
+      "inputSchemaHash": "ffeeb7025a742627b231f93714c38eedb4572f1d147d2f120d9f1d39eff5f62b"
+    },
+    {
+      "name": "comment_reopen",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "08b7059e1ef745a588b28326acdab7b44e51cd02feaedfd8f0ee943fbc600bc0"
+    },
+    {
+      "name": "comment_reply",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 3,
+      "inputSchemaHash": "2c11568eadc08fc8367cdcda86d8b07f6df13667807234a74f653e42c7adbf39"
+    },
+    {
+      "name": "comment_resolve",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 2,
+      "inputSchemaHash": "ddba8d9dc37e0bc327713680f8e5c3d3b043445797a2e3c28b4cb24759bff661"
+    },
+    {
+      "name": "component_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 2,
+      "inputSchemaHash": "74165c56eb69ee5cd4d7feb6d7a9e110133e9f66e28f1b2b24cdfea7f0c7aec3"
+    },
+    {
+      "name": "component_link",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 2,
+      "inputSchemaHash": "aec248f9449b99767fc45ad800f90e799c087f2d8f7c26a406e3e8f32ddaedc2"
+    },
+    {
+      "name": "component_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 6,
+      "inputSchemaHash": "ad6d2b70f6c89f9f61885453945eb0fa99a4f93324440ac7bd19018bc61e777d"
+    },
+    {
+      "name": "component_matches",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "4d73b79465552edc0bc2223837549d88c195cdfa3a74a6a5827af459782bd9f7"
+    },
+    {
+      "name": "component_publish",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 4,
+      "inputSchemaHash": "79920423ba8133437e8d66a74fc3b017c79c3b060aa4a31db7a489aa8494393f"
+    },
+    {
+      "name": "component_replace",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 1064960,
+      "cost": 6,
+      "inputSchemaHash": "7d649ec241457f1e46dfd5c39092e84e3373b42a1bcda0f0593fa7939e590fcf"
+    },
+    {
+      "name": "component_replacements",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 6,
+      "inputSchemaHash": "37b38e3af467e05685c022ce3d072f2c5f6c2f782f9e4c2372f2a0a895443c02"
+    },
+    {
+      "name": "component_status",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "63a724fee540f0b0a28a34507e9cdfb1a68997c57d0ea67bc8bd1f060fa5184a"
+    },
+    {
+      "name": "compose_add_flows",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 3,
+      "inputSchemaHash": "32b2c73063d7d72c0aaaddc81897bf9ffa0acf3508b8e1c3ab1b5797cfaace27"
+    },
+    {
+      "name": "compose_add_nodes",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 3,
+      "inputSchemaHash": "98a24c34138ddfdfba1b54a83312d3a9de1a0374420d1ee47bc8f89c52927f31"
+    },
+    {
+      "name": "compose_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 3,
+      "inputSchemaHash": "9689158532d6726111273ed09fc8f4b3bcbf5a72c84a8a8140f3e0b0146ef5eb"
+    },
+    {
+      "name": "deleted_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "4a38da2da6f391b1c9ce5a57e979aaadb556d3bdda65f22f9df55dd46a7f5615"
+    },
+    {
+      "name": "deleted_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "549535d8f65eefe7e6e29dd4a6851499d272ba193cc1032ba2efb998dd355db6"
+    },
+    {
+      "name": "deleted_restore",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 17408,
+      "cost": 1,
+      "inputSchemaHash": "9cc7fbcf527cd6099d2a79294ed91dcab4df38de3f71a6344b1232d2d19a6e81"
+    },
+    {
+      "name": "diagram_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "2ecf348e9a424822015b42f1686c985c7821f07826a2b5fa6831804d58c69753"
+    },
+    {
+      "name": "diagram_kinds",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ff1b2d8857c8e4a2cd87b566a798c5d1cd937fe8a13363e59a51231b4b328939"
+    },
+    {
+      "name": "diagram_move",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "b5c6b37714026e94a8f9574e81a85e4dd28898f5631db662f737399d70063a62"
+    },
+    {
+      "name": "diagram_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "b96e443c1ed85ef27093db48b7ec2e0dd299b768838a779bc401179bff47851e"
+    },
+    {
+      "name": "diagram_rename",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "32335ab4a650153c43993001c9a2eee6be2164a2a9c63037357c4f0b82585939"
+    },
+    {
+      "name": "diagram_render",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "91ce9433603cc892c96c138bb9a26a2a061d3a3bc86985767330985849a0dd14"
+    },
+    {
+      "name": "diagram_trash",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "83ce8a60f7c52242eee078094b63519f88690f648ecbfbd8d2417462b98e41dc"
+    },
+    {
+      "name": "diagram_write",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "47e88077134eb798017bbd24dd02049c0559352a6098e34aa5a142611b015107"
+    },
+    {
+      "name": "document_copy",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 3,
+      "inputSchemaHash": "cb2810eccdfc5fe5bc0d9ddaff2cbf8009187345f673d69035c0aeb8e6c85bfc"
+    },
+    {
+      "name": "document_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "0fe893a05b8c4e6bd5f57fececf38b232af283ffcdca5544bf0c1eec5edbc60b"
+    },
+    {
+      "name": "document_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "3405c0c282eaa239e25577c20e2e93669bb1b66c15ddc0a2a4281bb13bfe9673"
+    },
+    {
+      "name": "document_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "a5ed1cd197a386109c7d44bcb5d8bcf5f16aa7abb5f40c4ece5007c3c32e56a9"
+    },
+    {
+      "name": "document_read_flattened",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 12,
+      "inputSchemaHash": "a5ed1cd197a386109c7d44bcb5d8bcf5f16aa7abb5f40c4ece5007c3c32e56a9"
+    },
+    {
+      "name": "document_validate",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "3fb60364a3dfd09c53c8d97cf33d6ed51aa74dcc3fdf11c4fefdcc234103eca1"
+    },
+    {
+      "name": "document_write",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "5dec1887abc9f83fab47f360857167376afd69c427c69196a0608fff1ad0e26a"
+    },
+    {
+      "name": "find",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "106e8b7c9cbb5fec0d07e7c2b719c557f981bbc2608fb496075d1246b2cd7ed9"
+    },
+    {
+      "name": "folder_access_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "5267afc1c8f551aed779d907dcb75816523ebe01cea3a260f46c454a716e78cb"
+    },
+    {
+      "name": "folder_access_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 1,
+      "inputSchemaHash": "475d83fd49bc45ff728d7b25c50c5bc6f317d359a1d4d16b6492cd769336ec1f"
+    },
+    {
+      "name": "folder_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 1,
+      "inputSchemaHash": "905230653a59c3976cd7565ed719fb5532be77d949c9d6d17fec7b810f1c8f01"
+    },
+    {
+      "name": "folder_delete",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "45208ea8cb088d4a1925675774523b12080d7f57e06ccd0a79828ef6b314c304"
+    },
+    {
+      "name": "folder_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "5267afc1c8f551aed779d907dcb75816523ebe01cea3a260f46c454a716e78cb"
+    },
+    {
+      "name": "folder_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ddd426d2304aa053c20add15ba8439d9af0b17326a4fdcce14c91d092060cad7"
+    },
+    {
+      "name": "folder_publication_approve",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "f089b0ecb4d841af5345015069f60d082a20e89160e28de240bde783898b25f8"
+    },
+    {
+      "name": "folder_publication_continue",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "ca1525f74ca13c0eaecdad9ec342f14540ebffc31dc5b64757adfccc8b0700cc"
+    },
+    {
+      "name": "folder_publication_decide",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "f7ceaf67212b3c81f96e47114e554ec9fa3fc14ade81567c4b3a929ef0f9e306"
+    },
+    {
+      "name": "folder_publication_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ca1525f74ca13c0eaecdad9ec342f14540ebffc31dc5b64757adfccc8b0700cc"
+    },
+    {
+      "name": "folder_publication_item",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "5fe9c5be535acde32cd7d45af2259ca04b1638758def6cde7b78fc69ae7c28dd"
+    },
+    {
+      "name": "folder_publication_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "22564120e26690cf0ad418894794c3e37882f0c5ee50c7451c9cb3b56dcf4956"
+    },
+    {
+      "name": "folder_publish",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "51407121c61ac2677c36ad63cb689cca7d9688c5abfd7545026e93266a2b0b41"
+    },
+    {
+      "name": "folder_publish_preview",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "03d5f8667354b17f25ba332bba5a4be0d174e3a6bb405a56d27c71b174ad6b7c"
+    },
+    {
+      "name": "folder_rename",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 278528,
+      "cost": 1,
+      "inputSchemaHash": "194bcbab904aa855a659e6b2ae8c4f6c6e5f72eb765ef2f62dbb03bb56d89f14"
+    },
+    {
+      "name": "guide",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "e1813ef94c0dd7ac1e29244017d558b28320299a213b76b52b9c9b3635ce2f24"
+    },
+    {
+      "name": "history_compare",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "d4d6c929f454eca91b79afe81860245bdb4f53d9940bbec0f6e6f8ff787d364b"
+    },
+    {
+      "name": "history_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "1ef81fc7ebf58dd8ea5d868f0d949d311d77542ef98cd35a65546077e560711c"
+    },
+    {
+      "name": "history_restore",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "ed8ac562b798347c14e49ae98115b985e65951cc43839e242ea10019d465d5ff"
+    },
+    {
+      "name": "history_snapshot",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "a8967d7e933a121229344fbe7e2d7610cd52f55b2c1a72ba9106b8c83d396e3f"
+    },
+    {
+      "name": "image_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4251648,
+      "cost": 5,
+      "inputSchemaHash": "61d5681722890cba381841adafc418497b96dffff834029b115c51e8d87485e6"
+    },
+    {
+      "name": "layout_report",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "91ce9433603cc892c96c138bb9a26a2a061d3a3bc86985767330985849a0dd14"
+    },
+    {
+      "name": "library_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "a5eac025236d62390e7b9151b89261f34f6b18f68a1df7886ae74c2ad60ea082"
+    },
+    {
+      "name": "personal_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ddd426d2304aa053c20add15ba8439d9af0b17326a4fdcce14c91d092060cad7"
+    },
+    {
+      "name": "product_attributes_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "69fdce407cd79b571d5e508a48b14b1cd6fb1b6ba423b6c0eb81d9dd42655e62"
+    },
+    {
+      "name": "product_catalog_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "230f86451bbbc4e6d283a1049026406b59d683ef8bdb4c00b7a66b3fe5febca5"
+    },
+    {
+      "name": "product_children_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "3ab20ad97e0480b489bb2565abffdf94f8c25f59d5d36b428c9aba81f1e97d04"
+    },
+    {
+      "name": "product_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 3,
+      "inputSchemaHash": "cfc7547a68075e6cd9af76a4977780b08cf33fc4af30f183dc41a6da2184caaa"
+    },
+    {
+      "name": "product_gallery_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "eed829e9359d46a2c4a96aaf8b2a119b33296c2ed9049dcef4749729bcefa641"
+    },
+    {
+      "name": "product_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "d4c6f8cd8e75fab7cd603d5fe6324c10f0444094c9712c71dbad3f823219706a"
+    },
+    {
+      "name": "product_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 4,
+      "inputSchemaHash": "53cf3cdaa89fc00a8c3464d275e2e25726911b272e8608ce9b3ca661d19a70f6"
+    },
+    {
+      "name": "product_people_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "a4c7264861c8f9ebc8ddd9983eeef27d4ed57f8c183b7064322549debf954413"
+    },
+    {
+      "name": "product_set_default",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 49152,
+      "cost": 3,
+      "inputSchemaHash": "9c6dcbe138437caec5d40450b6a0bc56fca54ab15e267576d14d0c6b8ed3621d"
+    },
+    {
+      "name": "product_uses",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 4,
+      "inputSchemaHash": "8752c0a5ab657738ea74ac901a8379d082013d60caff308b283dbfa4b70971c9"
+    },
+    {
+      "name": "project_application_decide",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 24576,
+      "cost": 4,
+      "inputSchemaHash": "d4db0f7d5d636601b90959faddc65fe3e1203cf65e42c5e8a7f4a998d7407524"
+    },
+    {
+      "name": "project_apply",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 24576,
+      "cost": 2,
+      "inputSchemaHash": "68231a186181466e18dd093a0be5a21d5118ac80126c157db904d0ee9509806e"
+    },
+    {
+      "name": "project_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 3,
+      "inputSchemaHash": "45ed898172f1ae3f9d25824ddeb6453d80d633661e6d60efc7c00c79b83a319e"
+    },
+    {
+      "name": "project_follow",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "3636c0e16e3125f5d1e3532019d3034c7dc1301fe453d0206f155e904eade4ac"
+    },
+    {
+      "name": "project_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "ecf735a6e53bafa3ab384eadf27e030ff9be7243d375956650882c570f4ec991"
+    },
+    {
+      "name": "project_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 4,
+      "inputSchemaHash": "b8626da14c2e484d0993350e7d661d7826614653a13bbeff11331a843cf88343"
+    },
+    {
+      "name": "project_release_add",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 5,
+      "inputSchemaHash": "0591c87b5f56f4e22f6d74e3d84a166dcbed668c7e314cd22ad847389b5380ca"
+    },
+    {
+      "name": "project_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 3,
+      "inputSchemaHash": "7e8dd51af1bcb9c50a9ef0b9b39e6307d6ece6b305cfe2afac0f9cf842c05fae"
+    },
+    {
+      "name": "project_stage_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 24576,
+      "cost": 4,
+      "inputSchemaHash": "e4326126ce38ed864806fd00b07eb81f5bb5313a87204f6ae53a7fa08232c5ea"
+    },
+    {
+      "name": "proposal_approve",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "a2ffc9f0af18af2da1783e1cba25a294d48291191e31a2f4751a9a09c4df9b74"
+    },
+    {
+      "name": "proposal_decide",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "4ff2c160076df4d97a320d505a1d2975a4b18fc01a33b0c73d468e6fa9221ac6"
+    },
+    {
+      "name": "proposal_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "b16082e888bae26b209b8511149de78cc1554fdc3dc0550efb15be36eb23e8ec"
+    },
+    {
+      "name": "proposal_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "11441b3ff833c294d6a01df9f791dc8212755e94a8de1e9bffd2cd90ef97c37c"
+    },
+    {
+      "name": "proposal_review",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 4,
+      "inputSchemaHash": "b16082e888bae26b209b8511149de78cc1554fdc3dc0550efb15be36eb23e8ec"
+    },
+    {
+      "name": "proposal_submit",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 81920,
+      "cost": 1,
+      "inputSchemaHash": "6fbb9280f119e33e3378b3b47d52bf9f886965793bb01433b0b1b91948969a51"
+    },
+    {
+      "name": "public_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ddd426d2304aa053c20add15ba8439d9af0b17326a4fdcce14c91d092060cad7"
+    },
+    {
+      "name": "publication_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "7ef65077e221ab335240b332744a725db5d8bcb7f7a1abebbbae6583b6304b30"
+    },
+    {
+      "name": "publications_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "1ef81fc7ebf58dd8ea5d868f0d949d311d77542ef98cd35a65546077e560711c"
+    },
+    {
+      "name": "published_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "4a38da2da6f391b1c9ce5a57e979aaadb556d3bdda65f22f9df55dd46a7f5615"
+    },
+    {
+      "name": "session_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ff1b2d8857c8e4a2cd87b566a798c5d1cd937fe8a13363e59a51231b4b328939"
+    },
+    {
+      "name": "shared_documents",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "c5973d43f7730ba6d0f8eb42dafb3b5675da2748c91a1bba0d6bc548f037a2d5"
+    },
+    {
+      "name": "shared_folder_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "6be2e40b5806f395b9ea51a969adf9a86ae392e636d974a6e4121efe6f03f2e2"
+    },
+    {
+      "name": "shared_folder_delete",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "2ccddd475de648c122abc54ba4817da0661ffbc79d3c74354d251d3ccf9ab85a"
+    },
+    {
+      "name": "shared_folder_update",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "1242e9c75cabd7b5997177246f941e6b84e82b441fbb28e9b3df82226a0af48e"
+    },
+    {
+      "name": "shared_folders",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ff1b2d8857c8e4a2cd87b566a798c5d1cd937fe8a13363e59a51231b4b328939"
+    },
+    {
+      "name": "shared_item_move",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 32768,
+      "cost": 1,
+      "inputSchemaHash": "c3a31f2b163e7d1298d3f897c368a5e0d9049f9a9daca279badd59c494e8cbef"
+    },
+    {
+      "name": "shared_list",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "ddd426d2304aa053c20add15ba8439d9af0b17326a4fdcce14c91d092060cad7"
+    },
+    {
+      "name": "spec_compile",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "dbc51acd4797666c6dc71053221561ab16a0c9f6c7b7a60c8f8e41c9590069be"
+    },
+    {
+      "name": "spec_schema",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "87e1e23a55b7a25ad492345ebc5c1d561f03108ba0302b464745d9bd37352aac"
+    },
+    {
+      "name": "spec_validate",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "3e70d90535d68d3c4ca23a84974a0fc9f5cc91ff2523554ad92b3ba90f614c36"
+    },
+    {
+      "name": "story_contract",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 2,
+      "inputSchemaHash": "f84c518103e5e6aec43f9560298edd499bf52a535fadcbe4b61f977b78d51c4c"
+    },
+    {
+      "name": "story_create",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "1df0a5444f0cc37f5cf13e3e41a79fe84ef90e955979541374d9449834670593"
+    },
+    {
+      "name": "story_read",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 3,
+      "inputSchemaHash": "9f2bea261392ca8ce88e4d695f83c21878fef8b0501e0e515a17a863a451ecf9"
+    },
+    {
+      "name": "story_render",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 6,
+      "inputSchemaHash": "2b057f07761fbb20c5c11301e80acc1ca67be46e4c8b53228b62b32cf4c1cfff"
+    },
+    {
+      "name": "story_validate",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 4259840,
+      "cost": 4,
+      "inputSchemaHash": "db891016dc57ce54779156b59f0eccac26c45cef45091428a14766f2ca4068e8"
+    },
+    {
+      "name": "story_write",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 2,
+      "inputSchemaHash": "6ff94b924614deee16b59c1e691a2290c2c2c1ce1c7860fb60a996ad708c38b4"
+    },
+    {
+      "name": "tags_get",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "317d400e39c621adba2581c0e5105bd7164cb466687fea3f2f40428befbdd3e7"
+    },
+    {
+      "name": "tags_set",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "dc7ae7324103d3d7debd2fc42431be0b86d002f85b9578873d531781d76be3a8"
+    },
+    {
+      "name": "tags_suggest",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "2e9cca31c739cd2084dd139736355265405a6495d8d7e56b68d4101d35837e7c"
+    },
+    {
+      "name": "template_fields",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 4259840,
+      "cost": 16,
+      "inputSchemaHash": "db53a2b24601063512f22f7102e1bacd52b14353919897f42ee89bd51eb7806f"
+    },
+    {
+      "name": "tools_enable",
+      "version": "3.3.0",
+      "write": true,
+      "maxBodyBytes": 16384,
+      "cost": 1,
+      "inputSchemaHash": "352ca0a49458e97c20e42f9ae07e3b2ea6054d96094d141858c27370bfba1dcb"
+    },
+    {
+      "name": "workspace_tree",
+      "version": "3.3.0",
+      "write": false,
+      "maxBodyBytes": 16384,
+      "cost": 6,
+      "inputSchemaHash": "ff1b2d8857c8e4a2cd87b566a798c5d1cd937fe8a13363e59a51231b4b328939"
+    }
+  ],
+  "guides": {
+    "kind-guide": "d893ba2bebb7b39e8a9b79ba570037874d0ee9684b4e7174cbe8fbe334f81686",
+    "dialect-guide": "169fe2c01e86010eea6d03515d98086453182e19883eacee2333e15942f277b0",
+    "document-guide": "90089150af9e059b8ce69bbe05d9ce1d1ab91b934d6c6ea62c980ffddc34dea6",
+    "project-guide": "04f37ea28d1c1fc7a43125b1f0fce4225e0f0b3fd53e97a38afe7d01f51007b5",
+    "product-guide": "8824f6101244f60cda70b44d37d7645e1efb76b37ccaa925d3fc0d57358d2026"
+  }
+}

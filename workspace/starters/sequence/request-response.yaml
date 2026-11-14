@@ -1,0 +1,23 @@
+# starter-label: Request and response
+# starter-summary: A client calls an API, which queries a database and answers.
+diagram: "2"
+kind: sequence
+title: Request and response
+description: A client asks an API for an order; the API reads it from the database and replies.
+participants:
+  - { id: client, title: Client, type: actor }
+  - { id: api, title: Orders API, type: service }
+  - { id: db, title: Orders database, type: database }
+messages:
+  - client -> api:
+      label: GET /orders/42
+      protocol: REST
+      security: tls
+  - api -> db:
+      label: SELECT order
+      protocol: SQL
+  - db --> api: row
+  - api -> api: map row to JSON
+  - api --> client: 200 OK
+notes:
+  - { at: db, side: right, text: Read only; nothing is written, after: 3 }

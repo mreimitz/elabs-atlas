@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-73 -65 249 162" width="249" height="162" fill="none" font-family="'Source Sans 3', 'Source Sans Pro', Inter, Arial, sans-serif" role="img" aria-label="A screen on a card">
+  <title>A screen on a card</title>
+  <g data-part="desk" data-role="prop" data-hover="tint">
+    <polygon points="0,0 83.14,48 27.71,80 -55.43,32" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <g data-part="display" data-role="prop" data-hover="lift" data-axis="z" data-slot="icon">
+    <path d="M51.96 50L-3.46 18L-3.46 -46L51.96 -14ZM0 -48L55.43 -16L51.96 -14L-3.46 -46Z" fill="var(--paper, #FFFFFF)" stroke="var(--paper, #FFFFFF)" stroke-width="0.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M55.43 48L51.96 50L51.96 -14L55.43 -16Z" fill="var(--shade, #E3E8E7)" stroke="var(--shade, #E3E8E7)" stroke-width="0.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M0 -48L55.43 -16M55.43 -16L51.96 -14M51.96 -14L-3.46 -46M-3.46 -46L0 -48M-3.46 18L51.96 50M51.96 50L55.43 48M55.43 48L55.43 -16M51.96 50L51.96 -14M-3.46 18L-3.46 -46" fill="none" stroke="var(--ink, #54565A)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M46.77 -13L47.43 -12.47L47.99 -11.71L48.37 -10.84L48.5 -10L48.5 42L48.37 42.69L47.99 43.12L47.43 43.23L46.77 43L1.73 17L1.07 16.47L0.51 15.71L0.13 14.84L0 14L0 -38L0.13 -38.69L0.51 -39.12L1.07 -39.23L1.73 -39Z" fill="var(--wash, #EEF2F1)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <g class="icon" transform="matrix(0.866 0.5 0 1 3.4641 -34)">
+      <g>
+        <g>
+          <g>
+            <line x1="36.88" y1="15.68" x2="30.7" y2="15.68" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="41.66" y1="19.48" x2="30.7" y2="19.48" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="39.53" y1="23.26" x2="30.7" y2="23.26" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+          <line x1="36.05" y1="27.06" x2="30.7" y2="27.06" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <line x1="28.59" y1="13.21" x2="28.59" y2="29.1" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        <g>
+          <line x1="19.38" y1="43.29" x2="20.2" y2="38.37" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          <line x1="31.66" y1="43.29" x2="16.92" y2="43.29" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          <line x1="28.39" y1="38.37" x2="29.2" y2="43.29" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          <line x1="3.82" y1="33.46" x2="44.76" y2="33.46" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="3.82" y="8.9" width="40.94" height="29.48" rx="1.52" ry="1.52" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+      <g>
+        <polyline points="13.48 27.98 13.48 14.76 18.61 14.76 18.61 27.98" fill="none" stroke="var(--accent, #009845)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+        <polyline points="18.64 19.09 23.7 19.09 23.7 28.1 8.38 28.1 8.38 21.27 13.27 21.27" fill="none" stroke="var(--accent, #009845)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+  </g>
+  <g data-part="display-label" data-role="label" data-slot="label">
+    <path d="M51.96 18 L91.96 18" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle class="dot" cx="51.96" cy="18" r="2" fill="var(--ink, #54565A)" stroke="none"/>
+    <text x="97.96" y="22" font-size="12" fill="var(--ink, #54565A)">Dashboard</text>
+  </g>
+</svg>

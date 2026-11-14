@@ -1,0 +1,113 @@
+/**
+ * Drag and drop in the hosted sidebar (owner report 2026-10-07): a diagram or folder row is
+ * dragged onto a folder row, as in local mode's tree. React free, so the rules are tested
+ * without a browser.
+ *
+ * A drop never moves anything by itself: it asks the server for the same move preview as
+ * "Move to…", and `decideDrop` says what the preview allows. A move that would show unpublished
+ * history to new people is refused; one that widens who can see the item opens the Move
+ * dialog with that destination and preview, so the person ticks the same confirmation as
+ * today; so does one that locks people out of diagrams (DG-132), where "I understand" is
+ * ticked; anything else commits at once.
+ */
+import type { MoveKind } from "./client";
+import { descendantIds } from "./areas";
+import type { ManagedFolder, MovePreview } from "./guards";
+import { isCanonicalUuid } from "./uuid";
+
+/** `dataTransfer` type of a dragged managed row. */
+export const MANAGED_DRAG_TYPE = "application/x-atlas-managed-resource";
+
+/** What is being dragged. */
+export interface DragItem {
+  kind: MoveKind;
+  id: string;
+  name: string;
+  /** The folder it is in now (a document's folder, a folder's parent). */
+  currentFolderId: string | null;
+}
+
+export function encodeDrag(item: DragItem): string {
+  return JSON.stringify(item);
+}
+
+/** The dragged row, or `null` for anything this sidebar did not put there. */
+export function decodeDrag(raw: string): DragItem | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return null;
+  const { kind, id, name, currentFolderId } = value as Record<string, unknown>;
+  if (kind !== "document" && kind !== "folder") return null;
+  if (!isCanonicalUuid(id)) return null;
+  if (typeof name !== "string") return null;
+  if (currentFolderId !== null && !isCanonicalUuid(currentFolderId))
+    return null;
+  return { kind, id, name, currentFolderId };
+}
+
+/**
+ * Whether `item` may be dropped on `targetId`: not onto itself, not into its own subtree and
+ * not where it already is.
+ */
+export function dropAllowed(
+  item: DragItem,
+  targetId: string,
+  folders: readonly ManagedFolder[],
+): boolean {
+  if (targetId === item.currentFolderId) return false;
+  if (item.kind === "folder") {
+    if (targetId === item.id) return false;
+    if (descendantIds(folders, item.id).has(targetId)) return false;
+  }
+  return true;
+}
+
+/**
+ * Where focus goes once the Move dialog a drop opened has closed: the folder the item was
+ * dropped on. A drag moves no focus, so the dialog would otherwise hand it back to the page
+ * body. `at` is the drop area: an explorer tile or row is that focusable item itself; a tree
+ * row's area holds its expand chevron and then its folder button, which takes focus.
+ */
+export function dropFocusTarget(
+  at: HTMLElement | null | undefined,
+): HTMLElement | null {
+  if (!at?.isConnected) return null;
+  if (at.matches("[data-explorer-item], [data-managed-folder]")) return at;
+  return (
+    at.querySelector<HTMLElement>("[data-managed-folder]") ??
+    at.querySelector<HTMLElement>("button, [tabindex]")
+  );
+}
+
+export type DropOutcome = "blocked" | "confirm" | "commit";
+
+/** What a drop does with the server's preview. */
+export function decideDrop(
+  preview: Pick<
+    MovePreview,
+    "blockedRestrictedHistory" | "broadensAccess" | "locksOutDiagramUsers"
+  >,
+): DropOutcome {
+  if (preview.blockedRestrictedHistory) return "blocked";
+  if (preview.broadensAccess || preview.locksOutDiagramUsers) return "confirm";
+  return "commit";
+}
+
+/**
+ * The row being dragged. Browsers hide `dataTransfer` data until the drop, so folders decide
+ * whether to highlight from this; the drop itself reads the data.
+ */
+let dragging: DragItem | null = null;
+
+export function setDragging(item: DragItem | null): void {
+  dragging = item;
+}
+
+export function currentDrag(): DragItem | null {
+  return dragging;
+}

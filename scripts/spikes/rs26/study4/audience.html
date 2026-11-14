@@ -1,0 +1,88 @@
+<!doctype html><meta charset="utf-8" /><title>audience</title>
+<body>
+  <h1>Audience</h1>
+  <p>
+    scene <b id="scene">-</b> beat <b id="beat">-</b> camera <b id="cam">-</b>
+  </p>
+  <p>status: <b id="st">Waiting for presenter</b></p>
+  <button id="btn">focusable</button>
+  <script type="module">
+    import { makeTransport, now } from "./transport.js";
+    const $ = (i) => document.getElementById(i);
+    const scene = $("scene"),
+      beat = $("beat"),
+      cam = $("cam"),
+      status = $("st");
+    const kind = new URLSearchParams(location.search).get("ch");
+    const t = makeTransport(kind, "audience");
+    window.__applied = [];
+    window.__events = [];
+    let claimT = -1,
+      claimId = null,
+      lastSeq = 0,
+      lastHeard = 0,
+      outOfOrder = 0,
+      ignored = 0;
+    window.__stats = () => ({ outOfOrder, ignored });
+    const ev = (name) => window.__events.push({ name, at: now() });
+    const setStatus = (s) => {
+      if (status.textContent !== s) {
+        status.textContent = s;
+        ev(s);
+      }
+    };
+    t.on((m) => {
+      if (m.type === "ping") {
+        lastHeard = now();
+        t.send({ type: "pong", claim: m.claim });
+        if (claimId && m.claim !== claimId && m.claimT > claimT)
+          t.send({ type: "hello" });
+        return;
+      }
+      if (m.type !== "frame") return;
+      if (m.claimT < claimT) {
+        ignored += 1;
+        return;
+      }
+      if (m.claim !== claimId) {
+        claimId = m.claim;
+        claimT = m.claimT;
+        lastSeq = 0;
+      }
+      if (m.seq <= lastSeq) {
+        outOfOrder += 1;
+        return;
+      }
+      lastSeq = m.seq;
+      lastHeard = now();
+      const at = now();
+      scene.textContent = m.state.scene;
+      beat.textContent = m.state.beat;
+      cam.textContent = `${m.state.cam.x},${m.state.cam.k}`;
+      setStatus("Following");
+      const rec = {
+        seq: m.seq,
+        scene: m.state.scene,
+        beat: m.state.beat,
+        claim: m.claim,
+        lat: at - m.sentAt,
+        at,
+      };
+      window.__applied.push(rec);
+      requestAnimationFrame(() => {
+        rec.paintLat = now() - m.sentAt;
+      });
+    });
+    // a frame requested at load and again whenever the presenter goes quiet; never navigates alone
+    setInterval(() => {
+      if (lastHeard && now() - lastHeard > 1500) setStatus("Reconnecting");
+      if (!lastHeard || now() - lastHeard > 1500) t.send({ type: "hello" });
+    }, 300);
+    t.send({ type: "hello" });
+    addEventListener("pagehide", () => t.send({ type: "bye" }));
+    addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft")
+        t.send({ type: "key", key: e.key, claim: claimId });
+    });
+  </script>
+</body>

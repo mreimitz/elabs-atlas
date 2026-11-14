@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "yaml-duplicate-key",
+      "path": "name"
+    }
+  ],
+  "references": []
+}

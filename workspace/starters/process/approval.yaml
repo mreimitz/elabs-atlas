@@ -1,0 +1,31 @@
+# starter-label: Approval
+# starter-summary: A request, a review with approve or reject, a revise loop and a parallel notify and record.
+diagram: "2"
+kind: process
+title: Purchase approval
+description: An employee asks for a purchase, a manager reviews it, and finance records what is approved.
+lanes:
+  - { id: employee, title: Employee, icon: lucide/user }
+  - { id: manager, title: Manager, ref: catalog/generic/people/executive }
+  - { id: finance, title: Finance, icon: lucide/landmark }
+steps:
+  - { id: request, type: start, title: Purchase request, lane: employee }
+  - { id: review, type: decision, title: Approve the request?, lane: manager }
+  - { id: revise, title: Revise the request, lane: employee }
+  - { id: reject, type: end, title: Rejected, lane: manager }
+  - { id: fork, type: gateway, gateway: parallel, lane: finance }
+  - { id: notify, title: Notify the requester, lane: finance }
+  - { id: record, type: data, title: Record in the ledger, lane: finance }
+  - { id: join, type: gateway, gateway: parallel, lane: finance }
+  - { id: done, type: end, title: Approved, lane: finance }
+next:
+  - { from: request, to: review, step: 1 }
+  - { from: review, to: fork, label: Approve, step: 2 }
+  - { from: review, to: revise, label: Needs changes }
+  - { from: review, to: reject, label: Reject, default: true }
+  - revise -> review
+  - { from: fork, to: notify, step: 3 }
+  - fork -> record
+  - notify -> join
+  - record -> join
+  - { from: join, to: done, step: 4 }

@@ -1,0 +1,20 @@
+{
+  "description": "A box the slide does not have is refused with the slide's boxes.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "setBox",
+      "slideId": "s-layer",
+      "boxId": "b-middle",
+      "set": {
+        "x": 10
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-id",
+  "messageIncludes": [
+    "b-middle",
+    "b-left, b-right"
+  ]
+}

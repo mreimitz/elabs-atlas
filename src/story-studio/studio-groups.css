@@ -1,0 +1,446 @@
+/*
+ * DG-293 — grouping scenes on the story map (studio-groups.tsx). A frame is dragged by its
+ * header only; its body lets the map pan through. Grouping, collapse and expand animate on the
+ * tokens' rungs (--duration-base, --duration-fast, --ease-standard; the script waits
+ * motionMs("base"), groupMotionMs); reduced motion (the OS setting or data-motion-pref) turns
+ * every animation here off, and the script skips the waits.
+ */
+
+/* The map's surface takes focus after a click on its empty ground or on the rare hold; as the map's
+   ground it draws no ring. */
+[data-slot="studio-map"] .react-flow:focus {
+  outline: none;
+}
+
+/* The frame (critic f6, C9): the flow canvas's own group tokens, so an open section reads as
+   clearly on the light paper as on the dark one: a filled body and a strong dashed edge. */
+.react-flow__node.studio-frame-node > [data-slot="studio-section-frame"] {
+  background: color-mix(in oklab, var(--flow-group) 72%, transparent);
+  border-color: var(--flow-group-border);
+}
+.react-flow__node.studio-frame-node
+  > [data-slot="studio-section-frame"][data-focused] {
+  border-style: solid;
+}
+/* A selected open section says so on the map, as its closed stack does with its ring (critic r8). */
+.react-flow__node.studio-frame-node
+  > [data-slot="studio-section-frame"][data-selected] {
+  border-color: var(--primary);
+}
+
+/* A stack's miniatures fill its picture band (critic f6, C5; the mockup's floor): three tiles
+   the band's height, each member's schematic drawn at three times the tile and scaled to a third,
+   so it lays out whole in the tile's own proportions rather than as a shrunken card; names wrap to two lines. */
+[data-slot="studio-section-card"] [data-slot="studio-miniatures"] {
+  align-content: stretch;
+  grid-template-rows: minmax(0, 1fr);
+  padding-block: 10px;
+}
+[data-slot="studio-section-card"] [data-slot="studio-miniature"] {
+  min-height: 0;
+}
+[data-slot="studio-section-card"] [data-slot="studio-miniature"] > span {
+  flex: none;
+  align-items: flex-start;
+  height: 30px;
+  line-height: 15px;
+}
+[data-slot="studio-section-card"] [data-slot="studio-miniature"] > span > svg {
+  margin-top: 1.5px;
+}
+[data-slot="studio-section-card"] [data-slot="studio-miniature"] > span > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-slot="studio-section-card"] [data-slot="studio-miniatures-more"] {
+  align-self: stretch;
+  height: auto !important;
+  margin-bottom: 34px;
+}
+
+/* React Flow turns a draggable node's pointer events on inline; the frame's body gives them
+   back to the map, and its header (the drag handle) takes them. */
+.react-flow__node.studio-frame-node {
+  pointer-events: none !important;
+}
+/* The glide: position (React Flow's transform) and size, over --frame-glide (the base rung, or 0
+   ms under reduced motion or while dragged) with the tokens' standard easing. */
+.react-flow__node.studio-frame-node {
+  transition: transform var(--frame-glide, 0ms)
+    var(--frame-ease, var(--ease-standard));
+}
+.react-flow__node.studio-frame-node > [data-slot="studio-section-frame"] {
+  transition:
+    width var(--frame-glide, 0ms) var(--frame-ease, var(--ease-standard)),
+    height var(--frame-glide, 0ms) var(--frame-ease, var(--ease-standard));
+}
+.react-flow__node.studio-frame-node.dragging {
+  transition: none;
+}
+.react-flow__node.studio-frame-node [data-slot="studio-section-frame-handle"] {
+  pointer-events: auto;
+  cursor: grab;
+}
+.react-flow__node.studio-frame-node.dragging
+  [data-slot="studio-section-frame-handle"] {
+  cursor: grabbing;
+}
+.react-flow__node.studio-frame-node.dragging
+  [data-slot="studio-section-frame"] {
+  border-color: var(--ring);
+}
+
+/* A collapsed section is a stack: two paper edges behind its card. */
+.react-flow__node:has(> [data-slot="studio-section-card"])::before,
+.react-flow__node:has(> [data-slot="studio-section-card"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 0.5rem);
+  background: var(--card);
+  pointer-events: none;
+}
+.react-flow__node:has(> [data-slot="studio-section-card"])::before {
+  translate: 5px 5px;
+}
+.react-flow__node:has(> [data-slot="studio-section-card"])::after {
+  translate: 10px 10px;
+  z-index: -2;
+}
+
+@keyframes studio-group-frame-in {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 calc(100% - 48px) 0 round 8px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0 round 8px);
+  }
+}
+/* Collapse (critic 2026-11-08): the frame closes onto its first card's place, the box the stack
+   then stands in (--stack-* from the frame node), and stays drawn to the end, so a frame or a
+   stack is always on screen. */
+@keyframes studio-group-frame-out {
+  from {
+    clip-path: inset(0 0 0 0 round 8px);
+  }
+  to {
+    clip-path: inset(
+      var(--stack-top, 48px) var(--stack-right, 0px) var(--stack-bottom, 0px)
+        var(--stack-left, 0px) round 8px
+    );
+  }
+}
+/* The cards and their lines and pills leave together, on the frame's rung. */
+@keyframes studio-group-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes studio-group-card-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+/* A card's words and picture come in on its surface (critic r5). */
+@keyframes studio-group-content-in {
+  from {
+    opacity: 0;
+  }
+}
+/* A closing section's stack comes in on the curve the frame and the cards go out on (critic r8: it
+   stood whole in one frame). */
+@keyframes studio-group-arrive {
+  from {
+    opacity: 0;
+  }
+}
+/* Once it stands, its paper edges slide out from under it. Critic f6, C8: the card itself is never
+   scaled, since React Flow measures its ports as it mounts, and a scaled card left its out-line
+   5 px off its port for good. */
+@keyframes studio-group-stack-paper {
+  from {
+    translate: 0 0;
+  }
+}
+
+/* Review R2: every duration and the easing are the tokens'. A frame opens and closes on the
+   base rung (the script's wait); its cards follow a quarter of the fast rung apart, the first at
+   once (critic r4: at the stack's place, it fades in as the stack fades out), and a line inside
+   the section and its pill come in with the later of its two cards (enterDelayMs). */
+[data-slot="studio-section-frame"][data-motion="enter"] {
+  animation: studio-group-frame-in var(--duration-base) var(--ease-standard)
+    both;
+}
+[data-slot="studio-section-frame"][data-motion="close"] {
+  animation: studio-group-frame-out var(--duration-base) var(--ease-standard)
+    both;
+}
+.react-flow__node.studio-group-card-enter > *,
+[data-slot="studio-edge-line"][data-entering],
+[data-slot="studio-edge-label"][data-entering] {
+  animation: studio-group-card-in var(--duration-base) var(--ease-standard) both;
+  animation-delay: calc(
+    min(var(--group-index, 0), 6) * var(--duration-fast) / 4
+  );
+}
+/* The cards' surfaces cross-fade with the stack's; what is written on them does not (critic r5: the
+   stack's words and the first card's stood over each other, smeared, for three frames). The stack's
+   go first, and a card's come in a step after its surface, when the stack's are gone. */
+.react-flow__node.studio-group-card-enter > * > :not(.react-flow__handle) {
+  animation: studio-group-content-in var(--duration-fast) var(--ease-standard)
+    both;
+  animation-delay: calc(
+    (min(var(--group-index, 0), 6) + 1) * var(--duration-fast) / 4
+  );
+}
+.react-flow__node.studio-group-card-close > *,
+.react-flow__edge.studio-edge-leaving,
+[data-slot="studio-edge-label"][data-leaving] {
+  animation: studio-group-leave var(--duration-base) var(--ease-standard) both;
+}
+.react-flow__node.studio-group-stack-enter::before,
+.react-flow__node.studio-group-stack-enter::after {
+  animation: studio-group-stack-paper var(--duration-base) var(--ease-standard)
+    var(--duration-fast) both;
+}
+/* Under reduced motion a closing section's stack is mounted unseen until it takes the frame's place
+   (studio-map.tsx, closingStack): its ports are measured, so its lines never blink. An opening
+   section's cards wait unseen the same way (preparedCards). */
+.react-flow__node.studio-stack-pending,
+.react-flow__node.studio-section-pending {
+  /* Over React Flow's inline visibility. */
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* An opening section's stack fades out on the curve its first card fades in on, paper edges
+   and all, so the section's place is never blank (critic r4); its lines' ends leave it for the
+   cards' ports meanwhile. */
+.react-flow__node.studio-stack-leaving {
+  pointer-events: none !important;
+  animation: studio-group-leave var(--duration-base) var(--ease-standard) both;
+}
+.react-flow__node.studio-stack-leaving
+  > [data-slot="studio-section-card"]
+  > :not(.react-flow__handle) {
+  animation: studio-group-leave calc(var(--duration-fast) / 2)
+    var(--ease-standard) both;
+}
+/* A closing section's stack fades in as its first card fades out, so the section's place is never
+   blank. Its words take the fast rung to the fade's end: late enough that they and the card's are
+   never both readable (critic r5), long enough that they do not snap in (critic r9). Its paper
+   edges stay under it until it stands (studio-group-stack-paper). */
+.react-flow__node.studio-stack-arriving {
+  pointer-events: none !important;
+  animation: studio-group-arrive var(--duration-base) var(--ease-standard) both;
+}
+.react-flow__node.studio-stack-arriving
+  > [data-slot="studio-section-card"]
+  > :not(.react-flow__handle) {
+  animation: studio-group-arrive var(--duration-fast) var(--ease-standard)
+    calc(var(--duration-base) - var(--duration-fast)) both;
+}
+.react-flow__node.studio-stack-arriving::before,
+.react-flow__node.studio-stack-arriving::after {
+  translate: 0 0;
+}
+/* While cards are held in a pointer drag, a line with one held end is not drawn, nor its pill:
+   it would peek from under the held card and lead to where the card no longer is (critic
+   2026-11-08). The lines come back with the drop. */
+.react-flow__edge.studio-edge-held,
+[data-slot="studio-edge-label"][data-held="hidden"] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The floating Group button: its node takes no pointer events (React Flow), and the
+   bar fills its node and centres the button over the picked cards; only the button takes the
+   pointer. */
+[data-slot="studio-group-bar"] {
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  width: 100%;
+  height: 100%;
+  animation: studio-group-card-in var(--duration-fast) var(--ease-standard) both;
+}
+[data-slot="studio-group-bar"] > * {
+  pointer-events: auto;
+}
+/* The outline's pick bar (review R7) rises in as the Group button does. */
+.studio-outline-pickbar {
+  animation: studio-group-card-in var(--duration-fast) var(--ease-standard) both;
+}
+
+/* A change's message leaves on the fast rung, not on Sonner's 400 ms, whichever way it goes. Undo
+   is why: a message whose change was undone is false from that moment (critic r9). One that times
+   out takes the same rung, as the toast's class can not tell them apart; a refused message, with
+   no such class, keeps Sonner's. Sonner's reduced-motion rule still takes the fade away. */
+.studio-change-toast[data-removed="true"] {
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-standard);
+}
+
+/* Sonner stretches a message across a phone, over the map's zoom controls: while the Map tab is open
+   it stands above them. The Outline tab draws no map, so its message stays where it was. */
+@media (max-width: 600px) {
+  body:has([data-slot="story-studio"][data-phone] [data-slot="studio-map"])
+    [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(var(--mobile-offset-bottom) + 2.5rem);
+  }
+}
+
+/* A card's ports fade in over the start dots of its lines, so the dots make way on the same rung
+   (critic r8). The hover case asks for what `group-hover` asks for: a phone's tap shows no port. */
+[data-start-dot] {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) {
+  [data-start-dot][data-port-hover] {
+    opacity: 0;
+  }
+}
+[data-start-dot][data-port-focus] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="studio-section-frame"][data-motion],
+  .react-flow__node.studio-group-card-enter > *,
+  .react-flow__node.studio-group-card-enter > * > :not(.react-flow__handle),
+  .react-flow__node.studio-stack-leaving
+    > [data-slot="studio-section-card"]
+    > :not(.react-flow__handle),
+  .react-flow__node.studio-stack-arriving,
+  .react-flow__node.studio-stack-arriving
+    > [data-slot="studio-section-card"]
+    > :not(.react-flow__handle),
+  [data-slot="studio-edge-line"][data-entering],
+  [data-slot="studio-edge-label"][data-entering],
+  .react-flow__node.studio-group-card-close > *,
+  .react-flow__edge.studio-edge-leaving,
+  [data-slot="studio-edge-label"][data-leaving],
+  .react-flow__node.studio-group-stack-enter::before,
+  .react-flow__node.studio-group-stack-enter::after,
+  [data-slot="studio-group-bar"],
+  .studio-outline-pickbar {
+    animation: none !important;
+  }
+  /* The hand-over takes no time: the stack is gone as the cards stand. A stack's node never
+     transitions: the tokens' reduced-motion backstop gives every element a 0.01 ms transition of
+     every property, and its visibility then lagged a frame behind (critic r4). */
+  .react-flow__node.studio-stack-leaving {
+    visibility: hidden !important;
+    animation: none !important;
+  }
+  .react-flow__node.react-flow__node-studio-card {
+    transition-property: none !important;
+  }
+  .react-flow__node.studio-frame-node,
+  .react-flow__node.studio-frame-node > [data-slot="studio-section-frame"],
+  [data-start-dot] {
+    transition: none !important;
+  }
+}
+/* The tokens' backstop gives every element and pseudo-element a 0.01 ms transition of every
+   property. Visibility is inherited, so as a card's node shows, each element inside it holds its
+   old hidden value for that transition, and the first frames paint an empty card (Round 11). Nothing
+   in a node's contents moves under reduced motion, so none of them needs the transition. The
+   user's own full-motion choice, which lifts the backstop, keeps every one. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__node
+    *,
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__node::before,
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__node::after,
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__node
+    *::before,
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__node
+    *::after,
+  :root:not([data-motion-pref="full"])
+    [data-slot="studio-map"]
+    .react-flow__edgelabel-renderer
+    * {
+    transition-property: none !important;
+  }
+}
+[data-motion-pref="reduced"] [data-slot="studio-section-frame"][data-motion],
+[data-motion-pref="reduced"] .react-flow__node.studio-group-card-enter > *,
+[data-motion-pref="reduced"]
+  .react-flow__node.studio-group-card-enter
+  > *
+  > :not(.react-flow__handle),
+[data-motion-pref="reduced"]
+  .react-flow__node.studio-stack-leaving
+  > [data-slot="studio-section-card"]
+  > :not(.react-flow__handle),
+[data-motion-pref="reduced"] .react-flow__node.studio-stack-arriving,
+[data-motion-pref="reduced"]
+  .react-flow__node.studio-stack-arriving
+  > [data-slot="studio-section-card"]
+  > :not(.react-flow__handle),
+[data-motion-pref="reduced"] [data-slot="studio-edge-line"][data-entering],
+[data-motion-pref="reduced"] [data-slot="studio-edge-label"][data-entering],
+[data-motion-pref="reduced"] .react-flow__node.studio-group-card-close > *,
+[data-motion-pref="reduced"] .react-flow__edge.studio-edge-leaving,
+[data-motion-pref="reduced"] [data-slot="studio-edge-label"][data-leaving],
+[data-motion-pref="reduced"] .react-flow__node.studio-group-stack-enter::before,
+[data-motion-pref="reduced"] .react-flow__node.studio-group-stack-enter::after,
+[data-motion-pref="reduced"] [data-slot="studio-group-bar"],
+[data-motion-pref="reduced"] .studio-outline-pickbar {
+  animation: none !important;
+}
+[data-motion-pref="reduced"] .react-flow__node.studio-stack-leaving {
+  visibility: hidden !important;
+  animation: none !important;
+}
+[data-motion-pref="reduced"] .react-flow__node.react-flow__node-studio-card {
+  transition-property: none !important;
+}
+[data-motion-pref="reduced"] .react-flow__node.studio-frame-node,
+[data-motion-pref="reduced"]
+  .react-flow__node.studio-frame-node
+  > [data-slot="studio-section-frame"],
+[data-motion-pref="reduced"] [data-start-dot] {
+  transition: none !important;
+}
+[data-motion-pref="reduced"] [data-slot="studio-map"] .react-flow__node *,
+[data-motion-pref="reduced"] [data-slot="studio-map"] .react-flow__node::before,
+[data-motion-pref="reduced"] [data-slot="studio-map"] .react-flow__node::after,
+[data-motion-pref="reduced"]
+  [data-slot="studio-map"]
+  .react-flow__node
+  *::before,
+[data-motion-pref="reduced"]
+  [data-slot="studio-map"]
+  .react-flow__node
+  *::after,
+[data-motion-pref="reduced"]
+  [data-slot="studio-map"]
+  .react-flow__edgelabel-renderer
+  * {
+  transition-property: none !important;
+}

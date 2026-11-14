@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+regions:
+  - id: main
+    type: row
+    children:
+      - { id: ingest, label: Ingest }
+      - { id: ingest, label: Load }
+  - id: main
+    type: band
+  - id: tail
+    type: band
+arrows:
+  - { id: ingest, from: main, to: tail }
+# expect: duplicate-id @ 9:15
+# expect: duplicate-id @ 10:9
+# expect: duplicate-id @ 15:11

@@ -1,0 +1,80 @@
+diff --git a/dist/markdown/index.js b/dist/markdown/index.js
+index 326f267a03d0f82822ea231f1f6be8fc2956ba2e..52c629c11dc76e583f79414e0379d8d18f317af6 100644
+--- a/dist/markdown/index.js
++++ b/dist/markdown/index.js
+@@ -123,7 +123,7 @@ function attachCompletionsMonaco(editor2, getProviders) {
+ 
+ // src/markdown-editor/slash/monaco-slash-menu.tsx
+ import { cn } from "@elabs-ai/components-ui/lib/cn";
+-import { useEffect, useRef, useState } from "react";
++import { useEffect, useLayoutEffect, useRef, useState } from "react";
+ 
+ // src/markdown-toolbar/markdown-commands.ts
+ import * as monaco2 from "monaco-editor";
+@@ -226,7 +226,8 @@ function getCaretCoords(editor2) {
+   const rect = domNode.getBoundingClientRect();
+   return {
+     top: rect.top + scrolled.top + (scrolled.height ?? 20),
+-    left: rect.left + scrolled.left
++    left: rect.left + scrolled.left,
++    lineTop: rect.top + scrolled.top
+   };
+ }
+ function MonacoSlashMenu({
+@@ -241,6 +242,8 @@ function MonacoSlashMenu({
+   const [query, setQuery] = useState("");
+   const [activeIndex, setActiveIndex] = useState(0);
+   const [coords, setCoords] = useState(null);
++  const [place, setPlace] = useState(null);
++  const aboveRef = useRef(false);
+   const menuRef = useRef(null);
+   const commitSnippet = (snippet) => {
+     if (triggerRange) {
+@@ -305,6 +308,32 @@ function MonacoSlashMenu({
+       window.removeEventListener("resize", onResize);
+     };
+   }, [open, editor2]);
++  // Atlas patch: keep the menu inside the window. Below the caret line when it fits; else above
++  // the line, never covering it (and staying above while it fits there, so it does not jump as
++  // the filter narrows the list); else on the roomier side, its height limited to that room and
++  // scrolling. Measured again as the caret, scroll, window size or filter changes.
++  useLayoutEffect(() => {
++    const menu = menuRef.current;
++    if (!open || !coords || !menu) {
++      if (!open) {
++        aboveRef.current = false;
++        setPlace(null);
++      }
++      return;
++    }
++    const margin = 8;
++    const height = menu.scrollHeight;
++    const below = window.innerHeight - margin - coords.top;
++    const above = coords.lineTop - margin;
++    const fitsBelow = height <= below;
++    const up = height <= above ? aboveRef.current || !fitsBelow : !fitsBelow && above > below;
++    const room = Math.max(up ? above : below, 0);
++    aboveRef.current = up;
++    setPlace({
++      top: up ? coords.lineTop - Math.min(height, room) : coords.top,
++      maxHeight: height > room ? room : null
++    });
++  }, [open, coords, query, commands]);
+   useEffect(() => {
+     if (!open) return;
+     const blurSub = editor2.onDidBlurEditorText(() => {
+@@ -411,7 +440,13 @@ function MonacoSlashMenu({
+     {
+       ref: menuRef,
+       className: cn(className),
+-      style: { position: "fixed", top: coords.top, left: coords.left, zIndex: 50 },
++      style: {
++        position: "fixed",
++        top: place?.top ?? coords.top,
++        left: coords.left,
++        zIndex: 50,
++        ...(place?.maxHeight != null ? { maxHeight: place.maxHeight, overflowY: "auto" } : null)
++      },
+       onMouseDown: (e) => e.preventDefault(),
+       children: [
+         /* @__PURE__ */ jsx("span", { role: "status", "aria-live": "polite", className: "sr-only", children: statusText }),

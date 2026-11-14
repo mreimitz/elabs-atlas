@@ -1,0 +1,15 @@
+{
+  "instances": [],
+  "scenes": [],
+  "diagnostics": [
+    {
+      "code": "L-312",
+      "severity": "error",
+      "stage": "references",
+      "message": "Section instance in-self links self-loop, which is already on its link path: self-loop → self-loop.",
+      "line": 11,
+      "sectionId": "in-self",
+      "repair": "Remove one link of the cycle named."
+    }
+  ]
+}

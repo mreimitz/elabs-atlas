@@ -1,0 +1,125 @@
+{
+  "instances": [
+    {
+      "path": "in-acme",
+      "id": "in-acme",
+      "link": "brief#se-brief",
+      "parent": null,
+      "depth": 1,
+      "title": "Acme brief",
+      "scenes": [
+        "in-acme/s-intro",
+        "in-acme/s-ask"
+      ],
+      "details": [
+        "in-acme/sc-estate"
+      ],
+      "exits": {
+        "done": "in-beta"
+      },
+      "inputs": {
+        "customer": "Acme Retail",
+        "logo": "ws/assets/acme-logo.png"
+      }
+    },
+    {
+      "path": "in-beta",
+      "id": "in-beta",
+      "link": "brief#se-brief",
+      "parent": null,
+      "depth": 1,
+      "title": "Beta brief",
+      "scenes": [
+        "in-beta/s-intro",
+        "in-beta/s-ask"
+      ],
+      "details": [
+        "in-beta/sc-estate"
+      ],
+      "exits": {
+        "done": "in-outer"
+      },
+      "inputs": {
+        "logo": "beta-logo.png",
+        "region": "North"
+      }
+    },
+    {
+      "path": "in-outer",
+      "id": "in-outer",
+      "link": "outer#se-outer",
+      "parent": null,
+      "depth": 1,
+      "title": "Partner story",
+      "scenes": [
+        "in-outer/s-o-intro",
+        "in-outer/in-nested"
+      ],
+      "details": [],
+      "exits": {
+        "done": "s-close"
+      },
+      "inputs": {}
+    },
+    {
+      "path": "in-outer/in-nested",
+      "id": "in-nested",
+      "link": "brief#se-brief",
+      "parent": "in-outer",
+      "depth": 2,
+      "title": "Partner brief",
+      "scenes": [
+        "in-outer/in-nested/s-intro",
+        "in-outer/in-nested/s-ask"
+      ],
+      "details": [
+        "in-outer/in-nested/sc-estate"
+      ],
+      "exits": {},
+      "inputs": {
+        "customer": "Nested Partner"
+      }
+    }
+  ],
+  "scenes": [
+    "in-acme/s-intro",
+    "in-acme/s-ask",
+    "in-acme/sc-estate",
+    "in-beta/s-intro",
+    "in-beta/s-ask",
+    "in-beta/sc-estate",
+    "in-outer/s-o-intro",
+    "in-outer/in-nested/s-intro",
+    "in-outer/in-nested/s-ask",
+    "in-outer/in-nested/sc-estate"
+  ],
+  "diagnostics": [
+    {
+      "code": "L-502",
+      "severity": "error",
+      "stage": "story",
+      "message": "Section instance in-beta is incomplete: input customer (“Customer name”) is required and empty.",
+      "line": 15,
+      "sectionId": "in-beta",
+      "repair": "Fill the input named on the section instance."
+    },
+    {
+      "code": "L-503",
+      "severity": "error",
+      "stage": "story",
+      "message": "Section instance in-beta: input logo (“Customer logo”) must be an asset reference (ws/…).",
+      "line": 15,
+      "sectionId": "in-beta",
+      "repair": "Set only the inputs the section declares: text as text, an asset as a ws/ reference."
+    },
+    {
+      "code": "L-503",
+      "severity": "error",
+      "stage": "story",
+      "message": "Section instance in-beta sets input region, which brief#se-brief does not declare.",
+      "line": 15,
+      "sectionId": "in-beta",
+      "repair": "Set only the inputs the section declares: text as text, an asset as a ws/ reference."
+    }
+  ]
+}

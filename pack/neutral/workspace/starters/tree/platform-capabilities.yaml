@@ -1,0 +1,99 @@
+# starter-label: Platform capabilities
+# starter-summary: A data and analytics platform's capabilities, four levels deep, with a story that walks its branches.
+diagram: "2"
+kind: tree
+title: Data platform capabilities
+description: What a data and analytics platform does, grouped by area, from capability down to feature.
+direction: LR
+variant: tidy
+nodes:
+  - id: platform
+    title: Data platform
+    children:
+      - id: integration
+        title: Data integration
+        children:
+          - title: Connect and ingest
+            children:
+              - { title: Connectors, ref: catalog/generic/integration/rest-api }
+              - { title: Data gateway, ref: catalog/generic/integration/data-gateway }
+              - { title: Change data capture, ref: catalog/generic/integration/cdc-replication }
+              - Database and SaaS ingest
+          - title: Transform and prepare
+            children:
+              - { id: pipelines, title: Pipelines, ref: catalog/generic/integration/etl-server }
+              - Data warehouse automation
+              - { title: Scheduled jobs, ref: catalog/generic/integration/scheduler }
+          - { title: Lakehouse storage, ref: catalog/generic/data/databases/lakehouse }
+      - id: analytics
+        title: Analytics
+        children:
+          - title: Visualization
+            children:
+              - { title: Dashboards, ref: catalog/generic/analytics/bi-dashboard }
+              - Custom extensions
+              - Guided insights
+              - Geospatial operations
+          - title: Reporting
+            children:
+              - { title: Reports, ref: catalog/generic/analytics/report }
+              - Alerting
+              - Scheduled distribution
+          - { title: Embedded analytics, ref: catalog/generic/analytics/embedded-analytics, children: [Mashups and APIs, Native embedding] }
+          - { title: Semantic layer, ref: catalog/generic/analytics/semantic-layer }
+      - id: ai
+        title: AI and machine learning
+        children:
+          - { id: assistant, title: Assistant, ref: catalog/generic/analytics/llm, children: [Natural language questions, Document search] }
+          - id: predict
+            title: Predict
+            ref: catalog/generic/analytics/ml-model
+            children: [Predictive models, What-if analysis]
+          - title: Agents
+            children:
+              - { title: Analysis agent, ref: catalog/generic/analytics/ai-agent }
+              - { title: MCP server, ref: catalog/generic/protocols/web/mcp }
+              - Knowledge agent
+      - id: automation
+        title: Automation
+        children:
+          - { id: workflows, title: Workflows, children: [{ id: workflow-blocks, title: Workflow blocks }, Triggers and schedules] }
+          - title: Orchestration
+            children: [Cross-app workflows, Approval steps, Event routing]
+      - id: governance
+        title: Governance and administration
+        children:
+          - title: Catalog and lineage
+            children:
+              - { id: data-catalog, title: Data catalog, ref: catalog/generic/integration/data-catalog }
+              - Lineage
+              - Data products
+              - Search and discovery
+          - title: Quality and stewardship
+            children:
+              - { title: Data quality, ref: catalog/generic/integration/data-quality }
+              - { id: quality-rules, title: Quality rules }
+          - title: Administration
+            children:
+              - Management console
+              - Roles and spaces
+              - { title: Audit and monitoring, ref: catalog/generic/operations/monitoring }
+              - Usage analytics
+cross:
+  - assistant -> data-catalog: cites governed data
+  - predict -> workflow-blocks: scores in flows
+  - quality-rules -> pipelines: checks data
+story:
+  steps:
+    - title: Analytics
+      targets: [analytics]
+      text: Visualization, reporting and embedding sit on a shared semantic layer.
+    - title: AI and machine learning
+      targets: [ai, assistant]
+      text: The assistant and predictive models build on the same governed data.
+    - title: Automation
+      targets: [automation, workflows]
+      text: Workflows turn insight into action.
+    - title: Governance
+      targets: [governance]
+      text: Catalog, quality and administration keep all of it trusted.

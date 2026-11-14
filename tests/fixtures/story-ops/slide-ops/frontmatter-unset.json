@@ -1,0 +1,22 @@
+{
+  "description": "Set the title (written double-quoted) and remove surface and the defaults map.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "setFrontmatter",
+      "set": {
+        "title": "Why Acme for AI"
+      },
+      "unset": [
+        "surface",
+        "defaults"
+      ]
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/frontmatter-unset.after.md",
+  "previews": [
+    "Front matter: title set, surface removed, defaults removed."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

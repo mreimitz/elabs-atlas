@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+lanes:
+  - { id: sales, title: Sales }
+  - { id: legal, ref: catalog/generic/data-enginer }
+  - { id: ops, ref: ws/starters/process/approval }
+phases:
+  - { id: close, title: Close }
+steps:
+  - { id: a, title: In sales, lane: sales, phase: close }
+  - { id: b, title: Typo, lane: sale, phase: close }
+  - { id: c, title: No lane, phase: close }
+  - { id: d, title: A phase as a lane, lane: close, phase: close }
+  - { id: e, title: Unknown phase, lane: sales, phase: closing }
+  - { id: f, title: No phase, lane: legal }
+# expect: ref-missing @ 6:23
+# DG-115: a lane takes a ws/ ref; without a loaded workspace it reports nothing.
+# expect: unknown-lane @ 12:33
+# expect: missing-prop @ 13:5
+# expect: unknown-lane @ 14:46
+# expect: unknown-phase @ 15:56
+# expect: missing-prop @ 16:5
+# expect-suggestion: ref-missing @ 6:23 = catalog/generic/data-engineer
+# expect-suggestion: unknown-lane @ 12:33 = sales

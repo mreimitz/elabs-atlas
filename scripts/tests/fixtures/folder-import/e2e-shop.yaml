@@ -1,0 +1,12 @@
+# Imported with its cart by the hosted end-to-end browser proof (DG-131).
+diagram: "1"
+title: E2E import shop
+
+nodes:
+  - id: web
+    title: Web shop
+    ref: catalog/acme/payment-gateway # replaced in the review
+  - id: cart
+    ref: ws/components/e2e-cart
+flows:
+  - web -> cart

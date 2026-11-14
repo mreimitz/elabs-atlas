@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: Two schemas and a top-level table
+direction: TB
+detail: keys
+schemas:
+  - name: sales
+  - name: crm
+    title: Customer relationship management
+entities:
+  - name: orders
+    schema: sales
+    columns: [id int pk, customer_id int fk]
+  - name: customers
+    schema: crm
+    columns: [id int pk, email text pii]
+  - name: audit
+    columns: [at timestamptz]
+relations:
+  - orders.customer_id -> customers.id

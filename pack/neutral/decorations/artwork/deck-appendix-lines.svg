@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1080" viewBox="0 0 1200 1080" preserveAspectRatio="xMaxYMid slice" fill="none" role="img" aria-label="Horizontal lines with staggered starts">
+  <line x1="520" y1="112" x2="1220" y2="112" stroke="#A1BBD4" stroke-width="8" stroke-linecap="round"/>
+  <line x1="300" y1="148" x2="1220" y2="148" stroke="#9CA1A5" stroke-width="8" stroke-linecap="round"/>
+  <line x1="640" y1="184" x2="1220" y2="184" stroke="#73AAD3" stroke-width="8" stroke-linecap="round"/>
+  <line x1="180" y1="220" x2="1220" y2="220" stroke="#A1BBD4" stroke-width="8" stroke-linecap="round"/>
+  <line x1="420" y1="256" x2="1220" y2="256" stroke="#D0E268" stroke-width="8" stroke-linecap="round"/>
+  <line x1="760" y1="292" x2="1220" y2="292" stroke="#9CA1A5" stroke-width="8" stroke-linecap="round"/>
+  <line x1="260" y1="328" x2="1220" y2="328" stroke="#A1BBD4" stroke-width="8" stroke-linecap="round"/>
+  <line x1="560" y1="364" x2="1220" y2="364" stroke="#BAE2FF" stroke-width="8" stroke-linecap="round"/>
+  <line x1="360" y1="400" x2="1220" y2="400" stroke="#9CA1A5" stroke-width="8" stroke-linecap="round"/>
+  <line x1="700" y1="436" x2="1220" y2="436" stroke="#73AAD3" stroke-width="8" stroke-linecap="round"/>
+  <line x1="480" y1="472" x2="1220" y2="472" stroke="#A1BBD4" stroke-width="8" stroke-linecap="round"/>
+  <line x1="860" y1="508" x2="1220" y2="508" stroke="#9CA1A5" stroke-width="8" stroke-linecap="round"/>
+</svg>

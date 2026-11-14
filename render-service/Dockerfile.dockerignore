@@ -1,0 +1,10 @@
+# Deny by default: the render service image (render-service/Dockerfile) needs the
+# lockfile to install playwright-core and the Inter font files, and its own modules.
+# No user data, sources, tests, documents or credentials.
+**
+!package.json
+!pnpm-lock.yaml
+!patches/
+!patches/*.patch
+!render-service/service.mjs
+!render-service/start.mjs

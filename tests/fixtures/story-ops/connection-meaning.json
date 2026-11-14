@@ -1,0 +1,17 @@
+{
+  "description": "Change a Go-to into Explore-and-return.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setConnectionMeaning",
+      "id": "cn-short",
+      "meaning": "explore"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-meaning.after.md",
+  "previews": [
+    "Go to connection cn-short from \"A minimal mixed story\" (s-open) to \"Thank you\" (s-end) becomes Explore and return."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

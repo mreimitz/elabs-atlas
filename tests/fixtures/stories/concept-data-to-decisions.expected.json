@@ -1,0 +1,213 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 6,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 71,
+        "explanation": "Why data should reach decisions faster.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-overview",
+        "type": "slide",
+        "title": "Platform overview",
+        "line": 80,
+        "explanation": "The platform in one picture: sources, engine, apps.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-value",
+        "type": "slide",
+        "title": "Business value",
+        "line": 89,
+        "explanation": "What the platform changes for the business.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-demo",
+        "type": "slide",
+        "title": "Demo",
+        "line": 98,
+        "explanation": "A live app built on the platform.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-evidence",
+        "type": "slide",
+        "title": "Evidence",
+        "line": 107,
+        "explanation": "Customers who made the same move.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-next",
+        "type": "slide",
+        "title": "Next steps",
+        "line": 116,
+        "explanation": "The steps from here to a pilot.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-arch",
+        "type": "slide",
+        "title": "Architecture",
+        "line": 125,
+        "explanation": "How the parts connect.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-engine",
+        "type": "slide",
+        "title": "Engine illustration",
+        "line": 134,
+        "explanation": "What the engine does with a question.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-security",
+        "type": "slide",
+        "title": "Security detail",
+        "line": 143,
+        "explanation": "How access and data stay governed.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-query",
+        "type": "slide",
+        "title": "How a query runs",
+        "line": 152,
+        "explanation": "One query from question to answer.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [],
+    "connections": [
+      {
+        "id": "cn-arch",
+        "from": "s-overview",
+        "to": "s-arch",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Explore the architecture",
+        "estimate": null,
+        "line": 39
+      },
+      {
+        "id": "cn-engine",
+        "from": "s-overview",
+        "to": "s-engine",
+        "exit": null,
+        "meaning": "explore",
+        "label": "How the engine works",
+        "estimate": null,
+        "line": 44
+      },
+      {
+        "id": "cn-security",
+        "from": "s-arch",
+        "to": "s-security",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Security detail",
+        "estimate": null,
+        "line": 49
+      },
+      {
+        "id": "cn-see-demo",
+        "from": "s-arch",
+        "to": "s-demo",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See the demo",
+        "estimate": null,
+        "line": 54
+      },
+      {
+        "id": "cn-query",
+        "from": "s-engine",
+        "to": "s-query",
+        "exit": null,
+        "meaning": "explore",
+        "label": "How a query runs",
+        "estimate": null,
+        "line": 59
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-exec",
+        "title": "Executive walkthrough",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-overview",
+          "s-value",
+          "s-demo",
+          "s-evidence",
+          "s-next"
+        ],
+        "optional": [],
+        "line": 65
+      }
+    ],
+    "defaultRoute": "rt-exec",
+    "layout": {}
+  },
+  "diagnostics": []
+}

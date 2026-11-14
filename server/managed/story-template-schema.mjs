@@ -1,0 +1,814 @@
+// The JSON Schema (2020-12) of the story-template manifest (DG-222). `pnpm schema:build`
+// writes it to schema/story-template.v1.json, the published contract; the source lives
+// here so the managed runtime reaches no file outside server/managed/.
+//
+// DG-320 (RS-27 §3.1, additive, schemaVersion stays "1"): optional `theme` and `theme-version`;
+// with `theme` set, `fonts`, `tokens` and `artwork` become optional overrides of the theme
+// (the top-level `anyOf`); optional `zones` use the placement model shared with the document
+// design (`$defs/zone`, server/managed/design-zone-schema.mjs).
+import { ZONE_DEFS } from "./design-zone-schema.mjs";
+
+export default {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  title: "Atlas story template manifest v1",
+  description:
+    "The manifest of a `story-template` document (DG-222; RS-18 template contract §1-§6): one YAML text holding the brand's role token values, type scale, surfaces, fixed zones, artwork, layouts with their slot schemas, primitives with typed attributes, icon sets, motion, contrast pairs, class vocabulary inputs, kinds and the inline HTML/CSS parts. Role names are fixed by Atlas; values belong to the template. Cross references (a layout's artwork, a primitive's parents, a kind's default layout) are checked by server/managed/story-template.mjs, which also validates this schema.",
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "template",
+    "version",
+    "canvas",
+    "scale",
+    "surfaces",
+    "defaultSurface",
+    "contrast",
+    "fixed",
+    "layouts",
+    "primitives",
+    "icons",
+    "motion",
+    "tones",
+    "vocabulary",
+    "kinds",
+  ],
+  // Without a theme the manifest carries its own fonts, tokens and artwork, as before DG-320
+  // (this branch first, so its messages stay today's); with one, they are overrides.
+  anyOf: [
+    {
+      type: "object",
+      required: ["fonts", "tokens", "artwork"],
+      properties: {
+        fonts: { type: "object" },
+        tokens: { type: "object" },
+        artwork: { type: "object" },
+      },
+    },
+    {
+      type: "object",
+      required: ["theme"],
+      properties: { theme: { type: "string" } },
+    },
+  ],
+  properties: {
+    template: { $ref: "#/$defs/name" },
+    theme: {
+      description:
+        "The theme this story design takes (RS-27 §3.1); its fonts, tokens and artwork then override the theme's.",
+      $ref: "#/$defs/name",
+    },
+    "theme-version": {
+      description:
+        "Pins the theme's version; unset follows the approved major.",
+      type: "string",
+      maxLength: 64,
+      pattern:
+        "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+    },
+    zones: {
+      description:
+        "Placements in canvas px or by anchor, in the model shared with the document design.",
+      $ref: "#/$defs/zones",
+    },
+    version: {
+      type: "string",
+      maxLength: 64,
+      pattern:
+        "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+    },
+    description: { $ref: "#/$defs/text" },
+    canvas: {
+      type: "object",
+      additionalProperties: false,
+      required: ["width", "height"],
+      properties: {
+        width: { const: 1920 },
+        height: { const: 1080 },
+      },
+    },
+    fonts: {
+      type: "object",
+      additionalProperties: false,
+      required: ["family", "weights"],
+      properties: {
+        family: {
+          type: "string",
+          minLength: 1,
+          maxLength: 80,
+          pattern: "^[A-Za-z0-9 -]+$",
+        },
+        weights: {
+          type: "object",
+          additionalProperties: false,
+          required: ["regular", "bold"],
+          properties: {
+            light: { $ref: "#/$defs/weight" },
+            regular: { $ref: "#/$defs/weight" },
+            medium: { $ref: "#/$defs/weight" },
+            bold: { $ref: "#/$defs/weight" },
+          },
+        },
+      },
+    },
+    tokens: {
+      description:
+        "Exactly the role names of the template contract §2, each a #RRGGBB value.",
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "surface",
+        "surface-alt",
+        "surface-dark",
+        "surface-dark-deep",
+        "ink",
+        "ink-strong",
+        "ink-inverse",
+        "accent",
+        "accent-2",
+        "highlight",
+        "contrast",
+        "muted",
+        "link",
+        "link-visited",
+      ],
+      properties: {
+        surface: { $ref: "#/$defs/hex" },
+        "surface-alt": { $ref: "#/$defs/hex" },
+        "surface-dark": { $ref: "#/$defs/hex" },
+        "surface-dark-deep": { $ref: "#/$defs/hex" },
+        ink: { $ref: "#/$defs/hex" },
+        "ink-strong": { $ref: "#/$defs/hex" },
+        "ink-inverse": { $ref: "#/$defs/hex" },
+        accent: { $ref: "#/$defs/hex" },
+        "accent-2": { $ref: "#/$defs/hex" },
+        highlight: { $ref: "#/$defs/hex" },
+        contrast: { $ref: "#/$defs/hex" },
+        muted: { $ref: "#/$defs/hex" },
+        link: { $ref: "#/$defs/hex" },
+        "link-visited": { $ref: "#/$defs/hex" },
+      },
+    },
+    scale: {
+      description:
+        "The type scale in canvas px; each step issues a `t-<step>` class.",
+      type: "object",
+      minProperties: 1,
+      maxProperties: 32,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "integer",
+        minimum: 8,
+        maximum: 400,
+      },
+    },
+    surfaces: {
+      type: "object",
+      minProperties: 1,
+      maxProperties: 16,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "object",
+        additionalProperties: false,
+        required: ["background", "ink"],
+        properties: {
+          background: { $ref: "#/$defs/role" },
+          ink: { $ref: "#/$defs/role" },
+          title: { $ref: "#/$defs/role" },
+          subtitle: { $ref: "#/$defs/role" },
+          iconBase: { $ref: "#/$defs/role" },
+          iconAccent: { $ref: "#/$defs/role" },
+          keyPhrase: {
+            description:
+              "The role of a key phrase on this surface, where the template's `title.keyPhrase` does not hold.",
+            $ref: "#/$defs/role",
+          },
+        },
+      },
+    },
+    waitingScreen: {
+      description:
+        "One static waiting slide body, used globally when this is the tenant default Story design.",
+      type: "object",
+      additionalProperties: false,
+      required: ["source"],
+      properties: {
+        source: { type: "string", minLength: 1, maxLength: 65536 },
+      },
+    },
+    stage: {
+      description:
+        "The audience surround and default slide transition. Omitted: surface-dark-deep colour and fade. Images reuse authorised artwork; no arbitrary CSS or URL is accepted.",
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        transition: { enum: ["none", "fade", "slide", "zoom"] },
+        background: {
+          oneOf: [
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "colour"],
+              properties: {
+                kind: { const: "colour" },
+                colour: { $ref: "#/$defs/role" },
+              },
+            },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "from", "to"],
+              properties: {
+                kind: { const: "gradient" },
+                from: { $ref: "#/$defs/role" },
+                to: { $ref: "#/$defs/role" },
+                angle: { type: "number", minimum: 0, maximum: 360 },
+              },
+            },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["kind", "artwork"],
+              properties: {
+                kind: { const: "image" },
+                artwork: { $ref: "#/$defs/name" },
+                colour: { $ref: "#/$defs/role" },
+              },
+            },
+          ],
+        },
+      },
+    },
+    defaultSurface: { $ref: "#/$defs/name" },
+    title: {
+      type: "object",
+      additionalProperties: false,
+      properties: { keyPhrase: { $ref: "#/$defs/role" } },
+    },
+    contrast: {
+      type: "object",
+      additionalProperties: false,
+      required: ["minimum", "allowed", "forbidden"],
+      properties: {
+        minimum: { type: "number", minimum: 1, maximum: 21 },
+        allowed: { $ref: "#/$defs/pairs" },
+        forbidden: { $ref: "#/$defs/pairs" },
+      },
+    },
+    fixed: {
+      description:
+        "The master's fixed zones in canvas px. A zone placing artwork takes its anchor and flip from the artwork entry.",
+      type: "object",
+      minProperties: 1,
+      maxProperties: 16,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "object",
+        additionalProperties: false,
+        required: ["x", "y", "w", "h"],
+        properties: {
+          x: { $ref: "#/$defs/x" },
+          y: { $ref: "#/$defs/y" },
+          w: { $ref: "#/$defs/x" },
+          h: { $ref: "#/$defs/y" },
+          artwork: { $ref: "#/$defs/name" },
+          logo: {
+            description: "The logo artwork per surface.",
+            type: "object",
+            minProperties: 1,
+            propertyNames: { $ref: "#/$defs/name" },
+            additionalProperties: { $ref: "#/$defs/name" },
+          },
+          text: { enum: ["footnote", "page-number", "confidentiality"] },
+        },
+      },
+    },
+    artwork: {
+      description:
+        "Artwork pieces by id: a catalog design entry or an Image asset, never inlined.",
+      type: "object",
+      maxProperties: 64,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "object",
+        additionalProperties: false,
+        required: ["ref", "anchor", "flip"],
+        properties: {
+          ref: {
+            type: "string",
+            maxLength: 140,
+            pattern:
+              "^(?:design/[a-z0-9][a-z0-9-]{0,63}|asset:[A-Za-z0-9][A-Za-z0-9-]{0,63})$",
+          },
+          anchor: { enum: ["left", "right", "full"] },
+          flip: { type: "boolean" },
+          width: {
+            description:
+              "A panel's drawn width in canvas px. A picture whose file has no shape of its own needs it; without it the browser takes 300. Not for a full-bleed piece.",
+            type: "integer",
+            minimum: 1,
+            maximum: 1920,
+          },
+          clearOfFooter: {
+            description:
+              "A number is where the fade ends, in canvas px, for a piece with a solid shape the band's edge would cut through. Otherwise the piece fades out where the fixed logo and text zones start, so nothing runs behind them.",
+            anyOf: [
+              { type: "boolean" },
+              { type: "integer", minimum: 1, maximum: 1080 },
+            ],
+          },
+          clearOfCustomerLogo: {
+            description:
+              "On a slide with a customer logo, the piece fades out from the top edge down past the logo's region, so nothing runs behind the logo; `shift` moves it down that many canvas px instead, for a piece whose crisp edges a fade would cut along a flat line. A slide without one keeps the piece whole, in place.",
+            anyOf: [
+              { type: "boolean" },
+              {
+                type: "object",
+                additionalProperties: false,
+                required: ["shift"],
+                properties: {
+                  shift: { type: "integer", minimum: 1, maximum: 1080 },
+                },
+              },
+            ],
+          },
+          description: { $ref: "#/$defs/text" },
+        },
+      },
+    },
+    layouts: {
+      type: "object",
+      minProperties: 11,
+      maxProperties: 40,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: { $ref: "#/$defs/layout" },
+    },
+    primitives: {
+      type: "object",
+      minProperties: 1,
+      maxProperties: 60,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: { $ref: "#/$defs/primitive" },
+    },
+    icons: {
+      type: "object",
+      additionalProperties: false,
+      required: ["sets", "sizes"],
+      properties: {
+        sets: {
+          description:
+            "Catalog icon sets by id, with the source stroke colours that mark an icon's base and accent stroke (recoloured per surface).",
+          type: "object",
+          minProperties: 1,
+          maxProperties: 16,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: {
+            type: "object",
+            additionalProperties: false,
+            required: ["strokes"],
+            properties: {
+              strokes: {
+                type: "object",
+                additionalProperties: false,
+                required: ["base", "accent"],
+                properties: {
+                  base: { $ref: "#/$defs/hex" },
+                  accent: { $ref: "#/$defs/hex" },
+                },
+              },
+            },
+          },
+        },
+        sizes: {
+          description:
+            "Icon sizes in canvas px; each issues an `ic-<size>` class.",
+          type: "object",
+          minProperties: 1,
+          maxProperties: 8,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: {
+            type: "integer",
+            minimum: 8,
+            maximum: 512,
+          },
+        },
+      },
+    },
+    motion: {
+      type: "object",
+      additionalProperties: false,
+      required: ["transitions", "animations"],
+      properties: {
+        transitions: { $ref: "#/$defs/names" },
+        animations: { $ref: "#/$defs/names" },
+      },
+    },
+    tones: {
+      type: "object",
+      additionalProperties: false,
+      required: ["accents"],
+      properties: { accents: { $ref: "#/$defs/roles" } },
+    },
+    vocabulary: {
+      description:
+        "Inputs of the generated class vocabulary (contract §4 layer 5): `u-ink-<role>` per ink role, `pr-fill-<role>` per fill, `pr-surface-<id>` per listed surface, `pr-<panel>` per panel, `u-gap-<step>` per spacing step, `u-grid-<n>` per grid count.",
+      type: "object",
+      additionalProperties: false,
+      required: ["ink", "fills", "surfaces", "panels", "spacing", "grid"],
+      properties: {
+        ink: { $ref: "#/$defs/roles" },
+        fills: {
+          description: "Fill role to the ink role it implies.",
+          type: "object",
+          propertyNames: { $ref: "#/$defs/role" },
+          additionalProperties: { $ref: "#/$defs/role" },
+        },
+        surfaces: { $ref: "#/$defs/names" },
+        panels: {
+          type: "object",
+          maxProperties: 16,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: {
+            type: "object",
+            additionalProperties: false,
+            required: ["padding", "gap", "radius"],
+            properties: {
+              padding: { type: "integer", minimum: 1, maximum: 99 },
+              gap: { type: "integer", minimum: 1, maximum: 99 },
+              radius: { type: "integer", minimum: 0, maximum: 200 },
+            },
+          },
+        },
+        spacing: {
+          type: "object",
+          minProperties: 1,
+          maxProperties: 12,
+          propertyNames: { $ref: "#/$defs/step" },
+          additionalProperties: {
+            type: "integer",
+            minimum: 0,
+            maximum: 400,
+          },
+        },
+        grid: {
+          type: "array",
+          maxItems: 6,
+          uniqueItems: true,
+          items: { type: "integer", minimum: 2, maximum: 6 },
+        },
+      },
+    },
+    kinds: {
+      type: "object",
+      maxProperties: 32,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "object",
+        additionalProperties: false,
+        required: ["fields", "defaultLayout"],
+        properties: {
+          description: { $ref: "#/$defs/text" },
+          fields: { $ref: "#/$defs/names" },
+          defaultLayout: { $ref: "#/$defs/name" },
+          outline: {
+            description:
+              "The layouts of the slides a new story of this kind starts with, in order.",
+            type: "array",
+            maxItems: 60,
+            items: { $ref: "#/$defs/name" },
+          },
+          keyPhrase: {
+            description:
+              "The colour role of the ==key phrase== mark in a slide title (RS-18 P40); absent: accent.",
+            enum: ["accent", "accent-2", "highlight", "contrast"],
+          },
+          pdf: {
+            description:
+              "The PDF style the kind sets (as a document kind sets its export style): customer leaves out :::internal blocks and internal slides (D22), internal keeps them; absent: customer.",
+            enum: ["customer", "internal"],
+          },
+        },
+      },
+    },
+    parts: {
+      description:
+        "The inline HTML/CSS part of a layout (by layout id) or of the master.",
+      type: "object",
+      maxProperties: 41,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: {
+        type: "object",
+        additionalProperties: false,
+        minProperties: 1,
+        properties: {
+          html: { type: "string", maxLength: 65536 },
+          css: { type: "string", maxLength: 65536 },
+        },
+      },
+    },
+  },
+  $defs: {
+    ...ZONE_DEFS,
+    name: {
+      type: "string",
+      maxLength: 64,
+      pattern: "^[a-z][a-z0-9-]*$",
+    },
+    names: {
+      type: "array",
+      maxItems: 64,
+      uniqueItems: true,
+      items: { $ref: "#/$defs/name" },
+    },
+    text: { type: "string", maxLength: 500 },
+    hex: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
+    weight: { type: "integer", minimum: 100, maximum: 900 },
+    step: { type: "string", pattern: "^[1-9][0-9]?$" },
+    x: { type: "integer", minimum: 0, maximum: 1920 },
+    y: { type: "integer", minimum: 0, maximum: 1080 },
+    role: {
+      enum: [
+        "surface",
+        "surface-alt",
+        "surface-dark",
+        "surface-dark-deep",
+        "ink",
+        "ink-strong",
+        "ink-inverse",
+        "accent",
+        "accent-2",
+        "highlight",
+        "contrast",
+        "muted",
+        "link",
+        "link-visited",
+      ],
+    },
+    roles: {
+      type: "array",
+      maxItems: 14,
+      uniqueItems: true,
+      items: { $ref: "#/$defs/role" },
+    },
+    pairs: {
+      type: "array",
+      maxItems: 32,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["ink", "on"],
+        properties: {
+          ink: { $ref: "#/$defs/roles" },
+          on: { $ref: "#/$defs/roles" },
+        },
+      },
+    },
+    box: {
+      type: "object",
+      additionalProperties: false,
+      required: ["x", "y", "w", "h"],
+      properties: {
+        x: { $ref: "#/$defs/x" },
+        y: { $ref: "#/$defs/y" },
+        w: { $ref: "#/$defs/x" },
+        h: { $ref: "#/$defs/y" },
+      },
+    },
+    layout: {
+      type: "object",
+      additionalProperties: false,
+      required: ["description", "surface", "surfaces", "regions"],
+      properties: {
+        description: { $ref: "#/$defs/text" },
+        density: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: { enum: ["light", "medium", "heavy"] },
+        },
+        surface: { $ref: "#/$defs/name" },
+        surfaces: {
+          type: "array",
+          minItems: 1,
+          maxItems: 16,
+          uniqueItems: true,
+          items: { $ref: "#/$defs/name" },
+        },
+        artwork: {
+          type: "array",
+          minItems: 1,
+          maxItems: 16,
+          uniqueItems: true,
+          items: { $ref: "#/$defs/name" },
+        },
+        retiredArtwork: {
+          description:
+            "Artwork no longer offered on this layout that still draws for a story naming it.",
+          type: "array",
+          minItems: 1,
+          maxItems: 16,
+          uniqueItems: true,
+          items: { $ref: "#/$defs/name" },
+        },
+        fixed: {
+          description:
+            "What this layout changes of a fixed zone: its place, the logo per surface, or `false` to leave the zone out. Everything else is the master's.",
+          type: "object",
+          minProperties: 1,
+          maxProperties: 16,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: {
+            anyOf: [
+              {
+                type: "object",
+                additionalProperties: false,
+                minProperties: 1,
+                properties: {
+                  x: { $ref: "#/$defs/x" },
+                  y: { $ref: "#/$defs/y" },
+                  w: { $ref: "#/$defs/x" },
+                  h: { $ref: "#/$defs/y" },
+                  logo: {
+                    description: "The logo artwork per surface on this layout.",
+                    type: "object",
+                    minProperties: 1,
+                    propertyNames: { $ref: "#/$defs/name" },
+                    additionalProperties: { $ref: "#/$defs/name" },
+                  },
+                },
+              },
+              { const: false },
+            ],
+          },
+        },
+        main: {
+          anyOf: [{ $ref: "#/$defs/name" }, { type: "null" }],
+        },
+        regions: {
+          type: "object",
+          minProperties: 1,
+          maxProperties: 12,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: { $ref: "#/$defs/region" },
+        },
+      },
+    },
+    region: {
+      description:
+        "The slot schema of the template contract §5.1; budgets are characters of plain text.",
+      type: "object",
+      additionalProperties: false,
+      required: ["type"],
+      properties: {
+        type: { enum: ["inline", "lines", "blocks", "image", "list"] },
+        required: { type: "boolean" },
+        max: { type: "integer", minimum: 1, maximum: 10000 },
+        min: { type: "integer", minimum: 0, maximum: 100 },
+        lines: { type: "integer", minimum: 1, maximum: 20 },
+        each: { type: "integer", minimum: 1, maximum: 1000 },
+        mark: { enum: ["key-phrase"] },
+        positionable: { type: "boolean" },
+        allow: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: {
+            enum: ["markdown", "primitives", "embeds", "html", "box"],
+          },
+        },
+        maxBoxes: { type: "integer", minimum: 0, maximum: 64 },
+        at: { $ref: "#/$defs/box" },
+      },
+    },
+    primitive: {
+      type: "object",
+      additionalProperties: false,
+      required: ["form", "attributes", "parents"],
+      properties: {
+        description: { $ref: "#/$defs/text" },
+        form: { enum: ["leaf", "container"] },
+        attributes: {
+          type: "object",
+          maxProperties: 16,
+          propertyNames: { $ref: "#/$defs/name" },
+          additionalProperties: { $ref: "#/$defs/attribute" },
+        },
+        body: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            max: { type: "integer", minimum: 1, maximum: 10000 },
+            bullets: { type: "integer", minimum: 1, maximum: 50 },
+          },
+        },
+        children: {
+          type: "object",
+          additionalProperties: false,
+          required: ["of"],
+          properties: {
+            of: {
+              type: "array",
+              minItems: 1,
+              uniqueItems: true,
+              items: { $ref: "#/$defs/name" },
+            },
+            min: { type: "integer", minimum: 0, maximum: 100 },
+            max: { type: "integer", minimum: 1, maximum: 100 },
+          },
+        },
+        crowd: { type: "integer", minimum: 1, maximum: 100 },
+        perSlide: { type: "integer", minimum: 1, maximum: 100 },
+        countsAs: { $ref: "#/$defs/name" },
+        parents: {
+          description:
+            "Primitive ids, `@region` (directly in a region) or `box` (a positioned box).",
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: {
+            type: "string",
+            maxLength: 64,
+            pattern: "^(?:@region|[a-z][a-z0-9-]*)$",
+          },
+        },
+      },
+    },
+    attribute: {
+      oneOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "max"],
+          properties: {
+            type: { const: "string" },
+            max: { type: "integer", minimum: 1, maximum: 10000 },
+            required: { type: "boolean" },
+            default: { type: "string", maxLength: 200 },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "values"],
+          properties: {
+            type: { const: "enum" },
+            values: {
+              type: "array",
+              minItems: 1,
+              maxItems: 32,
+              uniqueItems: true,
+              items: {
+                type: "string",
+                maxLength: 64,
+                pattern: "^[A-Za-z0-9:.-]+$",
+              },
+            },
+            required: { type: "boolean" },
+            default: { type: "string", maxLength: 64 },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "min", "max"],
+          properties: {
+            type: { const: "int" },
+            min: { type: "integer", minimum: -10000, maximum: 10000 },
+            max: { type: "integer", minimum: -10000, maximum: 10000 },
+            required: { type: "boolean" },
+            default: { type: "integer" },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type"],
+          properties: {
+            type: { enum: ["icon", "image"] },
+            required: { type: "boolean" },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "max"],
+          properties: {
+            type: { const: "image-list" },
+            max: { type: "integer", minimum: 1, maximum: 200 },
+            required: { type: "boolean" },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type"],
+          properties: {
+            type: { const: "boolean" },
+            required: { type: "boolean" },
+            default: { type: "boolean" },
+          },
+        },
+      ],
+    },
+  },
+};

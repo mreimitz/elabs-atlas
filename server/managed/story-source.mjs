@@ -1,0 +1,580 @@
+/**
+ * The Markdown source grammar of a story (DG-221; RS-18 template contract §7): front
+ * matter, slides, slide headers, slots, directives, boxes, notes and stable ids. It knows no
+ * template: which layouts, regions and primitives exist is the compiler's business
+ * (story-compile.mjs), so the same parse serves the save-time id pass and the editor.
+ * Pure apart from the `yaml` package (which the client bundle already carries): no Node APIs,
+ * no I/O, so the hosted editor runs it in the browser exactly as the server does, like
+ * document-references.mjs. Offsets are JavaScript string indices; lines are 1-based.
+ *
+ * Exports
+ * - `PRESENTATION_ID` the pattern of every `{#id}`; `ID_PREFIXES` the prefix a generated id of
+ *   each kind takes (`s-` slide, `b-` box, `e-` embed, `h-` content heading).
+ * - `EMBED_LEAVES`, `EMBED_CONTAINERS` the embed directives, reused from documents (§6).
+ * - `parseAttributes(source, offset)` `{ id, idRange, classes, attributes, problems }` for the
+ *   text between `{` and `}`.
+ * - `parsePresentation(text)` `{ frontMatter, slides, problems }` (below).
+ * - `addPresentationIds(text, { randomId, reserved })` `{ text, added }`: the save-time pass.
+ * - `presentationIdsOf(text)` every `{#id}` the slides name, valid or not (a save reserves them).
+ *
+ * Slides. After the front matter (a first line `---` up to the next line `---`), a line `---`,
+ * optionally followed by a header `{…}`, ends the slide before it and starts the next. Text
+ * before the first separator is a slide without a header when it is not blank; a header-less
+ * slide that is entirely blank (a trailing `---`) is no slide. Separators inside a code fence
+ * are text.
+ *
+ * Inside a slide, line by line: `::notes` opens the speaker notes up to a line `::` or the
+ * slide end; `::slot{name=…}` switches the region (closing open containers); `:::name{…}` opens
+ * a container and `:::` closes the innermost one; opening a container with the same name as
+ * the innermost open one closes that one first (sibling `:::column`s, `:::side`s); `::name{…}`
+ * alone on its line is a leaf. Outside containers and before any `::slot`, the first `#`
+ * heading is the slide's title and the first `##` its subtitle. Everything else is text,
+ * grouped into blocks at blank lines and directive lines. Lines indented 4 columns or more and
+ * fenced code hold no directives and no headings.
+ */
+import { parseDocument } from "yaml";
+
+export const PRESENTATION_ID = /^[a-z][a-z0-9-]{0,63}$/;
+export const ID_PREFIXES = Object.freeze({
+  slide: "s-",
+  box: "b-",
+  embed: "e-",
+  heading: "h-",
+});
+export const EMBED_LEAVES = Object.freeze([
+  "diagram",
+  "story",
+  "element",
+  "image",
+  "include",
+  "slide",
+  "catalog",
+  // DG-224 (S23): one scene of another story, drawn on the slide as a figure.
+  "scene",
+]);
+export const EMBED_CONTAINERS = Object.freeze(["chart", "datatable"]);
+const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);
+
+const SEPARATOR = /^---(?:[ \t]*(\{.*\}))?[ \t]*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const CONTAINER = /^ {0,3}:::([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/;
+const LEAF = /^ {0,3}::([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/;
+const CLOSE = /^ {0,3}:::[ \t]*$/;
+const NOTES_END = /^ {0,3}::[ \t]*$/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
+const HEADING_ID = /^(.*?)[ \t]+\{#([^}\s]*)\}$/;
+const KEY = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+/** The lines of `text`: `{ text, start, end, number }`, `end` before the line break. */
+function linesOf(text) {
+  const lines = [];
+  let start = 0;
+  while (start <= text.length) {
+    const lf = text.indexOf("\n", start);
+    const stop = lf === -1 ? text.length : lf;
+    const end = stop > start && text[stop - 1] === "\r" ? stop - 1 : stop;
+    lines.push({
+      text: text.slice(start, end),
+      start,
+      end,
+      number: lines.length + 1,
+    });
+    if (lf === -1) break;
+    start = lf + 1;
+  }
+  return lines;
+}
+
+const indentOf = (line) => {
+  let columns = 0;
+  for (const char of line) {
+    if (char === " ") columns++;
+    else if (char === "\t") columns += 4 - (columns % 4);
+    else break;
+  }
+  return columns;
+};
+
+/**
+ * The attributes between `{` and `}` (exclusive) starting at `offset` in the whole text:
+ * `#id`, `.class`, `key=value`, `key="value"`, `key='value'` and a bare `key` (value `true`).
+ * `attributes` keeps source order with the value's range; a repeated key or a malformed token
+ * is a problem and the token is skipped.
+ */
+export function parseAttributes(source, offset = 0) {
+  const out = {
+    id: null,
+    idRange: null,
+    classes: [],
+    attributes: [],
+    problems: [],
+  };
+  const seen = new Set();
+  let at = 0;
+  while (at < source.length) {
+    if (/\s/.test(source[at])) {
+      at++;
+      continue;
+    }
+    const begin = at;
+    if (source[at] === "#" || source[at] === ".") {
+      let end = at + 1;
+      while (end < source.length && !/\s/.test(source[end])) end++;
+      const value = source.slice(at + 1, end);
+      if (source[at] === "#") {
+        if (out.id !== null)
+          out.problems.push({ message: "More than one #id.", at: offset + at });
+        else {
+          out.id = value;
+          out.idRange = [offset + at + 1, offset + end];
+        }
+      } else out.classes.push(value);
+      at = end;
+      continue;
+    }
+    let end = at;
+    while (end < source.length && /[A-Za-z0-9_-]/.test(source[end])) end++;
+    const key = source.slice(at, end);
+    if (!KEY.test(key)) {
+      while (end < source.length && !/\s/.test(source[end])) end++;
+      out.problems.push({
+        message: `"${source.slice(begin, end)}" is not an attribute.`,
+        at: offset + begin,
+      });
+      at = end;
+      continue;
+    }
+    let value = "true";
+    let valueRange = null;
+    at = end;
+    if (source[at] === "=") {
+      at++;
+      const quote = source[at];
+      if (quote === '"' || quote === "'") {
+        const close = source.indexOf(quote, at + 1);
+        if (close === -1) {
+          out.problems.push({
+            message: `The value of ${key} is not closed.`,
+            at: offset + begin,
+          });
+          break;
+        }
+        value = source.slice(at + 1, close);
+        valueRange = [offset + at + 1, offset + close];
+        at = close + 1;
+      } else {
+        let stop = at;
+        while (stop < source.length && !/\s/.test(source[stop])) stop++;
+        value = source.slice(at, stop);
+        valueRange = [offset + at, offset + stop];
+        at = stop;
+      }
+    }
+    if (seen.has(key)) {
+      out.problems.push({
+        message: `${key} is set twice.`,
+        at: offset + begin,
+      });
+      continue;
+    }
+    seen.add(key);
+    out.attributes.push({ key, value, valueRange, at: offset + begin });
+  }
+  return out;
+}
+
+/** The `{…}` group of a directive or header line, parsed, or empty attributes. */
+function attributesOf(line, match, group) {
+  const braces = match[group];
+  if (braces === undefined)
+    return {
+      ...parseAttributes("", 0),
+      braceRange: null,
+      nameEnd: line.start + line.text.trimEnd().length,
+    };
+  const open = line.start + line.text.lastIndexOf(braces);
+  return {
+    ...parseAttributes(braces.slice(1, -1), open + 1),
+    braceRange: [open, open + braces.length],
+    nameEnd: open,
+  };
+}
+
+function parseFrontMatter(lines, text) {
+  const first = lines[0]?.text.replace(/^\uFEFF/, "");
+  if (first !== "---") return { frontMatter: null, bodyLine: 0 };
+  const close = lines.findIndex(
+    (line, index) => index > 0 && line.text.trimEnd() === "---",
+  );
+  if (close === -1) return { frontMatter: null, bodyLine: 0 };
+  const source = text.slice(lines[1]?.start ?? 0, lines[close].start);
+  const document = parseDocument(source, { uniqueKeys: true });
+  const errors = document.errors.map((error) => error.message);
+  const data = errors.length ? null : document.toJS();
+  return {
+    frontMatter: {
+      data:
+        data && typeof data === "object" && !Array.isArray(data) ? data : null,
+      errors:
+        !errors.length && (data === null || typeof data !== "object")
+          ? ["The front matter is not a map."]
+          : errors,
+      line: 1,
+    },
+    bodyLine: close + 1,
+  };
+}
+
+/**
+ * Parses a story. `frontMatter` is `{ data, errors, line }` or null. Each slide is
+ * `{ index, line, header, attributes, title, subtitle, regions, notes, unclosed }`:
+ * - `header` the separator line (`{ line, braceRange, nameEnd }`) or null for a slide before
+ *   the first separator; `attributes` its parsed `{…}`.
+ * - `title` / `subtitle` `{ text, line, id, idRange, textEnd }` or null.
+ * - `regions` `[{ name, explicit, line, nodes }]`; the default region has `name: null`.
+ * - nodes: `{ type: "directive", form: "leaf" | "container", name, line, attributes,
+ *   braceRange, nameEnd, children, closed }`, `{ type: "text", lines: [{ text, line, start }],
+ *   fenced }` and `{ type: "heading", depth, text, line, id, idRange, textEnd }`.
+ * - `notes` `{ text, line }` or null; `unclosed` the containers the slide end or a `::slot`
+ *   closed, and `strayCloses` the lines of a `:::` with nothing open.
+ */
+export function parsePresentation(text) {
+  if (typeof text !== "string")
+    throw new TypeError("A story must be a string.");
+  const lines = linesOf(text);
+  const { frontMatter, bodyLine } = parseFrontMatter(lines, text);
+  const chunks = [];
+  let current = { header: null, lines: [] };
+  let fence = null;
+  for (let index = bodyLine; index < lines.length; index++) {
+    const line = lines[index];
+    if (fence) {
+      if (new RegExp(`^ {0,3}${fence}[${fence[0]}]*[ \\t]*$`).test(line.text))
+        fence = null;
+      current.lines.push(line);
+      continue;
+    }
+    const separator = SEPARATOR.exec(line.text);
+    if (separator) {
+      chunks.push(current);
+      current = { header: { line, match: separator }, lines: [] };
+      continue;
+    }
+    const open = FENCE.exec(line.text);
+    if (open) fence = open[1].slice(0, 3);
+    current.lines.push(line);
+  }
+  chunks.push(current);
+  const slides = chunks
+    .filter(
+      (chunk) => chunk.header || chunk.lines.some((line) => line.text.trim()),
+    )
+    .map((chunk, index) => parseSlide(chunk, index));
+  return { frontMatter, slides, problems: [] };
+}
+
+function parseSlide(chunk, index) {
+  const header = chunk.header
+    ? {
+        line: chunk.header.line.number,
+        ...attributesOf(chunk.header.line, chunk.header.match, 1),
+      }
+    : null;
+  const slide = {
+    index,
+    line: header?.line ?? chunk.lines.find((l) => l.text.trim())?.number,
+    firstLineStart: chunk.lines[0]?.start ?? 0,
+    header,
+    attributes: header ?? { ...parseAttributes(""), braceRange: null },
+    title: null,
+    subtitle: null,
+    regions: [{ name: null, explicit: false, line: null, nodes: [] }],
+    notes: null,
+    unclosed: [],
+    strayCloses: [],
+  };
+  let region = slide.regions[0];
+  const stack = [];
+  let text = null;
+  let fence = null;
+  let notes = null;
+  const flush = () => {
+    if (!text) return;
+    (stack.at(-1)?.children ?? region.nodes).push(text);
+    text = null;
+  };
+  const add = (node) => (stack.at(-1)?.children ?? region.nodes).push(node);
+  const closeAll = () => {
+    while (stack.length) slide.unclosed.push(stack.pop());
+  };
+  for (const line of chunk.lines) {
+    if (notes) {
+      if (NOTES_END.test(line.text)) {
+        slide.notes = slide.notes
+          ? { ...slide.notes, text: `${slide.notes.text}\n${notes.join("\n")}` }
+          : { text: notes.join("\n"), line: notes.line };
+        notes = null;
+      } else notes.push(line.text);
+      continue;
+    }
+    if (fence) {
+      text.lines.push({
+        text: line.text,
+        line: line.number,
+        start: line.start,
+      });
+      if (new RegExp(`^ {0,3}${fence}[${fence[0]}]*[ \\t]*$`).test(line.text)) {
+        fence = null;
+        flush();
+      }
+      continue;
+    }
+    const blank = !line.text.trim();
+    const code = indentOf(line.text) >= 4;
+    const open = !code && FENCE.exec(line.text);
+    if (open) {
+      flush();
+      fence = open[1].slice(0, 3);
+      text = {
+        type: "text",
+        fenced: true,
+        lines: [{ text: line.text, line: line.number, start: line.start }],
+      };
+      continue;
+    }
+    if (blank) {
+      flush();
+      continue;
+    }
+    const leaf = !code && LEAF.exec(line.text);
+    if (leaf && leaf[1] === "notes" && !leaf[2]) {
+      flush();
+      notes = [];
+      notes.line = line.number;
+      continue;
+    }
+    if (leaf && leaf[1] === "slot") {
+      flush();
+      closeAll();
+      const attributes = attributesOf(line, leaf, 2);
+      const name =
+        attributes.attributes.find((a) => a.key === "name")?.value ?? "";
+      region = slide.regions.find((r) => r.name === name && name) ?? {
+        name,
+        explicit: true,
+        line: line.number,
+        nodes: [],
+      };
+      if (!slide.regions.includes(region)) slide.regions.push(region);
+      continue;
+    }
+    if (!code && CLOSE.test(line.text)) {
+      flush();
+      const closed = stack.pop();
+      if (closed) closed.closed = true;
+      else slide.strayCloses.push(line.number);
+      continue;
+    }
+    const container = !code && CONTAINER.exec(line.text);
+    if (container) {
+      flush();
+      if (stack.at(-1)?.name === container[1]) stack.pop().closed = true;
+      const node = directiveNode("container", container[1], line, container);
+      add(node);
+      stack.push(node);
+      continue;
+    }
+    if (leaf) {
+      flush();
+      add(directiveNode("leaf", leaf[1], line, leaf));
+      continue;
+    }
+    const heading = !code && HEADING.exec(line.text);
+    if (heading) {
+      flush();
+      const node = headingNode(heading, line);
+      const top = !stack.length && region.name === null;
+      if (top && node.depth === 1 && !slide.title) slide.title = node;
+      else if (top && node.depth === 2 && !slide.subtitle)
+        slide.subtitle = node;
+      else add(node);
+      continue;
+    }
+    if (!text) text = { type: "text", fenced: false, lines: [] };
+    text.lines.push({ text: line.text, line: line.number, start: line.start });
+  }
+  flush();
+  if (notes)
+    slide.notes = slide.notes
+      ? { ...slide.notes, text: `${slide.notes.text}\n${notes.join("\n")}` }
+      : { text: notes.join("\n"), line: notes.line };
+  closeAll();
+  return slide;
+}
+
+function directiveNode(form, name, line, match) {
+  return {
+    type: "directive",
+    form,
+    name,
+    line: line.number,
+    column: line.text.indexOf(":") + 1,
+    ...attributesOf(line, match, 2),
+    children: [],
+    closed: form === "leaf",
+  };
+}
+
+function headingNode(match, line) {
+  const raw = match[2] ?? "";
+  const withId = HEADING_ID.exec(raw);
+  const body = withId ? withId[1] : raw;
+  const bodyAt = raw ? line.start + line.text.indexOf(raw) : line.end;
+  const idAt = withId ? bodyAt + raw.lastIndexOf("{#") + 2 : null;
+  return {
+    type: "heading",
+    depth: match[1].length,
+    text: body,
+    line: line.number,
+    id: withId ? withId[2] : null,
+    idRange: withId ? [idAt, idAt + withId[2].length] : null,
+    textEnd: bodyAt + body.length,
+  };
+}
+
+/** Every directive and content heading of a parsed slide, depth first. */
+export function* walkSlide(slide) {
+  function* walk(nodes) {
+    for (const node of nodes) {
+      yield node;
+      if (node.type === "directive") yield* walk(node.children);
+    }
+  }
+  for (const region of slide.regions) yield* walk(region.nodes);
+}
+
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+let pool = new Uint8Array(0);
+let poolAt = 0;
+/** `length` uniformly random base36 characters from the platform's CSPRNG. */
+function cryptoRandomId(length) {
+  const crypto = globalThis.crypto;
+  if (!crypto?.getRandomValues)
+    throw new Error("No secure random source is available for slide ids.");
+  let out = "";
+  while (out.length < length) {
+    if (poolAt >= pool.length) {
+      pool = crypto.getRandomValues(new Uint8Array(4096));
+      poolAt = 0;
+    }
+    const byte = pool[poolAt++];
+    if (byte < 252) out += BASE36[byte % 36]; // 252 = 7 * 36: no bias
+  }
+  return out;
+}
+
+/** Every id the source already names (slides, directives, headings), valid or not. */
+function idsOf(parsed) {
+  const ids = [];
+  for (const slide of parsed.slides) {
+    if (slide.attributes.id !== null) ids.push(slide.attributes.id);
+    for (const heading of [slide.title, slide.subtitle])
+      if (heading?.id) ids.push(heading.id);
+    for (const node of walkSlide(slide))
+      if (node.type === "directive" && node.id !== null) ids.push(node.id);
+      else if (node.type === "heading" && node.id) ids.push(node.id);
+  }
+  return ids;
+}
+
+/** Every id the slides of `text` name. */
+export function presentationIdsOf(text) {
+  return idsOf(parsePresentation(text));
+}
+
+/**
+ * The save-time pass (template contract §7.2, §7.8): gives every slide, `:::box`, embed and
+ * content heading without an `{#id}` a generated one, editing only those lines. A slide header
+ * `--- {…}` gains `#s-xxx ` after its `{`, a bare `---` gains ` {#s-xxx}`, and a slide before
+ * the first separator gains a header line `--- {#s-xxx}`; a directive gains `#b-xxx ` / `#e-xxx `
+ * after its `{` (or `{#…}` after its name); a content heading gains ` {#h-xxx}` after its text.
+ * The title and subtitle headings fill slots and take no id. A line whose attributes do not
+ * parse is left for its author. Ids are the prefix and 3 base36 characters, growing to at most
+ * 8 when a candidate is taken, never equal to an id in the text or in `reserved`. Running it
+ * again adds nothing; every other character stays as it was.
+ * `randomId(length)` returns `length` characters [a-z0-9]; it defaults to the platform CSPRNG.
+ */
+export function addPresentationIds(
+  text,
+  { randomId = cryptoRandomId, reserved = [] } = {},
+) {
+  const parsed = parsePresentation(text);
+  const avoided = new Set([...idsOf(parsed), ...reserved]);
+  const fresh = (prefix) => {
+    for (let length = 3; length <= 8; length++)
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const value = randomId(length);
+        if (
+          typeof value !== "string" ||
+          value.length !== length ||
+          !/^[a-z0-9]+$/.test(value)
+        )
+          throw new TypeError(
+            "randomId(length) must return that many lower-case letters or digits.",
+          );
+        const id = `${prefix}${value}`;
+        if (!avoided.has(id)) {
+          avoided.add(id);
+          return id;
+        }
+      }
+    throw new Error("No free story id was found.");
+  };
+  const inserts = [];
+  const added = [];
+  const intoBraces = (owner, kind, line) => {
+    if (owner.id !== null || owner.problems.length) return;
+    const id = fresh(ID_PREFIXES[kind]);
+    if (owner.braceRange) {
+      const empty = owner.braceRange[1] - owner.braceRange[0] === 2;
+      inserts.push([owner.braceRange[0] + 1, empty ? `#${id}` : `#${id} `]);
+    } else inserts.push([owner.nameEnd, `{#${id}}`]);
+    added.push({ kind, id, line });
+  };
+  for (const slide of parsed.slides) {
+    if (!slide.header) {
+      const id = fresh(ID_PREFIXES.slide);
+      const lineEnd = text.indexOf("\n", slide.firstLineStart);
+      const eol = text[lineEnd - 1] === "\r" ? "\r\n" : "\n";
+      inserts.push([slide.firstLineStart, `--- {#${id}}${eol}`]);
+      added.push({ kind: "slide", id, line: slide.line });
+    } else if (!slide.header.braceRange) {
+      if (slide.attributes.id === null) {
+        const id = fresh(ID_PREFIXES.slide);
+        inserts.push([slide.header.nameEnd, ` {#${id}}`]);
+        added.push({ kind: "slide", id, line: slide.line });
+      }
+    } else intoBraces(slide.header, "slide", slide.line);
+    for (const node of walkSlide(slide)) {
+      if (node.type === "heading") {
+        if (node.id !== null || !node.text.trim()) continue;
+        const id = fresh(ID_PREFIXES.heading);
+        inserts.push([node.textEnd, ` {#${id}}`]);
+        added.push({ kind: "heading", id, line: node.line });
+      } else if (node.type === "directive" && node.name === "box")
+        intoBraces(node, "box", node.line);
+      else if (node.type === "directive" && EMBEDS.has(node.name))
+        intoBraces(node, "embed", node.line);
+    }
+  }
+  if (!inserts.length) return { text, added };
+  inserts.sort((a, b) => a[0] - b[0]);
+  const parts = [];
+  let from = 0;
+  for (const [at, value] of inserts) {
+    parts.push(text.slice(from, at), value);
+    from = at;
+  }
+  parts.push(text.slice(from));
+  return { text: parts.join(""), added };
+}

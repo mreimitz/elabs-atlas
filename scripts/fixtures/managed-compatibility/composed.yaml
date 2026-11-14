@@ -1,0 +1,7 @@
+diagram: "1"
+title: Pinned composition
+nodes:
+  - {id: service, ref: "ws/components/Service.yml", expand: true}
+  - {id: user, type: actor, title: User}
+flows:
+  - user -> service.storage.db: {label: Write, protocol: HTTPS}

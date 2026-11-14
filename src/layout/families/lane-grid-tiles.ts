@@ -1,0 +1,511 @@
+/**
+ * DG-93 D1 — `lane-grid` tiles: intrinsic size (`measureTile`) and the placed parts
+ * (`placeTile`) of a chip, tile, card or bullet. Pure; text sized by the shared estimate.
+ */
+import {
+  LANE_GRID_METRICS,
+  type LaneGridRect,
+  type LaneGridTextLine,
+  type LaneGridTile,
+  type LaneGridTileBox,
+} from "./lane-grid-model";
+import { itemMetricsOf, type ItemStyleMetrics } from "./lane-grid-items";
+import { rect, snap, sum, tw, twS, widest, wrapText } from "./lane-grid-util";
+
+const K = LANE_GRID_METRICS;
+
+export interface TileShape {
+  /** Frame width and height. */
+  w: number;
+  h: number;
+  /** Clearance above the frame for above-badges. */
+  above: number;
+}
+
+/** Card constants: the original ones, or the style's larger ones. */
+function cardParams(styled: ItemStyleMetrics | undefined) {
+  return styled
+    ? {
+        pad: styled.cardPad,
+        headerH: styled.cardHeaderH,
+        memberH: styled.cardMemberH,
+        captionLine: styled.cardCaptionLine,
+        captionScale: styled.cardCaptionScale,
+        iconBox: styled.cardIcon,
+        iconW: styled.cardIconW,
+        iconTop: Math.floor((styled.cardHeaderH - styled.cardIcon) / 2),
+      }
+    : {
+        pad: K.CARD_PAD,
+        headerH: K.CARD_HEADER_H,
+        memberH: K.CARD_MEMBER_H,
+        captionLine: K.CARD_CAPTION_LINE_H,
+        captionScale: 1,
+        iconBox: 20,
+        iconW: 28,
+        iconTop: 6,
+      };
+}
+
+/** Wrapped text of a styled item: at most `max` lines, the last ending in an ellipsis if cut. */
+function clampLines(texts: string[], max: number): string[] {
+  if (texts.length <= max) return texts;
+  const kept = texts.slice(0, max);
+  kept[max - 1] = `${kept[max - 1]}…`;
+  return kept;
+}
+
+function styledText(tile: LaneGridTile, m: ItemStyleMetrics, textMax: number) {
+  const labels = clampLines(
+    wrapText(tile.label, textMax, m.labelScale),
+    m.labelMaxLines,
+  );
+  const captions = tile.caption
+    ? clampLines(
+        wrapText(tile.caption, textMax, m.captionScale),
+        m.captionMaxLines,
+      )
+    : [];
+  const labelW = Math.max(0, ...labels.map((l) => twS(l, m.labelScale)));
+  const captionW = Math.max(0, ...captions.map((l) => twS(l, m.captionScale)));
+  // Font families differ slightly, especially short all-capital labels (SAP, RDBMS).
+  // Reserve a small glyph tolerance inside the column, not by consuming its padding.
+  const textW = Math.min(textMax, Math.max(labelW, captionW) + 8);
+  const textH =
+    Math.max(1, labels.length) * m.labelLine +
+    (captions.length ? m.captionGap + captions.length * m.captionLine : 0);
+  return { labels, captions, textW, textH };
+}
+
+const textMaxOf = (tile: LaneGridTile, m: ItemStyleMetrics) => {
+  const n = tile.itemSiblings ?? Infinity;
+  return n <= 4 ? m.wideText : n === 5 ? m.roomyText : m.maxText;
+};
+
+/** Intrinsic frame of a chip, tile or bullet in an icon-led item style. */
+function measureStyled(
+  tile: LaneGridTile,
+  m: ItemStyleMetrics,
+  size: LaneGridTileBox["size"],
+  badgesW: number,
+  inlineBadges: boolean,
+): { w: number; h: number } {
+  const { textW, textH } = styledText(tile, m, textMaxOf(tile, m));
+  const badgeRow = inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0;
+  const minW = size === "bullet" ? 0 : m.minW;
+  if (m.layout === "side") {
+    const iconW = tile.icon ? m.box + m.gap : 0;
+    return {
+      w: Math.max(
+        tile.minWidth ?? minW,
+        m.padX * 2 + iconW + Math.max(textW, inlineBadges ? badgesW : 0),
+      ),
+      h: Math.max(
+        tile.minHeight ?? 0,
+        m.padY * 2 + Math.max(tile.icon ? m.box : 0, textH + badgeRow),
+      ),
+    };
+  }
+  return {
+    w: Math.max(
+      tile.minWidth ?? minW,
+      m.padX * 2 + Math.max(textW, inlineBadges ? badgesW : 0),
+    ),
+    h: Math.max(
+      tile.minHeight ?? 0,
+      m.padY * 2 + (tile.icon ? m.box + m.gap : 0) + textH + badgeRow,
+    ),
+  };
+}
+
+type TextLinesFn = (
+  texts: string[],
+  x: number,
+  y: number,
+  width: number,
+  lineH: number,
+  centred: boolean,
+) => LaneGridTextLine[];
+
+/** The placed parts of a styled item in its (possibly stretched) frame; content is centred in it. */
+function placeStyled(
+  tile: LaneGridTile,
+  m: ItemStyleMetrics,
+  r: LaneGridRect,
+  textLines: TextLinesFn,
+) {
+  const badges = tile.badges ?? [];
+  const inline = tile.badgePlacement !== "above" && badges.length > 0;
+  const badgeRow = inline ? K.BADGE_ROW_GAP + K.BADGE_H : 0;
+  const badgesW =
+    sum(badges.map((b) => tw(b) + K.BADGE_PAD_X * 2)) +
+    Math.max(0, badges.length - 1) * K.BADGE_GAP;
+  const stack = m.layout === "stack";
+  const textMax = textMaxOf(tile, m);
+  const { labels, captions, textH } = styledText(tile, m, textMax);
+  const iconH = tile.icon ? m.box : 0;
+  let icon: LaneGridRect | null = null;
+  let caption: LaneGridRect | null = null;
+  let captionLines: LaneGridTextLine[] = [];
+  let label: LaneGridRect;
+  let lines: LaneGridTextLine[];
+  let badgeX: number;
+  let badgeY: number;
+  if (stack) {
+    const contentH = (iconH ? iconH + m.gap : 0) + textH + badgeRow;
+    let y = r.y + Math.max(m.padY, Math.floor((r.height - contentH) / 2));
+    const x = r.x + m.padX;
+    const width = r.width - m.padX * 2;
+    if (tile.icon) {
+      icon = rect(r.x + Math.floor((r.width - m.box) / 2), y, m.box, m.box);
+      y += m.box + m.gap;
+    }
+    label = rect(x, y, width, Math.max(1, labels.length) * m.labelLine);
+    lines = textLines(labels, x, y, width, m.labelLine, true);
+    y += label.height;
+    if (captions.length) {
+      y += m.captionGap;
+      caption = rect(x, y, width, captions.length * m.captionLine);
+      captionLines = textLines(captions, x, y, width, m.captionLine, true);
+      y += caption.height;
+    }
+    badgeX = r.x + Math.floor((r.width - badgesW) / 2);
+    badgeY = y + K.BADGE_ROW_GAP;
+  } else {
+    const contentH = Math.max(iconH, textH + badgeRow);
+    const top = r.y + Math.max(m.padY, Math.floor((r.height - contentH) / 2));
+    const x0 = r.x + m.padX;
+    if (tile.icon)
+      icon = rect(x0, top + Math.floor((contentH - m.box) / 2), m.box, m.box);
+    const x = x0 + (tile.icon ? m.box + m.gap : 0);
+    const width = Math.max(0, r.x + r.width - m.padX - x);
+    let y = top + Math.floor((contentH - textH - badgeRow) / 2);
+    label = rect(x, y, width, Math.max(1, labels.length) * m.labelLine);
+    lines = textLines(labels, x, y, width, m.labelLine, false);
+    y += label.height;
+    if (captions.length) {
+      y += m.captionGap;
+      caption = rect(x, y, width, captions.length * m.captionLine);
+      captionLines = textLines(captions, x, y, width, m.captionLine, false);
+      y += caption.height;
+    }
+    badgeX = x;
+    badgeY = y + K.BADGE_ROW_GAP;
+  }
+  return { icon, label, lines, caption, captionLines, badgeX, badgeY };
+}
+
+/** Intrinsic frame size of a tile and the clearance its above-badges need. */
+export function measureTile(tile: LaneGridTile): TileShape {
+  const size = tile.size ?? "tile";
+  const badges = tile.badges ?? [];
+  const above = tile.badgePlacement === "above";
+  const inlineBadges = !above && badges.length > 0;
+  const badgesW =
+    sum(badges.map((b) => tw(b) + K.BADGE_PAD_X * 2)) +
+    Math.max(0, badges.length - 1) * K.BADGE_GAP;
+  let w: number;
+  let h: number;
+  const styled = itemMetricsOf(tile.itemStyle);
+  if (size === "card") {
+    const c = cardParams(styled);
+    const labels = [tile.label, ...(tile.members ?? []).map((m) => m.label)];
+    const needed = styled
+      ? Math.max(
+          twS(tile.label, styled.cardTitleScale) +
+            c.pad * 2 +
+            (tile.icon ? styled.cardIconW : 0) +
+            8,
+          ...(tile.members ?? []).map(
+            (m) =>
+              twS(m.label, styled.cardMemberScale) +
+              c.pad * 2 +
+              styled.cardMemberIcon +
+              16,
+          ),
+        )
+      : widest(labels) + K.CARD_CHROME_X;
+    w = snap(
+      Math.max(
+        tile.minWidth ?? styled?.cardMinW ?? K.CARD_MIN_W,
+        Math.min(styled?.cardMaxW ?? K.CARD_MAX_W, needed),
+      ),
+      K.CARD_SNAP,
+    );
+    if (inlineBadges) w = Math.max(w, snap(badgesW + c.pad * 2, K.CARD_SNAP));
+    const captionLines = tile.caption
+      ? wrapText(tile.caption, w - c.pad * 2, c.captionScale).length
+      : 0;
+    h = Math.max(
+      tile.minHeight ?? c.headerH + c.pad * 2,
+      c.headerH +
+        (styled && (tile.members?.length || tile.caption) ? 8 : 0) +
+        (tile.members?.length ?? 0) * c.memberH +
+        (captionLines ? K.CAPTION_GAP + captionLines * c.captionLine : 0) +
+        (inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0) +
+        c.pad * 2,
+    );
+  } else if (styled) {
+    const shape = measureStyled(tile, styled, size, badgesW, inlineBadges);
+    w = shape.w;
+    h = shape.h;
+  } else if (size === "chip") {
+    w = Math.max(
+      tile.minWidth ?? 48,
+      K.CHIP_PAD_X * 2 +
+        (tile.icon ? K.CHIP_ICON + K.CHIP_ICON_GAP : 0) +
+        tw(tile.label) +
+        (inlineBadges ? K.CHIP_ICON_GAP + badgesW : 0),
+    );
+    h = Math.max(tile.minHeight ?? K.CHIP_H, K.CHIP_H);
+  } else if (size === "bullet") {
+    const lines = wrapText(tile.label, K.BULLET_MAX_TEXT);
+    const captions = tile.caption
+      ? wrapText(tile.caption, K.BULLET_MAX_TEXT)
+      : [];
+    w = Math.max(
+      tile.minWidth ?? 0,
+      K.BULLET_INDENT + Math.max(widest(lines), widest(captions)),
+      inlineBadges ? K.BULLET_INDENT + badgesW : 0,
+    );
+    h = Math.max(
+      tile.minHeight ?? 0,
+      Math.max(1, lines.length) * K.BULLET_LINE_H +
+        captions.length * K.TILE_CAPTION_LINE_H +
+        (inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0) +
+        K.BULLET_TAIL,
+    );
+  } else {
+    const inner = K.TILE_MAX_W - K.TILE_PAD * 2;
+    const lines = wrapText(tile.label, inner);
+    const captions = tile.caption ? wrapText(tile.caption, inner) : [];
+    w = Math.max(
+      Math.max(
+        tile.minWidth ?? K.TILE_MIN_W,
+        Math.min(
+          K.TILE_MAX_W,
+          Math.max(widest(lines), widest(captions)) + K.TILE_PAD * 2,
+        ),
+      ),
+      inlineBadges ? badgesW + K.TILE_PAD * 2 : 0,
+    );
+    h = Math.max(
+      tile.minHeight ?? 0,
+      K.TILE_PAD * 2 +
+        (tile.icon ? K.TILE_ICON + K.TILE_ICON_GAP : 0) +
+        Math.max(1, lines.length) * K.TILE_LINE_H +
+        (captions.length
+          ? K.CAPTION_GAP + captions.length * K.TILE_CAPTION_LINE_H
+          : 0) +
+        (inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0),
+    );
+  }
+  const shape = {
+    w,
+    h,
+    above:
+      above && badges.length
+        ? badges.length * K.ABOVE_BADGE_ROW + K.ABOVE_BADGE_GAP
+        : 0,
+  };
+  return shape;
+}
+
+/** Frame, icon, label lines, caption, member rows and badges of a tile placed in `outer`. */
+export function placeTile(
+  tile: LaneGridTile,
+  outer: LaneGridRect,
+  parent: string,
+  position: number,
+  extra: number,
+  shape: TileShape,
+): LaneGridTileBox {
+  const size = tile.size ?? "tile";
+  const top = outer.y + extra + shape.above;
+  const r = rect(outer.x, top, outer.width, outer.height - extra - shape.above);
+  const badgeLabels = tile.badges ?? [];
+  const above = tile.badgePlacement === "above";
+  let icon: LaneGridRect | null = null;
+  let label: LaneGridRect;
+  let lines: LaneGridTextLine[];
+  let caption: LaneGridRect | null = null;
+  let captionLines: LaneGridTextLine[] = [];
+  const members: LaneGridTileBox["members"] = [];
+  let badgeY = 0;
+  let badgeX = 0;
+  const textLines = (
+    texts: string[],
+    x: number,
+    y: number,
+    width: number,
+    lineH: number,
+    centred: boolean,
+  ) =>
+    texts.map((text, k) => {
+      const w = Math.min(width, tw(text));
+      return {
+        text,
+        rect: rect(
+          centred ? x + Math.floor((width - w) / 2) : x,
+          y + k * lineH,
+          w,
+          lineH,
+        ),
+      };
+    });
+  const styled = itemMetricsOf(tile.itemStyle);
+  if (size === "card") {
+    const c = cardParams(styled);
+    const inner = r.width - c.pad * 2;
+    const iconW = tile.icon ? c.iconW : 0;
+    // Cards use one left-aligned content column in every item style.
+    const startX = r.x + c.pad;
+    if (tile.icon)
+      icon = rect(startX, r.y + c.pad + c.iconTop, c.iconBox, c.iconBox);
+    label = rect(startX + iconW, r.y + c.pad, inner - iconW, c.headerH);
+    lines = [{ text: tile.label, rect: label }];
+    let y =
+      label.y +
+      c.headerH +
+      (styled && (tile.members?.length || tile.caption) ? 8 : 0);
+    for (const m of tile.members ?? []) {
+      members.push({
+        id: m.id,
+        label: m.label,
+        rect: rect(r.x + c.pad, y, inner, c.memberH),
+      });
+      y += c.memberH;
+    }
+    if (tile.caption) {
+      // An icon-led card wraps its caption at its final width (never narrower than the measured
+      // one, so it needs no more lines than the height allows); classic keeps its measured wrap.
+      const texts = wrapText(
+        tile.caption,
+        styled ? inner : shape.w - c.pad * 2,
+        c.captionScale,
+      );
+      y += K.CAPTION_GAP;
+      caption = rect(r.x + c.pad, y, inner, texts.length * c.captionLine);
+      captionLines = textLines(
+        texts,
+        caption.x,
+        y,
+        inner,
+        c.captionLine,
+        false,
+      );
+      y += caption.height;
+    }
+    badgeX = r.x + c.pad;
+    badgeY = y + K.BADGE_ROW_GAP;
+  } else if (styled) {
+    const placed = placeStyled(tile, styled, r, textLines);
+    icon = placed.icon;
+    label = placed.label;
+    lines = placed.lines;
+    caption = placed.caption;
+    captionLines = placed.captionLines;
+    badgeX = placed.badgeX;
+    badgeY = placed.badgeY;
+  } else if (size === "chip") {
+    let x = r.x + K.CHIP_PAD_X;
+    const y = r.y + Math.floor((r.height - K.BADGE_H) / 2);
+    if (tile.icon) {
+      icon = rect(
+        x,
+        r.y + Math.floor((r.height - K.CHIP_ICON) / 2),
+        K.CHIP_ICON,
+        K.CHIP_ICON,
+      );
+      x += K.CHIP_ICON + K.CHIP_ICON_GAP;
+    }
+    label = rect(x, y, tw(tile.label), K.BADGE_H);
+    lines = [{ text: tile.label, rect: label }];
+    badgeX = label.x + label.width + K.CHIP_ICON_GAP;
+    badgeY = y;
+  } else if (size === "bullet") {
+    const texts = wrapText(tile.label, K.BULLET_MAX_TEXT);
+    icon = tile.icon ? rect(r.x, r.y + 4, 12, 12) : rect(r.x, r.y + 7, 6, 6);
+    const x = r.x + K.BULLET_INDENT;
+    const width = r.width - K.BULLET_INDENT;
+    label = rect(x, r.y, width, Math.max(1, texts.length) * K.BULLET_LINE_H);
+    lines = textLines(texts, x, r.y, width, K.BULLET_LINE_H, false);
+    let y = label.y + label.height;
+    if (tile.caption) {
+      const caps = wrapText(tile.caption, K.BULLET_MAX_TEXT);
+      caption = rect(x, y, width, caps.length * K.TILE_CAPTION_LINE_H);
+      captionLines = textLines(caps, x, y, width, K.TILE_CAPTION_LINE_H, false);
+      y += caption.height;
+    }
+    badgeX = x;
+    badgeY = y + K.BADGE_ROW_GAP;
+  } else {
+    const inner = r.width - K.TILE_PAD * 2;
+    const x = r.x + K.TILE_PAD;
+    let y = r.y + K.TILE_PAD;
+    if (tile.icon) {
+      icon = rect(
+        r.x + Math.floor((r.width - K.TILE_ICON) / 2),
+        y,
+        K.TILE_ICON,
+        K.TILE_ICON,
+      );
+      y += K.TILE_ICON + K.TILE_ICON_GAP;
+    }
+    const texts = wrapText(tile.label, K.TILE_MAX_W - K.TILE_PAD * 2);
+    label = rect(x, y, inner, Math.max(1, texts.length) * K.TILE_LINE_H);
+    lines = textLines(texts, x, y, inner, K.TILE_LINE_H, true);
+    y += label.height;
+    if (tile.caption) {
+      const caps = wrapText(tile.caption, K.TILE_MAX_W - K.TILE_PAD * 2);
+      y += K.CAPTION_GAP;
+      caption = rect(x, y, inner, caps.length * K.TILE_CAPTION_LINE_H);
+      captionLines = textLines(caps, x, y, inner, K.TILE_CAPTION_LINE_H, true);
+      y += caption.height;
+    }
+    badgeX = x;
+    badgeY = y + K.BADGE_ROW_GAP;
+  }
+  const badgeBoxes: LaneGridTileBox["badges"] = [];
+  if (above) {
+    badgeLabels.forEach((text, k) => {
+      const w = tw(text) + K.BADGE_PAD_X * 2;
+      badgeBoxes.push({
+        label: text,
+        rect: rect(
+          r.x + r.width - K.ABOVE_BADGE_INSET - w,
+          r.y -
+            K.ABOVE_BADGE_GAP -
+            (badgeLabels.length - k) * K.ABOVE_BADGE_ROW +
+            K.BADGE_GAP,
+          w,
+          K.BADGE_H,
+        ),
+      });
+    });
+  } else {
+    let x = badgeX;
+    for (const text of badgeLabels) {
+      const w = tw(text) + K.BADGE_PAD_X * 2;
+      badgeBoxes.push({ label: text, rect: rect(x, badgeY, w, K.BADGE_H) });
+      x += w + K.BADGE_GAP;
+    }
+  }
+  return {
+    id: tile.id,
+    size,
+    parent,
+    index: position,
+    rect: r,
+    outer: rect(outer.x, outer.y + extra, outer.width, outer.height - extra),
+    icon,
+    label,
+    lines,
+    caption,
+    captionLines,
+    members,
+    badges: badgeBoxes,
+    badgePlacement: above ? "above" : "inline",
+    slot: tile.slot ?? null,
+  };
+}

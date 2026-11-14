@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+lanes:
+  - { id: team, title: Team }
+  - { id: team, title: Second team }
+steps:
+  - { id: review, title: Review, lane: team }
+  - { id: team, title: A step named like a lane, lane: team }
+  - { title: Review, lane: team }
+  - { id: ship, title: Ship, lane: team }
+next:
+  - { id: review, from: review, to: ship }
+  - review -> ship
+notes:
+  - { at: ghost, text: Nothing here. }
+story:
+  steps:
+    - title: Walk
+      targets: [team, review-2, review->ship, nobody]
+      callouts:
+        - { at: review->ship, text: An edge is not a callout target. }
+# expect: duplicate-id @ 6:11
+# expect: duplicate-id @ 9:11
+# expect: duplicate-id @ 13:11
+# expect: unknown-note-target @ 16:11
+# expect: unknown-story-target @ 20:47
+# expect: unknown-story-target @ 22:17

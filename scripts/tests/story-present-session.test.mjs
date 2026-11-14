@@ -1,0 +1,458 @@
+/**
+ * DG-291: what a presenter session writes to the address and the tab's saved story session
+ * (src/story-player/present/presenter-session.ts). A scene still entering when the presenter
+ * pressed End or left finishes afterwards, and a canvas can move its beat late: none of that may
+ * put `&present` back in an address that has moved on, or the session End cleared. A reload or a
+ * copied link would reopen Present.
+ *
+ * Run: node --test scripts/tests/story-present-session.test.mjs
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { runnerImport } from "vite";
+
+const SESSION = "11111111-1111-4111-8111-111111111111";
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const {
+  NO_CAPABILITIES,
+  createPresenterSession,
+  forgetPresentationSession,
+  setStorageAccount,
+  storySessionKey,
+} = (
+  await runnerImport(`${root}tests/story-player/present-session-entry.ts`, {
+    root,
+    configFile: false,
+    logLevel: "error",
+  })
+).module;
+
+const manifest = JSON.parse(
+  readFileSync(
+    `${root}tests/fixtures/stories/nav/concept.manifest.json`,
+    "utf8",
+  ),
+);
+const STORY_PAGE = `#story/${manifest.story}`;
+const PRESENTING = `${STORY_PAGE}&present`;
+const FIRST_SCENE = `${STORY_PAGE}/s-open&present&session=${SESSION}`;
+const ACCOUNT = { tenantId: "t", id: "u" };
+const SAVED = storySessionKey(
+  manifest.story,
+  `${ACCOUNT.tenantId}:${ACCOUNT.id}`,
+  SESSION,
+);
+
+setStorageAccount(ACCOUNT);
+
+/** A hosted tab at `&present`, with a session whose scenes in `held` load only when released. */
+function presenter({
+  held = [],
+  existingDom,
+  sessionId = SESSION,
+  beats = false,
+  rehearse = false,
+} = {}) {
+  const dom =
+    existingDom ??
+    new JSDOM("<!doctype html><body></body>", {
+      url: `https://atlas.test/${PRESENTING}`,
+    });
+  globalThis.window = dom.window;
+  globalThis.sessionStorage = dom.window.sessionStorage;
+  if (!existingDom) forgetPresentationSession(sessionId);
+  const gates = new Map(
+    held.map((key) => {
+      let release;
+      const gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      let begin;
+      const begun = new Promise((resolve) => {
+        begin = resolve;
+      });
+      return [key, { gate, release, begin, begun }];
+    }),
+  );
+  const pauses = [];
+  const frames = [];
+  const session = createPresenterSession({
+    manifest,
+    sessionId,
+    rehearse,
+    document: dom.window.document,
+    hash: dom.window.location.hash,
+    adapterFor: (scene) => ({
+      capabilities: { ...NO_CAPABILITIES, beats },
+      ...(beats
+        ? { beats: { count: () => 3, current: () => 0, goTo() {} } }
+        : {}),
+      load: () => {
+        gates.get(scene.id)?.begin();
+        return gates.get(scene.id)?.gate ?? Promise.resolve();
+      },
+      render() {},
+      focus() {},
+      pause() {
+        pauses.push(scene.id);
+      },
+      dispose() {},
+      staticFallback: () => null,
+      accessibleDescription: () => scene.id,
+    }),
+    channel: {
+      now: () => 0,
+      setInterval: () => 0,
+      clearInterval() {},
+      id: () => `tab-${Math.random()}`,
+      open: () => {
+        const port = new BroadcastChannel(`present-session-${Math.random()}`);
+        port.unref();
+        const post = port.postMessage.bind(port);
+        port.postMessage = (message) => {
+          if (message.type === "state") frames.push(message);
+          post(message);
+        };
+        return port;
+      },
+    },
+  });
+  return {
+    dom,
+    session,
+    pauses,
+    frames,
+    release: (key) => gates.get(key).release(),
+    loading: (key) => gates.get(key).begun,
+    hash: () => dom.window.location.hash,
+    /** Close: `closeToStoryPage` moves the address, then the page disposes the session. */
+    close() {
+      dom.window.location.hash = STORY_PAGE;
+      session.dispose();
+    },
+    saved: () => dom.window.sessionStorage.getItem(SAVED),
+  };
+}
+
+/** Everything a released scene runs has finished once a timer has passed. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 15));
+
+test("a live session writes the scene to the address and the tab's saved session", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  assert.equal(tab.hash(), FIRST_SCENE);
+  assert.ok(tab.saved());
+  tab.session.dispose();
+});
+
+test("a first scene that finishes entering after End and Close writes nothing back", async () => {
+  const tab = presenter({ held: ["s-open"] });
+  const started = tab.session.start();
+  await tab.loading("s-open");
+  tab.session.end();
+  tab.close();
+  tab.release("s-open");
+  await started;
+  await settled();
+  assert.equal(tab.hash(), STORY_PAGE);
+  assert.equal(tab.saved(), null);
+});
+
+test("a first scene that finishes entering after End alone leaves the address and saves nothing", async () => {
+  const tab = presenter({ held: ["s-open"] });
+  const started = tab.session.start();
+  await tab.loading("s-open");
+  tab.session.end();
+  tab.release("s-open");
+  await started;
+  await settled();
+  assert.equal(tab.hash(), PRESENTING);
+  assert.equal(tab.saved(), null);
+  assert.equal(tab.session.snapshot().ended, true);
+  tab.session.dispose();
+});
+
+test("a first scene that finishes entering after the page left, with no End, writes nothing", async () => {
+  const tab = presenter({ held: ["s-open"] });
+  const started = tab.session.start();
+  await tab.loading("s-open");
+  tab.close();
+  tab.release("s-open");
+  await started;
+  await settled();
+  assert.equal(tab.hash(), STORY_PAGE);
+  assert.equal(tab.saved(), null);
+});
+
+test("a step already entering its scene when the page left writes nothing", async () => {
+  const tab = presenter({ held: ["s-value"] });
+  await tab.session.start();
+  const stepping = tab.session.show("s-value");
+  await settled();
+  sessionStorage.clear();
+  tab.close();
+  tab.release("s-value");
+  await stepping;
+  await settled();
+  assert.equal(tab.hash(), STORY_PAGE);
+  assert.equal(tab.saved(), null);
+});
+
+test("a beat a scene moves after the page left writes nothing", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  sessionStorage.clear();
+  tab.close();
+  tab.session.sceneBeat(1);
+  assert.equal(tab.hash(), STORY_PAGE);
+  assert.equal(tab.saved(), null);
+});
+
+test("a beat a scene moves after End writes nothing back", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  tab.session.end();
+  assert.equal(tab.saved(), null, "End clears the saved session");
+  const address = tab.hash();
+  tab.session.sceneBeat(1);
+  assert.equal(tab.hash(), address);
+  assert.equal(tab.saved(), null);
+  tab.session.dispose();
+});
+
+test("a beat a live scene moves still reaches the address", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  tab.session.sceneBeat(1);
+  assert.equal(tab.hash(), `${STORY_PAGE}/s-open/1&present&session=${SESSION}`);
+  tab.session.dispose();
+});
+
+test("pointer movement leaves navigation and persistence untouched; boundaries reset it", async () => {
+  const tab = presenter();
+  const session = tab.session;
+  await session.start();
+  const point = { x: 0.3, y: 0.7, color: "#00aa66" };
+  const before = session.snapshot();
+  const saved = tab.saved();
+  const hash = tab.hash();
+  let resets = 0;
+  const unsubscribe = session.onPointerReset(() => resets++);
+  for (let i = 0; i < 20; i++) assert.equal(session.pointer(point), true);
+  assert.equal(session.snapshot(), before);
+  assert.equal(tab.saved(), saved);
+  assert.equal(tab.hash(), hash);
+  session.sceneBeat(1);
+  assert.ok(resets > 0, "a native build clears the held marker");
+  const afterBeat = resets;
+  const step = session.continue();
+  assert.ok(
+    resets > afterBeat,
+    "navigation clears synchronously before awaiting the adapter",
+  );
+  await step;
+  session.toggleBlank();
+  assert.equal(session.pointer(point), false);
+  session.toggleBlank();
+  assert.equal(session.pointer(point), true);
+  session.end();
+  assert.equal(session.pointer(point), false);
+  unsubscribe();
+  tab.close();
+});
+
+test("one presentation reload restores its own route history and blank state", async () => {
+  const first = presenter();
+  await first.session.start();
+  await first.session.continue();
+  const before = first.session.snapshot().state;
+  first.session.toggleBlank();
+  assert.equal(first.session.snapshot().blank, true);
+  first.session.dispose();
+  const reload = presenter({ existingDom: first.dom });
+  try {
+    await reload.session.start();
+    assert.equal(reload.session.snapshot().blank, true);
+    assert.equal(
+      reload.pauses.at(-1),
+      before.node,
+      "reload pauses the prepared scene behind waiting",
+    );
+    assert.deepEqual(
+      reload.session.coverage(),
+      [],
+      "reload does not count a hidden scene as shown",
+    );
+    assert.deepEqual(reload.session.snapshot().state, before);
+    await reload.session.continue();
+    assert.equal(
+      reload.session.snapshot().blank,
+      true,
+      "navigation stays private after reload",
+    );
+    reload.session.toggleBlank();
+    assert.equal(reload.session.snapshot().blank, false);
+  } finally {
+    reload.session.dispose();
+  }
+  const independent = presenter({
+    existingDom: first.dom,
+    sessionId: "22222222-2222-4222-8222-222222222222",
+  });
+  try {
+    await independent.session.start();
+    assert.equal(independent.session.snapshot().blank, false);
+    assert.deepEqual(independent.session.snapshot().state.history, []);
+  } finally {
+    independent.session.dispose();
+  }
+});
+
+test("changing account stops the old presentation and its transport", async () => {
+  const tab = presenter();
+  try {
+    await tab.session.start();
+    setStorageAccount({ tenantId: "t", id: "other" });
+    assert.equal(tab.session.snapshot().unavailable, true);
+    const scene = tab.session.snapshot().state.node;
+    await tab.session.continue();
+    assert.equal(tab.session.snapshot().state.node, scene);
+    assert.equal(
+      tab.session.pointer({ x: 0.5, y: 0.5, color: "#000000" }),
+      false,
+    );
+  } finally {
+    tab.session.dispose();
+    setStorageAccount(ACCOUNT);
+  }
+});
+
+test("a scene finishing after an account switch cannot resurrect navigation or write into the new account", async () => {
+  const tab = presenter({ held: ["s-open"] });
+  const starting = tab.session.start();
+  await tab.loading("s-open");
+  setStorageAccount({ tenantId: "t", id: "other" });
+  tab.dom.window.location.hash = "#home";
+  tab.release("s-open");
+  await starting;
+  tab.session.sceneBeat(1);
+  assert.equal(tab.hash(), "#home");
+  assert.equal(tab.session.snapshot().unavailable, true);
+  const newKey = storySessionKey(manifest.story, "t:other", SESSION);
+  assert.equal(tab.dom.window.sessionStorage.getItem(newKey), null);
+  assert.equal(tab.dom.window.sessionStorage.getItem(SAVED), null);
+  tab.session.dispose();
+  setStorageAccount(ACCOUNT);
+});
+
+for (const rehearse of [false, true]) {
+  test(`an early Continue waits for native beats during ${rehearse ? "rehearsal" : "presentation"} startup`, async () => {
+    const tab = presenter({ held: ["s-open"], beats: true, rehearse });
+    const started = tab.session.start();
+    const loading = tab.session.snapshot().busy;
+    const continued = tab.session.continue();
+    try {
+      await settled();
+      assert.equal(
+        tab.session.snapshot().state.node,
+        "s-open",
+        "loading must not skip the opening scene",
+      );
+      tab.release("s-open");
+      await Promise.all([started, continued]);
+      assert.equal(tab.session.snapshot().state.node, "s-open");
+      assert.equal(
+        tab.session.snapshot().state.beat,
+        1,
+        "the queued action reveals the first native fragment",
+      );
+      assert.equal(
+        loading,
+        true,
+        "navigation controls are disabled while loading",
+      );
+      assert.equal(tab.session.snapshot().busy, false);
+    } finally {
+      tab.release("s-open");
+      tab.session.dispose();
+    }
+  });
+}
+test("waiting stays active through private navigation and resumes only on an explicit toggle", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  tab.session.toggleBlank();
+  const heldFrames = tab.frames.length;
+  const covered = tab.session.coverage();
+  await tab.session.show("s-value");
+  await tab.session.back();
+  await tab.session.show("s-evidence");
+  assert.equal(tab.session.snapshot().state.node, "s-evidence");
+  assert.equal(tab.session.snapshot().blank, true);
+  assert.ok(tab.frames.slice(heldFrames).every((frame) => frame.blank));
+  assert.equal(
+    tab.pauses.at(-1),
+    "s-evidence",
+    "the prepared media scene is paused",
+  );
+  assert.deepEqual(
+    tab.session.coverage(),
+    covered,
+    "private scenes are not recorded as shown",
+  );
+  tab.session.toggleBlank();
+  assert.equal(tab.session.snapshot().blank, false);
+  assert.equal(tab.frames.at(-1).blank, false);
+  assert.equal(tab.frames.at(-1).sceneId, "s-evidence");
+  assert.equal(tab.session.coverage().at(-1).node, "s-evidence");
+  tab.session.dispose();
+});
+
+test("waiting enabled while the selected scene loads pauses it before publishing its frame", async () => {
+  const tab = presenter({ held: ["s-evidence"] });
+  await tab.session.start();
+  const navigating = tab.session.show("s-evidence");
+  await settled();
+  tab.session.toggleBlank();
+  const heldFrames = tab.frames.length;
+  tab.release("s-evidence");
+  await navigating;
+  assert.equal(tab.session.snapshot().blank, true);
+  assert.equal(tab.pauses.at(-1), "s-evidence");
+  assert.ok(tab.frames.slice(heldFrames).every((frame) => frame.blank));
+  tab.session.dispose();
+});
+
+test("waiting enabled while the initial scene loads pauses the finished scene too", async () => {
+  const tab = presenter({ held: ["s-open"] });
+  const starting = tab.session.start();
+  await tab.loading("s-open");
+  tab.session.toggleBlank();
+  tab.release("s-open");
+  await starting;
+  assert.equal(tab.session.snapshot().blank, true);
+  assert.equal(tab.pauses.at(-1), "s-open");
+  assert.equal(tab.frames.at(-1).blank, true);
+  assert.deepEqual(tab.session.coverage(), []);
+  tab.session.dispose();
+});
+
+test("explicit resume during a queued private navigation shows the prepared scene when ready", async () => {
+  const tab = presenter({ held: ["s-evidence"] });
+  await tab.session.start();
+  tab.session.toggleBlank();
+  const navigating = tab.session.show("s-evidence");
+  await settled();
+  assert.equal(tab.session.snapshot().blank, true);
+  tab.session.toggleBlank();
+  assert.equal(tab.frames.at(-1).blank, false);
+  tab.release("s-evidence");
+  await navigating;
+  assert.equal(tab.session.snapshot().blank, false);
+  assert.equal(tab.frames.at(-1).sceneId, "s-evidence");
+  assert.equal(tab.frames.at(-1).blank, false);
+  tab.session.dispose();
+});

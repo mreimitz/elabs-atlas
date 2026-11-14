@@ -1,0 +1,758 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import {
+  API_KEY_ENVIRONMENT,
+  CURSOR_ENVIRONMENT,
+  IDENTITY_ENVIRONMENT,
+  MCP_ENVIRONMENT,
+  PRINCIPAL_SEARCH_ENVIRONMENT,
+  STORE_ENVIRONMENT,
+} from "../../server/managed/config.mjs";
+
+/**
+ * Static checks of the deployment definitions against the runtime and the
+ * contract (docs/managed-deployment.md). They need no Azure, Bicep or
+ * GitHub tooling; `pnpm infra:lint` compiles and lints with the real tools.
+ */
+
+const read = (path) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const main = read("infra/azure/main.bicep");
+const jobs = read("infra/azure/modules/jobs.bicep");
+const app = read("infra/azure/modules/app.bicep");
+const workflow = read(".github/workflows/release.yml");
+const rollout = read("scripts/deploy/rollout.sh");
+const contract = read("docs/managed-deployment.md");
+const example = JSON.parse(read("infra/azure/main.parameters.example.json"));
+
+const envNames = (text) =>
+  new Set([...text.matchAll(/name: '(ATLAS_[A-Z_]+)'/g)].map((m) => m[1]));
+// The text from `start` (an opening line, with its indentation) to the
+// closing brace or bracket at the same indentation.
+const block = (close) => (text, start) => {
+  const from = text.indexOf(start);
+  assert.ok(from >= 0, start);
+  const to = text.indexOf(`\n${start.match(/^ */)[0]}${close}`, from);
+  assert.ok(to > from, start);
+  return text.slice(from, to);
+};
+const objectBlock = block("}");
+const arrayBlock = block("]");
+const count = (text, pattern) => [...text.matchAll(pattern)].length;
+
+// Every Bicep file, keyed by its path below infra/azure/.
+const infra = Object.fromEntries(
+  [
+    "main.bicep",
+    ...readdirSync(new URL("../../infra/azure/modules/", import.meta.url))
+      .filter((name) => name.endsWith(".bicep"))
+      .map((name) => `modules/${name}`),
+  ].map((path) => [path, read(`infra/azure/${path}`)]),
+);
+
+// Top-level `resource` and `module` declarations with their full text, up to
+// the closing brace or bracket in column 0.
+const declarations = (text) =>
+  [
+    ...text.matchAll(
+      /^(resource|module) (\w+) '([^'@]+)(?:@[^']+)?'( existing)? = /gm,
+    ),
+  ].map((m) => {
+    const end = text.slice(m.index).search(/\n[}\]]\n/);
+    assert.ok(end > 0, m[2]);
+    return {
+      kind: m[1],
+      symbol: m[2],
+      type: m[3],
+      existing: Boolean(m[4]),
+      body: text.slice(m.index, m.index + end + 2),
+    };
+  });
+const declaration = (text, symbol) => {
+  const found = declarations(text).filter((d) => d.symbol === symbol);
+  assert.equal(found.length, 1, symbol);
+  return found[0];
+};
+
+// Built-in role definitions by ID. Only the first five may be assigned; the
+// others are named so that a failure says what was added.
+const ROLE_NAMES = {
+  "4633458b-17de-408a-b874-0445c86b69e6": "Key Vault Secrets User",
+  "b86a8fe4-44ce-4948-aee5-eccb2c155cd7": "Key Vault Secrets Officer",
+  "7f951dda-4ed3-4680-a7ca-43fe172d538d": "AcrPull",
+  "8311e382-0749-4cb8-b61a-304f252e45ec": "AcrPush",
+  "b24988ac-6180-42a0-ab88-20f7382dd24c": "Contributor",
+  "00482a5a-887f-4fb3-b363-3b7fe8e74483": "Key Vault Administrator",
+  "21090545-7ca7-4776-b22c-e363652d74d2": "Key Vault Reader",
+  "8b54135c-b56d-4d72-a534-26097cfdc8d8": "Key Vault Data Access Administrator",
+  "8e3af657-a8ff-443c-a75c-2fe8c4bcb635": "Owner",
+  "18d7d88d-d35e-4fb5-a5c3-7773c4a72d9d": "User Access Administrator",
+};
+
+// Every role assignment in every Bicep file: the resource type of its scope,
+// its role and its principal expression.
+const roleAssignments = () =>
+  Object.entries(infra).flatMap(([file, text]) => {
+    const decls = declarations(text);
+    const types = new Map(
+      decls.filter((d) => d.kind === "resource").map((d) => [d.symbol, d.type]),
+    );
+    const roles = new Map(
+      [
+        ...text.matchAll(
+          /^var (\w+) = subscriptionResourceId\('Microsoft\.Authorization\/roleDefinitions', '([0-9a-f-]{36})'\)$/gm,
+        ),
+      ].map((m) => [m[1], m[2]]),
+    );
+    // No role definition is referenced in any other form.
+    assert.equal(count(text, /roleDefinitions/g), roles.size, file);
+    const assignments = decls.filter(
+      (d) => d.type === "Microsoft.Authorization/roleAssignments",
+    );
+    assert.equal(
+      count(text, /Microsoft\.Authorization\/roleAssignments/g),
+      assignments.length,
+      file,
+    );
+    return assignments.map((d) => {
+      const scope = d.body.match(/^ +scope: (\w+)(?:\[\w+\])?$/m)?.[1];
+      const role = roles.get(d.body.match(/roleDefinitionId: (\w+)/)?.[1]);
+      return {
+        file,
+        symbol: d.symbol,
+        scope: scope ? types.get(scope) : "resourceGroup",
+        role: ROLE_NAMES[role] ?? `unknown role ${role}`,
+        principal: d.body.match(/principalId: (\w+)/)?.[1],
+      };
+    });
+  });
+
+// Who may read which Key Vault secret: each workload exactly the secrets it
+// uses. Changing a workload's secrets changes this table on purpose.
+const SECRET_ACCESS = {
+  "id-<p>-app": {
+    workloads: ["atlas"],
+    secrets: [
+      "atlas-api-key-pepper",
+      "atlas-cursor-keys",
+      "atlas-database-url",
+      "atlas-entra-client-secret",
+    ],
+  },
+  "id-<p>-db-roles": {
+    workloads: ["atlas-db-roles", "atlas-db-roles-init"],
+    secrets: [
+      "atlas-db-admin-url",
+      "atlas-db-backup-password",
+      "atlas-db-migrator-password",
+      "atlas-db-runtime-password",
+    ],
+  },
+  "id-<p>-migrate": {
+    workloads: ["atlas-migrate"],
+    secrets: ["atlas-migration-database-url"],
+  },
+  "id-<p>-admin": {
+    workloads: ["atlas-admin"],
+    secrets: ["atlas-database-url", "atlas-entra-client-secret"],
+  },
+  "id-<p>-backup": {
+    workloads: ["atlas-backup"],
+    secrets: [
+      "atlas-backup-database-url",
+      "atlas-backup-git-ssh-key",
+      "atlas-backup-git-url",
+    ],
+  },
+};
+
+test("the app receives every runtime variable, secrets only by reference; hosted MCP and people search on by default", () => {
+  const names = envNames(main);
+  for (const name of [
+    ...STORE_ENVIRONMENT,
+    ...IDENTITY_ENVIRONMENT,
+    CURSOR_ENVIRONMENT,
+    API_KEY_ENVIRONMENT,
+    PRINCIPAL_SEARCH_ENVIRONMENT,
+    "ATLAS_RELEASE_VERSION",
+    "ATLAS_RELEASE_COMMIT",
+  ])
+    assert.ok(names.has(name), name);
+  // Owner decision 2026-10-05: both switches are parameters that default to
+  // on in deployments (the server itself still treats a missing value as off).
+  assert.ok(names.has(MCP_ENVIRONMENT));
+  assert.match(main, /param mcpEnabled bool = true/);
+  assert.match(
+    main,
+    /name: 'ATLAS_MCP_ENABLED', value: mcpEnabled \? 'true' : 'false'/,
+  );
+  for (const name of [
+    "ATLAS_DATABASE_URL",
+    "ATLAS_ENTRA_CLIENT_SECRET",
+    "ATLAS_CURSOR_KEYS",
+    "ATLAS_API_KEY_PEPPER",
+  ])
+    assert.match(main, new RegExp(`name: '${name}', secretRef: '[a-z-]+'`));
+  assert.match(main, /name: 'ATLAS_DATABASE_TLS', value: 'verify'/);
+  assert.match(main, /principalSearchEnabled \? 'true' : 'false'/);
+  assert.match(main, /param principalSearchEnabled bool = true/);
+});
+
+test("the app: multiple revisions, HTTPS ingress on 8080, liveness-only platform probes, one replica by default", () => {
+  assert.match(app, /activeRevisionsMode: 'Multiple'/);
+  assert.match(app, /targetPort: 8080/);
+  assert.match(app, /allowInsecure: false/);
+  assert.match(app, /external: true/);
+  assert.match(app, /name: 'atlas'\n/);
+  // Every platform probe is process liveness: /health/ready calls Entra and
+  // Graph, and with one replica an outage there would take the whole site out
+  // of rotation despite the decided read-only grace (G-REVOCATION).
+  for (const [type, path] of [
+    ["Liveness", "/health/live"],
+    ["Readiness", "/health/live"],
+    ["Startup", "/health/live"],
+  ])
+    assert.match(
+      app,
+      new RegExp(`type: '${type}'\\s+httpGet: \\{\\s+path: '${path}'`),
+      type,
+    );
+  assert.doesNotMatch(app, /path: '\/health\/ready'/);
+  // The release still switches traffic only after /health/ready answers 200
+  // on the new revision's own FQDN.
+  assert.match(
+    rollout,
+    /status="\$\(http_status GET "https:\/\/\$\{fqdn\}\/health\/ready"/,
+  );
+  assert.match(rollout, /\[\[ "\$\{status\}" == "200" \]\] && break/);
+  assert.match(app, /minReplicas: 1/);
+  assert.match(main, /param appMaxReplicas int = 1/);
+});
+
+test("Key Vault secrets: one list in the template, the same list in the contract", () => {
+  const names = [
+    ...objectBlock(main, "var secretNames = {").matchAll(/'(atlas-[a-z-]+)'/g),
+  ]
+    .map((m) => m[1])
+    .sort();
+  assert.equal(names.length, 12);
+  const section = contract.slice(
+    contract.indexOf("## Key Vault secrets"),
+    contract.indexOf("## Jobs"),
+  );
+  const documented = [...section.matchAll(/^\| `(atlas-[a-z-]+)` +\|/gm)]
+    .map((m) => m[1])
+    .sort();
+  assert.deepEqual(documented, names);
+  // Every reference uses a listed name, through a managed identity.
+  for (const [, secret] of `${main}\n${jobs}`.matchAll(
+    /kvSecret\('[a-z-]+', secretNames\.(\w+)/g,
+  ))
+    assert.ok(
+      objectBlock(main, "var secretNames = {").includes(`${secret}:`),
+      secret,
+    );
+});
+
+test("role assignments: no identity has a role on the whole vault, workloads read single secrets only", () => {
+  const assignments = roleAssignments();
+  // The complete list. A new assignment anywhere fails here until reviewed.
+  assert.deepEqual(
+    assignments
+      .map(
+        (a) =>
+          `${a.file} ${a.symbol}: ${a.role} on ${a.scope} to ${a.principal}`,
+      )
+      .sort(),
+    [
+      "main.bicep deployerContributor: Contributor on resourceGroup to deploymentPrincipalId",
+      "modules/keyvault.bicep officer: Key Vault Secrets Officer on Microsoft.KeyVault/vaults to vaultOfficerPrincipalId",
+      "modules/registry.bicep pull: AcrPull on Microsoft.ContainerRegistry/registries to principalId",
+      "modules/registry.bicep push: AcrPush on Microsoft.ContainerRegistry/registries to pushPrincipalId",
+      "modules/secret-access.bicep readers: Key Vault Secrets User on Microsoft.KeyVault/vaults/secrets to principalId",
+    ],
+  );
+  // Stated as rules too, for a readable failure.
+  for (const a of assignments) {
+    if (a.scope === "Microsoft.KeyVault/vaults")
+      assert.deepEqual(
+        [a.role, a.principal],
+        ["Key Vault Secrets Officer", "vaultOfficerPrincipalId"],
+        `${a.file} ${a.symbol}: only the secrets officer has a role on the whole vault`,
+      );
+    if (a.role.startsWith("Key Vault Secrets User"))
+      assert.equal(a.scope, "Microsoft.KeyVault/vaults/secrets", a.symbol);
+    assert.ok(!a.role.startsWith("unknown"), `${a.file} ${a.symbol}`);
+  }
+  // The officer is the operator's parameter, never a workload identity; the
+  // vault module takes no other principal.
+  assert.match(main, /vaultOfficerPrincipalId: keyVaultOfficerPrincipalId\n/);
+  assert.deepEqual(
+    [...infra["modules/keyvault.bicep"].matchAll(/^param (\w+) /gm)].map(
+      (m) => m[1],
+    ),
+    [
+      "location",
+      "vaultName",
+      "tags",
+      "vaultOfficerPrincipalId",
+      "publicAccess",
+    ],
+  );
+  assert.doesNotMatch(
+    Object.values(infra).join("\n"),
+    /accessPolicies|enableRbacAuthorization: false/,
+  );
+  // The secret readers exist only with the workloads (the secrets exist by
+  // then), and the app and the jobs wait for them.
+  assert.equal(count(main, /'modules\/secret-access\.bicep'/g), 1);
+  assert.match(
+    declaration(main, "secretReaders").body,
+    /^module secretReaders 'modules\/secret-access\.bicep' = \[\n {2}for access in secretAccess: if \(deployWorkloads\) \{\n {4}name: 'atlas-secret-access-\$\{access\.identity\}'\n {4}params: \{\n {6}vaultName: vault\.outputs\.name\n {6}principalId: workloadPrincipalIds\[access\.identity\]\n {6}secretNames: access\.secrets\n/,
+  );
+  for (const workload of ["app", "jobs"])
+    assert.match(
+      declaration(main, workload).body,
+      /if \(deployWorkloads\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
+      workload,
+    );
+});
+
+test("Key Vault access: each workload identity can read exactly the secrets its workload references", () => {
+  const secretNames = Object.fromEntries(
+    [
+      ...objectBlock(main, "var secretNames = {").matchAll(
+        /(\w+): '(atlas-[a-z-]+)'/g,
+      ),
+    ].map((m) => [m[1], m[2]]),
+  );
+  const secret = (key) => {
+    assert.ok(key in secretNames, key);
+    return secretNames[key];
+  };
+  const jobNames = Object.fromEntries(
+    [
+      ...objectBlock(main, "var jobNames = {").matchAll(/(\w+): '([a-z-]+)'/g),
+    ].map((m) => [m[1], m[2]]),
+  );
+  // Identity symbol -> resource name, with `<p>` for the name prefix.
+  const identities = Object.fromEntries(
+    declarations(main)
+      .filter(
+        (d) => d.type === "Microsoft.ManagedIdentity/userAssignedIdentities",
+      )
+      .map((d) => [
+        d.symbol,
+        d.body
+          .match(/name: '(id-\$\{namePrefix\}-[a-z-]+)'/)[1]
+          .replace("${namePrefix}", "<p>"),
+      ]),
+  );
+  assert.deepEqual(
+    Object.values(identities).sort(),
+    Object.keys(SECRET_ACCESS).sort(),
+  );
+  // Every identity pulls images; nothing else in the registry module.
+  assert.deepEqual(
+    [
+      ...arrayBlock(main, "    pullPrincipalIds: [").matchAll(
+        /(\w+)\.properties\.principalId/g,
+      ),
+    ]
+      .map((m) => identities[m[1]])
+      .sort(),
+    Object.keys(SECRET_ACCESS).sort(),
+  );
+
+  // Granted: the template's secretAccess list, through workloadPrincipalIds.
+  const principalOf = Object.fromEntries(
+    [
+      ...objectBlock(main, "var workloadPrincipalIds = {").matchAll(
+        /(\w+): (\w+)\.properties\.principalId/g,
+      ),
+    ].map((m) => [m[1], identities[m[2]]]),
+  );
+  const access = arrayBlock(main, "var secretAccess = [");
+  const entries = [
+    ...access.matchAll(/identity: '(\w+)'\s+secrets: \[([^\]]*)\]/g),
+  ];
+  assert.equal(entries.length, count(access, /identity:/g));
+  const granted = {};
+  for (const [, key, list] of entries) {
+    const identity = principalOf[key];
+    assert.ok(identity, key);
+    assert.ok(!(identity in granted), `${identity} is listed once`);
+    granted[identity] = [...list.matchAll(/secretNames\.(\w+)/g)]
+      .map((m) => secret(m[1]))
+      .sort();
+    assert.equal(
+      granted[identity].length,
+      count(list, /\S+/g),
+      `${identity}: only secretNames entries`,
+    );
+  }
+
+  // Referenced: each workload's Key Vault references and the identity they
+  // go through, which must be the workload's only identity.
+  const referenced = {};
+  const use = (identity, workloads, secrets) => {
+    referenced[identity] ??= { workloads: [], secrets: [] };
+    referenced[identity].workloads.push(...workloads);
+    referenced[identity].secrets.push(...secrets);
+  };
+  const appModule = declaration(main, "app").body;
+  const appIdentity = appModule.match(/identityId: (\w+)\.id\n/)[1];
+  const appRefs = [
+    ...appModule.matchAll(
+      /kvSecret\('[a-z-]+', secretNames\.(\w+), vault\.outputs\.uri, (\w+)\.id\)/g,
+    ),
+  ];
+  assert.equal(appRefs.length, count(appModule, /kvSecret\(/g));
+  for (const ref of appRefs) assert.equal(ref[2], appIdentity, ref[0]);
+  assert.match(main, /param appName string = 'atlas'/);
+  use(
+    identities[appIdentity],
+    ["atlas"],
+    appRefs.map((m) => secret(m[1])),
+  );
+  assert.equal(count(app, /userAssignedIdentities/g), 1);
+  assert.match(
+    app,
+    /userAssignedIdentities: \{\n\s+'\$\{identityId\}': \{\}\n\s+\}/,
+  );
+  assert.match(app, /server: registryServer\n\s+identity: identityId\n/);
+
+  const jobsModule = declaration(main, "jobs").body;
+  const jobIdentity = Object.fromEntries(
+    [
+      ...objectBlock(jobsModule, "    identityIds: {").matchAll(
+        /(\w+): (\w+)\.id/g,
+      ),
+    ].map((m) => [m[1], identities[m[2]]]),
+  );
+  const jobResources = declarations(jobs).filter(
+    (d) => d.type === "Microsoft.App/jobs",
+  );
+  assert.equal(jobResources.length, 4);
+  for (const job of jobResources) {
+    const keys = new Set(
+      [...job.body.matchAll(/identityIds\.(\w+)/g)].map((m) => m[1]),
+    );
+    assert.equal(keys.size, 1, `${job.symbol} uses one identity`);
+    const [key] = keys;
+    assert.equal(count(job.body, /userAssignedIdentities/g), 1, job.symbol);
+    assert.match(
+      job.body,
+      new RegExp(
+        `userAssignedIdentities: \\{\\n\\s+'\\$\\{identityIds\\.${key}\\}': \\{\\}\\n\\s+\\}`,
+      ),
+      job.symbol,
+    );
+    assert.match(
+      job.body,
+      new RegExp(
+        `registries: \\[\\n\\s+\\{\\n\\s+server: registryServer\\n\\s+identity: identityIds\\.${key}\\n\\s+\\}\\n\\s+\\]`,
+      ),
+      job.symbol,
+    );
+    const refs = [
+      ...job.body.matchAll(
+        /kvSecret\('[a-z-]+', secretNames\.(\w+), keyVaultUri, identityIds\.(\w+)\)/g,
+      ),
+    ];
+    assert.equal(refs.length, count(job.body, /kvSecret\(/g), job.symbol);
+    const names = job.body.includes("for job in dbRolesJobs:")
+      ? [
+          ...arrayBlock(jobs, "var dbRolesJobs = [").matchAll(
+            /name: jobNames\.(\w+)/g,
+          ),
+        ].map((m) => jobNames[m[1]])
+      : [jobNames[job.body.match(/^ {2}name: jobNames\.(\w+)$/m)[1]]];
+    use(
+      jobIdentity[key],
+      names,
+      refs.map((m) => secret(m[1])),
+    );
+  }
+
+  for (const entry of Object.values(referenced)) {
+    entry.workloads.sort();
+    entry.secrets = [...new Set(entry.secrets)].sort();
+  }
+  assert.deepEqual(referenced, SECRET_ACCESS);
+  assert.deepEqual(
+    granted,
+    Object.fromEntries(
+      Object.entries(SECRET_ACCESS).map(([id, { secrets }]) => [id, secrets]),
+    ),
+  );
+  // Every listed secret is read by some workload, and no identity reads all.
+  assert.deepEqual(
+    [...new Set(Object.values(granted).flat())].sort(),
+    Object.values(secretNames).sort(),
+  );
+
+  // The contract documents the same table.
+  const section = contract.slice(
+    contract.indexOf("## Key Vault secrets"),
+    contract.indexOf("## Jobs"),
+  );
+  const documented = Object.fromEntries(
+    [
+      ...section.matchAll(/^\| `(id-<p>-[a-z-]+)` +\|([^|]+)\|([^|]+)\|$/gm),
+    ].map((m) => [
+      m[1],
+      {
+        workloads: [...m[2].matchAll(/`([a-z-]+)`/g)].map((w) => w[1]).sort(),
+        secrets: [...m[3].matchAll(/`(atlas-[a-z-]+)`/g)]
+          .map((s) => s[1])
+          .sort(),
+      },
+    ]),
+  );
+  assert.deepEqual(documented, SECRET_ACCESS);
+});
+
+test("jobs: contract names, ops image, no retries, nightly backup, fixed phases, no argument overrides", () => {
+  assert.deepEqual(
+    [...objectBlock(main, "var jobNames = {").matchAll(/(\w+): '([a-z-]+)'/g)]
+      .map((m) => [m[1], m[2]])
+      .sort(),
+    [
+      ["admin", "atlas-admin"],
+      ["backup", "atlas-backup"],
+      ["dbRoles", "atlas-db-roles"],
+      ["dbRolesInit", "atlas-db-roles-init"],
+      ["migrate", "atlas-migrate"],
+    ],
+  );
+  // Four job resources, the first a loop over the two database role jobs.
+  assert.equal(
+    [...jobs.matchAll(/^resource \w+ 'Microsoft\.App\/jobs@/gm)].length,
+    4,
+  );
+  assert.equal([...jobs.matchAll(/replicaRetryLimit: 0/g)].length, 4);
+  assert.equal([...jobs.matchAll(/image: image/g)].length, 4);
+  assert.match(
+    jobs,
+    /resource dbRoles 'Microsoft\.App\/jobs@[0-9-]+' = \[\s+for job in dbRolesJobs:/,
+  );
+  const dbRolesJobs = objectBlock(jobs, "var dbRolesJobs = [");
+  assert.deepEqual(
+    [
+      ...dbRolesJobs.matchAll(
+        /name: jobNames\.(\w+)\s+args: \[\s+'([^']+)'\s+\]/g,
+      ),
+    ].map((m) => [m[1], m[2]]),
+    [
+      ["dbRoles", "--phase=grants"],
+      ["dbRolesInit", "--phase=roles"],
+    ],
+  );
+  assert.match(
+    jobs,
+    /output names array = \[\s+dbRoles\[0\]\.name\s+dbRoles\[1\]\.name\s+migrate\.name\s+backup\.name\s+admin\.name\s+\]/,
+  );
+  assert.match(main, /output jobNames object = jobNames/);
+  // The administrator bootstrap: identity settings as a value (an execution
+  // template cannot carry a volume mount), the session token only at start.
+  assert.doesNotMatch(
+    jobs,
+    /volumeMounts|volumes:|storageType|admin-identity-config/,
+  );
+  assert.match(
+    jobs,
+    /name: 'ATLAS_ADMIN_IDENTITY_CONFIG_JSON', value: string\(adminIdentityConfig\)/,
+  );
+  assert.doesNotMatch(
+    jobs,
+    /ATLAS_ADMIN_SESSION_TOKEN'|name: 'ATLAS_ADMIN_IDENTITY_CONFIG'/,
+  );
+  assert.match(jobs, /cronExpression: backupSchedule/);
+  assert.match(main, /param backupSchedule string = '0 2 \* \* \*'/);
+  for (const script of [
+    "scripts/db-roles-managed.mjs",
+    "scripts/migrate-managed.mjs",
+    "scripts/backup-nightly.mjs",
+    "scripts/admin-managed.mjs",
+  ])
+    assert.ok(jobs.includes(`'${script}'`), script);
+  assert.match(jobs, /'--phase=grants'/);
+  assert.match(jobs, /'--phase=roles'/);
+  for (const name of [
+    "ATLAS_DB_ADMIN_URL",
+    "ATLAS_DB_MIGRATOR_PASSWORD",
+    "ATLAS_DB_RUNTIME_PASSWORD",
+    "ATLAS_DB_BACKUP_PASSWORD",
+    "ATLAS_MIGRATION_DATABASE_URL",
+    "ATLAS_BACKUP_DATABASE_URL",
+    "ATLAS_BACKUP_GIT_URL",
+    "ATLAS_BACKUP_GIT_SSH_KEY",
+    "ATLAS_ADMIN_DATABASE_URL",
+    "ATLAS_ADMIN_CLIENT_SECRET",
+  ])
+    assert.match(jobs, new RegExp(`name: '${name}', secretRef: '`), name);
+  assert.match(jobs, /name: 'ATLAS_BACKUP_TENANT_ID', value: tenantId/);
+});
+
+test("PostgreSQL: version 16, private access, TLS required, retention placeholder", () => {
+  const postgres = read("infra/azure/modules/postgres.bicep");
+  assert.match(postgres, /version: '16'/);
+  assert.match(postgres, /publicNetworkAccess: 'Disabled'/);
+  assert.match(
+    postgres,
+    /name: 'require_secure_transport'\s+properties: \{\s+value: 'on'/,
+  );
+  // DG-245: migration 044 creates pg_trgm, which Azure allows only when listed.
+  assert.match(
+    postgres,
+    /name: 'azure.extensions'\s+properties: \{\s+value: 'PG_TRGM'/,
+  );
+  assert.match(main, /param postgresBackupRetentionDays int = 35/);
+  assert.match(main, /param postgresGeoRedundantBackup bool = false/);
+  assert.match(main, /G-RETENTION/);
+  const registry = read("infra/azure/modules/registry.bicep");
+  assert.match(registry, /adminUserEnabled: false/);
+  const vault = read("infra/azure/modules/keyvault.bicep");
+  assert.match(vault, /enableRbacAuthorization: true/);
+  assert.match(vault, /enablePurgeProtection: true/);
+});
+
+test("example parameters: template parameters only, placeholder values only", () => {
+  const params = new Set(
+    [...main.matchAll(/^param (\w+) /gm)].map((m) => m[1]),
+  );
+  for (const name of Object.keys(example.parameters))
+    assert.ok(params.has(name), name);
+  assert.ok(!("postgresAdminPassword" in example.parameters));
+  const text = JSON.stringify(example);
+  for (const uuid of text.match(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+  ) ?? [])
+    assert.equal(uuid, "00000000-0000-0000-0000-000000000000");
+  assert.match(
+    example.parameters.publicOrigin.value,
+    /^https:\/\/[a-z.]+\.example\.com$/,
+  );
+});
+
+test("release workflow: stable releases only, serialized deploys, OIDC, no inline untrusted input", () => {
+  // `released`: a stable publication or a promotion of a pre-release, never
+  // a pre-release or a draft.
+  assert.match(workflow, /release:\n {4}types: \[released\]\n/);
+  assert.doesNotMatch(workflow, /types: \[[^\]]*published/);
+  assert.match(workflow, /workflow_dispatch:\n {4}inputs:/);
+  assert.match(
+    workflow,
+    /github\.event\.release\.draft == false && github\.event\.release\.prerelease == false/,
+  );
+  assert.match(
+    workflow,
+    /group: atlas-production\n {6}cancel-in-progress: false/,
+  );
+  assert.match(workflow, /allow_older:/);
+  assert.match(workflow, /environment: production/);
+  assert.match(workflow, /id-token: write/);
+  assert.match(workflow, /^permissions:\n {2}contents: read$/m);
+  for (const step of [
+    "pnpm install --frozen-lockfile",
+    "pnpm format:check",
+    "pnpm check",
+    "node scripts/test-managed-db.mjs",
+    "pnpm build:managed",
+    "pnpm image:managed",
+    "pnpm smoke:managed",
+    "docker build --target ops",
+    "pnpm smoke:ops atlas-ops-release",
+  ])
+    assert.ok(workflow.includes(step), step);
+  // The ops image is smoke-tested after it is built, and exactly that tag is
+  // saved and pushed.
+  assert.ok(
+    workflow.indexOf("docker build --target ops --tag atlas-ops-release .") <
+      workflow.indexOf("pnpm smoke:ops atlas-ops-release"),
+  );
+  assert.match(
+    workflow,
+    /docker save atlas-internal-v1-test atlas-ops-release/,
+  );
+  assert.match(workflow, /OPS_LOCAL_TAG: atlas-ops-release/);
+  // Every job but the two the deploy runs follows the new ops image.
+  for (const job of ["JOB_DB_ROLES_INIT", "JOB_BACKUP", "JOB_ADMIN"])
+    assert.match(
+      workflow,
+      new RegExp(
+        `bash scripts/deploy/job\\.sh update "\\$\\{${job}\\}" "\\$\\{OPS_IMAGE\\}"`,
+      ),
+      job,
+    );
+  assert.match(
+    workflow,
+    /JOB_DB_ROLES_INIT: \$\{\{ vars\.ATLAS_JOB_DB_ROLES_INIT \|\| 'atlas-db-roles-init' \}\}/,
+  );
+  // No ${{ }} expression inside a run script: inputs reach the shell only
+  // through environment variables (script injection).
+  const lines = workflow.split("\n");
+  let runIndent = -1;
+  for (const line of lines) {
+    const indent = line.length - line.trimStart().length;
+    if (runIndent >= 0 && line.trim() && indent <= runIndent) runIndent = -1;
+    const run = line.match(/^(\s*)(- )?run: (.*)$/);
+    if (run) {
+      assert.ok(!run[3].includes("${{"), line);
+      if (run[3] === "|") runIndent = run[1].length + (run[2] ? 2 : 0);
+      continue;
+    }
+    if (runIndent >= 0) assert.ok(!line.includes("${{"), line);
+  }
+});
+
+test("the vault refuses template deployments, so a deployer cannot read secrets through a parameter reference", () => {
+  const vault = read("infra/azure/modules/keyvault.bicep");
+  assert.match(vault, /enabledForTemplateDeployment: false/);
+  assert.match(vault, /enabledForDeployment: false/);
+  assert.match(vault, /enableRbacAuthorization: true/);
+  assert.match(vault, /enablePurgeProtection: true/);
+});
+
+test("existing network: database and vault get private endpoints, and public access stays only during a move", () => {
+  const postgres = read("infra/azure/modules/postgres.bicep");
+  const vault = read("infra/azure/modules/keyvault.bicep");
+  const endpoints = read("infra/azure/modules/private-endpoints.bicep");
+  assert.match(
+    main,
+    /var dataPublicAccess = !privateNetwork && \(!existingNetwork \|\| keepPublicDataAccess\)/,
+  );
+  assert.match(main, /param keepPublicDataAccess bool = false/);
+  assert.match(
+    main,
+    /module privateEndpoints 'modules\/private-endpoints.bicep' = if \(existingNetwork\)/,
+  );
+  assert.match(
+    main,
+    /infrastructureSubnetId: privateNetwork \? network!.outputs.appsSubnetId : existingAppsSubnetId/,
+  );
+  // The Azure-services rule admits every Azure customer: only without a network.
+  assert.match(
+    postgres,
+    /firewallRules@[^']+' = if \(empty\(delegatedSubnetId\) && publicAccess\)/,
+  );
+  assert.match(
+    postgres,
+    /publicNetworkAccess: publicAccess \? 'Enabled' : 'Disabled'/,
+  );
+  assert.match(
+    vault,
+    /publicNetworkAccess: publicAccess \? 'Enabled' : 'Disabled'/,
+  );
+  for (const [zone, group] of [
+    ["privatelink.postgres.database.azure.com", "postgresqlServer"],
+    ["privatelink.vaultcore.azure.net", "vault"],
+  ]) {
+    assert.ok(endpoints.includes(`zone: '${zone}'`), zone);
+    assert.ok(endpoints.includes(`groupId: '${group}'`), group);
+  }
+  // The app and the jobs start only once the endpoints exist.
+  assert.equal(count(main, /^ {4}privateEndpoints$/gm), 2);
+});

@@ -1,0 +1,178 @@
+/**
+ * DG-292 Explore mode: the root component and its mount API.
+ *
+ * The host (the hosted story page's mode slot, DG-289 page) passes the reader's manifest
+ * (fetched with `mode=explore`, so without presenter notes; Explore strips any that arrive), the
+ * adapter factory of the DG-290 / DG-223 scene adapters, and the story facts the manifest does
+ * not carry yet (`ExploreStoryInfo`: promise, route audiences, scene estimates, route takeaways
+ * and next actions). Explore draws the opening, the scene view, the map and the route endings
+ * over the DG-289 controller; it adds no navigation semantics and no compile or resolve logic.
+ *
+ *   const { session, unmount } = mountExplore(element, { manifest, info, adapterFor });
+ *
+ * `onStateChange` reports every controller state, so the page's "Present" switch can keep the
+ * current scene (same controller state, DG-292 scope "Mode switch").
+ */
+import {
+  StrictMode,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  createExploreSession,
+  type ExploreSession,
+  type ExploreSessionOptions,
+} from "./explore-session";
+import { mapModel, openingModel, type ExploreStoryInfo } from "./explore-model";
+import { ExploreOpening, type ScenePicture } from "./opening";
+import { ExploreSceneView } from "./scene-view";
+import { ExploreMap } from "./story-map";
+import type { SaveFollowUp } from "../follow-up/follow-up-action";
+
+/** No story facts: one frozen object, so the memoized models are not rebuilt every render. */
+const NO_INFO: ExploreStoryInfo = Object.freeze({});
+
+export interface ExploreModeProps {
+  readonly session: ExploreSession;
+  readonly info?: ExploreStoryInfo;
+  /** Open in studio, shown on an empty story to a person who may edit it. */
+  readonly studioHref?: string | null;
+  /** DG-296: replaces the hosted save of "Review follow-up" (tests and harnesses). */
+  readonly saveFollowUp?: SaveFollowUp;
+  /** The opening's scene pictures (hosted: the thumbnail service); plain cards without it. */
+  readonly picture?: ScenePicture;
+}
+
+/** Explore over an existing session (the host owns the session's lifetime). */
+export function ExploreMode({
+  session,
+  info = NO_INFO,
+  studioHref,
+  saveFollowUp,
+  picture,
+}: ExploreModeProps) {
+  const snapshot = useSyncExternalStore(
+    session.subscribe,
+    session.snapshot,
+    session.snapshot,
+  );
+  const { manifest, nav, state, visited, view, mapOpen } = snapshot;
+  // The opening model is built only while the opening is shown.
+  const opening = useMemo(
+    () => (view === "opening" ? openingModel(manifest, info) : null),
+    [view, manifest, info],
+  );
+  const map = useMemo(
+    () => (mapOpen && state ? mapModel(manifest, nav, state, visited) : null),
+    [mapOpen, manifest, nav, state, visited],
+  );
+
+  // Coming back to the opening (Home, Story overview, Back to the opening) moves focus to its
+  // title, so the next Tab starts there; the first opening keeps the page's own focus.
+  const lastView = useRef(view);
+  useEffect(() => {
+    const was = lastView.current;
+    lastView.current = view;
+    if (view !== "opening" || was === "opening") return;
+    const cards = document.querySelectorAll<HTMLElement>(
+      "[data-slot='explore-opening'] [data-explore='scene']",
+    );
+    const selected = Array.from(cards).find(
+      (card) => card.dataset.scene === state?.node,
+    );
+    (
+      selected ??
+      document.querySelector<HTMLElement>("[data-slot='explore-opening'] h1")
+    )?.focus({ preventScroll: true });
+  }, [view, state?.node]);
+
+  return (
+    <div
+      data-slot="explore-mode"
+      data-view={view}
+      className="relative size-full min-h-0 overflow-hidden bg-background text-foreground"
+    >
+      {/* The scene view stays mounted under the opening, so adapters are not rebuilt. */}
+      <div
+        className={view === "scene" ? "size-full" : "hidden"}
+        aria-hidden={view === "scene" ? undefined : true}
+      >
+        <ExploreSceneView
+          session={session}
+          snapshot={snapshot}
+          info={info}
+          {...(saveFollowUp ? { saveFollowUp } : {})}
+        />
+      </div>
+      {opening ? (
+        <ExploreOpening
+          model={opening}
+          selectedRoute={snapshot.selectedRoute}
+          onSelectRoute={(routeId) => session.selectRoute(routeId)}
+          onScene={(key, routeId) => void session.enterScene(key, routeId)}
+          onBranch={(from, edgeId, routeId) =>
+            void session.enterBranch(from, edgeId, routeId)
+          }
+          studioHref={studioHref}
+          picture={picture}
+          onStart={(routeId) => void session.start(routeId)}
+          onSection={(key) => void session.enterSection(key)}
+        />
+      ) : null}
+      <ExploreMap
+        open={mapOpen && view === "scene"}
+        model={map}
+        onOpenChange={(open) => session.setMap(open)}
+        onGo={(key) => {
+          session.setMap(false);
+          void session.jump(key);
+        }}
+        onOverview={() => session.openOpening()}
+      />
+    </div>
+  );
+}
+
+export interface MountExploreOptions extends ExploreSessionOptions {
+  readonly info?: ExploreStoryInfo;
+  readonly studioHref?: string | null;
+  readonly saveFollowUp?: SaveFollowUp;
+  readonly picture?: ScenePicture;
+}
+
+export interface MountedExplore {
+  readonly session: ExploreSession;
+  unmount(): void;
+}
+
+/** Mounts Explore into `element` (the page's mode slot); `unmount` disposes every adapter. */
+export function mountExplore(
+  element: HTMLElement,
+  options: MountExploreOptions,
+): MountedExplore {
+  const session = createExploreSession(options);
+  const root = createRoot(element);
+  root.render(
+    <StrictMode>
+      <ExploreMode
+        session={session}
+        info={options.info}
+        studioHref={options.studioHref}
+        picture={options.picture}
+        {...(options.saveFollowUp
+          ? { saveFollowUp: options.saveFollowUp }
+          : {})}
+      />
+    </StrictMode>,
+  );
+  return {
+    session,
+    unmount() {
+      root.unmount();
+      session.dispose();
+    },
+  };
+}

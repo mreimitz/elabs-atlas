@@ -1,0 +1,22 @@
+{
+  "description": "Insert a slide after s-first with a generated id, a header attribute, a title and a body (the scene insert of story-ops on a slides-only story).",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "insertSlide",
+      "after": "s-first",
+      "layout": "title-content",
+      "title": "Why now",
+      "header": {
+        "transition": "fade"
+      },
+      "body": "Three reasons, in order of cost."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/slide-insert.after.md",
+  "previews": [
+    "Slide s-y5g inserted after s-first, layout title-content."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "changes"
+}

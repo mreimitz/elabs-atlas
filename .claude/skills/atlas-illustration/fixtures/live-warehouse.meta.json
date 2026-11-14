@@ -1,0 +1,91 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A data warehouse fed live from a server",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 508,
+    "height": 313
+  },
+  "viewBox": [-239, -88, 508, 313],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/live-warehouse.mjs",
+  "slots": {
+    "accent": ["store"],
+    "label": ["store-label"]
+  },
+  "hover": {
+    "float": ["scene"],
+    "lift": ["warehouse", "beacon", "feed", "store", "report"]
+  },
+  "parts": [
+    {
+      "id": "scene-grid",
+      "role": "decor"
+    },
+    {
+      "id": "scene",
+      "role": "group",
+      "hover": "float",
+      "axis": "z",
+      "box": [16, -16, 16, 160, 128, 128]
+    },
+    {
+      "id": "warehouse",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [16, 16, 16, 80, 80, 80]
+    },
+    {
+      "id": "beacon",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "motion": "pulse",
+      "box": [32, 32, 80, 64, 64, 96]
+    },
+    {
+      "id": "feed",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "motion": "draw flow",
+      "box": [76, 44, 28, 132, 84, 36]
+    },
+    {
+      "id": "store",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [96, 64, 16, 160, 128, 48]
+    },
+    {
+      "id": "report",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "motion": "draw",
+      "box": [128, -16, 96, 132, 48, 128]
+    },
+    {
+      "id": "store-label",
+      "role": "label",
+      "slot": "label",
+      "for": "store"
+    }
+  ]
+}

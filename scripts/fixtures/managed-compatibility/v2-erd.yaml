@@ -1,0 +1,11 @@
+# Synthetic v2 erd fixture.
+diagram: "2"
+kind: erd
+title: Orders
+entities:
+  - name: customers
+    columns: [id uuid pk]
+  - name: orders
+    columns: [id uuid pk, customer_id uuid fk]
+relations:
+  - orders.customer_id -> customers.id: many-one

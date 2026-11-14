@@ -1,0 +1,674 @@
+// DG-325 fix round 1 (the design critic's verdict and the lead's rulings), rendered on the server:
+// the read screens draw each design's stored values, the create control exists only when the
+// screen is given a create handler and only for that section's owner, Set as default never covers
+// a picture, and a count the hosted read does not return is never shown as a zero.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { parse } from "yaml";
+import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const server = await ssrTestServer(root);
+after(() => server.close());
+const load = (path) => server.ssrLoadModule(`/src/design/${path}`);
+const data = await load("design-data.tsx");
+const shared = await load("design-shared.tsx");
+const overview = await load("design-overview.tsx");
+const source = await load("design-source.ts");
+const { TooltipProvider } = await server.ssrLoadModule(
+  "@elabs-ai/components-ui",
+);
+const { PLAIN_DOCUMENT_DESIGN, WHITEPAPER_DOCUMENT_DESIGN } =
+  await import("../../src/themes/corporate/document-designs.mjs");
+// A stored corporate story design: the frozen 1.1.2 text of the corporate one (a test fixture, so
+// the screens draw the same model under every organization pack).
+const corporate = parse(CORPORATE_1_1_2);
+
+/** The designs as the hosted read gives them: no counts, stored settings, one default each. */
+function hosted(extra = {}) {
+  const documentDesign = (name, label, manifest, isDefault) => ({
+    name,
+    label,
+    version: "1.0.0",
+    theme: "corporate",
+    isDefault,
+    versions: [],
+    settings: source.documentSettingsOf(manifest),
+    look: source.documentLookOf(manifest),
+  });
+  const story = (name, label, isDefault) => ({
+    name,
+    label,
+    version: "1.0.0",
+    theme: "corporate",
+    isDefault,
+    versions: [],
+    model: source.storyModelOf(corporate),
+  });
+  return {
+    ...data.FIXTURE_DESIGN_DATA,
+    createDraft: undefined,
+    conflictBy: undefined,
+    themeSummaries: data.FIXTURE_DESIGN_DATA.themeSummaries.map(
+      ({ usage: _usage, ...theme }) => theme,
+    ),
+    artwork: data.FIXTURE_DESIGN_DATA.artwork.map(
+      ({ usedBy: _usedBy, ...piece }) => piece,
+    ),
+    storyDesigns: [
+      story("corporate", "Corporate", true),
+      story("summit", "Summit", false),
+    ],
+    documentDesigns: [
+      documentDesign("plain", "Plain", PLAIN_DOCUMENT_DESIGN, true),
+      documentDesign(
+        "whitepaper",
+        "Whitepaper",
+        WHITEPAPER_DOCUMENT_DESIGN,
+        false,
+      ),
+    ],
+    ...extra,
+  };
+}
+
+/** A screen drawn with `value` as its data, as `view` says who looks. */
+function render(element, value, view = {}) {
+  return renderToStaticMarkup(
+    createElement(
+      data.DesignDataProvider,
+      { value },
+      createElement(
+        shared.DesignViewProvider,
+        {
+          value: {
+            state: "filled",
+            navigate: () => {},
+            phone: false,
+            canEdit: false,
+            ...view,
+          },
+        },
+        createElement(TooltipProvider, null, element),
+      ),
+    ),
+  );
+}
+
+const LISTS = [
+  ["Themes", overview.ThemesList],
+  ["Story designs", overview.StoryDesignsList],
+  ["Document designs", overview.DocumentDesignsList],
+];
+
+for (const [title, List] of LISTS) {
+  test(`${title}: no create control without a create handler, even for its owner`, () => {
+    const markup = render(createElement(List), hosted(), { canEdit: true });
+    assert.doesNotMatch(markup, /data-create-draft/);
+    assert.doesNotMatch(
+      markup,
+      />(New draft|New design|New theme|New story design|New document design)</,
+    );
+  });
+
+  test(`${title}: with a handler the owner sees "New draft", a reader and a phone do not`, () => {
+    const value = hosted({ createDraft: () => {} });
+    const owner = render(createElement(List), value, { canEdit: true });
+    assert.match(owner, /data-create-draft="[a-z]+"/);
+    assert.match(owner, /New draft/);
+    for (const view of [{ canEdit: false }, { canEdit: true, phone: true }])
+      assert.doesNotMatch(
+        render(createElement(List), value, view),
+        /data-create-draft|New draft/,
+        JSON.stringify(view),
+      );
+  });
+}
+
+test("New theme (DG-327): only on the Themes page, for its owner on a wide screen, given a handler", () => {
+  const value = hosted({ createDraft: () => {}, createTheme: () => {} });
+  const owner = render(createElement(overview.ThemesList), value, {
+    canEdit: true,
+  });
+  assert.match(owner, /data-create-theme=""/);
+  assert.match(owner, />New theme</);
+  assert.match(owner, /data-create-draft="themes"/, "New draft stays");
+  for (const view of [
+    { canEdit: false },
+    { canEdit: true, phone: true },
+    { canEdit: true, state: "readonly" },
+  ])
+    assert.doesNotMatch(
+      render(createElement(overview.ThemesList), value, view),
+      /data-create-theme|New theme/,
+      JSON.stringify(view),
+    );
+  assert.doesNotMatch(
+    render(
+      createElement(overview.ThemesList),
+      hosted({ createDraft: () => {} }),
+      {
+        canEdit: true,
+      },
+    ),
+    /data-create-theme|New theme/,
+    "no handler, no control",
+  );
+  for (const screen of [
+    overview.ArtworkList,
+    overview.StoryDesignsList,
+    overview.DocumentDesignsList,
+    overview.DesignOverview,
+  ])
+    assert.doesNotMatch(
+      render(createElement(screen), value, { canEdit: true }),
+      /data-create-theme|New theme/,
+    );
+});
+
+test("New theme (DG-327): an empty Themes page offers it, where no draft can start", () => {
+  const value = hosted({
+    themeSummaries: [],
+    createDraft: () => {},
+    draftable: () => false,
+    createTheme: () => {},
+  });
+  const markup = render(createElement(overview.ThemesList), value, {
+    canEdit: true,
+    state: "empty",
+  });
+  assert.match(markup, /data-create-theme=""/);
+  assert.doesNotMatch(markup, /data-create-draft/);
+});
+
+test("the empty sections and the overview offer no create control without a handler", () => {
+  const empty = hosted({
+    themeSummaries: [],
+    artwork: [],
+    storyDesigns: [],
+    documentDesigns: [],
+  });
+  const view = { canEdit: true, state: "empty" };
+  for (const screen of [
+    overview.DesignOverview,
+    overview.ArtworkList,
+    ...LISTS.map(([, List]) => List),
+  ])
+    assert.doesNotMatch(
+      render(createElement(screen), empty, view),
+      /data-create-draft|>(New [a-z ]+|Add artwork)</,
+    );
+});
+
+/** The card of one entry, from its open button to the next card. */
+function cardOf(markup, open) {
+  const at = markup.indexOf(`data-open="${open}"`);
+  assert.ok(at >= 0, `the card ${open} is drawn`);
+  const start = markup.lastIndexOf("<li", at);
+  const end = markup.indexOf("</li>", at);
+  return markup.slice(start, end);
+}
+
+test("Set as default sits at the end of the title row, an outline button that covers no picture", () => {
+  const value = hosted({ administrator: true, setDefault: async () => {} });
+  const markup = render(createElement(overview.DocumentDesignsList), value);
+  const card = cardOf(markup, "document-whitepaper");
+  const title = card.match(/<[^>]*data-card-title[^>]*>/)?.[0] ?? "";
+  assert.match(title, /\bpe-32\b/, "the title row reserves the button's width");
+  assert.match(
+    card.slice(card.indexOf("data-card-title")),
+    /h-control-sm w-0/,
+    "a steady title row height",
+  );
+  const slot = card.slice(card.indexOf("data-card-action"));
+  const button = slot.match(/<button[^>]*data-set-default[^>]*>/)?.[0] ?? "";
+  assert.ok(button, "Set as default is in the action slot");
+  assert.doesNotMatch(button, /\babsolute\b/);
+  assert.doesNotMatch(button, /\bbg-primary\b/, "an outline button");
+  // The slot sits after the open button: nothing in it is laid over the picture's row.
+  assert.ok(card.indexOf("data-card-action") > card.indexOf("</button>"));
+  assert.match(
+    card.match(/<[^>]*data-card-action[^>]*>/)?.[0] ?? "",
+    /\brow-start-2\b/,
+  );
+});
+
+test("the default card shows its Default badge in that same slot, and a reader gets no button", () => {
+  const value = hosted({ administrator: true, setDefault: async () => {} });
+  const admin = cardOf(
+    render(createElement(overview.DocumentDesignsList), value),
+    "document-plain",
+  );
+  const slot = admin.slice(admin.indexOf("data-card-action"));
+  assert.match(slot, />Default</);
+  assert.doesNotMatch(admin, /data-set-default/);
+  const reader = render(createElement(overview.DocumentDesignsList), hosted());
+  assert.doesNotMatch(reader, /data-set-default/);
+  assert.match(cardOf(reader, "document-plain"), /data-card-action/);
+});
+
+test("a count the hosted read does not return is left out, never drawn as a zero", () => {
+  for (const [title, List] of [...LISTS, ["Artwork", overview.ArtworkList]]) {
+    const markup = render(createElement(List), hosted());
+    assert.doesNotMatch(
+      markup,
+      />[^<]*\b0 (stories|story|documents?|layouts?|diagrams?|uses?)\b/i,
+      title,
+    );
+    assert.doesNotMatch(markup, /used (by|in) 0|in 0 /i, title);
+    assert.doesNotMatch(markup, /undefined/, title);
+  }
+  // The prototype's fixtures still carry counts, and still draw them.
+  assert.match(
+    render(
+      createElement(overview.DocumentDesignsList),
+      data.FIXTURE_DESIGN_DATA,
+    ),
+    /\d+ documents?/,
+  );
+});
+
+const pagesOf = (markup, name) => cardOf(markup, `document-${name}`);
+
+test("Plain and Whitepaper cards draw what each stored design says", () => {
+  const markup = render(createElement(overview.DocumentDesignsList), hosted());
+  const plain = pagesOf(markup, "plain");
+  const whitepaper = pagesOf(markup, "whitepaper");
+  // Both: the primary logo on the cover, top left, where the settings say.
+  for (const card of [plain, whitepaper]) {
+    assert.match(card, /data-document-thumbnail/);
+    assert.match(
+      card,
+      /data-document-zone="cover-logo"[^>]*data-anchor="top-left"/,
+    );
+  }
+  // Only Whitepaper has cover and chapter art, the stored pieces.
+  assert.match(whitepaper, /data-art="streak-light"/);
+  assert.match(whitepaper, /data-art="data-lines"/);
+  assert.doesNotMatch(plain, /data-art=/);
+  // Plain has a contents page; Whitepaper turned it off.
+  assert.match(plain, /data-document-page="contents"/);
+  assert.doesNotMatch(whitepaper, /data-document-page="contents"/);
+});
+
+test("a document design's read screen previews the same stored look", () => {
+  const value = hosted();
+  const draw = (name) =>
+    render(createElement(overview.DocumentDesignEditor, { name }), value, {
+      state: "readonly",
+    });
+  const plain = draw("plain");
+  const whitepaper = draw("whitepaper");
+  assert.match(plain, /data-page-preview/);
+  assert.match(plain, /data-document-page="contents"/);
+  assert.doesNotMatch(plain, /data-art=/);
+  assert.match(whitepaper, /data-page-preview/);
+  assert.match(whitepaper, /data-art="streak-light"/);
+  assert.match(whitepaper, /data-art="data-lines"/);
+  assert.doesNotMatch(whitepaper, /data-document-page="contents"/);
+});
+
+test("the Document designs intro promises only what stored designs show", () => {
+  const markup = render(createElement(overview.DocumentDesignsList), hosted());
+  assert.match(markup, /Cover, logo and chapter art for documents\./);
+  assert.doesNotMatch(markup, /Page size, margins, headers and footers/);
+  const landing = render(createElement(overview.DesignOverview), hosted());
+  assert.match(landing, /Cover, logo and chapter art for documents\./);
+  assert.doesNotMatch(landing, /Pages, margins, headers and footers/);
+});
+
+test("the overview's loading screen has the loaded layout: four cards and two panels", () => {
+  const markup = render(createElement(overview.DesignOverview), hosted(), {
+    state: "loading",
+  });
+  const start = markup.indexOf("data-overview-skeleton");
+  assert.ok(start >= 0, "the overview draws its own skeleton");
+  const list = markup.slice(
+    markup.indexOf("<ul", start),
+    markup.indexOf("</ul>", start),
+  );
+  assert.equal(list.match(/<li/g)?.length, 4, "four card blocks");
+  const panels = markup.slice(markup.indexOf("</ul>", start));
+  assert.match(panels, /lg:grid-cols-2/, "two panels side by side");
+  assert.equal(panels.match(/rounded-sm p-6/g)?.length, 2, "two panels");
+});
+
+test("phone: a setting's label stays on one line and its value wraps beside it", () => {
+  const markup = render(
+    createElement(overview.DocumentDesignEditor, { name: "whitepaper" }),
+    hosted(),
+    { phone: true, state: "readonly" },
+  );
+  const labels = markup.match(/<dt[^>]*>/g) ?? [];
+  const values = markup.match(/<dd[^>]*>/g) ?? [];
+  assert.ok(labels.length >= 5, "every stored setting has a row");
+  for (const dt of labels) assert.match(dt, /whitespace-nowrap/);
+  for (const dd of values) assert.match(dd, /\bmin-w-0\b/);
+});
+
+// DG-325 fix round 2.
+const documentLook = await load("document-look.tsx");
+
+test("a document design's read screen shows sample copy; its card keeps bars", () => {
+  const look = source.documentLookOf(WHITEPAPER_DOCUMENT_DESIGN);
+  const screen = renderToStaticMarkup(
+    createElement(documentLook.DocumentLookPreview, { look, variables: {} }),
+  );
+  assert.match(screen, /data-page-sample="cover"/);
+  assert.match(screen, /data-page-sample="chapter"/);
+  assert.match(screen, /--atlas-brand-document-heading-1/);
+  assert.match(screen, /--atlas-brand-document-body/);
+  const words = screen
+    .slice(screen.indexOf('data-page-sample="chapter"'))
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  assert.ok(words.split(" ").length >= 12, `sample copy: ${words}`);
+  const card = renderToStaticMarkup(
+    createElement(documentLook.DocumentThumbnail, { look, variables: {} }),
+  );
+  assert.doesNotMatch(card, /data-page-sample/);
+  assert.equal(card.replace(/<[^>]+>/g, "").trim(), "");
+});
+
+test("a document page keeps one size whatever its design's page count, and the whitepaper's title stands clear of its cover art", async () => {
+  const text = await readFile(
+    new URL("../../src/design/document-look.tsx", import.meta.url),
+    "utf8",
+  );
+  // At most three tracks, and an empty one stays: `auto-fit` made two pages larger than three
+  // (critic r11; design-area-browser measures Plain against Whitepaper from 1280 to 1920).
+  assert.match(
+    text,
+    /grid-cols-\[repeat\(auto-fill,minmax\(min\(100%,max\(17rem,calc\(\(100%-2rem\)\/3-1px\)\)\),1fr\)\)\]/,
+  );
+  // A phone reads one page across (design-area-browser measures it): two columns are thumbnails.
+  assert.doesNotMatch(text, /max-sm:grid-cols-2/);
+  assert.doesNotMatch(text, /auto-fit/);
+  assert.match(text, /"top-\[26%\]"/);
+  assert.doesNotMatch(text, /top-\[30%\]/);
+});
+
+test("a title row spaces its badges, and the section copy wraps evenly", async () => {
+  const text = await readFile(
+    new URL("../../src/design/design-overview.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /flex min-w-0 items-center gap-2/);
+  assert.ok((text.match(/text-pretty/g) ?? []).length >= 2);
+});
+
+test("DG-327 (critic round 2): two contrast chips side by side name their scheme in words", () => {
+  const chip = (schemeShown) =>
+    renderToStaticMarkup(
+      createElement(shared.ContrastChip, {
+        ink: "#1a1a1a",
+        surface: "#ffffff",
+        kind: "text",
+        scheme: "Dark",
+        schemeShown,
+      }),
+    );
+  const shown = chip(true);
+  assert.match(shown, /<span class="font-medium" data-contrast-scheme="">Dark/);
+  assert.doesNotMatch(shown, /sr-only">Dark/);
+  // One chip alone keeps the scheme for a screen reader only.
+  const alone = chip(false);
+  assert.match(alone, /<span class="sr-only">Dark: <\/span>/);
+  assert.doesNotMatch(alone, /data-contrast-scheme/);
+});
+
+test("DG-327 (critic round 2): the theme editor's refusal says each reason in plain words", async () => {
+  const theme = await load("theme-editor.tsx");
+  const note = (reason, detail = null) =>
+    renderToStaticMarkup(
+      createElement(theme.RefusalNote, {
+        refusal: { reason, detail, what: "Visited link" },
+        onOpenSource: () => {},
+      }),
+    )
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const said = {
+    changed: note("changed"),
+    invalid: note("invalid"),
+    alias: note("source-only", "an alias"),
+    aliasOnTheWay: note("source-only", "an alias on the way"),
+    anchor: note("source-only", "the entry defines an anchor"),
+    other: note("source-only", "a block scalar"),
+  };
+  assert.equal(
+    said.alias,
+    "Visited link is written as an alias in the text, so the Form leaves it alone. Nothing was changed. Change it in Source.Open in Source",
+  );
+  assert.equal(said.aliasOnTheWay, said.alias);
+  assert.match(
+    said.anchor,
+    /^Visited link is shared with another entry through an alias in the text, so the Form leaves it alone\./,
+  );
+  assert.match(
+    said.other,
+    /^Visited link is written in a way the Form cannot change without rewriting other lines, so the Form leaves it alone\./,
+  );
+  assert.match(
+    said.invalid,
+    /^The draft’s text has a mistake, so the Form leaves Visited link alone\. Nothing was changed\. Fix the text in Source\.Open in Source$/,
+  );
+  assert.match(
+    said.changed,
+    /^Visited link was edited in the text after the Form drew it, so your change was not written\. Nothing was changed\./,
+  );
+  // Every reason reassures; only the ones Source can write offer it; none says "form" twice.
+  for (const [key, text] of Object.entries(said)) {
+    assert.match(text, /Nothing was changed\./, key);
+    assert.equal(/Open in Source$/.test(text), key !== "changed", key);
+    assert.doesNotMatch(text, /in a form/, key);
+  }
+  const markup = renderToStaticMarkup(
+    createElement(theme.RefusalNote, {
+      refusal: { reason: "source-only", detail: "an alias", what: "Accent" },
+    }),
+  );
+  assert.match(markup, /role="status"/);
+  assert.match(markup, /data-refusal="source-only"/);
+  assert.match(markup, /<span class="font-medium">Accent<\/span>/);
+  // DG-327 (critic round 3): no Source to open, no button; with one, the story editor's button.
+  assert.doesNotMatch(markup, /<button/);
+  const offered = renderToStaticMarkup(
+    createElement(theme.RefusalNote, {
+      refusal: { reason: "source-only", detail: "an alias", what: "Accent" },
+      onOpenSource: () => {},
+    }),
+  );
+  assert.match(offered, /data-open-source=""/);
+  assert.match(offered, /lucide-file-code/);
+});
+
+test("DG-327 (critic round 3): split by scheme, each line says its own scheme's status", async () => {
+  const theme = await load("theme-editor.tsx");
+  const fixtures = await load("design-fixtures.ts");
+  const role = fixtures.ROLES.find((entry) => entry.id === "brand.ink");
+  const published = fixtures.THEMES.find((layer) => layer.name === "corporate");
+  // The draft changes only the dark ink; the light ink stays the published override.
+  const drafted = {
+    ...published,
+    values: {
+      ...published.values,
+      "brand.ink": { ...published.values["brand.ink"], dark: "#FFFFFF" },
+    },
+  };
+  const themes = fixtures.THEMES.map((layer) =>
+    layer.name === "corporate" ? drafted : layer,
+  );
+  const markup = renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(theme.RoleRow, {
+        role,
+        themes,
+        themeName: "corporate",
+        draft: {},
+        baseline: published,
+        open: true,
+        editable: false,
+        viewNote: null,
+        refusal: null,
+        onToggle: () => {},
+        onShow: () => {},
+        onEdit: () => true,
+        onFieldDone: () => {},
+      }),
+    ),
+  );
+  const said = (scheme) => {
+    const field = markup
+      .split(`data-scheme-field="${scheme}"`)[1]
+      ?.split("data-scheme-field=")[0];
+    assert.ok(field, `the ${scheme} field is drawn`);
+    return field.match(/data-field-provenance="">([^<]*)</)?.[1] ?? null;
+  };
+  assert.match(markup, /data-row-status=""/);
+  assert.equal(said("dark"), "Changed in this draft");
+  assert.equal(said("light"), "Overridden");
+});
+
+/** A read-only open RoleRow of `roleId` whose draft holds `light` and `dark`. */
+async function viewRow(roleId, light, dark, open = true, extra = {}) {
+  const theme = await load("theme-editor.tsx");
+  const fixtures = await load("design-fixtures.ts");
+  const role = fixtures.ROLES.find((entry) => entry.id === roleId);
+  const published = fixtures.THEMES.find((layer) => layer.name === "corporate");
+  const drafted = {
+    ...published,
+    values: { ...published.values, ...extra, [roleId]: { light, dark } },
+  };
+  const themes = fixtures.THEMES.map((layer) =>
+    layer.name === "corporate" ? drafted : layer,
+  );
+  return renderToStaticMarkup(
+    createElement(
+      TooltipProvider,
+      null,
+      createElement(theme.RoleRow, {
+        role,
+        themes,
+        themeName: "corporate",
+        draft: {},
+        baseline: published,
+        open,
+        editable: false,
+        viewNote: null,
+        refusal: null,
+        onToggle: () => {},
+        onShow: () => {},
+        onEdit: () => true,
+        onFieldDone: () => {},
+      }),
+    ),
+  );
+}
+
+test("DG-327 (critic round 5): View draws one Light and dark line when both schemes agree, as Edit does", async () => {
+  const same = await viewRow("brand.accent", "#009845", "#009845");
+  assert.match(same, /data-scheme-field="both"/);
+  assert.doesNotMatch(same, /data-scheme-field="(light|dark)"/);
+  assert.match(same, />Light and dark</);
+  // Two lines only when the colours differ.
+  const differ = await viewRow("brand.accent", "#009845", "#33AA66");
+  assert.match(differ, /data-scheme-field="light"/);
+  assert.match(differ, /data-scheme-field="dark"/);
+  assert.doesNotMatch(differ, /data-scheme-field="both"/);
+});
+
+test("DG-327 (critic round 5): a phone row keeps its status, on the line it shares with the chip", async () => {
+  const markup = await viewRow("brand.ink", "#111111", "#EEEEEE", false);
+  const status = markup.match(/<span class="([^"]*)"[^>]*data-row-status=""/);
+  assert.ok(status, "the row draws its status");
+  assert.doesNotMatch(status[1], /(^|\s)hidden(\s|$)/, "no width hides it");
+  // The status and the chip share one wrapper on a phone, which steps aside from sm.
+  const meta = markup.split('data-row-meta=""')[1] ?? "";
+  assert.match(meta, /data-chip-slot=""[\s\S]*data-row-status=""/);
+  assert.match(markup, /sm:contents[^"]*"[^>]*data-row-meta=""/);
+});
+
+test("DG-327 (critic round 6): one colour on one Surface is one chip with no scheme, and it travels with 'on Surface'", async () => {
+  const chips = (markup) => (markup.match(/data-contrast="/g) ?? []).length;
+  const tail = (markup) => markup.split('data-contrast-tail=""')[1] ?? "";
+  // Both schemes read Accent on the same white Surface: one ratio, said once.
+  const shared = await viewRow("brand.accent", "#009845", "#009845", true, {
+    "brand.surface": { light: "#FFFFFF", dark: "#FFFFFF" },
+  });
+  const field = shared.split('data-scheme-field="both"')[1] ?? "";
+  assert.equal(chips(field), 1);
+  assert.doesNotMatch(field, /data-contrast-scheme/);
+  assert.match(
+    shared,
+    /class="inline-flex items-center gap-1.5 whitespace-nowrap" data-contrast-tail=""/,
+  );
+  assert.match(tail(shared), /data-contrast="[\s\S]*on Surface/);
+  // Two surfaces: two chips naming their scheme; the Dark one keeps "on Surface" beside it.
+  const two = await viewRow("brand.accent", "#009845", "#009845");
+  const both = two.split('data-scheme-field="both"')[1] ?? "";
+  assert.equal(chips(both), 2);
+  assert.match(both, /data-contrast-scheme="">Light/);
+  assert.match(tail(two), /data-contrast-scheme="">Dark[\s\S]*on Surface/);
+});
+
+test("DG-327 (critic round 6): a one-colour field over two stored colours shows none and measures none", async () => {
+  const theme = await load("theme-editor.tsx");
+  const fixtures = await load("design-fixtures.ts");
+  const role = fixtures.ROLES.find((entry) => entry.id === "brand.accent");
+  const field = (apart) =>
+    renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(theme.SchemeField, {
+          role,
+          scheme: "both",
+          value: "#009845",
+          apart,
+          provenance: null,
+          overridden: false,
+          surfaces: { light: "#FFFFFF", dark: "#141414" },
+          swatches: [],
+          editable: true,
+          onEdit: () => true,
+          onFieldDone: () => {},
+        }),
+      ),
+    );
+  const apart = field({ light: "#009845", dark: "#3DBE73" });
+  // The input is empty and asks for one colour; no chip measures the light colour as both.
+  assert.match(
+    apart,
+    /<input[^>]*placeholder="Type one colour for both"[^>]*value=""/,
+  );
+  assert.doesNotMatch(apart, /data-field-contrast/);
+  assert.doesNotMatch(apart, /data-contrast="/);
+  assert.match(
+    apart.replace(/<[^>]+>/g, ""),
+    /Now: Light #009845 · Dark #3DBE73\. The colour you type sets both\./,
+  );
+  assert.match(apart, /aria-describedby="hex-brand-accent-both-now"/);
+  // One stored colour: the field shows it and measures it.
+  const together = field(null);
+  assert.match(together, /<input[^>]*value="#009845"/);
+  assert.match(together, /data-field-contrast/);
+  assert.doesNotMatch(together, /data-both-apart/);
+});
+
+test("DG-327 (critic round 6): a swatch's frame is the strong rule, so a swatch the colour of its row still shows", () => {
+  const markup = renderToStaticMarkup(
+    createElement(shared.Swatch, { value: "#FFFFFF", label: "Surface" }),
+  );
+  assert.match(markup, /border border-border-strong/);
+  assert.doesNotMatch(markup, /border-border(\s|")/);
+});

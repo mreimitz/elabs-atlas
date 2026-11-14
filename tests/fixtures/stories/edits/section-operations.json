@@ -1,0 +1,238 @@
+[
+  {
+    "description": "Insert a shared section between two connected scenes; the scene that followed becomes its done destination.",
+    "before": "tests/fixtures/stories/edits/section-host.md",
+    "after": "tests/fixtures/stories/edits/section-inserted.md",
+    "operation": {
+      "op": "insertSectionInstance",
+      "id": "in-gov",
+      "link": "govlib#se-gov",
+      "after": "s-open",
+      "source": {
+        "title": "Governance",
+        "exits": [
+          "done",
+          "deep"
+        ]
+      }
+    },
+    "preview": "Inserts the shared section “Governance” after “Opening”. When it ends, the story continues to “Between the sections”."
+  },
+  {
+    "description": "Map the instance's second exit.",
+    "before": "tests/fixtures/stories/edits/section-inserted.md",
+    "after": "tests/fixtures/stories/edits/section-exit-mapped.md",
+    "operation": {
+      "op": "mapSectionExit",
+      "instance": "in-gov",
+      "exit": "deep",
+      "to": "s-live",
+      "source": {
+        "title": "Governance",
+        "exits": [
+          "done",
+          "deep"
+        ]
+      }
+    },
+    "preview": "When “Governance” leaves through deep, the story goes to “Live demo”."
+  },
+  {
+    "description": "Make a copy of a mapped instance: fresh ids, internal links rewritten, the exit link led to its mapped target.",
+    "before": "tests/fixtures/stories/edits/section-exit-mapped.md",
+    "after": "tests/fixtures/stories/edits/section-copied.md",
+    "sourceFile": "tests/fixtures/stories/reuse-governance-library.md",
+    "operation": {
+      "op": "makeSectionCopy",
+      "instance": "in-gov",
+      "confirm": true,
+      "source": {
+        "title": "Governance library"
+      },
+      "ids": {
+        "s-why": "s-gov-why",
+        "s-how": "s-gov-how",
+        "cn-live": "cn-gov-live"
+      },
+      "completionId": "cn-gov-done"
+    },
+    "preview": "“Governance” becomes a copy in this story and stops following “Governance library”: later changes there no longer reach it. 2 scenes are copied; pictures and diagrams they show stay linked."
+  },
+  {
+    "description": "Insert a section with inputs where no connection continues; the next stop becomes its done destination.",
+    "before": "tests/fixtures/stories/edits/section-host.md",
+    "after": "tests/fixtures/stories/edits/section-brief-inserted.md",
+    "operation": {
+      "op": "insertSectionInstance",
+      "id": "in-brief",
+      "link": "brief#se-brief",
+      "after": "s-mid",
+      "source": {
+        "title": "Customer brief",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          },
+          {
+            "name": "logo",
+            "type": "asset",
+            "label": "Customer logo"
+          }
+        ]
+      }
+    },
+    "preview": "Inserts the shared section “Customer brief” after “Between the sections”. When it ends, the story continues to “Close”."
+  },
+  {
+    "description": "Set a text input of one instance.",
+    "before": "tests/fixtures/stories/edits/section-brief-inserted.md",
+    "after": "tests/fixtures/stories/edits/section-brief-customer.md",
+    "operation": {
+      "op": "setSectionInput",
+      "instance": "in-brief",
+      "name": "customer",
+      "value": "Acme Retail",
+      "source": {
+        "title": "Customer brief",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          },
+          {
+            "name": "logo",
+            "type": "asset",
+            "label": "Customer logo"
+          }
+        ]
+      }
+    },
+    "preview": "Sets “Customer name” of “Customer brief” to “Acme Retail”."
+  },
+  {
+    "description": "Set an asset-reference input of one instance.",
+    "before": "tests/fixtures/stories/edits/section-brief-customer.md",
+    "after": "tests/fixtures/stories/edits/section-brief-inputs.md",
+    "operation": {
+      "op": "setSectionInput",
+      "instance": "in-brief",
+      "name": "logo",
+      "value": "ws/assets/acme-logo.png",
+      "source": {
+        "title": "Customer brief",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          },
+          {
+            "name": "logo",
+            "type": "asset",
+            "label": "Customer logo"
+          }
+        ]
+      }
+    },
+    "preview": "Sets the asset “Customer logo” of “Customer brief”."
+  },
+  {
+    "description": "Make a copy of an instance whose source has a diagram scene: the asset reference stays live; input values are not kept.",
+    "before": "tests/fixtures/stories/edits/section-brief-inputs.md",
+    "after": "tests/fixtures/stories/edits/section-brief-copied.md",
+    "sourceFile": "tests/fixtures/stories/sections/brief.md",
+    "operation": {
+      "op": "makeSectionCopy",
+      "instance": "in-brief",
+      "confirm": true,
+      "source": {
+        "title": "Customer brief library"
+      },
+      "ids": {
+        "s-intro": "s-acme-intro",
+        "s-ask": "s-acme-ask",
+        "sc-estate": "sc-acme-estate",
+        "cn-estate": "cn-acme-estate"
+      },
+      "completionId": "cn-acme-done"
+    },
+    "preview": "“Customer brief” becomes a copy in this story and stops following “Customer brief library”: later changes there no longer reach it. 3 scenes are copied; pictures and diagrams they show stay linked. The values set for its inputs are not kept."
+  },
+  {
+    "description": "Remove a shared section whose source was withdrawn: the link into it leads on to its done destination; the story is the one before the insert.",
+    "before": "tests/fixtures/stories/edits/section-exit-mapped.md",
+    "after": "tests/fixtures/stories/edits/section-host.md",
+    "operation": {
+      "op": "removeSection",
+      "instance": "in-gov"
+    },
+    "preview": "Removes the shared section; nothing of its source stays in this story. The link that led to it now leads to “Between the sections”."
+  },
+  {
+    "description": "Remove a shared section that two connections, another instance's exit and two routes lead to: every link leads on to its done destination; its stops and layout entry go.",
+    "before": "tests/fixtures/stories/edits/section-recover-host.md",
+    "after": "tests/fixtures/stories/edits/section-recover-removed.md",
+    "operation": {
+      "op": "removeSection",
+      "instance": "in-gov"
+    },
+    "preview": "Removes the shared section “Governance”; nothing of its source stays in this story. The 3 links that led to it now lead to “Between the sections”."
+  },
+  {
+    "description": "Replace a shared section's source with another published section: id, place and links stay; the exit the new source lacks is dropped.",
+    "before": "tests/fixtures/stories/edits/section-exit-mapped.md",
+    "after": "tests/fixtures/stories/edits/section-replaced.md",
+    "operation": {
+      "op": "replaceSection",
+      "instance": "in-gov",
+      "link": "platform#se-plat",
+      "source": {
+        "title": "Platform essentials",
+        "exits": [
+          "done"
+        ]
+      }
+    },
+    "preview": "The shared section is replaced by “Platform essentials” in the same place; the links to it stay. It has no exit deep, so that mapping is removed; map it again if needed."
+  },
+  {
+    "description": "Replace an instance with inputs: the input the new source declares keeps its value; the other is dropped.",
+    "before": "tests/fixtures/stories/edits/section-brief-inputs.md",
+    "after": "tests/fixtures/stories/edits/section-brief-replaced.md",
+    "operation": {
+      "op": "replaceSection",
+      "instance": "in-brief",
+      "link": "brief#se-brief-short",
+      "source": {
+        "title": "Customer brief, short",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          }
+        ]
+      }
+    },
+    "preview": "The shared section is replaced by “Customer brief, short” in the same place; the links to it stay. The value of logo does not fit it and is removed."
+  }
+]

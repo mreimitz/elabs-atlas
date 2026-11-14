@@ -1,0 +1,40 @@
+# starter-label: Journey
+# starter-summary: A chevron row of stages, each with a short list.
+diagram: "2"
+kind: marketecture
+title: Journey
+description: Stages that follow one another from left to right.
+regions:
+  - id: stages
+    type: row
+    connector: chevron
+    gap: 24
+    children:
+      - id: discover
+        type: column
+        title: Discover
+        weight: 1
+        children:
+          - { label: First step, size: bullet, slot: 1 }
+          - { label: Second step, size: bullet, slot: 2 }
+      - id: build
+        type: column
+        title: Build
+        weight: 1
+        children:
+          - { label: First step, size: bullet, slot: 1 }
+          - { label: Second step, size: bullet, slot: 2 }
+      - id: run
+        type: column
+        title: Run
+        weight: 1
+        children:
+          - { label: First step, size: bullet, slot: 1 }
+          - { label: Second step, size: bullet, slot: 2 }
+      - id: improve
+        type: column
+        title: Improve
+        weight: 1
+        children:
+          - { label: First step, size: bullet, slot: 1 }
+          - { label: Second step, size: bullet, slot: 2 }

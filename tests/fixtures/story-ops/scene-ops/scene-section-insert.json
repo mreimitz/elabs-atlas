@@ -1,0 +1,17 @@
+{
+  "description": "Insert an empty owned section after a stop: no scenes yet, its completion exit done.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "insertSection",
+      "id": "se-more",
+      "title": "More detail",
+      "after": "sc-arch",
+      "route": "rt-tech"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-section-insert.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

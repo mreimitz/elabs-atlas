@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+center: orders
+entities:
+  - name: orders
+    columns: [id int pk]
+# expect: center-ignored @ 4:9

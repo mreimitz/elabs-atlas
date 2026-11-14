@@ -1,0 +1,120 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 29,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-mid",
+        "type": "slide",
+        "title": "Between the sections",
+        "line": 32,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 35,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-live",
+        "type": "slide",
+        "title": "Live demo",
+        "line": 38,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-brief",
+        "kind": "linked",
+        "title": null,
+        "line": 7,
+        "link": "brief#se-brief",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-close"
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-on",
+        "from": "s-open",
+        "to": "s-mid",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 13
+      },
+      {
+        "id": "cn-demo",
+        "from": "s-close",
+        "to": "s-live",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 17
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-mid",
+          "in-brief",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 23
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

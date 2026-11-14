@@ -1,0 +1,124 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-p-intro",
+        "type": "slide",
+        "title": "The platform",
+        "line": 31,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-p-wrap",
+        "type": "slide",
+        "title": "What the platform gives you",
+        "line": 34,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-p-live",
+        "type": "slide",
+        "title": "Governance, live in the platform",
+        "line": 37,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-plat",
+        "kind": "owned",
+        "title": "Platform essentials",
+        "line": 7,
+        "link": null,
+        "scenes": [
+          "s-p-intro",
+          "in-pgov",
+          "s-p-wrap"
+        ],
+        "details": [
+          "s-p-live"
+        ],
+        "exits": [
+          {
+            "name": "done",
+            "to": null
+          },
+          {
+            "name": "deep",
+            "to": null
+          }
+        ],
+        "inputs": {}
+      },
+      {
+        "id": "in-pgov",
+        "kind": "linked",
+        "title": "Governance inside the platform",
+        "line": 12,
+        "link": "govlib#se-gov",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-p-wrap"
+          },
+          {
+            "name": "deep",
+            "to": "s-p-live"
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-plive",
+        "from": "s-p-live",
+        "to": null,
+        "exit": "deep",
+        "meaning": "explore",
+        "label": "Open the customer demo",
+        "estimate": null,
+        "line": 19
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-plat",
+        "title": "All",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "se-plat"
+        ],
+        "optional": [],
+        "line": 25
+      }
+    ],
+    "defaultRoute": "rt-plat",
+    "layout": {}
+  },
+  "diagnostics": []
+}

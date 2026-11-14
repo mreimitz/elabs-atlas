@@ -1,0 +1,467 @@
+[
+  {
+    "name": "aws/analytics/glue",
+    "vendor": "aws",
+    "slug": "glue",
+    "label": "AWS Glue",
+    "tags": [
+      "analytics",
+      "etl",
+      "data-integration"
+    ],
+    "aliases": [],
+    "icon": "aws/glue",
+    "curated": false,
+    "iconPath": "/icons/aws/glue.svg",
+    "capability": "Data integration",
+    "description": "Serverless data integration service that discovers, prepares and combines data for analytics, machine learning and apps.",
+    "docs": "https://docs.aws.amazon.com/glue/",
+    "legacyName": "aws/glue",
+    "folder": "aws/analytics"
+  },
+  {
+    "name": "aws/analytics/streaming/kinesis",
+    "vendor": "aws",
+    "slug": "kinesis",
+    "label": "Amazon Kinesis",
+    "tags": [
+      "streaming",
+      "data"
+    ],
+    "aliases": [],
+    "icon": "aws/kinesis",
+    "curated": false,
+    "iconPath": "/icons/aws/kinesis.svg",
+    "capability": "Real-time streaming",
+    "description": "Provides AWS services for ingesting and processing real-time data and video streams.",
+    "docs": "https://docs.aws.amazon.com/kinesis/",
+    "kind": "queue",
+    "legacyName": "aws/kinesis",
+    "folder": "aws/analytics/streaming"
+  },
+  {
+    "name": "aws/compute/ec2",
+    "vendor": "aws",
+    "slug": "ec2",
+    "label": "Amazon Elastic Compute Cloud",
+    "tags": [
+      "compute",
+      "infrastructure"
+    ],
+    "aliases": [],
+    "icon": "aws/ec2",
+    "curated": false,
+    "iconPath": "/icons/aws/ec2.svg",
+    "capability": "Virtual machines",
+    "description": "Provides configurable virtual servers for running cloud workloads.",
+    "docs": "https://docs.aws.amazon.com/ec2/",
+    "kind": "service",
+    "legacyName": "aws/ec2",
+    "folder": "aws/compute"
+  },
+  {
+    "name": "aws/compute/ec2-auto-scaling",
+    "vendor": "aws",
+    "slug": "ec2-auto-scaling",
+    "label": "Amazon EC2 Auto Scaling",
+    "tags": [
+      "compute",
+      "automation"
+    ],
+    "aliases": [],
+    "icon": "aws/ec2-auto-scaling",
+    "curated": false,
+    "iconPath": "/icons/aws/ec2-auto-scaling.svg",
+    "capability": "Instance scaling",
+    "description": "Launches or terminates EC2 instances according to demand, schedules and health checks.",
+    "docs": "https://docs.aws.amazon.com/autoscaling/",
+    "kind": "service",
+    "legacyName": "aws/ec2-auto-scaling",
+    "folder": "aws/compute"
+  },
+  {
+    "name": "aws/databases/rds",
+    "vendor": "aws",
+    "slug": "rds",
+    "label": "Amazon Relational Database Service",
+    "tags": [
+      "database",
+      "relational"
+    ],
+    "aliases": [],
+    "icon": "aws/rds",
+    "curated": false,
+    "iconPath": "/icons/aws/rds.svg",
+    "capability": "Managed relational database",
+    "description": "Operates managed relational databases with automated infrastructure administration.",
+    "docs": "https://docs.aws.amazon.com/rds/",
+    "kind": "datastore",
+    "legacyName": "aws/rds",
+    "folder": "aws/databases"
+  },
+  {
+    "name": "aws/databases/redshift",
+    "vendor": "aws",
+    "slug": "redshift",
+    "label": "Amazon Redshift",
+    "tags": [
+      "database",
+      "analytics"
+    ],
+    "aliases": [],
+    "icon": "aws/redshift",
+    "curated": false,
+    "iconPath": "/icons/aws/redshift.svg",
+    "capability": "Data warehouse",
+    "description": "Stores and analyzes large datasets in a managed SQL data warehouse.",
+    "docs": "https://docs.aws.amazon.com/redshift/",
+    "kind": "datastore",
+    "legacyName": "aws/redshift",
+    "folder": "aws/databases"
+  },
+  {
+    "name": "aws/identity/identity-and-access-management",
+    "vendor": "aws",
+    "slug": "identity-and-access-management",
+    "label": "AWS Identity and Access Management",
+    "tags": [
+      "security",
+      "identity"
+    ],
+    "aliases": [],
+    "icon": "aws/identity-and-access-management",
+    "curated": false,
+    "iconPath": "/icons/aws/identity-and-access-management.svg",
+    "capability": "Access management",
+    "description": "Controls access to AWS resources through identities, roles and permission policies.",
+    "docs": "https://docs.aws.amazon.com/iam/",
+    "kind": "service",
+    "legacyName": "aws/identity-and-access-management",
+    "folder": "aws/identity"
+  },
+  {
+    "name": "aws/integration/messaging/managed-streaming-for-apache-kafka",
+    "vendor": "aws",
+    "slug": "managed-streaming-for-apache-kafka",
+    "label": "Amazon Managed Streaming for Apache Kafka",
+    "tags": [
+      "streaming",
+      "messaging"
+    ],
+    "aliases": [],
+    "icon": "aws/managed-streaming-for-apache-kafka",
+    "curated": false,
+    "iconPath": "/icons/aws/managed-streaming-for-apache-kafka.svg",
+    "capability": "Kafka streaming",
+    "description": "Runs managed Apache Kafka infrastructure for streaming applications.",
+    "docs": "https://docs.aws.amazon.com/msk/",
+    "kind": "queue",
+    "legacyName": "aws/managed-streaming-for-apache-kafka",
+    "folder": "aws/integration/messaging"
+  },
+  {
+    "name": "aws/security/privatelink",
+    "vendor": "aws",
+    "slug": "privatelink",
+    "label": "AWS PrivateLink",
+    "tags": [
+      "networking",
+      "security"
+    ],
+    "aliases": [],
+    "icon": "aws/privatelink",
+    "curated": false,
+    "iconPath": "/icons/aws/privatelink.svg",
+    "capability": "Private service connectivity",
+    "description": "Connects VPCs privately to supported services without exposing traffic to the public internet.",
+    "docs": "https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html",
+    "kind": "service",
+    "legacyName": "aws/privatelink",
+    "folder": "aws/security"
+  },
+  {
+    "name": "aws/storage/simple-storage-service",
+    "vendor": "aws",
+    "slug": "simple-storage-service",
+    "label": "Amazon Simple Storage Service",
+    "tags": [
+      "storage",
+      "objects"
+    ],
+    "aliases": [],
+    "icon": "aws/simple-storage-service",
+    "curated": false,
+    "iconPath": "/icons/aws/simple-storage-service.svg",
+    "capability": "Object storage",
+    "description": "Stores and retrieves objects in buckets with configurable access and lifecycle policies.",
+    "docs": "https://docs.aws.amazon.com/s3/",
+    "kind": "datastore",
+    "legacyName": "aws/simple-storage-service",
+    "folder": "aws/storage"
+  },
+  {
+    "name": "azure/databases/database-postgresql-server",
+    "vendor": "azure",
+    "slug": "database-postgresql-server",
+    "label": "Azure Database for PostgreSQL",
+    "tags": [
+      "database"
+    ],
+    "aliases": [],
+    "icon": "azure/database-postgresql-server",
+    "curated": false,
+    "iconPath": "/icons/azure/database-postgresql-server.svg",
+    "capability": "Managed PostgreSQL",
+    "description": "Hosts PostgreSQL databases with managed operations, backups and scaling options.",
+    "docs": "https://learn.microsoft.com/en-us/azure/postgresql/",
+    "kind": "datastore",
+    "legacyName": "azure/database-postgresql-server",
+    "folder": "azure/databases"
+  },
+  {
+    "name": "azure/identity/active-directory",
+    "vendor": "azure",
+    "slug": "active-directory",
+    "label": "Microsoft Entra ID",
+    "tags": [
+      "identity"
+    ],
+    "aliases": [
+      "Azure Active Directory",
+      "Azure AD"
+    ],
+    "icon": "azure/active-directory",
+    "curated": false,
+    "iconPath": "/icons/azure/active-directory.svg",
+    "capability": "Identity and access",
+    "description": "Manages workforce identities, authentication and access to applications and resources.",
+    "docs": "https://learn.microsoft.com/en-us/entra/fundamentals/",
+    "kind": "service",
+    "legacyName": "azure/active-directory",
+    "folder": "azure/identity"
+  },
+  {
+    "name": "clickhouse/databases/cloud",
+    "vendor": "clickhouse",
+    "slug": "cloud",
+    "label": "ClickHouse Cloud",
+    "description": "The managed ClickHouse service, a column-oriented database for real-time analytics.",
+    "kind": "datastore",
+    "tags": [
+      "database",
+      "analytics"
+    ],
+    "aliases": [],
+    "icon": "clickhouse/clickhouse",
+    "curated": false,
+    "part": {
+      "subtitle": "Cloud",
+      "badges": [
+        "managed"
+      ]
+    },
+    "legacyName": "clickhouse/cloud",
+    "folder": "clickhouse/databases"
+  },
+  {
+    "name": "clickhouse/integration/clickpipes",
+    "vendor": "clickhouse",
+    "slug": "clickpipes",
+    "label": "ClickPipes",
+    "tags": [],
+    "aliases": [],
+    "icon": "clickhouse/clickpipes",
+    "curated": false,
+    "iconPath": "/icons/clickhouse/clickpipes.svg",
+    "legacyName": "clickhouse/clickpipes",
+    "folder": "clickhouse/integration"
+  },
+  {
+    "name": "clickhouse/platform/clickhouse",
+    "vendor": "clickhouse",
+    "slug": "clickhouse",
+    "label": "ClickHouse",
+    "tags": [],
+    "aliases": [],
+    "icon": "clickhouse/clickhouse",
+    "curated": false,
+    "iconPath": "/icons/clickhouse/clickhouse.svg",
+    "legacyName": "clickhouse/clickhouse",
+    "folder": "clickhouse/platform"
+  },
+  {
+    "name": "databricks/compute/jobs",
+    "vendor": "databricks",
+    "slug": "jobs",
+    "label": "Databricks Jobs",
+    "description": "Schedules and runs notebooks, pipelines and other tasks on Databricks compute.",
+    "kind": "service",
+    "tags": [
+      "orchestration",
+      "compute"
+    ],
+    "aliases": [],
+    "icon": "databricks/databricks",
+    "curated": false,
+    "part": {
+      "subtitle": "Jobs"
+    },
+    "legacyName": "databricks/jobs",
+    "folder": "databricks/compute"
+  },
+  {
+    "name": "databricks/compute/workspace",
+    "vendor": "databricks",
+    "slug": "workspace",
+    "label": "Databricks Workspace",
+    "tags": [],
+    "aliases": [],
+    "icon": "databricks/workspace",
+    "curated": false,
+    "iconPath": "/icons/databricks/workspace.svg",
+    "legacyName": "databricks/workspace",
+    "folder": "databricks/compute"
+  },
+  {
+    "name": "databricks/platform/databricks",
+    "vendor": "databricks",
+    "slug": "databricks",
+    "label": "Databricks",
+    "tags": [],
+    "aliases": [],
+    "icon": "databricks/databricks",
+    "curated": false,
+    "iconPath": "/icons/databricks/databricks.svg",
+    "legacyName": "databricks/databricks",
+    "folder": "databricks/platform"
+  },
+  {
+    "name": "generic/people/users",
+    "vendor": "generic",
+    "slug": "users",
+    "label": "Users",
+    "layoutRole": "source",
+    "description": "People who use the system.",
+    "kind": "actor",
+    "tags": [
+      "people"
+    ],
+    "aliases": [],
+    "icon": "lucide/users",
+    "curated": false,
+    "part": {},
+    "legacyName": "generic/users",
+    "folder": "generic/people"
+  },
+  {
+    "name": "microsoft/databases/sql-server",
+    "vendor": "microsoft",
+    "slug": "sql-server",
+    "label": "SQL Server 2022",
+    "tags": [],
+    "aliases": [],
+    "icon": "microsoft/sql-server",
+    "curated": false,
+    "iconPath": "/icons/microsoft/sql-server.svg",
+    "legacyName": "microsoft/sql-server",
+    "folder": "microsoft/databases"
+  },
+  {
+    "name": "oracle/databases/db",
+    "vendor": "oracle",
+    "slug": "db",
+    "label": "Oracle Database",
+    "tags": [],
+    "aliases": [],
+    "icon": "oracle/db",
+    "curated": false,
+    "iconPath": "/icons/oracle/db.svg",
+    "legacyName": "oracle/db",
+    "folder": "oracle/databases"
+  },
+  {
+    "name": "salesforce/platform/salesforce",
+    "vendor": "salesforce",
+    "slug": "salesforce",
+    "label": "Salesforce",
+    "tags": [],
+    "aliases": [],
+    "icon": "salesforce/salesforce",
+    "curated": false,
+    "iconPath": "/icons/salesforce/salesforce.svg",
+    "legacyName": "salesforce/salesforce",
+    "folder": "salesforce/platform"
+  },
+  {
+    "name": "sap/applications/s4hana",
+    "vendor": "sap",
+    "slug": "s4hana",
+    "label": "SAP S/4HANA",
+    "tags": [],
+    "aliases": [],
+    "icon": "sap/s4hana",
+    "curated": false,
+    "iconPath": "/icons/sap/s4hana.svg",
+    "legacyName": "sap/s4hana",
+    "folder": "sap/applications"
+  },
+  {
+    "name": "sap/platform/sap",
+    "vendor": "sap",
+    "slug": "sap",
+    "label": "SAP",
+    "tags": [],
+    "aliases": [],
+    "icon": "sap/sap",
+    "curated": false,
+    "iconPath": "/icons/sap/sap.svg",
+    "legacyName": "sap/sap",
+    "folder": "sap/platform"
+  },
+  {
+    "name": "snowflake/compute/warehouse",
+    "vendor": "snowflake",
+    "slug": "warehouse",
+    "label": "Snowflake Warehouse",
+    "tags": [],
+    "aliases": [],
+    "icon": "snowflake/warehouse",
+    "curated": false,
+    "iconPath": "/icons/snowflake/warehouse.svg",
+    "legacyName": "snowflake/warehouse",
+    "folder": "snowflake/compute"
+  },
+  {
+    "name": "snowflake/data/database",
+    "vendor": "snowflake",
+    "slug": "database",
+    "label": "Snowflake database",
+    "description": "A Snowflake database, its schemas, tables and views.",
+    "kind": "datastore",
+    "tags": [
+      "database",
+      "warehouse"
+    ],
+    "aliases": [],
+    "icon": "snowflake/snowflake",
+    "curated": false,
+    "part": {
+      "subtitle": "Database"
+    },
+    "legacyName": "snowflake/database",
+    "folder": "snowflake/data"
+  },
+  {
+    "name": "snowflake/platform/snowflake",
+    "vendor": "snowflake",
+    "slug": "snowflake",
+    "label": "Snowflake",
+    "tags": [],
+    "aliases": [],
+    "icon": "snowflake/snowflake",
+    "curated": false,
+    "iconPath": "/icons/snowflake/snowflake.svg",
+    "legacyName": "snowflake/snowflake",
+    "folder": "snowflake/platform"
+  }
+]

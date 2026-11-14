@@ -1,0 +1,16 @@
+# DG-263: the Atlas project the starter content seeds in Public › Projects (RS-23
+# contract §1 keys). scripts/build-managed.mjs stages this folder as
+# starter-content/projects/atlas/ with the generated releases document
+# (src/settings/release-notes-document.ts) and the logo; the seed sets the owner and
+# the about, releases, image and gallery references itself.
+name: Atlas
+slug: atlas
+type: software
+stage: released
+summary: >-
+  An architecture diagram workspace. Draw systems, data movement, ownership, and
+  security flows from YAML; browse reusable components and a product catalog;
+  switch between technical and visual views; and publish self-contained HTML
+  views.
+links: []
+tags: [platform]

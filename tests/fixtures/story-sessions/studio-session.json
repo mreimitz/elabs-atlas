@@ -1,0 +1,243 @@
+{
+  "description": "DG-227 criterion: a studio session (DG-293 and DG-294) mixing the structure, scene, section and route operations, in the order the studio's command log would send them. Replayed through story_write's operations it saves this after text, the same text a direct dispatch and a text save give.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "renameScene",
+      "id": "s-open",
+      "title": "Why this story"
+    },
+    {
+      "op": "renameScene",
+      "id": "sc-arch",
+      "title": "How the platform fits together"
+    },
+    {
+      "op": "createConnection",
+      "id": "cn-back",
+      "from": "sc-detail",
+      "to": "sc-arch",
+      "meaning": "goto",
+      "label": "Back to the architecture"
+    },
+    {
+      "op": "retargetConnection",
+      "id": "cn-detail",
+      "to": "sc-demo"
+    },
+    {
+      "op": "relabelConnection",
+      "id": "cn-end",
+      "label": "Wrap up"
+    },
+    {
+      "op": "setConnectionMeaning",
+      "id": "cn-short",
+      "meaning": "explore"
+    },
+    {
+      "op": "createRoute",
+      "id": "rt-arch",
+      "title": "Architecture deep dive",
+      "audience": "Architects",
+      "stops": [
+        "s-open",
+        "sc-arch",
+        "sc-detail",
+        "sc-demo",
+        "s-end"
+      ]
+    },
+    {
+      "op": "setDefaultRoute",
+      "route": "rt-arch"
+    },
+    {
+      "op": "setDefaultRoute",
+      "route": "rt-tech"
+    },
+    {
+      "op": "markStopOptional",
+      "route": "rt-arch",
+      "stop": "sc-detail"
+    },
+    {
+      "op": "markStopOptional",
+      "route": "rt-arch",
+      "stop": "sc-demo"
+    },
+    {
+      "op": "markStopEssential",
+      "route": "rt-arch",
+      "stop": "sc-detail"
+    },
+    {
+      "op": "addStop",
+      "route": "rt-exec",
+      "stop": "sc-arch",
+      "at": 1
+    },
+    {
+      "op": "removeStop",
+      "route": "rt-exec",
+      "stop": "s-end"
+    },
+    {
+      "op": "moveStop",
+      "route": "rt-tech",
+      "stop": "sc-demo",
+      "to": 1
+    },
+    {
+      "op": "setSceneNotes",
+      "id": "sc-arch",
+      "notes": "Pause on the engine before the demo."
+    },
+    {
+      "op": "setSceneExplanation",
+      "id": "sc-demo",
+      "explanation": "Try the app the way a sales lead would."
+    },
+    {
+      "op": "setSceneFallback",
+      "id": "sc-detail",
+      "fallback": "The lineage chart as a picture"
+    },
+    {
+      "op": "setSceneEntry",
+      "id": "sc-detail",
+      "alt": "Lineage from three sources to the chart"
+    },
+    {
+      "op": "insertSection",
+      "id": "se-more",
+      "title": "More detail",
+      "after": "sc-arch",
+      "route": "rt-tech"
+    },
+    {
+      "op": "insertScene",
+      "route": "rt-tech",
+      "after": "sc-arch",
+      "scene": {
+        "kind": "asset",
+        "id": "sc-flow",
+        "type": "diagram",
+        "ref": "ws/00000000-0000-4000-8000-000000000001",
+        "title": "Data flow",
+        "lens": "visual"
+      }
+    },
+    {
+      "op": "removeScene",
+      "id": "sc-detail"
+    },
+    {
+      "op": "deleteConnection",
+      "id": "cn-short"
+    },
+    {
+      "op": "insertSectionInstance",
+      "id": "in-gov",
+      "link": "govlib#se-gov",
+      "after": "s-open",
+      "source": {
+        "title": "Governance",
+        "exits": [
+          "done",
+          "deep"
+        ]
+      }
+    },
+    {
+      "op": "mapSectionExit",
+      "instance": "in-gov",
+      "exit": "deep",
+      "to": "s-end",
+      "source": {
+        "title": "Governance",
+        "exits": [
+          "done",
+          "deep"
+        ]
+      }
+    },
+    {
+      "op": "insertSectionInstance",
+      "id": "in-brief",
+      "link": "brief#se-brief",
+      "after": "s-open",
+      "source": {
+        "title": "Customer brief",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          },
+          {
+            "name": "logo",
+            "type": "asset",
+            "label": "Customer logo"
+          }
+        ]
+      }
+    },
+    {
+      "op": "setSectionInput",
+      "instance": "in-brief",
+      "name": "customer",
+      "value": "Acme Retail",
+      "source": {
+        "title": "Customer brief",
+        "exits": [
+          "done"
+        ],
+        "inputs": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true
+          },
+          {
+            "name": "logo",
+            "type": "asset",
+            "label": "Customer logo"
+          }
+        ]
+      }
+    },
+    {
+      "op": "createSection",
+      "id": "se-core",
+      "title": "The core",
+      "members": [
+        "sc-arch",
+        "sc-demo"
+      ],
+      "crossing": {
+        "cn-end": "leave"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-sessions/studio-session.after.md",
+  "previews": [
+    "\"A minimal mixed story\" (s-open) is renamed \"Why this story\".",
+    "\"The architecture\" (sc-arch) is renamed \"How the platform fits together\".",
+    "New Go to connection cn-back from \"Detail: lineage\" (sc-detail) to \"How the platform fits together\" (sc-arch), labelled \"Back to the architecture\".",
+    "Explore and return connection cn-detail from \"How the platform fits together\" (sc-arch) to \"Detail: lineage\" (sc-detail) will lead to \"The live app\" (sc-demo) instead.",
+    "Continue connection cn-end from \"The live app\" (sc-demo) to \"Thank you\" (s-end): the label changes from no label to \"Wrap up\".",
+    "Go to connection cn-short from \"Why this story\" (s-open) to \"Thank you\" (s-end) becomes Explore and return.",
+    "Route \"Technical\" (rt-tech): \"The live app\" (sc-demo) moves from stop 3 to stop 2 (after \"Why this story\" (s-open), before \"How the platform fits together\" (sc-arch)). Before: \"Why this story\" (s-open) \u2192 \"How the platform fits together\" (sc-arch) \u2192 \"The live app\" (sc-demo) \u2192 \"Thank you\" (s-end). After: \"Why this story\" (s-open) \u2192 \"The live app\" (sc-demo) \u2192 \"How the platform fits together\" (sc-arch) \u2192 \"Thank you\" (s-end). Connections are unchanged.",
+    "Explore and return connection cn-short from \"Why this story\" (s-open) to \"Thank you\" (s-end) is removed.",
+    "Inserts the shared section \u201cGovernance\u201d after \u201cWhy this story\u201d. When it ends, the story continues to \u201cHow the platform fits together\u201d.",
+    "When \u201cGovernance\u201d leaves through deep, the story goes to \u201cThank you\u201d.",
+    "Inserts the shared section \u201cCustomer brief\u201d after \u201cWhy this story\u201d. When it ends, the story continues to a shared section.",
+    "Sets \u201cCustomer name\u201d of \u201cCustomer brief\u201d to \u201cAcme Retail\u201d."
+  ]
+}

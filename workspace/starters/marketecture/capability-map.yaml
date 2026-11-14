@@ -1,0 +1,34 @@
+# starter-label: Capability map
+# starter-summary: Bands of capability tiles, one grid per area.
+diagram: "2"
+kind: marketecture
+title: Capability map
+description: What the platform does, grouped by area.
+regions:
+  - id: analyze
+    type: grid
+    title: Analyze
+    columns: 4
+    children:
+      - { label: Capability, icon: lucide/bar-chart }
+      - { label: Capability, icon: lucide/cpu }
+      - { label: Capability, icon: lucide/search }
+      - { label: Capability, icon: lucide/flask-conical }
+  - id: automate
+    type: grid
+    title: Automate
+    columns: 4
+    children:
+      - { label: Capability, icon: lucide/zap }
+      - { label: Capability, icon: lucide/bell }
+      - { label: Capability, icon: lucide/workflow }
+      - { label: Capability, icon: lucide/mail }
+  - id: govern
+    type: grid
+    title: Govern
+    columns: 4
+    children:
+      - { label: Capability, icon: lucide/shield }
+      - { label: Capability, icon: lucide/lock }
+      - { label: Capability, icon: lucide/book-open }
+      - { label: Capability, icon: lucide/activity }

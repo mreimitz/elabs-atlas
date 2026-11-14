@@ -1,0 +1,231 @@
+diagram: "1"
+title: Data integration patterns for a cloud platform
+description: "Two main paths from source systems to an analytics app: direct app loading or managed data integration; hosted application sources use the managed path."
+documentation: |
+  ## Purpose
+  This diagram compares how source data reaches an analytics app. It is a pattern map, not a deployment design. An app shows data from its most recent successful reload.
+
+  ## A. Load directly during an app reload
+  The app reads the selected source objects through a connector when it reloads. A gateway provides the private-network route when the cloud platform cannot reach the source directly.
+
+  ## B. Maintain datasets with a managed integration service
+  A second gateway moves data from the source to a landing target. A data task maintains a file dataset or a warehouse dataset. The app loads that dataset on its own reload schedule.
+
+  ## Freshness and choice
+  Choose A for an app-specific load. Choose B when data must be maintained for reuse or change capture. Schedule the app reload after the dataset update.
+direction: LR
+nodeStyle: icon
+legend: auto
+zones:
+  - id: private_landscape
+    title: Private landscape
+    subtitle: Source systems and private-network gateways
+    owner: customer
+    kind: on-prem
+    children:
+      - id: source_system
+        title: Source system A
+        subtitle: Application and reporting artifacts
+        icon: lucide/server
+        description: Tables, reporting providers, extractors and service endpoints are different source objects.
+      - id: source_database
+        title: Source database
+        subtitle: Database tables
+        type: datastore
+        icon: lucide/database
+      - id: access_gateway
+        title: Access gateway
+        subtitle: Optional private access for app reloads
+        icon: lucide/network
+        description: Runs in the private network for direct connections when the source is not reachable from the cloud platform.
+      - id: movement_gateway
+        title: Movement gateway
+        subtitle: Required for these managed sources
+        icon: lucide/network
+        description: Runs near the source and moves data to a landing target using outbound encrypted connectivity.
+  - id: hosted_apps
+    title: Hosted applications
+    subtitle: Internet-accessible APIs
+    owner: partner
+    kind: generic
+    children:
+      - id: hosted_app_group
+        title: Hosted application group
+        subtitle: Application APIs
+        icon: lucide/cloud
+        description: Hosted application sources; a gateway is not required when they are directly reachable.
+  - id: cloud_platform
+    title: Cloud platform
+    subtitle: Logical services and data products; source execution may run on gateways
+    owner: saas
+    kind: cloud-account
+    children:
+      - id: direct_load
+        title: A · Direct app load
+        subtitle: Query the source during each app reload
+        kind: generic
+        children:
+          - id: table_connector
+            title: Table connector
+            subtitle: Tables and views
+            icon: lucide/plug
+            description: The app reads source application data during reload.
+          - id: provider_connector
+            title: Provider connector
+            subtitle: Providers and queries
+            icon: lucide/plug
+          - id: report_connector
+            title: Report connector
+            subtitle: Report tables
+            icon: lucide/plug
+          - id: delta_connector
+            title: Delta connector
+            subtitle: Extractors and information views
+            icon: lucide/plug
+            description: Separate app-loading connector for delta-capable artifacts.
+      - id: managed_integration
+        title: B · Managed data integration
+        subtitle: Source to maintained dataset
+        kind: generic
+        children:
+          - id: db_capture
+            title: Application / database source
+            subtitle: Backend database access and change capture
+            icon: lucide/plug
+            description: Connects to the backend database. Requires the movement gateway.
+          - id: extractor_source
+            title: Extractor source
+            subtitle: Extractor over remote calls
+            icon: lucide/plug
+            description: Full load or full load plus scheduled changes, without underlying database access.
+          - id: delta_source
+            title: Delta source
+            subtitle: Delta queue
+            icon: lucide/plug
+            description: Applies source-provided insert, update and delete operations to target datasets.
+          - id: service_source
+            title: Service source
+            subtitle: HTTPS service endpoint
+            icon: lucide/plug
+            description: Reads service extraction endpoints through the movement gateway.
+          - id: hosted_connector
+            title: Hosted application connectors
+            subtitle: Application APIs
+            icon: lucide/plug
+            description: API-based sources can be used without a movement gateway when directly accessible.
+          - id: data_task
+            title: Landing / replication data task
+            subtitle: Initial load then change capture or scheduled updates
+            icon: lucide/workflow
+            description: The integration service maintains target datasets independently of the analytics app.
+          - id: file_dataset
+            title: File dataset
+            subtitle: Platform-managed or customer-managed storage
+            type: datastore
+            icon: lucide/hard-drive
+          - id: warehouse_dataset
+            title: Cloud warehouse dataset
+            subtitle: Prefer views for app loading
+            type: datastore
+            icon: lucide/database
+      - id: analytics_consumer
+        title: Shared analytics app
+        subtitle: Common destination for both patterns
+        kind: generic
+        children:
+          - id: app_reload
+            title: App load / reload
+            subtitle: Data manager or load script
+            icon: lucide/refresh-cw
+            description: Direct connector queries execute at reload. Integration datasets also need an explicit app reload to appear in the app.
+          - id: analytics_app
+            title: Analytics app
+            subtitle: In-memory model and visualizations
+            icon: lucide/layout-dashboard
+            description: Users analyze the data loaded by the most recent successful app reload.
+flows:
+  - source_system -> access_gateway: { label: Private access, kind: network }
+  - access_gateway -> table_connector: { label: Tables / views, kind: data }
+  - access_gateway -> provider_connector:
+      { label: Provider artifacts, kind: data }
+  - access_gateway -> report_connector: { label: Reports, kind: data }
+  - access_gateway -> delta_connector: { label: Delta artifacts, kind: data }
+  - table_connector -> app_reload: { label: SELECT / LOAD, kind: data }
+  - provider_connector -> app_reload: { label: App load, kind: data }
+  - report_connector -> app_reload: { label: App load, kind: data }
+  - delta_connector -> app_reload: { label: App load, kind: data }
+  - source_system -> movement_gateway:
+      { label: Calls / service / DB, kind: network }
+  - source_database -> movement_gateway:
+      { label: Database access, kind: network }
+  - movement_gateway -> db_capture: { label: Database capture, kind: data }
+  - movement_gateway -> extractor_source: { label: Extractor runs, kind: data }
+  - movement_gateway -> delta_source: { label: Delta feed, kind: data }
+  - movement_gateway -> service_source:
+      { label: HTTPS service, kind: data, secure: tls }
+  - hosted_app_group -> hosted_connector:
+      { label: Application API, kind: data, secure: tls }
+  - db_capture -> data_task: { label: Full + changes, kind: data }
+  - extractor_source -> data_task:
+      { label: Full + extractor changes, kind: data }
+  - delta_source -> data_task: { label: Delta operations, kind: data }
+  - service_source -> data_task: { label: Service extraction, kind: data }
+  - hosted_connector -> data_task: { label: API extraction, kind: data }
+  - data_task -> file_dataset: { label: Maintained tables, kind: data }
+  - data_task -> warehouse_dataset: { label: Maintained tables, kind: data }
+  - file_dataset -> app_reload: { label: Load files, kind: data }
+  - warehouse_dataset -> app_reload: { label: Load views, kind: data }
+  - app_reload -> analytics_app: { label: Refreshed app model, kind: data }
+notes:
+  - at: access_gateway
+    text: The access gateway is used for private connections. If the source is directly reachable, the connector can connect without it.
+  - at: movement_gateway
+    text: The movement gateway is required for the application and database sources shown. Hosted application sources can be gateway-free.
+  - at: analytics_app
+    text: Source-side change capture does not refresh the in-memory app by itself. Schedule an app reload after the target dataset updates.
+  - at: db_capture
+    text: A higher service tier is required for these source connectors. The direct connectors have separate licensing.
+story:
+  autoplay: false
+  steps:
+    - title: "Two ways to reach an app"
+      targets: [private_landscape, cloud_platform]
+      text: |
+        There are two main patterns. **Without integration**, the app queries the source during its reload. **With integration**, a data task maintains a dataset that the app loads later. Both end with a separate app reload.
+    - title: "Direct access to the source"
+      targets: ["source_system -> access_gateway"]
+      text: |
+        Start with a source system. For a private system, an access gateway gives the connection network access. If the cloud platform can reach the source directly, this gateway is optional.
+      callouts: [{ at: access_gateway, text: "Optional private route" }]
+    - title: "Select the connector"
+      targets: [direct_load]
+      text: |
+        Select the **table** connector for tables and views, the **provider** connector for providers or queries, the **report** connector for report output, or the **delta** connector for delta artifacts. These are alternatives; choose the connector that matches the source object.
+    - title: "Load straight into the app"
+      targets: [app_reload, analytics_app]
+      text: |
+        Data manager or the app load script reads the selected data during the app reload. The successful reload builds the app's in-memory model. This path has no separate maintained dataset.
+    - title: "Integration reaches the source"
+      targets: ["source_system -> movement_gateway"]
+      text: |
+        For the managed path, a **movement gateway** reaches private application and database sources. It is required for the database, extractor, delta and service source connectors. This gateway serves a different purpose from the access gateway.
+      callouts: [{ at: movement_gateway, text: "Required for these sources" }]
+    - title: "Choose the managed source"
+      targets:
+        [
+          db_capture,
+          extractor_source,
+          delta_source,
+          service_source,
+          hosted_app_group,
+        ]
+      text: |
+        The source can be an application or database, an extractor, a delta provider, or a service endpoint. Hosted applications are alternatives; when directly reachable, their API connectors do not require the movement gateway.
+    - title: "Maintain a dataset"
+      targets: ["data_task -> file_dataset", warehouse_dataset]
+      text: |
+        A landing or replication task performs an initial load and then applies the source's supported change or scheduled-load method. It keeps a **file dataset** or a **cloud warehouse dataset** current independently of the app.
+    - title: "Reload the consuming app"
+      targets: ["app_reload -> analytics_app"]
+      text: |
+        The app loads the files or warehouse views on its own reload schedule. A refreshed dataset does not update the app automatically: users see new data only after the app reload succeeds.

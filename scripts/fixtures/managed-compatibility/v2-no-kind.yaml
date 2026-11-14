@@ -1,0 +1,5 @@
+# A v2 file that writes no kind is an architecture diagram.
+diagram: "2"
+title: Defaulted kind
+nodes:
+  - {id: only}

@@ -1,0 +1,297 @@
+/*
+ * DG-141 step 6, DG-166: the shared page frame of a document's PDF, handed to Paged.js as text
+ * (`paged-layout.ts`); the app never loads it as a stylesheet. Every design (`designs/`) builds on
+ * it: A4, the cover is the first page, then the optional contents page and the body. A design
+ * adds its running boxes (written from its `running` list: the document title is
+ * `--atlas-print-title`, the page number `--atlas-page-label`, written per page as it is laid
+ * out, the footer mark `--atlas-print-mark`) and its own CSS. The cover never has a header, a
+ * footer or a number. Colours are the brand tokens of the light theme the print surface carries.
+ */
+@page {
+  size: A4;
+  margin: 20mm 18mm 20mm 18mm;
+}
+
+[data-slot="document-print-cover"] {
+  break-after: page;
+  height: 245mm;
+  overflow: hidden;
+}
+
+[data-slot="document-print-contents"] {
+  break-after: page;
+}
+
+/* DG-159: a page break directive ends the page; its on-screen rule and label are not printed.
+ * Paged.js puts this stylesheet into the app's head while the paged view is open, so the rule
+ * names the print surface: unscoped, it hid the visual editor's page breaks beside the paged
+ * view (owner report 2026-10-21). */
+[data-slot="document-print-surface"] [data-slot="atlas-pagebreak"] {
+  display: none;
+  margin: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* A column grid keeps its columns side by side on paper; a column never splits its first lines. */
+[data-slot="atlas-columns"] {
+  break-inside: avoid;
+}
+/* A band that is not a whole page stays whole: moved to the next page rather than cut in two
+ * (owner finding 2026-10-19: the About band split over the page footer). */
+[data-slot="atlas-band"]:not([data-print-page="true"]) {
+  break-inside: avoid;
+}
+
+/*
+ * Paged.js splits a rule's selector list on every comma, so no selector here may hold one
+ * inside a pseudo-class (no ":is(a, b)"): each selector is written out.
+ */
+[data-slot="document-print-body"] h1,
+[data-slot="document-print-body"] h2,
+[data-slot="document-print-body"] h3,
+[data-slot="document-print-body"] h4,
+[data-slot="document-print-body"] h5,
+[data-slot="document-print-body"] h6 {
+  break-after: avoid;
+  break-inside: avoid;
+}
+
+[data-slot="document-print-body"] figure,
+[data-slot="document-print-body"] img,
+[data-slot="document-print-body"] [data-card] {
+  break-inside: avoid;
+}
+
+/*
+ * DG-252: a gallery's figure sequence forms (RS-20 contract §7; the layouts are in
+ * `whitepaper-blocks.css`). Each tile stays whole; a picture never runs past the page. In the
+ * `sequence` form every figure after the first starts a page of its own (the first follows the
+ * text before it); an adaptive strip is set to `sequence` once a laid-out panel is taller than
+ * 55% of the page (`paged-layout.ts`). The gallery may itself run over pages.
+ */
+[data-slot="gallery-tile"] {
+  break-inside: avoid;
+}
+[data-slot="gallery-tile"] img {
+  max-height: 200mm;
+  object-fit: contain;
+}
+[data-print-form="sequence"] [data-slot="gallery-tile"]:not([data-lead]) {
+  break-before: page;
+}
+
+/*
+ * DG-166: full-bleed bands, in every design (`designs/page-art.ts`). A band is painted in
+ * `--atlas-band-fill` and the paint runs over both side margins (18mm, the page's side margin).
+ * The page handler marks a page whose content top or bottom a band touches, or which a
+ * whole-page band fills, and these rules fill its margin boxes in the band's colour.
+ */
+[data-print-bleed="band"] {
+  background: var(--atlas-band-fill);
+  box-shadow:
+    -18mm 0 0 var(--atlas-band-fill),
+    18mm 0 0 var(--atlas-band-fill);
+}
+
+/* DG-178: a band's own artwork (`page-art.ts` `bandArtStyle`), under the band's text. */
+[data-print-bleed="band"] {
+  position: relative;
+  isolation: isolate;
+}
+[data-print-bleed="band"] > .atlas-band-art {
+  position: absolute;
+  z-index: -1;
+  height: auto;
+  max-width: none;
+  pointer-events: none;
+}
+
+/* DG-179: the block after a page break directive starts the page (`paged-layout.ts`
+ * `markPageStarts`; the directive itself breaks nothing, so a marker pushed onto a fresh page by
+ * a full one never leaves that page empty). (Paged.js drops a rule with a sibling combinator.) */
+[data-atlas-page-start="break"] {
+  break-before: page;
+}
+
+/* A band that opens a page starts at the content top, so the page's top margin takes its colour. */
+[data-print-bleed="band"][data-atlas-page-start] {
+  margin-top: 0;
+}
+
+/* A whole-page band reaches up into the page's top margin (the margin boxes are painted in its
+ * colour, so the band and its content start near the page edge, as the sample's teal page does)
+ * and down to the content bottom; its own padding keeps the text clear of the edge. */
+[data-print-bleed="band"][data-print-page="true"] {
+  break-before: page;
+  break-after: page;
+  min-height: 273mm;
+  box-sizing: border-box;
+  margin: -16mm 0 0;
+}
+
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top-left-corner-holder,
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top,
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top-right-corner-holder {
+  background: var(--atlas-band-top-fill);
+}
+
+.pagedjs_page[data-atlas-band-bottom] .pagedjs_margin-bottom-left-corner-holder,
+.pagedjs_page[data-atlas-band-bottom] .pagedjs_margin-bottom,
+.pagedjs_page[data-atlas-band-bottom]
+  .pagedjs_margin-bottom-right-corner-holder {
+  background: var(--atlas-band-bottom-fill);
+}
+
+.pagedjs_page[data-atlas-band-bottom] .pagedjs_margin-bottom .pagedjs_margin {
+  color: var(--atlas-band-bottom-ink);
+  border-color: currentColor;
+}
+
+/* DG-179: in the whitepaper design a band that closes the page is the page's end, as the
+ * sample's About band is: the running footer is not drawn over it. */
+.pagedjs_page[data-atlas-design="whitepaper"][data-atlas-band-bottom]
+  .pagedjs_margin-bottom
+  .pagedjs_margin {
+  visibility: hidden;
+}
+
+/*
+ * DG-179: every page prints on white, whatever theme the app is in, and the colour a band, a
+ * margin box or a tinted block carries is printed even when the browser's "background
+ * graphics" option is off.
+ */
+.pagedjs_page,
+.pagedjs_sheet,
+.pagedjs_pagebox {
+  background: oklch(1 0 0);
+  color: oklch(0.261 0.03 265);
+}
+
+[data-print-bleed="band"],
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top-left-corner-holder,
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top,
+.pagedjs_page[data-atlas-band-top] .pagedjs_margin-top-right-corner-holder,
+.pagedjs_page[data-atlas-band-bottom] .pagedjs_margin-bottom-left-corner-holder,
+.pagedjs_page[data-atlas-band-bottom] .pagedjs_margin-bottom,
+.pagedjs_page[data-atlas-band-bottom]
+  .pagedjs_margin-bottom-right-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top-left-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top-right-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-left,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-right,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom-left-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom-right-corner-holder,
+[data-slot="atlas-cta"],
+[data-slot="atlas-callout"],
+[data-slot="document-print-body"] thead th,
+[data-slot="document-print-body"] ol > li[data-print-step]::before,
+[data-slot="document-highlight"] {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+@media print {
+  html,
+  body {
+    background: oklch(1 0 0) !important;
+  }
+}
+
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top-left-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-top-right-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-left,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-right,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom-left-corner-holder,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom,
+.pagedjs_page[data-atlas-band-page] .pagedjs_margin-bottom-right-corner-holder {
+  background: var(--atlas-band-page-fill);
+}
+
+/*
+ * DG-166: page artwork. A decoration marker draws nothing where it stands; the page handler
+ * draws its art over the page box (`.atlas-page-art`), behind the content and the footer. The
+ * marker stays in the layout at no size (Paged.js handles an undisplayed element differently).
+ */
+[data-slot="atlas-decoration"] {
+  display: block;
+  width: 0;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.pagedjs_pagebox > .pagedjs_area {
+  position: relative;
+  z-index: 1;
+}
+
+.pagedjs_pagebox > .pagedjs_margin-bottom {
+  position: relative;
+  z-index: 1;
+}
+
+.pagedjs_pagebox > .atlas-page-art {
+  position: absolute;
+  z-index: 0;
+  height: auto;
+  max-width: none;
+  pointer-events: none;
+}
+
+/*
+ * DG-162: a hero and a chart stay whole on one page. A data table prints every row and may run
+ * over pages: its header row repeats on each page and no row is split.
+ */
+[data-slot="atlas-hero"],
+[data-slot="atlas-chart"] {
+  break-inside: avoid;
+}
+[data-slot="document-print-body"] [data-slot="atlas-datatable"] {
+  break-inside: auto;
+}
+[data-slot="atlas-datatable"] thead {
+  display: table-header-group;
+}
+[data-slot="atlas-datatable"] tr {
+  break-inside: avoid;
+}
+
+/*
+ * DG-169: footnotes. The print step turns each note's first reference into the note itself
+ * (`placeFootnotes`); Paged.js floats it to the foot of the page holding the call, above the
+ * running footer, and numbers the call and the note. A repeated reference prints its number.
+ */
+[data-slot="document-footnote"] {
+  float: footnote;
+  font-size: 7.5pt;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+[data-slot="document-footnote-again"] {
+  font-size: 65%;
+  line-height: normal;
+}
+
+.pagedjs_footnote_content {
+  border-top: 0.5pt solid var(--border);
+  padding-top: 1.5mm;
+  margin-top: 3mm;
+}
+
+[data-footnote-call].atlas-footnote-chained::after {
+  content: none;
+}
+
+/* The call and the note print the text's own number (`paged-layout.ts` `numberFootnoteCalls`). */
+[data-footnote-call][data-footnote-number]::after {
+  content: attr(data-footnote-number);
+}
+
+[data-footnote-marker][data-footnote-number]:not([data-split-from])::marker {
+  content: attr(data-footnote-number) ". ";
+}

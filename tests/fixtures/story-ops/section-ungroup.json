@@ -1,0 +1,14 @@
+{
+  "description": "Ungroup the section the map's Group wrote: its scenes take its stop back in order and the source is the one before grouping, byte for byte.",
+  "before": "tests/fixtures/story-ops/section-group.after.md",
+  "operations": [
+    {
+      "op": "ungroupSection",
+      "id": "se-group"
+    }
+  ],
+  "after": "tests/fixtures/stories/minimal-mixed.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-scene"
+}

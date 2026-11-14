@@ -1,0 +1,30 @@
+# Acme Cloud — product file (fixture 01)
+name: Acme Cloud
+slug: acme-cloud
+summary: One platform for data integration, analytics, automation and AI.
+catalog: catalog/acme/acme-cloud
+defaults:
+  icon: ws/00000001-0000-4000-8000-000000000000
+  illustration: ws/00000002-0000-4000-8000-000000000000
+  documentation: ws/00000003-0000-4000-8000-000000000000
+  presentation: ws/00000004-0000-4000-8000-000000000000
+gallery:
+  - ws/00000005-0000-4000-8000-000000000000
+  - ws/00000006-0000-4000-8000-000000000000
+  - ws/00000002-0000-4000-8000-000000000000   # an illustration may also be a picture; deduplicated in references
+children:
+  - ws/00000007-0000-4000-8000-000000000000
+  - ws/00000008-0000-4000-8000-000000000000
+people:
+  product-manager:
+    - subject: 8f3a0000-0000-4000-8000-000000000001
+  specialist:
+    - subject: 12bc0000-0000-4000-8000-000000000002
+    - subject: 77de0000-0000-4000-8000-000000000003
+attributes:
+  lifecycle: GA
+  pricing-unit: capacity
+  regions: [EU, US, APAC, Gov]
+  seats: 400
+  managed: true
+  help: https://help.example.com/en-US/cloud-services/

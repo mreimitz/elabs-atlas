@@ -1,0 +1,395 @@
+/**
+ * DG-339 / DG-62: the pure checks of the hosted load test (scripts/load-managed.mjs) over
+ * recorded results: percentiles, the per-route summary, the cross-user leak check, the
+ * data-loss check and the verdict that decides the exit code, and the helpers that keep a
+ * failing step, setup or phase from skipping the read back, the cleanup or the report.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  assignPeople,
+  findDataLoss,
+  findLeaks,
+  guardedStep,
+  listedIds,
+  percentile,
+  routeTable,
+  runPhases,
+  SETUP_PREFIX,
+  setUpAll,
+  summarizeRoutes,
+  verdict,
+} from "../load-managed-checks.mjs";
+
+test("percentile is the nearest rank", () => {
+  const hundred = Array.from({ length: 100 }, (_, i) => 100 - i);
+  assert.equal(percentile(hundred, 50), 50);
+  assert.equal(percentile(hundred, 95), 95);
+  assert.equal(percentile(hundred, 100), 100);
+  assert.equal(percentile([7], 95), 7);
+  // Twenty values: p95 is the 19th smallest, not the largest.
+  const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
+  assert.equal(percentile(twenty, 95), 19);
+  assert.equal(percentile([3, 1, 2], 50), 2);
+  assert.equal(percentile([], 50), null);
+  assert.throws(() => percentile([1], 0), RangeError);
+  assert.throws(() => percentile([1], 101), RangeError);
+});
+
+test("the route summary counts statuses and unexpected answers", () => {
+  const routes = summarizeRoutes([
+    { route: "GET b", ms: 10.4, status: 200, expected: true },
+    { route: "GET b", ms: 30, status: 200, expected: true },
+    { route: "GET b", ms: 20, status: 500, expected: false },
+    { route: "GET a", ms: 5, status: 503, expected: true },
+    { route: "GET a", ms: 6, status: 0, expected: false },
+  ]);
+  assert.deepEqual(Object.keys(routes), ["GET a", "GET b"]);
+  assert.deepEqual(routes["GET b"], {
+    count: 3,
+    p50: 20,
+    p95: 30,
+    max: 30,
+    statuses: { 200: 2, 500: 1 },
+    unexpected: 1,
+    serverErrors: 1,
+  });
+  assert.equal(routes["GET a"].unexpected, 1);
+  assert.equal(routes["GET a"].serverErrors, 0, "an expected 503 is no error");
+  assert.match(routeTable(routes), /^route\s+n\s+p50\s+p95\s+max\s+statuses\n/);
+  assert.match(routeTable(routes), /GET b\s+3\s+20\s+30\s+30\s+200x2 500x1/);
+});
+
+const owners = new Map([
+  ["doc-bea", "bea"],
+  ["folder-bea", "bea"],
+  ["doc-chris", "chris"],
+]);
+
+test("another person reading, listing or receiving a private item is a leak", () => {
+  const leaks = findLeaks(
+    [
+      { observer: "chris", itemId: "doc-bea", how: "read", status: 200 },
+      { observer: "chris", itemId: "doc-bea", how: "read", status: 304 },
+      { observer: "dana", itemId: "folder-bea", how: "list" },
+      { observer: "bea", itemId: "doc-chris", how: "event" },
+    ],
+    owners,
+  );
+  assert.deepEqual(
+    leaks.map((l) => `${l.observer}:${l.itemId}:${l.how}:${l.owner}`),
+    [
+      "chris:doc-bea:read:bea",
+      "chris:doc-bea:read:bea",
+      "dana:folder-bea:list:bea",
+      "bea:doc-chris:event:chris",
+    ],
+  );
+});
+
+test("refused reads, own items and items the run did not create are no leak", () => {
+  assert.deepEqual(
+    findLeaks(
+      [
+        { observer: "chris", itemId: "doc-bea", how: "read", status: 404 },
+        { observer: "chris", itemId: "doc-bea", how: "read", status: 403 },
+        { observer: "bea", itemId: "doc-bea", how: "list" },
+        { observer: "bea", itemId: "doc-bea", how: "read", status: 200 },
+        { observer: "chris", itemId: "someone-elses", how: "list" },
+      ],
+      owners,
+    ),
+    [],
+  );
+});
+
+test("a view-count batch that answers another person's document id is a leak", () => {
+  const owners = new Map([
+    ["mine", "bea"],
+    ["theirs", "chris"],
+  ]);
+  const seen = (json) =>
+    listedIds(json).map((itemId) => ({
+      observer: "bea",
+      itemId,
+      how: "list",
+      route: "GET stats/views (other person)",
+    }));
+  const views = (ids) => ({
+    items: ids.map((documentId) => ({ documentId, views: 3 })),
+  });
+  // The batch leaves the other person's document out: no leak.
+  assert.deepEqual(findLeaks(seen(views(["mine"])), owners), []);
+  // The batch answers it: a leak, found by its `documentId`.
+  assert.deepEqual(
+    findLeaks(seen(views(["mine", "theirs"])), owners).map((l) => l.itemId),
+    ["theirs"],
+  );
+  // Lists name items by `id`, a folder's children too.
+  assert.deepEqual(
+    listedIds({ items: [{ id: "a" }], children: { items: [{ id: "b" }] } }),
+    ["a", "b"],
+  );
+  assert.deepEqual(listedIds(null), []);
+});
+
+const created = { revisionId: "r0", yamlHash: "h0" };
+const saves = [
+  { revisionId: "r1", yamlHash: "h1" },
+  { revisionId: "r2", yamlHash: "h2" },
+];
+const documents = (doc) =>
+  new Map([["d", { created, saves, staleAccepted: 0, ...doc }]]);
+const final = (extra) =>
+  new Map([
+    [
+      "d",
+      {
+        headRevisionId: "r2",
+        headYamlHash: "h2",
+        revisionIds: ["r2", "r1", "r0"],
+        ...extra,
+      },
+    ],
+  ]);
+
+test("every save kept and the last one the head is no data loss", () => {
+  assert.deepEqual(findDataLoss(documents(), final()), []);
+  // Nothing saved: the head is still the created revision.
+  assert.deepEqual(
+    findDataLoss(
+      documents({ saves: [] }),
+      final({ headRevisionId: "r0", headYamlHash: "h0", revisionIds: ["r0"] }),
+    ),
+    [],
+  );
+});
+
+test("a lost, overwritten or unreadable save is data loss", () => {
+  assert.deepEqual(findDataLoss(documents(), final({ headRevisionId: "r1" })), [
+    "d: head is r1, the last successful save was r2",
+  ]);
+  assert.deepEqual(
+    findDataLoss(documents(), final({ headYamlHash: "other" })),
+    ["d: the head's text is not the text last saved"],
+  );
+  assert.deepEqual(
+    findDataLoss(documents(), final({ revisionIds: ["r2", "r0"] })),
+    ["d: saved revision r1 is not in its history"],
+  );
+  assert.deepEqual(findDataLoss(documents({ staleAccepted: 1 }), final()), [
+    "d: 1 save(s) on a stale version were accepted",
+  ]);
+  // Two tabs saved the same version at once and both were accepted.
+  assert.deepEqual(findDataLoss(documents({ bothAccepted: 1 }), final()), [
+    "d: 1 race(s) where two saves of the same version were both accepted",
+  ]);
+  assert.deepEqual(findDataLoss(documents(), new Map()), [
+    "d: could not be read back (not read)",
+  ]);
+  assert.deepEqual(
+    findDataLoss(documents(), new Map([["d", { error: "document 404" }]])),
+    ["d: could not be read back (document 404)"],
+  );
+});
+
+test("the verdict fails on leaks, loss, unexpected answers, slow routes and an idle mix", () => {
+  const route = (extra) => ({
+    count: 10,
+    p50: 10,
+    p95: 50,
+    max: 60,
+    statuses: { 200: 10 },
+    unexpected: 0,
+    serverErrors: 0,
+    ...extra,
+  });
+  const clean = {
+    routes: { "GET a": route(), "GET events (open)": route({ p95: 5000 }) },
+    leaks: [],
+    losses: [],
+    p95Ms: 1000,
+    exempt: ["GET events (open)"],
+    saves: 5,
+    conflicts: 1,
+  };
+  assert.deepEqual(verdict(clean), []);
+  // The stream's expected 503 while it is off fails nothing.
+  assert.deepEqual(
+    verdict({
+      ...clean,
+      routes: { "GET events (open)": route({ statuses: { 503: 3 } }) },
+    }),
+    [],
+  );
+  assert.deepEqual(verdict({ ...clean, leaks: [{}] }), [
+    "1 cross-user leak(s) of private items",
+  ]);
+  assert.deepEqual(verdict({ ...clean, losses: ["x"] }), [
+    "1 data-loss finding(s)",
+  ]);
+  assert.deepEqual(
+    verdict({
+      ...clean,
+      routes: {
+        "GET a": route({
+          statuses: { 200: 9, 500: 1 },
+          unexpected: 1,
+          serverErrors: 1,
+        }),
+      },
+    }),
+    ["GET a: 1 server error(s) (5xx)", "GET a: 1 unexpected answer(s)"],
+  );
+  assert.deepEqual(
+    verdict({ ...clean, routes: { "GET a": route({ p95: 1001 }) } }),
+    ["GET a: p95 1001 ms is over 1000 ms"],
+  );
+  assert.deepEqual(verdict({ ...clean, saves: 0, conflicts: 0 }), [
+    "no save succeeded",
+    "no stale save was refused as a conflict",
+  ]);
+  // Races: possible but none ran, or one that no save won.
+  assert.deepEqual(verdict({ ...clean, races: 3 }), []);
+  assert.deepEqual(verdict({ ...clean, races: 0 }), [
+    "no same-document race ran",
+  ]);
+  assert.deepEqual(verdict({ ...clean, races: 3, racesWithoutWinner: 1 }), [
+    "1 same-document race(s) where neither save was accepted",
+  ]);
+});
+
+test("setup routes have no latency budget but still fail on errors", () => {
+  const route = (extra) => ({
+    count: 10,
+    p50: 10,
+    p95: 50,
+    max: 60,
+    statuses: { 201: 10 },
+    unexpected: 0,
+    serverErrors: 0,
+    ...extra,
+  });
+  const base = { leaks: [], losses: [], p95Ms: 1000, saves: 1, conflicts: 1 };
+  const setup = `${SETUP_PREFIX}POST documents`;
+  assert.deepEqual(
+    verdict({ ...base, routes: { [setup]: route({ p95: 4000 }) } }),
+    [],
+  );
+  assert.deepEqual(
+    verdict({
+      ...base,
+      routes: { [setup]: route({ unexpected: 1, serverErrors: 1 }) },
+    }),
+    [`${setup}: 1 server error(s) (5xx)`, `${setup}: 1 unexpected answer(s)`],
+  );
+  // The same route outside setup keeps its budget.
+  assert.deepEqual(
+    verdict({ ...base, routes: { "POST documents": route({ p95: 4000 }) } }),
+    ["POST documents: p95 4000 ms is over 1000 ms"],
+  );
+});
+
+test("sessions are shared round-robin, at most 8 per person", () => {
+  assert.deepEqual(assignPeople(4, ["bea", "chris"]), [
+    "bea",
+    "chris",
+    "bea",
+    "chris",
+  ]);
+  assert.equal(assignPeople(24, ["bea", "chris", "dana"]).length, 24);
+  assert.throws(
+    () => assignPeople(25, ["bea", "chris", "dana"]),
+    /9 per person; the change stream allows 8/,
+  );
+  assert.throws(() => assignPeople(1, []), /no users/);
+});
+
+test("a step that throws is recorded as unexpected and the session goes on", async () => {
+  const records = [];
+  assert.equal(await guardedStep("step save", async () => 7, records), 7);
+  assert.equal(
+    await guardedStep(
+      "step save",
+      async () => {
+        throw new SyntaxError("Unexpected token < in JSON");
+      },
+      records,
+    ),
+    undefined,
+  );
+  assert.equal(records.length, 1);
+  assert.deepEqual(
+    { ...records[0], error: undefined },
+    {
+      route: "step save (exception)",
+      ms: 0,
+      status: 0,
+      expected: false,
+      error: undefined,
+    },
+  );
+  assert.match(records[0].error, /Unexpected token/);
+  assert.equal(summarizeRoutes(records)["step save (exception)"].unexpected, 1);
+});
+
+test("a failed setup waits for the other setups before reporting", async () => {
+  const order = [];
+  const slow = {
+    setUp: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      order.push("slow done");
+    },
+  };
+  const failing = {
+    setUp: async () => {
+      throw new Error("folder 500");
+    },
+  };
+  const failures = await setUpAll([slow, failing]);
+  order.push("reported");
+  assert.deepEqual(order, ["slow done", "reported"]);
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].index, 1);
+  assert.equal(failures[0].error.message, "folder 500");
+  assert.deepEqual(await setUpAll([{ setUp: async () => {} }]), []);
+});
+
+test("the cleanup runs when the mix or the read back throws", async () => {
+  const phases = [];
+  const cleanUp = async () => {
+    phases.push("cleanUp");
+    return ["left"];
+  };
+  const broken = await runPhases({
+    work: async () => {
+      phases.push("work");
+      throw new Error("boom");
+    },
+    readBack: async () => phases.push("readBack"),
+    cleanUp,
+  });
+  assert.deepEqual(phases, ["work", "cleanUp"]);
+  assert.equal(broken.fatal.message, "boom");
+  assert.deepEqual(broken.left, ["left"]);
+
+  phases.length = 0;
+  const failedReadBack = await runPhases({
+    work: async () => phases.push("work"),
+    readBack: async () => {
+      throw new Error("read");
+    },
+    cleanUp,
+  });
+  assert.deepEqual(phases, ["work", "cleanUp"]);
+  assert.equal(failedReadBack.fatal.message, "read");
+
+  phases.length = 0;
+  const fine = await runPhases({
+    work: async () => phases.push("work"),
+    readBack: async () => phases.push("readBack"),
+    cleanUp,
+  });
+  assert.deepEqual(phases, ["work", "readBack", "cleanUp"]);
+  assert.equal(fine.fatal, null);
+});

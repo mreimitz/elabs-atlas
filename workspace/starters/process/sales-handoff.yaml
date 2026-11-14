@@ -1,0 +1,60 @@
+# starter-label: Sales hand-off
+# starter-summary: From a new opportunity to a live customer across sales, solution engineering and delivery.
+diagram: "2"
+kind: process
+title: Sales hand-off
+description: How an opportunity moves from the first call to a live customer, and who owns each step on the way.
+lanes:
+  - { id: sales, title: Sales, icon: lucide/store }
+  - { id: se, title: Solution engineering, icon: lucide/monitor }
+  - { id: delivery, title: Delivery, icon: lucide/package }
+phases:
+  - { id: qualify, title: Qualify }
+  - { id: propose, title: Propose }
+  - { id: deliver, title: Deliver }
+steps:
+  - { id: opportunity, type: start, title: New opportunity, lane: sales, phase: qualify }
+  - { id: discovery, title: Discovery call, lane: sales, phase: qualify }
+  - { id: qualified, type: decision, title: Qualified?, lane: sales, phase: qualify }
+  - { id: lost, type: end, title: Closed lost, lane: sales, phase: qualify }
+  - { id: tech-discovery, title: Technical discovery, lane: se, phase: qualify }
+  - { id: design, title: Solution design and demo, lane: se, phase: propose }
+  - { id: merge, type: gateway, lane: sales, phase: propose }
+  - { id: proposal, type: document, title: Proposal and statement of work, lane: sales, phase: propose }
+  - { id: accepted, type: decision, title: Customer accepts?, lane: sales, phase: propose }
+  - { id: revise, title: Revise the scope, lane: se, phase: propose }
+  - { id: contract, title: Sign the contract, lane: sales, phase: deliver }
+  - { id: account-plan, type: data, title: Account plan, lane: sales, phase: deliver }
+  - { id: handoff, type: subprocess, title: Hand-off meeting, lane: delivery, phase: deliver }
+  - { id: provision, title: Provision the tenant, lane: delivery, phase: deliver }
+  - { id: kickoff, title: Kick-off workshop, lane: delivery, phase: deliver }
+  - { id: live, type: end, title: Customer live, lane: delivery, phase: deliver }
+  - { type: annotation, title: SE joins every deal over 50k, at: tech-discovery }
+next:
+  - { from: opportunity, to: discovery, step: 1 }
+  - { from: discovery, to: qualified, step: 2 }
+  - { from: qualified, to: tech-discovery, label: "Yes", step: 3 }
+  - { from: qualified, to: lost, label: "No", condition: no budget or no sponsor, default: true }
+  - { from: tech-discovery, to: design, step: 4 }
+  - { from: design, to: merge, step: 5 }
+  - { from: merge, to: proposal, step: 6 }
+  - { from: proposal, to: accepted, step: 7 }
+  - { from: accepted, to: contract, label: "Yes", step: 8 }
+  - { from: accepted, to: revise, label: "No", condition: scope or price disputed, default: true }
+  - revise -> merge
+  - { from: contract, to: handoff, step: 9 }
+  - contract -> account-plan
+  - handoff -> provision
+  - provision -> kickoff
+  - { from: kickoff, to: live, step: 10 }
+story:
+  steps:
+    - title: Qualify the deal
+      text: Sales runs discovery and decides whether the opportunity is real.
+      targets: [qualify, opportunity, discovery, qualified]
+    - title: Shape the proposal
+      text: Solution engineering designs and demonstrates the answer, and sales turns it into an offer.
+      targets: [propose, design, proposal, accepted]
+    - title: Hand over to delivery
+      text: Once the contract is signed, delivery takes the account to a live customer.
+      targets: [deliver, contract, handoff, live]

@@ -1,0 +1,20 @@
+# Imported by the hosted end-to-end browser proof (DG-111 step 3).
+# Its comments, blank lines and key order must reach the server byte for byte.
+diagram: "1"
+title: Imported through the browser
+description: One catalog-referenced node for the documentation and catalog checks.
+direction: LR
+
+zones:
+  - id: cloud
+    owner: saas
+    title: AWS account # a trailing comment
+    children:
+      - id: etl
+        ref: catalog/aws/glue
+        subtitle: Nightly jobs
+      - id: lake
+        type: datastore
+        title: Data lake
+flows:
+  - etl -> lake: { label: Writes }

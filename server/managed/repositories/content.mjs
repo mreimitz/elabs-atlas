@@ -1,0 +1,709 @@
+import {
+  storedHash,
+  sourceAuthority,
+  normalizeAuthority,
+  withoutBatchColumns,
+} from "./catalog.mjs";
+import { randomUUID } from "node:crypto";
+import {
+  exactBytes,
+  hashBytes,
+  row,
+  requireRow,
+  precondition,
+  historySchema,
+} from "./common.mjs";
+import { StoreError } from "../store-errors.mjs";
+import { assetKind } from "../asset-kinds.mjs";
+import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
+
+import { requireUuid } from "../facts.mjs";
+import { runAfterRevision, runBeforeRevision } from "../revision-hooks.mjs";
+// DG-245: also registers the search.text revision hook.
+import { indexPublication, refreshHeadTitle } from "../search-text.mjs";
+
+/** DG-339: the document kinds a tenant design default can name (design_defaults.kind). */
+const DEFAULT_KINDS = new Set(DESIGN_RECORD_KINDS);
+/** DG-212: the ways a revision can be made (`revisions.revision_kind`). */
+const REVISION_KINDS = new Set([
+  "edit",
+  "autosave",
+  "restore",
+  "import",
+  "mcp",
+]);
+// The columns `dependencies.list` and `dependencies.listMany` read (DG-160).
+export const DEPENDENCY_COLUMNS =
+  "reference,kind,document_id,dependency_revision_id AS revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id";
+/**
+ * DG-342: the document read of `contentRepositories` in one statement: the
+ * title and descriptor sizes (`batch_*_bytes`, `batch_title_chars`), and,
+ * only when they are within bounds, the row with its lineage and its
+ * descriptor (`batch_c_*`; `batch_found` marks the row). Locking takes the
+ * document row only.
+ */
+const documentQuery = (lock) =>
+  `SELECT z.*,x.* FROM documents d LEFT JOIN copy_origins o ON o.document_id=d.id LEFT JOIN catalog_source_descriptors c ON c.document_id=d.id CROSS JOIN LATERAL (SELECT octet_length(d.title)::bigint AS batch_title_bytes,length(d.title)::bigint AS batch_title_chars,octet_length(c.format)::bigint AS batch_format_bytes,octet_length(c.vendor)::bigint AS batch_vendor_bytes) z LEFT JOIN LATERAL (SELECT true AS batch_found,d.*,CASE WHEN o.document_id IS NULL THEN NULL ELSE jsonb_build_object('sourceDocumentId',o.source_document_id,'sourcePublicationId',o.source_publication_id,'sourceRevisionId',o.source_revision_id) END AS lineage,c.format AS batch_c_format,c.role AS batch_c_role,c.vendor AS batch_c_vendor WHERE z.batch_title_bytes<=2048 AND z.batch_title_chars<=512 AND (c.document_id IS NULL OR (z.batch_format_bytes<=128 AND coalesce(z.batch_vendor_bytes,0)<=64))) x ON true WHERE d.id=$1${lock ? " FOR UPDATE OF d" : ""}`;
+export function contentRepositories(tx) {
+  async function document(id, lock = false) {
+    // Mutation headers must obey the authoring output bounds before materializing
+    // legacy unrestricted metadata. Complete source reads belong to readModels.
+    // DG-342: one statement reads the bounds, the row (locked when asked) and
+    // its catalog descriptor; the row and descriptor come back only within
+    // the bounds, so an oversized title or descriptor is never materialized.
+    const raw = (await tx.query(documentQuery(lock), [id])).rows[0];
+    if (!raw) throw new StoreError("not-found");
+    if (
+      BigInt(raw.batch_title_bytes) > 2048n ||
+      BigInt(raw.batch_title_chars) > 512n ||
+      (raw.batch_format_bytes !== null &&
+        (BigInt(raw.batch_format_bytes) > 128n ||
+          BigInt(raw.batch_vendor_bytes ?? 0) > 64n))
+    )
+      throw new StoreError("read-budget-exceeded");
+    if (!raw.batch_found) throw new StoreError("not-found");
+    const descriptor =
+      raw.batch_format_bytes === null
+        ? null
+        : {
+            format: raw.batch_c_format,
+            role: raw.batch_c_role,
+            vendor: raw.batch_c_vendor,
+          };
+    const value = row(withoutBatchColumns(raw));
+    value.catalogSource = descriptor;
+    return value;
+  }
+  async function revision(id) {
+    const value = requireRow(
+      (await tx.query("SELECT * FROM revisions WHERE id=$1", [id])).rows[0],
+    );
+    value.catalogSource = await tx.catalogs.descriptor(value.documentId);
+    value.manifest = await tx.catalogs.manifest(id);
+    value.manifestVersion = value.manifest.version;
+    value.catalogSnapshots = value.manifest.catalogSnapshots;
+    value.lineage = (await document(value.documentId)).lineage;
+    value.dependencies = await tx.dependencies.list(id);
+    value.assetIds = (
+      await tx.query(
+        "SELECT asset_id FROM revision_assets WHERE revision_id=$1 ORDER BY asset_id",
+        [id],
+      )
+    ).rows.map((v) => v.asset_id);
+    return value;
+  }
+  async function insertRevision(
+    doc,
+    input,
+    { id = randomUUID(), parentRevisionId = null } = {},
+  ) {
+    const bytes = exactBytes(input.sourceBytes);
+    // DG-212: how the revision was made; the service decides, default edit.
+    const revisionKind = input.kind ?? "edit";
+    if (
+      !REVISION_KINDS.has(revisionKind) ||
+      typeof input.valid !== "boolean" ||
+      (!input.valid && doc.visibility === "shared")
+    )
+      throw new StoreError("invalid-input");
+    // A copy is reviewed against its source; a document published into a
+    // folder (DG-128) against the document its approval created.
+    const targetId = doc.lineage?.sourceDocumentId ?? doc.publishedAs ?? doc.id;
+    let base = input.reviewBasePublicationId;
+    // DG-181: a document a folder publication copied to Public keeps its
+    // Personal folder as the draft of that copy, which every later folder
+    // publication republishes. Each save is reviewed against the copy's
+    // current publication, so a single-document proposal after a
+    // republication is not stale from the start.
+    const folderBase =
+      base === undefined && parentRevisionId && doc.publishedAs
+        ? await folderPublishedBase(doc)
+        : null;
+    if (folderBase !== null) base = folderBase;
+    else if (base === undefined && parentRevisionId) {
+      const parent = await revision(parentRevisionId);
+      base =
+        parent.reviewTargetId === targetId
+          ? parent.reviewBasePublicationId
+          : await publishedAsBase(doc);
+    } else if (base === undefined)
+      base = doc.lineage?.sourcePublicationId ?? null;
+    const hookEvent = {
+      documentId: doc.id,
+      kind: doc.kind,
+      visibility: doc.visibility,
+      title: doc.title,
+      actorId: input.actorId,
+      parentRevisionId,
+      restoredFromRevisionId: input.restoredFromRevisionId ?? null,
+      sourceBytes: bytes,
+      revisionKind,
+    };
+    await runBeforeRevision(tx, hookEvent);
+    // A schema before migration 042 has no `revision_kind`: the kind is
+    // validated above and not stored.
+    const { revisionKind: kindColumn } = await historySchema(tx);
+    await tx.query(
+      kindColumn
+        ? "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15)"
+        : "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)",
+      [
+        id,
+        doc.id,
+        parentRevisionId,
+        input.restoredFromRevisionId ?? null,
+        input.actorId,
+        bytes,
+        hashBytes(bytes),
+        input.schemaVersion,
+        input.rendererVersion,
+        input.summary ?? "",
+        input.valid,
+        JSON.stringify(input.diagnostics ?? []),
+        targetId,
+        base,
+        ...(kindColumn ? [revisionKind] : []),
+      ],
+    );
+    // A manifest's catalog pins live in its snapshots; its ordinary pins are exact sources
+    // (`diagram`, DG-137's `doc` for a document's ::include, DG-145's `image` for a
+    // Markdown image naming an Image asset and DG-261's `project` for a ::project).
+    if (
+      input.manifest &&
+      (input.dependencies ?? []).some(
+        (p) =>
+          !["diagram", "doc", "image", "project", "story", "product"].includes(
+            p.kind,
+          ),
+      )
+    )
+      throw new StoreError("invalid-input");
+    for (const pin of input.dependencies ?? [])
+      await tx.dependencies.add(id, pin);
+    // DG-138: a document's override bases, sealed in this same transaction.
+    for (const base of input.overrideBases ?? [])
+      await tx.overrideBases.add(id, base);
+    if (input.manifest) await tx.catalogs.addManifest(id, input.manifest);
+    for (const assetId of input.assetIds ?? [])
+      await tx.assets.linkRevision(id, assetId);
+    await runAfterRevision(tx, { ...hookEvent, revisionId: id });
+    return id;
+  }
+  /**
+   * The publication a document published into a folder starts from: number 1
+   * of the created document, made by the approval that linked the two.
+   */
+  async function publishedAsBase(doc) {
+    if (!doc.publishedAs) throw new StoreError("invalid-input");
+    const viaProposal = (
+      await tx.query(
+        "SELECT pub.id FROM proposals p JOIN publications pub ON pub.proposal_id=p.id AND pub.document_id=p.created_document_id WHERE p.submitted_document_id=$1 AND p.created_document_id=$2 AND p.status='approved'",
+        [doc.id, doc.publishedAs],
+      )
+    ).rows[0];
+    if (viaProposal) return viaProposal.id;
+    // DG-181: the copy is created and published by a folder publication's
+    // own internal proposal, so the query above finds nothing.
+    return requireRow(await folderPublishedBase(doc, true)).id;
+  }
+  /**
+   * DG-181: the current publication of the Public copy a folder
+   * publication made of `doc` (the link `published_as` names), or null when
+   * a folder proposal made the link instead. A schema before migration 037
+   * has no folder publications.
+   */
+  let folderPublications;
+  async function folderPublishedBase(doc, row = false) {
+    folderPublications ??= (await historySchema(tx)).folderPublicationItems;
+    const found = folderPublications
+      ? (
+          await tx.query(
+            "SELECT d.publication_id AS id FROM folder_publication_items i JOIN folder_publications f ON f.id=i.folder_publication_id AND (f.status='approved' OR (f.status IN ('publishing','stopped') AND i.position<f.published_count)) JOIN documents d ON d.id=i.public_document_id WHERE i.source_document_id=$1 AND i.public_document_id=$2 AND i.action='create' AND d.publication_id IS NOT NULL LIMIT 1",
+            [doc.id, doc.publishedAs],
+          )
+        ).rows[0]
+      : undefined;
+    return row ? found : (found?.id ?? null);
+  }
+  /**
+   * DG-339 carry-over: trashing a design document that is a default, or
+   * restoring one that becomes the default again, changes the tenant's
+   * design state without a new design_defaults row (the default is the
+   * newest row of its kind whose document is live). Called after the
+   * deleted_at update: one statement compares the default of each kind and
+   * tenant that ever named `doc` before and after it, and a changed default
+   * that is a document tells the readers of that document's publication
+   * (`design.changed`, the same notice setting a default writes), once per
+   * document and transaction. When the default falls back to the built-in
+   * design (no live row of the kind) there is no document to name and no
+   * notice goes out. Other kinds read nothing.
+   */
+  const designNotices = new Set();
+  async function announceDefaultChange(doc, deleting, requestId) {
+    if (!DEFAULT_KINDS.has(doc.kind)) return;
+    const { rows } = await tx.query(
+      "WITH t AS (SELECT DISTINCT tenant_id,kind FROM design_defaults WHERE document_id=$1) SELECT (SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND CASE WHEN $2 THEN d.deleted_at IS NULL OR d.id=$1 ELSE d.deleted_at IS NULL AND d.id<>$1 END WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind ORDER BY f.created_at DESC,f.id DESC LIMIT 1) AS was,(SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.kind=f.kind AND d.deleted_at IS NULL WHERE f.tenant_id=t.tenant_id AND f.kind=t.kind ORDER BY f.created_at DESC,f.id DESC LIMIT 1) AS now FROM t",
+      [doc.id, deleting],
+    );
+    for (const { was, now } of rows) {
+      if (now === null || now === was || designNotices.has(now)) continue;
+      designNotices.add(now);
+      tx.outbox.enqueue({ type: "design.changed", resourceId: now, requestId });
+    }
+  }
+  async function audited(doc, audit) {
+    if (!audit || !audit.actorId || !audit.action || !audit.requestId)
+      throw new StoreError("invalid-input");
+    await tx.audit.append({
+      ...audit,
+      resourceId: doc.id,
+      resourceVersion: doc.version,
+    });
+    tx.outbox.enqueue({
+      type: "document.changed",
+      resourceId: doc.id,
+      requestId: audit.requestId,
+    });
+    return doc;
+  }
+  async function createWithRevision({
+    id: givenId,
+    folderId,
+    ownerId,
+    title,
+    kind,
+    visibility,
+    origin = null,
+    catalogSource = null,
+    revision: input,
+    audit,
+  }) {
+    tx.write();
+    // A folder publication (DG-181) allocates its Public copies' ids up front:
+    // their documents' `ws/<id>` references name each other before any exists.
+    if (givenId !== undefined) requireUuid(givenId);
+    const id = givenId ?? randomUUID();
+    const revisionId = randomUUID();
+    if (origin && visibility !== "private")
+      throw new StoreError("invalid-input");
+    await tx.query(
+      "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
+      [id, folderId, ownerId, title, kind, visibility, revisionId],
+    );
+    if (origin)
+      await tx.query(
+        "INSERT INTO copy_origins(document_id,source_document_id,source_publication_id,source_revision_id) VALUES($1,$2,$3,$4)",
+        [
+          id,
+          origin.sourceDocumentId,
+          origin.sourcePublicationId,
+          origin.sourceRevisionId,
+        ],
+      );
+    if ((assetKind(kind)?.catalog === true) !== (catalogSource !== null))
+      throw new StoreError("invalid-input");
+    if (catalogSource) await tx.catalogs.attachDescriptor(id, catalogSource);
+    const doc = await document(id);
+    await insertRevision(doc, input, { id: revisionId });
+    return audited(doc, audit);
+  }
+  return {
+    documents: {
+      createWithRevision,
+      create: createWithRevision,
+      get: document,
+      /**
+       * Owner decision 2026-11-04: the live shared originals below the
+       * Public root whose head is not their publication (never published,
+       * or saved since), catalog entries aside, as `[{ id, kind, pins }]`
+       * (`pins`: the documents the head names), the products and projects
+       * last (their defaults and files publish first). Null while a starter content run is in progress: its
+       * starters are drafts until the run approves them itself. Only a run
+       * that holds a live lease counts (GitHub #25): a released or lapsed
+       * run keeps the state 'running' until someone resumes it, and its
+       * drafts must not hold every other Public save back for good.
+       */
+      async unpublishedPublic() {
+        const running = await tx.query(
+          "SELECT 1 FROM starter_content WHERE state='running' AND run_token IS NOT NULL AND lease_expires_at>clock_timestamp() LIMIT 1",
+        );
+        if (running.rows.length) return null;
+        const { rows } = await tx.query(
+          `WITH RECURSIVE down AS (SELECT id,0 AS depth FROM folders WHERE slot='public-root' UNION ALL SELECT f.id,down.depth+1 FROM folders f JOIN down ON f.parent_id=down.id WHERE down.depth<256)
+           SELECT d.id,d.kind,COALESCE((SELECT array_agg(DISTINCT rd.document_id) FROM revision_dependencies rd WHERE rd.revision_id=d.head_revision_id),'{}') AS pins FROM down JOIN documents d ON d.folder_id=down.id
+             LEFT JOIN publications p ON p.id=d.publication_id
+            WHERE d.deleted_at IS NULL AND d.visibility='shared'
+              AND d.kind<>'catalog-entry' AND d.published_as IS NULL
+              AND (p.id IS NULL OR p.revision_id<>d.head_revision_id)
+            ORDER BY CASE d.kind WHEN 'product' THEN 1 WHEN 'project' THEN 2 ELSE 0 END, d.created_at, d.id
+            LIMIT 10001`,
+        );
+        if (rows.length > 10000) throw new StoreError("read-budget-exceeded");
+        return rows.map((r) => ({ id: r.id, kind: r.kind, pins: r.pins }));
+      },
+      async lockIds(ids) {
+        tx.write();
+        if (
+          !Array.isArray(ids) ||
+          ids.length > 10000 ||
+          new Set(ids).size !== ids.length
+        )
+          throw new StoreError("invalid-input");
+        ids.forEach(requireUuid);
+        const ordered = [...ids].sort(),
+          locked = [];
+        for (const id of ordered) {
+          const record = (
+            await tx.query("SELECT id FROM documents WHERE id=$1 FOR UPDATE", [
+              id,
+            ])
+          ).rows[0];
+          if (!record) throw new StoreError("not-found");
+          locked.push(record.id);
+        }
+        return locked;
+      },
+      /**
+       * DG-157: holds one document row FOR SHARE until the transaction
+       * ends. Media writes on the same document take it together and never
+       * wait on each other, while a save, rename or trash (FOR UPDATE or an
+       * UPDATE of the row) waits for them, and they for it, so the head a
+       * Media write reads stays the head until it commits. An unknown id is
+       * `not-found`.
+       */
+      async lockShared(id) {
+        tx.write();
+        requireUuid(id);
+        const record = (
+          await tx.query("SELECT id FROM documents WHERE id=$1 FOR SHARE", [id])
+        ).rows[0];
+        if (!record) throw new StoreError("not-found");
+        return record.id;
+      },
+      async advancePublication({
+        documentId,
+        expectedVersion,
+        expectedPublicationId,
+        publicationId,
+        audit,
+      }) {
+        [documentId, publicationId].forEach(requireUuid);
+        if (!audit?.actorId || !audit?.action || !audit?.requestId)
+          throw new StoreError("invalid-input");
+        tx.write();
+        const updated = (
+          await tx.query(
+            "UPDATE documents SET publication_id=$4,version=version+1 WHERE id=$1 AND version=$2 AND publication_id IS NOT DISTINCT FROM $3::uuid RETURNING id,version",
+            [documentId, expectedVersion, expectedPublicationId, publicationId],
+          )
+        ).rows[0];
+        if (!updated) throw new StoreError("precondition-failed");
+        const value = row(updated);
+        // DG-245: the search index follows the current publication.
+        await indexPublication(tx, documentId, publicationId);
+        await tx.audit.append({
+          ...audit,
+          resourceId: value.id,
+          resourceVersion: value.version,
+        });
+        // publication.insert owns the single publication.created event.
+        return value;
+      },
+      publishedAsBase,
+      /**
+       * Links a document to the document a folder proposal's approval created
+       * from it (DG-128). Written once; the database refuses any other write.
+       */
+      async linkPublishedAs({ id, expectedVersion, publishedAs, audit }) {
+        [id, publishedAs].forEach(requireUuid);
+        tx.write();
+        const updated = (
+          await tx.query(
+            "UPDATE documents SET published_as=$3,version=version+1 WHERE id=$1 AND version=$2 AND published_as IS NULL RETURNING id,version",
+            [id, expectedVersion, publishedAs],
+          )
+        ).rows[0];
+        if (!updated) throw new StoreError("precondition-failed");
+        return audited(row(updated), audit);
+      },
+      async lockMany(ids) {
+        tx.write();
+        const ordered = [...new Set(ids)].sort();
+        const result = [];
+        for (const id of ordered) result.push(await document(id, true));
+        return result;
+      },
+      async setSharedOwner({ id, expectedVersion, ownerId, tenantId, audit }) {
+        tx.policyWrite();
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        const owner = await tx.subjects.get(ownerId),
+          prior = await tx.subjects.get(d.ownerId);
+        if (
+          d.visibility !== "shared" ||
+          d.deletedAt !== null ||
+          owner.tenantId !== tenantId ||
+          prior.tenantId !== tenantId
+        )
+          throw new StoreError("invalid-input");
+        await tx.query(
+          "UPDATE documents SET owner_id=$2,version=version+1 WHERE id=$1",
+          [id, ownerId],
+        );
+        return audited(await document(id), audit);
+      },
+      /**
+       * Live documents directly in `folderId` as `{id, kind}`, ordered by
+       * id, at most `limit` (DG-127: a Personal root sorted by kind).
+       */
+      async liveInFolder(folderId, { limit }) {
+        requireUuid(folderId);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 10000)
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query(
+            "SELECT id,kind FROM documents WHERE folder_id=$1 AND deleted_at IS NULL ORDER BY id LIMIT $2",
+            [folderId, limit],
+          )
+        ).rows;
+      },
+      async move({ id, expectedVersion, folderId, audit }) {
+        tx.policyWrite();
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        if (d.deletedAt !== null) throw new StoreError("not-found");
+        await tx.query(
+          "UPDATE documents SET folder_id=$2,version=version+1 WHERE id=$1",
+          [id, folderId],
+        );
+        return audited(await document(id), audit);
+      },
+      /**
+       * Moves a live document to the Trash. `withFolderId` (GitHub #16)
+       * names the Trash entry of the folder it goes with: such a document
+       * is restored with that folder, never as its own entry.
+       */
+      async softDelete({ id, expectedVersion, audit, withFolderId = null }) {
+        tx.policyWrite();
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        if (d.deletedAt !== null) throw new StoreError("not-found");
+        // A live document's `deleted_with_folder_id` is always null (the
+        // document_trash_folder check), so a document deleted on its own
+        // leaves the column alone, as it did before migration 073.
+        if (withFolderId === null)
+          await tx.query(
+            "UPDATE documents SET deleted_at=clock_timestamp(),version=version+1 WHERE id=$1",
+            [id],
+          );
+        else
+          await tx.query(
+            "UPDATE documents SET deleted_at=clock_timestamp(),deleted_with_folder_id=$2,version=version+1 WHERE id=$1",
+            [id, withFolderId],
+          );
+        const deleted = await audited(await document(id), audit);
+        await announceDefaultChange(deleted, true, audit.requestId);
+        return deleted;
+      },
+      async restoreDeleted({ id, expectedVersion, audit }) {
+        tx.policyWrite();
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        if (d.deletedAt === null) throw new StoreError("not-found");
+        await tx.query(
+          "UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,version=version+1 WHERE id=$1",
+          [id],
+        );
+        const restored = await audited(await document(id), audit);
+        await announceDefaultChange(restored, false, audit.requestId);
+        return restored;
+      },
+      async append({
+        documentId,
+        expectedHeadRevisionId,
+        expectedVersion,
+        revision: input,
+        audit,
+      }) {
+        tx.write();
+        if (!expectedHeadRevisionId) throw new StoreError("invalid-input");
+        const doc = await document(documentId, true);
+        precondition(doc, expectedVersion, expectedHeadRevisionId);
+        const id = await insertRevision(doc, input, {
+          parentRevisionId: doc.headRevisionId,
+        });
+        const value = row(
+          (
+            await tx.query(
+              "UPDATE documents SET head_revision_id=$2,version=version+1 WHERE id=$1 RETURNING *",
+              [documentId, id],
+            )
+          ).rows[0],
+        );
+        return audited({ ...value, lineage: doc.lineage }, audit);
+      },
+      async rename({ documentId, title, expectedVersion, audit }) {
+        tx.write();
+        const doc = await document(documentId, true);
+        precondition(doc, expectedVersion);
+        const value = row(
+          (
+            await tx.query(
+              "UPDATE documents SET title=$2,version=version+1 WHERE id=$1 RETURNING *",
+              [documentId, title],
+            )
+          ).rows[0],
+        );
+        // DG-245: the search index's head row carries the title.
+        await refreshHeadTitle(tx, documentId, value.title);
+        return audited({ ...value, lineage: doc.lineage }, audit);
+      },
+      async history({ documentId, limit = 50, before = null }) {
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+          throw new StoreError("invalid-input");
+        await document(documentId);
+        const result = await tx.query(
+          "SELECT id FROM revisions WHERE document_id=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM revisions WHERE document_id=$1 AND id=$2)) ORDER BY created_at DESC,id DESC LIMIT $3",
+          [documentId, before, limit],
+        );
+        return Promise.all(result.rows.map((v) => revision(v.id)));
+      },
+    },
+    revisions: { get: revision },
+    dependencies: {
+      async add(revisionId, pin) {
+        tx.write();
+        // DG-261: `project`, a document's ::project pin (migration 048).
+        if (
+          ![
+            "diagram",
+            "catalog",
+            "doc",
+            "image",
+            "project",
+            "story",
+            "product",
+          ].includes(pin?.kind)
+        )
+          throw new StoreError("invalid-input");
+        const contentHash = storedHash(pin.contentHash);
+        const [publicationId, targetDocumentId] = sourceAuthority(
+          pin.authority,
+        );
+        if (
+          pin.kind === "catalog" &&
+          (await tx.catalogs.manifest(revisionId)).version === 2
+        )
+          throw new StoreError("invalid-input");
+        if (publicationId) {
+          const pub = await tx.publications.get(publicationId);
+          if (
+            pub.documentId !== targetDocumentId ||
+            pub.revisionDocumentId !== pin.documentId ||
+            pub.revisionId !== pin.revisionId
+          )
+            throw new StoreError("invalid-input");
+        }
+        const hashMeaning =
+          pin.kind === "catalog" ? "catalog-metadata" : "yaml-bytes";
+        // Exact-source pins (diagram, DG-137's doc, DG-145's image, DG-261's project) name the hash of the
+        // stored bytes; the database trigger checks the kind of the pinned document as well.
+        if (pin.kind !== "catalog") {
+          const dependency = requireRow(
+            (
+              await tx.query(
+                "SELECT content_hash FROM revisions WHERE document_id=$1 AND id=$2",
+                [pin.documentId, pin.revisionId],
+              )
+            ).rows[0],
+          );
+          if (dependency.contentHash !== contentHash)
+            throw new StoreError("invalid-input");
+        }
+        await tx.query(
+          "INSERT INTO revision_dependencies(revision_id,reference,kind,document_id,dependency_revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+          [
+            revisionId,
+            pin.reference,
+            pin.kind,
+            pin.documentId,
+            pin.revisionId,
+            contentHash,
+            hashMeaning,
+            publicationId,
+            targetDocumentId,
+          ],
+        );
+      },
+      async list(revisionId) {
+        return (
+          await tx.query(
+            `SELECT ${DEPENDENCY_COLUMNS} FROM revision_dependencies WHERE revision_id=$1 ORDER BY reference`,
+            [revisionId],
+          )
+        ).rows.map((v) => normalizeAuthority(row(v)));
+      },
+      /** DG-160: `list` of each of these revisions, by revision id. */
+      async listMany(revisionIds) {
+        const out = new Map(revisionIds.map((id) => [id, []]));
+        if (!revisionIds.length) return out;
+        for (const v of (
+          await tx.query(
+            `SELECT revision_id AS batch_revision,${DEPENDENCY_COLUMNS} FROM revision_dependencies WHERE revision_id=ANY($1::uuid[]) ORDER BY revision_id,reference`,
+            [revisionIds],
+          )
+        ).rows)
+          out
+            .get(v.batch_revision)
+            ?.push(normalizeAuthority(row(withoutBatchColumns(v))));
+        return out;
+      },
+    },
+    // DG-138: one row per override container of a document revision (migration 026); the
+    // table's triggers refuse an insert outside the revision's creation transaction.
+    overrideBases: {
+      async add(revisionId, base) {
+        tx.write();
+        if (
+          !["diagram", "story", "element"].includes(base?.directive) ||
+          typeof base.reference !== "string" ||
+          typeof base.fragment !== "string" ||
+          !Number.isInteger(base.occurrence) ||
+          typeof base.bodyHash !== "string" ||
+          (base.sourceHash === null) !== (base.basisRevisionId === null)
+        )
+          throw new StoreError("invalid-input");
+        await tx.query(
+          "INSERT INTO revision_override_bases(revision_id,directive,reference,fragment,occurrence,body_hash,source_hash,basis_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+          [
+            revisionId,
+            base.directive,
+            base.reference,
+            base.fragment,
+            base.occurrence,
+            base.bodyHash,
+            base.sourceHash,
+            base.basisRevisionId,
+          ],
+        );
+      },
+      async list(revisionId) {
+        return (
+          await tx.query(
+            "SELECT directive,reference,fragment,occurrence,body_hash,source_hash,basis_revision_id FROM revision_override_bases WHERE revision_id=$1 ORDER BY directive,reference,fragment,occurrence",
+            [revisionId],
+          )
+        ).rows.map((v) => row(v));
+      },
+      /** The publications of `documentId` whose revision is `revisionId`, newest first (ids). */
+      async basisPublications(documentId, revisionId) {
+        return (
+          await tx.query(
+            "SELECT id FROM publications WHERE document_id=$1 AND revision_id=$2 ORDER BY number DESC LIMIT 8",
+            [documentId, revisionId],
+          )
+        ).rows.map((v) => v.id);
+      },
+    },
+  };
+}

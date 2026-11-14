@@ -1,0 +1,7 @@
+# DG-311: the icon may name a catalog entry; it is a reference, never a pin.
+name: Acme Cloud
+slug: acme-cloud
+catalog: catalog/acme/cloud
+defaults:
+  icon: catalog/acme/acme-cloud
+  documentation: ws/00000003-0000-4000-8000-000000000000

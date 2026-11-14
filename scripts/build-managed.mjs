@@ -1,0 +1,1272 @@
+import { build, runnerImport } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import {
+  dirname,
+  isAbsolute,
+  join,
+  relative as relativePath,
+  resolve,
+  sep,
+} from "node:path";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import {
+  chmod,
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { buildViewer } from "./build-viewer.mjs";
+import { buildManagedEngine } from "./build-managed-engine.mjs";
+import {
+  CORPORATE_THEME,
+  CORPORATE_THEME_NAME,
+} from "../src/themes/corporate/corporate-theme.mjs";
+import {
+  DEFAULT_DOCUMENT_DESIGN,
+  SHIPPED_DOCUMENT_DESIGNS,
+} from "../src/themes/corporate/document-designs.mjs";
+import {
+  packStarterFolders,
+  releaseSourcePath as releaseSource,
+} from "./managed-release-sources.mjs";
+import {
+  BASE_THEME_DATA_MODULE,
+  atlasPack,
+  baseThemeDataSource,
+  shippedIconFile,
+  writePackIcons,
+} from "../server/organization-pack-plugin.mjs";
+import { loadOrganizationPack } from "../server/organization-pack.mjs";
+import { layeredCatalogTexts } from "../server/pack-catalog-files.mjs";
+import {
+  packDesignArtwork,
+  packDesignLogo,
+} from "../server/organization-pack-decorations.mjs";
+import {
+  STARTER_CONTENT_GROUPS,
+  layeredStarterContent,
+} from "../server/organization-pack-starters.mjs";
+import { catalogEntryText } from "../server/managed/catalog-entry-text.mjs";
+
+// DG-348: the active pack's starters folder admits only its New diagram starters.
+let starterFolders = null;
+export function releaseSourcePath(relative) {
+  starterFolders ??= packStarterFolders(loadOrganizationPack({ root }), root);
+  return releaseSource(relative, { starterFolders });
+}
+import { builtinModules } from "node:module";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const seed = "diagram: '1'\ntitle: Untitled\nnodes: []\nflows: []\n";
+const virtual = "\0atlas-managed:";
+// Organization packs are private like the catalog: only the release paths of
+// managed-release-sources.mjs (never a pack's working folder) reach a bundle.
+const privatePath = /^(workspace|catalog|pack)\//;
+
+/** No filesystem document is an implicit public frontend asset in managed mode. */
+export function managedBuildBoundary() {
+  return {
+    name: "atlas-managed-build-boundary",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (!importer || !source.startsWith(".")) return;
+      const absolute = resolve(dirname(importer), source.split("?")[0]);
+      const relative = absolute.slice(root.length);
+      if (relative === "src/dev/spec-check-view")
+        return virtual + "SpecCheckView";
+      if (relative === "src/dev/lens-check-view")
+        return virtual + "LensCheckView";
+      if (relative === "workspace/examples/lakehouse-aws.yaml")
+        return virtual + "seed";
+      if (privatePath.test(relative) && !releaseSourcePath(relative))
+        throw new Error(
+          `Managed build refuses private document import: ${source}`,
+        );
+    },
+    load(id) {
+      if (id === virtual + "seed")
+        return `export default ${JSON.stringify(seed)}`;
+      if (id === virtual + "SpecCheckView")
+        return "export function SpecCheckView(){return null}";
+      if (id === virtual + "LensCheckView")
+        return "export function LensCheckView(){return null}";
+    },
+    generateBundle() {
+      for (const id of this.getModuleIds()) {
+        if (id.startsWith(virtual)) continue;
+        const relative = id.startsWith(root) ? id.slice(root.length) : "";
+        const path = relative.split("?")[0];
+        if (
+          (privatePath.test(path) && !releaseSourcePath(path)) ||
+          path.includes("/__fixtures__/")
+        )
+          throw new Error(
+            `Managed bundle includes private/test module: ${path}`,
+          );
+      }
+    },
+  };
+}
+
+export async function buildManaged({
+  outDir = resolve(root, "dist"),
+  viewerBuild = buildViewer,
+  engineBuild = buildManagedEngine,
+} = {}) {
+  const output = resolve(root, outDir);
+  const marker = resolve(output, ".atlas-managed-build.json");
+  // Invalidate previous provenance before any build can fail or serve stale output.
+  await rm(marker, { force: true });
+  const viewer = await viewerBuild();
+  await build({
+    root,
+    configFile: false,
+    envFile: false,
+    publicDir: false,
+    plugins: [managedBuildBoundary(), atlasPack(), react(), tailwindcss()],
+    build: { outDir: output, emptyOutDir: true, sourcemap: false },
+  });
+  // The private server content engine is part of every managed build so a
+  // runtime can never pair a fresh frontend with a stale or missing engine.
+  await engineBuild();
+  await checkEngineImports(root);
+  await writeReleaseIcons({ from: root, outDir: output });
+  await writeFile(
+    resolve(output, "viewer.template.json"),
+    JSON.stringify(viewer),
+  );
+  // Only complete managed artifacts may be accepted by the managed runtime.
+  await writeFile(
+    marker,
+    JSON.stringify({ version: 1, mode: "managed" }) + "\n",
+    {
+      flag: "wx",
+    },
+  );
+}
+
+/**
+ * The release's `icons/` folder in `outDir`: the base `public/icons/`, the active organization
+ * pack's icon sets with the layered `icons/index.json` (DG-347), then the pack's design artwork
+ * at `icons/design/` (DG-348), so a pack piece that overrides a base piece's slug replaces its
+ * file (DG-357).
+ */
+export async function writeReleaseIcons({ from = root, outDir }) {
+  const pack = loadOrganizationPack({ root: from });
+  await cp(resolve(from, "public/icons"), resolve(outDir, "icons"), {
+    recursive: true,
+  });
+  writePackIcons(pack, resolve(outDir, "icons"));
+  for (const { url, file } of packDesignArtwork(pack))
+    await cp(file, resolve(outDir, url.slice(1)));
+}
+
+/**
+ * Third-party packages the managed server imports at runtime. Each must be a
+ * production dependency in package.json; the image receives exactly these and
+ * their transitive production closure, resolved from the frozen lockfile
+ * install. `stageManagedRuntime` fails when server code imports anything else.
+ */
+export const RUNTIME_DEPENDENCIES = Object.freeze([
+  "ajv",
+  "ajv-formats",
+  "openid-client",
+  "pg",
+  "yaml",
+]);
+
+/**
+ * Repository files and directories the runtime image may contain, except the
+ * DEVELOPMENT_ONLY_MODULES below.
+ */
+export const RUNTIME_ALLOWLIST = Object.freeze([
+  "dist/",
+  ".managed/content-engine.mjs",
+  "schema/managed-api.v1.json",
+  "server/authoring-guidance.mjs",
+  "server/catalog-core.mjs",
+  "server/catalog-hierarchy.mjs",
+  "server/compose-edits.mjs",
+  "server/tables-and-keys-erd.mjs",
+  "server/managed/**/*.mjs",
+  "src/illustration/authoring/*.mjs",
+  "src/illustration/kit/*.mjs",
+  "src/spec/story-reachability.mjs",
+  // DG-321: the version grammar server/managed/story-template.mjs shares with src/spec.
+  "src/spec/semver.mjs",
+  // DG-320: the base theme's token table and extension defaults (theme validation): the
+  // active organization pack's data, written into base-theme-data.mjs by the staging.
+  "src/themes/extension-defaults.mjs",
+  "src/themes/base-theme-data.mjs",
+  // DG-321 D2: theme resolution and the content-root emitter (SHARED_SPEC_RUNTIME).
+  "src/spec/theme-resolution.mjs",
+  "src/spec/theme-css.mjs",
+  // DG-326: the contrast measure server/managed/design-impact.mjs shares (SHARED_SPEC_RUNTIME).
+  "src/spec/colour-contrast.mjs",
+  "server/managed/migrations/*.sql",
+  "starter-content/",
+]);
+
+/**
+ * DG-109 release content: the starter Examples, Templates and Components. Every
+ * `<group>/**\/*.yaml` file (no thumbnail, dot file or other file) is staged as
+ * `starter-content/<group>/...`, where server/managed/starter-seed.mjs reads it.
+ * DG-140: the templates group also stages its `*.md` document templates.
+ * DG-348: the files come from the base `workspace/` folder, layered with the active
+ * organization pack's starters folder (server/organization-pack-starters.mjs); a file keeps
+ * its key (its path below the folder) wherever it lives.
+ */
+export { STARTER_CONTENT_GROUPS };
+
+/**
+ * The active pack for the starter content of `from` (`env` chooses it, docs/organization-pack.md).
+ * A source tree without a `pack/` folder (a staging fixture) has the base only; the build itself
+ * never gets here without one, because `atlasPack()` refuses a missing pack when the build starts.
+ */
+const starterPack = (from, env) =>
+  existsSync(join(resolve(from), "pack"))
+    ? loadOrganizationPack({ root: resolve(from), env })
+    : null;
+
+/**
+ * The staged starter files: `{ key, file }` sorted by key, `file` the absolute source (the base
+ * workspace file or the pack file that adds or replaces it).
+ */
+export async function starterContentSources(from = root, { env } = {}) {
+  return layeredStarterContent({
+    root: from,
+    pack: starterPack(from, env ?? process.env),
+  }).map(({ key, file }) => ({ key, file }));
+}
+
+/**
+ * The staged starter files as `workspace/<key>`, sorted: the workspace path each file has, whether
+ * its bytes come from the base or from the pack (`starterContentSources`).
+ */
+export async function starterContentFiles(from = root, { env } = {}) {
+  return (await starterContentSources(from, { env })).map(
+    ({ key }) => `workspace/${key}`,
+  );
+}
+
+/**
+ * DG-263: the starter projects, each staged as `starter-content/projects/<slug>/`, where
+ * server/managed/starter-seed.mjs reads it: `project.yaml` (the project's contract §1 keys)
+ * and `about.md` from `source`, `releases.md` written from `releaseNotes` by
+ * src/settings/release-notes-document.ts, the logo from `logo` as `logo.<extension>`, and
+ * every picture (`*.png`, `*.jpg`, `*.jpeg`, `*.webp`, `*.svg`) in `source/gallery/`, if
+ * there is one, as `gallery/<name>`. Only Atlas: its about text is PRODUCT.md's product
+ * outcome, its releases the About tab's release notes, its logo the active pack's light logo
+ * piece (`decorations.logo.light`, DG-348; none when the pack names none).
+ */
+export const STARTER_PROJECTS = Object.freeze([
+  Object.freeze({
+    slug: "atlas",
+    source: "src/settings/atlas-project",
+    releaseNotes: "src/settings/release-notes.ts",
+    releasesTitle: "Atlas releases",
+  }),
+]);
+const STARTER_PICTURE = /^[A-Za-z0-9][A-Za-z0-9 ._-]*\.(?:png|jpe?g|webp|svg)$/;
+
+/** A starter project's gallery picture names (sorted); none without a gallery folder. */
+async function starterGallery(source, project) {
+  const entries = await readdir(join(source, project.source, "gallery"), {
+    withFileTypes: true,
+  }).catch((error) => {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  });
+  return entries
+    .filter((entry) => entry.isFile() && STARTER_PICTURE.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/** The starter project logo's source file (the active pack's light logo piece), or null. */
+const projectLogo = (source) =>
+  packDesignLogo(starterPack(source, process.env), "light")?.file ?? null;
+const logoName = (file) => `logo${file.slice(file.lastIndexOf("."))}`;
+
+/**
+ * One file of a starter project (`project.yaml`, `about.md`): the active pack's
+ * `projects/<slug>/<name>` in its starters folder when it has one (an organization's own
+ * links and wording), else the base file in `source`.
+ */
+function projectFile(source, project, name) {
+  const folder = starterPack(source, process.env)?.files?.["starters.folder"];
+  const own = folder && join(folder, "projects", project.slug, name);
+  return own && existsSync(own) ? own : join(source, project.source, name);
+}
+
+/** The staged paths of the starter projects below `starter-content/`, sorted. */
+export async function starterProjectFiles(from = root) {
+  const source = resolve(from);
+  const out = [];
+  const logo = projectLogo(source);
+  for (const project of STARTER_PROJECTS) {
+    const base = `projects/${project.slug}`;
+    out.push(
+      `${base}/project.yaml`,
+      `${base}/about.md`,
+      `${base}/releases.md`,
+      ...(logo ? [`${base}/${logoName(logo)}`] : []),
+      ...(await starterGallery(source, project)).map(
+        (name) => `${base}/gallery/${name}`,
+      ),
+    );
+  }
+  return out.sort();
+}
+
+/** One starter project's staged files: path below `starter-content/` to its content. */
+async function starterProjectContent(source, project) {
+  const load = async (path) =>
+    (
+      await runnerImport(join(source, path), {
+        root: source,
+        configFile: false,
+        logLevel: "error",
+      })
+    ).module;
+  const [{ RELEASE_NOTES }, { releaseNotesDocument }] = await Promise.all([
+    load(project.releaseNotes),
+    load("src/settings/release-notes-document.ts"),
+  ]);
+  const base = `projects/${project.slug}`;
+  const files = new Map([
+    [
+      `${base}/project.yaml`,
+      await readFile(projectFile(source, project, "project.yaml")),
+    ],
+    [
+      `${base}/about.md`,
+      await readFile(projectFile(source, project, "about.md")),
+    ],
+    [
+      `${base}/releases.md`,
+      releaseNotesDocument(RELEASE_NOTES, project.releasesTitle),
+    ],
+  ]);
+  const logo = projectLogo(source);
+  if (logo) files.set(`${base}/${logoName(logo)}`, await readFile(logo));
+  for (const name of await starterGallery(source, project))
+    files.set(
+      `${base}/gallery/${name}`,
+      await readFile(join(source, project.source, "gallery", name)),
+    );
+  return files;
+}
+
+/**
+ * DG-259, DG-352: the entries the starter products may add to a tenant's catalog
+ * (`vendor/key`): the active pack's `catalog.entryUpgrade`, the release entry hosted catalogs
+ * also receive at startup (docs/organization-pack.md, "Catalog"). None without one, and none in
+ * a source tree without `pack/`.
+ */
+export function starterCatalogEntries(from = root, { env } = {}) {
+  if (!existsSync(join(from, "pack"))) return Object.freeze([]);
+  const upgrade = loadOrganizationPack({ root: from, env: env ?? process.env })
+    .manifest.catalog?.entryUpgrade;
+  return Object.freeze(upgrade ? [`${upgrade.vendor}/${upgrade.entry}`] : []);
+}
+
+/** `starterCatalogEntries` of this checkout's active pack. */
+export const STARTER_CATALOG_ENTRIES = starterCatalogEntries();
+
+/**
+ * DG-259: the starter products (RS-22 catalog mapping), staged as
+ * `starter-content/products/`, where server/managed/starter-product.mjs reads them. A group
+ * is a folder with `group.yaml` (`name`); a product a folder with `product.yaml` (`name`,
+ * the entry's own unless `name` is given; `slug`, the path's last segment; `summary` and
+ * `help`, the entry's `description` and `docs`; `catalog`, the entry's reference) and
+ * `icon.svg`, the entry's shipped icon, plus `entry.yaml`, the entry's exact release text,
+ * when the seed may add the entry to a tenant's catalog (`starterCatalogEntries`). A
+ * sub-product's folder is inside its parent's. Entries come from the release catalog (the
+ * base catalog with the pack's layered over it).
+ * DG-348: the groups and products are the active organization pack's data
+ * (`starters.productGroups`, `starters.products`, docs/organization-pack.md "Starters"); a pack
+ * that names none, and a source tree without `pack/`, stage no products.
+ */
+export function starterProducts(from = root, { env } = {}) {
+  const starters =
+    starterPack(from, env ?? process.env)?.manifest.starters ?? {};
+  const groups = starters.productGroups ?? {};
+  const products = starters.products ?? [];
+  const paths = new Set(products.map(({ path }) => path));
+  products.forEach(({ path }, index) => {
+    const parent = path.slice(0, path.lastIndexOf("/"));
+    if (!Object.hasOwn(groups, path.split("/")[0]))
+      throw new Error(
+        `Starter product starters.products.${index} "${path}" is in no product group`,
+      );
+    if (parent.includes("/") && !paths.has(parent))
+      throw new Error(
+        `Starter product starters.products.${index} "${path}" is inside no product "${parent}"`,
+      );
+  });
+  return { groups, products };
+}
+
+/** The staged paths of the starter products below `starter-content/`, sorted. */
+export async function starterProductFiles(from = root, { env } = {}) {
+  const { groups, products } = starterProducts(from, { env });
+  return [
+    ...Object.keys(groups).map((group) => `products/${group}/group.yaml`),
+    ...products.flatMap(({ path, entry }) => [
+      `products/${path}/product.yaml`,
+      `products/${path}/icon.svg`,
+      ...(starterCatalogEntries(from, { env }).includes(entry)
+        ? [`products/${path}/entry.yaml`]
+        : []),
+    ]),
+  ].sort();
+}
+
+/** The starter products' staged files: path below `starter-content/` to its content. */
+async function starterProductContent(source, { env } = {}) {
+  const { groups, products } = starterProducts(source, { env });
+  // DG-347: a vendor's text as the release catalog ships it, the organization pack layered over
+  // catalog/ (a source tree without pack/ has the base catalog alone, layeredCatalogTexts).
+  let catalog;
+  const packText = async (pack) => {
+    catalog ??= await layeredCatalogTexts({
+      root: source,
+      env: env ?? process.env,
+    });
+    if (typeof catalog.vendors[pack] !== "string")
+      throw new Error(`Starter product vendor ${pack} is not in the catalog`);
+    return catalog.vendors[pack];
+  };
+  const entryOf = async (key) => {
+    const [pack, slug] = key.split("/");
+    const entry = parseYaml(await packText(pack))?.[slug];
+    if (!entry) throw new Error(`Starter product entry ${key} is missing`);
+    return entry;
+  };
+  const files = new Map();
+  for (const [group, name] of Object.entries(groups))
+    files.set(`products/${group}/group.yaml`, stringifyYaml({ name }));
+  for (const product of products) {
+    const entry = await entryOf(product.entry);
+    const base = `products/${product.path}`;
+    files.set(
+      `${base}/product.yaml`,
+      stringifyYaml({
+        name: product.name ?? entry.name,
+        slug: product.path.slice(product.path.lastIndexOf("/") + 1),
+        summary: entry.description,
+        catalog: `catalog/${product.entry}`,
+        ...(entry.docs ? { help: entry.docs } : {}),
+      }),
+    );
+    const icon = entry.icon ?? product.entry;
+    files.set(
+      `${base}/icon.svg`,
+      await readFile(
+        // A tree without `pack/` (a packaging test's copy) has the base icons alone.
+        existsSync(join(source, "pack"))
+          ? shippedIconFile(
+              loadOrganizationPack({ root: source, env: env ?? process.env }),
+              `/icons/${icon}.svg`,
+            )
+          : join(source, "public", "icons", `${icon}.svg`),
+      ),
+    );
+    if (starterCatalogEntries(source, { env }).includes(product.entry)) {
+      const [pack, slug] = product.entry.split("/");
+      const text = catalogEntryText(await packText(pack), slug);
+      if (text === null)
+        throw new Error(`Starter product entry ${product.entry} has no text`);
+      files.set(`${base}/entry.yaml`, text);
+    }
+  }
+  return files;
+}
+
+/** The story design the release seed makes the tenant's default (DG-323), by its file. */
+export const STARTER_DEFAULT_STORY_DESIGN =
+  "workspace/templates/corporate.story-template.yaml";
+
+/**
+ * DG-323: the shipped designs as release content, generated from their data files
+ * (src/themes/corporate/): `designs/themes/<name>.yaml`, `designs/document-designs/<name>.yaml`
+ * and `designs/defaults.yaml`, the names the seed makes the tenant's first defaults (the
+ * theme, the default document design, and the story design `STARTER_DEFAULT_STORY_DESIGN`
+ * names). The server reads them (starter-seed.mjs `readStarterDesigns`) and never imports
+ * the data files, so the brand values live only there and in the seeded content. A Map from
+ * staged path to text.
+ */
+export async function starterDesignContent(from = root, { env } = {}) {
+  const header = (source) =>
+    `# Generated by the managed build from ${source} (DG-323); edit that file, not this one.\n`;
+  const files = new Map();
+  files.set(
+    `designs/themes/${CORPORATE_THEME_NAME}.yaml`,
+    header("src/themes/corporate/corporate-theme.mjs") +
+      stringifyYaml(CORPORATE_THEME),
+  );
+  for (const design of SHIPPED_DOCUMENT_DESIGNS)
+    files.set(
+      `designs/document-designs/${design.design}.yaml`,
+      header("src/themes/corporate/document-designs.mjs") +
+        stringifyYaml(design),
+    );
+  // The story design default names the shipped story design, when the release ships it.
+  let story = null;
+  const storyKey = STARTER_DEFAULT_STORY_DESIGN.slice("workspace/".length);
+  const storySource = (await starterContentSources(from, { env })).find(
+    ({ key }) => key === storyKey,
+  );
+  if (storySource) {
+    story = parseYaml(await readFile(storySource.file, "utf8"));
+    if (typeof story?.template !== "string")
+      throw new Error(`${STARTER_DEFAULT_STORY_DESIGN} names no story design`);
+  }
+  files.set(
+    "designs/defaults.yaml",
+    header("scripts/build-managed.mjs starterDesignContent") +
+      stringifyYaml({
+        theme: CORPORATE_THEME_NAME,
+        "document-design": DEFAULT_DOCUMENT_DESIGN,
+        ...(story ? { "story-template": story.template } : {}),
+      }),
+  );
+  return files;
+}
+
+/**
+ * Writes the starter content root to `outDir` (replacing it): the starter Examples, Templates
+ * and Components (`starterContentFiles`) as `<group>/...`, the starter projects
+ * (`starterProjectFiles`), the starter products (`starterProductFiles`) and the shipped designs
+ * (`starterDesignContent`, DG-323). The runtime image stages it as `starter-content/`; `pnpm dev`
+ * stages the same tree for its own server. Returns the staged paths, sorted.
+ */
+export async function stageStarterContent({ outDir, from = root, env } = {}) {
+  if (!outDir) throw new Error("Starter content output directory is required");
+  const output = resolve(outDir);
+  const source = resolve(from);
+  // It is replaced: never the filesystem root, the source root or a folder holding it, and
+  // inside the source root only below `.managed/` (the build's own output).
+  if (dirname(output) === output || isWithin(output, source))
+    throw new Error("Starter content output must not contain the source root");
+  if (isWithin(source, output) && !isWithin(join(source, ".managed"), output))
+    throw new Error("Starter content output must be outside the sources");
+  await rm(output, { recursive: true, force: true });
+  const staged = [];
+  for (const { key: path, file } of await starterContentSources(source, {
+    env,
+  })) {
+    await mkdir(dirname(join(output, path)), { recursive: true });
+    await cp(file, join(output, path));
+    staged.push(path);
+  }
+  for (const project of STARTER_PROJECTS)
+    for (const [path, content] of await starterProjectContent(
+      source,
+      project,
+    )) {
+      await mkdir(dirname(join(output, path)), { recursive: true });
+      await writeFile(join(output, path), content);
+      staged.push(path);
+    }
+  for (const [path, content] of await starterProductContent(source, {
+    env,
+  })) {
+    await mkdir(dirname(join(output, path)), { recursive: true });
+    await writeFile(join(output, path), content);
+    staged.push(path);
+  }
+  for (const [path, content] of await starterDesignContent(source, { env })) {
+    await mkdir(dirname(join(output, path)), { recursive: true });
+    await writeFile(join(output, path), content);
+    staged.push(path);
+  }
+  return staged.sort();
+}
+
+/**
+ * Modules under server/managed/ that exist only for `pnpm dev:managed` and are never
+ * staged: the development identity provider (test sign-in). No runtime module may
+ * import one; the staged import graph would then fail as a missing import.
+ */
+export const DEVELOPMENT_ONLY_MODULES = Object.freeze([
+  "server/managed/dev-identity.mjs",
+]);
+
+/**
+ * Modules under server/managed/ that exist only for the nightly backup
+ * (scripts/backup-managed.mjs, scripts/backup-nightly.mjs) and are never staged
+ * into the runtime image: the backup export, which reads every person's
+ * documents with the backup database credential, and its store. Staging fails
+ * when a runtime module imports one of them.
+ */
+export const BACKUP_ONLY_MODULES = Object.freeze([
+  "server/managed/backup-export-services.mjs",
+  "server/managed/backup-store.mjs",
+]);
+const EXCLUDED_MODULES = new Set([
+  ...DEVELOPMENT_ONLY_MODULES,
+  ...BACKUP_ONLY_MODULES,
+]);
+
+const importPattern =
+  /(?:^|[;\s}])(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']|(?:^|[;\s}])import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+
+/**
+ * A whole-line comment: `//`, a JSDoc continuation `*`, or a `/*` that does not close on its
+ * line. Bundled packages keep example code such as ` *   import {unified} from 'unified'` in
+ * their doc comments; it is not an import.
+ */
+const commentLine = /^\s*(?:\/\/|\*|\/\*(?!.*\*\/))/;
+
+/** Static and literal dynamic import specifiers of one ES module source. */
+export function importSpecifiers(source) {
+  const code = source
+    .split("\n")
+    .map((line) => (commentLine.test(line) ? "" : line))
+    .join("\n");
+  return [...code.matchAll(importPattern)].map(
+    (match) => match[1] ?? match[2] ?? match[3],
+  );
+}
+
+/** Package name of a bare specifier (`ajv/dist/2020.js` -> `ajv`). */
+const packageOf = (specifier) =>
+  specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+
+/** True when `path` equals `parent` or lies inside it. */
+export function isWithin(parent, path) {
+  const inside = relativePath(parent, path);
+  return (
+    inside === "" ||
+    (inside !== ".." && !inside.startsWith(".." + sep) && !isAbsolute(inside))
+  );
+}
+
+/**
+ * Walks relative imports from the given entry modules inside `base`. Returns
+ * every reached file and the bare packages they import; a relative import
+ * that leaves `base` or does not exist is an error, so a staged tree is
+ * proven self-contained. `artifacts` names generated build outputs (relative
+ * to `base`) that a source checkout may not contain yet: they are reported,
+ * not read. Production staging passes none, so every import must exist.
+ */
+export async function runtimeImportGraph(
+  base,
+  entries,
+  { artifacts = [] } = {},
+) {
+  const files = new Set();
+  const packages = new Set();
+  const reachedArtifacts = new Set();
+  const pending = entries.map((entry) => resolve(base, entry));
+  while (pending.length) {
+    const file = pending.pop();
+    if (files.has(file)) continue;
+    const inside = relativePath(base, file);
+    if (!isWithin(base, file))
+      throw new Error(`Managed runtime import leaves the runtime: ${inside}`);
+    if (artifacts.includes(inside)) {
+      reachedArtifacts.add(inside);
+      continue;
+    }
+    try {
+      if (!(await stat(file)).isFile()) throw new Error();
+    } catch {
+      throw new Error(`Managed runtime import is missing: ${inside}`);
+    }
+    files.add(file);
+    if (!/\.m?js$/.test(file)) continue;
+    for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
+      if (specifier.startsWith("node:") || builtinModules.includes(specifier))
+        continue;
+      if (specifier.startsWith("."))
+        pending.push(resolve(dirname(file), specifier));
+      else packages.add(packageOf(specifier));
+    }
+  }
+  return {
+    files: [...files].map((file) => relativePath(base, file)).sort(),
+    packages: [...packages].sort(),
+    artifacts: [...reachedArtifacts].sort(),
+  };
+}
+
+/**
+ * The private content engine is one self-contained module. Runtime staging
+ * walks its imports, so the managed build applies the same walk at once: an
+ * engine that names a module it does not carry (or an undeclared package)
+ * fails `pnpm build:managed`, not only the image build.
+ */
+export async function checkEngineImports(base) {
+  const graph = await runtimeImportGraph(base, [".managed/content-engine.mjs"]);
+  const unexpected = graph.packages.filter(
+    (name) => !RUNTIME_DEPENDENCIES.includes(name),
+  );
+  if (unexpected.length)
+    throw new Error(
+      `Content engine imports undeclared packages: ${unexpected.join(", ")}`,
+    );
+  return graph;
+}
+
+/**
+ * Node-style lookup that never leaves `boundary` (the real source root): a
+ * nested checkout must not pick up a parent checkout's node_modules, and a
+ * package whose real location lies outside the root is refused.
+ */
+async function packageDirectory(name, fromDirectory, boundary) {
+  for (let dir = fromDirectory; isWithin(boundary, dir); dir = dirname(dir)) {
+    const candidate = join(dir, "node_modules", name);
+    try {
+      await stat(join(candidate, "package.json"));
+    } catch {
+      if (dir === boundary) break;
+      continue;
+    }
+    const real = await realpath(candidate);
+    if (!isWithin(boundary, real))
+      throw new Error(
+        `Managed runtime dependency resolves outside the source root: ${name}`,
+      );
+    return real;
+  }
+  return null;
+}
+
+/**
+ * Production closure of `names` resolved with Node's lookup rules from the
+ * installed tree (pnpm's isolated layout included). Optional and peer
+ * dependencies are included only when installed. Two versions of one package
+ * name cannot be flattened safely, so they fail the build.
+ */
+export async function runtimePackageClosure(names, { from = root } = {}) {
+  const boundary = await realpath(resolve(from));
+  const closure = new Map();
+  const pending = names.map((name) => ({
+    name,
+    from: boundary,
+    required: true,
+  }));
+  while (pending.length) {
+    const { name, from: origin, required } = pending.shift();
+    const directory = await packageDirectory(name, origin, boundary);
+    if (!directory) {
+      if (required)
+        throw new Error(`Managed runtime dependency is not installed: ${name}`);
+      continue;
+    }
+    const manifest = JSON.parse(
+      await readFile(join(directory, "package.json"), "utf8"),
+    );
+    const known = closure.get(name);
+    if (known) {
+      if (known.directory !== directory)
+        throw new Error(
+          `Managed runtime has conflicting versions of ${name}: ${known.version} and ${manifest.version}`,
+        );
+      continue;
+    }
+    closure.set(name, { name, version: manifest.version, directory });
+    for (const dependency of Object.keys(manifest.dependencies ?? {}))
+      pending.push({ name: dependency, from: directory, required: true });
+    for (const dependency of Object.keys({
+      ...manifest.optionalDependencies,
+      ...manifest.peerDependencies,
+    }))
+      pending.push({ name: dependency, from: directory, required: false });
+  }
+  return [...closure.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Package files the runtime receives: everything a published package ships
+ * except nested installs, dotfiles (repository and CI metadata) and its
+ * root-level test or benchmark directories, none of which Node loads.
+ */
+export function runtimePackageFile(path) {
+  const segments = path.split(/[\\/]/).filter(Boolean);
+  return (
+    !segments.includes("node_modules") &&
+    !segments.some((segment) => segment.startsWith(".")) &&
+    !/^(?:tests?|spec|benchmarks?|__tests__)$/.test(segments[0] ?? "")
+  );
+}
+
+/** Real path of `path`, resolving its nearest existing ancestor. */
+async function realpathLenient(path) {
+  const rest = [];
+  for (let current = resolve(path); ; current = dirname(current)) {
+    try {
+      return join(await realpath(current), ...rest.reverse());
+    } catch {
+      if (dirname(current) === current) return resolve(path);
+      rest.push(relativePath(dirname(current), current));
+    }
+  }
+}
+
+/**
+ * Refuses a staging output that would make the recursive delete dangerous:
+ * the filesystem root, the home directory or anything containing it, and
+ * any path that equals, contains or lies inside the source root (compared
+ * both as given and with symlinks resolved).
+ */
+export async function assertSafeRuntimeOutput(outDir, from = root) {
+  const outputs = [resolve(outDir), await realpathLenient(outDir)];
+  const sources = [resolve(from), await realpathLenient(from)];
+  const homes = [resolve(homedir()), await realpathLenient(homedir())];
+  for (const output of outputs) {
+    if (dirname(output) === output)
+      throw new Error("Managed runtime output must not be the filesystem root");
+    for (const home of homes)
+      if (isWithin(output, home))
+        throw new Error(
+          "Managed runtime output must not be or contain the home directory",
+        );
+    for (const source of sources)
+      if (isWithin(source, output) || isWithin(output, source))
+        throw new Error(
+          "Managed runtime output must be outside the source root",
+        );
+  }
+}
+
+/**
+ * A staged runtime module must not import a backup-only module, statically or
+ * through a literal dynamic import. (Development-only imports already fail the
+ * staged graph as missing modules.)
+ */
+async function refuseBackupImports(source, file) {
+  const text = await readFile(join(source, file), "utf8");
+  for (const specifier of importSpecifiers(text)) {
+    if (!specifier.startsWith(".")) continue;
+    const target = relativePath(
+      source,
+      resolve(dirname(join(source, file)), specifier),
+    )
+      .split(sep)
+      .join("/");
+    if (BACKUP_ONLY_MODULES.includes(target))
+      throw new Error(
+        `Managed runtime module imports a backup-only module: ${file} -> ${target}`,
+      );
+  }
+}
+
+/**
+ * Assembles the complete runtime tree for the container image in `outDir`:
+ * the managed build, the private content engine, the managed server modules
+ * and migrations, the pure catalog hierarchy helper, the API contract, the
+ * starter content (`stageStarterContent`) and a flat node_modules with
+ * only the runtime dependency closure. Nothing else from the repository
+ * (sources, tests, docs, other workspace/catalog data, package manager files,
+ * dev dependencies, DEVELOPMENT_ONLY_MODULES or BACKUP_ONLY_MODULES) is copied.
+ */
+/**
+ * DG-295: pure `src/spec/` modules the managed server imports (shared with the browser and MCP
+ * so the surfaces cannot disagree). Each is staged only when a staged server module imports
+ * it, and must import nothing itself.
+ */
+export const SHARED_SPEC_RUNTIME = Object.freeze([
+  "src/spec/story-reachability.mjs",
+  // DG-321: the version grammar (imports nothing).
+  "src/spec/semver.mjs",
+  // DG-320: pure data the theme schema reads (base-theme-data.mjs is staged as the active
+  // pack's data, see stagedModuleText).
+  "src/themes/extension-defaults.mjs",
+  "src/themes/base-theme-data.mjs",
+  // DG-321 D2: theme resolution and the content-root emitter server/managed/design-resolution.mjs
+  // and the story design follow rule use; they import only the three files above.
+  "src/spec/theme-resolution.mjs",
+  "src/spec/theme-css.mjs",
+  // DG-326: the contrast measure the impact report and the Design area share (imports nothing).
+  "src/spec/colour-contrast.mjs",
+]);
+
+/**
+ * The text a runtime or ops tree holds for the repository file `file`: its source, except the
+ * core module whose content the build provides (src/themes/base-theme-data.mjs), which holds
+ * the active organization pack's theme data and imports nothing (docs/organization-pack.md,
+ * "Theme"). So no staged tree contains pack/ or reads it.
+ */
+export async function stagedModuleText(source, file) {
+  if (file === BASE_THEME_DATA_MODULE)
+    return baseThemeDataSource(loadOrganizationPack({ root: source }));
+  return readFile(join(source, file));
+}
+
+/** Writes `file` of the `source` tree into `output` as stagedModuleText gives it. */
+async function stageModule(source, output, file) {
+  await mkdir(dirname(join(output, file)), { recursive: true });
+  await writeFile(join(output, file), await stagedModuleText(source, file));
+}
+
+/**
+ * Stages the SHARED_SPEC_RUNTIME files the staged `modules` import, with the files they import
+ * in turn. A shared module may import only other SHARED_SPEC_RUNTIME files, by relative path
+ * (DG-321 D2: theme resolution imports the version grammar and the base theme data); any other
+ * import, a package or a node built-in among them, is refused.
+ */
+export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
+  const source = resolve(from);
+  const output = resolve(outDir);
+  const wanted = new Set();
+  for (const module of modules)
+    for (const specifier of importSpecifiers(
+      await readFile(join(output, module), "utf8"),
+    )) {
+      if (!specifier.startsWith(".")) continue;
+      const file = relativePath(
+        source,
+        resolve(source, dirname(module), specifier),
+      );
+      if (SHARED_SPEC_RUNTIME.includes(file)) wanted.add(file);
+    }
+  // `wanted` grows while it is walked: a Set iterates the entries added during the loop.
+  for (const file of wanted) {
+    const text = String(await stagedModuleText(source, file));
+    for (const specifier of importSpecifiers(text)) {
+      const target = specifier.startsWith(".")
+        ? relativePath(source, resolve(source, dirname(file), specifier))
+        : null;
+      if (!target || !SHARED_SPEC_RUNTIME.includes(target))
+        throw new Error(`Shared spec module ${file} imports a module.`);
+      wanted.add(target);
+    }
+    await mkdir(dirname(join(output, file)), { recursive: true });
+    await writeFile(join(output, file), text);
+  }
+  return [...wanted].sort();
+}
+
+/** DG-306: stage only the reviewed pure toolkit's reachable module closure. */
+export async function stageIllustrationRuntime({ from = root, outDir } = {}) {
+  const source = resolve(from);
+  const output = resolve(outDir);
+  const graph = await runtimeImportGraph(source, [
+    "src/illustration/authoring/index.mjs",
+  ]);
+  if (
+    graph.packages.length ||
+    graph.files.some(
+      (file) =>
+        !/^src\/illustration\/(?:authoring|kit)\/[a-z0-9-]+\.mjs$/.test(file),
+    )
+  )
+    throw new Error("Illustration toolkit leaves its pure runtime closure.");
+  for (const file of graph.files) {
+    const imports = importSpecifiers(
+      await readFile(join(source, file), "utf8"),
+    );
+    if (imports.some((specifier) => !specifier.startsWith(".")))
+      throw new Error("Illustration toolkit imports a runtime capability.");
+  }
+  for (const file of graph.files) {
+    await mkdir(dirname(join(output, file)), { recursive: true });
+    await cp(join(source, file), join(output, file));
+  }
+  return graph.files;
+}
+
+/** Normalize only copied runtime artifacts; never follow links or change owners. */
+async function normalizeRuntimeModes(output) {
+  const entries = [];
+  const walk = async (path) => {
+    const info = await lstat(path);
+    if (info.isSymbolicLink())
+      throw new Error(`Managed runtime artifact contains a symlink: ${path}`);
+    if (!info.isDirectory() && !info.isFile())
+      throw new Error(
+        `Managed runtime artifact is not a file or directory: ${path}`,
+      );
+    if (info.isFile() && info.nlink !== 1)
+      throw new Error(`Managed runtime artifact contains a hard link: ${path}`);
+    entries.push([
+      path,
+      info.isDirectory() || info.mode & 0o111 ? 0o755 : 0o644,
+    ]);
+    if (info.isDirectory())
+      for (const name of (await readdir(path)).sort())
+        await walk(join(path, name));
+  };
+  // Inspect the entire private staging tree before changing any permissions.
+  await walk(output);
+  for (const [path, mode] of entries) await chmod(path, mode);
+}
+
+export async function stageManagedRuntime({ outDir, from = root } = {}) {
+  if (!outDir) throw new Error("Managed runtime output directory is required");
+  const output = resolve(outDir);
+  const source = resolve(from);
+  await assertSafeRuntimeOutput(output, source);
+  const manifest = JSON.parse(
+    await readFile(join(source, "package.json"), "utf8"),
+  );
+  for (const name of RUNTIME_DEPENDENCIES)
+    if (!manifest.dependencies?.[name])
+      throw new Error(
+        `Managed runtime dependency must be a production dependency: ${name}`,
+      );
+  const marker = JSON.parse(
+    await readFile(join(source, "dist/.atlas-managed-build.json"), "utf8"),
+  );
+  if (marker?.version !== 1 || marker?.mode !== "managed")
+    throw new Error("Managed runtime requires a complete pnpm build:managed");
+  await rm(output, { recursive: true, force: true });
+  await mkdir(output, { recursive: true });
+  await cp(join(source, "dist"), join(output, "dist"), { recursive: true });
+  for (const file of [
+    ".managed/content-engine.mjs",
+    "schema/managed-api.v1.json",
+    "server/authoring-guidance.mjs",
+    "server/catalog-core.mjs",
+    "server/catalog-hierarchy.mjs",
+    "server/compose-edits.mjs",
+    "server/tables-and-keys-erd.mjs",
+  ]) {
+    await mkdir(dirname(join(output, file)), { recursive: true });
+    await cp(join(source, file), join(output, file));
+  }
+  await stageStarterContent({
+    from: source,
+    outDir: join(output, "starter-content"),
+  });
+  const managed = join(source, "server/managed");
+  for (const entry of await readdir(managed, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile()) continue;
+    const file = relativePath(source, join(entry.parentPath, entry.name));
+    const allowed =
+      (/^server\/managed\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.mjs$/.test(file) &&
+        !EXCLUDED_MODULES.has(file)) ||
+      /^server\/managed\/migrations\/\d{3}-[a-z0-9-]+\.sql$/.test(file);
+    if (!allowed) continue;
+    if (file.endsWith(".mjs")) await refuseBackupImports(source, file);
+    await mkdir(dirname(join(output, file)), { recursive: true });
+    await cp(join(source, file), join(output, file));
+  }
+  const modules = (
+    await readdir(join(output, "server/managed"), { recursive: true })
+  )
+    .filter((file) => file.endsWith(".mjs"))
+    .map((file) => join("server/managed", file));
+  if (modules.includes("server/managed/illustration-build-services.mjs"))
+    await stageIllustrationRuntime({ from: source, outDir: output });
+  await stageSharedSpecRuntime({ from: source, outDir: output, modules });
+  const graph = await runtimeImportGraph(output, [
+    ...modules,
+    ".managed/content-engine.mjs",
+  ]);
+  const unexpected = graph.packages.filter(
+    (name) => !RUNTIME_DEPENDENCIES.includes(name),
+  );
+  if (unexpected.length)
+    throw new Error(
+      `Managed runtime imports undeclared packages: ${unexpected.join(", ")}`,
+    );
+  const packages = await runtimePackageClosure(RUNTIME_DEPENDENCIES, {
+    from: source,
+  });
+  for (const { name, directory } of packages)
+    await cp(directory, join(output, "node_modules", name), {
+      recursive: true,
+      dereference: true,
+      filter: (path) => runtimePackageFile(relativePath(directory, path)),
+    });
+  await normalizeRuntimeModes(output);
+  return {
+    files: graph.files,
+    packages: packages.map(({ name, version }) => `${name}@${version}`),
+  };
+}
+
+/**
+ * The operator CLIs of the atlas-ops image, the Dockerfile's `ops` target that
+ * every Container Apps job runs (infra/azure/modules/jobs.bicep,
+ * docs/managed-deployment.md). The image receives exactly these, the modules
+ * and files they import (resolved, never globbed), OPS_DATA_FILES and the
+ * production closure of OPS_DEPENDENCIES.
+ */
+export const OPS_SCRIPTS = Object.freeze([
+  "scripts/admin-managed.mjs",
+  "scripts/backup-managed.mjs",
+  "scripts/backup-nightly.mjs",
+  "scripts/db-roles-managed.mjs",
+  "scripts/export-managed.mjs",
+  "scripts/import-managed.mjs",
+  "scripts/managed-output.mjs",
+  "scripts/migrate-managed.mjs",
+]);
+
+/**
+ * Files the CLIs read by path rather than import: the numbered migrations
+ * (scripts/migrate-managed.mjs) and the grant files
+ * (scripts/db-roles-managed.mjs). Each directory is copied with exactly the
+ * files of its pattern; anything else in it fails the staging.
+ */
+export const OPS_DATA_FILES = Object.freeze([
+  {
+    directory: "server/managed/migrations",
+    pattern: /^\d{3}-[a-z0-9-]+\.sql$/,
+  },
+  { directory: "infra/azure/sql", pattern: /^\d{2}-[a-z0-9-]+\.sql$/ },
+]);
+
+/** Third-party packages the operator CLIs import (the runtime's set). */
+export const OPS_DEPENDENCIES = RUNTIME_DEPENDENCIES;
+
+/**
+ * Where an imported file of the operator CLIs may come from: the CLIs
+ * themselves, managed server modules (the backup-only ones included, the
+ * development-only ones never), the pure catalog hierarchy helper, the API
+ * contract and the private content engine of the same managed build.
+ */
+export function opsImportAllowed(file) {
+  if (OPS_SCRIPTS.includes(file)) return true;
+  if (DEVELOPMENT_ONLY_MODULES.includes(file)) return false;
+  return (
+    /^server\/managed\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.mjs$/.test(file) ||
+    [
+      "server/authoring-guidance.mjs",
+      "server/catalog-core.mjs",
+      "server/catalog-hierarchy.mjs",
+      "server/compose-edits.mjs",
+      "server/tables-and-keys-erd.mjs",
+      "schema/managed-api.v1.json",
+      ".managed/content-engine.mjs",
+      // DG-321: the version grammar server/managed/story-template.mjs imports.
+      "src/spec/semver.mjs",
+      // DG-320: the pure theme data server/managed/theme-schema.mjs reads
+      // (the import CLI validates themes as the runtime does).
+      "src/themes/extension-defaults.mjs",
+      "src/themes/base-theme-data.mjs",
+      // DG-321 D2: theme resolution, which approvals in the import CLI reach.
+      "src/spec/theme-resolution.mjs",
+      "src/spec/theme-css.mjs",
+    ].includes(file)
+  );
+}
+
+/**
+ * Assembles the operations tree for the atlas-ops image in `outDir`: the
+ * operator CLIs, the import closure they reach (resolved from the source
+ * tree, every file checked against `opsImportAllowed`), the migrations and
+ * grant files, and a flat node_modules with the production closure of
+ * OPS_DEPENDENCIES. The staged tree is then walked again from the CLIs, so a
+ * missing or escaping import fails the staging. No dist, sources, tests,
+ * docs, workspace or catalog data, package manager files or dev
+ * dependencies are copied. Requires a complete `pnpm build:managed` (the
+ * content engine must come from the same build as the runtime image).
+ */
+export async function stageManagedOps({ outDir, from = root } = {}) {
+  if (!outDir) throw new Error("Managed ops output directory is required");
+  const output = resolve(outDir);
+  const source = resolve(from);
+  await assertSafeRuntimeOutput(output, source);
+  const manifest = JSON.parse(
+    await readFile(join(source, "package.json"), "utf8"),
+  );
+  for (const name of OPS_DEPENDENCIES)
+    if (!manifest.dependencies?.[name])
+      throw new Error(
+        `Managed ops dependency must be a production dependency: ${name}`,
+      );
+  const marker = JSON.parse(
+    await readFile(join(source, "dist/.atlas-managed-build.json"), "utf8"),
+  );
+  if (marker?.version !== 1 || marker?.mode !== "managed")
+    throw new Error("Managed ops requires a complete pnpm build:managed");
+  const reached = await runtimeImportGraph(source, OPS_SCRIPTS);
+  const outside = reached.files.filter((file) => !opsImportAllowed(file));
+  if (outside.length)
+    throw new Error(
+      `Managed ops CLIs import files outside the ops allowlist: ${outside.join(", ")}`,
+    );
+  await rm(output, { recursive: true, force: true });
+  await mkdir(output, { recursive: true });
+  const copy = async (file) => {
+    await mkdir(dirname(join(output, file)), { recursive: true });
+    await cp(join(source, file), join(output, file));
+  };
+  for (const file of reached.files) await stageModule(source, output, file);
+  const data = [];
+  for (const { directory, pattern } of OPS_DATA_FILES) {
+    const entries = await readdir(join(source, directory), {
+      withFileTypes: true,
+    });
+    const files = entries.filter((entry) => pattern.test(entry.name));
+    const stray = entries.filter(
+      (entry) => !entry.isFile() || !pattern.test(entry.name),
+    );
+    if (stray.length || !files.length)
+      throw new Error(
+        `Managed ops data directory ${directory} must hold only its numbered files`,
+      );
+    for (const entry of files) {
+      await copy(`${directory}/${entry.name}`);
+      data.push(`${directory}/${entry.name}`);
+    }
+  }
+  // Proof that the staged tree is self-contained.
+  const graph = await runtimeImportGraph(output, OPS_SCRIPTS);
+  const unexpected = graph.packages.filter(
+    (name) => !OPS_DEPENDENCIES.includes(name),
+  );
+  if (unexpected.length)
+    throw new Error(
+      `Managed ops CLIs import undeclared packages: ${unexpected.join(", ")}`,
+    );
+  const packages = await runtimePackageClosure(OPS_DEPENDENCIES, {
+    from: source,
+  });
+  for (const { name, directory } of packages)
+    await cp(directory, join(output, "node_modules", name), {
+      recursive: true,
+      dereference: true,
+      filter: (path) => runtimePackageFile(relativePath(directory, path)),
+    });
+  return {
+    files: graph.files,
+    data: data.sort(),
+    packages: packages.map(({ name, version }) => `${name}@${version}`),
+  };
+}
+
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === resolve(process.argv[1])
+) {
+  const stage = process.argv.indexOf("--stage-runtime");
+  const ops = process.argv.indexOf("--stage-ops");
+  if (stage !== -1) {
+    const result = await stageManagedRuntime({
+      outDir: process.argv[stage + 1],
+    });
+    console.log(JSON.stringify({ runtimePackages: result.packages }));
+  } else if (ops !== -1) {
+    const result = await stageManagedOps({ outDir: process.argv[ops + 1] });
+    console.log(
+      JSON.stringify({
+        opsFiles: result.files.length + result.data.length,
+        opsPackages: result.packages,
+      }),
+    );
+  } else await buildManaged();
+}

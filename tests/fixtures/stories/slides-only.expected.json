@@ -1,0 +1,54 @@
+{
+  "story": {
+    "envelope": false,
+    "line": null,
+    "scenes": [
+      {
+        "id": "s-first",
+        "type": "slide",
+        "title": "Slides only",
+        "line": 8,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-second",
+        "type": "slide",
+        "title": "The second slide",
+        "line": 11,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [],
+    "connections": [],
+    "routes": [
+      {
+        "id": "rt-default",
+        "title": null,
+        "audience": null,
+        "default": true,
+        "implicit": true,
+        "stops": [
+          "s-first",
+          "s-second"
+        ],
+        "optional": [],
+        "line": null
+      }
+    ],
+    "defaultRoute": "rt-default",
+    "layout": {}
+  },
+  "diagnostics": []
+}

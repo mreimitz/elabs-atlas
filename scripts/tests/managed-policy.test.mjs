@@ -1,0 +1,1815 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  evaluatePolicy,
+  effectiveFolderAccess,
+  provePublicationAudience,
+  POLICY_ACTIONS,
+  ADMINISTRATION_ACTIONS,
+  authorizePublicationApprover,
+  authorizeOwnerChange,
+} from "../../server/managed/policy.mjs";
+import { API_KEY_ACTIONS } from "../../server/managed/api-keys.mjs";
+import {
+  fixture,
+  NOW,
+  documentResource as d,
+  deepFreeze,
+} from "./managed-policy-fixtures.mjs";
+const schema = JSON.parse(
+  readFileSync(
+    new URL("../../schema/managed-api.v1.json", import.meta.url),
+    "utf8",
+  ),
+);
+const run = (f, action, resource, actor = "alice", operation = {}) =>
+  evaluatePolicy({
+    actor: f.actors[actor],
+    facts: f.facts,
+    now: NOW,
+    action,
+    resource,
+    operation,
+  });
+const allowed = (decision) =>
+  assert.equal(decision.allowed, true, JSON.stringify(decision));
+const denied = (decision, code) => {
+  assert.equal(decision.allowed, false, JSON.stringify(decision));
+  if (code) assert.equal(decision.code, code);
+  assert.deepEqual(Object.keys(decision).sort(), [
+    "allowed",
+    "code",
+    "policyVersion",
+  ]);
+};
+/** GitHub #16: marks folders as in the Trash under the entry `root`. */
+const trashed = (f, root, ids = [root]) => {
+  for (const id of ids)
+    Object.assign(f.facts.folders[id], {
+      deletedAt: NOW,
+      deletedRootId: root,
+      deletedBy: "dana",
+    });
+  return f;
+};
+const cases = {
+  "reader-published": (f) => run(f, "document.read", d()),
+  "reader-shared-draft": (f) => run(f, "document.read", d("shared", "draft")),
+  "folder-owner-private-history": (f) =>
+    run(f, "history.read", d("copy", "r2"), "dana"),
+  "private-author-source-revoked": (f) => {
+    f.facts.documents.shared.folderId = "restricted";
+    return run(f, "document.read", d("copy", "r3"));
+  },
+  "parent-owner-restricted-child": (f) =>
+    run(f, "folder.read", { kind: "folder", id: "restricted" }, "dana"),
+  "diagram-owner-self-approval": (f) =>
+    run(f, "publication.approve", { kind: "proposal", id: "self" }, "carol"),
+  "admin-private-content": (f) => {
+    f.facts.grants.team.push(f.grant("erin", "folder-owner"));
+    f.facts.folders.team.ownerIds.push("erin");
+    return run(f, "document.read", d("copy", "r3"), "erin");
+  },
+  "reviewer-private-snapshot": (f) =>
+    run(f, "proposal.read", { kind: "proposal", id: "q" }, "dana"),
+  "stale-publication": (f) => {
+    f.facts.documents.shared.publicationId = "p7";
+    return run(
+      f,
+      "publication.approve",
+      { kind: "proposal", id: "self" },
+      "carol",
+    );
+  },
+  "reader-export": (f) =>
+    run(f, "export.create", d(), "alice", { acknowledgeUngoverned: true }),
+  // GitHub #16: a folder goes to the Trash only when every item inside may
+  // be deleted. Its owner may not delete another author's private draft
+  // inside it, so that draft blocks the folder (the service decides it).
+  "folder-owner-delete-hidden-content": (f) =>
+    run(f, "document.delete", d("copy", "r4"), "dana"),
+};
+for (const contract of schema["x-authorization-cases"])
+  test(contract.id, () => {
+    assert.ok(cases[contract.id]);
+    const value = cases[contract.id](fixture());
+    assert.equal(
+      value.allowed,
+      contract.expected === "allow",
+      JSON.stringify(value),
+    );
+  });
+test("registry keys and exact semantic case IDs stay exhaustive", () => {
+  // The contract registry is the content actions plus the administration
+  // actions, which only evaluateAdministration decides, plus the API key
+  // action, which the key services decide (own keys, browser session only).
+  assert.deepEqual(
+    [...POLICY_ACTIONS, ...ADMINISTRATION_ACTIONS, ...API_KEY_ACTIONS].sort(),
+    Object.keys(schema["x-authorization-actions"]).sort(),
+  );
+  assert.deepEqual(
+    Object.keys(cases).sort(),
+    schema["x-authorization-cases"].map((c) => c.id).sort(),
+  );
+});
+const actionRequests = {
+  "health.public": [null],
+  "version.public": [null],
+  "session.read": [null],
+  "folder.list": [{ kind: "folder", id: "team" }],
+  "folder.read": [{ kind: "folder", id: "team" }],
+  "folder.create": [
+    { kind: "folder", id: "team" },
+    "dana",
+    { accessMode: "inherited", ownerIds: ["dana"], grants: "owners" },
+  ],
+  "folder.manage": [
+    { kind: "folder", id: "team" },
+    "dana",
+    { accessMode: "inherited", ownerIds: ["dana"], grants: "owners" },
+  ],
+  "folder.delete": [{ kind: "folder", id: "sibling" }, "dana"],
+  "resource.move": [
+    d(),
+    "dana",
+    { destinationFolderId: "sibling", movePhase: "preview" },
+  ],
+  "document.read": [d()],
+  "document.create": [
+    { kind: "folder", id: "team" },
+    "bob",
+    { contentValidated: true },
+  ],
+  "document.write": [d(), "bob"],
+  "document.delete": [d(), "carol"],
+  "document.deleted.read": [d(), "carol"],
+  "document.restore": [d(), "carol"],
+  "document.owner.manage": [d(), "dana", { ownerId: "bob" }],
+  "copy.create": [
+    { kind: "publication", id: "p7" },
+    "alice",
+    { authorId: "alice", destinationFolderId: "alice-personal" },
+  ],
+  "proposal.submit": [{ kind: "proposal", id: "q" }],
+  "proposal.read": [{ kind: "proposal", id: "q" }, "dana"],
+  "proposal.decide": [
+    { kind: "proposal", id: "q" },
+    "dana",
+    { decision: "reject" },
+  ],
+  "publication.approve": [{ kind: "proposal", id: "self" }, "carol"],
+  "publication.read": [{ kind: "publication", id: "p7" }],
+  "history.read": [d()],
+  "history.restore": [d(), "bob"],
+  "asset.read": [
+    { kind: "asset", id: "asset", documentId: "shared", revisionId: "r7" },
+  ],
+  "asset.write": [d(), "bob", { uploadValidated: true }],
+  "export.create": [d(), "alice", { acknowledgeUngoverned: true }],
+  "export.download": [
+    { kind: "export", id: "download" },
+    "alice",
+    { view: "direct" },
+  ],
+  "event.subscribe": [d()],
+  "audit.read": [
+    { kind: "folder", id: "team" },
+    "dana",
+    { view: "boundary", privateDetailsExcluded: true },
+  ],
+  "recovery.reassign": [{ kind: "folder", id: "team" }, "erin"],
+  "reference.read": [d("component", "c1")],
+  "component.write": [
+    d("component", "c1"),
+    "bob",
+    { targets: [d()], references: [d("catalog", "k1")] },
+  ],
+  "catalog.write": [d("catalog", "k1"), "bob"],
+  "spec.evaluate": [
+    null,
+    "alice",
+    {
+      callerTextOnly: true,
+      byteLength: 20,
+      references: [d("component", "c1")],
+    },
+  ],
+  "mcp.connect": [null],
+};
+for (const action of POLICY_ACTIONS)
+  test(`action boundary: ${action}`, () => {
+    const f = fixture();
+    f.facts.complete.deletionReferences = true;
+    f.facts.deletionReferences = {
+      shared: { complete: true, hasRetainedForeignPublication: false },
+    };
+    let [resource, actor = "alice", operation = {}] = actionRequests[action];
+    operation = { ...operation };
+    if (operation.grants === "owners")
+      operation.grants = [f.grant("dana", "folder-owner")];
+    const expected = ![
+      "mcp.connect",
+      "recovery.reassign",
+      "document.deleted.read",
+      "document.restore",
+    ].includes(action);
+    assert.equal(
+      run(f, action, resource, actor, operation).allowed,
+      expected,
+      action,
+    );
+    if (!["health.public", "version.public"].includes(action))
+      denied(
+        evaluatePolicy({
+          action,
+          resource,
+          operation,
+          facts: f.facts,
+          actor: null,
+          now: NOW,
+        }),
+      );
+  });
+test("folder.delete: current owners only, never a Personal root, contents decided item by item", () => {
+  const folder = (id) => ({ kind: "folder", id });
+  const decide = (id, actor, f = fixture(), operation = {}) =>
+    run(f, "folder.delete", folder(id), actor, operation);
+  // The owner of a team folder, a team root and a subfolder of their own
+  // Personal area. GitHub #16: what the folder holds is no fact of this
+  // decision; the service decides every item inside on its own.
+  allowed(decide("sibling", "dana"));
+  allowed(decide("root", "dana"));
+  allowed(decide("alice-projects", "alice"));
+  // The owner of a restricted child; its parent's owner has no authority.
+  allowed(decide("restricted", "restricted-owner"));
+  denied(decide("restricted", "dana"), "forbidden");
+  // Readers and contributors are refused.
+  for (const actor of ["alice", "bob", "carol", "erin"])
+    denied(decide("sibling", actor), "forbidden");
+  // A Personal root is permanent, even for its owner; anyone else is
+  // refused as for any folder they do not own.
+  denied(decide("alice-personal", "alice"), "personal-root");
+  denied(decide("alice-personal", "dana"), "forbidden");
+  // Root bootstrap and recovery never ride on a deletion.
+  for (const operation of [{ rootBootstrap: true }, { recovery: true }])
+    denied(decide("sibling", "dana", fixture(), operation), "gate-closed");
+  // Unknown folder: the same refusal as any missing resource.
+  denied(decide("missing", "dana"), "not-found");
+
+  // GitHub #16: a folder in the Trash is gone for every action, below it
+  // too, except folder.delete of that Trash entry (list, read, restore).
+  const inTrash = () => trashed(fixture(), "sibling");
+  denied(decide("sibling", "dana", inTrash()), "not-found");
+  denied(run(inTrash(), "folder.read", folder("sibling"), "dana"), "not-found");
+  allowed(decide("sibling", "dana", inTrash(), { trashRootId: "sibling" }));
+  // Never under another entry, never a live folder, and only for its owner.
+  denied(
+    decide("sibling", "dana", inTrash(), { trashRootId: "root" }),
+    "not-found",
+  );
+  denied(
+    decide("sibling", "dana", fixture(), { trashRootId: "sibling" }),
+    "not-found",
+  );
+  denied(
+    decide("sibling", "alice", inTrash(), { trashRootId: "sibling" }),
+    "forbidden",
+  );
+  denied(
+    decide("sibling", "dana", fixture(), { trashRootId: 7 }),
+    "invalid-scope",
+  );
+  // A folder inside a Trash entry: decided under that entry only.
+  const nested = trashed(fixture(), "root", ["root", "sibling"]);
+  allowed(decide("sibling", "dana", nested, { trashRootId: "root" }));
+  denied(
+    decide("sibling", "dana", nested, { trashRootId: "sibling" }),
+    "not-found",
+  );
+  // A folder deleted before the folder it was in stays its own Trash
+  // entry: listed, read and restorable under its own entry (the restore
+  // then waits for the folder it was in), still gone for anything else.
+  const earlier = trashed(trashed(fixture(), "sibling"), "root");
+  allowed(decide("sibling", "dana", earlier, { trashRootId: "sibling" }));
+  denied(
+    decide("sibling", "dana", earlier, { trashRootId: "root" }),
+    "not-found",
+  );
+  denied(decide("sibling", "dana", earlier), "not-found");
+  denied(run(earlier, "folder.read", folder("sibling"), "dana"), "not-found");
+  allowed(decide("root", "dana", earlier, { trashRootId: "root" }));
+});
+test("identity is tenant/object bound, complete, current and session-version bound", () => {
+  for (const mutate of [
+    (a) => {
+      a.tenantId = "foreign";
+    },
+    (a) => {
+      a.complete = false;
+    },
+    (a) => {
+      a.eligible = false;
+    },
+    (a) => {
+      a.expiresAt = NOW;
+    },
+    (a) => {
+      a.verifiedAt = NOW + 1;
+    },
+    (a) => {
+      a.sessionVersion = "2";
+    },
+    (a) => {
+      a.identityVersion = "2";
+    },
+    (a) => {
+      a.groupIds = ["unverified"];
+    },
+    (a) => {
+      a.revoked = true;
+    },
+  ]) {
+    const f = fixture();
+    const actor = structuredClone(f.actors.alice);
+    mutate(actor);
+    denied(
+      evaluatePolicy({
+        actor,
+        action: "session.read",
+        facts: f.facts,
+        now: NOW,
+      }),
+    );
+  }
+  const f = fixture();
+  delete f.facts.subjects.alice;
+  denied(run(f, "session.read"));
+  denied(run(f, "unknown", d()));
+  denied(run(f, "publication.read", d()));
+  allowed(evaluatePolicy({ action: "health.public" }));
+  denied(evaluatePolicy({ action: "health.public", resource: d() }));
+  allowed(
+    evaluatePolicy({
+      actor: f.actors.bob,
+      action: "session.read",
+      facts: {
+        tenantId: "T",
+        policyVersion: "1",
+        subjects: f.facts.subjects,
+        complete: { subjects: true },
+      },
+      now: NOW,
+    }),
+  );
+});
+test("folder union, restricted inheritance, exact grants and offboarded-owner availability", () => {
+  const f = fixture();
+  const access = (id, actor = "alice") =>
+    effectiveFolderAccess({
+      actor: f.actors[actor],
+      folderId: id,
+      facts: f.facts,
+      now: NOW,
+    });
+  assert.equal(access("team", "bob").role, "contributor");
+  assert.equal(access("team", "dana").role, "folder-owner");
+  assert.equal(
+    access("grandchild", "restricted-owner").boundaryId,
+    "restricted",
+  );
+  assert.equal(access("grandchild", "dana").allowed, false);
+  f.facts.subjects.dana.eligible = false;
+  allowed(run(f, "document.read", d()));
+  f.facts.grants.team.push(f.grant("alice", "folder-owner"));
+  assert.equal(access("team").allowed, false);
+});
+test("hierarchy malformed, dangling, cyclic, wrong tenant, incomplete and excessive depth deny", () => {
+  for (const mutate of [
+    (f) => {
+      f.facts.folders.team.parentId = "absent";
+    },
+    (f) => {
+      f.facts.folders.root.parentId = "team";
+    },
+    (f) => {
+      f.facts.folders.team.tenantId = "foreign";
+    },
+    (f) => {
+      f.facts.complete.grants = false;
+    },
+    (f) => {
+      f.facts.limits.maxFolderDepth = 1;
+    },
+    (f) => {
+      f.facts.folders.team.ownerIds = [];
+    },
+    (f) => {
+      delete f.facts.grants.team;
+    },
+    (f) => {
+      delete f.facts.limits;
+    },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    denied(run(f, "folder.read", { kind: "folder", id: "team" }));
+  }
+});
+test("authorship, independent ownership, assignment eligibility and management gates", () => {
+  const f = fixture();
+  allowed(run(f, "document.write", d("copy", "r4")));
+  denied(run(f, "document.write", d("shared", "draft"), "carol"));
+  allowed(
+    run(f, "publication.approve", { kind: "proposal", id: "self" }, "carol"),
+  );
+  denied(
+    run(f, "document.owner.manage", d("copy", "r4"), "dana", {
+      ownerId: "bob",
+    }),
+  );
+  denied(run(f, "document.owner.manage", d(), "dana", { ownerId: "erin" }));
+  f.facts.subjects.bob.eligible = false;
+  denied(run(f, "document.owner.manage", d(), "dana", { ownerId: "bob" }));
+  for (const operation of [
+    { accessMode: "restricted" },
+    { accessMode: "inherited", ownerIds: [], grants: [] },
+    {
+      accessMode: "inherited",
+      ownerIds: ["bob"],
+      grants: [f.grant("bob", "folder-owner")],
+    },
+  ])
+    denied(
+      run(
+        f,
+        "folder.manage",
+        { kind: "folder", id: "team" },
+        "dana",
+        operation,
+      ),
+    );
+  denied(run(f, "document.write", d("copy", "r4"), "alice", { detach: true }));
+  denied(run(f, "document.delete", d(), "dana", { permanent: true }));
+  f.facts.grants.team = f.facts.grants.team.filter(
+    (g) => g.principal.objectId !== "entra-carol",
+  );
+  denied(
+    run(f, "publication.approve", { kind: "proposal", id: "self" }, "carol"),
+  );
+});
+test("DG-276: a shared document's own owner hands it over, in a shared folder and in Public", () => {
+  const owner = (f, actor, documentId = "shared") =>
+    authorizeOwnerChange({
+      actor: f.actors[actor],
+      documentId,
+      facts: f.facts,
+      now: NOW,
+    });
+  // carol owns "shared" but only reads its folder: she may hand it to bob.
+  const f = fixture();
+  allowed(run(f, "document.owner.manage", d(), "carol", { ownerId: "bob" }));
+  allowed(owner(f, "carol"));
+  // A plain reader who is not its owner may not, nor search for an owner.
+  denied(run(f, "document.owner.manage", d(), "alice", { ownerId: "bob" }));
+  denied(owner(f, "alice"));
+  // The assignee checks still hold for the owner: someone who cannot read the folder.
+  denied(run(f, "document.owner.manage", d(), "carol", { ownerId: "erin" }));
+  // After the handover the former owner has no say any more.
+  f.facts.documents.shared.ownerId = "bob";
+  denied(run(f, "document.owner.manage", d(), "carol", { ownerId: "alice" }));
+  denied(owner(f, "carol"));
+  allowed(run(f, "document.owner.manage", d(), "bob", { ownerId: "alice" }));
+
+  // In Public (Diagrams), where everyone signed in reads and only dana manages: the owner
+  // (a reader there) hands over to another reader.
+  const p = fixture();
+  p.facts.documents.shared.folderId = "public-diagrams";
+  allowed(run(p, "document.owner.manage", d(), "carol", { ownerId: "alice" }));
+  allowed(owner(p, "carol"));
+  denied(run(p, "document.owner.manage", d(), "alice", { ownerId: "bob" }));
+  denied(owner(p, "alice"));
+
+  // A private draft is never handed over, not even by its own owner.
+  const c = fixture();
+  denied(
+    run(c, "document.owner.manage", d("copy", "r4"), "dana", {
+      ownerId: "alice",
+    }),
+  );
+  denied(owner(c, "dana", "copy"));
+});
+test("exact proposal submitted/base scope excludes adjacent private revisions, direct routes and unrelated assets", () => {
+  const f = fixture();
+  const op = { view: "proposal-snapshot", proposalId: "q" };
+  allowed(run(f, "document.read", d("copy", "r3"), "dana", op));
+  allowed(run(f, "document.read", d("shared", "r8"), "dana", op));
+  for (const id of ["r2", "r4"])
+    denied(run(f, "document.read", d("copy", id), "dana", op));
+  denied(run(f, "history.read", d("copy", "r3"), "dana"));
+  denied(run(f, "document.read", d("copy", "r3"), "dana"));
+  allowed(
+    run(
+      f,
+      "asset.read",
+      {
+        kind: "asset",
+        id: "private-asset",
+        documentId: "copy",
+        revisionId: "r3",
+      },
+      "dana",
+      op,
+    ),
+  );
+  denied(
+    run(
+      f,
+      "asset.read",
+      {
+        kind: "asset",
+        id: "private-asset",
+        documentId: "copy",
+        revisionId: "r4",
+      },
+      "dana",
+      op,
+    ),
+  );
+  denied(
+    run(f, "document.read", d("copy", "r3"), "dana", {
+      ...op,
+      proposalId: "self",
+    }),
+  );
+  f.facts.grants.team = f.facts.grants.team.filter(
+    (g) => g.principal.objectId !== "entra-carol",
+  );
+  denied(run(f, "proposal.read", { kind: "proposal", id: "q" }, "carol"));
+});
+test("approved private snapshot has publication scope only and current source revocation", () => {
+  const f = fixture();
+  f.facts.proposals.q.status = "approved";
+  f.facts.publications.pp = {
+    id: "pp",
+    tenantId: "T",
+    documentId: "shared",
+    revisionDocumentId: "copy",
+    revisionId: "r3",
+    proposalId: "q",
+    authorId: "alice",
+  };
+  allowed(run(f, "publication.read", { kind: "publication", id: "pp" }, "bob"));
+  allowed(
+    run(f, "document.read", d("copy", "r3"), "bob", {
+      view: "publication",
+      publicationId: "pp",
+    }),
+  );
+  denied(
+    run(f, "document.read", d("copy", "r4"), "bob", {
+      view: "publication",
+      publicationId: "pp",
+    }),
+  );
+  denied(run(f, "document.read", d("copy", "r3"), "bob"));
+  f.facts.documents.catalog.folderId = "restricted";
+  denied(run(f, "publication.read", { kind: "publication", id: "pp" }, "bob"));
+});
+test("transitive revocation protects copies, history/compare/restore, assets, exports, queued retrieval, events and references", () => {
+  const f = fixture();
+  f.facts.documents.catalog.folderId = "restricted";
+  for (const [action, resource, actor, op] of [
+    ["document.read", d("copy", "r3"), "alice"],
+    ["history.read", d("copy", "r2"), "alice"],
+    [
+      "asset.read",
+      { kind: "asset", id: "asset", documentId: "shared", revisionId: "r7" },
+      "alice",
+    ],
+    ["export.create", d(), "alice", { acknowledgeUngoverned: true }],
+    [
+      "export.download",
+      { kind: "export", id: "download" },
+      "alice",
+      { view: "direct" },
+    ],
+    ["event.subscribe", d(), "alice"],
+    ["reference.read", d("component", "c1"), "alice"],
+    ["proposal.read", { kind: "proposal", id: "q" }, "dana"],
+    ["publication.approve", { kind: "proposal", id: "self" }, "carol"],
+  ])
+    denied(run(f, action, resource, actor, op));
+  // Owner decision 2026-11-01 (DG-301): an editor still saves and restores a
+  // diagram whose pinned part they lost; the part's check is skipped, never
+  // reported, and every read of the part above stays denied.
+  for (const [action, resource, actor] of [
+    ["document.write", d("copy", "r4"), "alice"],
+    ["history.restore", d(), "bob"],
+  ]) {
+    const own = run(f, action, resource, actor);
+    allowed(own);
+    assert.equal(own.unavailableParts, undefined);
+  }
+});
+test("closure cycles, invalid hashes/tuples, deleted/missing sources, incomplete manifests and bounded expansion deny", () => {
+  for (const mutate of [
+    (f) => {
+      f.facts.revisions.k1.dependencies.push(f.pin("component", "c1"));
+    },
+    (f) => {
+      f.facts.revisions.c1.catalogSnapshots[0].sources[0].contentHash = `sha256:${"2".repeat(64)}`;
+    },
+    (f) => {
+      f.facts.revisions.c1.catalogSnapshots[0].sources[0].documentId = "shared";
+    },
+    (f) => {
+      f.facts.documents.catalog.deletedAt = "deleted";
+    },
+    (f) => {
+      delete f.facts.revisions.k1;
+    },
+    (f) => {
+      f.facts.revisions.c1.closureComplete = false;
+    },
+    (f) => {
+      f.facts.revisions.c1.assetIds = ["absent"];
+    },
+    (f) => {
+      f.facts.limits.maxClosureDepth = 1;
+    },
+    (f) => {
+      f.facts.limits.maxClosureNodes = 1;
+    },
+    (f) => {
+      f.facts.limits.maxClosureBytes = 20;
+    },
+    (f) => {
+      f.facts.revisions.r3.lineage = null;
+    },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    denied(run(f, "document.read", d("copy", "r3")));
+  }
+});
+test("full audience proof uses exact principal containment including nested sources and child grants", () => {
+  const proof = (f) =>
+    provePublicationAudience({
+      targetDocumentId: "shared",
+      revisionId: "r3",
+      facts: f.facts,
+    });
+  allowed(proof(fixture()));
+  for (const mutate of [
+    (f) => {
+      f.facts.documents.shared.folderId = "broadened";
+    },
+    (f) => {
+      f.facts.documents.catalog.folderId = "root";
+    },
+    (f) => {
+      f.facts.publications.kp.revisionId = "c1";
+    },
+    (f) => {
+      f.facts.documents.catalog.visibility = "private";
+      f.facts.documents.catalog.authorId = "alice";
+    },
+    (f) => {
+      f.facts.grants.team.push({
+        principal: { tenantId: "T", type: "group", objectId: "group-A" },
+        role: "reader",
+      });
+      f.facts.documents.catalog.folderId = "sibling";
+      f.facts.grants.sibling.push({
+        principal: { tenantId: "T", type: "group", objectId: "group-B" },
+        role: "reader",
+      });
+      f.facts.subjects.carol.groupIds = ["group-A", "group-B"];
+    },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    denied(proof(f));
+  }
+});
+test("workflow author withdrawal, reviewer rejection, exact current base and origin P7 with independent P8 base", () => {
+  const f = fixture();
+  allowed(run(f, "proposal.submit", { kind: "proposal", id: "q" }));
+  allowed(
+    run(f, "proposal.decide", { kind: "proposal", id: "q" }, "alice", {
+      decision: "withdraw",
+    }),
+  );
+  denied(
+    run(f, "proposal.decide", { kind: "proposal", id: "q" }, "dana", {
+      decision: "withdraw",
+    }),
+  );
+  denied(
+    run(f, "proposal.decide", { kind: "proposal", id: "q" }, "alice", {
+      decision: "reject",
+    }),
+  );
+  allowed(
+    run(f, "proposal.decide", { kind: "proposal", id: "q" }, "carol", {
+      decision: "request-changes",
+    }),
+  );
+  f.facts.proposals.q.expectedPublicationId = "p7";
+  denied(run(f, "proposal.submit", { kind: "proposal", id: "q" }));
+  f.facts.proposals.q.expectedPublicationId = "cp";
+  f.facts.revisions.r3.reviewBasePublicationId = "cp";
+  denied(run(f, "proposal.submit", { kind: "proposal", id: "q" }));
+});
+test("restore requires source read and independent current target write", () => {
+  const f = fixture();
+  allowed(run(f, "history.restore", d(), "bob"));
+  denied(run(f, "history.restore", d()));
+  denied(
+    run(f, "history.restore", d("copy", "r3"), "dana", {
+      view: "proposal-snapshot",
+      proposalId: "q",
+    }),
+  );
+  denied(run(f, "history.read", d(), "alice", { compareRevisionId: "draft" }));
+});
+test("exports require exact acknowledgment, requester binding, expiry and scope binding", () => {
+  const f = fixture();
+  for (const acknowledgment of [undefined, false, "true", 1])
+    denied(
+      run(f, "export.create", d(), "alice", {
+        acknowledgeUngoverned: acknowledgment,
+      }),
+    );
+  denied(
+    run(f, "export.download", { kind: "export", id: "download" }, "bob", {
+      view: "direct",
+    }),
+  );
+  denied(
+    run(f, "export.download", { kind: "export", id: "download" }, "alice", {
+      view: "publication",
+      publicationId: "p7",
+    }),
+  );
+  f.facts.exports.download.expiresAt = NOW;
+  denied(
+    run(f, "export.download", { kind: "export", id: "download" }, "alice", {
+      view: "direct",
+    }),
+  );
+});
+test("component writes require all targets; spec evaluation resolves only authorized references", () => {
+  const f = fixture();
+  denied(
+    run(f, "component.write", d("component", "c1"), "bob", {
+      targets: [d("copy", "r3")],
+      references: [],
+    }),
+  );
+  denied(
+    run(f, "spec.evaluate", null, "alice", {
+      callerTextOnly: true,
+      byteLength: 1,
+      references: [d("shared", "draft")],
+    }),
+  );
+  denied(
+    run(f, "spec.evaluate", null, "alice", {
+      callerTextOnly: false,
+      byteLength: 1,
+      references: [],
+    }),
+  );
+});
+test("move preview and commit bind current authority, epoch/version/expiry and report widening", () => {
+  const f = fixture();
+  const op = {
+    destinationFolderId: "sibling",
+    movePhase: "commit",
+    preview: {
+      actorId: "dana",
+      policyVersion: "9",
+      resourceId: "shared",
+      resourceKind: "document",
+      resourceVersion: "1",
+      destinationFolderId: "sibling",
+      destinationVersion: "1",
+      complete: true,
+      expiresAt: NOW + 10,
+    },
+  };
+  const same = run(f, "resource.move", d(), "dana", op);
+  allowed(same);
+  assert.deepEqual(same.exposure, {
+    broadensAccess: false,
+    blockedRestrictedHistory: false,
+    gained: [],
+  });
+  for (const mutate of [
+    (o) => {
+      o.preview.policyVersion = "8";
+    },
+    (o) => {
+      o.preview.expiresAt = NOW;
+    },
+    (o) => {
+      o.preview.actorId = "alice";
+    },
+    (o) => {
+      o.preview.resourceVersion = "0";
+    },
+  ]) {
+    const changed = structuredClone(op);
+    mutate(changed);
+    denied(run(f, "resource.move", d(), "dana", changed));
+  }
+  // Broadened adds Erin as a reader: allowed, reported, and committed only
+  // with an acknowledgement. Carol's draft stays hidden from a new reader.
+  const wide = run(f, "resource.move", d(), "dana", {
+    ...op,
+    destinationFolderId: "broadened",
+    movePhase: "preview",
+  });
+  allowed(wide);
+  assert.deepEqual(wide.exposure, {
+    broadensAccess: true,
+    blockedRestrictedHistory: false,
+    gained: [{ type: "user", objectId: "entra-erin", role: "reader" }],
+  });
+  const wideCommit = {
+    ...op,
+    destinationFolderId: "broadened",
+    preview: { ...op.preview, destinationFolderId: "broadened" },
+  };
+  denied(
+    run(f, "resource.move", d(), "dana", wideCommit),
+    "exposure-unacknowledged",
+  );
+  denied(
+    run(f, "resource.move", d(), "dana", {
+      ...wideCommit,
+      acknowledgeExposure: false,
+    }),
+    "exposure-unacknowledged",
+  );
+  denied(
+    run(f, "resource.move", d(), "dana", {
+      ...wideCommit,
+      acknowledgeExposure: "yes",
+    }),
+    "invalid-scope",
+  );
+  allowed(
+    run(f, "resource.move", d(), "dana", {
+      ...wideCommit,
+      acknowledgeExposure: true,
+    }),
+  );
+  // Acknowledging a move that does not widen is harmless.
+  allowed(
+    run(f, "resource.move", d(), "dana", { ...op, acknowledgeExposure: true }),
+  );
+  delete f.facts.history.shared;
+  denied(run(f, "resource.move", d(), "dana", op));
+});
+test("move authority: owner of the moved content, may add to the destination", () => {
+  const f = fixture();
+  f.facts.complete.subtrees = true;
+  f.facts.subtrees = {
+    broadened: { complete: true, folderIds: ["broadened"], documentIds: [] },
+  };
+  // Bob contributes to Team but owns nothing: he may not move from it.
+  for (const actor of ["alice", "bob", "carol"])
+    denied(
+      run(f, "resource.move", d(), actor, {
+        destinationFolderId: "sibling",
+        movePhase: "preview",
+      }),
+      "forbidden",
+    );
+  // Dana owns Team; a destination where she only contributes accepts a
+  // document (as document.create) but not a folder (as folder.create).
+  f.facts.folders.target = {
+    ...f.facts.folders.sibling,
+    id: "target",
+    parentId: null,
+    accessMode: "restricted",
+    ownerIds: ["alice"],
+  };
+  f.facts.grants.target = [
+    ...f.facts.grants.team
+      .filter((g) => g.principal.objectId !== f.actors.dana.objectId)
+      .map((g) => structuredClone(g)),
+    f.grant("dana", "contributor"),
+  ];
+  f.facts.grants.target.find(
+    (g) => g.principal.objectId === f.actors.alice.objectId,
+  ).role = "folder-owner";
+  f.facts.personalAreas.target = null;
+  const toTarget = { destinationFolderId: "target", movePhase: "preview" };
+  allowed(run(f, "resource.move", d(), "dana", toTarget));
+  denied(
+    run(
+      f,
+      "resource.move",
+      { kind: "folder", id: "broadened" },
+      "dana",
+      toTarget,
+    ),
+    "forbidden",
+  );
+  // A reader of the destination may add nothing.
+  f.facts.grants.target.find(
+    (g) => g.principal.objectId === f.actors.dana.objectId,
+  ).role = "reader";
+  denied(run(f, "resource.move", d(), "dana", toTarget), "forbidden");
+});
+test("folder moves require a complete inherited subtree, all descendant authority and safe audiences", () => {
+  const f = fixture();
+  f.facts.complete.subtrees = true;
+  f.facts.subtrees = {
+    broadened: { complete: true, folderIds: ["broadened"], documentIds: [] },
+  };
+  allowed(
+    run(f, "resource.move", { kind: "folder", id: "broadened" }, "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "preview",
+    }),
+  );
+  denied(
+    run(f, "resource.move", { kind: "folder", id: "broadened" }, "dana", {
+      destinationFolderId: "broadened",
+      movePhase: "preview",
+    }),
+  );
+  f.facts.subtrees.broadened.complete = false;
+  denied(
+    run(f, "resource.move", { kind: "folder", id: "broadened" }, "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "preview",
+    }),
+  );
+});
+test("deterministic immutable inputs; irrelevant collections may be omitted; denial carries no resource metadata", () => {
+  const f = fixture();
+  const actor = structuredClone(f.actors.alice);
+  const before = JSON.stringify(f.facts);
+  deepFreeze(f.facts);
+  deepFreeze(actor);
+  const request = {
+    actor,
+    action: "document.read",
+    resource: d("copy", "r3"),
+    facts: f.facts,
+    now: NOW,
+  };
+  allowed(evaluatePolicy(request));
+  assert.deepEqual(evaluatePolicy(request), evaluatePolicy(request));
+  assert.equal(JSON.stringify(f.facts), before);
+  const foldersOnly = {
+    tenantId: "T",
+    policyVersion: "9",
+    limits: f.facts.limits,
+    complete: { subjects: true, folders: true, grants: true },
+    subjects: f.facts.subjects,
+    folders: f.facts.folders,
+    grants: f.facts.grants,
+  };
+  allowed(
+    evaluatePolicy({
+      actor,
+      action: "folder.read",
+      resource: { kind: "folder", id: "team" },
+      facts: foldersOnly,
+      now: NOW,
+    }),
+  );
+  const decision = evaluatePolicy({
+    ...request,
+    resource: d("copy", "unknown"),
+  });
+  denied(decision);
+  assert.ok(!JSON.stringify(decision).includes("copy"));
+});
+
+test("scoped references and assets prove membership in the submitted/base closure, not an arbitrary readable revision", () => {
+  const f = fixture();
+  const op = { view: "proposal-snapshot", proposalId: "q" };
+  allowed(run(f, "reference.read", d("component", "c1"), "dana", op));
+  allowed(
+    run(
+      f,
+      "asset.read",
+      { kind: "asset", id: "asset", documentId: "shared", revisionId: "r7" },
+      "dana",
+      op,
+    ),
+  );
+  denied(run(f, "reference.read", d("shared", "draft"), "dana", op));
+  f.facts.revisions.draft.assetIds = ["outsider"];
+  f.facts.assets.outsider = {
+    ...f.facts.assets.asset,
+    id: "outsider",
+    owners: [{ documentId: "shared", revisionId: "draft" }],
+  };
+  denied(
+    run(
+      f,
+      "asset.read",
+      {
+        kind: "asset",
+        id: "outsider",
+        documentId: "shared",
+        revisionId: "draft",
+      },
+      "dana",
+      op,
+    ),
+  );
+});
+test("incomplete required scope facts deny; stale cursors/decisions are never reusable outputs", () => {
+  const f = fixture();
+  f.facts.complete.publications = false;
+  denied(run(f, "document.read", d()));
+  f.facts.complete.publications = true;
+  allowed(run(f, "document.read", d()));
+  f.facts.policyVersion = "10";
+  f.facts.documents.catalog.folderId = "restricted";
+  denied(run(f, "document.read", d()));
+});
+
+test("exact user/group audience predicates cannot be substituted by membership evidence", () => {
+  const f = fixture();
+  f.facts.documents.catalog.folderId = "sibling";
+  f.facts.grants.sibling = f.facts.grants.sibling.filter(
+    (g) => g.principal.objectId !== "entra-alice",
+  );
+  f.facts.grants.sibling.push({
+    principal: { tenantId: "T", type: "group", objectId: "all-users" },
+    role: "reader",
+  });
+  f.facts.subjects.alice.groupIds = ["all-users"];
+  allowed(run(f, "document.read", d()));
+  denied(
+    provePublicationAudience({
+      targetDocumentId: "shared",
+      revisionId: "r3",
+      facts: f.facts,
+    }),
+    "audience-unproven",
+  );
+});
+test("malformed publication/proposal and duplicate immutable links deny", () => {
+  for (const mutate of [
+    (f) => {
+      f.facts.proposals.q7.expectedPublicationId = "cp";
+    },
+    (f) => {
+      f.facts.proposals.q7.authorId = "alice";
+    },
+    (f) => {
+      f.facts.proposals.q7.status = "submitted";
+    },
+    (f) => {
+      f.facts.revisions.r7.dependencies.push(
+        structuredClone(f.facts.revisions.r7.dependencies[0]),
+      );
+    },
+    (f) => {
+      f.facts.revisions.r7.assetIds.push("asset");
+    },
+    (f) => {
+      f.facts.revisions.c1.catalogSnapshots[0].sources[0].role = "parts";
+    },
+    (f) => {
+      delete f.facts.revisions.c1.catalogSnapshots[0].metadataHash;
+    },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    denied(run(f, "publication.read", { kind: "publication", id: "p7" }));
+  }
+});
+test("mcp.connect: only an actor authenticated with a personal API key connects", () => {
+  const f = fixture();
+  const decide = (actor, resource = null) =>
+    evaluatePolicy({
+      actor,
+      facts: f.facts,
+      now: NOW,
+      action: "mcp.connect",
+      resource,
+    });
+  // Owner decision 2026-10-04: a key acts as its person, whoever that is.
+  for (const name of ["alice", "bob", "erin"]) {
+    const keyActor = { ...f.actors[name], credential: "api-key" };
+    allowed(decide(keyActor));
+    allowed(decide(keyActor, { kind: "session" }));
+    denied(decide(keyActor, { kind: "folder", id: "team" }), "invalid-scope");
+  }
+  // A browser session (no credential) or any other credential never does.
+  denied(decide(f.actors.alice), "forbidden");
+  denied(decide(f.actors.erin, { kind: "session" }), "forbidden");
+  denied(decide({ ...f.actors.alice, credential: "session" }), "forbidden");
+  denied(decide(null));
+  // The key's actor must still be the subject the facts describe.
+  denied(
+    decide({ ...f.actors.alice, credential: "api-key", sessionVersion: "9" }),
+    "authentication-required",
+  );
+});
+test("untrusted open gate flags do not enable protected detachment, recovery, bootstrap or MCP", () => {
+  const f = fixture();
+  f.facts.gates = {
+    recovery: true,
+    restrictedAdministration: true,
+    protectedDetach: true,
+    hostedMcp: true,
+  };
+  denied(run(f, "recovery.reassign", { kind: "folder", id: "team" }, "erin"));
+  denied(run(f, "mcp.connect", null));
+  denied(
+    run(f, "folder.create", { kind: "folder", id: "team" }, "dana", {
+      accessMode: "restricted",
+      rootBootstrap: true,
+      ownerIds: ["dana"],
+      grants: [f.grant("dana", "folder-owner")],
+    }),
+  );
+  denied(
+    run(f, "copy.create", { kind: "publication", id: "p7" }, "alice", {
+      authorId: "alice",
+      destinationFolderId: "alice-personal",
+      detach: true,
+    }),
+  );
+});
+
+test("stored approval retry checks current authority before stale workflow preconditions", () => {
+  const f = fixture();
+  f.facts.proposals.self.status = "approved";
+  f.facts.revisions.r9 = {
+    ...f.facts.revisions.draft,
+    id: "r9",
+    reviewBasePublicationId: "p8",
+  };
+  f.facts.proposals.q9 = {
+    ...f.facts.proposals.self,
+    id: "q9",
+    submittedRevisionId: "r9",
+  };
+  f.facts.publications.p9 = {
+    ...f.facts.publications.p8,
+    id: "p9",
+    revisionId: "r9",
+    proposalId: "q9",
+  };
+  f.facts.documents.shared.publicationId = "p9";
+  const authority = () =>
+    authorizePublicationApprover({
+      actor: f.actors.carol,
+      proposalId: "self",
+      facts: f.facts,
+      now: NOW,
+    });
+  allowed(authority());
+  denied(
+    run(f, "publication.approve", { kind: "proposal", id: "self" }, "carol"),
+  );
+  f.facts.grants.team = f.facts.grants.team.filter(
+    (g) => g.principal.objectId !== "entra-carol",
+  );
+  denied(authority());
+  const sourceRevoked = fixture();
+  sourceRevoked.facts.proposals.q.status = "approved";
+  sourceRevoked.facts.documents.catalog.folderId = "restricted";
+  denied(
+    authorizePublicationApprover({
+      actor: sourceRevoked.actors.carol,
+      proposalId: "q",
+      facts: sourceRevoked.facts,
+      now: NOW,
+    }),
+  );
+});
+
+test("current folder owners can create and restrict a child with eligible explicit owners", () => {
+  const f = fixture();
+  const operation = {
+    accessMode: "restricted",
+    ownerIds: ["restricted-owner"],
+    grants: [f.grant("restricted-owner", "folder-owner")],
+  };
+  allowed(
+    run(f, "folder.create", { kind: "folder", id: "team" }, "dana", operation),
+  );
+  allowed(
+    run(
+      f,
+      "folder.manage",
+      { kind: "folder", id: "broadened" },
+      "dana",
+      operation,
+    ),
+  );
+  f.facts.folders.broadened.accessMode = operation.accessMode;
+  f.facts.folders.broadened.ownerIds = operation.ownerIds;
+  f.facts.grants.broadened = operation.grants;
+  // A new restricted boundary below a root needs the service-loaded answer
+  // whether it lies in the Public area; without it the policy fails closed.
+  denied(
+    run(
+      f,
+      "folder.read",
+      { kind: "folder", id: "broadened" },
+      "restricted-owner",
+    ),
+    "policy-unavailable",
+  );
+  f.facts.publicAreas.broadened = false;
+  allowed(
+    run(
+      f,
+      "folder.read",
+      { kind: "folder", id: "broadened" },
+      "restricted-owner",
+    ),
+  );
+  denied(run(f, "folder.read", { kind: "folder", id: "broadened" }, "dana"));
+  denied(
+    run(
+      f,
+      "folder.manage",
+      { kind: "folder", id: "broadened" },
+      "dana",
+      operation,
+    ),
+  );
+});
+test("explicit restricted-boundary owner can manage it and create inherited or restricted descendants", () => {
+  const f = fixture();
+  const grants = [
+    f.grant("restricted-owner", "folder-owner"),
+    f.grant("alice", "reader"),
+  ];
+  const operation = {
+    accessMode: "restricted",
+    ownerIds: ["restricted-owner"],
+    grants,
+  };
+  allowed(
+    run(
+      f,
+      "folder.manage",
+      { kind: "folder", id: "restricted" },
+      "restricted-owner",
+      operation,
+    ),
+  );
+  allowed(
+    run(
+      f,
+      "folder.manage",
+      { kind: "folder", id: "restricted" },
+      "restricted-owner",
+      { ...operation, accessMode: "inherited" },
+    ),
+  );
+  for (const accessMode of ["inherited", "restricted"])
+    allowed(
+      run(
+        f,
+        "folder.create",
+        { kind: "folder", id: "restricted" },
+        "restricted-owner",
+        { ...operation, accessMode },
+      ),
+    );
+  for (const action of ["folder.create", "folder.manage"])
+    denied(
+      run(f, action, { kind: "folder", id: "restricted" }, "dana", operation),
+    );
+  denied(
+    run(
+      f,
+      "folder.manage",
+      { kind: "folder", id: "restricted" },
+      "erin",
+      operation,
+    ),
+  );
+});
+test("restricted owner mutations reject ineligible owners, invalid grants, ownerless replacement and exceptional recovery", () => {
+  for (const mutate of [
+    (f, o) => {
+      o.ownerIds = [];
+      o.grants = [];
+    },
+    (f, _o) => {
+      f.facts.subjects["restricted-owner"].eligible = false;
+    },
+    (f, o) => {
+      o.grants = [f.grant("alice", "reader")];
+    },
+    (f, o) => {
+      o.grants.push(structuredClone(o.grants[0]));
+    },
+    (f, o) => {
+      o.recovery = true;
+    },
+    (f, o) => {
+      o.accessMode = "unknown";
+    },
+  ]) {
+    const f = fixture();
+    const op = {
+      accessMode: "restricted",
+      ownerIds: ["restricted-owner"],
+      grants: [f.grant("restricted-owner", "folder-owner")],
+    };
+    mutate(f, op);
+    denied(run(f, "folder.create", { kind: "folder", id: "team" }, "dana", op));
+    denied(run(f, "folder.manage", { kind: "folder", id: "team" }, "dana", op));
+  }
+});
+
+const movePreview = (resourceId, resourceKind, destinationFolderId) => ({
+  actorId: "dana",
+  policyVersion: "9",
+  resourceId,
+  resourceKind,
+  resourceVersion: "1",
+  destinationFolderId,
+  destinationVersion: "1",
+  complete: true,
+  expiresAt: NOW + 10,
+});
+test("document moves block reader-to-contributor exposure of another person's retained drafts", () => {
+  const f = fixture();
+  f.facts.grants.sibling.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "contributor";
+  denied(run(f, "document.read", d("shared", "draft")));
+  const operation = { destinationFolderId: "sibling", movePhase: "preview" };
+  // Carol's unpublished draft: the preview reports the block, and no
+  // acknowledgement unlocks the commit.
+  const previewed = run(
+    f,
+    "resource.move",
+    d("shared", "draft"),
+    "dana",
+    operation,
+  );
+  allowed(previewed);
+  assert.equal(previewed.exposure.blockedRestrictedHistory, true);
+  assert.equal(previewed.exposure.broadensAccess, true);
+  for (const acknowledgeExposure of [false, true])
+    denied(
+      run(f, "resource.move", d("shared", "draft"), "dana", {
+        ...operation,
+        movePhase: "commit",
+        acknowledgeExposure,
+        preview: movePreview("shared", "document", "sibling"),
+      }),
+      "exposure-blocked",
+    );
+  // The mover's own unpublished draft may be exposed, with acknowledgement.
+  f.facts.revisions.draft.actorId = "dana";
+  const own = run(f, "resource.move", d("shared", "draft"), "dana", operation);
+  allowed(own);
+  assert.deepEqual(own.exposure, {
+    broadensAccess: true,
+    blockedRestrictedHistory: false,
+    gained: [{ type: "user", objectId: "entra-alice", role: "contributor" }],
+  });
+  const commit = {
+    ...operation,
+    movePhase: "commit",
+    preview: movePreview("shared", "document", "sibling"),
+  };
+  denied(
+    run(f, "resource.move", d("shared", "draft"), "dana", commit),
+    "exposure-unacknowledged",
+  );
+  allowed(
+    run(f, "resource.move", d("shared", "draft"), "dana", {
+      ...commit,
+      acknowledgeExposure: true,
+    }),
+  );
+});
+function folderMoveFixture() {
+  const f = fixture();
+  f.facts.folders.leaf = {
+    ...f.facts.folders.broadened,
+    id: "leaf",
+    parentId: "broadened",
+  };
+  f.facts.grants.leaf = [f.grant("dana", "folder-owner")];
+  f.facts.documents.shared.folderId = "leaf";
+  f.facts.complete.subtrees = true;
+  f.facts.subtrees = {
+    broadened: {
+      complete: true,
+      folderIds: ["broadened", "leaf"],
+      documentIds: ["shared"],
+    },
+  };
+  return f;
+}
+test("folder moves block reader-to-contributor exposure in retained descendant shared drafts", () => {
+  const f = folderMoveFixture();
+  f.facts.grants.sibling.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "contributor";
+  denied(run(f, "document.read", d("shared", "draft")));
+  const previewed = run(
+    f,
+    "resource.move",
+    { kind: "folder", id: "broadened" },
+    "dana",
+    { destinationFolderId: "sibling", movePhase: "preview" },
+  );
+  allowed(previewed);
+  assert.equal(previewed.exposure.blockedRestrictedHistory, true);
+  denied(
+    run(f, "resource.move", { kind: "folder", id: "broadened" }, "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "commit",
+      acknowledgeExposure: true,
+      preview: movePreview("broadened", "folder", "sibling"),
+    }),
+    "exposure-blocked",
+  );
+});
+test("document and subtree moves allow equal draft roles or a contributor-to-reader reduction", () => {
+  for (const makeFixture of [fixture, folderMoveFixture]) {
+    for (const reduce of [false, true]) {
+      const f = makeFixture();
+      if (reduce)
+        f.facts.grants.sibling.find(
+          (grant) => grant.principal.objectId === f.actors.bob.objectId,
+        ).role = "reader";
+      const resource =
+        makeFixture === fixture ? d() : { kind: "folder", id: "broadened" };
+      allowed(
+        run(f, "resource.move", resource, "dana", {
+          destinationFolderId: "sibling",
+          movePhase: "preview",
+        }),
+      );
+    }
+  }
+});
+test("move role containment never grants a folder owner access to another private author", () => {
+  const f = fixture();
+  f.facts.grants.team.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "folder-owner";
+  f.facts.folders.team.ownerIds.push("alice");
+  denied(run(f, "document.read", d("copy", "r4"), "dana"));
+  denied(
+    run(f, "resource.move", d("copy", "r4"), "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "preview",
+    }),
+    "forbidden",
+  );
+});
+
+test("published-only move and publication audience proof retain read-principal semantics", () => {
+  const f = fixture();
+  f.facts.grants.sibling.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "contributor";
+  f.facts.documents.shared.headRevisionId = "r8";
+  f.facts.history.shared = ["r7", "r8"];
+  allowed(
+    run(f, "resource.move", d(), "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "preview",
+    }),
+  );
+  f.facts.documents.shared.folderId = "sibling";
+  allowed(
+    provePublicationAudience({
+      targetDocumentId: "shared",
+      revisionId: "r8",
+      facts: f.facts,
+    }),
+  );
+});
+
+for (const action of ["document.deleted.read", "document.restore"])
+  test(`${action} rejects active records through tombstone-only paths`, () => {
+    const f = fixture();
+    for (const actor of ["alice", "bob", "carol", "dana", "erin"])
+      for (const id of ["shared", "copy"])
+        denied(run(f, action, d(id), actor), "not-found");
+    allowed(run(f, "document.read", d("copy", "r3"), "alice"));
+    denied(run(f, "document.read", d("copy", "r3"), "dana"));
+  });
+
+test("directory assignee eligibility is independent of login evidence while actor validation retains sessions", () => {
+  const f = fixture();
+  delete f.facts.subjects.bob.sessionVersion;
+  const input = {
+    actor: f.actors.dana,
+    facts: f.facts,
+    now: NOW,
+    action: "document.owner.manage",
+    resource: d(),
+    operation: { ownerId: "bob" },
+  };
+  assert.equal(evaluatePolicy(input).allowed, true);
+  for (const changed of [
+    { eligible: false },
+    { complete: false },
+    { identityVersion: "" },
+    { expiresAt: NOW },
+    { verifiedAt: NOW + 1 },
+    { revoked: true },
+    { groupIds: ["group", "group"] },
+    { tenantId: "foreign" },
+    { objectId: null },
+  ]) {
+    const facts = structuredClone(f.facts);
+    Object.assign(facts.subjects.bob, changed);
+    assert.equal(evaluatePolicy({ ...input, facts }).allowed, false);
+  }
+  assert.equal(
+    evaluatePolicy({
+      ...input,
+      actor: f.facts.subjects.bob,
+      action: "session.read",
+      resource: { kind: "session" },
+    }).code,
+    "authentication-required",
+  );
+  const folder = {
+    ...input,
+    action: "folder.manage",
+    resource: { kind: "folder", id: "team" },
+    operation: {
+      accessMode: "restricted",
+      ownerIds: ["bob"],
+      grants: [f.grant("bob", "folder-owner")],
+    },
+  };
+  assert.equal(evaluatePolicy(folder).allowed, true);
+});
+
+test("move proofs traverse current and retained foreign publications with exact authority and require complete enumeration", () => {
+  for (const current of [true, false]) {
+    const f = fixture();
+    for (const id of f.facts.history.shared)
+      f.facts.revisions[id].dependencies = [];
+    f.facts.proposals.q.status = "approved";
+    f.facts.publications.p9 = {
+      ...f.facts.publications.p8,
+      id: "p9",
+      revisionDocumentId: "copy",
+      revisionId: "r3",
+      proposalId: "q",
+      authorId: "alice",
+    };
+    f.facts.publicationHistory.shared.push("p9");
+    if (current) f.facts.documents.shared.publicationId = "p9";
+    const op = { movePhase: "preview", destinationFolderId: "sibling" };
+    // Dana manages the shared target but is not the private submission author.
+    denied(run(f, "revision.read", d("copy", "r3"), "dana"));
+    allowed(run(f, "resource.move", d(), "dana", op));
+    f.facts.revisions.r3.dependencies = [f.pin("component", "c1")];
+    f.facts.documents.component.folderId = "restricted";
+    denied(run(f, "resource.move", d(), "dana", op));
+    delete f.facts.publicationHistory.shared;
+    denied(run(f, "resource.move", d(), "dana", op));
+  }
+  const f = fixture();
+  f.facts.complete.publicationHistory = false;
+  denied(
+    run(f, "resource.move", d(), "dana", {
+      movePhase: "preview",
+      destinationFolderId: "sibling",
+    }),
+  );
+});
+/**
+ * DG-128: alice proposes her Personal diagram into Public/Diagrams. Public is
+ * owned by administrators through their role (erin, with `admin`), never by a
+ * folder-owner grant such as dana's. `approved` adds the document the approval created, its revision 1 and
+ * publication 1, and the original's `publishedAs` link to it.
+ */
+const folderProposal = (approved = false) => {
+  const f = fixture();
+  const { documents, revisions, proposals, publications } = f.facts;
+  documents.mine = {
+    ...documents.shared,
+    id: "mine",
+    folderId: "alice-projects",
+    ownerId: "alice",
+    authorId: "alice",
+    headRevisionId: "m1",
+    publicationId: null,
+    publishedAs: approved ? "made" : null,
+  };
+  revisions.m1 = {
+    ...revisions.k1,
+    id: "m1",
+    documentId: "mine",
+    actorId: "alice",
+    reviewTargetId: "mine",
+  };
+  proposals.fq = {
+    id: "fq",
+    tenantId: "T",
+    targetDocumentId: null,
+    targetFolderId: "public-diagrams",
+    submittedDocumentId: "mine",
+    submittedRevisionId: "m1",
+    authorId: "alice",
+    status: approved ? "approved" : "submitted",
+    expectedPublicationId: null,
+    createdDocumentId: approved ? "made" : null,
+    createdRevisionId: approved ? "made1" : null,
+  };
+  if (approved) {
+    documents.made = {
+      ...documents.shared,
+      id: "made",
+      folderId: "public-diagrams",
+      ownerId: "erin",
+      authorId: "erin",
+      headRevisionId: "made1",
+      publicationId: "fp",
+    };
+    revisions.made1 = {
+      ...revisions.k1,
+      id: "made1",
+      documentId: "made",
+      actorId: "alice",
+    };
+    publications.fp = {
+      id: "fp",
+      tenantId: "T",
+      documentId: "made",
+      revisionDocumentId: "made",
+      revisionId: "made1",
+      proposalId: "fq",
+      authorId: "alice",
+    };
+  }
+  return f;
+};
+const FQ = { kind: "proposal", id: "fq" };
+/** `run` as erin with current administrator evidence bound to her. */
+const admin = (f, action, resource, operation = {}) =>
+  run(
+    {
+      ...f,
+      facts: {
+        ...f.facts,
+        administrator: {
+          tenantId: "T",
+          subjectId: "erin",
+          objectId: f.actors.erin.objectId,
+          identityVersion: f.actors.erin.identityVersion,
+          administrator: true,
+          complete: true,
+          source: "administrator-group",
+          verifiedAt: NOW - 10,
+          expiresAt: NOW + 1000,
+        },
+      },
+    },
+    action,
+    resource,
+    "erin",
+    operation,
+  );
+test("DG-276: an administrator, who owns all of Public, hands a Public diagram to a reader there", () => {
+  const p = fixture();
+  p.facts.documents.shared.folderId = "public-diagrams";
+  // The assignee's access is their own: erin's administrator evidence does not stand for alice.
+  allowed(admin(p, "document.owner.manage", d(), { ownerId: "alice" }));
+  // Without that evidence erin only reads Public and does not own the diagram.
+  denied(run(p, "document.owner.manage", d(), "erin", { ownerId: "alice" }));
+});
+test("folder proposal (DG-128): the target folder's owners review, its author submits and withdraws", () => {
+  const f = folderProposal();
+  allowed(run(f, "proposal.submit", FQ));
+  allowed(run(f, "proposal.read", FQ));
+  allowed(run(f, "proposal.decide", FQ, "alice", { decision: "withdraw" }));
+  denied(run(f, "publication.approve", FQ), "forbidden");
+  denied(run(f, "proposal.decide", FQ, "alice", { decision: "reject" }));
+  denied(run(f, "proposal.read", FQ, "alice", { reviewer: true }));
+  allowed(admin(f, "proposal.read", FQ, { reviewer: true }));
+  allowed(admin(f, "proposal.decide", FQ, { decision: "reject" }));
+  allowed(admin(f, "publication.approve", FQ));
+  // A folder-owner grant inside Public reviews nothing, and a reader of
+  // Public is neither author nor reviewer; nor is erin without evidence.
+  denied(run(f, "proposal.read", FQ, "dana", { reviewer: true }));
+  denied(run(f, "publication.approve", FQ, "dana"));
+  denied(run(f, "proposal.read", FQ, "bob"));
+  denied(run(f, "publication.approve", FQ, "bob"));
+  denied(run(f, "publication.approve", FQ, "erin"));
+  assert.equal(
+    provePublicationAudience({
+      targetFolderId: "public-diagrams",
+      revisionId: "m1",
+      facts: f.facts,
+    }).allowed,
+    true,
+  );
+});
+test("folder proposal (DG-128): the author must read the target folder; copies and foreign revisions deny", () => {
+  const unreadable = folderProposal();
+  unreadable.facts.proposals.fq.targetFolderId = "restricted";
+  denied(run(unreadable, "proposal.submit", FQ));
+  denied(run(unreadable, "proposal.read", FQ));
+  allowed(run(unreadable, "proposal.read", FQ, "restricted-owner"));
+  const variants = {
+    private: (f) => (f.facts.documents.mine.visibility = "private"),
+    lineage: (f) =>
+      (f.facts.documents.mine.lineage = {
+        sourceDocumentId: "shared",
+        sourcePublicationId: "p7",
+        sourceRevisionId: "r7",
+      }),
+    foreignRevision: (f) => (f.facts.revisions.m1.actorId = "carol"),
+    otherTarget: (f) => (f.facts.revisions.m1.reviewTargetId = "shared"),
+    base: (f) => (f.facts.proposals.fq.expectedPublicationId = "p8"),
+    createdBeforeApproval: (f) =>
+      (f.facts.proposals.fq.createdDocumentId = "shared"),
+  };
+  for (const [name, change] of Object.entries(variants)) {
+    const f = folderProposal();
+    change(f);
+    for (const decision of [
+      run(f, "proposal.read", FQ),
+      run(f, "proposal.submit", FQ),
+      admin(f, "proposal.read", FQ, { reviewer: true }),
+      admin(f, "publication.approve", FQ),
+    ])
+      assert.equal(decision.allowed, false, name);
+  }
+  // DG-129 lifts phase C's refusal of catalog entries: the policy treats one
+  // like any other kind, and the review service places it (directly in
+  // Public/Catalog, nowhere else in Public).
+  const catalog = folderProposal();
+  catalog.facts.documents.mine.kind = "catalog-entry";
+  allowed(run(catalog, "proposal.read", FQ));
+  allowed(run(catalog, "proposal.submit", FQ));
+});
+test("folder proposal (DG-128): a deleted target folder leaves only the author's read and withdrawal; an earlier publication into Public is stale", () => {
+  const f = folderProposal();
+  f.facts.proposals.fq.targetFolderId = "gone";
+  allowed(run(f, "proposal.read", FQ));
+  allowed(run(f, "proposal.decide", FQ, "alice", { decision: "withdraw" }));
+  denied(run(f, "proposal.read", FQ, "alice", { reviewer: true }), "not-found");
+  denied(run(f, "proposal.submit", FQ), "stale-base");
+  denied(admin(f, "proposal.read", FQ), "not-found");
+  denied(admin(f, "proposal.decide", FQ, { decision: "reject" }), "not-found");
+  denied(admin(f, "publication.approve", FQ), "stale-base");
+  denied(
+    authorizePublicationApprover({
+      actor: f.actors.erin,
+      proposalId: "fq",
+      facts: f.facts,
+      now: NOW,
+    }),
+    "not-found",
+  );
+  const published = folderProposal();
+  published.facts.documents.mine.publishedAs = "shared";
+  denied(run(published, "proposal.submit", FQ), "stale-base");
+  denied(admin(published, "publication.approve", FQ), "stale-base");
+  allowed(run(published, "proposal.read", FQ));
+});
+test("folder proposal (DG-128): once approved, the created document is the target and its publication 1 reads like any other", () => {
+  const f = folderProposal(true);
+  allowed(run(f, "proposal.read", FQ));
+  allowed(admin(f, "proposal.read", FQ, { reviewer: true }));
+  denied(admin(f, "publication.approve", FQ));
+  allowed(run(f, "publication.read", { kind: "publication", id: "fp" }, "bob"));
+  allowed(run(f, "document.read", d("made", "made1"), "bob"));
+  // The original's next proposal targets the Public document.
+  assert.equal(
+    provePublicationAudience({
+      targetDocumentId: "made",
+      revisionId: "m1",
+      facts: f.facts,
+    }).allowed,
+    true,
+  );
+  const unlinked = folderProposal(true);
+  unlinked.facts.documents.mine.publishedAs = null;
+  denied(run(unlinked, "proposal.read", FQ));
+  const wrongRevision = folderProposal(true);
+  wrongRevision.facts.proposals.fq.createdRevisionId = "m1";
+  denied(
+    run(wrongRevision, "publication.read", { kind: "publication", id: "fp" }),
+  );
+});

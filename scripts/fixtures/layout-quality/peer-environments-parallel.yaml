@@ -1,0 +1,125 @@
+diagram: "1"
+title: Peer environments on premises
+description: Test and Production environments of one platform inside an on-premises zone, with the people who reach them.
+direction: LR
+nodeStyle: icon
+legend: auto
+
+zones:
+  - id: onprem
+    kind: on-prem
+    owner: customer
+    title: Customer on-premises
+    arrangement: parallel
+    children:
+      - id: test
+        kind: generic
+        title: Test
+        children:
+          - id: test-lb
+            icon: lucide/network
+            title: Load balancer
+          - id: test-site
+            kind: cluster
+            title: Analytics site (Test)
+            children:
+              - id: test-central
+                icon: lucide/server
+                title: Central node
+              - id: test-engine-1
+                icon: lucide/server
+                title: Engine node 1
+              - id: test-engine-2
+                icon: lucide/server
+                title: Engine node 2
+              - id: test-scheduler-1
+                icon: lucide/server
+                title: Scheduler node 1
+          - id: test-reporting
+            icon: lucide/file-text
+            title: Reporting server
+          - id: test-addons
+            icon: lucide/server
+            title: Add-on server
+      - id: prod
+        kind: generic
+        title: Production
+        children:
+          - id: prod-lb
+            icon: lucide/network
+            title: Load balancer
+          - id: prod-site
+            kind: cluster
+            title: Analytics site (Production)
+            children:
+              - id: prod-central
+                icon: lucide/server
+                title: Central node
+              - id: prod-engine-1
+                icon: lucide/server
+                title: Engine node 1
+              - id: prod-engine-2
+                icon: lucide/server
+                title: Engine node 2
+              - id: prod-engine-3
+                icon: lucide/server
+                title: Engine node 3
+              - id: prod-scheduler-1
+                icon: lucide/server
+                title: Scheduler node 1
+              - id: prod-scheduler-2
+                icon: lucide/server
+                title: Scheduler node 2
+              - id: prod-scheduler-3
+                icon: lucide/server
+                title: Scheduler node 3
+          - id: prod-reporting
+            icon: lucide/file-text
+            title: Reporting server
+          - id: prod-addons
+            icon: lucide/server
+            title: Add-on server
+
+nodes:
+  - id: developers
+    type: actor
+    icon: lucide/users
+    title: Developers
+  - id: admins
+    type: actor
+    icon: lucide/users
+    title: Administrators
+  - id: users
+    type: actor
+    icon: lucide/users
+    title: Business users
+
+flows:
+  - users -> test-lb: { label: Hub and apps, kind: request }
+  - admins -> test-lb: { label: Management console, kind: request }
+  - developers -> test-reporting: { label: Report design, kind: request }
+  - test-lb -> test-engine-1: { label: Balanced sessions, kind: request }
+  - test-lb -> test-engine-2: { label: Balanced sessions, kind: request }
+  - test-engine-1 -> test-central: { label: Site services, kind: control }
+  - test-engine-2 -> test-central: { label: Site services, kind: control }
+  - test-scheduler-1 -> test-central: { label: Reload tasks, kind: control }
+  - test-reporting -> test-central: { label: Platform connection, kind: request }
+  - users -> prod-lb: { label: Hub and apps, kind: request }
+  - admins -> prod-lb: { label: Management console, kind: request }
+  - developers -> prod-reporting: { label: Report design, kind: request }
+  - prod-lb -> prod-engine-1: { label: Balanced sessions, kind: request }
+  - prod-lb -> prod-engine-2: { label: Balanced sessions, kind: request }
+  - prod-lb -> prod-engine-3: { label: Balanced sessions, kind: request }
+  - prod-engine-1 -> prod-central: { label: Site services, kind: control }
+  - prod-engine-2 -> prod-central: { label: Site services, kind: control }
+  - prod-engine-3 -> prod-central: { label: Site services, kind: control }
+  - prod-scheduler-1 -> prod-central: { label: Reload tasks, kind: control }
+  - prod-scheduler-2 -> prod-central: { label: Reload tasks, kind: control }
+  - prod-scheduler-3 -> prod-central: { label: Reload tasks, kind: control }
+  - prod-reporting -> prod-central: { label: Platform connection, kind: request }
+
+notes:
+  - at: prod-engine-3
+    text: This node shares its role with another server in the source drawing. Confirm which is correct.
+  - at: prod-addons
+    text: The source drawing shows no connections for the add-on servers in either environment.

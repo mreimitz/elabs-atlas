@@ -1,0 +1,141 @@
+/**
+ * DG-226: the app route of the story's print page,
+ * `#story/<uuid>&print-pdf[&render][&draft][&scene=<key>]`
+ * (`src/routes/use-hash.ts`). Hosted only. It reads the story's session manifest (DG-288; with
+ * `&draft`, DG-227, the head revision's, view `revision-live`) and the envelope entries the
+ * scenes need (`scene-sources.ts`, as the story route does), then mounts the print view (`story-print.tsx`) with the app's adapter registry in render mode.
+ *
+ * States: reading (the shared loading panel, `renderState` `loading`), failed (the shared error
+ * panel with Retry, `renderState` `failed` with a short code, `renderErrorCode`), drawn (the print view says ready).
+ * Leaving the route removes the render state, so no other route inherits it.
+ */
+import { createElement, useEffect, useMemo, useState } from "react";
+import { Button, StatePanel } from "@elabs-ai/components-ui";
+import type { Route } from "../../routes/use-hash";
+import { managedClient } from "../../managed/store";
+import type { StoryManifest } from "../manifest";
+import { createAdapterRegistry } from "../page/adapter-registry";
+import { fetchStoryManifest } from "../page/manifest-client";
+import {
+  createHostedSceneSources,
+  type SceneSources,
+} from "../page/scene-sources";
+import {
+  clearRenderState,
+  renderErrorCode,
+  setRenderState,
+} from "./render-signal";
+import {
+  accessLostDetail,
+  STORY_PRINT_LABELS,
+  StoryPrint,
+  type PrintSources,
+} from "./story-print";
+
+export interface StoryPrintRouteProps {
+  readonly route: Extract<Route, { kind: "story" }>;
+}
+
+type Load =
+  | { kind: "loading" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; manifest: StoryManifest; sources: SceneSources };
+
+/** The print view's sources: the hosted slide reader and the app's adapters, drawn without motion. */
+export function printSources(sources: SceneSources): PrintSources {
+  const adapters = createAdapterRegistry({
+    sources,
+    // A static fallback never mounts a canvas, so no providers are needed around one.
+    providers: (children) => createElement("div", null, children),
+    // Nothing on a printed page can continue a demo or move a canvas story.
+    signals: { continue: () => {} },
+    slideMode: "render",
+  });
+  return {
+    slide: (scene, signal) => sources.slide(scene, signal),
+    adapterFor: (scene) => adapters(scene),
+  };
+}
+
+export function StoryPrintRoute({ route }: StoryPrintRouteProps) {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => clearRenderState, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    setLoad({ kind: "loading" });
+    setRenderState("loading");
+    void (async () => {
+      try {
+        const manifest = await fetchStoryManifest(route.id, {
+          signal: abort.signal,
+          ...(route.draft ? { view: "revision-live" as const } : {}),
+        });
+        const sources = createHostedSceneSources({ client: managedClient() });
+        await sources.prepare(manifest, abort.signal);
+        if (!abort.signal.aborted)
+          setLoad({ kind: "ready", manifest, sources });
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        // The panel shows the reason to the reader; the render signal carries only a short
+        // code, never the server's message (`renderErrorCode`).
+        setRenderState("failed", renderErrorCode(error));
+        setLoad({
+          kind: "failed",
+          message:
+            accessLostDetail(error) ??
+            (error instanceof Error && error.message
+              ? error.message
+              : STORY_PRINT_LABELS.failed),
+        });
+      }
+    })();
+    return () => abort.abort();
+  }, [route.id, route.draft, attempt]);
+
+  const sources = useMemo(
+    () => (load.kind === "ready" ? printSources(load.sources) : null),
+    [load],
+  );
+
+  if (load.kind === "ready" && sources)
+    return (
+      <StoryPrint
+        key={attempt}
+        manifest={load.manifest}
+        sources={sources}
+        render={route.render === true}
+        {...(route.scene === undefined ? {} : { scene: route.scene })}
+        onRetry={() => setAttempt((n) => n + 1)}
+      />
+    );
+  return (
+    <div
+      data-slot="story-print"
+      data-state={load.kind}
+      className="grid min-h-dvh w-full place-items-center bg-background p-6 text-foreground"
+    >
+      {load.kind === "loading" ? (
+        <StatePanel
+          kind="loading"
+          title={STORY_PRINT_LABELS.preparing}
+          className="w-full max-w-lg"
+        />
+      ) : (
+        <StatePanel
+          kind="error"
+          title={STORY_PRINT_LABELS.failed}
+          description={load.kind === "failed" ? load.message : undefined}
+          className="w-full max-w-lg"
+          actions={
+            <Button onClick={() => setAttempt((n) => n + 1)}>
+              {STORY_PRINT_LABELS.retry}
+            </Button>
+          }
+        />
+      )}
+    </div>
+  );
+}

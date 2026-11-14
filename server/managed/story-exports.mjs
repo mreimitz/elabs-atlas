@@ -1,0 +1,716 @@
+import { createHash, randomUUID } from "node:crypto";
+import { logSafely } from "./http.mjs";
+import {
+  DEFAULT_PNG_WIDTH,
+  DEFAULT_RENDER_DEADLINE_MS,
+  MAX_PNG_WIDTH,
+  MAX_RENDER_PAGES,
+  MIN_PNG_WIDTH,
+  RenderJobError,
+  checkedDiagnostics,
+  createRequesterReader,
+  planRenderPages,
+  renderReadError,
+  renderReadScope,
+} from "./render-jobs.mjs";
+
+/**
+ * DG-226 milestones 3 and 5: a story's PDF and its scene thumbnails, drawn by the private render
+ * service (render-service-client.mjs) from the hosted print page, which reads AS THE PERSON WHO
+ * ASKED through a render grant (render-grant.mjs). Nothing here reads content directly: the
+ * manifest is read as the requester through the same manifest service the reader's route calls,
+ * the pages are planned from it (`planRenderPages`, the print page's own plan), and the service's
+ * answer is checked against that plan page by page.
+ *
+ * - `pdf({ actor, storyId, requestId, signal })` → `{ pdf, pageCount, filename, record }`: the
+ *   default route of the story's current publication (`publication-live`, the print page's
+ *   view), one page per planned page, after the export record (`records.recordStoryPdf`) is
+ *   written. No record, no file. A personal API key is `not-found` (browser sessions only).
+ * - `thumbnail({ actor, storyId, scene, width })` → `{ png, kind, width, height }`: one
+ *   scene's page; a scene the requester may not read is its placeholder page. An unknown scene
+ *   key (or a section's key off the route) is `not-found`. A scene off the default route
+ *   (another route's, a detail scene, an off-route section's member, a scene on no route) is
+ *   drawn alone by its own job (`&scene=` on the print page), kept under a key of that one page
+ *   that the route's order never changes; its sheet takes its own slide's canvas ratio (16:9 for
+ *   a native or placeholder page) where a route page takes the route's first slide's. A story
+ *   without exactly one default route (a draft with none or several) has every scene drawn
+ *   alone this way. A scene
+ *   on the default route is one page of one PNG job that draws the whole route; its pages are
+ *   kept for `cacheTtlMs` under a key that holds the requester and everything the requester's
+ *   own manifest granted (story revision and publication, every read scope id, every page's key,
+ *   kind and status) and the width, snapped up to `THUMBNAIL_WIDTHS`. The manifest is read before every lookup, so a person who
+ *   may no longer read the story is 404 and never served a kept image. Concurrent misses share
+ *   one job. With `revisionId` (owner decision 2026-11-07: the draft and any older revision, so
+ *   the slide sorter, history and compare show the version they list) the route is that story
+ *   revision's (view `revision-live`, the print page's `&draft`), read as the requester exactly
+ *   as the revision read reads it (history.read and authoring of the story, story-resolution.mjs
+ *   `revisionId`); a revision the requester may not read is `not-found` like an unknown story.
+ *   Its job runs under a revision grant (render-grant.mjs `rev`) that can draw that revision
+ *   only, and its pages are kept under a key that also holds the revision, apart from the
+ *   publication's.
+ *
+ * - `measure({ actor, storyId, view, width })` → `{ manifest, plan, diagnostics, cache }`
+ *   (DG-227 story_render): the measured stage (L-201..L-203, checked by `checkedDiagnostics`) of
+ *   the default route's slide pages as the requester reads them, `view` `publication-live` (the
+ *   print page's default) or `revision-live` (the story's head, the print page's `&draft`: the
+ *   server answers it to the story's authors only, anyone else `not-found`). A personal API key
+ *   may ask (MCP acts as the key's person; the grant names that credential and rechecks it on
+ *   every read). A route of more than `MAX_RENDER_PAGES` pages is `too-many-pages` before any
+ *   job. Results are kept like thumbnails, under the same requester-and-grant key plus the view,
+ *   kind and width, so a repeated call is a hit and concurrent misses share one job; an MCP
+ *   call answered `timed-out` leaves its job running, and the next call joins it or hits.
+ *
+ * Without render grants or the service client every call is 503 `render-unavailable`.
+ * Errors are `RenderJobError`; the routes (routes/story-exports.mjs) map them.
+ */
+
+/** The view the print page reads (src/story-player/print/: no view, the manifest default). */
+export const STORY_PRINT_VIEW = "publication-live";
+export const THUMBNAIL_MIN_WIDTH = 320;
+export const THUMBNAIL_MAX_WIDTH = 960;
+export const THUMBNAIL_DEFAULT_WIDTH = 480;
+/**
+ * The widths a thumbnail is drawn at. A requested width snaps up to the next one before the
+ * cache key and the job, so one reader cannot keep the shared render service busy by asking
+ * for every width from 320 to 960.
+ */
+export const THUMBNAIL_WIDTHS = Object.freeze([320, 480, 640, 960]);
+export const THUMBNAIL_CACHE_TTL_MS = 5 * 60_000;
+/** Kept route renders; each is at most 30 PNGs of at most 960 pixels wide. */
+export const THUMBNAIL_CACHE_ENTRIES = 32;
+export const THUMBNAIL_CACHE_BYTES = 64 * 1024 * 1024;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A runtime scene key (render-jobs.mjs `SCENE_KEY`): URL-safe as it stands. */
+const SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
+
+/**
+ * The print page the service loads: a story's default route, or with `scene` that one scene's
+ * page only (`&scene=<key>`, an off-route scene's thumbnail; src/routes/use-hash.ts). A `scene`
+ * that is not a runtime scene key throws, so nothing can add a part (`&`) or a fragment (`#`).
+ */
+export const storyPrintPageUrl = (storyId, { draft = false, scene } = {}) => {
+  if (
+    scene !== undefined &&
+    (typeof scene !== "string" || !SCENE_KEY.test(scene))
+  )
+    throw new TypeError("A print page scene is a runtime scene key.");
+  return `/#story/${storyId}&print-pdf&render${draft ? "&draft" : ""}${
+    scene === undefined ? "" : `&scene=${scene}`
+  }`;
+};
+/** The views `measure` draws: the print page's default and, with `&draft`, the story's head. */
+export const MEASURE_VIEWS = Object.freeze([
+  "publication-live",
+  "revision-live",
+]);
+/** The view a revision thumbnail reads: the print page's `&draft` (render-grant.mjs pins it). */
+export const STORY_REVISION_VIEW = "revision-live";
+
+const unavailable = () =>
+  new RenderJobError("render-unavailable", 503, { retryable: true });
+const notFound = () => new RenderJobError("not-found", 404);
+const mismatch = () => new RenderJobError("render-failed", 500);
+
+/** The service's page kind for a planned page. */
+const SERVICE_KIND = Object.freeze({
+  slide: "slide",
+  native: "static-fallback",
+  placeholder: "placeholder",
+});
+
+/** A download name from the story title: ASCII letters, digits and dashes, or `story`. */
+export function storyPdfFilename(title) {
+  const slug = (typeof title === "string" ? title : "")
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7e]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+  return `${slug || "story"}.pdf`;
+}
+
+export function createStoryExports({
+  manifests,
+  renderGrants,
+  renderService,
+  records,
+  logger,
+  clock = Date.now,
+  deadlineMs = DEFAULT_RENDER_DEADLINE_MS,
+  cacheTtlMs = THUMBNAIL_CACHE_TTL_MS,
+  cacheEntries = THUMBNAIL_CACHE_ENTRIES,
+  cacheBytes = THUMBNAIL_CACHE_BYTES,
+} = {}) {
+  if (typeof manifests?.manifest !== "function")
+    throw new Error("Story exports require the story manifest service.");
+  const configured =
+    typeof renderGrants?.mint === "function" &&
+    typeof renderGrants?.end === "function" &&
+    typeof renderGrants?.origin === "string" &&
+    typeof renderService?.run === "function";
+  const log = (entry) => logSafely(logger ?? (() => {}), entry);
+  const stats = { hits: 0, misses: 0 };
+  /** key → { pages, bytes, expiresAt } in least-recently-used order. */
+  const kept = new Map();
+  let keptBytes = 0;
+  /** key → Promise of pages, while a job runs. */
+  const running = new Map();
+  /** key → { diagnostics, expiresAt } of measure jobs, least recently used first. */
+  const measured = new Map();
+  /** key → Promise of diagnostics, while a measure job runs. */
+  const measuring = new Map();
+
+  function requireRender() {
+    if (!configured) throw unavailable();
+  }
+
+  async function readPlan(
+    actor,
+    storyId,
+    {
+      view = STORY_PRINT_VIEW,
+      apiKey = false,
+      revisionId,
+      routeOptional = false,
+    } = {},
+  ) {
+    if (actor?.credential !== undefined && !apiKey) throw notFound();
+    if (typeof storyId !== "string" || !UUID.test(storyId)) throw notFound();
+    const reader = createRequesterReader({ requester: actor, manifests });
+    let manifest;
+    try {
+      manifest = await reader.manifest({
+        storyId: storyId.toLowerCase(),
+        view,
+        ...(revisionId === undefined ? {} : { revisionId }),
+      });
+    } catch (error) {
+      throw renderReadError(error);
+    }
+    // The root is the revision asked for, or nothing is drawn.
+    if (
+      revisionId !== undefined &&
+      String(manifest?.revisionId ?? "").toLowerCase() !== revisionId
+    )
+      throw notFound();
+    // `routeOptional` (thumbnails): a manifest without exactly one default route (a draft
+    // with none or several) plans no route; each of its scenes is drawn alone.
+    if (
+      routeOptional &&
+      (manifest?.routes ?? []).filter((route) => route?.default === true)
+        .length !== 1
+    )
+      return { manifest, plan: [] };
+    return { manifest, plan: planRenderPages(manifest, { scenes: null }) };
+  }
+
+  /** One service job for `manifest`, under its own grant, ended when the answer is in. */
+  async function runJob({
+    actor,
+    manifest,
+    kind,
+    width,
+    signal,
+    view,
+    revisionId,
+    scene,
+  }) {
+    const jobId = randomUUID();
+    const { grant } = renderGrants.mint({
+      jobId,
+      actor,
+      manifest,
+      deadlineMs,
+      ...(revisionId === undefined ? {} : { revisionId }),
+    });
+    try {
+      return await renderService.run(
+        {
+          jobId,
+          kind,
+          origin: renderGrants.origin,
+          pageUrl: storyPrintPageUrl(manifest.story, {
+            draft: view === "revision-live",
+            ...(scene === undefined ? {} : { scene }),
+          }),
+          grant,
+          ...(width ? { width } : {}),
+          deadlineMs,
+        },
+        { signal },
+      );
+    } finally {
+      renderGrants.end(jobId);
+    }
+  }
+
+  function forget(key) {
+    const entry = kept.get(key);
+    if (!entry) return;
+    kept.delete(key);
+    keptBytes -= entry.bytes;
+  }
+  function keep(key, pages) {
+    const bytes = pages.reduce((sum, page) => sum + page.png.length, 0);
+    if (bytes > cacheBytes) return;
+    forget(key);
+    kept.set(key, { pages, bytes, expiresAt: clock() + cacheTtlMs });
+    keptBytes += bytes;
+    while (kept.size > cacheEntries || keptBytes > cacheBytes)
+      forget(kept.keys().next().value);
+  }
+  /** The kept entry `{ pages, bytes, expiresAt }` of `key`, or undefined. */
+  function lookup(key) {
+    const entry = kept.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= clock()) {
+      forget(key);
+      return undefined;
+    }
+    kept.delete(key);
+    kept.set(key, entry);
+    return entry;
+  }
+
+  /**
+   * A route's PNG pages at `width` from the kept renders, or from one PNG job that every
+   * concurrent miss shares (one caller going away does not cut it). With `scene` the job's
+   * print page draws that one scene only (an off-route thumbnail). `{ pages, hit }`.
+   */
+  async function routePages({
+    actor,
+    manifest,
+    plan,
+    key,
+    width,
+    view,
+    revisionId,
+    scene,
+  }) {
+    const entry = lookup(key);
+    if (entry) {
+      stats.hits += 1;
+      return { pages: entry.pages, hit: true };
+    }
+    stats.misses += 1;
+    let pending = running.get(key);
+    if (!pending) {
+      pending = runJob({
+        actor,
+        manifest,
+        kind: "png",
+        width,
+        view,
+        revisionId,
+        scene,
+      })
+        .then((result) => {
+          const checked = checkedPages(result, plan);
+          keep(key, checked);
+          return checked;
+        })
+        .finally(() => running.delete(key));
+      running.set(key, pending);
+    }
+    return { pages: await pending, hit: false };
+  }
+
+  /** story_render's PNG route render: checked arguments, the plan read as the requester. */
+  async function imagePlan({ actor, storyId, view, width }) {
+    if (
+      !MEASURE_VIEWS.includes(view) ||
+      !Number.isSafeInteger(width) ||
+      width < MIN_PNG_WIDTH ||
+      width > MAX_PNG_WIDTH
+    )
+      throw new RenderJobError("invalid-request", 400);
+    const { manifest, plan } = await readPlan(actor, storyId, {
+      view,
+      apiKey: true,
+    });
+    if (plan.length > MAX_RENDER_PAGES)
+      throw new RenderJobError("too-many-pages", 422);
+    // The print view's renders are the thumbnails' own; another view keys apart.
+    const extra = view === STORY_PRINT_VIEW ? [] : ["png", view];
+    return {
+      manifest,
+      plan,
+      key: thumbnailKey(actor, manifest, plan, width, extra),
+    };
+  }
+
+  /**
+   * The cache key: the requester, everything their manifest granted, and the width (a measure
+   * job's key adds its kind and view, so it never meets a thumbnail's).
+   */
+  function thumbnailKey(actor, manifest, plan, width, extra = []) {
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          1,
+          ...extra,
+          actor.id ?? null,
+          actor.objectId,
+          manifest.story,
+          manifest.revisionId ?? null,
+          manifest.publicationId ?? null,
+          renderReadScope(manifest),
+          plan.map((page) => [
+            page.key,
+            page.page,
+            page.status ?? null,
+            page.entry?.documentId ?? null,
+            page.entry?.revisionId ?? null,
+          ]),
+          width,
+        ]),
+      )
+      .digest("hex");
+  }
+
+  /** The service's PNG pages, checked one to one against the plan. */
+  function checkedPages(result, plan) {
+    const pages = result?.pages;
+    if (!Array.isArray(pages) || pages.length !== plan.length) throw mismatch();
+    pages.forEach((page, index) => {
+      if (
+        page.scene !== plan[index].key ||
+        page.kind !== SERVICE_KIND[plan[index].page]
+      )
+        throw mismatch();
+    });
+    return pages;
+  }
+
+  return Object.freeze({
+    configured,
+
+    async pdf({ actor, storyId, requestId, signal } = {}) {
+      requireRender();
+      if (typeof records?.recordStoryPdf !== "function") throw unavailable();
+      const started = clock();
+      let outcome = "failed";
+      let pages = 0;
+      try {
+        const { manifest, plan } = await readPlan(actor, storyId);
+        pages = plan.length;
+        const result = await runJob({ actor, manifest, kind: "pdf", signal });
+        // The print page draws exactly one page per planned page.
+        if (result.pageCount !== plan.length) throw mismatch();
+        const record = await records.recordStoryPdf({
+          actor,
+          storyId: manifest.story,
+          manifest,
+          plan,
+          requestId,
+        });
+        outcome = "ok";
+        return Object.freeze({
+          pdf: result.pdf,
+          pageCount: result.pageCount,
+          filename: storyPdfFilename(manifest.title),
+          record,
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        else if (error?.name === "StoreError") outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "story-export",
+          kind: "pdf",
+          outcome,
+          pages,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+
+    async measure({
+      actor,
+      storyId,
+      view = STORY_PRINT_VIEW,
+      width = DEFAULT_PNG_WIDTH,
+    } = {}) {
+      requireRender();
+      const started = clock();
+      let outcome = "failed";
+      let hit = false;
+      let slides = 0;
+      try {
+        if (
+          !MEASURE_VIEWS.includes(view) ||
+          !Number.isSafeInteger(width) ||
+          width < MIN_PNG_WIDTH ||
+          width > MAX_PNG_WIDTH
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const { manifest, plan } = await readPlan(actor, storyId, {
+          view,
+          apiKey: true,
+        });
+        if (plan.length > MAX_RENDER_PAGES)
+          throw new RenderJobError("too-many-pages", 422);
+        slides = plan.filter((page) => page.page === "slide").length;
+        const key = thumbnailKey(actor, manifest, plan, width, [
+          "measure",
+          view,
+        ]);
+        let diagnostics;
+        const kept = measured.get(key);
+        if (kept && kept.expiresAt > clock()) {
+          measured.delete(key);
+          measured.set(key, kept);
+          diagnostics = kept.diagnostics;
+          hit = true;
+          stats.hits += 1;
+        } else {
+          measured.delete(key);
+          stats.misses += 1;
+          let pending = measuring.get(key);
+          if (!pending) {
+            // A plan without slide pages has nothing to measure: no job.
+            const job =
+              slides === 0
+                ? Promise.resolve([])
+                : runJob({
+                    actor,
+                    manifest,
+                    kind: "measure",
+                    width,
+                    view,
+                  }).then((result) => checkedDiagnostics(result?.diagnostics));
+            // Shared by every concurrent miss: one caller going away does not cut it.
+            pending = job
+              .then((list) => {
+                const frozen = Object.freeze(list);
+                measured.set(key, {
+                  diagnostics: frozen,
+                  expiresAt: clock() + cacheTtlMs,
+                });
+                while (measured.size > cacheEntries)
+                  measured.delete(measured.keys().next().value);
+                return frozen;
+              })
+              .finally(() => measuring.delete(key));
+            measuring.set(key, pending);
+          }
+          diagnostics = await pending;
+        }
+        outcome = "ok";
+        return Object.freeze({
+          manifest,
+          plan,
+          diagnostics,
+          cache: hit ? "hit" : "miss",
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "story-measure",
+          outcome,
+          cache: hit ? "hit" : "miss",
+          slides,
+          cacheHits: stats.hits,
+          cacheMisses: stats.misses,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+
+    /**
+     * DG-227 story_render images: the PNG route render of `view` at `width` as the requester
+     * reads it, through the same kept renders and shared jobs as thumbnails (one PNG job per
+     * route). `{ manifest, plan, pages, expiresAt }`: `pages` and `expiresAt` (when the kept
+     * render is dropped) are null when the render was too large to keep, since an image link
+     * is answered from the kept render only.
+     */
+    async renderImages({
+      actor,
+      storyId,
+      view = "revision-live",
+      width = DEFAULT_PNG_WIDTH,
+    } = {}) {
+      requireRender();
+      const started = clock();
+      let outcome = "failed";
+      let hit = false;
+      try {
+        const { manifest, plan, key } = await imagePlan({
+          actor,
+          storyId,
+          view,
+          width,
+        });
+        const route = await routePages({
+          actor,
+          manifest,
+          plan,
+          key,
+          width,
+          view,
+        });
+        hit = route.hit;
+        const entry = kept.get(key);
+        outcome = "ok";
+        return Object.freeze({
+          manifest,
+          plan,
+          pages: entry ? route.pages : null,
+          expiresAt: entry ? entry.expiresAt : null,
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "story-render-images",
+          outcome,
+          cache: hit ? "hit" : "miss",
+          cacheHits: stats.hits,
+          cacheMisses: stats.misses,
+          cacheEntries: kept.size,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+
+    /**
+     * One slide's kept PNG of a story_render image link: the plan is read again as the
+     * requester (so a person who may no longer read the story is `not-found`), the head must
+     * still be `revisionId`, and the page comes from the kept render under the requester's own
+     * key only. Never runs a job: a dropped or expired render is `not-found`.
+     * `{ png, width, height }`.
+     */
+    async keptImage({
+      actor,
+      storyId,
+      revisionId,
+      slideId,
+      view = "revision-live",
+      width = DEFAULT_PNG_WIDTH,
+    } = {}) {
+      requireRender();
+      const { manifest, key } = await imagePlan({
+        actor,
+        storyId,
+        view,
+        width,
+      });
+      if (
+        typeof revisionId !== "string" ||
+        String(manifest.revisionId ?? "").toLowerCase() !==
+          revisionId.toLowerCase()
+      )
+        throw notFound();
+      const entry = lookup(key);
+      const page = entry?.pages.find(
+        (item) => item.scene === slideId && item.kind === SERVICE_KIND.slide,
+      );
+      if (!page) throw notFound();
+      return Object.freeze({
+        png: page.png,
+        width: page.width,
+        height: page.height,
+      });
+    },
+
+    async thumbnail({
+      actor,
+      storyId,
+      scene,
+      width = THUMBNAIL_DEFAULT_WIDTH,
+      revisionId,
+    } = {}) {
+      requireRender();
+      const started = clock();
+      let outcome = "failed";
+      let hit = false;
+      try {
+        if (
+          !Number.isSafeInteger(width) ||
+          width < THUMBNAIL_MIN_WIDTH ||
+          width > THUMBNAIL_MAX_WIDTH ||
+          (revisionId !== undefined &&
+            (typeof revisionId !== "string" || !UUID.test(revisionId)))
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const drawn = THUMBNAIL_WIDTHS.find((bucket) => bucket >= width);
+        const revision = revisionId?.toLowerCase();
+        const view =
+          revision === undefined ? STORY_PRINT_VIEW : STORY_REVISION_VIEW;
+        const { manifest, plan: routePlan } = await readPlan(actor, storyId, {
+          view,
+          revisionId: revision,
+          routeOptional: true,
+        });
+        let plan = routePlan;
+        let index = plan.findIndex((page) => page.key === scene);
+        // A scene off the default route (another route's, a detail scene reached by a link, a
+        // member of an off-route section, a scene on no route): one job draws its page alone,
+        // planned by the same planner as the route (`request.scenes`), so its kind, status and
+        // fallback are what the route would give it. Only a scene the requester's manifest
+        // lists; a section key or an unknown key is not-found.
+        let only;
+        if (index < 0) {
+          if (
+            typeof scene !== "string" ||
+            !SCENE_KEY.test(scene) ||
+            !manifest.scenes.some((entry) => entry?.id === scene)
+          )
+            throw notFound();
+          only = scene;
+          plan = planRenderPages(manifest, { scenes: [scene] });
+          index = 0;
+        }
+        if (plan.length > MAX_RENDER_PAGES)
+          throw new RenderJobError("too-many-pages", 422);
+        // A revision's pages key apart from the publication's and from story_render's head; an
+        // off-route scene's page keys apart from every route render and does not depend on the
+        // route's order.
+        const key = thumbnailKey(actor, manifest, plan, drawn, [
+          ...(revision === undefined ? [] : ["revision", view, revision]),
+          ...(only === undefined ? [] : ["scene"]),
+        ]);
+        const route = await routePages({
+          actor,
+          manifest,
+          plan,
+          key,
+          width: drawn,
+          view,
+          revisionId: revision,
+          ...(only === undefined ? {} : { scene: only }),
+        });
+        hit = route.hit;
+        const page = route.pages[index];
+        outcome = "ok";
+        return Object.freeze({
+          png: page.png,
+          kind: page.kind,
+          width: page.width,
+          height: page.height,
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        throw error;
+      } finally {
+        // Ops log (acceptance: the cache hit rate is visible): counts only, never a key or id.
+        log({
+          event: "story-thumbnail",
+          outcome,
+          cache: hit ? "hit" : "miss",
+          cacheHits: stats.hits,
+          cacheMisses: stats.misses,
+          cacheEntries: kept.size,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+  });
+}

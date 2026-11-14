@@ -1,0 +1,52 @@
+{
+  "$schema": "../../schema/organization-pack.v1.json",
+  "contract": 1,
+  "id": "neutral",
+  "organization": {
+    "name": "Atlas",
+    "shortName": "Atlas"
+  },
+  "product": {
+    "name": "Atlas",
+    "wording": {}
+  },
+  "theme": {
+    "schemes": {
+      "light": "light",
+      "dark": "dark"
+    },
+    "storagePrefix": "atlas",
+    "reservedNames": [],
+    "version": "1.0.0",
+    "css": ["theme/light.css", "theme/dark.css", "theme/themes.css"],
+    "tokens": "theme/tokens.generated.json",
+    "extensionDefaults": "theme/extension-defaults.json",
+    "content": "theme/content-theme.json"
+  },
+  "brand": {
+    "logo": "brand/logo.svg",
+    "mark": "brand/mark.svg",
+    "favicon": "brand/favicon.svg"
+  },
+  "deploy": {
+    "settings": "deploy/settings.json"
+  },
+  "catalog": { "vendors": [], "parts": [] },
+  "icons": { "sets": [] },
+  "starters": { "folder": "workspace" },
+  "decorations": {
+    "catalog": "decorations/design.yaml",
+    "artwork": "decorations/artwork"
+  },
+  "dialect": {
+    "aliases": {
+      "keys": {},
+      "themes": {},
+      "issueCodes": {},
+      "labels": {},
+      "styles": {}
+    },
+    "profiles": {}
+  },
+  "guidance": {}
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Set a native scene's presenter notes, after its explanation.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneNotes",
+      "id": "sc-arch",
+      "notes": "Pause on the engine before the demo."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-notes.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

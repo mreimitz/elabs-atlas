@@ -1,0 +1,41 @@
+{
+  "description": "Review gate 1: start empty, add a slide, insert a diagram scene after it, insert a slide between them.",
+  "before": "tests/fixtures/story-ops/empty.md",
+  "operations": [
+    {
+      "op": "insertScene",
+      "after": null,
+      "scene": {
+        "kind": "slide",
+        "id": "s-intro",
+        "layout": "cover",
+        "title": "Introduction"
+      }
+    },
+    {
+      "op": "insertScene",
+      "after": "s-intro",
+      "scene": {
+        "kind": "asset",
+        "id": "sc-arch",
+        "type": "diagram",
+        "ref": "ws/00000000-0000-4000-8000-000000000001",
+        "title": "The architecture"
+      }
+    },
+    {
+      "op": "insertScene",
+      "after": "s-intro",
+      "scene": {
+        "kind": "slide",
+        "id": "s-why",
+        "layout": "title-content",
+        "title": "Why it matters"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/gate1-insert-three.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

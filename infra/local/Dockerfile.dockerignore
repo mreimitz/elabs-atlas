@@ -1,0 +1,5 @@
+# Deny by default: the local layer adds exactly these files to the runtime image.
+**
+!server/managed/dev-identity.mjs
+!infra/local/start-local.mjs
+!infra/local/operations-gateway.mjs

@@ -1,0 +1,219 @@
+import { beginLogin, finishLogin, getCsrf, logout } from "./auth.mjs";
+import { getSession } from "./session.mjs";
+import { compileRoutes, defineRoutes } from "./table.mjs";
+import { folderRoutes } from "./folders.mjs";
+import { documentRoutes } from "./documents.mjs";
+import { historyRoutes, historyTimelineRoutes } from "./history.mjs";
+import { deletionRoutes } from "./deleted.mjs";
+import { personalRoutes } from "./personal.mjs";
+import { proposalRoutes } from "./proposals.mjs";
+import { moveRoutes } from "./moves.mjs";
+import { copyRoutes, designDraftRoutes } from "./copies.mjs";
+import { componentRoutes } from "./components.mjs";
+import { adminRoutes } from "./admin.mjs";
+import { apiKeyRoutes } from "./api-keys.mjs";
+import { catalogRoutes } from "./catalog.mjs";
+import { profileRoutes } from "./profile.mjs";
+import { referenceRoutes } from "./references.mjs";
+import { assetRoutes } from "./assets.mjs";
+import { usedInRoutes } from "./used-in.mjs";
+import { inboxRoutes } from "./inbox.mjs";
+import { readerMarkRoutes } from "./reader-marks.mjs";
+import { commentRoutes } from "./comments.mjs";
+import { exportRecordRoutes } from "./export-records.mjs";
+import { imageAssetRoutes } from "./image-assets.mjs";
+import { mediaRoutes } from "./media.mjs";
+import { sharedArrangementRoutes } from "./shared-arrangement.mjs";
+import { folderPublicationRoutes } from "./folder-publications.mjs";
+import { viewRoutes } from "./views.mjs";
+import { templateImportRoutes } from "./template-imports.mjs";
+import { markdownImportRoutes } from "./markdown-imports.mjs";
+import { storyContractRoutes } from "./story-contracts.mjs";
+import { storyManifestRoutes } from "./story-manifest.mjs";
+import { storyReadinessRoutes } from "./story-readiness.mjs";
+import { storyConsumerRoutes } from "./story-consumers.mjs";
+import { storyExportRoutes } from "./story-exports.mjs";
+import { storyRoutes } from "./stories.mjs";
+import { lockRoutes } from "./locks.mjs";
+import { projectRoutes } from "./projects.mjs";
+import { productRoutes } from "./products.mjs";
+import { statsRoutes } from "./stats.mjs";
+import { linkInfoRoutes } from "./link-info.mjs";
+import { feedbackRoutes } from "./feedback.mjs";
+import { announcementRoutes } from "./announcements.mjs";
+import { tagRoutes } from "./tags.mjs";
+import { eventRoutes } from "./events.mjs";
+import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
+
+/** Reviewed session and sign-in protocol routes. */
+const coreRoutes = defineRoutes([
+  { name: "session", method: "GET", path: "/api/session", handler: getSession },
+  {
+    name: "session",
+    method: "HEAD",
+    path: "/api/session",
+    handler: getSession,
+  },
+  {
+    name: "auth-login",
+    method: "GET",
+    path: "/api/auth/login",
+    handler: beginLogin,
+  },
+  {
+    name: "auth-callback",
+    method: "GET",
+    path: "/api/auth/callback",
+    handler: finishLogin,
+  },
+  {
+    name: "auth-csrf",
+    method: "GET",
+    path: "/api/auth/csrf",
+    handler: getCsrf,
+  },
+  {
+    name: "auth-logout",
+    method: "POST",
+    path: "/api/auth/logout",
+    handler: logout,
+  },
+]);
+
+/**
+ * Enabled managed routes. Each reviewed slice exports one frozen fragment
+ * (`routes/<area>.mjs`) and is enabled by adding it here. Matching is exact
+ * and case-sensitive; any other path or method under /api, including every
+ * unmounted /api/v1/* operation, keeps the foundation 401 refusal.
+ * `copyRoutes` (routes/copies.mjs; DG-109, mounted on every hosted server)
+ * create private copies with no per-person limit (G-CAPACITY copy part,
+ * 2026-10-10), honoring a destination only inside the caller's own Personal
+ * tree. `adminRoutes` (DG-72/DG-73 administration, including
+ * orphan-owner recovery) answer every non-administrator 404. `apiKeyRoutes`
+ * (DG-82) manage the signed-in person's own API keys from a browser session
+ * only. `catalogRoutes` (DG-108) are local mode's `/api/catalog/*` over the hosted catalog,
+ * an explicit exception to the contract-route rule (see routes/catalog.mjs). `profileRoutes`
+ * (`/api/me/*`, `/api/avatars/*`) are the same kind of exception (see routes/profile.mjs).
+ * `usedInRoutes` (DG-143) list the documents that pin a document, filtered for the caller.
+ * `inboxRoutes` (DG-143) list and mark the signed-in person's inbox entries (browser session).
+ * `readerMarkRoutes` (DG-143) record a reader's visit and return the parts changed since the last one.
+ * `commentRoutes` (DG-203) list, create, read, reply to, resolve and re-attach comment threads (browser session).
+ * `lockRoutes` (DG-204) read, acquire, heartbeat, release, request, answer and take over a document's draft lock (browser session).
+ * `exportRecordRoutes` (DG-141) record a document export before the browser hands the file over.
+ * `imageAssetRoutes` (DG-145) promote an image a Markdown document uses to an Image asset document.
+ * `mediaRoutes` (DG-157) list and change a Markdown document's Media folder; 503 until the
+ * composition provides `dependencies.media`.
+ * `sharedArrangementRoutes` (DG-300) list and change the caller's own folders in Shared with me
+ * and place a shared item; 503 until the composition provides `dependencies.sharedArrangement`.
+ * `folderPublicationRoutes` (DG-181) publish a whole Personal folder to Public as a copy;
+ * 503 until the composition provides `dependencies.folderPublications`.
+ * `templateImportRoutes` (DG-222-C) create an unpublished brand template from an uploaded
+ * PowerPoint template; 503 until the composition provides `dependencies.templateImports`.
+ * `markdownImportRoutes` (DG-201) preview and apply a Markdown folder import from an uploaded
+ * ZIP archive; 503 until the composition provides `dependencies.markdownImports`.
+ * `storyContractRoutes` (DG-222-D) serve the compiler contract of a published brand
+ * template; 503 until the composition provides `dependencies.presentationContracts`.
+ * `storyManifestRoutes` (DG-288) resolve a story into the session manifest for the caller;
+ * 503 until the composition provides `dependencies.storyManifests`.
+ * `storyReadinessRoutes` (DG-295) check a story for the caller before a session, per route;
+ * 503 until the composition provides `dependencies.storyReadiness`.
+ * `storyConsumerRoutes` (DG-294) list the stories that link a section of a story ("Used by");
+ * 503 until the composition provides `dependencies.storyConsumers`.
+ * `storyExportRoutes` (DG-226) draw a story's default-route PDF (after its export record) and its
+ * scene thumbnails through the private render service, as the caller; 503 `render-unavailable`
+ * until the composition provides `dependencies.storyExports` (a configured render service).
+ * `storyRoutes` (DG-227) create a story, the one create that admits the story kind; 503
+ * until the composition's write adapter offers `createStory`.
+ * `projectRoutes` (DG-260) list, read, create and edit project profiles and list a project's
+ * uses; 503 until the composition provides `dependencies.projects`.
+ * `productRoutes` (DG-256) list the product tree, read a product and create one; 503 until
+ * the composition provides `dependencies.products`.
+ * `statsRoutes` (DG-217) answer an asset's activity, the signed-in person's own activity and
+ * (administrators only, everyone else 404) the platform statistics, as JSON or CSV; 503 until
+ * the composition provides `dependencies.activity`.
+ * `linkInfoRoutes` (DG-283) answer an outside page's link details through the guarded server
+ * fetch; 503 until the composition provides `dependencies.linkInfo`.
+ * `feedbackRoutes` (DG-308) take a person's marked-up screenshot as feedback, list their own and
+ * (administrators only, everyone else 404) every submission and the GitHub filing settings; 503
+ * until the composition provides `dependencies.feedback`.
+ * `announcementRoutes` (DG-312) let an administrator (everyone else 404) preview, test and send
+ * an announcement email to everyone who uses Atlas and retry its failed batches; 503 until the
+ * composition provides `dependencies.announcements`.
+ * `tagRoutes` (DG-319) read and change a document's or folder's tags and suggest tags in use;
+ * 503 until the composition provides `dependencies.tags`.
+ * `eventRoutes` (DG-338) stream `document.changed` events the caller may read as server-sent
+ * events; 503 `events-disabled` until the composition provides `dependencies.events` (the
+ * server setting `ATLAS_EVENT_STREAM_ENABLED`).
+ */
+const match = compileRoutes([
+  coreRoutes,
+  folderRoutes,
+  documentRoutes,
+  historyRoutes,
+  historyTimelineRoutes,
+  deletionRoutes,
+  personalRoutes,
+  proposalRoutes,
+  moveRoutes,
+  copyRoutes,
+  designDraftRoutes,
+  componentRoutes,
+  adminRoutes,
+  apiKeyRoutes,
+  catalogRoutes,
+  profileRoutes,
+  referenceRoutes,
+  assetRoutes,
+  usedInRoutes,
+  inboxRoutes,
+  readerMarkRoutes,
+  exportRecordRoutes,
+  imageAssetRoutes,
+  mediaRoutes,
+  sharedArrangementRoutes,
+  folderPublicationRoutes,
+  commentRoutes,
+  viewRoutes,
+  templateImportRoutes,
+  markdownImportRoutes,
+  storyContractRoutes,
+  storyManifestRoutes,
+  storyReadinessRoutes,
+  storyConsumerRoutes,
+  storyExportRoutes,
+  storyRoutes,
+  lockRoutes,
+  projectRoutes,
+  productRoutes,
+  statsRoutes,
+  linkInfoRoutes,
+  feedbackRoutes,
+  announcementRoutes,
+  tagRoutes,
+  eventRoutes,
+]);
+
+export function managedRoute(path, method) {
+  return match(path, method);
+}
+
+/** Whether a decoded request path is in the hosted MCP endpoint's namespace. */
+export const isMcpPath = (path) => {
+  const lower = path.toLowerCase();
+  return lower === MCP_PATH || lower.startsWith(`${MCP_PATH}/`);
+};
+
+/**
+ * The hosted MCP endpoint (DG-82), outside `/api`: bearer authentication
+ * only, never cookies (routes/mcp.mjs). Only the raw request target exactly
+ * `/mcp` (no query, no encoding, exact case) is the endpoint: POST is the
+ * JSON-RPC handler and every other method answers 405 with `Allow: POST`.
+ * Anything else under `/mcp` is undefined here, which the server answers 404.
+ */
+export function mcpRoute(target, method) {
+  if (target !== MCP_PATH) return undefined;
+  return (
+    mcpRoutes.find((route) => route.method === method) ??
+    Object.freeze({ name: "mcp", path: MCP_PATH, handler: mcpMethodNotAllowed })
+  );
+}

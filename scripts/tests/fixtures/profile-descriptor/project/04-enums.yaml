@@ -1,0 +1,9 @@
+name: Enums
+slug: enums
+type: website
+stage: done
+owner: {subject: 00000001-0000-4000-8000-000000000001}
+links:
+  - {label: Repo, url: https://github.com/x/y, kind: gitlab}
+  - {label: Wiki, url: http://wiki.example.com, kind: site}
+tags: [ok, "Not OK"]

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+title: Three teams
+direction: LR
+layout: manual
+nodes:
+  - title: Platform
+    children:
+      - Runtime
+      - title: Storage
+        children: [Blobs, Tables]
+  - title: Apps
+    children: [Web, Mobile]
+  - Research
+  - title: 2026
+    children: [2025.10, 0x1F, true]
+cross:
+  - mobile -> tables
+  - research -> runtime: prototypes on

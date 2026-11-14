@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+direction: TB
+nodeStyle: card
+zones:
+  - id: z
+    owner: customer
+nodes:
+  - id: a
+flows:
+  - a -> a
+visual:
+  composition: process
+regions:
+  - id: main
+    type: row
+    children:
+      - Ingest
+# expect: not-for-kind @ 4:1
+# expect: not-for-kind @ 5:1
+# expect: not-for-kind @ 6:1
+# expect: not-for-kind @ 9:1
+# expect: not-for-kind @ 11:1
+# expect: not-for-kind @ 13:1

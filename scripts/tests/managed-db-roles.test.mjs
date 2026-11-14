@@ -1,0 +1,898 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import {
+  DbRolesError,
+  ROLES,
+  SQL_DIRECTORY,
+  SQL_FILE_PATTERN,
+  loadDbRolesEnvironment,
+  loadSqlFiles,
+  parseDbRolesArgs,
+  scramVerifier,
+} from "../db-roles-managed.mjs";
+import {
+  columnPrivilegeStrings,
+  parseBackupGrants,
+  parseRuntimeGrants,
+  readBackupGrants,
+  readRuntimeGrants,
+  tablePrivilegeStrings,
+} from "./helpers/runtime-grants.mjs";
+import { BACKUP_ONLY_MODULES } from "../build-managed.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const migrationsDir = join(root, "server/managed/migrations");
+const migrations = readdirSync(migrationsDir)
+  .filter((name) => name.endsWith(".sql"))
+  .sort()
+  .map((name) => readFileSync(join(migrationsDir, name), "utf8"));
+const migrationText = migrations.join("\n");
+const grants = readRuntimeGrants();
+const backupGrants = readBackupGrants();
+
+// Every table the migrations (and scripts/migrate-managed.mjs) create.
+const TABLES = [
+  ...new Set(
+    [...migrationText.matchAll(/CREATE TABLE (?:public\.)?([a-z_]+)/g)].map(
+      (m) => m[1],
+    ),
+  ),
+  "schema_migrations",
+].sort();
+
+// Server code: every .mjs module under server/managed, comments removed so
+// prose such as "holds the row FOR SHARE" is not mistaken for SQL. The
+// backup-only modules run with the atlas_backup credential, never with the
+// runtime's, so their statements are reviewed against 30-backup-role.sql.
+function managedSources() {
+  const out = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".mjs"))
+        out.push({
+          file: relative(join(root, "server/managed"), path),
+          text: readFileSync(path, "utf8")
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1"),
+        });
+    }
+  };
+  walk(join(root, "server/managed"));
+  return out;
+}
+const allSources = managedSources();
+const isBackupModule = (s) =>
+  BACKUP_ONLY_MODULES.includes(`server/managed/${s.file}`);
+const sources = allSources.filter((s) => !isBackupModule(s));
+const backupSources = allSources.filter(isBackupModule);
+const code = sources.map((s) => s.text).join("\n");
+const known = new Set(TABLES);
+
+/**
+ * Columns of every table, from the migrations' CREATE TABLE bodies and ADD
+ * COLUMN clauses, plus schema_migrations from scripts/migrate-managed.mjs.
+ */
+function tableColumns() {
+  const text = [
+    migrationText,
+    readFileSync(join(root, "scripts/migrate-managed.mjs"), "utf8"),
+  ]
+    .join("\n")
+    .replace(/--.*$/gm, "");
+  const columns = {};
+  const add = (table, name) => (columns[table] ??= new Set()).add(name);
+  for (const m of text.matchAll(
+    /CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?([a-z_]+)\s*\(/g,
+  )) {
+    const parts = [];
+    let depth = 1;
+    let current = "";
+    for (let i = m.index + m[0].length; depth > 0; i++) {
+      const ch = text[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      if (depth === 1 && ch === ",") {
+        parts.push(current);
+        current = "";
+      } else if (depth > 0) current += ch;
+    }
+    parts.push(current);
+    for (const part of parts) {
+      const word = part.trim().match(/^([a-z_][a-z0-9_]*)\s/)?.[1];
+      if (word) add(m[1], word);
+    }
+  }
+  for (const m of text.matchAll(
+    /ALTER TABLE (?:ONLY )?(?:public\.)?([a-z_]+)([^;]*);/g,
+  ))
+    for (const c of m[2].matchAll(/ADD COLUMN (?:IF NOT EXISTS )?([a-z_]+)/g))
+      add(m[1], c[1]);
+  return columns;
+}
+const columnsOf = tableColumns();
+
+/**
+ * Every statement of the backup modules as (privilege, table, column) uses:
+ * SELECT for every column referenced (qualified through its alias, or bare
+ * when a referenced table has it) and for a table read without a column
+ * (count(*): any column suffices), INSERT for the inserted columns, SELECT
+ * for RETURNING columns. Bare words after `::` (types), before `(`
+ * (functions) or after `AS` (output names) are not columns.
+ */
+function backupStatementUses() {
+  const uses = [];
+  const statements = backupSources.flatMap(({ text }) =>
+    [...text.matchAll(/"((?:SELECT|INSERT|WITH)\b[^"]*)"/g)].map((m) => m[1]),
+  );
+  for (const sql of statements) {
+    const aliases = new Map();
+    const tables = new Set();
+    for (const m of sql.matchAll(
+      /\b(?:FROM|JOIN)\s+(?:public\.)?([a-z_]+)(?:\s+([a-z_]+))?/g,
+    )) {
+      tables.add(m[1]);
+      aliases.set(m[1], m[1]);
+      if (m[2]) aliases.set(m[2], m[1]);
+    }
+    const insert = sql.match(
+      /\bINSERT INTO\s+(?:public\.)?([a-z_]+)\s*\(([a-z_, ]+)\)/,
+    );
+    if (insert) {
+      for (const column of insert[2].split(",").map((c) => c.trim()))
+        uses.push(["INSERT", insert[1], column]);
+      for (const m of sql.matchAll(/\bRETURNING ([a-z_, ]+)/g))
+        for (const column of m[1].split(",").map((c) => c.trim()))
+          uses.push(["SELECT", insert[1], column]);
+    }
+    const referenced = new Set();
+    for (const m of sql.matchAll(/\b([a-z_]+)\.([a-z_]+)\b/g)) {
+      const table = aliases.get(m[1]);
+      assert.ok(table, `unknown alias ${m[1]} in: ${sql}`);
+      uses.push(["SELECT", table, m[2]]);
+      referenced.add(table);
+    }
+    const bare = sql
+      .replace(/\b[a-z_]+\.[a-z_]+\b/g, " ")
+      .replace(/::[a-z_]+(?:\[\])?/g, " ")
+      .replace(/\bAS [a-z_]+/g, " ")
+      .replace(/INSERT INTO[^)]*\)/g, " ")
+      .replace(/RETURNING [a-z_, ]+/g, " ");
+    for (const m of bare.matchAll(/(?<![\w$])([a-z_][a-z0-9_]*)\b(?!\s*\()/g))
+      for (const table of tables)
+        if (columnsOf[table]?.has(m[1])) {
+          uses.push(["SELECT", table, m[1]]);
+          referenced.add(table);
+        }
+    for (const table of tables)
+      if (!referenced.has(table)) uses.push(["SELECT", table, null]);
+  }
+  return { statements, uses };
+}
+
+/** Statements the server code runs, by table and kind. */
+function codeUses() {
+  const uses = {
+    SELECT: new Set(),
+    INSERT: new Set(),
+    UPDATE: new Set(),
+    DELETE: new Set(),
+  };
+  for (const m of code.matchAll(/\b(?:FROM|JOIN)\s+(?:public\.)?([a-z_]+)/g))
+    if (known.has(m[1])) uses.SELECT.add(m[1]);
+  for (const m of code.matchAll(/\bINSERT INTO\s+(?:public\.)?([a-z_]+)/g))
+    uses.INSERT.add(m[1]);
+  for (const m of code.matchAll(/\bUPDATE\s+(?:public\.)?([a-z_]+)\s+SET\b/g))
+    uses.UPDATE.add(m[1]);
+  for (const m of code.matchAll(/\bDELETE FROM\s+(?:public\.)?([a-z_]+)/g))
+    uses.DELETE.add(m[1]);
+  // The columns each UPDATE statement sets (simple `column=` assignments,
+  // read only for tables granted UPDATE column by column).
+  uses.assigned = {};
+  for (const m of code.matchAll(
+    /\bUPDATE\s+(?:public\.)?([a-z_]+)\s+SET\s+([^"'`]*?)(?:\s+(?:WHERE|FROM|RETURNING)\b|["'`])/g,
+  ))
+    for (const [, column] of m[2].matchAll(/(?:^|,)\s*([a-z_]+)\s*=/g))
+      (uses.assigned[m[1]] ??= new Set()).add(column);
+  return uses;
+}
+
+/** Writes performed by trigger functions that run with the caller's rights. */
+function invokerTriggerWrites() {
+  const definitions = new Map();
+  for (const m of migrationText.matchAll(
+    /CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?([a-z_]+)\(([^)]*)\)([\s\S]*?)\$\$([\s\S]*?)\$\$/g,
+  ))
+    definitions.set(`${m[1]}(${m[2]})`, {
+      definer: /SECURITY DEFINER/.test(m[3]),
+      body: m[4],
+    });
+  const writes = { INSERT: new Set(), UPDATE: new Set(), DELETE: new Set() };
+  for (const { definer, body } of definitions.values()) {
+    if (definer) continue;
+    for (const m of body.matchAll(/\bINSERT INTO\s+(?:public\.)?([a-z_]+)/g))
+      writes.INSERT.add(m[1]);
+    for (const m of body.matchAll(/\bUPDATE\s+(?:public\.)?([a-z_]+)\s+SET\b/g))
+      writes.UPDATE.add(m[1]);
+    for (const m of body.matchAll(/\bDELETE FROM\s+(?:public\.)?([a-z_]+)/g))
+      writes.DELETE.add(m[1]);
+  }
+  return writes;
+}
+
+// Reviewed inventory of row-lock clauses (SELECT ... FOR UPDATE/SHARE). A
+// lock needs UPDATE on at least one column of the locked table. A new lock
+// site changes the count and fails here until it is reviewed.
+const LOCK_SITES = {
+  "postgres.mjs": ["policy_state"],
+  // DG-143: a reader's marks for one document, locked before they are replaced.
+  "reader-marks-services.mjs": ["reader_marks"],
+  "repositories/administration.mjs": ["subjects"],
+  // DG-203: a thread before its resolve, reopen or re-attach; an entry
+  // before its edit or deletion.
+  "repositories/comments.mjs": ["comment_threads", "comment_entries"],
+  // DG-157 added the shared document lock every Media write holds
+  // (documents.lockShared, FOR SHARE).
+  "repositories/content.mjs": ["documents", "documents", "documents"],
+  // DG-157: one Media folder (FOR UPDATE or FOR SHARE), one picture and
+  // every folder of a document before a move.
+  // DG-181: a folder publication, locked before its decision.
+  "repositories/folder-publications.mjs": ["folder_publications"],
+  // DG-308: the filing worker's claim of due feedback rows (SKIP LOCKED).
+  "repositories/feedback.mjs": ["feedback"],
+  "repositories/document-media.mjs": [
+    "document_folders",
+    "document_folders",
+    "document_media_items",
+    "document_folders",
+  ],
+  "repositories/hosted-catalog.mjs": ["hosted_catalog_versions"],
+  "repositories/identity.mjs": ["login_attempts"],
+  "repositories/move-previews.mjs": ["move_previews", "move_previews"],
+  "repositories/platform.mjs": ["folders", "proposals", "proposals"],
+  // DG-245: an unextracted search-index row, before the backfill rewrites it.
+  "search-text.mjs": ["document_search_text"],
+  // The claim, and the run-token check before a renewal, folder record,
+  // completion or release.
+  "repositories/starter-content.mjs": ["starter_content", "starter_content"],
+};
+
+const hasUpdate = (table, column) =>
+  grants.tables[table]?.has("UPDATE") ||
+  (column
+    ? grants.columns[`${table}.${column}`]?.has("UPDATE")
+    : Object.keys(grants.columns).some((key) => key.startsWith(`${table}.`)));
+
+test("every table of the migrations has an explicit runtime decision", () => {
+  const decided = [...Object.keys(grants.tables), ...grants.noGrant].sort();
+  assert.deepEqual(decided, TABLES);
+  assert.deepEqual(grants.noGrant, ["backup_runs"]);
+  for (const column of Object.keys(grants.columns))
+    assert.ok(known.has(column.split(".")[0]), column);
+  assert.equal(grants.schemaUsage, true);
+  // The file starts from nothing, so a repeated run converges.
+  assert.deepEqual(grants.resets, [
+    "ALL ALL TABLES IN SCHEMA public",
+    "ALL ALL SEQUENCES IN SCHEMA public",
+    "ALL ALL FUNCTIONS IN SCHEMA public",
+    "CREATE SCHEMA public",
+  ]);
+});
+
+test("personal profiles: the runtime reads, inserts and updates, never deletes or truncates", () => {
+  assert.deepEqual([...grants.tables.subject_profiles].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
+  assert.ok(TABLES.includes("subject_profiles"));
+});
+
+test("document Media (DG-157): the runtime reads, files, renames, moves and deletes, never truncates", () => {
+  // UPDATE only on what a rename or move sets: never the document, root,
+  // asset, kind, creator or creation time.
+  for (const [table, columns] of [
+    ["document_folders", ["name", "parent_id", "version"]],
+    ["document_media_items", ["folder_id", "name", "version"]],
+  ]) {
+    assert.deepEqual(
+      [...grants.tables[table]].sort(),
+      ["DELETE", "INSERT", "SELECT"],
+      table,
+    );
+    assert.deepEqual(
+      Object.keys(grants.columns)
+        .filter((key) => key.startsWith(`${table}.`))
+        .map((key) => [key.slice(table.length + 1), [...grants.columns[key]]])
+        .sort(),
+      columns.map((column) => [column, ["UPDATE"]]),
+      table,
+    );
+    assert.ok(TABLES.includes(table), table);
+  }
+});
+
+test("seals, receipts and migration records are read-only; nothing is truncatable", () => {
+  for (const table of [
+    "document_manifest_seals",
+    "revision_manifest_seals",
+    "publication_manifest_seals",
+    "proposal_manifest_seals",
+    "review_approval_receipts",
+    // DG-141: a record's part seal, closed at commit by its SECURITY DEFINER trigger.
+    "export_part_seals",
+    "schema_migrations",
+  ]) {
+    assert.deepEqual([...grants.tables[table]], ["SELECT"], table);
+    assert.ok(
+      !Object.keys(grants.columns).some((c) => c.startsWith(`${table}.`)),
+      table,
+    );
+  }
+  // Append-only records never get UPDATE or DELETE.
+  for (const table of [
+    "revisions",
+    "revision_dependencies",
+    "revision_override_bases",
+    // DG-212: a revision's digest and its summary edits are append-only too.
+    "revision_digests",
+    "revision_summary_edits",
+    "revision_assets",
+    "copy_origins",
+    "asset_objects",
+    "publications",
+    "publication_dependencies",
+    "proposal_display_metadata",
+    "publication_display_metadata",
+    "catalog_source_descriptors",
+    "revision_catalog_manifests",
+    "revision_catalog_snapshots",
+    "revision_catalog_sources",
+    "idempotency_results",
+    "audit",
+    "event_outbox",
+    "asset_bytes",
+    "asset_uploads",
+    "exports",
+    "export_parts",
+    // DG-181: a folder publication's snapshot.
+    "folder_publication_folders",
+    "folder_publication_items",
+    // DG-339 (schema 91): each announced release version, once.
+    "release_announcements",
+  ])
+    assert.deepEqual(
+      [...grants.tables[table]].sort(),
+      ["INSERT", "SELECT"],
+      table,
+    );
+  // DG-339 (schema 90): access marks are inserted and pruned, never updated;
+  // the database refuses to delete the newest mark of a group.
+  assert.deepEqual([...grants.tables.access_marks].sort(), [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+  ]);
+  // The documented schema 9/10 grants.
+  assert.deepEqual([...grants.tables.api_keys].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
+  assert.deepEqual([...grants.tables.administrator_grants].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
+  // Schema 22: a catalog registration is released when its Public/Catalog
+  // document goes to the trash, and the hosted catalog sources are its
+  // projection, so both lose their source row then.
+  assert.deepEqual([...grants.tables.catalog_registrations].sort(), [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+  ]);
+  assert.deepEqual([...grants.tables.hosted_catalog_sources].sort(), [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
+  // Schema 20: invitations are inserted and cancelled, never deleted.
+  assert.deepEqual([...grants.tables.subject_invitations].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
+  const text = readFileSync(
+    new URL("../../infra/azure/sql/20-runtime-grants.sql", import.meta.url),
+    "utf8",
+  ).replace(/--.*$/gm, "");
+  assert.doesNotMatch(
+    text,
+    /TRUNCATE|REFERENCES|TRIGGER|GRANT ALL|WITH GRANT OPTION|OWNER TO|GRANT CREATE/,
+  );
+});
+
+test("every statement of the server is covered by a grant", () => {
+  const uses = codeUses();
+  for (const m of code.matchAll(
+    /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:public\.)?(backup_runs)\b/g,
+  ))
+    assert.fail(`runtime code uses the ${m[1]} table: ${m[0]}`);
+  for (const table of uses.SELECT)
+    assert.ok(grants.tables[table]?.has("SELECT"), `SELECT ${table}`);
+  for (const table of uses.INSERT)
+    assert.ok(grants.tables[table]?.has("INSERT"), `INSERT ${table}`);
+  for (const table of uses.UPDATE) {
+    if (grants.tables[table]?.has("UPDATE")) continue;
+    // UPDATE granted column by column: every column a statement sets.
+    assert.ok(uses.assigned[table]?.size, `UPDATE ${table}`);
+    for (const column of uses.assigned[table])
+      assert.ok(hasUpdate(table, column), `UPDATE ${table}.${column}`);
+  }
+  for (const table of uses.DELETE)
+    assert.ok(grants.tables[table]?.has("DELETE"), `DELETE ${table}`);
+  // Upserts need UPDATE on every assigned column.
+  const upserts = [
+    ...code.matchAll(
+      /INSERT INTO\s+(?:public\.)?([a-z_]+)[^"'`]*?ON CONFLICT[^"'`]*?DO UPDATE SET ([^"'`]*?)(?: RETURNING [^"'`]*)?["'`]/g,
+    ),
+  ];
+  assert.ok(upserts.length >= 2, "the subjects and folder_grants upserts");
+  for (const [, table, assignments] of upserts)
+    for (const [, column] of assignments.matchAll(/([a-z_]+)\s*=/g))
+      assert.ok(hasUpdate(table, column), `upsert ${table}.${column}`);
+  // Triggers that run with the runtime's rights.
+  const writes = invokerTriggerWrites();
+  // DG-339: the access mark triggers (migration 087) hold the event clock
+  // row with a no-op update while they record its value.
+  assert.deepEqual([...writes.UPDATE].sort(), [
+    "api_keys",
+    "event_clock",
+    "subjects",
+  ]);
+  for (const [kind, tables] of Object.entries(writes))
+    for (const table of tables)
+      assert.ok(grants.tables[table]?.has(kind), `trigger ${kind} ${table}`);
+});
+
+test("every statement of the backup modules is covered by 30-backup-role.sql, column by column", () => {
+  assert.deepEqual(
+    backupSources.map((s) => `server/managed/${s.file}`).sort(),
+    [...BACKUP_ONLY_MODULES].sort(),
+  );
+  // The column reader sees the columns the review depends on.
+  for (const [table, column] of [
+    ["documents", "deleted_at"],
+    ["documents", "creation_xid"],
+    ["folders", "personal_owner_id"],
+    ["subjects", "suspension_reason"],
+    ["backup_runs", "git_commit"],
+    ["schema_migrations", "checksum"],
+  ])
+    assert.ok(columnsOf[table]?.has(column), `${table}.${column}`);
+  const backupCode = backupSources.map((s) => s.text).join("\n");
+  assert.doesNotMatch(
+    backupCode,
+    /\b(?:UPDATE\s+(?:public\.)?[a-z_]+\s+SET|DELETE FROM|TRUNCATE|FOR (?:UPDATE|SHARE|NO KEY UPDATE|KEY SHARE))\b/,
+  );
+  const { statements, uses } = backupStatementUses();
+  assert.ok(statements.length >= 8, "the backup statements were found");
+  const granted = (privilege, table, column) =>
+    backupGrants.tables[table]?.has(privilege) ||
+    (column === null
+      ? Object.entries(backupGrants.columns).some(
+          ([key, set]) => key.startsWith(`${table}.`) && set.has(privilege),
+        )
+      : backupGrants.columns[`${table}.${column}`]?.has(privilege));
+  for (const [privilege, table, column] of uses) {
+    assert.ok(known.has(table), `unknown table ${table}`);
+    if (column !== null)
+      assert.ok(columnsOf[table]?.has(column), `unknown ${table}.${column}`);
+    assert.ok(
+      granted(privilege, table, column),
+      `backup ${privilege} ${table}${column ? `.${column}` : ""} is not granted`,
+    );
+  }
+  // Nothing granted that the backup code does not use.
+  for (const key of Object.keys(backupGrants.columns)) {
+    const [table, column] = key.split(".");
+    assert.ok(columnsOf[table]?.has(column), `unknown column ${key}`);
+    assert.ok(
+      uses.some(([p, t, c]) => p === "SELECT" && t === table && c === column),
+      `backup SELECT ${key} is granted but unused`,
+    );
+  }
+  for (const [table, privileges] of Object.entries(backupGrants.tables))
+    for (const privilege of privileges)
+      assert.ok(
+        uses.some(([p, t]) => p === privilege && t === table),
+        `backup ${privilege} ${table} is granted but unused`,
+      );
+  // The only write is the backup's own immutable run row.
+  assert.deepEqual(tablePrivilegeStrings(backupGrants), {
+    backup_runs: "INSERT,SELECT",
+  });
+  assert.equal(backupGrants.schemaUsage, true);
+  assert.deepEqual(backupGrants.resets, [
+    "ALL ALL TABLES IN SCHEMA public",
+    "ALL ALL SEQUENCES IN SCHEMA public",
+    "ALL ALL FUNCTIONS IN SCHEMA public",
+    "CREATE SCHEMA public",
+  ]);
+  // Never the tables that hold credentials, sessions, audit or access.
+  for (const table of [
+    "sessions",
+    "login_attempts",
+    "api_keys",
+    "held_directory_tokens",
+    "audit",
+    "folder_grants",
+    "folder_owners",
+    "administrator_grants",
+    "subject_invitations",
+    "policy_state",
+  ])
+    assert.ok(
+      !backupGrants.tables[table] &&
+        !Object.keys(backupGrants.columns).some((c) =>
+          c.startsWith(`${table}.`),
+        ),
+      table,
+    );
+  for (const column of ["object_id", "suspension_reason"])
+    assert.ok(!backupGrants.columns[`subjects.${column}`], column);
+  assert.throws(() =>
+    parseBackupGrants("GRANT UPDATE ON public.backup_runs TO atlas_backup;"),
+  );
+  assert.throws(() =>
+    parseBackupGrants("GRANT SELECT ON public.audit TO atlas_runtime;"),
+  );
+});
+
+test("row locks: reviewed sites, each with UPDATE on the locked table", () => {
+  const found = {};
+  for (const { file, text } of sources) {
+    const count = [
+      ...text.matchAll(/\bFOR (?:UPDATE|SHARE|NO KEY UPDATE|KEY SHARE|\$\{)/g),
+    ].length;
+    if (count) found[file] = count;
+  }
+  assert.deepEqual(
+    found,
+    Object.fromEntries(
+      Object.entries(LOCK_SITES).map(([file, tables]) => [file, tables.length]),
+    ),
+  );
+  for (const tables of Object.values(LOCK_SITES))
+    for (const table of tables) assert.ok(hasUpdate(table), `lock ${table}`);
+});
+
+test("no privilege beyond what the server and its triggers use", () => {
+  const uses = codeUses();
+  const writes = invokerTriggerWrites();
+  for (const [table, privileges] of Object.entries(grants.tables))
+    for (const privilege of privileges) {
+      if (privilege === "SELECT") continue;
+      assert.ok(
+        uses[privilege].has(table) || writes[privilege].has(table),
+        `${privilege} ${table} is granted but unused`,
+      );
+    }
+  // Column UPDATE exists only for a lock site, an upsert or a statement
+  // that sets it; a table its statements update column by column gets no
+  // column they do not set.
+  const lockTables = new Set(Object.values(LOCK_SITES).flat());
+  for (const column of Object.keys(grants.columns)) {
+    const [table, name] = column.split(".");
+    const upsert = new RegExp(
+      `INSERT INTO\\s+(?:public\\.)?${table}\\b[^"'\`]*?DO UPDATE SET [^"'\`]*\\b${name}\\s*=`,
+    ).test(code);
+    const set = uses.assigned[table]?.has(name) === true;
+    assert.ok(
+      upsert || set || lockTables.has(table),
+      `column UPDATE ${column}`,
+    );
+    if (uses.UPDATE.has(table) && !grants.tables[table]?.has("UPDATE"))
+      assert.ok(upsert || set, `column UPDATE ${column} is granted but unused`);
+  }
+  // EXECUTE only for functions in CHECK constraints or called by the server.
+  const checks = new Set(
+    [...migrationText.matchAll(/CHECK\s*\(\s*([a-z_]+)\(/g)]
+      .map((m) => m[1])
+      .filter(
+        (name) =>
+          !["length", "jsonb_typeof", "octet_length", "cardinality"].includes(
+            name,
+          ),
+      ),
+  );
+  assert.deepEqual([...checks].sort(), [
+    "valid_catalog_descriptor",
+    "valid_catalog_metadata",
+  ]);
+  for (const name of grants.functions.map((f) => f.split("(")[0]))
+    assert.ok(checks.has(name) || code.includes(`${name}(`), name);
+  for (const name of checks)
+    assert.ok(
+      grants.functions.some((f) => f.startsWith(`${name}(`)),
+      name,
+    );
+  assert.deepEqual(grants.functions, [
+    "canonical_catalog_json(jsonb)",
+    "valid_catalog_descriptor(text,text)",
+    "valid_catalog_metadata(jsonb)",
+  ]);
+});
+
+test("the migrations create no sequence", () => {
+  assert.doesNotMatch(
+    migrationText,
+    /CREATE SEQUENCE|\bserial\b(?![a-z])|\bbigserial\b|GENERATED (ALWAYS|BY DEFAULT) AS IDENTITY/i,
+  );
+});
+
+test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
+  assert.equal(
+    tablePrivilegeStrings(grants).folders,
+    // GitHub #16: a deleted folder moves to the Trash (an UPDATE), never a DELETE.
+    "INSERT,SELECT,UPDATE",
+  );
+  assert.deepEqual(columnPrivilegeStrings(grants), {
+    // DG-301: an item's own sharing version and a grant's role change in place.
+    "asset_access.updated_at": "UPDATE",
+    "asset_access.version": "UPDATE",
+    "asset_grants.role": "UPDATE",
+    "asset_presence.seen_at": "UPDATE",
+    "asset_watches.state": "UPDATE",
+    "asset_watches.updated_at": "UPDATE",
+    "asset_views.duration_s": "UPDATE",
+    "asset_views.last_seen_at": "UPDATE",
+    "comment_entries.body": "UPDATE",
+    "comment_entries.deleted_at": "UPDATE",
+    "comment_entries.edited_at": "UPDATE",
+    "comment_entries.mention_groups": "UPDATE",
+    "comment_entries.mentions": "UPDATE",
+    "comment_entries.picture_id": "UPDATE",
+    "comment_participants.last_read_at": "UPDATE",
+    "comment_participants.muted": "UPDATE",
+    "comment_threads.anchor": "UPDATE",
+    "comment_threads.anchor_label": "UPDATE",
+    "comment_threads.orphaned": "UPDATE",
+    "comment_threads.orphaned_revision_id": "UPDATE",
+    "comment_threads.published_anchor": "UPDATE",
+    "comment_threads.published_anchor_label": "UPDATE",
+    "comment_threads.resolved_at": "UPDATE",
+    "comment_threads.resolved_by": "UPDATE",
+    "comment_threads.resolved_note": "UPDATE",
+    "comment_threads.resolved_revision_id": "UPDATE",
+    "comment_threads.status": "UPDATE",
+    "document_folders.name": "UPDATE",
+    "document_folders.parent_id": "UPDATE",
+    "document_folders.version": "UPDATE",
+    "document_search_text.body_text": "UPDATE",
+    "document_search_text.extracted": "UPDATE",
+    "document_search_text.publication_id": "UPDATE",
+    "document_search_text.revision_id": "UPDATE",
+    "document_search_text.title_text": "UPDATE",
+    "document_search_text.updated_at": "UPDATE",
+    "document_media_items.folder_id": "UPDATE",
+    "document_media_items.name": "UPDATE",
+    "document_media_items.version": "UPDATE",
+    // DG-312: a batch's claim and outcome, an announcement's end, a test's end.
+    "announcement_batches.addressed": "UPDATE",
+    "announcement_batches.attempts": "UPDATE",
+    "announcement_batches.claimed_at": "UPDATE",
+    "announcement_batches.claimed_by": "UPDATE",
+    "announcement_batches.finished_at": "UPDATE",
+    "announcement_batches.reason": "UPDATE",
+    "announcement_batches.skipped": "UPDATE",
+    "announcement_batches.status": "UPDATE",
+    "announcement_tests.status": "UPDATE",
+    "announcements.sent_at": "UPDATE",
+    // DG-319: the end of the one-time project-tag adoption.
+    "tag_adoption_state.adopted_at": "UPDATE",
+    // DG-308: the filing steps of a submission and the filing settings;
+    // DG-309: the fix mark and the fix notice email of a submission.
+    "feedback.attempts": "UPDATE",
+    "feedback.fix_emailed_at": "UPDATE",
+    "feedback.fix_emailed_by": "UPDATE",
+    "feedback.fixed_at": "UPDATE",
+    "feedback.fixed_in_version": "UPDATE",
+    "feedback.github_checked_at": "UPDATE",
+    "feedback.issue_number": "UPDATE",
+    "feedback.issue_requested_at": "UPDATE",
+    "feedback.issue_url": "UPDATE",
+    "feedback.last_error": "UPDATE",
+    "feedback.lease_until": "UPDATE",
+    "feedback.next_attempt_at": "UPDATE",
+    "feedback.repository": "UPDATE",
+    "feedback.screenshot_path": "UPDATE",
+    "feedback.status": "UPDATE",
+    "feedback.updated_at": "UPDATE",
+    "feedback_settings.repository": "UPDATE",
+    "feedback_settings.sealed_token": "UPDATE",
+    "feedback_settings.token_hint": "UPDATE",
+    "feedback_settings.updated_at": "UPDATE",
+    "feedback_settings.updated_by": "UPDATE",
+    "feedback_settings.version": "UPDATE",
+    "folder_grants.role": "UPDATE",
+    "folder_publications.batch_count": "UPDATE",
+    "folder_publications.decision_actor_id": "UPDATE",
+    "folder_publications.decision_at": "UPDATE",
+    "folder_publications.decision_comment": "UPDATE",
+    "folder_publications.failure_at": "UPDATE",
+    "folder_publications.failure_code": "UPDATE",
+    "folder_publications.failure_position": "UPDATE",
+    "folder_publications.folders_done": "UPDATE",
+    "folder_publications.published_count": "UPDATE",
+    "folder_publications.status": "UPDATE",
+    "folder_publications.stopped_actor_id": "UPDATE",
+    "folder_publications.stopped_at": "UPDATE",
+    "folder_publications.version": "UPDATE",
+    "held_directory_tokens.hold_until": "UPDATE",
+    "held_directory_tokens.sealed": "UPDATE",
+    "held_directory_tokens.updated_at": "UPDATE",
+    "login_attempts.expires_at": "UPDATE",
+    "move_previews.expires_at": "UPDATE",
+    "notification_settings.off_events": "UPDATE",
+    "notification_settings.updated_at": "UPDATE",
+    "project_applications.comment": "UPDATE",
+    "project_applications.decided_at": "UPDATE",
+    "project_applications.decided_by": "UPDATE",
+    "project_applications.status": "UPDATE",
+    "search_index_state.backfilled_at": "UPDATE",
+  });
+  assert.throws(() =>
+    parseRuntimeGrants("GRANT TRUNCATE ON public.audit TO atlas_runtime;"),
+  );
+  assert.throws(() =>
+    parseRuntimeGrants("GRANT SELECT ON public.audit TO PUBLIC;"),
+  );
+  assert.throws(() =>
+    parseRuntimeGrants(
+      "GRANT SELECT ON public.audit TO atlas_runtime; GRANT INSERT ON public.audit TO atlas_runtime;",
+    ),
+  );
+});
+
+test("grant files: names, no transaction control, no role switching", async () => {
+  const files = await loadSqlFiles();
+  assert.deepEqual(
+    files.map((f) => f.name),
+    [
+      "10-database-and-schema.sql",
+      "20-runtime-grants.sql",
+      "30-backup-role.sql",
+    ],
+  );
+  for (const file of files) {
+    assert.match(file.name, SQL_FILE_PATTERN);
+    assert.match(file.sha256, /^[a-f0-9]{64}$/);
+    const statements = file.sql
+      .replace(/--.*$/gm, "")
+      .replace(/\$\$[\s\S]*?\$\$/g, "$$$$");
+    assert.doesNotMatch(
+      statements,
+      /^\s*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION|SAVEPOINT|SET ROLE|RESET ROLE|SET SESSION|RESET SESSION|SET LOCAL ROLE)\b/im,
+      file.name,
+    );
+  }
+  assert.deepEqual(
+    (await readdir(SQL_DIRECTORY)).sort(),
+    files.map((f) => f.name),
+  );
+  const dir = await mkdtemp(join(tmpdir(), "atlas-grants-"));
+  try {
+    await writeFile(join(dir, "10-ok.sql"), "SELECT 1;");
+    assert.equal((await loadSqlFiles(dir)).length, 1);
+    await writeFile(join(dir, "README.md"), "notes");
+    await assert.rejects(loadSqlFiles(dir), { code: "sql-directory-invalid" });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  assert.match(
+    await readFile(join(SQL_DIRECTORY, "10-database-and-schema.sql"), "utf8"),
+    /REVOKE CREATE, TEMPORARY ON DATABASE/,
+  );
+});
+
+test("CLI arguments: exactly one explicit phase", () => {
+  assert.deepEqual(parseDbRolesArgs(["--phase", "roles"]), { phase: "roles" });
+  assert.deepEqual(parseDbRolesArgs(["--phase=grants"]), { phase: "grants" });
+  for (const argv of [
+    [],
+    ["--phase"],
+    ["--phase", "all"],
+    ["--phase", "roles", "--phase", "grants"],
+    ["roles"],
+    ["--phase=roles", "--json"],
+  ])
+    assert.throws(() => parseDbRolesArgs(argv), { code: "usage" });
+});
+
+test("environment: explicit URL, loopback-only plain TCP, strong distinct passwords", () => {
+  const strong = (c) => c.repeat(32);
+  const env = {
+    ATLAS_DB_ADMIN_URL:
+      "postgresql://admin:Admin-password-1234567890@db.example.test:5432/postgres",
+    ATLAS_DB_MIGRATOR_PASSWORD: strong("m"),
+    ATLAS_DB_RUNTIME_PASSWORD: strong("r"),
+    ATLAS_DB_BACKUP_PASSWORD: strong("b"),
+  };
+  const config = loadDbRolesEnvironment(env, "roles");
+  assert.equal(config.database, "atlas");
+  assert.equal(config.tls, "verify");
+  assert.deepEqual(
+    Object.keys(config.passwords).sort(),
+    Object.values(ROLES).sort(),
+  );
+  // Grants need no role passwords.
+  assert.deepEqual(
+    loadDbRolesEnvironment(
+      { ATLAS_DB_ADMIN_URL: env.ATLAS_DB_ADMIN_URL },
+      "grants",
+    ).passwords,
+    {},
+  );
+  const refuses = (overrides, codeName, phase = "roles") =>
+    assert.throws(
+      () => loadDbRolesEnvironment({ ...env, ...overrides }, phase),
+      (error) => error instanceof DbRolesError && error.code === codeName,
+    );
+  refuses({ ATLAS_DB_ADMIN_URL: "" }, "admin-url-required");
+  refuses({ ATLAS_DB_ADMIN_URL: "mysql://a:b@h/d" }, "admin-url-invalid");
+  refuses(
+    { ATLAS_DB_ADMIN_URL: `${env.ATLAS_DB_ADMIN_URL}?sslmode=disable` },
+    "admin-url-invalid",
+  );
+  refuses(
+    { ATLAS_DB_ADMIN_URL: "postgresql://admin@h/postgres" },
+    "admin-url-invalid",
+  );
+  refuses(
+    { ATLAS_DB_ADMIN_URL: "postgresql://admin:x@h/" },
+    "admin-url-invalid",
+  );
+  refuses({ ATLAS_DB_ADMIN_TLS: "disable" }, "tls-invalid");
+  refuses({ ATLAS_DB_ADMIN_TLS: "prefer" }, "tls-invalid");
+  refuses({ ATLAS_DB_NAME: "Atlas;DROP" }, "database-name-invalid");
+  refuses({ ATLAS_DB_RUNTIME_PASSWORD: "short" }, "password-invalid");
+  refuses({ ATLAS_DB_RUNTIME_PASSWORD: `${strong("r")}'` }, "password-invalid");
+  refuses({ ATLAS_DB_BACKUP_PASSWORD: strong("r") }, "password-invalid");
+  refuses({ ATLAS_DB_MIGRATOR_PASSWORD: undefined }, "password-invalid");
+  assert.equal(
+    loadDbRolesEnvironment(
+      {
+        ...env,
+        ATLAS_DB_ADMIN_URL:
+          "postgresql://admin:Admin-password-1234567890@127.0.0.1:5432/postgres",
+        ATLAS_DB_ADMIN_TLS: "disable",
+        ATLAS_DB_NAME: "atlas_test_1",
+      },
+      "roles",
+    ).tls,
+    "disable",
+  );
+});
+
+test("SCRAM-SHA-256 verifier: the server's storage format, never the password", () => {
+  const password = "Correct-horse-battery-staple-0123456789";
+  const salt = Buffer.alloc(16, 1);
+  const verifier = scramVerifier(password, { salt });
+  assert.equal(verifier, scramVerifier(password, { salt }));
+  assert.match(
+    verifier,
+    /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=$/,
+  );
+  assert.ok(!verifier.includes(password));
+  assert.notEqual(scramVerifier(password), scramVerifier(password));
+  assert.throws(() => scramVerifier("short"), { code: "password-invalid" });
+});

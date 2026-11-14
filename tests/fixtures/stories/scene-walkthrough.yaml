@@ -1,0 +1,51 @@
+# RS-26 study 5: a self-contained diagram with an explicit walkthrough (no catalog references),
+# the diagram scene of the study's spike. Four steps with ids, targets on nodes and flows, and
+# callouts, so each beat lights a different part and the camera has somewhere to go.
+diagram: "1"
+title: Two paths into the engine
+description: A question reaches the analytics engine either from the app or from an assistant.
+direction: LR
+
+nodes:
+  - id: user
+    title: Analyst
+  - id: app
+    title: Analytics app
+  - id: assistant
+    title: Assistant
+  - id: gateway
+    title: API gateway
+  - id: engine
+    title: Analytics engine
+  - id: store
+    title: Data store
+
+flows:
+  - user -> app: { label: Asks, kind: request }
+  - user -> assistant: { label: Chats, kind: request }
+  - app -> gateway: { label: Query, kind: request }
+  - assistant -> gateway: { label: Tool call, kind: request }
+  - gateway -> engine: { label: Evaluate, kind: request }
+  - engine -> store: { label: Read, kind: data }
+
+story:
+  steps:
+    - title: Two ways in
+      id: st-ways
+      targets: [user, app, assistant]
+      text: The analyst asks in the **app** or chats with the **assistant**.
+    - title: The app path
+      id: st-app
+      targets: ["user -> app", "app -> gateway"]
+      text: The app sends the question to the gateway as a query.
+      callouts: [{ at: app, text: Selections travel with the query }]
+    - title: The assistant path
+      id: st-asst
+      targets: ["user -> assistant", "assistant -> gateway"]
+      text: The assistant turns the chat into a tool call.
+      callouts: [{ at: assistant, text: Tool call, not free text }]
+    - title: One engine answers
+      id: st-engine
+      targets: ["gateway -> engine", "engine -> store"]
+      text: Both paths end in the same engine, which reads the store.
+      callouts: [{ at: engine, text: Same answer either way }]

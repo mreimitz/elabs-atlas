@@ -1,0 +1,117 @@
+profile: marketecture
+schemaVersion: 1
+lens: visual
+title: Marketecture
+fidelity: approximate
+source: Atlas semantic token conventions
+ground:
+  fill: var(--background)
+  followTheme: true
+typography:
+  text: var(--foreground)
+  muted: var(--muted-foreground)
+  family: inherit
+  emphasis: weight
+roles:
+  hero:
+    fill: var(--primary)
+    text: var(--primary-foreground)
+    stroke: transparent
+  other:
+    fill: var(--card)
+    text: var(--foreground)
+    stroke: var(--border)
+  generic:
+    fill: var(--card)
+    text: var(--foreground)
+    stroke: var(--border)
+  sub:
+    fill: none
+    text: var(--foreground)
+    stroke: var(--foreground)
+  zone:
+    fill: var(--surface-muted)
+    text: var(--muted-foreground)
+    stroke: transparent
+owners:
+  customer:
+    fill: var(--surface-muted)
+    text: var(--foreground)
+    stroke: var(--border)
+  saas:
+    fill: var(--card)
+    text: var(--foreground)
+    stroke: var(--border)
+  hosted:
+    fill: var(--background)
+    text: var(--foreground)
+    stroke: var(--border-strong)
+  partner:
+    fill: var(--background)
+    text: var(--foreground)
+    stroke: var(--border-strong)
+  unowned:
+    fill: var(--background)
+    text: var(--foreground)
+    stroke: var(--border-strong)
+zones:
+  radius: 6
+  accentHeight: 4
+  accents:
+    vendor-cloud: var(--primary)
+    sources: var(--muted-foreground)
+    customer-managed: var(--muted-foreground)
+    customer-vpc: var(--muted-foreground)
+    targets: var(--muted-foreground)
+boxes:
+  anatomy: capability-list
+  title:
+    weight: 700
+    align: center
+  items:
+    icon: semantic
+    bullet: ring
+pills:
+  enabled: true
+  fill: var(--secondary)
+  text: var(--secondary-foreground)
+  vocabulary:
+    - landing
+    - storage
+    - mirror
+    - transform
+    - elt
+    - replication
+    - quality
+  fromTags:
+    object-storage: storage
+    etl: transform
+    cdc: replication
+flows:
+  data:
+    stroke: var(--foreground)
+    width: 1
+    dash: none
+    marker: arrow
+  control:
+    stroke: var(--foreground)
+    width: 1
+    dash: 6 5
+    marker: arrow
+  routing: orthogonal
+  arrowheads: both-when-bidirectional
+layout:
+  direction: LR
+  controlPlane: top
+  lanes:
+    - sources
+    - customer-managed
+    - customer-vpc
+    - targets
+  grid: 8
+forbid:
+  - per-node-colour
+  - accent-as-fill
+  - diagonal-edges
+  - coloured-arrows
+  - new-pill-labels

@@ -1,0 +1,96 @@
+{
+  "story": "off",
+  "title": "Off-route",
+  "revisionId": "off-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-open",
+      "status": "ok",
+      "type": "slide",
+      "title": "Opening",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "off",
+      "revisionId": "off-r1"
+    },
+    {
+      "id": "s-close",
+      "status": "ok",
+      "type": "slide",
+      "title": "Close",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "off",
+      "revisionId": "off-r1"
+    },
+    {
+      "id": "in-x/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-x/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    }
+  ],
+  "sections": [
+    {
+      "id": "in-x",
+      "status": "ok",
+      "title": "Governance (off the route)",
+      "parent": null,
+      "scenes": [
+        "in-x/s-why",
+        "in-x/s-how"
+      ],
+      "details": [],
+      "complete": "s-close",
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    }
+  ],
+  "routes": [
+    {
+      "id": "rt-short",
+      "title": "Short",
+      "default": true,
+      "stops": [
+        "s-open",
+        "s-close"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cn-jump",
+      "from": "s-open",
+      "to": "in-x/s-why",
+      "meaning": "goto",
+      "label": "Straight to governance",
+      "via": null
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "exit-unmapped",
+      "key": "in-x",
+      "exit": "deep"
+    }
+  ]
+}

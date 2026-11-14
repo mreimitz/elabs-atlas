@@ -1,0 +1,4 @@
+diagram: "1"
+nodes: [{id: one}]
+flows: ["one -> missing"]
+# Semantically invalid drafts are retained too.

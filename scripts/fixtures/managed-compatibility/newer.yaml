@@ -1,0 +1,4 @@
+# Newer authoring tool: never downgrade or normalize this file.
+diagram: "99"
+futureFeature: {arbitrary: ["unknown", "東京"]}
+nodes: [{id: future}]

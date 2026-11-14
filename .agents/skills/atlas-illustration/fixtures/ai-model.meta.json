@@ -1,0 +1,104 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "Documents feeding an AI model that answers",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 478,
+    "height": 305
+  },
+  "viewBox": [-239, -80, 478, 305],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/ai-model.mjs",
+  "slots": {
+    "accent": ["model"],
+    "label": ["model-label"]
+  },
+  "hover": {
+    "float": ["scene"],
+    "lift": ["doc-1", "doc-2", "doc-3", "inputs", "input", "model", "answer"]
+  },
+  "parts": [
+    {
+      "id": "scene-grid",
+      "role": "decor"
+    },
+    {
+      "id": "scene",
+      "role": "group",
+      "hover": "float",
+      "axis": "z",
+      "box": [16, 0, 16, 192, 176, 112]
+    },
+    {
+      "id": "doc-1",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [16, 16, 16, 48, 48, 32]
+    },
+    {
+      "id": "doc-2",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [16, 80, 16, 48, 112, 32]
+    },
+    {
+      "id": "doc-3",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [16, 144, 16, 48, 176, 32]
+    },
+    {
+      "id": "inputs",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [44, 28, 20, 84, 164, 28]
+    },
+    {
+      "id": "input",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [44, 92, 20, 100, 100, 28]
+    },
+    {
+      "id": "model",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [80, 54.43, 16, 176, 137.57, 48]
+    },
+    {
+      "id": "answer",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [96, 0, 80, 192, 4, 112]
+    },
+    {
+      "id": "model-label",
+      "role": "label",
+      "slot": "label",
+      "for": "model"
+    }
+  ]
+}

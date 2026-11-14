@@ -1,0 +1,78 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "The delivery cycle of plan, build, ship and learn",
+  "family": "archetype",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 546,
+    "height": 338
+  },
+  "viewBox": [-17, -9, 546, 338],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/cycle-ring.mjs",
+  "slots": {
+    "label": ["centre"],
+    "accent": ["stage-3"]
+  },
+  "hover": {
+    "tint": ["stage-1", "stage-2", "stage-3", "stage-4"]
+  },
+  "parts": [
+    {
+      "id": "centre",
+      "role": "label",
+      "slot": "label"
+    },
+    {
+      "id": "stage-1",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "next-1",
+      "role": "connector"
+    },
+    {
+      "id": "stage-2",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "next-2",
+      "role": "connector"
+    },
+    {
+      "id": "stage-3",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "next-3",
+      "role": "connector"
+    },
+    {
+      "id": "stage-4",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "next-4",
+      "role": "connector"
+    }
+  ],
+  "motion": {
+    "mode": "step",
+    "clock": {
+      "fast": 160,
+      "step": 480,
+      "hold": 720
+    },
+    "steps": [["stage-1"], ["stage-2"], ["stage-3"], ["stage-4"]]
+  }
+}

@@ -1,0 +1,4 @@
+# Probe: a dialect no version of Atlas reads.
+diagram: "99"
+nodes:
+  - id: api

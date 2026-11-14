@@ -1,0 +1,5 @@
+# Probe: a root kind in a v0 file.
+diagram: "0"
+kind: architecture
+nodes:
+  - id: api

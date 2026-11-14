@@ -1,0 +1,18 @@
+{
+  "description": "Gate 4 on an authored route: only the route's stops change.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "moveStop",
+      "route": "rt-tech",
+      "stop": "sc-demo",
+      "to": 1
+    }
+  ],
+  "after": "tests/fixtures/story-ops/gate4-reorder-route.after.md",
+  "previews": [
+    "Route \"Technical\" (rt-tech): \"The live app\" (sc-demo) moves from stop 3 to stop 2 (after \"A minimal mixed story\" (s-open), before \"The architecture\" (sc-arch)). Before: \"A minimal mixed story\" (s-open) → \"The architecture\" (sc-arch) → \"The live app\" (sc-demo) → \"Thank you\" (s-end). After: \"A minimal mixed story\" (s-open) → \"The live app\" (sc-demo) → \"The architecture\" (sc-arch) → \"Thank you\" (s-end). Connections are unchanged."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

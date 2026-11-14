@@ -1,0 +1,17 @@
+{
+  "description": "Remove a scene and keep its connection: the story stage reports the dangling end as L-402.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "removeScene",
+      "id": "sc-detail",
+      "connections": "keep"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-remove-dangling.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [
+    "L-402"
+  ],
+  "repeat": "unknown-scene"
+}

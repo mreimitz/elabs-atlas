@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-406",
+    "severity": "error",
+    "stage": "story",
+    "message": "Route rt-main: stop s-gone is not a scene, section or section instance of this story.",
+    "line": 11,
+    "routeId": "rt-main",
+    "repair": "Name a scene, section or section instance of this story, or remove the stop."
+  }
+]

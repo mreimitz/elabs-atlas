@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: A star schema
+arrangement: star
+center: fact_sales
+detail: keys
+entities:
+  - name: fact_sales
+    columns: [date_id int fk, product_id int fk, store_id int fk, amount numeric]
+  - name: dim_date
+    columns: [id int pk, day date]
+  - name: dim_product
+    columns: [id int pk, name text]
+  - name: dim_store
+    columns: [id int pk, city text]
+relations:
+  - fact_sales.date_id -> dim_date.id
+  - fact_sales.product_id -> dim_product.id
+  - fact_sales.store_id -> dim_store.id

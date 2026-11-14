@@ -1,0 +1,15 @@
+{
+  "description": "Set a native scene's reader explanation: one line added after its entry keys.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneExplanation",
+      "id": "sc-demo",
+      "explanation": "Try the app the way a sales lead would."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-explanation.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

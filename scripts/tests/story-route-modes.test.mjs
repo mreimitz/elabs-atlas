@@ -1,0 +1,1457 @@
+/**
+ * DG-291, DG-292, DG-296: the hosted story route (`src/story-player/page/story-route.tsx`) with
+ * the app's mode surfaces (`HOSTED_STORY_MODES`, `story-modes.tsx`), mounted in jsdom over a
+ * stubbed `fetch`, as `src/app.tsx` mounts it. The manifest's scenes are placeholders, so the
+ * scene sources read nothing and every scene draws the placeholder card.
+ *
+ * - `#story/<id>/<scene>&present` shows the presenter view (not the story page's own strip),
+ *   reads the manifest with `mode=present`, and "Open audience window" opens
+ *   `#story/<id>&present=audience` on the same origin with `noopener`; "Review follow-up" goes
+ *   to the hosted save (its first read is the Personal area).
+ * - `#story/<id>&present=audience` shows the audience window over its own `mode=explore` read
+ *   (no presenter notes), and its own "unavailable" state when that read is refused.
+ * - `#story/<id>` shows the Explore opening; `#story/<id>/<scene>` the Explore scene with one
+ *   control strip.
+ */
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+  pretendToBeVisual: true,
+  url: "http://localhost/",
+});
+const { window } = dom;
+for (const key of Object.getOwnPropertyNames(window)) {
+  if (key in globalThis) continue;
+  try {
+    globalThis[key] = window[key];
+  } catch {
+    // A read-only global Node already owns.
+  }
+}
+globalThis.window = window;
+globalThis.document = window.document;
+globalThis.HTMLElement = window.HTMLElement;
+globalThis.Element = window.Element;
+globalThis.Node = window.Node;
+globalThis.Event = window.Event;
+globalThis.CustomEvent = window.CustomEvent;
+globalThis.KeyboardEvent = window.KeyboardEvent;
+// Shared resize handles attach DOM listeners with an abort signal from the same realm.
+globalThis.AbortController = window.AbortController;
+globalThis.AbortSignal = window.AbortSignal;
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.CSS ??= {
+  escape: (value) => value.replace(/["\\]/g, "\\$&"),
+  supports: () => false,
+};
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+// jsdom has no IntersectionObserver; nothing here comes near the viewport, so the Explore
+// opening's scene pictures stay unasked (a browser asks the thumbnail service once they do).
+globalThis.IntersectionObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.matchMedia = () => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+  addListener() {},
+  removeListener() {},
+});
+globalThis.matchMedia = window.matchMedia;
+window.HTMLElement.prototype.scrollIntoView ??= () => undefined;
+// Node's BroadcastChannel dispatches a Node `MessageEvent`, which jsdom's `Event` global
+// rejects; this stand-in delivers to every other channel of the same name, asynchronously and
+// cloned, as the browser does between a presenter tab and its audience window.
+const channels = new Map();
+/** Every message posted on a channel, in order. */
+const posted = [];
+class SameContextChannel {
+  constructor(name) {
+    this.name = name;
+    this.onmessage = null;
+    if (!channels.has(name)) channels.set(name, new Set());
+    channels.get(name).add(this);
+  }
+  postMessage(message) {
+    posted.push(message);
+    for (const other of channels.get(this.name) ?? []) {
+      if (other === this) continue;
+      const data = structuredClone(message);
+      setTimeout(() => other.onmessage?.({ data }), 0);
+    }
+  }
+  close() {
+    channels.get(this.name)?.delete(this);
+  }
+}
+globalThis.BroadcastChannel = window.BroadcastChannel = SameContextChannel;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const {
+  act,
+  createElement: h,
+  useEffect,
+  useState,
+  StrictMode,
+} = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { ssrTestServer } = await import("./helpers/vite-server.mjs");
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+// Vite cannot transform a stylesheet here: a `.css` import loads as an empty module.
+const noCss = {
+  name: "story-route-modes-no-css",
+  enforce: "pre",
+  resolveId: (id) => (id.endsWith(".css") ? "\0story-route-modes-css" : null),
+  load: (id) =>
+    id === "\0story-route-modes-css" ? "export default '';" : null,
+};
+// A server that stays open: "Review follow-up" imports the hosted save on demand.
+const server = await ssrTestServer(root, { plugins: [noCss] });
+after(() => server.close());
+const { StoryRoute, HOSTED_STORY_MODES, GateSessionProvider, useStudioHref } =
+  await server.ssrLoadModule(
+    "/scripts/tests/helpers/story-route-modes-entry.ts",
+  );
+const { documentBody, managedSession } =
+  await import("./helpers/managed-ui-fixtures.mjs");
+const { ThemeProvider } = await import("@elabs-ai/components-tokens");
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const SESSION = "33333333-3333-4333-8333-333333333333";
+const UUID_PATTERN =
+  "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+const { newPresentationSession } = await server.ssrLoadModule(
+  "/src/story-player/present/session-identity.ts",
+);
+/** A second story, for the studio read's per-story answer. */
+const OTHER = "22222222-2222-4222-8222-222222222222";
+const MANIFEST = {
+  story: ID,
+  title: "A story",
+  revisionId: "rev-1",
+  scenes: [
+    { id: "s-a", status: "restricted", fallback: "First scene text" },
+    { id: "s-b", status: "restricted", fallback: "Second scene text" },
+  ],
+  routes: [
+    { id: "rt-main", title: "Main", default: true, stops: ["s-a", "s-b"] },
+  ],
+  connections: [],
+  sections: [],
+};
+
+/** The manifest route answers `answer(address)`; the Personal area is refused (403). */
+let answer = () => ({ status: 200, body: MANIFEST });
+const reads = [];
+const others = [];
+/** The story's document read (the author read), when a test answers it; else refused. */
+let documentAnswer = null;
+const documentReads = [];
+globalThis.fetch = window.fetch = async (url, init = {}) => {
+  const address = String(url);
+  const json = (status, body) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  if (address.startsWith(`/api/v1/stories/${ID}/manifest`)) {
+    reads.push(address);
+    const { status, body } = answer(address);
+    return json(status, body);
+  }
+  if (
+    (address === `/api/v1/documents/${ID}` ||
+      address === `/api/v1/documents/${OTHER}`) &&
+    documentAnswer
+  ) {
+    documentReads.push(address);
+    const { status, body } = documentAnswer();
+    const response = json(
+      status,
+      address.endsWith(OTHER) && body?.id ? { ...body, id: OTHER } : body,
+    );
+    response.headers.set("ETag", '"4"');
+    return response;
+  }
+  others.push(`${init.method ?? "GET"} ${address}`);
+  return json(403, {
+    error: { code: "forbidden", message: "Not in this test." },
+  });
+};
+
+const tick = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+async function until(ready, what) {
+  for (let turn = 0; turn < 200; turn++) {
+    if (ready()) return;
+    await tick();
+  }
+  assert.fail(`never reached: ${what}`);
+}
+const $ = (selector) => document.querySelector(selector);
+const click = (element) =>
+  act(async () =>
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
+  );
+
+/**
+ * The app's story case (`src/app.tsx`): the route follows the hash (`present` from the route
+ * grammar), and Present or Rehearse mounts apart from the shell's Explore, so leaving either
+ * for `#story/<id>` mounts Explore afresh. `fixed` keeps the first route (a second window).
+ */
+function AppStory({ route, fixed }) {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    if (fixed) return undefined;
+    const on = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, [fixed]);
+  const parts = hash.replace(/^#/, "").split("&").slice(1);
+  const present = parts.some(
+    (p) => p === "present" || p.startsWith("present="),
+  );
+  const now = fixed ? route : present ? { present: true } : {};
+  const full = Boolean(now.present) || parts.includes("rehearse");
+  return h(StoryRoute, {
+    key: full ? "full" : "shell",
+    route: { kind: "story", id: ID, ...now },
+    modes: HOSTED_STORY_MODES,
+  });
+}
+
+/** Mounts the hosted route at `hash` as the app does; `unmount` removes it all. */
+async function render(hash, route, { fixed = false, session = null } = {}) {
+  window.sessionStorage.clear();
+  reads.length = 0;
+  others.length = 0;
+  documentReads.length = 0;
+  window.history.replaceState(null, "", hash);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  await act(async () =>
+    tree.render(
+      h(
+        GateSessionProvider,
+        { value: session },
+        h(
+          ThemeProvider,
+          { storageKey: null, motionStorageKey: null },
+          h(AppStory, { route, fixed }),
+        ),
+      ),
+    ),
+  );
+  return {
+    host,
+    async unmount() {
+      await act(async () => tree.unmount());
+      host.remove();
+    },
+  };
+}
+
+test("&present shows the presenter view, opens the audience window and reaches the hosted follow-up save", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const opened = [];
+  const open = window.open;
+  window.open = (...args) => {
+    opened.push(args);
+    return null;
+  };
+  const page = await render(`#story/${ID}/s-a&present`, {
+    at: "s-a",
+    present: true,
+  });
+  try {
+    await until(
+      () =>
+        $(
+          '[data-slot="story-page"][data-story-mode="present"][data-story-ready="true"]',
+        ) && $('[data-slot="presenter-view"][data-scene="s-a"]'),
+      "the presenter view on scene A",
+    );
+    assert.equal(reads.length, 1);
+    assert.match(reads[0], /[?&]mode=present\b/);
+    assert.equal(
+      $('[data-slot="story-control-strip"]'),
+      null,
+      "Present draws no reader strip",
+    );
+
+    await click($('[data-present-control="open-audience"]'));
+    assert.equal(opened.length, 1);
+    const instance = new URLSearchParams(
+      window.location.hash.split("&").slice(1).join("&"),
+    ).get("session");
+    assert.match(instance, new RegExp(`^${UUID_PATTERN}$`));
+    assert.equal(
+      opened[0][0],
+      `http://localhost/#story/${ID}&present=audience&session=${instance}&view=publication-live&revision=rev-1`,
+    );
+    assert.equal(opened[0][2], "noopener");
+
+    await click($('[data-present-control="continue"]'));
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
+      "the presenter view on scene B",
+    );
+    assert.equal(
+      window.location.hash,
+      `#story/${ID}/s-b&present&view=publication-live&revision=rev-1&session=${instance}`,
+    );
+
+    const review = $('[data-story-follow-up="review"]');
+    assert.ok(review && !review.disabled, "Review follow-up is offered");
+    await click(review);
+    await until(
+      () => others.some((r) => r.startsWith("GET /api/v1/personal")),
+      "the hosted save reading the Personal root",
+    );
+  } finally {
+    window.open = open;
+    await page.unmount();
+  }
+});
+
+test("&present=audience shows the audience window over a notes-free read", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(
+    `#story/${ID}&present=audience&session=${SESSION}`,
+    {
+      present: true,
+    },
+  );
+  try {
+    await until(
+      () => $('[data-slot="audience-window"]'),
+      "the audience window",
+    );
+    assert.equal(reads.length, 1);
+    assert.match(reads[0], /[?&]mode=explore\b/);
+    assert.equal($('[data-slot="presenter-view"]'), null);
+    assert.equal($('[data-slot^="present-"]'), null);
+    assert.equal($('[data-slot="story-control-strip"]'), null);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("an audience window that may not read the story shows its unavailable state", async () => {
+  answer = () => ({
+    status: 403,
+    body: { error: { code: "forbidden", message: "No." } },
+  });
+  const page = await render(
+    `#story/${ID}&present=audience&session=${SESSION}`,
+    {
+      present: true,
+    },
+  );
+  try {
+    await until(
+      () => $('[data-slot="audience-window"] [role="alert"]'),
+      "the audience window's unavailable state",
+    );
+    assert.equal($('[data-slot="story-route"]'), null);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("without present the route shows Explore: the opening, then a deep link's scene", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  let page = await render(`#story/${ID}`, {});
+  try {
+    await until(
+      () => $('[data-slot="explore-opening"] [data-explore="start"]'),
+      "the Explore opening",
+    );
+    assert.match(reads[0], /[?&]mode=explore\b/);
+    assert.ok($('[data-slot="story-page"][data-story-mode="explore"]'));
+    // Restricted scene cards expose no thumbnail request or source title. The complete route
+    // remains inspectable as neutral placeholders before playback.
+    assert.equal(
+      document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
+      0,
+    );
+    assert.equal(
+      document.querySelectorAll(
+        'ol[aria-label="Scenes on this route"] [data-slot="storyline-scene"]',
+      ).length,
+      2,
+    );
+    assert.ok(!others.some((address) => address.includes("thumbnail")));
+  } finally {
+    await page.unmount();
+  }
+  page = await render(`#story/${ID}/s-b`, { at: "s-b" });
+  try {
+    await until(
+      () =>
+        $('[data-slot="explore-scene"][data-scene="s-b"]') &&
+        $('[data-slot="story-page"][data-story-ready="true"]'),
+      "the Explore scene B",
+    );
+    assert.equal(
+      document.querySelectorAll('[data-slot="story-control-strip"]').length,
+      1,
+      "one control strip: Explore's own",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+/** Two readable slides: scene A carries notes with raw HTML, scene B none. */
+const PAYLOAD = '<img src="x" onerror="window.notesRan=1">';
+const READABLE = {
+  ...MANIFEST,
+  scenes: [
+    {
+      id: "s-a",
+      status: "ok",
+      type: "slide",
+      title: "Alpha scene",
+      notes: `Say **this first**.\n\n${PAYLOAD}<script>window.notesRan=1</script>`,
+      capabilities: ["show"],
+      documentId: ID,
+      revisionId: "rev-1",
+    },
+    {
+      id: "s-b",
+      status: "ok",
+      type: "slide",
+      title: "Beta scene",
+      capabilities: ["show"],
+      documentId: ID,
+      revisionId: "rev-1",
+    },
+  ],
+};
+
+test("presenter notes use the story text renderer: emphasis is drawn, raw HTML stays text", async () => {
+  answer = () => ({ status: 200, body: READABLE });
+  delete window.notesRan;
+  const page = await render(`#story/${ID}/s-a&present`, {
+    at: "s-a",
+    present: true,
+  });
+  try {
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-a"]'),
+      "the presenter view on scene A",
+    );
+    const notes = $('[data-slot="present-notes"]');
+    assert.equal(notes.querySelector("strong")?.textContent, "this first");
+    assert.equal(notes.querySelector("img, script"), null);
+    assert.ok(notes.textContent.includes(PAYLOAD), "the HTML shows as text");
+    await tick();
+    assert.equal(window.notesRan, undefined);
+
+    await click($('[data-present-control="continue"]'));
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
+      "the presenter view on scene B",
+    );
+    assert.equal(
+      $('[data-slot="present-notes"]').textContent.trim(),
+      "No notes for this scene",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("End story ends the audience on its ending card, keeps the session for Review follow-up beside Close in the ending sheet, and Close returns to the story page", async () => {
+  answer = () => ({ status: 200, body: READABLE });
+  const instance = newPresentationSession(ID);
+  const audience = await render(
+    `#story/${ID}&present=audience&session=${instance}`,
+    { present: true },
+    { fixed: true },
+  );
+  const presenter = await render(
+    `#story/${ID}/s-a&present&session=${instance}`,
+    {
+      at: "s-a",
+      present: true,
+    },
+  );
+  try {
+    await until(
+      () =>
+        $('[data-slot="presenter-view"][data-scene="s-a"]') &&
+        $('[data-slot="audience-window"]'),
+      "the presenter view and the audience window",
+    );
+    await click($('[data-present-control="continue"]'));
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
+      "the presenter view on scene B",
+    );
+
+    const before = window.history.length;
+    await click($('[data-present-control="end"]'));
+    await until(
+      () => audience.host.querySelector('[data-slot="audience-ending"]'),
+      "the audience's ending card",
+    );
+    // The ended state is the same session: still mounted, still on Present.
+    assert.ok(presenter.host.querySelector('[data-slot="presenter-view"]'));
+    assert.equal(
+      window.location.hash,
+      `#story/${ID}/s-b&present&view=publication-live&revision=rev-1&session=${instance}`,
+    );
+    assert.equal(window.history.length, before);
+    // The end control now reads Close, beside Review follow-up, in the ending group that is
+    // a sheet at the foot of a phone screen (one copy of each control, the same session).
+    const close = $('[data-present-control="end"]');
+    assert.equal(close.getAttribute("aria-label"), "Close");
+    const ending = $('[data-slot="present-ending"][data-ended]');
+    assert.ok(ending, "the ending group");
+    assert.equal(ending.getAttribute("role"), "group");
+    assert.equal(
+      document.getElementById(ending.getAttribute("aria-labelledby"))
+        ?.textContent,
+      "End of story",
+    );
+    assert.ok(ending.contains(close));
+    // Wide screens: the panel says "End of story", not a next action or a scene position.
+    assert.equal($('[data-slot="present-next"]').textContent, "End of story");
+    assert.doesNotMatch(
+      $('[data-slot="presenter-view"]').textContent,
+      /Next:|Scene \d+ of \d+/,
+    );
+    assert.equal($('[data-slot="present-position"]'), null);
+    assert.ok(ending.contains($('[data-story-follow-up="review"]')));
+    for (const sheet of ["max-sm:fixed", "max-sm:bottom-0", "max-sm:inset-x-0"])
+      assert.ok(ending.className.split(" ").includes(sheet), sheet);
+    assert.equal(
+      document.querySelectorAll('[data-present-control="end"]').length,
+      1,
+    );
+    assert.equal(
+      document.querySelectorAll('[data-story-follow-up="review"]').length,
+      1,
+    );
+
+    // Review follow-up reads the whole session's coverage (the save is refused here, so the
+    // draft is shown).
+    await click($('[data-story-follow-up="review"]'));
+    await until(
+      () => $('[data-story-follow-up="draft"]'),
+      "the follow-up draft",
+    );
+    const draft = $('[data-story-follow-up="draft"]').value;
+    // DG-296: the follow-up embeds each covered scene live, by id, not its title.
+    assert.match(draft, /::scene\{ref=ws\/[^ ]+ scene=s-a\}/);
+    assert.match(draft, /::scene\{ref=ws\/[^ ]+ scene=s-b\}/);
+    await act(async () =>
+      document.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+
+    // Close.
+    assert.equal(
+      $('[data-present-control="end"]').getAttribute("aria-label"),
+      "Close",
+    );
+    await click($('[data-present-control="end"]'));
+    assert.equal(window.location.hash, `#story/${ID}&view=publication-live`);
+    assert.equal(window.history.length, before + 1, "a history entry");
+    await until(
+      () =>
+        $(
+          '[data-slot="story-page"][data-story-mode="explore"] [data-slot="explore-opening"]',
+        ),
+      "the story page's Explore opening",
+    );
+    assert.equal(window.location.hash, `#story/${ID}&view=publication-live`);
+    // Both windows share this test's one location, so the audience page here follows the hash
+    // too; in the browser it does not. What keeps it on its ending card is that, after "end",
+    // the presenter sends nothing that moves it (only a `state` frame leaves the ending).
+    const after = posted.slice(posted.findIndex((m) => m.type === "end") + 1);
+    assert.deepEqual(
+      after.filter((m) => m.type === "state" || m.type === "claim"),
+      [],
+    );
+  } finally {
+    await presenter.unmount();
+    await audience.unmount();
+  }
+});
+
+test("a presenter route that sees Close before the app does opens no new presenter session", async () => {
+  // In a browser the route's own hash listener can run before the app re-renders (seen in
+  // Chromium): the route must not reopen Present at `#story/<id>` and write `&present` back.
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(
+    `#story/${ID}/s-a&present`,
+    { at: "s-a", present: true },
+    { fixed: true },
+  );
+  try {
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-a"]'),
+      "the presenter view on scene A",
+    );
+    await click($('[data-present-control="end"]'));
+    await click($('[data-present-control="end"]'));
+    for (let turn = 0; turn < 20; turn++) await tick();
+    assert.equal(window.location.hash, `#story/${ID}&view=publication-live`);
+    assert.equal($('[data-slot="presenter-view"]'), null);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("&rehearse opens the presenter view without an audience window, reads only the manifest, and ending returns to the story page", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(`#story/${ID}&rehearse`, {});
+  try {
+    await until(
+      () =>
+        $('[data-slot="presenter-view"][data-rehearse][data-scene="s-a"]') &&
+        $('[data-slot="story-page"][data-story-ready="true"]'),
+      "the rehearsal on scene A",
+    );
+    assert.match(reads[0], /[?&]mode=present\b/);
+    assert.equal($('[data-present-control="open-audience"]'), null);
+    await click($('[data-present-control="continue"]'));
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
+      "the rehearsal on scene B",
+    );
+    assert.ok(window.location.hash.endsWith(`/s-b&rehearse`));
+    // The rehearsal's whole server trace: the manifest reads Present makes, nothing else.
+    assert.deepEqual(others, [], "no request beyond the manifest");
+    for (const read of reads) assert.ok(read.includes("mode=present"));
+    const before = window.history.length;
+    await click($('[data-present-control="end"]'));
+    assert.equal(window.location.hash, `#story/${ID}`);
+    assert.equal(window.history.length, before + 1);
+    await until(
+      () =>
+        $(
+          '[data-slot="story-page"][data-story-mode="explore"] [data-slot="explore-opening"]',
+        ),
+      "the story page's Explore opening",
+    );
+    assert.equal(window.location.hash, `#story/${ID}`);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("Explore's bar offers Present and the story menu's Present and Rehearse at the current scene", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(`#story/${ID}/s-b`, { at: "s-b" });
+  try {
+    await until(
+      () => $('[data-slot="explore-scene"][data-scene="s-b"]'),
+      "the Explore scene B",
+    );
+    const present = $('[data-story-action="present"]');
+    assert.equal(present.textContent, "Present");
+    assert.equal(present.disabled, false);
+    await click(present);
+    assert.match(
+      window.location.hash,
+      new RegExp(
+        `^#story/${ID}/s-b&present&launch=\\d+&view=publication-live&revision=rev-1&session=${UUID_PATTERN}$`,
+      ),
+    );
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
+      "Present on the scene Explore showed",
+    );
+
+    window.location.hash = `#story/${ID}/s-b`;
+    await until(
+      () =>
+        $('[data-slot="explore-scene"][data-scene="s-b"]') &&
+        $('[data-story-action="menu"]'),
+      "Explore on scene B again",
+    );
+    const menu = $('[data-story-action="menu"]');
+    await act(async () => {
+      menu.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    await until(() => $('[data-story-menu="rehearse"]'), "the story menu");
+    assert.ok($('[data-story-menu="present"]'));
+    await click($('[data-story-menu="rehearse"]'));
+    assert.match(
+      window.location.hash,
+      new RegExp(
+        `^#story/${ID}/s-b&rehearse&launch=\\d+&view=publication-live&revision=rev-1$`,
+      ),
+    );
+    await until(
+      () => $('[data-slot="presenter-view"][data-rehearse][data-scene="s-b"]'),
+      "Rehearse on the scene Explore showed",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+/** Mounts Explore for `session` with the document read answering `doc`; waits for that read. */
+async function exploreWithDocument(session, doc, manifest = MANIFEST) {
+  answer = () => ({ status: 200, body: manifest });
+  documentAnswer = doc;
+  const page = await render(`#story/${ID}`, {}, { session });
+  try {
+    await until(() => $('[data-story-action="present"]'), "the story page bar");
+    await until(() => documentReads.length === 1, "the story's document read");
+    for (let turn = 0; turn < 5; turn++) await tick();
+  } catch (error) {
+    // A failed wait still unmounts: a live Explore session would keep the run open.
+    documentAnswer = null;
+    await page.unmount();
+    throw error;
+  }
+  return page;
+}
+const storyDocument = (extra = {}) => ({
+  status: 200,
+  body: documentBody({ id: ID, kind: "story", title: "A story", ...extra }),
+});
+
+test("Open in studio shows on the story page bar when the person's own document read says they may edit", async () => {
+  const page = await exploreWithDocument(managedSession(), () =>
+    storyDocument(),
+  );
+  try {
+    await until(() => $('[data-story-action="studio"]'), "Open in studio");
+    const studio = $('[data-story-action="studio"]');
+    assert.equal(studio.tagName, "A");
+    assert.equal(studio.getAttribute("href"), `#m/doc/${ID}&edit-story`);
+    assert.equal(studio.textContent, "Edit story");
+    assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("Open in studio stays away for a reader: canEdit false, a refused read, or a session that refuses writing", async () => {
+  const cases = [
+    [
+      "canEdit: false",
+      managedSession(),
+      () => storyDocument({ canEdit: false }),
+    ],
+    [
+      "a publication reader (404)",
+      managedSession(),
+      () => ({
+        status: 404,
+        body: { error: { code: "not_found", message: "Not found." } },
+      }),
+    ],
+    [
+      "document.write refused",
+      managedSession({
+        "document.write": { allowed: false, reason: "read_only" },
+      }),
+      () => storyDocument(),
+    ],
+  ];
+  for (const [what, session, doc] of cases) {
+    const page = await exploreWithDocument(session, doc);
+    try {
+      // A Boolean: a failed assertion that prints a jsdom element can run for minutes.
+      assert.equal(Boolean($('[data-story-action="studio"]')), false, what);
+      assert.ok($('[data-story-action="present"]'), what);
+    } finally {
+      documentAnswer = null;
+      await page.unmount();
+    }
+  }
+  // Without a hosted session nothing is read and nothing is offered.
+  documentAnswer = () => storyDocument();
+  const page = await render(`#story/${ID}`, {});
+  try {
+    await until(() => $('[data-story-action="present"]'), "the story page bar");
+    for (let turn = 0; turn < 5; turn++) await tick();
+    assert.deepEqual(documentReads, []);
+    assert.equal(Boolean($('[data-story-action="studio"]')), false);
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("an editor's empty story offers Open in studio in Explore's opening too", async () => {
+  const page = await exploreWithDocument(
+    managedSession(),
+    () => storyDocument(),
+    { ...MANIFEST, scenes: [], routes: [] },
+  );
+  try {
+    await until(
+      () => $('[data-explore="open-in-studio"]'),
+      "the opening's Open in studio",
+    );
+    assert.equal(
+      $('[data-explore="open-in-studio"]').getAttribute("href"),
+      `#m/doc/${ID}&edit-story`,
+    );
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("an editor's empty story shows Open in studio once: in the opening, not also in the bar", async () => {
+  const page = await exploreWithDocument(
+    managedSession(),
+    () => storyDocument(),
+    { ...MANIFEST, scenes: [], routes: [] },
+  );
+  try {
+    await until(
+      () => $('[data-explore="open-in-studio"]'),
+      "the opening's Open in studio",
+    );
+    assert.equal(
+      document.querySelectorAll(
+        '[data-story-action="studio"], [data-explore="open-in-studio"]',
+      ).length,
+      1,
+    );
+    assert.equal(
+      $('[data-slot="story-page-bar"] [data-story-action="studio"]'),
+      null,
+    );
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("jumps between scenes reread the story's document once, not per jump", async () => {
+  const page = await exploreWithDocument(managedSession(), () =>
+    storyDocument(),
+  );
+  try {
+    await until(() => $('[data-story-action="studio"]'), "Open in studio");
+    for (const scene of ["s-a", "s-b", "s-a"]) {
+      window.location.hash = `#story/${ID}/${scene}`;
+      await until(
+        () => $(`[data-slot="explore-scene"][data-scene="${scene}"]`),
+        `Explore on scene ${scene}`,
+      );
+      for (let turn = 0; turn < 3; turn++) await tick();
+    }
+    assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
+    assert.ok($('[data-story-action="studio"]'), "the link stays");
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("leaving Present for Explore keeps the studio answer: one document read for the page's life", async () => {
+  const page = await exploreWithDocument(managedSession(), () =>
+    storyDocument(),
+  );
+  try {
+    await until(() => $('[data-story-action="studio"]'), "Open in studio");
+    // Present mounts the route apart from the shell; Close mounts Explore afresh.
+    window.location.hash = `#story/${ID}/s-a&present`;
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-a"]'),
+      "the presenter view",
+    );
+    window.location.hash = `#story/${ID}/s-a`;
+    await until(
+      () => $('[data-slot="explore-scene"][data-scene="s-a"]'),
+      "Explore again",
+    );
+    await until(() => $('[data-story-action="studio"]'), "the link again");
+    for (let turn = 0; turn < 5; turn++) await tick();
+    assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
+  } finally {
+    documentAnswer = null;
+    await page.unmount();
+  }
+});
+
+test("the studio answer is kept per story: another story reads its own document, and coming back reads again", async () => {
+  documentReads.length = 0;
+  documentAnswer = () => storyDocument();
+  const session = managedSession();
+  const seen = [];
+  function Probe({ storyId }) {
+    const href = useStudioHref(storyId);
+    seen.push([storyId, href]);
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  let tree = createRoot(host);
+  const show = (storyId) =>
+    act(async () =>
+      tree.render(
+        h(GateSessionProvider, { value: session }, h(Probe, { storyId })),
+      ),
+    );
+  try {
+    await show(ID);
+    await until(() => seen.at(-1)?.[1] !== null, "the first story's answer");
+    assert.match(seen.at(-1)[1], new RegExp(ID));
+    await show(ID); // A re-render asks nothing.
+    await show(OTHER);
+    await until(
+      () => seen.at(-1)?.[0] === OTHER && seen.at(-1)?.[1] !== null,
+      "the second story's answer",
+    );
+    assert.match(seen.at(-1)[1], new RegExp(OTHER), "never the first story's");
+    await show(ID);
+    await until(() => seen.at(-1)?.[1] !== null, "the first story again");
+    for (let turn = 0; turn < 3; turn++) await tick();
+    assert.deepEqual(documentReads, [
+      `/api/v1/documents/${ID}`,
+      `/api/v1/documents/${OTHER}`,
+      `/api/v1/documents/${ID}`,
+    ]);
+    // A fresh mount for the story last asked (as leaving Present for Explore does) shows the
+    // link from its first render and reads nothing.
+    await act(async () => tree.unmount());
+    seen.length = 0;
+    tree = createRoot(host);
+    await show(ID);
+    for (let turn = 0; turn < 3; turn++) await tick();
+    assert.match(String(seen[0]?.[1]), new RegExp(ID), "the link at once");
+    assert.equal(documentReads.length, 3, "no read for the remount");
+  } finally {
+    documentAnswer = null;
+    await act(async () => tree.unmount());
+    host.remove();
+  }
+});
+
+test("a refusal is kept for the page's life; a read that got no answer is asked again once", async () => {
+  documentReads.length = 0;
+  const session = managedSession();
+  const seen = [];
+  function Probe({ storyId }) {
+    seen.push(useStudioHref(storyId));
+    return null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  let tree = null;
+  const mount = async () => {
+    if (tree) await act(async () => tree.unmount());
+    tree = createRoot(host);
+    await act(async () =>
+      tree.render(
+        h(GateSessionProvider, { value: session }, h(Probe, { storyId: ID })),
+      ),
+    );
+    for (let turn = 0; turn < 5; turn++) await tick();
+  };
+  try {
+    // No answer at all (the network failed): no link, and the next mount asks again.
+    documentAnswer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await mount();
+    assert.equal(seen.at(-1), null, "no link without an answer");
+    assert.equal(documentReads.length, 1);
+    // That second read is refused (403): an answer, kept, so later mounts read nothing.
+    documentAnswer = () => ({
+      status: 403,
+      body: { error: { code: "forbidden", message: "Not yours." } },
+    });
+    await mount();
+    assert.equal(seen.at(-1), null, "no link after a refusal");
+    assert.equal(documentReads.length, 2, "the failed read is asked again");
+    await mount();
+    await mount();
+    assert.equal(seen.at(-1), null);
+    assert.equal(documentReads.length, 2, "a refusal is not asked again");
+  } finally {
+    documentAnswer = null;
+    if (tree) await act(async () => tree.unmount());
+    host.remove();
+  }
+});
+
+test("Present logs a scene whose adapter fails, as Explore does", async () => {
+  answer = () => ({ status: 200, body: READABLE });
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (...args) => warned.push(args.join(" "));
+  const page = await render(`#story/${ID}/s-a&present`, {
+    at: "s-a",
+    present: true,
+  });
+  try {
+    await until(
+      () => $('[data-slot="presenter-view"][data-scene="s-a"]'),
+      "the presenter view",
+    );
+    await until(
+      () => warned.some((w) => w.includes("story scene failed: s-a")),
+      "the failed scene's log line",
+    );
+  } finally {
+    console.warn = warn;
+    await page.unmount();
+  }
+});
+
+test("a story without scenes offers Present disabled as Nothing to present", async () => {
+  answer = () => ({
+    status: 200,
+    body: { ...MANIFEST, scenes: [], routes: [] },
+  });
+  const page = await render(`#story/${ID}`, {});
+  try {
+    await until(() => $('[data-story-action="present"]'), "the story page bar");
+    const present = $('[data-story-action="present"]');
+    assert.equal(present.textContent, "Nothing to present");
+    assert.equal(present.disabled, true);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("src/app.tsx mounts the story route with the hosted modes, Rehearse at full viewport (source-level)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const app = await readFile(`${root}/src/app.tsx`, "utf8");
+  // The render switch's story case: the one that mounts the route.
+  const at = app.indexOf("<StoryRoute");
+  const story = app.slice(
+    app.lastIndexOf('case "story":', at),
+    app.indexOf('case "settings":', at),
+  );
+  assert.match(
+    app,
+    /import \{[^}]*HOSTED_STORY_MODES[^}]*\} from "\.\/story-player\/page\/story-modes"/,
+  );
+  const mounts = story.match(/<StoryRoute\b[^>]*\/>/g) ?? [];
+  assert.equal(mounts.length, 1, "the full-viewport presentation mount");
+  assert.match(story, /<ManagedDocumentPage\b[^>]*storyRoute=\{route\}/);
+  const document = await readFile(
+    `${root}/src/managed/document-view.tsx`,
+    "utf8",
+  );
+  assert.match(
+    document,
+    /<StoryRoute\b[^>]*modes=\{HOSTED_STORY_MODES\}[^>]*embedded/,
+  );
+  for (const mount of mounts)
+    assert.match(mount, /modes=\{HOSTED_STORY_MODES\}/);
+  assert.match(story, /isRehearseHash\(window\.location\.hash\)/);
+});
+
+test("Presenter omits the extra version and Storyline row; End and Close end the audience before returning to the overview", async () => {
+  posted.length = 0;
+  answer = () => ({ status: 200, body: READABLE });
+  const instance = newPresentationSession(ID);
+  const audience = await render(
+    `#story/${ID}&present=audience&session=${instance}`,
+    { present: true },
+    { fixed: true },
+  );
+  const presenter = await render(
+    `#story/${ID}/s-a&present&session=${instance}`,
+    {
+      at: "s-a",
+      present: true,
+    },
+  );
+  try {
+    await until(
+      () =>
+        presenter.host.querySelector(
+          '[data-slot="presenter-view"][data-scene="s-a"]',
+        ) && audience.host.querySelector('[data-slot="audience-window"]'),
+      "presenter and audience ready",
+    );
+    assert.equal(
+      Boolean(presenter.host.querySelector('[data-slot="story-version"]')),
+      false,
+      "no extra version row above the full-viewport presenter",
+    );
+    assert.equal(
+      Boolean(presenter.host.querySelector('[data-story-action="storyline"]')),
+      false,
+      "no duplicate Storyline exit above the presenter toolbar",
+    );
+    assert.doesNotMatch(
+      presenter.host.textContent,
+      /Presenting (current saved|published) version/,
+    );
+    const end = presenter.host.querySelector('[data-present-control="end"]');
+    await click(end);
+    assert.equal(end.getAttribute("aria-label"), "Close");
+    await click(end);
+    assert.ok(
+      posted.some(
+        (message) => message.type === "end" && message.reason === "ended",
+      ),
+      "audience received an explicit end frame before navigation",
+    );
+    // Both mounts share this test's location; a real audience tab keeps its independent hash.
+    // The browser walk checks the rendered ending card across actual pages.
+    const afterEnd = posted.slice(
+      posted.findIndex((message) => message.type === "end") + 1,
+    );
+    assert.deepEqual(
+      afterEnd.filter(
+        (message) => message.type === "state" || message.type === "claim",
+      ),
+      [],
+    );
+    await until(
+      () => presenter.host.querySelector('[data-slot="explore-opening"]'),
+      "Storyline overview after exit",
+    );
+    assert.match(
+      window.location.hash,
+      new RegExp(`^#story/${ID}(&view=publication-live)?$`),
+    );
+  } finally {
+    await presenter.unmount();
+    await audience.unmount();
+  }
+});
+
+test("Version drift offers an explicit Refresh story action instead of an ineffective retry", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(
+    `#story/${ID}/s-a&view=publication-live&revision=older`,
+    {},
+  );
+  try {
+    await until(
+      () => page.host.querySelector('[data-story-action="refresh"]'),
+      "explicit refresh action",
+    );
+    assert.match(page.host.textContent, /changed since you opened/);
+    assert.equal(
+      page.host.querySelector('[data-story-action="refresh"]').textContent,
+      "Refresh story",
+    );
+    assert.doesNotMatch(page.host.textContent, /Try again/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("StrictMode route effect replay retains the checked launch manifest and exact prepared sources", async () => {
+  const { launchStory, exitToStoryline } = await server.ssrLoadModule(
+    "/src/story-player/page/story-launch.ts",
+  );
+  window.history.replaceState(null, "", `#story/${ID}&view=revision-live`);
+  answer = () => ({ status: 200, body: MANIFEST });
+  reads.length = 0;
+  let prepared = 0;
+  const structure = async () => ({ story: null, slides: [] });
+  const sources = {
+    prepare: async () => {
+      throw new Error("checked sources must never prepare again");
+    },
+    entry: () => ({}),
+    canvas: async () => {
+      throw new Error("unused");
+    },
+    slide: async () => {
+      throw new Error("unused");
+    },
+    structure,
+  };
+  await launchStory(ID, {
+    preparation: {
+      view: "revision-live",
+      prepareSources: async () => {
+        prepared++;
+        return sources;
+      },
+    },
+  });
+  const before = reads.length;
+  answer = () => ({
+    status: 200,
+    body: { ...MANIFEST, title: "Unchecked later content" },
+  });
+  const seen = [];
+  const modes = {
+    present: (props) => {
+      seen.push(props);
+      return h("div", { "data-checked-present": "" }, props.manifest.title);
+    },
+    explore: () => null,
+    audience: () => null,
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  try {
+    await act(async () =>
+      tree.render(
+        h(
+          StrictMode,
+          null,
+          h(
+            ThemeProvider,
+            { storageKey: null, motionStorageKey: null },
+            h(StoryRoute, {
+              route: { kind: "story", id: ID, present: true },
+              modes,
+            }),
+          ),
+        ),
+      ),
+    );
+    await until(
+      () => host.querySelector("[data-checked-present]"),
+      "checked presenter after effect replay",
+    );
+    assert.equal(
+      reads.length,
+      before,
+      "StrictMode must not refetch the manifest or rebuild live sources",
+    );
+    assert.equal(prepared, 1);
+    assert.ok(seen.length >= 2, "StrictMode rendered the route more than once");
+    assert.ok(
+      seen.every((props) => props.readStructure === structure),
+      "every render uses the exact preflight source cache",
+    );
+    assert.equal(host.textContent, MANIFEST.title);
+  } finally {
+    await act(async () => tree.unmount());
+    host.remove();
+    exitToStoryline(ID, "revision-live");
+  }
+});
+
+test("Reader return restores scroll after the mounted scene finishes loading and focusing", async () => {
+  const { launchStory, returnFromStory } = await server.ssrLoadModule(
+    "/src/story-player/page/story-launch.ts",
+  );
+  const { NO_CAPABILITIES } = await server.ssrLoadModule(
+    "/src/story-player/adapter.ts",
+  );
+  const manifest = {
+    ...READABLE,
+    scenes: READABLE.scenes.map((scene) => ({
+      ...scene,
+      explanation: "Long explanation",
+    })),
+  };
+  const capture = document.createElement("div");
+  capture.dataset.storyScroll = "explanation";
+  capture.scrollTop = 360;
+  document.body.append(capture);
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", `#story/${ID}/s-a&view=revision-live`);
+  await launchStory(ID, {
+    preparation: { view: "revision-live" },
+    fetch: async () => new Response(JSON.stringify(manifest), { status: 200 }),
+  });
+  returnFromStory(ID);
+  capture.remove();
+  let finish;
+  const loaded = new Promise((resolve) => {
+    finish = resolve;
+  });
+  let loading = false;
+  let focused = false;
+  const frames = new Map();
+  let frameId = 0;
+  const oldFrame = globalThis.requestAnimationFrame;
+  const oldCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => {
+    frames.set(++frameId, callback);
+    return frameId;
+  };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  const paint = async () =>
+    act(async () => {
+      const pending = [...frames.values()];
+      frames.clear();
+      pending.forEach((callback) => callback(0));
+    });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  try {
+    const adapters = () => () => ({
+      capabilities: NO_CAPABILITIES,
+      load: async () => {
+        loading = true;
+        await loaded;
+      },
+      render: (container) => {
+        container.textContent = "Ready scene";
+      },
+      focus: () => {
+        focused = true;
+        host.querySelector('[data-story-scroll="explanation"]').scrollTop = 0;
+      },
+      pause() {},
+      capture: () => null,
+      restore() {},
+      dispose() {},
+      staticFallback: () => null,
+      accessibleDescription: () => "Scene",
+    });
+    await act(async () =>
+      tree.render(
+        h(
+          StrictMode,
+          null,
+          h(
+            ThemeProvider,
+            { storageKey: null, motionStorageKey: null },
+            HOSTED_STORY_MODES.explore({
+              storyId: ID,
+              manifest,
+              adapters,
+              hash: window.location.hash,
+              view: "revision-live",
+              reread: async () => manifest,
+              refetch: async () => manifest,
+            }),
+          ),
+        ),
+      ),
+    );
+    await until(() => loading, "scene load waiting after its stage mounts");
+    await paint(); // A frame before async scene readiness must not consume return restoration.
+    await act(async () => finish());
+    await until(() => focused, "scene focus after load");
+    await paint();
+    assert.equal(
+      host.querySelector('[data-story-scroll="explanation"]').scrollTop,
+      360,
+    );
+  } finally {
+    await act(async () => tree.unmount());
+    host.remove();
+    globalThis.requestAnimationFrame = oldFrame;
+    globalThis.cancelAnimationFrame = oldCancel;
+  }
+});
+
+test("an audience link without one valid presentation identity cannot join a story-wide channel", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  for (const suffix of [
+    "",
+    "&session=bad",
+    `&session=${SESSION}&session=${SESSION}`,
+  ]) {
+    const before = posted.length;
+    const page = await render(`#story/${ID}&present=audience${suffix}`, {
+      present: true,
+    });
+    try {
+      await until(
+        () =>
+          page.host.querySelector('[data-slot="audience-session-unavailable"]'),
+        "invalid audience session panel",
+      );
+      assert.equal(
+        page.host.querySelector('[data-slot="audience-window"]'),
+        null,
+      );
+      assert.equal(
+        posted
+          .slice(before)
+          .some((m) => m.type === "hello" || m.type === "claim"),
+        false,
+      );
+    } finally {
+      await page.unmount();
+    }
+  }
+});
+
+test("presenter splitters expose named controls and keep resize keys out of story navigation", async () => {
+  answer = () => ({ status: 200, body: READABLE });
+  const presenter = await render(`#story/${ID}/s-a&present`, { present: true });
+  try {
+    await until(
+      () =>
+        presenter.host.querySelector(
+          '[data-slot="presenter-view"][data-scene="s-a"]',
+        ),
+      "presenter ready for resize",
+    );
+    const handles = presenter.host.querySelectorAll("[data-present-resize]");
+    assert.equal(handles.length, 3, "each marked divider has a resize control");
+    for (const handle of handles) {
+      assert.equal(handle.getAttribute("role"), "separator");
+      assert.match(handle.getAttribute("aria-label"), /^Resize /);
+      assert.equal(handle.tabIndex, 0);
+      assert.equal(
+        handle.getAttribute("aria-orientation"),
+        handle.getAttribute("data-present-resize") === "columns"
+          ? "vertical"
+          : "horizontal",
+      );
+      // The panel library's Node export omits its browser-only ARIA layout effect.
+      // Exact bounds and actual resizing are verified in presenter-resize-checks.mjs.
+      await act(async () => {
+        handle.focus();
+        // Space and the orthogonal arrow are not consumed by the panel library; the
+        // presenter must still leave them with this focused resize control.
+        for (const key of [" ", "ArrowRight", "ArrowDown", "b", "s"]) {
+          handle.dispatchEvent(
+            new window.KeyboardEvent("keydown", {
+              key,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      });
+      await tick();
+      assert.equal(
+        presenter.host
+          .querySelector('[data-slot="presenter-view"]')
+          .getAttribute("data-scene"),
+        "s-a",
+        "resizing must not advance the story",
+      );
+      assert.equal(
+        Boolean(
+          presenter.host.querySelector('[data-slot="present-waiting-overlay"]'),
+        ),
+        false,
+        "resize keys must not blank the audience",
+      );
+      assert.equal(
+        Boolean(document.querySelector('[role="dialog"]')),
+        false,
+        "resize keys must not open scene search",
+      );
+    }
+  } finally {
+    await presenter.unmount();
+  }
+});

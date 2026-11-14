@@ -1,0 +1,865 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas document design v1",
+  "description": "A document design (DG-320; RS-27 concept §3.1, H8): `design`, `version`, the `theme` it takes (pinned by `theme-version` when set), the fixed code layout `family`, a `label`, whether the document opens with a `contents` page, theme `overrides` (tokens, brand, fonts, logos, document; the shapes of schema/theme.v1.json) and the cover and page-art `zones` (rect in page shares, 0 to 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["design", "version", "theme", "family"],
+  "properties": {
+    "design": {
+      "$ref": "#/$defs/name"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "theme": {
+      "$ref": "#/$defs/name"
+    },
+    "theme-version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "family": {
+      "enum": ["plain", "whitepaper"]
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "$ref": "#/$defs/text"
+    },
+    "contents": {
+      "type": "boolean"
+    },
+    "overrides": {
+      "description": "Overrides of the theme for documents of this design, in the theme's shapes.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "tokens": {
+          "description": "Base-token overrides by scheme.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "light": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "enum": [
+                  "--accent",
+                  "--accent-foreground",
+                  "--background",
+                  "--badge-appearance",
+                  "--badge-radius",
+                  "--border",
+                  "--border-1",
+                  "--border-2",
+                  "--border-strong",
+                  "--brand-logo-lockup",
+                  "--brand-logo-lockup-aspect",
+                  "--brand-logo-mark",
+                  "--brand-mark-ring",
+                  "--brand-mark-tail",
+                  "--button-outline-border",
+                  "--calc-comment",
+                  "--calc-currency",
+                  "--calc-foreground",
+                  "--calc-function",
+                  "--calc-number",
+                  "--calc-operator",
+                  "--calc-reference",
+                  "--calc-result",
+                  "--calc-unit",
+                  "--calc-variable",
+                  "--calc-warning",
+                  "--canvas",
+                  "--canvas-grid",
+                  "--card",
+                  "--card-border",
+                  "--card-foreground",
+                  "--card-shadow",
+                  "--card-title-leading",
+                  "--chart-1",
+                  "--chart-10",
+                  "--chart-11",
+                  "--chart-12",
+                  "--chart-2",
+                  "--chart-3",
+                  "--chart-4",
+                  "--chart-5",
+                  "--chart-6",
+                  "--chart-7",
+                  "--chart-8",
+                  "--chart-9",
+                  "--chart-accent",
+                  "--chart-background",
+                  "--chart-brush-border",
+                  "--chart-crosshair",
+                  "--chart-div-mid",
+                  "--chart-div-neg-1",
+                  "--chart-div-neg-2",
+                  "--chart-div-pos-1",
+                  "--chart-div-pos-2",
+                  "--chart-foreground",
+                  "--chart-foreground-muted",
+                  "--chart-grid",
+                  "--chart-indicator-color",
+                  "--chart-indicator-secondary-color",
+                  "--chart-ink-on-dark",
+                  "--chart-ink-on-light",
+                  "--chart-label",
+                  "--chart-line-primary",
+                  "--chart-line-secondary",
+                  "--chart-marker-background",
+                  "--chart-marker-badge-background",
+                  "--chart-marker-badge-foreground",
+                  "--chart-marker-border",
+                  "--chart-marker-foreground",
+                  "--chart-mono-1",
+                  "--chart-mono-2",
+                  "--chart-mono-3",
+                  "--chart-mono-4",
+                  "--chart-mono-5",
+                  "--chart-mono-6",
+                  "--chart-mono-7",
+                  "--chart-ring-background",
+                  "--chart-segment-background",
+                  "--chart-segment-line",
+                  "--chart-seq-1",
+                  "--chart-seq-2",
+                  "--chart-seq-3",
+                  "--chart-seq-4",
+                  "--chart-seq-5",
+                  "--chart-seq-6",
+                  "--chart-seq-7",
+                  "--chart-tooltip-background",
+                  "--chart-tooltip-foreground",
+                  "--chart-tooltip-muted",
+                  "--chat-assistant",
+                  "--chat-assistant-foreground",
+                  "--chat-user",
+                  "--chat-user-foreground",
+                  "--code-background",
+                  "--code-comment",
+                  "--code-constant",
+                  "--code-foreground",
+                  "--code-function",
+                  "--code-keyword",
+                  "--code-number",
+                  "--code-property",
+                  "--code-string",
+                  "--code-tag",
+                  "--code-type",
+                  "--control-radius",
+                  "--control-size",
+                  "--control-weight",
+                  "--destructive",
+                  "--destructive-active",
+                  "--destructive-foreground",
+                  "--destructive-hover",
+                  "--destructive-text",
+                  "--dialog-shadow",
+                  "--flow-edge",
+                  "--flow-edge-strong",
+                  "--flow-edge-weak",
+                  "--flow-group",
+                  "--flow-group-border",
+                  "--flow-helper-line",
+                  "--flow-minimap-mask",
+                  "--flow-minimap-node",
+                  "--flow-node",
+                  "--flow-node-foreground",
+                  "--focus-ring-offset",
+                  "--focus-ring-width",
+                  "--foreground",
+                  "--foreground-1",
+                  "--foreground-2",
+                  "--foreground-3",
+                  "--foreground-4",
+                  "--grid-line",
+                  "--grid-line-major",
+                  "--header-size",
+                  "--highlight",
+                  "--highlight-active",
+                  "--highlight-active-foreground",
+                  "--highlight-foreground",
+                  "--icon-fill",
+                  "--icon-stroke",
+                  "--info",
+                  "--info-foreground",
+                  "--info-text",
+                  "--input",
+                  "--input-background",
+                  "--input-focus-border",
+                  "--input-shadow",
+                  "--legend-foreground",
+                  "--legend-muted",
+                  "--legend-muted-foreground",
+                  "--legend-track",
+                  "--link",
+                  "--muted",
+                  "--muted-foreground",
+                  "--overlay",
+                  "--overlay-blur",
+                  "--popover",
+                  "--popover-foreground",
+                  "--popover-shadow",
+                  "--primary",
+                  "--primary-active",
+                  "--primary-foreground",
+                  "--primary-hover",
+                  "--primary-text",
+                  "--ring",
+                  "--ring-contour",
+                  "--rule",
+                  "--rule-strong",
+                  "--scrim",
+                  "--secondary",
+                  "--secondary-border",
+                  "--secondary-foreground",
+                  "--secondary-text",
+                  "--selection",
+                  "--selection-foreground",
+                  "--selection-muted",
+                  "--shadow-color",
+                  "--shadow-ring-color",
+                  "--shadow-strength",
+                  "--shell-secondary-width",
+                  "--sidebar",
+                  "--sidebar-accent",
+                  "--sidebar-accent-foreground",
+                  "--sidebar-border",
+                  "--sidebar-foreground",
+                  "--sidebar-indicator",
+                  "--sidebar-indicator-inset",
+                  "--sidebar-indicator-radius",
+                  "--sidebar-indicator-width",
+                  "--sidebar-muted-foreground",
+                  "--sidebar-primary",
+                  "--sidebar-primary-foreground",
+                  "--sidebar-ring",
+                  "--success",
+                  "--success-foreground",
+                  "--success-text",
+                  "--surface",
+                  "--surface-1",
+                  "--surface-2",
+                  "--surface-3",
+                  "--surface-4",
+                  "--surface-elevated",
+                  "--surface-muted",
+                  "--table-header-background",
+                  "--table-header-foreground",
+                  "--table-header-size",
+                  "--table-header-tracking",
+                  "--table-header-transform",
+                  "--table-header-weight",
+                  "--table-row-hover",
+                  "--table-row-rule-width",
+                  "--table-stripe",
+                  "--tabs-active-weight",
+                  "--tabs-indicator-width",
+                  "--tabs-variant",
+                  "--terminal-accent",
+                  "--terminal-accent-foreground",
+                  "--terminal-ansi-black",
+                  "--terminal-ansi-blue",
+                  "--terminal-ansi-bright-black",
+                  "--terminal-ansi-bright-blue",
+                  "--terminal-ansi-bright-cyan",
+                  "--terminal-ansi-bright-green",
+                  "--terminal-ansi-bright-magenta",
+                  "--terminal-ansi-bright-red",
+                  "--terminal-ansi-bright-white",
+                  "--terminal-ansi-bright-yellow",
+                  "--terminal-ansi-cyan",
+                  "--terminal-ansi-green",
+                  "--terminal-ansi-magenta",
+                  "--terminal-ansi-red",
+                  "--terminal-ansi-white",
+                  "--terminal-ansi-yellow",
+                  "--terminal-background",
+                  "--terminal-border",
+                  "--terminal-cursor",
+                  "--terminal-foreground",
+                  "--terminal-muted",
+                  "--terminal-selection",
+                  "--warning",
+                  "--warning-foreground",
+                  "--warning-text"
+                ]
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/token-value"
+              }
+            },
+            "dark": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "enum": [
+                  "--accent",
+                  "--accent-foreground",
+                  "--background",
+                  "--badge-appearance",
+                  "--badge-radius",
+                  "--border",
+                  "--border-1",
+                  "--border-2",
+                  "--border-strong",
+                  "--brand-logo-lockup",
+                  "--brand-logo-lockup-aspect",
+                  "--brand-logo-mark",
+                  "--brand-mark-ring",
+                  "--brand-mark-tail",
+                  "--button-outline-border",
+                  "--calc-comment",
+                  "--calc-currency",
+                  "--calc-foreground",
+                  "--calc-function",
+                  "--calc-number",
+                  "--calc-operator",
+                  "--calc-reference",
+                  "--calc-result",
+                  "--calc-unit",
+                  "--calc-variable",
+                  "--calc-warning",
+                  "--canvas",
+                  "--canvas-grid",
+                  "--card",
+                  "--card-border",
+                  "--card-foreground",
+                  "--card-shadow",
+                  "--card-title-leading",
+                  "--chart-1",
+                  "--chart-10",
+                  "--chart-11",
+                  "--chart-12",
+                  "--chart-2",
+                  "--chart-3",
+                  "--chart-4",
+                  "--chart-5",
+                  "--chart-6",
+                  "--chart-7",
+                  "--chart-8",
+                  "--chart-9",
+                  "--chart-accent",
+                  "--chart-background",
+                  "--chart-brush-border",
+                  "--chart-crosshair",
+                  "--chart-div-mid",
+                  "--chart-div-neg-1",
+                  "--chart-div-neg-2",
+                  "--chart-div-pos-1",
+                  "--chart-div-pos-2",
+                  "--chart-foreground",
+                  "--chart-foreground-muted",
+                  "--chart-grid",
+                  "--chart-indicator-color",
+                  "--chart-indicator-secondary-color",
+                  "--chart-ink-on-dark",
+                  "--chart-ink-on-light",
+                  "--chart-label",
+                  "--chart-line-primary",
+                  "--chart-line-secondary",
+                  "--chart-marker-background",
+                  "--chart-marker-badge-background",
+                  "--chart-marker-badge-foreground",
+                  "--chart-marker-border",
+                  "--chart-marker-foreground",
+                  "--chart-mono-1",
+                  "--chart-mono-2",
+                  "--chart-mono-3",
+                  "--chart-mono-4",
+                  "--chart-mono-5",
+                  "--chart-mono-6",
+                  "--chart-mono-7",
+                  "--chart-ring-background",
+                  "--chart-segment-background",
+                  "--chart-segment-line",
+                  "--chart-seq-1",
+                  "--chart-seq-2",
+                  "--chart-seq-3",
+                  "--chart-seq-4",
+                  "--chart-seq-5",
+                  "--chart-seq-6",
+                  "--chart-seq-7",
+                  "--chart-tooltip-background",
+                  "--chart-tooltip-foreground",
+                  "--chart-tooltip-muted",
+                  "--chat-assistant",
+                  "--chat-assistant-foreground",
+                  "--chat-user",
+                  "--chat-user-foreground",
+                  "--code-background",
+                  "--code-comment",
+                  "--code-constant",
+                  "--code-foreground",
+                  "--code-function",
+                  "--code-keyword",
+                  "--code-number",
+                  "--code-property",
+                  "--code-string",
+                  "--code-tag",
+                  "--code-type",
+                  "--control-radius",
+                  "--control-size",
+                  "--control-weight",
+                  "--destructive",
+                  "--destructive-active",
+                  "--destructive-foreground",
+                  "--destructive-hover",
+                  "--destructive-text",
+                  "--dialog-shadow",
+                  "--flow-edge",
+                  "--flow-edge-strong",
+                  "--flow-edge-weak",
+                  "--flow-group",
+                  "--flow-group-border",
+                  "--flow-helper-line",
+                  "--flow-minimap-mask",
+                  "--flow-minimap-node",
+                  "--flow-node",
+                  "--flow-node-foreground",
+                  "--focus-ring-offset",
+                  "--focus-ring-width",
+                  "--foreground",
+                  "--foreground-1",
+                  "--foreground-2",
+                  "--foreground-3",
+                  "--foreground-4",
+                  "--grid-line",
+                  "--grid-line-major",
+                  "--header-size",
+                  "--highlight",
+                  "--highlight-active",
+                  "--highlight-active-foreground",
+                  "--highlight-foreground",
+                  "--icon-fill",
+                  "--icon-stroke",
+                  "--info",
+                  "--info-foreground",
+                  "--info-text",
+                  "--input",
+                  "--input-background",
+                  "--input-focus-border",
+                  "--input-shadow",
+                  "--legend-foreground",
+                  "--legend-muted",
+                  "--legend-muted-foreground",
+                  "--legend-track",
+                  "--link",
+                  "--muted",
+                  "--muted-foreground",
+                  "--overlay",
+                  "--overlay-blur",
+                  "--popover",
+                  "--popover-foreground",
+                  "--popover-shadow",
+                  "--primary",
+                  "--primary-active",
+                  "--primary-foreground",
+                  "--primary-hover",
+                  "--primary-text",
+                  "--ring",
+                  "--ring-contour",
+                  "--rule",
+                  "--rule-strong",
+                  "--scrim",
+                  "--secondary",
+                  "--secondary-border",
+                  "--secondary-foreground",
+                  "--secondary-text",
+                  "--selection",
+                  "--selection-foreground",
+                  "--selection-muted",
+                  "--shadow-color",
+                  "--shadow-ring-color",
+                  "--shadow-strength",
+                  "--shell-secondary-width",
+                  "--sidebar",
+                  "--sidebar-accent",
+                  "--sidebar-accent-foreground",
+                  "--sidebar-border",
+                  "--sidebar-foreground",
+                  "--sidebar-indicator",
+                  "--sidebar-indicator-inset",
+                  "--sidebar-indicator-radius",
+                  "--sidebar-indicator-width",
+                  "--sidebar-muted-foreground",
+                  "--sidebar-primary",
+                  "--sidebar-primary-foreground",
+                  "--sidebar-ring",
+                  "--success",
+                  "--success-foreground",
+                  "--success-text",
+                  "--surface",
+                  "--surface-1",
+                  "--surface-2",
+                  "--surface-3",
+                  "--surface-4",
+                  "--surface-elevated",
+                  "--surface-muted",
+                  "--table-header-background",
+                  "--table-header-foreground",
+                  "--table-header-size",
+                  "--table-header-tracking",
+                  "--table-header-transform",
+                  "--table-header-weight",
+                  "--table-row-hover",
+                  "--table-row-rule-width",
+                  "--table-stripe",
+                  "--tabs-active-weight",
+                  "--tabs-indicator-width",
+                  "--tabs-variant",
+                  "--terminal-accent",
+                  "--terminal-accent-foreground",
+                  "--terminal-ansi-black",
+                  "--terminal-ansi-blue",
+                  "--terminal-ansi-bright-black",
+                  "--terminal-ansi-bright-blue",
+                  "--terminal-ansi-bright-cyan",
+                  "--terminal-ansi-bright-green",
+                  "--terminal-ansi-bright-magenta",
+                  "--terminal-ansi-bright-red",
+                  "--terminal-ansi-bright-white",
+                  "--terminal-ansi-bright-yellow",
+                  "--terminal-ansi-cyan",
+                  "--terminal-ansi-green",
+                  "--terminal-ansi-magenta",
+                  "--terminal-ansi-red",
+                  "--terminal-ansi-white",
+                  "--terminal-ansi-yellow",
+                  "--terminal-background",
+                  "--terminal-border",
+                  "--terminal-cursor",
+                  "--terminal-foreground",
+                  "--terminal-muted",
+                  "--terminal-selection",
+                  "--warning",
+                  "--warning-foreground",
+                  "--warning-text"
+                ]
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/token-value"
+              }
+            }
+          }
+        },
+        "brand": {
+          "description": "The brand role palette (RS-27 §3.3); every unwritten role follows its default. A diagram's hero follows `accent`, so writing only `accent-strong` leaves the hero where it was (#007A38 under corporate); write `accent` or `diagram.hero` to move it.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "surface": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "surface-alt": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "surface-dark": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "surface-dark-deep": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "ink": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "ink-strong": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "ink-inverse": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "muted": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "accent": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "accent-strong": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "accent-2": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "accent-2-ink": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "highlight": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "contrast": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "rule": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "link": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "link-visited": {
+              "$ref": "#/$defs/scheme-colour"
+            }
+          }
+        },
+        "fonts": {
+          "description": "The brand's display and body font families.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "display": {
+              "$ref": "#/$defs/font"
+            },
+            "body": {
+              "$ref": "#/$defs/font"
+            }
+          }
+        },
+        "logos": {
+          "description": "The primary and inverse logo, each a key of `artwork`.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "primary": {
+              "$ref": "#/$defs/name"
+            },
+            "inverse": {
+              "$ref": "#/$defs/name"
+            }
+          }
+        },
+        "document": {
+          "description": "Document roles: headings, table header, bullets and the band.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "heading-2": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "heading-3": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "table-header": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "bullet": {
+              "$ref": "#/$defs/scheme-colour"
+            },
+            "band": {
+              "$ref": "#/$defs/scheme-colour"
+            }
+          }
+        }
+      }
+    },
+    "zones": {
+      "$ref": "#/$defs/zones"
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "colour": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^(?:#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|(?:oklch|oklab|rgb|rgba|hsl|hsla)\\([0-9A-Za-z .,%/+-]{1,80}\\)|var\\(--[a-z0-9-]{1,80}\\))$"
+    },
+    "scheme-colour": {
+      "description": "A colour for both schemes, or `{ light, dark }`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/colour"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "light": {
+              "$ref": "#/$defs/colour"
+            },
+            "dark": {
+              "$ref": "#/$defs/colour"
+            }
+          }
+        }
+      ]
+    },
+    "token-value": {
+      "description": "A CSS value for one base token: no declaration or block delimiters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^;{}<>\\\\]+$"
+    },
+    "font": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9 -]+$"
+    },
+    "zone": {
+      "description": "One placement (RS-27 §3.4): what it shows, on which pages or slides, and where.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "on"],
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["anchor"],
+          "properties": {
+            "anchor": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["rect"],
+          "properties": {
+            "rect": {
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "properties": {
+        "content": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["art"],
+              "properties": {
+                "art": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["logo"],
+              "properties": {
+                "logo": {
+                  "enum": ["primary", "inverse"]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text"],
+              "properties": {
+                "text": {
+                  "enum": ["footnote", "page-number", "confidentiality"]
+                }
+              }
+            }
+          ]
+        },
+        "on": {
+          "type": "string",
+          "maxLength": 72,
+          "pattern": "^(?:cover|chapter|every|layout:[a-z][a-z0-9-]{0,63})$"
+        },
+        "rect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "w", "h"],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/zone-length"
+            },
+            "y": {
+              "$ref": "#/$defs/zone-length"
+            },
+            "w": {
+              "$ref": "#/$defs/zone-length"
+            },
+            "h": {
+              "$ref": "#/$defs/zone-length"
+            }
+          }
+        },
+        "anchor": {
+          "enum": [
+            "top-left",
+            "top",
+            "top-right",
+            "left-middle",
+            "center",
+            "right-middle",
+            "bottom-left",
+            "bottom",
+            "bottom-right",
+            "full"
+          ]
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1
+        },
+        "bleed": {
+          "type": "boolean"
+        },
+        "flip": {
+          "type": "boolean"
+        },
+        "every": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "alternate": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "zones": {
+      "description": "Named zones, at most 32.",
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9-]{0,63}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/zone"
+      }
+    },
+    "zone-length": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1920
+    }
+  }
+}

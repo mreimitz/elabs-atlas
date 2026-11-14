@@ -1,0 +1,606 @@
+// `pnpm gate`: the check to run while working. It looks at what changed against the branch
+// point with main (committed, staged, unstaged and new files) and runs only what that needs:
+// Prettier and ESLint on the changed files, an incremental typecheck, the UI audit when src/
+// changed, the planning, hook and instruction checks when their folders changed, and the unit
+// tests that reach a changed file (scripts/gate-plan.mjs explains the selection).
+//
+//   pnpm gate                 changed-file checks and affected unit tests
+//   pnpm gate --plan          print what would run, run nothing
+//   pnpm gate --full          the CI verify job (format:check, lint:claude, planning:check,
+//                             hooks:test, check), supervisor only; writes a green stamp
+//   pnpm gate --db [all]      the affected DB integration suites (or all of them)
+//   pnpm gate --walk [-- …]   the hosted browser walk, arguments after -- passed through
+//   pnpm gate --status        what holds the machine-wide lock and which heavy runs wait
+//   --base <ref>              compare against <ref> instead of the merge base with main
+//   --force                   run even when this exact tree already has a green stamp, or
+//                             already failed this same command
+//
+// A green `--full`, `--db all` or `--walk` run stamps the exact working tree (in the shared git
+// directory, so every worktree sees it); the same command on the same tree then reports the
+// stamp instead of running again. Whole-suite runs, DB suites and the walk take a machine-wide
+// lock so two of them never compete for the CPU and flake each other, and at most two
+// affected-test runs go at once (ATLAS_GATE_UNIT_SLOTS changes that): six parallel ones made
+// each five to eight times slower. Each step prints one line; a failing step prints the end
+// of its log and the log's path.
+//
+// A failed `--full`, `--db` or `--walk` run is remembered for its tree too: the same command
+// on the same files refuses to run again (one evening re-ran the walk nine times), and says
+// how loaded the machine was when it failed. A walk that never started (exit 75: the machine
+// stayed overloaded or the app did not load) is not remembered, since no check failed.
+//
+// `--full`, `--db all`, an affected `--db` run of more than eight suites and the walk without
+// --only are proof runs: they exit 2 unless the test supervisor started them (ATLAS_PROOF=1;
+// scripts/heavy-lock.mjs says why).
+import { spawn, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  acquireLock,
+  acquireSlot,
+  buildGraph,
+  planGate,
+  treeHash,
+  walkRerun,
+} from "./gate-plan.mjs";
+import { proofRefusal } from "./heavy-lock.mjs";
+import { activePackId } from "./pack-checks.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const cache = path.join(root, "node_modules/.cache/atlas-gate");
+const bin = (name) => path.join(root, "node_modules/.bin", name);
+const git = (...args) =>
+  execFileSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 1 << 28,
+  }).trim();
+
+const argv = process.argv.slice(2);
+const dash = argv.indexOf("--");
+const own = dash === -1 ? argv : argv.slice(0, dash);
+const passthrough = dash === -1 ? [] : argv.slice(dash + 1);
+const flag = (name) => own.includes(name);
+const option = (name) => {
+  const at = own.indexOf(name);
+  return at === -1 ? undefined : own[at + 1];
+};
+const mode = flag("--full")
+  ? "full"
+  : flag("--db")
+    ? "db"
+    : flag("--walk")
+      ? "walk"
+      : "fast";
+const dbAll = mode === "db" && option("--db") === "all";
+
+const shared = path.resolve(root, git("rev-parse", "--git-common-dir"));
+const stateDir = path.join(shared, "atlas-gate");
+const lockFile = path.join(stateDir, "heavy.lock");
+const unitSlots = Array.from(
+  { length: Math.max(1, Number(process.env.ATLAS_GATE_UNIT_SLOTS) || 2) },
+  (_, at) => path.join(stateDir, `unit-${at}.lock`),
+);
+const durationsFile = path.join(cache, "durations.json");
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function stampFile(kind, tree) {
+  return path.join(
+    stateDir,
+    "stamps",
+    `${kind}-${tree}-${process.version}.json`,
+  );
+}
+
+function failedFile(kind, tree) {
+  return path.join(
+    stateDir,
+    "failed",
+    `${kind}-${tree}-${process.version}.json`,
+  );
+}
+
+// The walk's exit code when it never started (scripts/tests/managed-e2e-browser.mjs).
+const WALK_DID_NOT_START = 75;
+
+function changes(base) {
+  const changed = [];
+  const deleted = [];
+  const entries = git("diff", "--name-status", "--no-renames", "-z", base)
+    .split("\0")
+    .filter(Boolean);
+  for (let i = 0; i < entries.length; i += 2)
+    (entries[i] === "D" ? deleted : changed).push(entries[i + 1]);
+  for (const file of git("ls-files", "--others", "--exclude-standard", "-z")
+    .split("\0")
+    .filter(Boolean))
+    if (!changed.includes(file)) changed.push(file);
+  return {
+    changed: changed.filter((file) => fs.existsSync(path.join(root, file))),
+    deleted,
+  };
+}
+
+function baseRef() {
+  const asked = option("--base");
+  if (asked) return git("rev-parse", "--verify", `${asked}^{commit}`);
+  try {
+    return git("merge-base", "main", "HEAD");
+  } catch {
+    return git("rev-parse", "HEAD");
+  }
+}
+
+let child = null;
+let interrupted = false;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  process.on(signal, () => {
+    interrupted = true;
+    child?.kill(signal);
+    process.exitCode = 130;
+  });
+
+function run(step) {
+  fs.mkdirSync(path.join(cache, "logs"), { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const log = path.join(cache, "logs", `${stamp}-${step.key}.log`);
+  const out = fs.openSync(log, "w");
+  const started = Date.now();
+  return new Promise((resolve) => {
+    child = spawn(step.cmd, step.args, {
+      cwd: root,
+      stdio: ["ignore", out, out],
+      env: { ...process.env, FORCE_COLOR: "0" },
+    });
+    child.on("error", (error) => {
+      fs.writeSync(out, `\n${error.message}\n`);
+    });
+    child.on("close", (code, signal) => {
+      fs.closeSync(out);
+      child = null;
+      resolve({
+        ok: code === 0,
+        code: code ?? (signal ? 128 : 1),
+        seconds: (Date.now() - started) / 1000,
+        log,
+      });
+    });
+  });
+}
+
+function tail(file, lines = 60) {
+  const text = fs.readFileSync(file, "utf8").trimEnd().split("\n");
+  return text.slice(-lines).join("\n");
+}
+
+const pnpm = (script) => ({ cmd: "pnpm", args: ["run", "--silent", script] });
+
+function fastSteps(plan) {
+  const steps = [];
+  // Always on, whatever changed: no file outside pack/ names an organization.
+  steps.push({
+    key: "words",
+    label: "organization words",
+    cmd: process.execPath,
+    args: ["scripts/check-organization-words.mjs"],
+  });
+  if (plan.format.length)
+    steps.push({
+      key: "format",
+      label: `format (${plan.format.length} files)`,
+      cmd: bin("prettier"),
+      args: [
+        "--check",
+        "--cache",
+        "--ignore-unknown",
+        "--no-error-on-unmatched-pattern",
+        ...plan.format,
+      ],
+    });
+  if (plan.lint.length)
+    steps.push({
+      key: "lint",
+      label: `lint (${plan.lint.length} files)`,
+      cmd: bin("eslint"),
+      args: [
+        "--cache",
+        "--cache-location",
+        path.join(cache, "eslint/"),
+        "--no-warn-ignored",
+        ...plan.lint,
+      ],
+    });
+  if (plan.typecheck)
+    steps.push({
+      key: "typecheck",
+      label: "typecheck",
+      cmd: bin("tsc"),
+      args: [
+        "--noEmit",
+        "--incremental",
+        "--tsBuildInfoFile",
+        path.join(cache, "tsbuildinfo"),
+      ],
+    });
+  if (plan.uiAudit)
+    steps.push({
+      key: "audit-ui",
+      label: "UI audit",
+      cmd: bin("brand-ui"),
+      args: ["audit", "src", "--strict"],
+    });
+  if (plan.okfTests)
+    steps.push({
+      key: "planning",
+      label: "planning:check",
+      ...pnpm("planning:check"),
+    });
+  else if (plan.planning)
+    steps.push({
+      key: "planning",
+      label: "planning bundle",
+      cmd: "python3",
+      args: [".claude/okf/okf.py", "validate"],
+    });
+  if (plan.hooks)
+    steps.push({ key: "hooks", label: "hooks:test", ...pnpm("hooks:test") });
+  if (plan.cleanupTests)
+    steps.push({
+      key: "cleanup",
+      label: "cleanup:test",
+      ...pnpm("cleanup:test"),
+    });
+  if (plan.claudeLint)
+    steps.push({ key: "claude", label: "lint:claude", ...pnpm("lint:claude") });
+  if (plan.unit.mode !== "none")
+    steps.push({
+      key: plan.unit.mode === "full" ? "unit-full" : "unit",
+      label:
+        plan.unit.mode === "full"
+          ? `unit tests (all ${plan.unit.total}: ${plan.unit.reason})`
+          : `unit tests (${plan.unit.files.length} of ${plan.unit.total})`,
+      heavy: plan.unit.mode === "full",
+      slot: plan.unit.mode !== "full",
+      cmd: process.execPath,
+      args: [
+        "--import",
+        "./scripts/register-css-test-loader.mjs",
+        "--test",
+        ...plan.unit.files,
+      ],
+    });
+  return steps;
+}
+
+// More DB suites than this in one affected run is a broad run, for the test supervisor only.
+const DB_SUITES_PER_RUN = 8;
+
+/** What makes this a proof run (scripts/heavy-lock.mjs), or null for a focused one. */
+function proofRunName(steps) {
+  if (mode === "full") return "`pnpm gate --full`";
+  if (dbAll) return "`pnpm gate --db all`";
+  if (mode === "db") {
+    const count = steps[0].args.at(-1).split(",").length;
+    return count > DB_SUITES_PER_RUN
+      ? `\`pnpm gate --db\` with ${count} suites (more than ${DB_SUITES_PER_RUN})`
+      : null;
+  }
+  if (mode === "walk" && !passthrough.some((arg) => /^--only(=|$)/.test(arg)))
+    return "`pnpm gate --walk` without --only";
+  return null;
+}
+
+/** `pnpm gate --status`: what holds the machine-wide lock and which heavy runs wait for it. */
+function status() {
+  const holder = readJson(lockFile, null);
+  console.log(
+    holder
+      ? `gate: the lock is held by \`${holder.label}\` (pid ${holder.pid}, ` +
+          `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}).`
+      : "gate: nothing holds the lock.",
+  );
+  const runs = execFileSync("ps", ["-axo", "pid=,etime=,command="], {
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter(
+      (line) =>
+        /^\s*\d+\s+\S+\s+(\S*\/)?node\s.*(scripts\/gate\.mjs|test-managed-db\.mjs|managed-e2e-browser\.mjs|heavy-run\.mjs)/.test(
+          line,
+        ) && !line.includes("--status"),
+    )
+    .map((line) => line.trim().replace(/^(\d+)\s+(\S+)\s+/, "pid $1, $2: "));
+  console.log(
+    runs.length
+      ? `gate: ${runs.length} heavy runs started on this machine:\n  ${runs.join("\n  ")}`
+      : "gate: no heavy run is started on this machine.",
+  );
+  return 0;
+}
+
+const FULL = [
+  "words:check",
+  "format:check",
+  "lint:claude",
+  "planning:check",
+  "hooks:test",
+  "check",
+];
+
+async function main() {
+  if (flag("--status")) return status();
+  const base = baseRef();
+  const { changed, deleted } = changes(base);
+  const files = git(
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  )
+    .split("\0")
+    .filter((file) => file && fs.existsSync(path.join(root, file)));
+  const graph = buildGraph(files, (file) =>
+    fs.readFileSync(path.join(root, file), "utf8"),
+  );
+  const plan = planGate({
+    graph,
+    changed,
+    deleted,
+    // Only the change-aware unit run selects pack checks (the pack loader needs dependencies).
+    packId: mode === "fast" ? await activePackId({ root }) : undefined,
+  });
+  const head = `${changed.length + deleted.length} changed files against ${base.slice(0, 8)}`;
+
+  let steps;
+  let stampKind = null;
+  if (mode === "full") {
+    steps = FULL.map((script) => ({
+      key: script.replace(":", "-"),
+      label: script,
+      heavy: true,
+      ...pnpm(script),
+    }));
+    stampKind = "full";
+  } else if (mode === "db") {
+    const suites = dbAll
+      ? []
+      : plan.db.map((file) => path.basename(file, ".test.mjs"));
+    if (!dbAll && plan.dbReached)
+      console.log(
+        `gate: the change reaches ${plan.dbReached} DB suites, more than half; running the ` +
+          `${suites.length} it touches directly. The full DB run on merged main covers the rest.`,
+      );
+    if (!dbAll && !suites.length) {
+      console.log(
+        plan.dbReached
+          ? `gate: ${head}; no DB suite is touched directly.`
+          : `gate: ${head}; no DB integration suite reaches them.`,
+      );
+      return 0;
+    }
+    steps = [
+      {
+        key: "db",
+        label: dbAll ? "DB suites (all)" : `DB suites (${suites.join(", ")})`,
+        heavy: true,
+        cmd: process.execPath,
+        args: [
+          "scripts/test-managed-db.mjs",
+          "--keep-going",
+          ...(dbAll ? [] : ["--suite", suites.join(",")]),
+        ],
+      },
+    ];
+    if (dbAll) stampKind = "db";
+  } else if (mode === "walk") {
+    steps = [
+      {
+        key: "walk",
+        label: "hosted browser walk",
+        heavy: true,
+        cmd: process.execPath,
+        args: ["scripts/tests/managed-e2e-browser.mjs", ...passthrough],
+      },
+    ];
+    stampKind = passthrough.length ? null : "walk";
+  } else {
+    steps = fastSteps(plan);
+  }
+
+  if (flag("--plan") || flag("--dry-run")) {
+    console.log(`gate --plan (${mode}): ${head}`);
+    for (const step of steps) console.log(`  ${step.label}`);
+    if (mode === "fast" && plan.unit.mode === "some")
+      for (const file of plan.unit.files) console.log(`    ${file}`);
+    if (plan.uncovered.length)
+      console.log(`  no test reaches: ${plan.uncovered.join(", ")}`);
+    if (plan.db.length)
+      console.log(
+        `  DB suites reached (pnpm gate --db): ${plan.db
+          .map((file) => path.basename(file, ".test.mjs"))
+          .join(", ")}`,
+      );
+    return 0;
+  }
+
+  const refusal = proofRefusal(proofRunName(steps));
+  if (refusal) {
+    console.error(`gate: ${refusal}`);
+    return 2;
+  }
+  const tree = treeHash(root);
+  const proof = (kind) => readJson(stampFile(kind, tree), null);
+  const already = proof(stampKind ?? "full");
+  if (already && !flag("--force") && (stampKind || mode === "fast")) {
+    console.log(
+      `gate: already green: \`pnpm gate ${already.command}\` passed on this exact tree ` +
+        `${already.finished} in ${already.cwd} (--force runs it again).`,
+    );
+    return 0;
+  }
+  if (!steps.length) {
+    console.log(`gate: ${head}; nothing to check.`);
+    return 0;
+  }
+  const failKind =
+    mode === "fast" || passthrough.length
+      ? null
+      : `${mode}${dbAll ? "-all" : ""}`;
+  const lastFailure = failKind && readJson(failedFile(failKind, tree), null);
+  if (lastFailure && !flag("--force")) {
+    console.log(
+      `gate: \`pnpm gate ${lastFailure.command}\` already failed on this exact tree ` +
+        `${lastFailure.finished} (${lastFailure.step}; log ${lastFailure.log}). The same files ` +
+        "give the same result: fix first. Only if the machine caused it (load then " +
+        `${lastFailure.load} on ${lastFailure.cores} cores, or a stuck Docker) run it again with --force.`,
+    );
+    return 1;
+  }
+
+  const durations = readJson(durationsFile, {});
+  const expected = steps.reduce(
+    (sum, step) => sum + (durations[step.key] ?? 0),
+    0,
+  );
+  console.log(
+    `gate (${mode}): ${head}; ${steps.length} steps` +
+      (expected ? `, usually about ${Math.ceil(expected / 60)} min` : "") +
+      ".",
+  );
+
+  let release = null;
+  if (
+    steps.some((step) => step.heavy) &&
+    process.env.ATLAS_HEAVY_LOCK_HELD !== "1"
+  )
+    release = await acquireLock(lockFile, {
+      label: `pnpm gate ${own.join(" ")}`.trim(),
+      onWait: (holder) =>
+        console.log(
+          `gate: waiting for \`${holder.label}\` (pid ${holder.pid}, ` +
+            `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}) to finish.`,
+        ),
+    });
+  // Its own steps (`pnpm check` runs `pnpm test`) must not wait for the lock it holds.
+  if (release) process.env.ATLAS_HEAVY_LOCK_HELD = "1";
+
+  const started = Date.now();
+  let failed = 0;
+  let notStarted = false;
+  try {
+    for (const step of steps) {
+      if (interrupted) break;
+      const free = step.slot
+        ? await acquireSlot(unitSlots, {
+            label: `pnpm gate ${own.join(" ")}`.trim(),
+            onWait: (holder) =>
+              console.log(
+                `gate: ${unitSlots.length} test runs already going; waiting for a slot ` +
+                  `(\`${holder.label}\`, pid ${holder.pid}, ${holder.cwd}).`,
+              ),
+          })
+        : null;
+      let result;
+      try {
+        result = await run(step);
+      } finally {
+        free?.();
+      }
+      durations[step.key] = Math.round(result.seconds);
+      console.log(
+        `  ${result.ok ? "ok  " : "FAIL"}  ${step.label}  ${result.seconds.toFixed(1)}s`,
+      );
+      if (!result.ok) {
+        failed++;
+        console.log(`\n${tail(result.log)}\n\n  full log: ${result.log}\n`);
+        if (step.key === "walk" && result.code === WALK_DID_NOT_START) {
+          notStarted = true;
+          console.log(
+            "gate: the walk never started (machine overloaded or app start-up, see above); " +
+              "no check failed, so change nothing and run it again when the machine is quieter.",
+          );
+        } else if (failKind && !interrupted) {
+          fs.mkdirSync(path.join(stateDir, "failed"), { recursive: true });
+          fs.writeFileSync(
+            failedFile(failKind, tree),
+            JSON.stringify({
+              command: own.join(" "),
+              step: step.label,
+              log: result.log,
+              finished: new Date().toISOString(),
+              load: loadavg()[0].toFixed(0),
+              cores: availableParallelism(),
+              cwd: root,
+            }),
+          );
+        }
+        // A walk that ran names its failed steps; they can run again alone.
+        const rerun =
+          step.key === "walk" &&
+          !notStarted &&
+          walkRerun(fs.readFileSync(result.log, "utf8"), passthrough);
+        if (rerun)
+          console.log(
+            `gate: the walk's failed steps: ${rerun.steps.join(", ")}. Run only them with:\n` +
+              `  ${rerun.command}`,
+          );
+        if (mode !== "fast") break;
+      }
+    }
+  } finally {
+    release?.();
+    fs.mkdirSync(cache, { recursive: true });
+    fs.writeFileSync(durationsFile, JSON.stringify(durations, null, 2));
+  }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  if (interrupted) return 130;
+  if (failed) {
+    console.log(`gate: ${failed} step(s) failed after ${seconds}s.`);
+    return notStarted ? WALK_DID_NOT_START : 1;
+  }
+  if (failKind) fs.rmSync(failedFile(failKind, tree), { force: true });
+  if (stampKind) {
+    fs.mkdirSync(path.join(stateDir, "stamps"), { recursive: true });
+    fs.writeFileSync(
+      stampFile(stampKind, tree),
+      JSON.stringify({
+        command: own.join(" "),
+        tree,
+        node: process.version,
+        cwd: root,
+        head: git("rev-parse", "HEAD"),
+        finished: new Date().toISOString(),
+        seconds,
+      }),
+    );
+  }
+  const notes = [];
+  if (mode === "fast") {
+    if (plan.uncovered.length)
+      notes.push(`no test reaches ${plan.uncovered.join(", ")}`);
+    if (plan.db.length)
+      notes.push(
+        `${plan.db.length} DB suite(s) reach this change (pnpm gate --db)`,
+      );
+    notes.push(
+      "not run here: build, full suites, walk (the test supervisor runs them once on merged main; send READY)",
+    );
+  }
+  console.log(
+    `gate: ${mode === "fast" ? "affected checks passed" : "green"} in ${seconds}s` +
+      (stampKind ? "; stamped this tree." : ".") +
+      (notes.length ? `\n  ${notes.join("\n  ")}` : ""),
+  );
+  return 0;
+}
+
+process.exitCode = await main();

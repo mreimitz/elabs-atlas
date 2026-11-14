@@ -1,0 +1,69 @@
+/**
+ * DG-206 — the registry behind Atlas's right-click menu. React-free.
+ *
+ * An action says where it sits (`group`), when it applies (`when`) and what it does (`run`).
+ * The menu draws the groups in one fixed order, `edit`, `comment`, `link`, with a separator
+ * between non-empty groups, and leaves out every action whose `when` is false. This item
+ * registers Copy link to here (`context-menu.tsx`); Add comment is registered later by the
+ * comment items (DG-207, DG-208, DG-209) with `registerContextAction({ group: "comment", … })`.
+ */
+import type { ContextTarget } from "./context-targets";
+
+export type ContextGroup = "edit" | "comment" | "link";
+
+/** The order the groups are drawn in. */
+export const CONTEXT_GROUP_ORDER: readonly ContextGroup[] = [
+  "edit",
+  "comment",
+  "link",
+];
+
+export interface ContextAction {
+  /** Unique; registering the same id again replaces the earlier action. */
+  id: string;
+  group: ContextGroup;
+  label: string;
+  /** Shown beside the label, for example `⇧C`. Display only: the owner of the action binds it. */
+  shortcut?: string;
+  /** Whether the action applies to this target; absent means always. */
+  when?: (target: ContextTarget) => boolean;
+  run: (target: ContextTarget) => void;
+}
+
+export interface ContextActionGroup {
+  group: ContextGroup;
+  actions: ContextAction[];
+}
+
+/**
+ * The actions that apply to `target`, grouped in `CONTEXT_GROUP_ORDER` (registration order inside
+ * a group); a group without an applicable action is left out. Pure, for the tests.
+ */
+export function groupContextActions(
+  actions: readonly ContextAction[],
+  target: ContextTarget,
+): ContextActionGroup[] {
+  const applicable = actions.filter((action) => action.when?.(target) ?? true);
+  return CONTEXT_GROUP_ORDER.map((group) => ({
+    group,
+    actions: applicable.filter((action) => action.group === group),
+  })).filter((entry) => entry.actions.length > 0);
+}
+
+const registered: ContextAction[] = [];
+
+/** Adds `action` to the menu; returns its removal. The same `id` replaces the earlier action. */
+export function registerContextAction(action: ContextAction): () => void {
+  const at = registered.findIndex((entry) => entry.id === action.id);
+  if (at >= 0) registered.splice(at, 1, action);
+  else registered.push(action);
+  return () => {
+    const now = registered.indexOf(action);
+    if (now >= 0) registered.splice(now, 1);
+  };
+}
+
+/** The registered actions that apply to `target`, grouped for drawing. */
+export function contextActionsFor(target: ContextTarget): ContextActionGroup[] {
+  return groupContextActions(registered, target);
+}

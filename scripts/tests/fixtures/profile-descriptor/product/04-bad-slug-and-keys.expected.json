@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "not-in-enum",
+      "path": "slug"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "people.Product Manager"
+    },
+    {
+      "code": "not-in-enum",
+      "path": "attributes.Life Cycle"
+    }
+  ],
+  "references": []
+}

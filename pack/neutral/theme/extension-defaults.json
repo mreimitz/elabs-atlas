@@ -1,0 +1,82 @@
+{
+  "$comment": "Theme extension defaults (docs/organization-pack.md, theme.extensionDefaults): each extension role and its default, a base custom property (\"--name\") or another role (\"group.role\").",
+  "roles": {
+    "brand": {
+      "surface": "--card",
+      "surface-alt": "--surface-muted",
+      "surface-dark": "--chart-5",
+      "surface-dark-deep": "brand.surface-dark",
+      "ink": "--foreground",
+      "ink-strong": "brand.surface-dark",
+      "ink-inverse": "--chart-ink-on-dark",
+      "muted": "--muted-foreground",
+      "accent": "--primary",
+      "accent-strong": "--primary-hover",
+      "accent-2": "--chart-1",
+      "accent-2-ink": "brand.accent-2",
+      "highlight": "--chart-2",
+      "contrast": "--chart-3",
+      "rule": "--rule",
+      "link": "--link",
+      "link-visited": "--link"
+    },
+    "fonts": {
+      "display": "--font-display",
+      "body": "--font-sans"
+    },
+    "logos": {
+      "primary": "--brand-logo-lockup",
+      "inverse": "logos.primary"
+    },
+    "slide": {
+      "surface": "brand.surface",
+      "surface-alt": "brand.surface-alt",
+      "surface-dark": "brand.surface-dark",
+      "surface-dark-deep": "brand.surface-dark-deep",
+      "ink": "brand.ink",
+      "ink-strong": "brand.ink-strong",
+      "ink-inverse": "brand.ink-inverse",
+      "accent": "brand.accent",
+      "accent-2": "brand.accent-2",
+      "highlight": "brand.highlight",
+      "contrast": "brand.contrast",
+      "muted": "brand.muted",
+      "link": "brand.link",
+      "link-visited": "brand.link-visited"
+    },
+    "document": {
+      "heading-2": "brand.accent",
+      "heading-3": "brand.ink-strong",
+      "table-header": "brand.accent",
+      "bullet": "brand.accent",
+      "band": "brand.surface-dark"
+    },
+    "diagram": {
+      "ground": "brand.surface-dark-deep",
+      "hero": "brand.accent-strong",
+      "other": "brand.surface-dark",
+      "zone": "brand.surface-dark",
+      "pill": "brand.highlight",
+      "pill-ink": "brand.surface-dark-deep",
+      "typography": "brand.ink-inverse",
+      "muted": "brand.muted",
+      "zone-vendor-cloud": "brand.accent",
+      "zone-sources": "brand.muted",
+      "zone-customer-managed": "brand.contrast",
+      "zone-customer-vpc": "brand.highlight",
+      "zone-targets": "brand.highlight"
+    },
+    "illustration": {
+      "paper": "brand.surface",
+      "wash": "brand.surface-alt",
+      "ink": "brand.ink",
+      "ink-faint": "brand.muted",
+      "accent": "brand.accent",
+      "accent-2": "brand.accent-2",
+      "shade": "brand.rule"
+    }
+  },
+  "follows": {
+    "diagram.hero": "brand.accent"
+  }
+}

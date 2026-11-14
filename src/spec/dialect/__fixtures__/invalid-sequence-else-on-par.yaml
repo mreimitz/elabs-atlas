@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+messages:
+  - a -> b: one
+  - a -> c: two
+  - b --> a: three
+fragments:
+  - type: par
+    from: 1
+    to: 2
+    else:
+      - at: 2
+  - type: alt
+    from: 1
+    to: 3
+    and:
+      - at: 3
+  - type: loop
+    from: 1
+    else:
+      - at: 1
+# expect: bad-fragment @ 12:5
+# expect: bad-fragment @ 17:5
+# expect: bad-fragment @ 21:5
+# expect-suggestion: bad-fragment @ 12:5 = and
+# expect-suggestion: bad-fragment @ 17:5 = else

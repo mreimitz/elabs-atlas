@@ -1,0 +1,20 @@
+diagram: "1"
+title: Narrative and technical model
+nodes:
+  - {id: input, title: Input}
+  - {id: output, title: Output, type: datastore}
+flows:
+  - input -> output: {label: Deliver, protocol: HTTPS 443}
+story:
+  autoplay: true
+  steps:
+    - title: Send
+      targets: ["input -> output"]
+      text: "**Preserve** narration."
+      callouts: [{at: output, text: Stored}]
+visual:
+  composition: process
+  lanes:
+    - {id: journey, role: sources, title: Journey}
+  boxes:
+    - {id: delivery, lane: journey, title: Delivery, members: [input, output]}

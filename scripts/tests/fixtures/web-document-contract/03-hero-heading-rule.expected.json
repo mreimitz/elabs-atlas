@@ -1,0 +1,17 @@
+{
+  "directives": {
+    "1": { "name": "hero", "heroOf": "document", "attrs": { "variant": "editorial" } },
+    "2": { "name": "hero", "heroOf": 0, "attrs": { "variant": "plain" } },
+    "3": { "name": "hero", "heroOf": null, "attrs": { "title": "A standalone hero" } },
+    "4": { "name": "hero", "heroOf": null }
+  },
+  "diagnosticsByToken": [
+    { "code": "missing-prop", "severity": "error", "token": ":::hero{variant=cover image=asset:7c1d2e3f-0000-4000-8000-00000000000c}" }
+  ],
+  "headings": [
+    { "level": 1, "id": "summary", "hero": 2 },
+    { "level": 1, "id": "target" }
+  ],
+  "heroSynthesised": false,
+  "note": "The fourth hero is neither first in the body nor under a heading, so it is standalone and lacks its required title → missing-prop, not second-hero. A decoration before the first hero does not stop it from being the main hero."
+}

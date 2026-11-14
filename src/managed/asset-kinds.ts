@@ -1,0 +1,231 @@
+/**
+ * The client asset-kind registry (DG-136): one frozen table of what the UI shows and does
+ * differently per document kind, so lists, trees, trash, recents and tabs read one place
+ * instead of their own `kind === "component"` conditions. It mirrors the ids and labels of the
+ * server registry (`server/managed/asset-kinds.mjs`) without importing it, and is keyed by
+ * `DocumentKind` so a kind added to the contract is a compile error here until it is described.
+ *
+ * Fields:
+ * - `label` and `plural`: the kind's name in the UI ("Document" for the stored kind `doc`).
+ * - `icon`: the kind's own glyph, as a cover placeholder shows it.
+ * - `listIcon`: the icon of a row in a sidebar, tile or result list. It is the kind's own icon
+ *   for every kind (DG-286, acceptance check 15: the same kind shows the same icon everywhere).
+ * - `catalog`: the kind has catalog behaviour (a catalog slot, never a diagram collection).
+ * - `creatable`: the Create dialog offers to make one (DG-228: the Story step).
+ * - `opensInDiagramEditor`: the kind is YAML in the diagram editor (compile, preview, component
+ *   links, references, starters). A document is Markdown and is excluded from all of those.
+ *
+ * DG-286 (concept §9): the one icon registry of Atlas. Besides the asset kinds it holds the
+ * reference-only kinds (`REFERENCE_KINDS`): a diagram's story, one section of a document, a web
+ * address, one element of a diagram, and the generic Atlas target (a page that is no asset, or a
+ * target not read yet or unavailable). The picker, the media editor, DG-283's link icons, the
+ * element edit modal's links, the node badge and the reader's node card take their icons from
+ * here; `kind-icon-registry.test.mjs` fails when a second map of these kinds appears.
+ *
+ * DG-221: a kind described here is listed where it is stored. DG-228 D2: `creatable` marks the
+ * kinds the Create dialog has a step for (a diagram or component, a document and a story);
+ * every other kind is created by its own flow (a brand template DG-222, a project, a product).
+ */
+import {
+  Box,
+  Boxes,
+  Clapperboard,
+  File,
+  FileBox,
+  FileText,
+  FileType,
+  FolderKanban,
+  Globe,
+  Hash,
+  ImageIcon,
+  LayoutTemplate,
+  NotebookText,
+  Package,
+  Palette,
+  Presentation,
+  type LucideIcon,
+} from "lucide-react";
+import type { DocumentKind } from "./guards";
+
+export interface AssetKindEntry {
+  readonly id: DocumentKind;
+  readonly label: string;
+  readonly plural: string;
+  readonly icon: LucideIcon;
+  readonly listIcon: LucideIcon;
+  readonly catalog: boolean;
+  readonly creatable: boolean;
+  readonly opensInDiagramEditor: boolean;
+}
+
+const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
+  diagram: Object.freeze({
+    id: "diagram",
+    label: "Diagram",
+    plural: "Diagrams",
+    icon: FileBox,
+    listIcon: FileBox,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: true,
+  }),
+  component: Object.freeze({
+    id: "component",
+    label: "Component",
+    plural: "Components",
+    icon: Boxes,
+    listIcon: Boxes,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: true,
+  }),
+  "catalog-entry": Object.freeze({
+    id: "catalog-entry",
+    label: "Catalog entry",
+    plural: "Catalog entries",
+    icon: FileText,
+    listIcon: FileText,
+    catalog: true,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  doc: Object.freeze({
+    id: "doc",
+    label: "Document",
+    plural: "Documents",
+    icon: NotebookText,
+    listIcon: NotebookText,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: false,
+  }),
+  // DG-145: an Image asset, a YAML descriptor that links one image object. Only the server's
+  // promote creates one; it is not opened in the diagram editor.
+  image: Object.freeze({
+    id: "image",
+    label: "Image",
+    plural: "Images",
+    icon: ImageIcon,
+    listIcon: ImageIcon,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  // DG-221, renamed by DG-287: a story (Markdown slides) and its brand template, listed where they are
+  // stored; neither is opened in the diagram editor.
+  story: Object.freeze({
+    id: "story",
+    label: "Story",
+    plural: "Stories",
+    icon: Presentation,
+    listIcon: Presentation,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: false,
+  }),
+  "story-template": Object.freeze({
+    id: "story-template",
+    label: "Story template",
+    plural: "Story templates",
+    icon: LayoutTemplate,
+    listIcon: LayoutTemplate,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  // DG-320: a theme and a document design, kept in the Design area (RS-27); neither opens in the
+  // diagram editor, and each is created by its own flow (DG-322 onward).
+  theme: Object.freeze({
+    id: "theme",
+    label: "Theme",
+    plural: "Themes",
+    icon: Palette,
+    listIcon: Palette,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  "document-design": Object.freeze({
+    id: "document-design",
+    label: "Document design",
+    plural: "Document designs",
+    icon: FileType,
+    listIcon: FileType,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  // DG-260: a Project, the YAML profile descriptor kept in its own project folder (RS-23); it
+  // opens on its project page, never in the diagram editor.
+  project: Object.freeze({
+    id: "project",
+    label: "Project",
+    plural: "Projects",
+    icon: FolderKanban,
+    listIcon: FolderKanban,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+  // DG-256: a Product, the YAML profile descriptor kept in its own product folder below
+  // Public › Products (RS-22); it opens as its file, never in the diagram editor.
+  product: Object.freeze({
+    id: "product",
+    label: "Product",
+    plural: "Products",
+    icon: Package,
+    listIcon: Package,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+  }),
+};
+
+export const ASSET_KINDS: Readonly<Record<DocumentKind, AssetKindEntry>> =
+  Object.freeze(ENTRIES);
+
+export const ASSET_KIND_IDS = Object.freeze(
+  Object.keys(ASSET_KINDS) as DocumentKind[],
+);
+
+export const assetKind = (kind: DocumentKind): AssetKindEntry =>
+  ASSET_KINDS[kind];
+export const kindLabel = (kind: DocumentKind): string =>
+  ASSET_KINDS[kind].label;
+export const kindPlural = (kind: DocumentKind): string =>
+  ASSET_KINDS[kind].plural;
+export const kindIcon = (kind: DocumentKind): LucideIcon =>
+  ASSET_KINDS[kind].icon;
+export const kindListIcon = (kind: DocumentKind): LucideIcon =>
+  ASSET_KINDS[kind].listIcon;
+export const isCatalogKind = (kind: DocumentKind): boolean =>
+  ASSET_KINDS[kind].catalog;
+/** Whether a document of this kind is diagram YAML (as opposed to Markdown or catalog source). */
+export const opensInDiagramEditor = (kind: DocumentKind): boolean =>
+  ASSET_KINDS[kind].opensInDiagramEditor;
+
+/** The kinds a reference or link names that are no stored asset (DG-286, concept §9). */
+export type ReferenceOnlyKind =
+  "story" | "section" | "web" | "element" | "atlas";
+
+const REFERENCE_KINDS: Readonly<Record<ReferenceOnlyKind, LucideIcon>> =
+  Object.freeze({
+    /** A diagram's story (it opens in present mode). */
+    story: Clapperboard,
+    /** One section of a document. */
+    section: Hash,
+    /** A web address outside Atlas. */
+    web: Globe,
+    /** One element of a diagram, embedded on its own. */
+    element: Box,
+    /** The generic Atlas target: a page that is no asset, or one not read yet or unavailable. */
+    atlas: File,
+  });
+
+export const REFERENCE_KIND_IDS = Object.freeze(
+  Object.keys(REFERENCE_KINDS) as ReferenceOnlyKind[],
+);
+
+/** The icon of a reference-only kind. */
+export const referenceIcon = (kind: ReferenceOnlyKind): LucideIcon =>
+  REFERENCE_KINDS[kind];

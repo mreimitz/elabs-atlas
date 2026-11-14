@@ -1,0 +1,20 @@
+{
+  "chapterLevel": 1,
+  "includes": {
+    "0": { "resolvedTitle": "Capacity Rewards Good Work — Introduction", "ownChapterLevel": 1, "ownChapters": ["intro-a", "intro-b"] },
+    "1": { "resolvedTitle": "Assessing and Sizing a Move to Capacity", "ownChapterLevel": 1, "ownChapters": ["h-p5"] }
+  },
+  "menu": {
+    "root": { "title": "Capacity reference" },
+    "groups": [
+      { "title": "Capacity Rewards Good Work — Introduction", "sections": ["intro-a", "intro-b"] },
+      { "title": "Sizing", "sections": ["h-p5"] },
+      { "title": "Appendix", "id": "appendix", "sections": [
+        { "title": "Terms", "id": "glossary" },
+        { "title": "Questions", "id": "questions" }
+      ] }
+    ]
+  },
+  "hiddenIds": ["deep", "hidden", "under-hidden", "why"],
+  "note": "Resolved includes are provided to the test by a stub resolver with the two part bodies: part U has two h1 chapters with ids intro-a and intro-b; part V is document A of the spike with its h1 {#h-p5}. heading=false does not remove the group (R10); the include title attribute renames it. The faq question is a heading with an id but never a menu entry."
+}

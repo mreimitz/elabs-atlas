@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: marketecture
+regions:
+  - label: Loose tile
+  - id: main
+    type: panel
+    children:
+      - { type: grid, label: Mixed }
+      - ref: catalog/generic/mcpp
+# expect: misplaced-item @ 5:5
+# expect: ambiguous-entry @ 9:9
+# expect: ref-missing @ 10:14
+# expect-suggestion: ref-missing @ 10:14 = catalog/generic/mcp

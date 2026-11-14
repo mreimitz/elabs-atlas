@@ -1,0 +1,3710 @@
+/**
+ * Browser regression for the Settings dialog (fixed size, one scroll container, phone tab bar,
+ * Personal / MCP connection / Access / Shortcuts / About Atlas / Administration), personal API keys, the
+ * Administration flows, the "Access…" entries and the managed Home (owner requirements of
+ * 2026-10-04; DG-56, DG-73, DG-82, DG-88). It also pins the review fixes of the first round:
+ * a pending create cannot be dismissed and a late answer is dropped with a warning, "Manage API
+ * keys" lands on the keys (1440x700 and phone), the handover picker never offers the signed-in
+ * administrator, and the Move dialog's groups read like the sidebar's areas.
+ *
+ * Wave-2 review (DG-56/DG-72/DG-73/DG-82): the sign-in screen after `#signin-refused` and
+ * `#signin-unavailable` (and local mode ignoring them); a colleague's shared Personal subfolder
+ * read by its own name; Users in name order with suspended people marked; Roles not counting a
+ * suspended administrator; the handover explanation; command dialogs that cannot be dismissed
+ * while in flight and their precise 409/412 sentences; one-line reasons with a visible limit;
+ * the hosted MCP JSON and Claude Desktop configurations; and `managedLayout`, the layout guarantees on every
+ * section (Administration included) at 1440x900 and 390x844 in Light and Dark.
+ *
+ * The managed Home has local Home's design (owner decision of 2026-10-06): the welcome with the
+ * sign-in screen's drawing faded on the sheet, never a document (owner request 2026-10-17), the
+ * opened documents as cover cards, the library links and the folders; recents survive a reload
+ * per account and are stored without titles (`managedHomeLanding`, and the Home step of
+ * `managedEmployee`).
+ *
+ * Owner report of 2026-10-04 (DG-56/DG-82): the Share dialog finds colleagues by name (debounced,
+ * from 2 characters; a server without search hides the box and keeps the directory-ID field;
+ * 429 and no match say so); owned folders offer New folder… (a team folder's request names the
+ * person as owner) and Delete folder… (204, 409 with the server's sentence, 412 reload, a server without the
+ * route), never for a Personal root; the API key list re-reads on open, on the Personal tab,
+ * after create and revoke and on window focus; and every Settings section keeps its content
+ * clear of the scrollbar (`managedLayout`).
+ *
+ * Local mode runs against a real local dev server and writes nothing but the theme choice to
+ * localStorage. Managed mode mocks `/api/session`, `/api/auth/csrf` and `/api/v1/*` with bodies
+ * built by the test fixtures and validated against schema/managed-api.v1.json or the agreed
+ * shapes (helpers/settings-ui-shapes.mjs); it fails if a managed page calls a local
+ * `/api/workspace|catalog|components` route. Not part of `pnpm test` (it needs a browser and
+ * a running server). `localPreview` opens `#dev/settings-preview`, which a development
+ * server (`vite`, `pnpm dev`) serves; a production build has no such page:
+ *
+ *   pnpm exec vite --port 5261 --strictPort &
+ *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.evidence/settings node scripts/tests/settings-browser.mjs
+ *
+ * ONLY=localMode,managedEmployee,… runs a subset; report.json lands beside the screenshots.
+ */
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+import { chromium, expect } from "@playwright/test";
+import {
+  CSRF,
+  OTHER,
+  SUBJECT,
+  TENANT,
+  documentBody,
+  folder,
+  managedSession,
+  managedValidator,
+  page as pageOf,
+  revision,
+  uuid,
+} from "./helpers/managed-ui-fixtures.mjs";
+import { grant, personalArea } from "./helpers/managed-ui-collab-fixtures.mjs";
+import {
+  SECRET,
+  adminUser,
+  apiKey,
+  orphanedFolder,
+  recovery,
+  shapeValidator,
+} from "./helpers/settings-ui-shapes.mjs";
+// The active organization pack's values (docs/organization-pack.md): its theme names, storage
+// key and files, so the scenario runs against whichever pack the server serves.
+const ORGANIZATION_PACK = loadOrganizationPack();
+const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
+const LIGHT_THEME = THEME_NAMES.light;
+const DARK_THEME = THEME_NAMES.dark;
+const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
+/** `text` as a literal inside a regular expression. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The account row of the signed-in test user ("<name> <organization> workspace"). */
+const ACCOUNT_ROW = new RegExp(
+  `Dana Example ${escapeRegExp(ORGANIZATION_PACK.manifest.organization.name)} workspace`,
+);
+
+const base = process.env.ATLAS_URL ?? "http://localhost:5180";
+const out = process.env.ATLAS_EVIDENCE ?? ".evidence/settings";
+mkdirSync(out, { recursive: true });
+const report = { measurements: [], checks: [], screenshots: [], requests: {} };
+const check = (name, ok, detail = "") => {
+  report.checks.push({ name, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
+  if (!ok) process.exitCode = 1;
+};
+const shot = async (page, name) => {
+  const path = `${out}/${name}.png`;
+  // Let open/close and tab-switch animations finish first.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path });
+  report.screenshots.push(path);
+};
+
+const SIZES = {
+  desktop: { width: 1440, height: 900 },
+  phone: { width: 390, height: 844 },
+  // Where the hero's copy column is narrowest beside the drawing.
+  tablet: { width: 900, height: 1000 },
+};
+
+async function newPage(browser, size, theme = LIGHT_THEME) {
+  const context = await browser.newContext({
+    viewport: SIZES[size],
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  await context.addInitScript(
+    ([key, value]) => {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    [THEME_PREFERENCE_KEY, theme],
+  );
+  const page = await context.newPage();
+  page.errors = [];
+  page.on("pageerror", (error) => page.errors.push(error.message));
+  return page;
+}
+
+async function openSettings(page, account) {
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  }
+  await page.getByRole("button", { name: account }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog).toBeVisible();
+  await page.waitForTimeout(400);
+  return dialog;
+}
+
+/** Heights per tab, screenshots, and the scroll ownership check. */
+async function measureTabs(page, dialog, label) {
+  const names = await dialog.getByRole("tab").allInnerTexts();
+  const sizes = {};
+  for (const name of names) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await page.waitForTimeout(350);
+    const box = await dialog.boundingBox();
+    sizes[name] = `${Math.round(box.width)}x${Math.round(box.height)}`;
+    await shot(page, `${label}-${name.replaceAll(" ", "-").toLowerCase()}`);
+  }
+  report.measurements.push({ label, sizes });
+  const unique = new Set(Object.values(sizes));
+  check(
+    `${label}: dialog size identical on every tab`,
+    unique.size === 1,
+    [...unique].join(", "),
+  );
+  return { names, sizes };
+}
+
+async function scrollOwnership(page, dialog, tab, label) {
+  await dialog.getByRole("tab", { name: tab, exact: true }).click();
+  await page.waitForTimeout(300);
+  const result = await page.evaluate(() => {
+    const pane = document.querySelector("[data-settings-pane]");
+    const nav = document.querySelector('[data-slot="settings-nav"]');
+    const list = document.querySelector(
+      '[data-slot="settings-nav"] [role="tablist"]',
+    );
+    const dialog = document.querySelector('[data-slot="settings-dialog"]');
+    const before = {
+      nav: nav.getBoundingClientRect().top,
+      list: list.getBoundingClientRect().top,
+      dialog: dialog.getBoundingClientRect().height,
+      dialogScroll: dialog.scrollTop,
+    };
+    pane.scrollTop = pane.scrollHeight;
+    const after = {
+      nav: nav.getBoundingClientRect().top,
+      list: list.getBoundingClientRect().top,
+      dialog: dialog.getBoundingClientRect().height,
+      dialogScroll: dialog.scrollTop,
+    };
+    return {
+      before,
+      after,
+      paneScrollTop: pane.scrollTop,
+      paneScrollable: pane.scrollHeight > pane.clientHeight,
+      navScrollTop: nav.scrollTop,
+      paneOverflow: getComputedStyle(pane).overflowY,
+      paneOverscroll: getComputedStyle(pane).overscrollBehaviorY,
+      dialogOverflow: getComputedStyle(dialog).overflowY,
+    };
+  });
+  report.measurements.push({ label: `${label} scroll`, ...result });
+  check(
+    `${label}: content pane scrolls (${tab})`,
+    result.paneScrollable && result.paneScrollTop > 0,
+    `scrollTop=${result.paneScrollTop}`,
+  );
+  check(
+    `${label}: navigation does not move`,
+    result.navScrollTop === 0 &&
+      result.before.nav === result.after.nav &&
+      result.before.list === result.after.list,
+    `nav top ${result.before.nav} -> ${result.after.nav}`,
+  );
+  check(
+    `${label}: dialog keeps its size and never scrolls`,
+    result.before.dialog === result.after.dialog &&
+      result.after.dialogScroll === 0 &&
+      result.dialogOverflow === "hidden",
+    `${result.after.dialog}px`,
+  );
+  check(
+    `${label}: pane overscroll is contained`,
+    result.paneOverflow === "auto" && result.paneOverscroll === "contain",
+  );
+  await shot(
+    page,
+    `${label}-scrolled-${tab.replaceAll(" ", "-").toLowerCase()}`,
+  );
+  return result;
+}
+
+/** Where "Manage API keys" landed: focus, and whether the keys section is in the pane's view. */
+async function keysLanding(page) {
+  return page.evaluate(() => {
+    const pane = document.querySelector("[data-settings-pane]");
+    const section = document.getElementById("settings-api-keys");
+    const focused = document.activeElement?.id || null;
+    if (!pane || !section) return { focused, inView: false, missing: true };
+    const p = pane.getBoundingClientRect();
+    const s = section.getBoundingClientRect();
+    const maxScroll = pane.scrollHeight - pane.clientHeight;
+    return {
+      focused,
+      paneScrollTop: Math.round(pane.scrollTop),
+      maxScroll,
+      sectionTop: Math.round(s.top - p.top),
+      paneHeight: Math.round(p.height),
+      // The section's heading shows: its top edge is inside the pane, with room below it.
+      inView: s.top >= p.top - 1 && s.top <= p.bottom - 48,
+      // Scrolled to it: the section is at the pane's top, or as near as the content allows.
+      landed: Math.abs(s.top - p.top) <= 8 || pane.scrollTop >= maxScroll - 1,
+    };
+  });
+}
+
+// ── Local mode ────────────────────────────────────────────────────────────────────────────
+
+async function localMode(browser) {
+  for (const [size, theme] of [
+    ["desktop", LIGHT_THEME],
+    ["desktop", DARK_THEME],
+    ["phone", LIGHT_THEME],
+    ["phone", DARK_THEME],
+  ]) {
+    const label = `local-${size}-${theme === DARK_THEME ? "dark" : "bright"}`;
+    const page = await newPage(browser, size, theme);
+    await page.goto(`${base}/#home`);
+    const account = /Local workspace Not signed in/;
+    const dialog = await openSettings(page, account);
+    // Focus starts on the selected section's tab.
+    const focused = await page.evaluate(() => ({
+      role: document.activeElement?.getAttribute("role"),
+      text: document.activeElement?.textContent?.trim(),
+    }));
+    check(
+      `${label}: focus starts on the Personal tab`,
+      focused.role === "tab" && focused.text === "Personal",
+      JSON.stringify(focused),
+    );
+    const { names } = await measureTabs(page, dialog, label);
+    check(
+      `${label}: four sections, no Administration`,
+      names.join("|") ===
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas",
+      names.join("|"),
+    );
+    if (size === "phone") {
+      await scrollOwnership(page, dialog, "Access", label);
+    } else {
+      // At 1440x900 every local section fits; a shorter desktop window makes them scroll.
+      const fits = await page.evaluate(() => {
+        const pane = document.querySelector("[data-settings-pane]");
+        return pane.scrollHeight <= pane.clientHeight;
+      });
+      report.measurements.push({
+        label: `${label} content fits at 1440x900`,
+        fits,
+      });
+      await page.setViewportSize({ width: 1440, height: 700 });
+      await page.waitForTimeout(300);
+      await measureTabs(page, dialog, `${label}-1440x700`);
+      await scrollOwnership(page, dialog, "Shortcuts", `${label}-1440x700`);
+      await page.setViewportSize(SIZES.desktop);
+      await page.waitForTimeout(300);
+    }
+    if (size === "phone") {
+      const strip = await page.evaluate(() => {
+        const list = document.querySelector(
+          '[data-slot="settings-nav"] [role="tablist"]',
+        );
+        return {
+          orientation: list.getAttribute("aria-orientation"),
+          scrollable: list.scrollWidth > list.clientWidth,
+          dialogWidth: document
+            .querySelector('[data-slot="settings-dialog"]')
+            .getBoundingClientRect().width,
+        };
+      });
+      check(
+        `${label}: horizontal tab bar on a phone`,
+        strip.orientation === "horizontal",
+        JSON.stringify(strip),
+      );
+      check(
+        `${label}: dialog fits the phone width`,
+        strip.dialogWidth <= 390,
+        `${strip.dialogWidth}`,
+      );
+    } else {
+      // Keyboard: arrows move between sections (automatic activation), Home/End jump.
+      // Radix moves roving focus on a zero-delay timer, so each key gets a moment.
+      await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(150);
+      const next = await page.evaluate(() =>
+        document.activeElement?.textContent?.trim(),
+      );
+      const selected = await dialog
+        .getByRole("tab", { selected: true })
+        .innerText();
+      check(
+        `${label}: ArrowDown moves to the next section`,
+        next === "MCP connection" && selected === "MCP connection",
+        `${next}/${selected}`,
+      );
+      await page.keyboard.press("End");
+      await page.waitForTimeout(150);
+      const last = await page.evaluate(() =>
+        document.activeElement?.textContent?.trim(),
+      );
+      check(
+        `${label}: End reaches the last section`,
+        last === "About Atlas",
+        last,
+      );
+      await page.keyboard.press("Tab");
+      await page.waitForTimeout(100);
+      const panel = await page.evaluate(() =>
+        document.activeElement?.getAttribute("role"),
+      );
+      check(
+        `${label}: Tab from the tab list goes to the panel`,
+        panel === "tabpanel",
+        panel,
+      );
+    }
+    // Personal in local mode explains keys instead of an editor.
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+    const keysNote = await dialog
+      .getByText("needs no key", { exact: false })
+      .isVisible();
+    check(`${label}: local Personal explains where API keys live`, keysNote);
+    // Theme radios still switch the theme.
+    if (size === "desktop" && theme === LIGHT_THEME) {
+      await dialog.getByRole("radio", { name: /Dark/ }).click();
+      await page.waitForTimeout(900);
+      const applied = await page.evaluate(
+        () => document.documentElement.dataset.theme,
+      );
+      check(
+        `${label}: choosing Dark applies it`,
+        applied === DARK_THEME,
+        applied,
+      );
+      await dialog.getByRole("radio", { name: /Light/ }).click();
+      await page.waitForTimeout(900);
+    }
+    if (size === "desktop")
+      await dialog.getByRole("tab", { name: "Shortcuts", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    if (size === "desktop") {
+      const back = await page.evaluate(() =>
+        document.activeElement?.getAttribute("aria-label"),
+      );
+      check(
+        `${label}: Escape closes and focus returns to the account button`,
+        /Local workspace/.test(back ?? ""),
+        back,
+      );
+      // Reopened, Settings starts on Personal again, with focus on its tab.
+      const again = await openSettings(page, account);
+      const reopened = await page.evaluate(() => ({
+        focused: document.activeElement?.textContent?.trim(),
+        selected: document
+          .querySelector(
+            '[data-slot="settings-dialog"] [role="tab"][aria-selected="true"]',
+          )
+          ?.textContent?.trim(),
+      }));
+      check(
+        `${label}: reopening starts on Personal with focus on it`,
+        reopened.focused === "Personal" && reopened.selected === "Personal",
+        JSON.stringify(reopened),
+      );
+      await page.keyboard.press("Escape");
+      await expect(again).toBeHidden();
+    }
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+// ── Local mode: the Settings preview with sample data (review round 2) ────────────────────
+
+/**
+ * `#dev/settings-preview` in a development build: the real Settings dialog with a sample
+ * session, answered by the in-memory sample server. Nothing may reach the network: no
+ * `/api/v1`, `/api/auth` or `/mcp` request at all, before or after the page is left.
+ */
+async function localPreview(browser) {
+  for (const [size, theme] of [
+    ["desktop", LIGHT_THEME],
+    ["desktop", DARK_THEME],
+    ["phone", LIGHT_THEME],
+  ]) {
+    const label = `preview-${size}-${theme === DARK_THEME ? "dark" : "bright"}`;
+    const page = await newPage(browser, size, theme);
+    const network = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/(v1|auth)\//.test(path) || path === "/mcp")
+        network.push(`${request.method()} ${path}`);
+    });
+    await page.goto(`${base}/#home`);
+    // Local Personal links to the preview (development builds only).
+    const local = await openSettings(page, /Local workspace Not signed in/);
+    await local.getByRole("button", { name: "Open the preview" }).click();
+    await expect(page).toHaveURL(/#dev\/settings-preview$/);
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+    check(
+      `${label}: the dialog says it is a preview with sample data`,
+      await dialog
+        .getByText("Preview with sample data.", { exact: false })
+        .isVisible(),
+    );
+    // The operations tabs appear once the availability probe answers.
+    await expect(
+      dialog.getByRole("tab", { name: "GitHub backup", exact: true }),
+    ).toBeVisible();
+    const { names } = await measureTabs(page, dialog, label);
+    check(
+      `${label}: the sample administrator sees every section`,
+      names.join("|") ===
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Updates|GitHub backup",
+      names.join("|"),
+    );
+    if (size === "phone") {
+      await scrollOwnership(page, dialog, "Users", label);
+    } else if (theme === LIGHT_THEME) {
+      // Keys: create one, its sample secret shown once.
+      await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+      await dialog.getByRole("button", { name: "Create key…" }).click();
+      const create = page.getByRole("dialog", { name: "Create an API key" });
+      await create.getByLabel("Name").fill("Preview laptop");
+      await create.getByRole("combobox", { name: "Valid for" }).click();
+      await page.getByRole("option", { name: "90 days" }).click();
+      await create.getByRole("button", { name: "Create key" }).click();
+      const secret = page.getByRole("dialog", {
+        name: "Copy your new API key",
+      });
+      await expect(
+        secret.getByText("You won’t see this key again."),
+      ).toBeVisible();
+      const value = await secret
+        .locator('[data-slot="api-key-secret-value"]')
+        .inputValue();
+      check(
+        `${label}: a created key shows a sample secret once`,
+        /^atlas_[a-z0-9]{6}_preview_/.test(value),
+        value.slice(0, 20),
+      );
+      await shot(page, `${label}-secret-once`);
+      await secret.getByRole("button", { name: "Done" }).click();
+      await expect(dialog.getByText("3 of 5 active keys")).toBeVisible();
+      // Users: a tab in the reason is named in the field; a plain line suspends.
+      await dialog.getByRole("tab", { name: "Users", exact: true }).click();
+      await dialog
+        .getByRole("button", { name: "Actions for Priya Raman" })
+        .click();
+      await page.getByRole("menuitem", { name: "Suspend…" }).click();
+      const suspend = page.getByRole("alertdialog", {
+        name: "Suspend Priya Raman?",
+      });
+      await suspend.getByLabel("Reason").fill("Left\tthe company");
+      await suspend.getByRole("button", { name: "Suspend" }).click();
+      await expect(
+        suspend.getByText(
+          "Use one line of plain text, without line breaks or tabs.",
+        ),
+      ).toBeVisible();
+      await suspend.getByLabel("Reason").fill("Left the company");
+      await suspend.getByRole("button", { name: "Suspend" }).click();
+      await expect(suspend).toBeHidden();
+      await expect(
+        dialog
+          .locator('[data-slot="admin-user"]', { hasText: "Priya Raman" })
+          .getByText("Suspended", { exact: true }),
+      ).toBeVisible();
+      check(`${label}: suspending works against the sample server`, true);
+      await shot(page, `${label}-users-after-suspend`);
+      // MCP connection: a sample hosted address, not this local server.
+      await dialog
+        .getByRole("tab", { name: "MCP connection", exact: true })
+        .click();
+      check(
+        `${label}: MCP snippets use the sample hosted address`,
+        (await dialog
+          .getByText("https://atlas.example.com/mcp", { exact: true })
+          .count()) === 1,
+      );
+      // Access: signing out does nothing but say so.
+      await dialog.getByRole("tab", { name: "Access", exact: true }).click();
+      await dialog.getByRole("button", { name: "Sign out" }).click();
+      await expect(
+        page.getByText("This is a preview: signing out does nothing here."),
+      ).toBeVisible();
+      check(
+        `${label}: Sign out stays on the preview`,
+        /#dev\/settings-preview$/.test(page.url()),
+      );
+      // Close: focus returns to "Open Settings".
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      const focused = await page.evaluate(() =>
+        document.activeElement?.textContent?.trim(),
+      );
+      check(
+        `${label}: closing returns focus to Open Settings`,
+        focused === "Open Settings",
+        focused,
+      );
+      await shot(page, `${label}-page`);
+      // "Not offered": what Settings shows when a server does not serve these routes. The
+      // names are exact: "Offered" is a case-insensitive part of "Not offered".
+      await page
+        .getByRole("radio", { name: "Not offered", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Open Settings" }).click();
+      await expect(
+        dialog
+          .getByText("API keys are not available on this server yet.")
+          .first(),
+      ).toBeVisible();
+      await shot(page, `${label}-not-offered-personal`);
+      await dialog.getByRole("tab", { name: "Users", exact: true }).click();
+      await expect(
+        dialog.getByText("Administration is not available"),
+      ).toBeVisible();
+      check(`${label}: "Not offered" shows the not-available states`, true);
+      await shot(page, `${label}-not-offered-users`);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      // An employee sees no Administration.
+      await page.getByRole("radio", { name: "Offered", exact: true }).click();
+      await page.getByRole("radio", { name: "Employee", exact: true }).click();
+      await page.getByRole("button", { name: "Open Settings" }).click();
+      await expect(dialog).toBeVisible();
+      const employeeTabs = await dialog.getByRole("tab").allInnerTexts();
+      check(
+        `${label}: an employee sees no Administration`,
+        employeeTabs.join("|") ===
+          "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas",
+        employeeTabs.join("|"),
+      );
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      // Leaving the preview puts local mode back exactly as it was.
+      await page.getByRole("link", { name: "Back to Atlas" }).click();
+      await expect(page).toHaveURL(/#home$/);
+      const again = await openSettings(page, /Local workspace Not signed in/);
+      check(
+        `${label}: back in local mode, Personal explains keys again`,
+        await again.getByText("needs no key", { exact: false }).isVisible(),
+      );
+      await page.keyboard.press("Escape");
+    } else {
+      for (const tab of ["Personal", "Users"]) {
+        await dialog.getByRole("tab", { name: tab, exact: true }).click();
+        await page.waitForTimeout(500);
+        await shot(page, `${label}-${tab.replaceAll(" ", "-").toLowerCase()}`);
+      }
+    }
+    check(
+      `${label}: nothing reached a server (/api/v1, /api/auth, /mcp)`,
+      network.length === 0,
+      network.join(", "),
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+// ── Managed mode mocks ────────────────────────────────────────────────────────────────────
+
+function fixtures({ admin = false, keys = "two", lastAdmin = false } = {}) {
+  const session = {
+    ...managedSession(),
+    deploymentRole: admin ? "platform-administrator" : "employee",
+  };
+  assert.equal(managedValidator("Session")(session), true);
+  const root = folder({ name: "Personal", ownerIds: [SUBJECT] });
+  const sub = folder({
+    name: "Architecture",
+    parentId: root.id,
+    ownerIds: [SUBJECT],
+  });
+  const team = folder({ name: "Team Platform", ownerIds: [SUBJECT] });
+  // A colleague's Personal root as the server provisions it: restricted, named "Personal".
+  const colleague = folder({
+    name: "Personal",
+    accessMode: "restricted",
+    ownerIds: [OTHER],
+    ownerDisplay: "Alice Example",
+  });
+  // A subfolder of another colleague's Personal area, shared on its own: its parent is not
+  // readable, so GET /api/v1/shared reports it with `parentId: null`, like a root.
+  const colleagueSub = folder({
+    name: "Deployment designs",
+    ownerIds: [OTHER],
+    ownerDisplay: "Bea Author",
+  });
+  const folders = [root, sub, team, colleague, colleagueSub];
+  const docs = [
+    documentBody({
+      folderId: root.id,
+      title: "Payments landscape",
+      visibility: "private",
+    }),
+    documentBody({
+      folderId: team.id,
+      title: "Checkout flow",
+      visibility: "shared",
+    }),
+    documentBody({
+      folderId: colleague.id,
+      title: "Alice’s sketch",
+      visibility: "shared",
+      ownerId: OTHER,
+    }),
+  ];
+  const revisions = Object.fromEntries(
+    docs.map((doc) => [
+      doc.headRevisionId,
+      revision({
+        id: doc.headRevisionId,
+        documentId: doc.id,
+        yaml: `diagram: "1"\ntitle: ${JSON.stringify(doc.title)}\nnodes:\n  - id: api\n    type: service\n    label: Payments API\n  - id: db\n    type: datastore\n    label: Ledger\nflows:\n  - from: api\n    to: db\n`,
+      }),
+    ]),
+  );
+  for (const body of folders)
+    assert.equal(managedValidator("Folder")(body), true, "Folder");
+  for (const body of docs)
+    assert.equal(managedValidator("Document")(body), true, "Document");
+  const grants = {
+    [team.id]: [
+      grant(
+        { role: "folder-owner" },
+        { subjectId: SUBJECT, displayName: "Dana Example" },
+      ),
+      grant({ role: "contributor" }, { displayName: "Priya Raman" }),
+      grant(
+        { role: "reader" },
+        { type: "group", subjectId: null, displayName: "Platform engineering" },
+      ),
+    ],
+    [root.id]: [
+      grant(
+        { role: "folder-owner" },
+        { subjectId: SUBJECT, displayName: "Dana Example" },
+      ),
+    ],
+    [sub.id]: [
+      grant(
+        { role: "folder-owner" },
+        { subjectId: SUBJECT, displayName: "Dana Example" },
+      ),
+    ],
+  };
+  const keyList =
+    keys === "five"
+      ? Array.from({ length: 5 }, (_, n) => apiKey({ name: `Key ${n + 1}` }))
+      : [
+          apiKey({
+            name: "Claude Code on my laptop",
+            lastUsedAt: "2026-10-04T07:12:00Z",
+          }),
+          apiKey({
+            name: "Build agent",
+            expiresAt: null,
+            prefix: "atlas_q9w8e7",
+          }),
+          apiKey({
+            name: "Old experiment",
+            status: "expired",
+            expiresAt: "2026-09-01T00:00:00Z",
+          }),
+        ];
+  for (const key of keyList) assert.equal(shapeValidator("ApiKey")(key), true);
+  const users = [
+    adminUser({
+      id: SUBJECT,
+      displayName: "Dana Example",
+      administrator: { group: !lastAdmin, atlas: lastAdmin },
+      activeSessions: 2,
+      activeApiKeys: 2,
+    }),
+    adminUser({
+      displayName: "Priya Raman",
+      administrator: { group: false, atlas: !lastAdmin },
+      activeApiKeys: 1,
+    }),
+    adminUser({
+      displayName: "Jonas Berg",
+      status: "suspended",
+      eligibility: "ineligible",
+      suspendedAt: "2026-10-01T16:00:00Z",
+      activeSessions: 0,
+    }),
+    adminUser({
+      displayName: "Ana Ruiz",
+      lastSignInAt: null,
+      activeSessions: 0,
+    }),
+    adminUser({ displayName: "Lee Chen", eligibility: "unknown" }),
+    // Sorts with "E" in a locale-aware order.
+    adminUser({ displayName: "Émile Durand", activeSessions: 0 }),
+    // Holds the Atlas administrator grant while suspended: not a current administrator.
+    adminUser({
+      displayName: "Kim Novak",
+      status: "suspended",
+      suspendedAt: "2026-10-03T09:00:00Z",
+      administrator: { group: false, atlas: true },
+      activeSessions: 0,
+    }),
+  ];
+  for (const user of users)
+    assert.equal(shapeValidator("AdminUser")(user), true);
+  const orphans = [
+    orphanedFolder({
+      name: "Payments platform",
+      formerOwners: [{ displayName: "Jonas Berg" }],
+    }),
+    orphanedFolder({
+      name: "Data lake",
+      formerOwners: [
+        { displayName: "Jonas Berg" },
+        { displayName: "Mark Olsen" },
+      ],
+      etag: '"folder-77"',
+    }),
+  ];
+  for (const body of orphans)
+    assert.equal(shapeValidator("OrphanedFolder")(body), true);
+  // The company directory behind the name search: Priya already has access to Team
+  // Platform; two people share a name.
+  const directory = [
+    {
+      type: "user",
+      tenantId: TENANT,
+      objectId: grants[team.id][1].principal.objectId,
+      displayName: "Priya Raman",
+      subjectId: grants[team.id][1].principal.subjectId,
+    },
+    {
+      type: "user",
+      tenantId: TENANT,
+      objectId: uuid(),
+      displayName: "Priyanka Shah",
+      subjectId: null,
+    },
+    {
+      type: "user",
+      tenantId: TENANT,
+      objectId: uuid(),
+      displayName: "Alex Kim",
+      subjectId: null,
+    },
+    {
+      type: "user",
+      tenantId: TENANT,
+      objectId: uuid(),
+      displayName: "Alex Kim",
+      subjectId: uuid(),
+    },
+  ];
+  assert.equal(managedValidator("PrincipalPage")(pageOf(directory)), true);
+  return {
+    session,
+    root,
+    sub,
+    team,
+    colleague,
+    colleagueSub,
+    directory,
+    folders,
+    docs,
+    revisions,
+    grants,
+    keyList,
+    users,
+    orphans,
+  };
+}
+
+const json = (status, body, headers = {}) => ({
+  status,
+  contentType: "application/json",
+  headers: { "Cache-Control": "no-store", ...headers },
+  body: body === undefined ? "" : JSON.stringify(body),
+});
+const fail = (status, code) =>
+  json(status, { error: "Refused.", code, requestId: "req-verify" });
+/** folder-services `auditText`: a recovery reason or ticket refuses code points below 32 and DEL. */
+const auditText = (value) =>
+  typeof value === "string" &&
+  ![...value].some((ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127);
+
+async function mockManaged(page, data, { keysMounted = true } = {}) {
+  const log = { local: [], v1: [], commands: [] };
+  const etags = new Map(data.folders.map((f, n) => [f.id, `"f-${n + 1}"`]));
+  const userEtag = (user) => `"u-${user.version}"`;
+  /**
+   * A test may hold one administration command open (`data.hold[name]`, a promise it settles)
+   * and make its next answer a refusal (`data.refuse[name] = [status, code]`). Names: `suspend`,
+   * `signOut`, `recovery`.
+   */
+  const intercept = async (name) => {
+    const hold = data.hold?.[name];
+    if (hold) {
+      data.hold[name] = null;
+      await hold;
+    }
+    const refusal = data.refuse?.[name];
+    if (!refusal) return null;
+    data.refuse[name] = null;
+    return fail(...refusal);
+  };
+  await page.route(
+    /\/api\/(workspace|catalog|components)(\/|\?|$)/,
+    (route) => {
+      log.local.push(route.request().url());
+      return route.fulfill(fail(404, "not-found"));
+    },
+  );
+  await page.route(/\/api\/session$/, (route) =>
+    route.fulfill(json(200, data.session)),
+  );
+  await page.route(/\/api\/auth\/csrf$/, (route) =>
+    route.fulfill(json(200, { token: CSRF })),
+  );
+  await page.route(/\/api\/v1\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    log.v1.push(`${method} ${path}${url.search}`);
+    const headers = request.headers();
+    if (method !== "GET") {
+      log.commands.push({
+        method,
+        path,
+        ifMatch: headers["if-match"] ?? null,
+        csrf: headers["x-csrf-token"] ?? null,
+        body: request.postData(),
+      });
+      if (headers["x-csrf-token"] !== CSRF)
+        return route.fulfill(fail(403, "csrf-invalid"));
+    }
+    let m;
+    if (method === "GET" && path === "/api/v1/personal") {
+      const children = data.folders.filter((f) => f.parentId === data.root.id);
+      return route.fulfill(
+        json(200, personalArea(data.root, children), {
+          ETag: etags.get(data.root.id),
+        }),
+      );
+    }
+    if (method === "GET" && path === "/api/v1/shared")
+      return route.fulfill(
+        json(200, pageOf([data.team, data.colleague, data.colleagueSub])),
+      );
+    if (method === "GET" && path === "/api/v1/folders")
+      return route.fulfill(json(200, pageOf(data.folders)));
+    if (
+      (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})$/)) &&
+      method === "GET"
+    ) {
+      const found = data.folders.find((f) => f.id === m[1]);
+      return found
+        ? route.fulfill(json(200, found, { ETag: etags.get(found.id) }))
+        : route.fulfill(fail(404, "not-found"));
+    }
+    if (
+      (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})\/grants$/)) &&
+      method === "GET"
+    ) {
+      const found = data.folders.find((f) => f.id === m[1]);
+      if (!found || !found.ownerIds.includes(SUBJECT))
+        return route.fulfill(fail(404, "not-found"));
+      return route.fulfill(
+        json(200, pageOf(data.grants[found.id] ?? []), {
+          ETag: etags.get(found.id),
+        }),
+      );
+    }
+    if (
+      (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})\/grants$/)) &&
+      method === "PUT"
+    ) {
+      const found = data.folders.find((f) => f.id === m[1]);
+      if (!found || !found.ownerIds.includes(SUBJECT))
+        return route.fulfill(fail(404, "not-found"));
+      if (headers["if-match"] !== etags.get(found.id))
+        return route.fulfill(fail(412, "precondition-failed"));
+      const body = JSON.parse(request.postData());
+      const validate = managedValidator("SetGrants");
+      assert.equal(validate(body), true, JSON.stringify(validate.errors));
+      data.savedGrants = body;
+      etags.set(found.id, `"f-saved-${log.commands.length}"`);
+      return route.fulfill(json(200, found, { ETag: etags.get(found.id) }));
+    }
+    // Principal search (`searchPrincipals`): `data.search` picks how the server answers.
+    if (
+      (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})\/principals$/)) &&
+      method === "GET"
+    ) {
+      const mode = data.search ?? "mounted";
+      // The foundation answers an unmounted `/api/v1` path 401.
+      if (mode === "unmounted")
+        return route.fulfill(fail(401, "authentication-required"));
+      if (mode === "not-found") return route.fulfill(fail(404, "not-found"));
+      if (mode === "no-directory")
+        return route.fulfill(fail(503, "service-unavailable"));
+      const found = data.folders.find((f) => f.id === m[1]);
+      if (!found || !found.ownerIds.includes(SUBJECT))
+        return route.fulfill(fail(404, "not-found"));
+      if (data.searchBusy) {
+        data.searchBusy = false;
+        return route.fulfill(fail(429, "capacity-exceeded"));
+      }
+      const query = url.searchParams.get("query") ?? "";
+      const limit = Number(url.searchParams.get("limit"));
+      const items = (data.directory ?? [])
+        .filter(
+          (p) =>
+            p.type === (url.searchParams.get("type") ?? p.type) &&
+            p.displayName.toLowerCase().includes(query.toLowerCase()),
+        )
+        .slice(0, limit);
+      const body = pageOf(items);
+      assert.equal(managedValidator("PrincipalPage")(body), true);
+      return route.fulfill(json(200, body));
+    }
+    if (method === "POST" && path === "/api/v1/folders") {
+      const body = JSON.parse(request.postData());
+      const validate = managedValidator("CreateFolder");
+      assert.equal(validate(body), true, JSON.stringify(validate.errors));
+      (data.createdFolders ??= []).push(body);
+      const parent = data.folders.find((f) => f.id === body.parentId);
+      if (!parent || !parent.ownerIds.includes(SUBJECT))
+        return route.fulfill(fail(404, "not-found"));
+      const inPersonal = (id) => {
+        for (let f = data.folders.find((x) => x.id === id); f;)
+          if (f.id === data.root.id) return true;
+          else f = data.folders.find((x) => x.id === f.parentId);
+        return false;
+      };
+      // Like the server: owners may be left out only inside the caller's Personal tree, and
+      // every owner holds the matching folder-owner grant.
+      if (!body.owners && !inPersonal(parent.id))
+        return route.fulfill(fail(400, "invalid-request"));
+      if (
+        body.owners &&
+        !body.owners.every((o) =>
+          body.grants.some(
+            (g) =>
+              g.role === "folder-owner" &&
+              g.principal.objectId === o.objectId &&
+              g.principal.tenantId === o.tenantId,
+          ),
+        )
+      )
+        return route.fulfill(fail(400, "invalid-request"));
+      const created = folder({
+        name: body.name,
+        parentId: parent.id,
+        accessMode: body.accessMode,
+        ownerIds: [SUBJECT],
+      });
+      data.folders.push(created);
+      etags.set(created.id, `"f-new-${data.folders.length}"`);
+      data.grants[created.id] = [
+        grant(
+          { role: "folder-owner" },
+          { subjectId: SUBJECT, displayName: "Dana Example" },
+        ),
+      ];
+      return route.fulfill(json(201, created));
+    }
+    // Folder delete: `data.folderDelete` picks how the server answers. GitHub #16: the folder
+    // goes to Trash with what is inside; a folder holding a document stands for one the server
+    // refuses, with its sentence naming what blocks it.
+    if (
+      (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})$/)) &&
+      method === "DELETE"
+    ) {
+      const mode = data.folderDelete ?? "mounted";
+      if (mode === "unmounted")
+        return route.fulfill(fail(401, "authentication-required"));
+      if (mode === "method-not-allowed")
+        return route.fulfill(fail(405, "method-not-allowed"));
+      const found = data.folders.find((f) => f.id === m[1]);
+      if (!found || !found.ownerIds.includes(SUBJECT))
+        return route.fulfill(fail(404, "not-found"));
+      if (mode === "stale" || headers["if-match"] !== etags.get(found.id))
+        return route.fulfill(fail(412, "precondition-failed"));
+      if (
+        data.folders.some((f) => f.parentId === found.id) ||
+        data.docs.some((d) => d.folderId === found.id)
+      )
+        return route.fulfill(
+          json(409, {
+            error: `Atlas can't move “${found.name}” to the Trash: it holds 1 private document of someone else.`,
+            code: "conflict",
+            requestId: "req-verify",
+          }),
+        );
+      data.folders = data.folders.filter((f) => f.id !== found.id);
+      return route.fulfill({ status: 204, body: "" });
+    }
+    if (method === "GET" && path === "/api/v1/documents") {
+      const folderId = url.searchParams.get("folderId");
+      const view = url.searchParams.get("view");
+      const items = data.docs.filter(
+        (d) =>
+          d.folderId === folderId &&
+          (view === "mine"
+            ? d.visibility === "private"
+            : d.visibility === "shared"),
+      );
+      return route.fulfill(json(200, pageOf(items)));
+    }
+    if (
+      (m = path.match(/^\/api\/v1\/documents\/([0-9a-f-]{36})$/)) &&
+      method === "GET"
+    ) {
+      const doc = data.docs.find((d) => d.id === m[1]);
+      return doc
+        ? route.fulfill(json(200, doc, { ETag: `"d-${doc.version}"` }))
+        : route.fulfill(fail(404, "not-found"));
+    }
+    if (
+      (m = path.match(
+        /^\/api\/v1\/documents\/([0-9a-f-]{36})\/revisions\/([0-9a-f-]{36})$/,
+      )) &&
+      method === "GET"
+    ) {
+      const rev = data.revisions[m[2]];
+      return rev
+        ? route.fulfill(json(200, rev))
+        : route.fulfill(fail(404, "not-found"));
+    }
+    // API keys.
+    if (
+      path === "/api/v1/me/api-keys" ||
+      path.startsWith("/api/v1/me/api-keys/")
+    ) {
+      if (!keysMounted) return route.fulfill(fail(404, "not-found"));
+      if (method === "GET")
+        return route.fulfill(json(200, { items: data.keyList, limit: 5 }));
+      if (method === "POST") {
+        const body = JSON.parse(request.postData());
+        assert.equal(shapeValidator("CreateApiKeyRequest")(body), true);
+        // A test may hold one create open (`data.holdCreate`, a promise it settles).
+        const hold = data.holdCreate;
+        data.holdCreate = null;
+        if (hold) await hold;
+        if (data.keyList.filter((k) => k.status === "active").length >= 5)
+          return route.fulfill(fail(409, "conflict"));
+        const key = apiKey({
+          name: body.name,
+          expiresAt: body.validity === "never" ? null : "2026-11-03T10:00:00Z",
+          createdAt: "2026-10-04T10:00:00Z",
+        });
+        data.keyList = [key, ...data.keyList];
+        return route.fulfill(json(201, { key, secret: SECRET }));
+      }
+      if (method === "DELETE") {
+        const id = path.split("/").pop();
+        data.keyList = data.keyList.filter((k) => k.id !== id);
+        return route.fulfill({ status: 204, body: "" });
+      }
+    }
+    // Administration: a non-administrator gets 404 like an unknown path.
+    if (
+      path.startsWith("/api/v1/admin/") ||
+      path.startsWith("/api/v1/recovery/")
+    ) {
+      if (data.session.deploymentRole !== "platform-administrator")
+        return route.fulfill(fail(404, "not-found"));
+      if (method === "GET" && path === "/api/v1/admin/users") {
+        const status = url.searchParams.get("status") ?? "all";
+        const items = data.users.filter(
+          (u) => status === "all" || u.status === status,
+        );
+        return route.fulfill(json(200, pageOf(items)));
+      }
+      if (
+        (m = path.match(
+          /^\/api\/v1\/admin\/users\/([0-9a-f-]{36})(\/[a-z-]+)?$/,
+        ))
+      ) {
+        const user = data.users.find((u) => u.id === m[1]);
+        if (!user) return route.fulfill(fail(404, "not-found"));
+        const action = m[2] ?? "";
+        if (method === "GET" && action === "")
+          return route.fulfill(json(200, user, { ETag: userEtag(user) }));
+        const bump = (patch) => {
+          Object.assign(user, patch, {
+            version: String(Number(user.version) + 1),
+          });
+          return route.fulfill(json(200, user, { ETag: userEtag(user) }));
+        };
+        if (action === "/sign-out" && method === "POST") {
+          const refused = await intercept("signOut");
+          if (refused) return route.fulfill(refused);
+          const result = {
+            revokedSessions: user.activeSessions,
+            revokedApiKeys: user.activeApiKeys,
+          };
+          Object.assign(user, { activeSessions: 0, activeApiKeys: 0 });
+          return route.fulfill(json(200, result));
+        }
+        if (action === "/suspension" && method === "POST") {
+          const refused = await intercept("suspend");
+          if (refused) return route.fulfill(refused);
+        }
+        if (headers["if-match"] !== userEtag(user))
+          return route.fulfill(fail(412, "precondition-failed"));
+        if (action === "/suspension" && method === "POST") {
+          if (user.id === SUBJECT) return route.fulfill(fail(409, "conflict"));
+          // Like the administration service: one line, no control characters, else 400.
+          if (
+            !shapeValidator("SuspensionRequest")(JSON.parse(request.postData()))
+          )
+            return route.fulfill(fail(400, "invalid-request"));
+          return bump({
+            status: "suspended",
+            suspendedAt: "2026-10-04T10:30:00Z",
+            activeSessions: 0,
+            activeApiKeys: 0,
+          });
+        }
+        if (action === "/suspension" && method === "DELETE")
+          return bump({ status: "active", suspendedAt: null });
+        if (action === "/administrator" && method === "PUT") {
+          const { granted } = JSON.parse(request.postData());
+          // Like the server's `countAtlasAdministrators`: the other Atlas grants in effect (not
+          // suspended, not last known ineligible); group membership is not counted.
+          const others = data.users.filter(
+            (u) =>
+              u.id !== user.id &&
+              u.administrator.atlas &&
+              u.status === "active" &&
+              u.eligibility !== "ineligible",
+          );
+          const groupConfigured = data.users.some((u) => u.administrator.group);
+          if (
+            !granted &&
+            user.administrator.atlas &&
+            !groupConfigured &&
+            others.length === 0
+          )
+            return route.fulfill(fail(409, "conflict"));
+          if (
+            granted &&
+            (user.status !== "active" || user.eligibility !== "eligible")
+          )
+            return route.fulfill(fail(409, "conflict"));
+          return bump({
+            administrator: { ...user.administrator, atlas: granted },
+          });
+        }
+      }
+      if (method === "GET" && path === "/api/v1/admin/orphaned-folders")
+        return route.fulfill(json(200, pageOf(data.orphans)));
+      if (
+        (m = path.match(/^\/api\/v1\/recovery\/([0-9a-f-]{36})\/owner$/)) &&
+        method === "POST"
+      ) {
+        const orphan = data.orphans.find((o) => o.id === m[1]);
+        if (!orphan) return route.fulfill(fail(404, "not-found"));
+        const refused = await intercept("recovery");
+        if (refused) return route.fulfill(refused);
+        if (headers["if-match"] !== orphan.etag)
+          return route.fulfill(fail(412, "precondition-failed"));
+        const body = JSON.parse(request.postData());
+        assert.equal(managedValidator("RecoveryRequest")(body), true);
+        if (!auditText(body.reason) || !auditText(body.ticketReference))
+          return route.fulfill(fail(400, "invalid-request"));
+        data.orphans = data.orphans.filter((o) => o.id !== orphan.id);
+        return route.fulfill(
+          json(
+            201,
+            recovery({
+              resourceId: orphan.id,
+              newOwnerId: body.newOwnerId,
+              actorId: SUBJECT,
+              reason: body.reason,
+              ticketReference: body.ticketReference,
+            }),
+            { ETag: '"folder-99"' },
+          ),
+        );
+      }
+    }
+    return route.fulfill(fail(404, "not-found"));
+  });
+  return log;
+}
+
+async function managedEmployee(browser) {
+  const label = "managed-employee-desktop";
+  const page = await newPage(browser, "desktop");
+  const data = fixtures();
+  const log = await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Welcome, Dana Example" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1200);
+  await shot(page, `${label}-home`);
+  const toast = await page
+    .getByText("Workspace style configuration", { exact: false })
+    .count();
+  check(`${label}: no workspace style toast`, toast === 0);
+  check(
+    `${label}: Home made no local workspace/catalog request`,
+    log.local.length === 0,
+    log.local.join(", "),
+  );
+  check(
+    `${label}: Home shows Personal, Shared with me, Recently opened`,
+    (await page
+      .locator('[data-slot="managed-home"]')
+      .getByRole("region", { name: "Personal" })
+      .count()) === 1 &&
+      (await page
+        .locator('[data-slot="managed-home"]')
+        .getByRole("region", { name: "Shared with me" })
+        .count()) === 1 &&
+      (await page
+        .locator('[data-slot="managed-home"]')
+        .getByRole("region", { name: "Recently opened" })
+        .count()) === 1,
+  );
+  // Shared with me (wave-2 review): a colleague's Personal root reads by its owner; a
+  // separately shared subfolder of another colleague's Personal area by its own name, with
+  // where it lives. Home first, then the sidebar.
+  const flat = (text) => text.replace(/\s+/g, " ").trim();
+  const homeTile = (folder) =>
+    page.locator(`[data-managed-home-folder="${folder.id}"]`);
+  const homeLabels = {
+    root: flat(await homeTile(data.colleague).innerText()),
+    rootName: await homeTile(data.colleague).getAttribute("aria-label"),
+    sub: flat(await homeTile(data.colleagueSub).innerText()),
+    subName: await homeTile(data.colleagueSub).getAttribute("aria-label"),
+  };
+  report.measurements.push({
+    label: `${label} Home shared labels`,
+    homeLabels,
+  });
+  check(
+    `${label}: Home shows a shared Personal root as "Alice Example’s Personal"`,
+    homeLabels.root === "Alice Example’s Personal Folder" &&
+      homeLabels.rootName === "Open Alice Example’s Personal in the explorer",
+    JSON.stringify(homeLabels),
+  );
+  check(
+    `${label}: Home shows a shared Personal subfolder by its own name, in its owner's Personal`,
+    homeLabels.sub === "Deployment designs in Bea Author’s Personal" &&
+      homeLabels.subName ===
+        "Open Deployment designs (in Bea Author’s Personal) in the explorer",
+    JSON.stringify(homeLabels),
+  );
+  // The sidebar reads "Shared with me".
+  await openSidebar(page);
+  check(
+    `${label}: sidebar area is labelled "Shared with me"`,
+    (await page
+      .getByRole("heading", { name: "Shared with me", level: 2 })
+      .count()) >= 1,
+  );
+  const sidebarRow = (folder) =>
+    page.locator(`[data-managed-folder="${folder.id}"]`);
+  const sidebarLabels = {
+    root: flat(await sidebarRow(data.colleague).innerText()),
+    sub: flat(await sidebarRow(data.colleagueSub).innerText()),
+    // DG-153 (D1): the chevron carries "Expand …"; the name is its own button.
+    subName: await page
+      .locator(`[data-managed-folder-toggle="${data.colleagueSub.id}"]`)
+      .getAttribute("aria-label"),
+  };
+  report.measurements.push({
+    label: `${label} sidebar shared labels`,
+    sidebarLabels,
+  });
+  check(
+    `${label}: the sidebar names the root by its owner and the subfolder by its own name`,
+    sidebarLabels.root === "Alice Example’s Personal" &&
+      sidebarLabels.sub === "Deployment designs in Bea Author’s Personal" &&
+      sidebarLabels.subName ===
+        "Expand Deployment designs (in Bea Author’s Personal)" &&
+      (await page
+        .getByRole("button", {
+          name: "Actions for folder Deployment designs",
+          exact: true,
+        })
+        .count()) === 1,
+    JSON.stringify(sidebarLabels),
+  );
+  await shot(page, `${label}-sidebar`);
+
+  // A diagram row's menu offers Access…; the dialog explains and lists the folder's people.
+  await page.getByRole("button", { name: /Expand Team Platform/ }).click();
+  await page.waitForTimeout(400);
+  const checkout = data.docs[1];
+  await page.locator(`[data-managed-document="${checkout.id}"]`).hover();
+  await page.getByRole("button", { name: "Actions for Checkout flow" }).click();
+  await page.getByRole("menuitem", { name: "Access…" }).click();
+  const access = page.getByRole("dialog", {
+    name: "Access to “Checkout flow”",
+  });
+  await expect(access).toBeVisible();
+  await expect(access.getByText("Platform engineering")).toBeVisible();
+  await shot(page, `${label}-access-dialog-owner`);
+  check(
+    `${label}: Access… lists the folder's people for its owner`,
+    (await access.getByText("Priya Raman").count()) === 1,
+  );
+  // One dialog (DG-134): the owner changes the folder's people right here.
+  check(
+    `${label}: Access… lets the folder's owner change its people in the same dialog`,
+    (await access
+      .getByRole("searchbox", { name: "Find a colleague by name" })
+      .isVisible()) &&
+      (await access
+        .getByRole("button", { name: "Done", exact: true })
+        .isVisible()) &&
+      (await page.getByRole("dialog").count()) === 1,
+  );
+  await shot(page, `${label}-share-from-access`);
+  await page.keyboard.press("Escape");
+  await expect(access).toBeHidden();
+
+  // A colleague's folder: Access… explains who decides.
+  await page
+    .getByRole("button", {
+      name: /Actions for folder Alice Example’s Personal/,
+    })
+    .click({ force: true });
+  await page.getByRole("menuitem", { name: "Access…" }).click();
+  const theirs = page.getByRole("dialog", {
+    name: "Access to “Alice Example’s Personal”",
+  });
+  await expect(theirs).toBeVisible();
+  await expect(
+    theirs.getByText("Only the folder’s owners can see who has access", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await shot(page, `${label}-access-dialog-reader`);
+  await page.keyboard.press("Escape");
+  await expect(theirs).toBeHidden();
+
+  // Move to…: its destination groups are named like the sidebar's areas.
+  await page.locator(`[data-managed-document="${checkout.id}"]`).hover();
+  await page.getByRole("button", { name: "Actions for Checkout flow" }).click();
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  const move = page.getByRole("dialog", { name: "Move “Checkout flow”" });
+  await expect(move.locator("legend").first()).toBeVisible();
+  const legends = await move
+    .locator("legend")
+    .evaluateAll((all) => all.map((legend) => legend.textContent.trim()));
+  const areas = await page
+    .locator("#managed-area-personal, #managed-area-shared")
+    .evaluateAll((all) => all.map((heading) => heading.textContent.trim()));
+  check(
+    `${label}: Move destination groups read like the sidebar areas`,
+    legends.join("|") === "Personal|Shared with me" &&
+      areas.join("|") === legends.join("|"),
+    `${legends.join("|")} / ${areas.join("|")}`,
+  );
+  await shot(page, `${label}-move-dialog`);
+  await page.keyboard.press("Escape");
+  await expect(move).toBeHidden();
+
+  // The document's File menu (on its name in the top bar) offers Access… too, and the
+  // document joins Recently opened.
+  await page.goto(`${base}/#m/doc/${data.docs[0].id}`);
+  await expect(page.locator('[data-slot="managed-document"]')).toBeVisible();
+  await page
+    .locator('[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]')
+    .click();
+  await page.getByRole("menuitem", { name: "Access…" }).click();
+  const docAccess = page.getByRole("dialog", {
+    name: "Access to “Payments landscape”",
+  });
+  await expect(
+    docAccess.getByText("private draft", { exact: false }),
+  ).toBeVisible();
+  await shot(page, `${label}-document-access`);
+  await page.keyboard.press("Escape");
+  // Back on Home (in-app navigation): the diagram just opened leads Recently opened, and the
+  // hero keeps the welcome's drawing, never a document (owner request 2026-10-17).
+  await page.evaluate(() => {
+    window.location.hash = "#home";
+  });
+  const recentList = page.getByRole("list", {
+    name: "Recently opened assets",
+  });
+  await expect(
+    recentList.locator(`[data-managed-home-document="${data.docs[0].id}"]`),
+  ).toBeVisible();
+  check(
+    `${label}: Recently opened lists the diagram just opened`,
+    (await recentList.getByText("Payments landscape").count()) === 1,
+  );
+  check(
+    `${label}: the Home hero shows the welcome's drawing, not the diagram`,
+    (await page
+      .locator(
+        '[data-slot="home-hero-illustration"] [data-slot="sign-in-drawing"]',
+      )
+      .count()) === 1 &&
+      (await page
+        .locator('[data-slot="home-hero"] [data-managed-home-document]')
+        .count()) === 0,
+  );
+  await shot(page, `${label}-home-hero`);
+  // A reload keeps it for this account (owner decision of 2026-10-06): the title comes from
+  // the server again, and the browser stores only IDs, kinds and times under the account.
+  await page.reload();
+  await expect(
+    page
+      .getByRole("list", { name: "Recently opened assets" })
+      .getByText("Payments landscape"),
+  ).toBeVisible();
+  const storedRecents = await page.evaluate(() =>
+    Object.fromEntries(
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("atlas.managed.recent."))
+        .map((key) => [key, localStorage.getItem(key)]),
+    ),
+  );
+  check(
+    `${label}: recents are stored per account, without titles`,
+    isDeepStrictEqual(Object.keys(storedRecents), [
+      `atlas.managed.recent.v1:${TENANT}:${SUBJECT}`,
+    ]) &&
+      JSON.parse(Object.values(storedRecents)[0]).every(
+        (entry) =>
+          isDeepStrictEqual(Object.keys(entry).sort(), [
+            "id",
+            "kind",
+            "openedAt",
+          ]) && entry.id === data.docs[0].id,
+      ),
+    JSON.stringify(storedRecents),
+  );
+  check(
+    `${label}: Home made no local workspace/catalog request after a diagram was opened`,
+    log.local.length === 0,
+    log.local.join(", "),
+  );
+
+  // Settings: no Administration; Personal has the API keys.
+  const dialog = await openSettings(page, ACCOUNT_ROW);
+  const { names } = await measureTabs(page, dialog, label);
+  check(
+    `${label}: no Administration for an employee`,
+    names.join("|") ===
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas",
+    names.join("|"),
+  );
+  await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  await shot(page, `${label}-api-keys`);
+  // Create a key that never expires: risk note, secret once, copy, not stored.
+  await dialog.getByRole("button", { name: "Create key…" }).click();
+  const create = page.getByRole("dialog", { name: "Create an API key" });
+  await create.getByLabel("Name").fill("Cursor at home");
+  await create.getByRole("combobox", { name: "Valid for" }).click();
+  await page.getByRole("option", { name: "No expiry" }).click();
+  await expect(
+    create.getByText("A key without expiry keeps working", { exact: false }),
+  ).toBeVisible();
+  await shot(page, `${label}-create-key-no-expiry`);
+  // While the create is out nothing dismisses the dialog: its answer carries the only copy
+  // of the secret.
+  let release;
+  data.holdCreate = new Promise((resolve) => (release = resolve));
+  await create.getByRole("button", { name: "Create key" }).click();
+  await expect(create.getByRole("button", { name: "Creating…" })).toBeVisible();
+  check(
+    `${label}: Cancel is disabled while the create is out`,
+    await create.getByRole("button", { name: "Cancel" }).isDisabled(),
+  );
+  await page.keyboard.press("Escape");
+  await page.mouse.click(8, 8);
+  await create.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: Escape, a click outside and Close leave a pending create open`,
+    (await create.isVisible()) &&
+      (await create.getByRole("button", { name: "Creating…" }).isVisible()),
+  );
+  await shot(page, `${label}-create-key-pending`);
+  release();
+  const secretDialog = page.getByRole("dialog", {
+    name: "Copy your new API key",
+  });
+  await expect(
+    secretDialog.getByText("You won’t see this key again."),
+  ).toBeVisible();
+  // A stray Escape or click outside does not throw the one-time secret away.
+  await page.keyboard.press("Escape");
+  await page.mouse.click(8, 8);
+  await page.waitForTimeout(300);
+  check(
+    `${label}: Escape and a click outside keep the one-time secret open`,
+    await secretDialog.isVisible(),
+  );
+  const shown = await secretDialog
+    .locator('[data-slot="api-key-secret-value"]')
+    .inputValue();
+  check(`${label}: the secret is shown once after creation`, shown === SECRET);
+  await secretDialog.getByRole("button", { name: "Copy key" }).click();
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  check(`${label}: Copy key puts the secret on the clipboard`, clip === SECRET);
+  await shot(page, `${label}-secret-once`);
+  const stored = await page.evaluate((secret) => {
+    const all = [];
+    for (const area of [localStorage, sessionStorage])
+      for (let i = 0; i < area.length; i += 1)
+        all.push(area.getItem(area.key(i)) ?? "");
+    return all.some((value) => value.includes(secret.slice(12)));
+  }, SECRET);
+  check(`${label}: the secret is in no storage`, !stored);
+  const post = log.commands.find(
+    (c) => c.method === "POST" && c.path === "/api/v1/me/api-keys",
+  );
+  check(
+    `${label}: create sent name and validity "never" with CSRF`,
+    post && JSON.parse(post.body).validity === "never" && post.csrf === CSRF,
+  );
+  await secretDialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog.getByText("3 of 5 active keys")).toBeVisible();
+  check(
+    `${label}: after Done the secret is gone from the page`,
+    (await page.locator('[data-slot="api-key-secret-value"]').count()) === 0,
+  );
+  // Reopened, Create starts on an empty form, never on the old secret.
+  await dialog.getByRole("button", { name: "Create key…" }).click();
+  const reopened = page.getByRole("dialog", { name: "Create an API key" });
+  await expect(reopened).toBeVisible();
+  check(
+    `${label}: reopening Create shows an empty form, not the old secret`,
+    (await reopened.getByLabel("Name").inputValue()) === "" &&
+      (await page.locator('[data-slot="api-key-secret-value"]').count()) === 0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(reopened).toBeHidden();
+  check(`${label}: Escape still closes the idle create form`, true);
+  // Revoke.
+  await dialog.getByRole("button", { name: "Revoke Build agent" }).click();
+  const confirm = page.getByRole("alertdialog", {
+    name: "Revoke “Build agent”?",
+  });
+  await confirm.getByRole("button", { name: "Revoke key" }).click();
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  check(
+    `${label}: revoking removes the key`,
+    (await dialog.getByText("Build agent").count()) === 0,
+  );
+  await shot(page, `${label}-after-revoke`);
+  // MCP connection: hosted endpoint and a key.
+  await dialog
+    .getByRole("tab", { name: "MCP connection", exact: true })
+    .click();
+  await expect(dialog.getByText(`${base}/mcp`, { exact: true })).toBeVisible();
+  check(
+    `${label}: hosted MCP shows the endpoint and the bearer header`,
+    (await dialog
+      .getByText("Authorization: Bearer <your-api-key>", { exact: true })
+      .count()) === 1,
+  );
+  // docs/managed-mcp.md "Client setup": a Claude Code command and a JSON configuration, each
+  // with the placeholder; the key created above appears nowhere in this tab.
+  const mcpPane = dialog.locator('[data-slot="hosted-mcp"]');
+  const claudeCode = flat(
+    await mcpPane.locator('[data-slot="hosted-mcp-claude-code"]').innerText(),
+  );
+  check(
+    `${label}: the Claude Code command adds the endpoint with the bearer header`,
+    claudeCode.includes(
+      `claude mcp add --transport http atlas ${base}/mcp --header "Authorization: Bearer <your-api-key>"`,
+    ),
+    claudeCode,
+  );
+  await mcpPane
+    .getByRole("button", { name: "Copy JSON configuration" })
+    .click();
+  const copiedConfig = await page.evaluate(() =>
+    navigator.clipboard.readText(),
+  );
+  let parsedConfig = null;
+  try {
+    parsedConfig = JSON.parse(copiedConfig);
+  } catch {
+    /* reported below */
+  }
+  check(
+    `${label}: Copy JSON configuration copies an mcpServers entry with the placeholder`,
+    parsedConfig?.mcpServers?.atlas?.type === "http" &&
+      parsedConfig.mcpServers.atlas.url === `${base}/mcp` &&
+      parsedConfig.mcpServers.atlas.headers?.Authorization ===
+        "Bearer <your-api-key>",
+    copiedConfig,
+  );
+  const mcpMarkup = await mcpPane.evaluate((node) => node.outerHTML);
+  check(
+    `${label}: no API key secret anywhere in the MCP connection tab`,
+    !mcpMarkup.includes(SECRET) &&
+      !mcpMarkup.includes(SECRET.slice(6, 40)) &&
+      !/atlas_[A-Za-z0-9_-]{64}/.test(mcpMarkup),
+  );
+  // Claude Desktop's own file refuses a remote server (owner report of 2026-10-07): its
+  // config starts the mcp-remote bridge, with the header value in `env`.
+  await mcpPane
+    .getByRole("button", { name: "Copy Claude Desktop config" })
+    .click();
+  const copiedDesktop = await page.evaluate(() =>
+    navigator.clipboard.readText(),
+  );
+  let desktopEntry = null;
+  try {
+    desktopEntry = JSON.parse(copiedDesktop)?.mcpServers?.atlas ?? null;
+  } catch {
+    /* reported below */
+  }
+  check(
+    `${label}: Copy Claude Desktop config copies an mcp-remote entry with the placeholder`,
+    desktopEntry?.command === "npx" &&
+      desktopEntry.type === undefined &&
+      desktopEntry.url === undefined &&
+      JSON.stringify(desktopEntry.args) ===
+        JSON.stringify([
+          "-y",
+          "mcp-remote",
+          `${base}/mcp`,
+          "--header",
+          "Authorization:${AUTH_HEADER}",
+        ]) &&
+      desktopEntry.env?.AUTH_HEADER === "Bearer <your-api-key>",
+    copiedDesktop,
+  );
+  await shot(page, `${label}-mcp-hosted`);
+  await dialog.getByRole("button", { name: "Manage API keys" }).click();
+  await page.waitForTimeout(400);
+  const selected = await dialog
+    .getByRole("tab", { selected: true })
+    .innerText();
+  const landing = await keysLanding(page);
+  check(
+    `${label}: Manage API keys opens Personal at the keys`,
+    selected === "Personal" &&
+      landing.focused === "settings-api-keys" &&
+      landing.inView &&
+      landing.landed,
+    JSON.stringify(landing),
+  );
+  await shot(page, `${label}-manage-keys-link`);
+  check(
+    `${label}: no local workspace/catalog request in managed mode`,
+    log.local.length === 0,
+    log.local.join(", "),
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  report.requests[label] = log;
+  await page.context().close();
+}
+
+async function managedKeysStates(browser) {
+  // Not mounted: 404 → not available yet (Personal and MCP).
+  {
+    const label = "managed-keys-unmounted";
+    const page = await newPage(browser, "desktop");
+    const log = await mockManaged(page, fixtures(), { keysMounted: false });
+    await page.goto(`${base}/#home`);
+    const dialog = await openSettings(page, ACCOUNT_ROW);
+    await expect(
+      dialog
+        .getByText("API keys are not available on this server yet.")
+        .first(),
+    ).toBeVisible();
+    await shot(page, `${label}-personal`);
+    await dialog
+      .getByRole("tab", { name: "MCP connection", exact: true })
+      .click();
+    await expect(
+      dialog.getByText(
+        "API keys are not available on this server yet, so assistants cannot connect",
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await shot(page, `${label}-mcp`);
+    check(`${label}: honest not-available state`, true);
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    report.requests[label] = log;
+    await page.context().close();
+  }
+  // Five active keys: Create disabled with the reason.
+  {
+    const label = "managed-keys-at-limit";
+    const page = await newPage(browser, "desktop");
+    await mockManaged(page, fixtures({ keys: "five" }));
+    await page.goto(`${base}/#home`);
+    const dialog = await openSettings(page, ACCOUNT_ROW);
+    await expect(dialog.getByText("5 of 5 active keys")).toBeVisible();
+    const disabled = await dialog
+      .getByRole("button", { name: "Create key…" })
+      .isDisabled();
+    check(`${label}: Create disabled at five keys`, disabled);
+    check(
+      `${label}: the reason is shown`,
+      (await dialog
+        .getByText("You have 5 active keys, the most allowed.", {
+          exact: false,
+        })
+        .count()) === 1,
+    );
+    await shot(page, `${label}`);
+    await page.context().close();
+  }
+}
+
+/** "Manage API keys" lands on the keys, focused and in view, where they are below the fold. */
+async function managedKeysLink(browser) {
+  for (const [size, viewport] of [
+    ["desktop", { width: 1440, height: 700 }],
+    ["phone", SIZES.phone],
+  ]) {
+    const label = `managed-keys-link-${viewport.width}x${viewport.height}`;
+    const page = await newPage(browser, size);
+    await page.setViewportSize(viewport);
+    await mockManaged(page, fixtures());
+    await page.goto(`${base}/#home`);
+    const dialog = await openSettings(page, ACCOUNT_ROW);
+    await dialog
+      .getByRole("tab", { name: "MCP connection", exact: true })
+      .click();
+    await page.waitForTimeout(400);
+    // Leave the MCP pane scrolled, so an offset carried over would show.
+    const manage = dialog.getByRole("button", { name: "Manage API keys" });
+    await manage.evaluate((button) => {
+      const pane = button.closest("[data-settings-pane]");
+      pane.scrollTop = pane.scrollHeight;
+      button.scrollIntoView({ block: "end" });
+    });
+    const before = await page.evaluate(
+      () => document.querySelector("[data-settings-pane]").scrollTop,
+    );
+    await manage.click();
+    await page.waitForTimeout(500);
+    const selected = await dialog
+      .getByRole("tab", { selected: true })
+      .innerText();
+    const landing = await keysLanding(page);
+    report.measurements.push({
+      label: `${label} landing`,
+      mcpScrollTop: before,
+      ...landing,
+    });
+    check(
+      `${label}: Manage API keys opens Personal`,
+      selected === "Personal",
+      selected,
+    );
+    check(
+      `${label}: focus lands on the API keys section`,
+      landing.focused === "settings-api-keys",
+      String(landing.focused),
+    );
+    check(
+      `${label}: the API keys section is in view`,
+      landing.inView,
+      JSON.stringify(landing),
+    );
+    check(
+      `${label}: the pane scrolled to the keys, not left where MCP was`,
+      landing.landed,
+      `scrollTop ${landing.paneScrollTop} of ${landing.maxScroll}, section at ${landing.sectionTop}`,
+    );
+    await shot(page, label);
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+/**
+ * Settings closes underneath a pending create (browser Back): the answer is dropped, the key is
+ * listed, a warning says its secret was not shown, and Create starts on an empty form again.
+ */
+async function managedKeysDropped(browser) {
+  const label = "managed-keys-create-dropped";
+  const page = await newPage(browser, "desktop");
+  const data = fixtures();
+  const log = await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+  // Open Settings through its address, so browser Back closes it.
+  await page.evaluate(() => {
+    window.location.hash = "#settings";
+  });
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  let release;
+  data.holdCreate = new Promise((resolve) => (release = resolve));
+  await dialog.getByRole("button", { name: "Create key…" }).click();
+  const create = page.getByRole("dialog", { name: "Create an API key" });
+  await create.getByLabel("Name").fill("Left behind");
+  await create.getByRole("button", { name: "Create key" }).click();
+  await expect(create.getByRole("button", { name: "Creating…" })).toBeVisible();
+  await page.evaluate(() => window.history.back());
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeHidden();
+  release();
+  const warning = page.getByText(
+    "“Left behind” was created, but its key was not shown because Settings closed.",
+    { exact: false },
+  );
+  await expect(warning).toBeVisible();
+  check(`${label}: a dropped answer says the key exists unseen`, true);
+  await shot(page, `${label}-warning`);
+  check(
+    `${label}: the secret never reached the page`,
+    (await page.locator('[data-slot="api-key-secret-value"]').count()) === 0,
+  );
+  const again = await openSettings(page, ACCOUNT_ROW);
+  await expect(again.getByText("Left behind")).toBeVisible();
+  await again.getByRole("button", { name: "Create key…" }).click();
+  const fresh = page.getByRole("dialog", { name: "Create an API key" });
+  await expect(fresh).toBeVisible();
+  check(
+    `${label}: reopening shows an empty form, no secret`,
+    (await fresh.getByLabel("Name").inputValue()) === "" &&
+      (await page.locator('[data-slot="api-key-secret-value"]').count()) === 0,
+  );
+  await shot(page, `${label}-reopened`);
+  check(
+    `${label}: one create was sent`,
+    log.commands.filter(
+      (c) => c.method === "POST" && c.path === "/api/v1/me/api-keys",
+    ).length === 1,
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  await page.context().close();
+}
+
+async function managedAdministrator(browser) {
+  const label = "managed-admin-desktop";
+  const page = await newPage(browser, "desktop");
+  const data = fixtures({ admin: true });
+  const log = await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  const dialog = await openSettings(page, ACCOUNT_ROW);
+  const { names } = await measureTabs(page, dialog, label);
+  check(
+    `${label}: Administration sections for an administrator`,
+    names.join("|") ===
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics",
+    names.join("|"),
+  );
+  check(
+    `${label}: group label shown`,
+    await dialog.locator('[data-slot="settings-admin-label"]').isVisible(),
+  );
+  await scrollOwnership(page, dialog, "MCP connection", label);
+
+  // Users: filter, suspend with a reason (If-Match), sign out with counts.
+  await dialog.getByRole("tab", { name: "Users", exact: true }).click();
+  await expect(dialog.getByText("Priya Raman")).toBeVisible();
+  await dialog.getByLabel("Search people").fill("ruiz");
+  check(
+    `${label}: name filter narrows the loaded list`,
+    (await dialog.locator('[data-slot="admin-user"]').count()) === 1,
+  );
+  await dialog.getByLabel("Search people").fill("");
+  check(
+    `${label}: no actions on yourself`,
+    (await dialog
+      .getByRole("button", { name: "Actions for Dana Example" })
+      .count()) === 0,
+  );
+  // Name order (locale-aware: "Émile" with "E"), whatever the server's order; suspended
+  // people marked by status, icon and tint, never by colour alone (wave-2 review).
+  const rows = await dialog
+    .locator('[data-slot="admin-user"]')
+    .evaluateAll((all) =>
+      all.map((row) => ({
+        name: row
+          .querySelector('[data-column="name"] [title]')
+          ?.getAttribute("title"),
+        status: row.dataset.status,
+        crossedOut: Boolean(
+          row.querySelector(
+            '[data-slot="admin-user-status"] svg.lucide-user-x',
+          ),
+        ),
+        badge: row.textContent.includes("Suspended"),
+        background: getComputedStyle(row).backgroundColor,
+      })),
+    );
+  report.measurements.push({ label: `${label} Users rows`, rows });
+  check(
+    `${label}: Users are listed by display name`,
+    rows.map((row) => row.name).join("|") ===
+      "Ana Ruiz|Dana Example|Émile Durand|Jonas Berg|Kim Novak|Lee Chen|Priya Raman",
+    rows.map((row) => row.name).join("|"),
+  );
+  const suspendedRows = rows.filter((row) => row.status === "suspended");
+  const activeRows = rows.filter((row) => row.status === "active");
+  check(
+    `${label}: suspended people are clearly marked`,
+    suspendedRows.map((row) => row.name).join("|") === "Jonas Berg|Kim Novak" &&
+      suspendedRows.every(
+        (row) =>
+          row.crossedOut &&
+          row.badge &&
+          !activeRows.some((active) => active.background === row.background),
+      ) &&
+      activeRows.every((row) => !row.crossedOut),
+    JSON.stringify(suspendedRows),
+  );
+  await shot(page, `${label}-users-sorted`);
+  await dialog.getByRole("button", { name: "Actions for Priya Raman" }).click();
+  await page.getByRole("menuitem", { name: "Suspend…" }).click();
+  const suspend = page.getByRole("alertdialog", {
+    name: "Suspend Priya Raman?",
+  });
+  check(
+    `${label}: the suspension reason shows its limit before anything is typed`,
+    await suspend.getByText("0 of 500 characters", { exact: true }).isVisible(),
+  );
+  await suspend.getByRole("button", { name: "Suspend" }).click();
+  await expect(suspend.getByText("Enter a reason.")).toBeVisible();
+  // One line (review round 2): the reason is a single-line field, and a tab or other control
+  // character is named in the field before anything is sent.
+  const reasonField = suspend.getByLabel("Reason");
+  check(
+    `${label}: the suspension reason is a one-line field`,
+    (await reasonField.evaluate((el) => el.tagName)) === "INPUT",
+  );
+  const sentBefore = log.commands.length;
+  await reasonField.fill("Left the company\tsee HR-4711");
+  await suspend.getByRole("button", { name: "Suspend" }).click();
+  await expect(
+    suspend.getByText(
+      "Use one line of plain text, without line breaks or tabs.",
+    ),
+  ).toBeVisible();
+  check(
+    `${label}: a reason with a tab is refused in the field, nothing sent`,
+    log.commands.length === sentBefore,
+  );
+  await shot(page, `${label}-suspend-one-line`);
+  await reasonField.fill("Left the company on 30 September");
+  check(
+    `${label}: the count follows the reason`,
+    await suspend
+      .getByText("32 of 500 characters", { exact: true })
+      .isVisible(),
+  );
+  await shot(page, `${label}-suspend-dialog`);
+  await suspend.getByRole("button", { name: "Suspend" }).click();
+  await expect(suspend).toBeHidden();
+  const priyaRow = dialog.locator('[data-slot="admin-user"]', {
+    hasText: "Priya Raman",
+  });
+  await expect(priyaRow.getByText("Suspended", { exact: true })).toBeVisible();
+  const suspendCall = log.commands.find(
+    (c) => c.path.endsWith("/suspension") && c.method === "POST",
+  );
+  check(
+    `${label}: suspension sent If-Match and CSRF`,
+    suspendCall?.ifMatch?.startsWith('"u-') && suspendCall.csrf === CSRF,
+    suspendCall?.ifMatch,
+  );
+  await shot(page, `${label}-users-after-suspend`);
+  await dialog.getByRole("button", { name: "Actions for Lee Chen" }).click();
+  await page
+    .getByRole("menuitem", { name: "Sign out and revoke keys…" })
+    .click();
+  const signOut = page.getByRole("alertdialog", {
+    name: "Sign out Lee Chen everywhere?",
+  });
+  await signOut
+    .getByRole("button", { name: "Sign out and revoke keys" })
+    .click();
+  await expect(
+    page.getByText("Ended 1 session and revoked 0 API keys."),
+  ).toBeVisible();
+  check(`${label}: forced sign-out reports the counts`, true);
+  await shot(page, `${label}-sign-out-result`);
+  // Status filter asks the server.
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "Suspended", exact: true }).click();
+  await page.waitForTimeout(400);
+  check(
+    `${label}: status filter reloads from the server`,
+    log.v1.some((r) =>
+      r.includes("/api/v1/admin/users?limit=50&status=suspended"),
+    ),
+  );
+  await shot(page, `${label}-users-suspended-filter`);
+
+  // Roles: the Role column and the row menu's Change role.
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "Everyone", exact: true }).click();
+  const danaRow = dialog.locator('[data-slot="admin-user"]', {
+    hasText: "Dana Example",
+  });
+  await expect(danaRow).toBeVisible();
+  check(
+    `${label}: the group administrator is marked in the Role column`,
+    (await danaRow
+      .locator('[data-column="role"]')
+      .getByText("Company group")
+      .count()) === 1,
+  );
+  // A suspended holder of the Atlas grant keeps the grant but the Status says Suspended: the
+  // table shows both, and the server does not count them as a current administrator.
+  const kimRow = dialog.locator('[data-slot="admin-user"]', {
+    hasText: "Kim Novak",
+  });
+  await expect(kimRow).toBeVisible();
+  check(
+    `${label}: a suspended Atlas administrator shows the grant and the Suspended status`,
+    (await kimRow.getAttribute("data-status")) === "suspended" &&
+      (await kimRow
+        .locator('[data-column="role"]')
+        .getByText("Granted in Atlas")
+        .isVisible()) &&
+      (await kimRow
+        .locator('[data-slot="admin-user-status"]')
+        .getByText("Suspended")
+        .isVisible()),
+  );
+  await kimRow.scrollIntoViewIfNeeded();
+  await shot(page, `${label}-roles-inactive`);
+  await dialog.getByRole("button", { name: "Actions for Ana Ruiz" }).click();
+  await page.getByRole("menuitem", { name: "Change role…" }).click();
+  const grantDialog = page.getByRole("alertdialog", {
+    name: "Make Ana Ruiz an administrator?",
+  });
+  await grantDialog.getByRole("button", { name: "Make administrator" }).click();
+  await expect(
+    dialog
+      .locator('[data-slot="admin-user"]', { hasText: "Ana Ruiz" })
+      .locator('[data-column="role"]')
+      .getByText("Administrator"),
+  ).toBeVisible();
+  check(`${label}: granting adds an Atlas administrator`, true);
+  await shot(page, `${label}-roles`);
+
+  // Folder handover: the Status filter, then the row menu; owner, reason, ticket, If-Match.
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page
+    .getByRole("option", { name: "Folders to hand over", exact: true })
+    .click();
+  await expect(
+    dialog.locator('[data-slot="admin-user"]', { hasText: "Jonas Berg" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Actions for Jonas Berg" }).click();
+  await page.getByRole("menuitem", { name: "Hand over folders…" }).click();
+  const handover = page.getByRole("dialog", {
+    name: "Hand over folders of Jonas Berg",
+  });
+  await expect(handover.getByText("Data lake")).toBeVisible();
+  await handover.getByRole("button", { name: "Hand over" }).click();
+  await expect(handover.getByText("Choose the new owner.")).toBeVisible();
+  await handover.getByRole("combobox", { name: /New owner/ }).click();
+  await expect(page.getByRole("option", { name: "Ana Ruiz" })).toBeVisible();
+  // Never the signed-in administrator: recovery refuses self-assignment.
+  check(
+    `${label}: the signed-in administrator is not offered as the new owner`,
+    (await page.getByRole("option", { name: "Dana Example" }).count()) === 0 &&
+      (await handover
+        .getByText("You cannot hand a folder to yourself.", { exact: false })
+        .count()) === 1,
+  );
+  await page.getByRole("option", { name: "Ana Ruiz" }).click();
+  const handoverReason = handover.getByLabel("Reason");
+  check(
+    `${label}: the handover reason is a one-line field`,
+    (await handoverReason.evaluate((el) => el.tagName)) === "INPUT",
+  );
+  // A pasted ticket text with line breaks lands as one line in a single-line field.
+  await handoverReason.focus();
+  await page.evaluate(() =>
+    navigator.clipboard.writeText(
+      "Jonas and Mark left.\nAna leads the data team.",
+    ),
+  );
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+V" : "Control+V",
+  );
+  const pasted = await handoverReason.inputValue();
+  report.measurements.push({ label: `${label} pasted reason`, pasted });
+  check(
+    `${label}: a pasted multi-line reason arrives without line breaks`,
+    pasted.length > 0 && !/[\r\n]/.test(pasted),
+    JSON.stringify(pasted),
+  );
+  await handoverReason.fill("Jonas and Mark left; Ana leads the data team.");
+  await handover.getByLabel("Ticket or request reference").fill("HR-4711");
+  check(
+    `${label}: the handover reason and ticket show their limit and count`,
+    (await handover
+      .getByText("45 of 4,096 characters", { exact: true })
+      .isVisible()) &&
+      (await handover
+        .getByText("7 of 4,096 characters", { exact: true })
+        .isVisible()),
+  );
+  // A field's message goes away as soon as the field is filled in.
+  check(
+    `${label}: handover field messages clear once filled`,
+    (await handover
+      .getByText(/Choose the new owner\.|Enter a reason\.|Enter a ticket/)
+      .count()) === 0,
+  );
+  await shot(page, `${label}-handover-dialog`);
+  await handover.getByRole("button", { name: "Hand over" }).click();
+  await expect(handover).toBeHidden();
+  // Handing over a person's folders sends one recovery call per folder, each with its own ETag.
+  const recoveryCalls = log.commands.filter((c) =>
+    c.path.startsWith("/api/v1/recovery/"),
+  );
+  check(
+    `${label}: recovery sent each folder's ETag (Payments platform and Data lake)`,
+    recoveryCalls.length === 2 &&
+      recoveryCalls.some((c) => c.ifMatch === '"folder-77"') &&
+      recoveryCalls.every((c) => /^"folder-\d+"$/.test(c.ifMatch ?? "")),
+    recoveryCalls.map((c) => c.ifMatch).join(", "),
+  );
+  await shot(page, `${label}-handover-done`);
+  check(
+    `${label}: no local workspace/catalog request`,
+    log.local.length === 0,
+    log.local.join(", "),
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  report.requests[label] = log;
+  await page.context().close();
+
+  // The last administrator cannot remove their own Atlas grant when no group is configured.
+  {
+    const label2 = "managed-admin-last-admin";
+    const page2 = await newPage(browser, "desktop");
+    const data2 = fixtures({ admin: true, lastAdmin: true });
+    // Only Dana is an administrator, through Atlas; no group.
+    data2.users[1].administrator = { group: false, atlas: false };
+    await mockManaged(page2, data2);
+    await page2.goto(`${base}/#home`);
+    const d2 = await openSettings(page2, ACCOUNT_ROW);
+    await d2.getByRole("tab", { name: "Users", exact: true }).click();
+    await d2.getByRole("button", { name: "Your role" }).click();
+    await page2.getByRole("menuitem", { name: "Change role…" }).click();
+    const remove = page2.getByRole("alertdialog", {
+      name: "Remove the administrator role from Dana Example?",
+    });
+    await expect(
+      remove.getByText("You will lose access to Administration.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await remove.getByRole("button", { name: "Remove role" }).click();
+    await expect(
+      remove.getByText("Atlas needs at least one administrator.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    check(`${label2}: the last-administrator refusal is shown clearly`, true);
+    await shot(page2, `${label2}`);
+    await page2.context().close();
+  }
+}
+
+async function managedAdministratorPhone(browser) {
+  for (const theme of [LIGHT_THEME, DARK_THEME]) {
+    const label = `managed-admin-phone-${theme === DARK_THEME ? "dark" : "bright"}`;
+    const page = await newPage(browser, "phone", theme);
+    const data = fixtures({ admin: true });
+    await mockManaged(page, data);
+    await page.goto(`${base}/#home`);
+    await shot(page, `${label}-home`);
+    const dialog = await openSettings(page, ACCOUNT_ROW);
+    await measureTabs(page, dialog, label);
+    await scrollOwnership(page, dialog, "Users", label);
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+async function managedDarkDesktop(browser) {
+  const label = "managed-admin-desktop-dark";
+  const page = await newPage(browser, "desktop", DARK_THEME);
+  await mockManaged(page, fixtures({ admin: true }));
+  await page.goto(`${base}/#home`);
+  await page.waitForTimeout(800);
+  await shot(page, `${label}-home`);
+  const dialog = await openSettings(page, ACCOUNT_ROW);
+  for (const tab of ["Personal", "MCP connection", "Users"]) {
+    await dialog.getByRole("tab", { name: tab, exact: true }).click();
+    await page.waitForTimeout(500);
+    await shot(page, `${label}-${tab.replaceAll(" ", "-").toLowerCase()}`);
+  }
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  await page.context().close();
+}
+
+// ── The managed Home in local Home's design (owner decision of 2026-10-06) ────────────
+
+/**
+ * Three documents this account opened earlier (stored per account, IDs and times only): all
+ * three are cover cards, newest first, whose titles and covers come from the managed API; the
+ * hero is the welcome with the sign-in screen's drawing, never a document (owner request
+ * 2026-10-17), and shows the copy alone on a phone. Desktop and phone in Light and Dark, and a
+ * 900 px Light window: no horizontal overflow, no local request, no page error; New diagram,
+ * the filter chips, the library's Personal link (sidebar, focus) and the keyboard path to the
+ * newest card's link.
+ */
+async function managedHomeLanding(browser) {
+  for (const [size, theme] of [
+    ["desktop", LIGHT_THEME],
+    ["desktop", DARK_THEME],
+    ["tablet", LIGHT_THEME],
+    ["phone", LIGHT_THEME],
+    ["phone", DARK_THEME],
+  ]) {
+    const label = `managed-home-landing-${variantLabel(size, theme)}`;
+    const page = await newPage(browser, size, theme);
+    const data = fixtures();
+    await page.context().addInitScript(
+      ({ key, value }) => {
+        try {
+          if (!localStorage.getItem(key)) localStorage.setItem(key, value);
+        } catch {
+          /* storage unavailable */
+        }
+      },
+      {
+        key: `atlas.managed.recent.v1:${TENANT}:${SUBJECT}`,
+        value: JSON.stringify(
+          data.docs.map((doc, n) => ({
+            id: doc.id,
+            kind: "diagram",
+            openedAt: Date.UTC(2026, 9, 6 - n, 9),
+          })),
+        ),
+      },
+    );
+    const log = await mockManaged(page, data);
+    await page.goto(`${base}/#home`);
+    const hero = page.locator('[data-slot="home-hero"]');
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Welcome, Dana Example" }),
+    ).toBeVisible();
+    // The drawing lies behind the hero band, outside the sheet that clips at its lines.
+    const drawing = page.locator(
+      '[data-slot="home-hero-illustration"] [data-slot="sign-in-drawing"]',
+    );
+    if (size === "phone") await expect(drawing).toBeHidden();
+    else await expect(drawing).toBeVisible();
+    check(
+      `${label}: the hero shows no document`,
+      (await hero.locator("[data-managed-home-document]").count()) === 0,
+    );
+    const list = page.getByRole("list", { name: "Recently opened assets" });
+    // A card reads its title once it is on screen, and narrower windows wrap the third
+    // card below the fold: bring each one into view, then return to the top.
+    await expect(list.getByRole("listitem")).toHaveCount(3);
+    for (const item of await list.getByRole("listitem").all())
+      await item.scrollIntoViewIfNeeded();
+    await expect(list.getByText("Payments landscape")).toBeVisible();
+    await expect(list.getByText("Checkout flow")).toBeVisible();
+    await expect(list.getByText("Alice’s sketch")).toBeVisible();
+    await page
+      .locator('[data-slot="managed-home"]')
+      .evaluate((element) => element.scrollTo(0, 0));
+    const cards = await list.evaluate((ul) =>
+      [...ul.querySelectorAll('[data-slot="browser-result"]')].map((card) => ({
+        title: card.querySelector("h3")?.textContent,
+        cover: Boolean(card.querySelector('[data-slot="fingerprint"]')),
+        text: card.textContent.replace(/\s+/g, " ").trim(),
+      })),
+    );
+    report.measurements.push({ label: `${label} cards`, cards });
+    check(
+      `${label}: three cover cards, newest first, titles and covers from the managed API, with their folders`,
+      cards.length === 3 &&
+        cards.every((card) => card.cover) &&
+        cards[0].title === "Payments landscape" &&
+        cards[1].title === "Checkout flow" &&
+        cards[1].text.includes("Team Platform") &&
+        cards[2].title === "Alice’s sketch" &&
+        cards[2].text.includes("Alice Example’s Personal"),
+      JSON.stringify(cards),
+    );
+    await page.waitForTimeout(600);
+    await shot(page, `${label}`);
+    // The bands below the hero: cards, library, folders.
+    for (const band of ["Recently opened", "Your folders"]) {
+      await page
+        .getByRole("region", { name: band, exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await shot(page, `${label}-${band.replaceAll(" ", "-").toLowerCase()}`);
+    }
+    const overflow = await page.evaluate(() => {
+      const home = document.querySelector('[data-slot="managed-home"]');
+      return {
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        home: home.scrollWidth - home.clientWidth,
+      };
+    });
+    check(
+      `${label}: no horizontal overflow`,
+      overflow.page <= 0 && overflow.home <= 0,
+      JSON.stringify(overflow),
+    );
+    // New diagram on the hero opens local mode's Create dialog (2026-10-06): the drawing
+    // never covers the button.
+    await hero.evaluate((element) =>
+      element.scrollIntoView({ block: "start" }),
+    );
+    const created = await page
+      .getByRole("button", { name: "New asset" })
+      .click({ timeout: 5000 })
+      .then(() =>
+        page.getByRole("dialog", { name: "Create" }).waitFor({ timeout: 5000 }),
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    check(`${label}: New diagram on the hero opens the Create dialog`, created);
+    if (created) {
+      const create = page.getByRole("dialog", { name: "Create" });
+      check(
+        `${label}: the Create dialog offers the kind cards and Start from`,
+        (await create.getByRole("radiogroup").count()) === 1 &&
+          (await create.locator('[data-slot="starter-choice"]').count()) === 1,
+      );
+      await page.keyboard.press("Escape");
+      await expect(create).toBeHidden();
+    }
+
+    // The chips filter the cards; Components has none here.
+    await page.getByRole("radio", { name: "Components" }).click();
+    await expect(
+      page.getByText("No other items in this collection yet."),
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "All" }).click();
+    await expect(list.getByText("Checkout flow")).toBeVisible();
+
+    // Keyboard: the newest card's title is a link to the document page.
+    const cardLink = list.locator(
+      `[data-managed-home-document="${data.docs[0].id}"]`,
+    );
+    await cardLink.focus();
+    check(
+      `${label}: the newest card's link takes keyboard focus and points at the document`,
+      (await page.evaluate(
+        () => document.activeElement?.getAttribute("href") ?? "",
+      )) === `#m/doc/${data.docs[0].id}`,
+    );
+
+    // The library's Personal link opens the sidebar with focus in the Personal area.
+    await page
+      .locator('[data-slot="home-collection-link"]', { hasText: "Personal" })
+      .first()
+      .click();
+    const focused = await page
+      .waitForFunction(
+        () =>
+          document.activeElement?.closest(
+            'section[aria-labelledby="managed-area-personal"]',
+          ) !== null &&
+          document.activeElement?.closest(
+            'section[aria-labelledby="managed-area-personal"]',
+          ) !== undefined,
+        null,
+        { timeout: 3000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    check(
+      `${label}: Library > Personal opens the sidebar on the Personal area`,
+      focused,
+    );
+    await page.waitForTimeout(400);
+    await shot(page, `${label}-library-personal`);
+    check(
+      `${label}: no local workspace/catalog request`,
+      log.local.length === 0,
+      log.local.join(", "),
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+// ── Sign-in notices (DG-72, wave-2 review) ───────────────────────────────────────────────
+
+const SIGN_IN_NOTICES = {
+  refused:
+    "Your account can’t use Atlas right now. Contact your Atlas administrator.",
+  unavailable:
+    "Sign-in is temporarily unavailable. Try again in a few minutes.",
+};
+
+/**
+ * The sign-in callback sends a refused browser sign-in to `/#signin-refused` and an
+ * undecidable one to `/#signin-unavailable`. Managed mode is mocked: `/api/session` answers 401
+ * `authentication-required` and `/api/auth/login` a stub page, so "Try again" is observed
+ * without leaving the test. A signed-in managed session drops a stale notice unshown; local
+ * mode (the real dev server) must not change at all.
+ */
+async function signInNotices(browser) {
+  for (const [notice, size, theme] of [
+    ["refused", "desktop", LIGHT_THEME],
+    ["unavailable", "desktop", DARK_THEME],
+    ["refused", "phone", DARK_THEME],
+    ["unavailable", "phone", LIGHT_THEME],
+  ]) {
+    const label = `sign-in-${notice}-${size}-${theme === DARK_THEME ? "dark" : "bright"}`;
+    const sentence = SIGN_IN_NOTICES[notice];
+    const page = await newPage(browser, size, theme);
+    const logins = [];
+    await page.route(/\/api\/session$/, (route) =>
+      route.fulfill(
+        json(401, {
+          error: "Authentication is required.",
+          code: "authentication-required",
+          requestId: "req-anonymous",
+        }),
+      ),
+    );
+    await page.route(/\/api\/auth\/login(\?|$)/, (route) => {
+      logins.push(route.request().url());
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<!doctype html><title>Sign-in stub</title><p>Sign-in stub</p>",
+      });
+    });
+    await page.goto(`${base}/#signin-${notice}`);
+    const screen = page.locator('[data-slot="sign-in-screen"]');
+    await expect(screen).toBeVisible();
+    const box = screen.locator('[data-slot="sign-in-notice"]');
+    await expect(box).toHaveText(sentence);
+    await page.waitForFunction(() => window.location.hash === "", null, {
+      timeout: 5000,
+    });
+    const shown = await page.evaluate(() => ({
+      hash: window.location.hash,
+      href: window.location.href,
+      focused: document.activeElement?.textContent?.trim(),
+      describedBy: document.activeElement?.getAttribute("aria-describedby"),
+      text: document.querySelector('[data-slot="sign-in-screen"]').innerText,
+    }));
+    report.measurements.push({ label, shown });
+    check(`${label}: the notice says "${sentence}"`, true);
+    check(
+      `${label}: the address loses the notice once it is shown`,
+      shown.hash === "" && !shown.href.includes("#"),
+      shown.href,
+    );
+    check(
+      `${label}: focus is on Try again, which the notice describes`,
+      shown.focused === "Try again" &&
+        shown.describedBy === (await box.getAttribute("id")),
+      JSON.stringify(shown),
+    );
+    check(
+      `${label}: one button and no reason details`,
+      (await screen.getByRole("button").count()) === 1 &&
+        !/suspend|eligib|directory|group|reason/i.test(shown.text),
+      shown.text,
+    );
+    await shot(page, label);
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await page.waitForURL(/\/api\/auth\/login/);
+    const returnPath = logins.length
+      ? new URL(logins[0]).searchParams.get("returnPath")
+      : null;
+    check(
+      `${label}: Try again opens /api/auth/login once, returning to / without the notice`,
+      logins.length === 1 && returnPath === "/",
+      logins.join(", "),
+    );
+    // A later visit shows the plain sign-in screen.
+    await page.goto(`${base}/`);
+    await expect(page.locator('[data-slot="sign-in-screen"]')).toBeVisible();
+    check(
+      `${label}: a later visit shows no notice`,
+      (await page.locator('[data-slot="sign-in-notice"]').count()) === 0 &&
+        (await page
+          .getByRole("button", {
+            name: `Sign in with your ${ORGANIZATION_PACK.manifest.organization.name} account`,
+          })
+          .count()) === 1,
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+  // Signed in already (another tab): the stale notice is dropped, never shown.
+  {
+    const label = "sign-in-notice-signed-in";
+    const page = await newPage(browser, "desktop");
+    await mockManaged(page, fixtures());
+    await page.goto(`${base}/#signin-refused`);
+    await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+    const state = await page.evaluate(() => ({
+      hash: window.location.hash,
+      screen: document.querySelectorAll('[data-slot="sign-in-screen"]').length,
+    }));
+    check(
+      `${label}: a managed session opens Atlas and drops the notice`,
+      state.hash === "" && state.screen === 0,
+      JSON.stringify(state),
+    );
+    await page.context().close();
+  }
+  // Local mode is unchanged: the hash is an unknown route (Home) and stays as it is.
+  {
+    const label = "sign-in-notice-local";
+    const page = await newPage(browser, "desktop");
+    await page.goto(`${base}/#signin-refused`);
+    await expect(
+      page.getByRole("button", { name: /Local workspace Not signed in/ }),
+    ).toBeVisible();
+    const state = await page.evaluate(() => ({
+      hash: window.location.hash,
+      screen: document.querySelectorAll('[data-slot="sign-in-screen"]').length,
+    }));
+    check(
+      `${label}: local mode ignores the notice and keeps its address`,
+      state.hash === "#signin-refused" && state.screen === 0,
+      JSON.stringify(state),
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+// ── Administration: in-flight commands and refusals (DG-73, wave-2 review) ───────────────
+
+/**
+ * A command in flight cannot be dismissed (Escape, a click outside, the close button, Cancel),
+ * so its answer is always seen; a refusal reads as the command's own sentence. Suspension,
+ * forced sign-out and handover are held open by the mock, then answered.
+ */
+async function managedAdminGuards(browser) {
+  const label = "managed-admin-guards";
+  const page = await newPage(browser, "desktop");
+  const data = fixtures({ admin: true });
+  data.hold = {};
+  data.refuse = {};
+  const log = await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  const dialog = await openSettings(page, ACCOUNT_ROW);
+  await dialog.getByRole("tab", { name: "Users", exact: true }).click();
+  await expect(dialog.getByText("Priya Raman")).toBeVisible();
+  const held = () => {
+    let release;
+    const promise = new Promise((resolve) => (release = resolve));
+    return { promise, release };
+  };
+
+  // Suspend: held, then refused 409, then 412.
+  await dialog.getByRole("button", { name: "Actions for Priya Raman" }).click();
+  await page.getByRole("menuitem", { name: "Suspend…" }).click();
+  const suspend = page.getByRole("alertdialog", {
+    name: "Suspend Priya Raman?",
+  });
+  await expect(suspend.getByText("Checking their current state…")).toBeHidden();
+  await suspend.getByLabel("Reason").fill("Left the company");
+  const suspendHold = held();
+  data.hold.suspend = suspendHold.promise;
+  data.refuse.suspend = [409, "conflict"];
+  await suspend.getByRole("button", { name: "Suspend" }).click();
+  await expect(
+    suspend.getByRole("button", { name: "Suspending…" }),
+  ).toBeVisible();
+  check(
+    `${label}: Cancel is disabled while the suspension is out`,
+    await suspend.getByRole("button", { name: "Cancel" }).isDisabled(),
+  );
+  await page.keyboard.press("Escape");
+  await page.mouse.click(8, 8);
+  await suspend.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: Escape, a click outside and Close leave a pending suspension open`,
+    (await suspend.isVisible()) &&
+      (await suspend.getByRole("button", { name: "Suspending…" }).isVisible()),
+  );
+  await shot(page, `${label}-suspend-pending`);
+  suspendHold.release();
+  const conflictSentence =
+    "Atlas did not suspend Priya Raman: they are already suspended, or someone changed them at the same moment. Close this dialog and check the list.";
+  await expect(suspend.getByText(conflictSentence)).toBeVisible();
+  check(`${label}: a refused suspension (409) says what happened`, true);
+  await shot(page, `${label}-suspend-409`);
+  data.refuse.suspend = [412, "precondition-failed"];
+  await suspend.getByRole("button", { name: "Suspend" }).click();
+  await expect(
+    suspend.getByText(
+      "Someone changed Priya Raman since you opened this dialog. Close it and try again.",
+    ),
+  ).toBeVisible();
+  check(`${label}: a stale suspension (412) says what happened`, true);
+  await shot(page, `${label}-suspend-412`);
+  await suspend.getByRole("button", { name: "Cancel" }).click();
+  await expect(suspend).toBeHidden();
+  check(
+    `${label}: Priya is still active after the refusals`,
+    (await dialog
+      .locator('[data-slot="admin-user"]', { hasText: "Priya Raman" })
+      .getAttribute("data-status")) === "active",
+  );
+
+  // Forced sign-out: held; Escape and Cancel do nothing until the counts arrive.
+  await dialog.getByRole("button", { name: "Actions for Lee Chen" }).click();
+  await page
+    .getByRole("menuitem", { name: "Sign out and revoke keys…" })
+    .click();
+  const signOut = page.getByRole("alertdialog", {
+    name: "Sign out Lee Chen everywhere?",
+  });
+  const signOutHold = held();
+  data.hold.signOut = signOutHold.promise;
+  await signOut
+    .getByRole("button", { name: "Sign out and revoke keys" })
+    .click();
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Escape");
+  await signOut.getByRole("button", { name: "Cancel" }).click();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: Escape and Cancel leave a pending forced sign-out open`,
+    await signOut.isVisible(),
+  );
+  await shot(page, `${label}-sign-out-pending`);
+  signOutHold.release();
+  await expect(
+    page.getByText("Ended 1 session and revoked 0 API keys."),
+  ).toBeVisible();
+  await expect(signOut).toBeHidden();
+  check(`${label}: the forced sign-out then reports its counts`, true);
+
+  // Handover: held, refused 409 (with a reload), then 412.
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page
+    .getByRole("option", { name: "Folders to hand over", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "Actions for Jonas Berg" }).click();
+  await page.getByRole("menuitem", { name: "Hand over folders…" }).click();
+  const handover = page.getByRole("dialog", {
+    name: "Hand over folders of Jonas Berg",
+  });
+  await handover.getByRole("combobox", { name: /New owner/ }).click();
+  await page.getByRole("option", { name: "Ana Ruiz" }).click();
+  await handover.getByLabel("Reason").fill("Jonas and Mark left");
+  await handover.getByLabel("Ticket or request reference").fill("HR-4711");
+  const recoveryHold = held();
+  data.hold.recovery = recoveryHold.promise;
+  data.refuse.recovery = [409, "conflict"];
+  await handover
+    .getByRole("button", { name: "Hand over", exact: true })
+    .click();
+  await expect(
+    handover.getByRole("button", { name: "Handing over…" }),
+  ).toBeVisible();
+  check(
+    `${label}: Cancel is disabled while the handover is out`,
+    await handover.getByRole("button", { name: "Cancel" }).isDisabled(),
+  );
+  await page.keyboard.press("Escape");
+  await page.mouse.click(8, 8);
+  await handover.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: Escape, a click outside and Close leave a pending handover open`,
+    (await handover.isVisible()) &&
+      (await handover
+        .getByRole("button", { name: "Handing over…" })
+        .isVisible()),
+  );
+  await shot(page, `${label}-handover-pending`);
+  recoveryHold.release();
+  await expect(
+    handover.getByText(
+      "This folder can’t be handed over by you now: it may have an owner again, a former owner may be active again, or you suspended a former owner yourself (another administrator hands those folders over). Reload the list.",
+    ),
+  ).toBeVisible();
+  check(
+    `${label}: a refused handover (409) names its rules and offers a reload`,
+    await handover.getByRole("button", { name: "Reload list" }).isVisible(),
+  );
+  await shot(page, `${label}-handover-409`);
+  data.refuse.recovery = [412, "precondition-failed"];
+  await handover
+    .getByRole("button", { name: "Hand over", exact: true })
+    .click();
+  await expect(
+    handover.getByText(
+      "This folder changed since the list was loaded. Reload the list and try again.",
+    ),
+  ).toBeVisible();
+  check(`${label}: a stale handover (412) says what happened`, true);
+  await handover.getByRole("button", { name: "Cancel" }).click();
+  await expect(handover).toBeHidden();
+
+  // Nothing to hand over: the person's folder list explains separation of duties.
+  data.orphans = [];
+  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
+  await page.getByRole("option", { name: "Everyone", exact: true }).click();
+  await dialog.getByRole("button", { name: "Actions for Kim Novak" }).click();
+  await page.getByRole("menuitem", { name: "View folders owned…" }).click();
+  const empty = page.getByRole("dialog", { name: "Folders of Kim Novak" });
+  await expect(empty).toBeVisible();
+  check(
+    `${label}: an empty folder list explains who hands over folders of people you suspended`,
+    (await empty
+      .getByText("No folder of Kim Novak needs a new owner.", { exact: true })
+      .isVisible()) &&
+      (await empty
+        .getByText(
+          "Folders of people you suspended yourself are not listed here while the company directory still allows them. Another administrator hands those folders over.",
+          { exact: true },
+        )
+        .isVisible()),
+  );
+  await shot(page, `${label}-handover-empty`);
+  check(
+    `${label}: every command carried CSRF`,
+    log.commands.every((c) => c.csrf === CSRF),
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  report.requests[label] = log;
+  await page.context().close();
+}
+
+// ── Owner report of 2026-10-04: name search, folder menus, key refresh ──────────────────
+
+const VARIANTS = [
+  ["desktop", LIGHT_THEME],
+  ["desktop", DARK_THEME],
+  ["phone", LIGHT_THEME],
+  ["phone", DARK_THEME],
+];
+const variantLabel = (size, theme) =>
+  `${SIZES[size].width}x${SIZES[size].height}-${theme === DARK_THEME ? "dark" : "bright"}`;
+
+/**
+ * Open the sidebar: a sheet on phones; on desktop it starts on the icon rail, whose Q mark
+ * ("Open sidebar") opens it.
+ */
+async function openSidebar(page) {
+  const phone = (page.viewportSize()?.width ?? 1440) < 768;
+  await page
+    .getByRole("button", { name: phone ? "Toggle Sidebar" : "Open sidebar" })
+    .first()
+    .click();
+  await page.waitForTimeout(400);
+}
+
+/** A folder row's "…" menu: its trigger and the items it offers. */
+async function folderMenu(page, name) {
+  const trigger = page.getByRole("button", {
+    name: `Actions for folder ${name}`,
+    exact: true,
+  });
+  return { trigger, items: await trigger.getAttribute("data-menu-items") };
+}
+
+async function openFolderMenu(page, name) {
+  const { trigger } = await folderMenu(page, name);
+  await trigger.click({ force: true });
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** No element of `root` reaches past its right edge or the viewport's. */
+async function fitsHorizontally(locator) {
+  return locator.evaluate((root) => {
+    const box = root.getBoundingClientRect();
+    let worst = 0;
+    for (const el of root.querySelectorAll("*")) {
+      const b = el.getBoundingClientRect();
+      if (b.width <= 1 || b.height <= 1) continue;
+      worst = Math.max(worst, b.right - Math.min(box.right, window.innerWidth));
+    }
+    return {
+      worst: Math.round(worst),
+      scroll: root.scrollWidth - root.clientWidth,
+    };
+  });
+}
+
+/**
+ * Share → "Find a colleague by name": debounced search from 2 characters, results added with
+ * the chosen role and saved; no match, 429, and duplicate names; then a server without the
+ * search (401 unmounted, 404, 503) hides the box and keeps the directory-ID fallback.
+ */
+async function managedShareSearch(browser) {
+  for (const [size, theme] of VARIANTS) {
+    const full = size === "desktop" && theme === LIGHT_THEME;
+    const label = `share-search-${variantLabel(size, theme)}`;
+    const page = await newPage(browser, size, theme);
+    const data = fixtures();
+    const log = await mockManaged(page, data);
+    await page.goto(`${base}/#home`);
+    await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+    await openSidebar(page);
+    const searches = () =>
+      log.v1.filter((r) => r.includes(`/folders/${data.team.id}/principals`));
+    const menu = await openFolderMenu(page, "Team Platform");
+    await menu.getByRole("menuitem", { name: "Share…" }).click();
+    const share = page.getByRole("dialog", { name: "Share “Team Platform”" });
+    await expect(share.getByText("Dana Example")).toBeVisible();
+    const box = share.getByRole("searchbox", {
+      name: "Find a colleague by name",
+    });
+    const status = share.locator('[data-slot="share-search-status"]');
+    // The directory-ID field is the fallback for a server without the search (DG-134).
+    check(
+      `${label}: the search box is offered, and no directory-ID field beside it`,
+      (await box.isVisible()) &&
+        (await share
+          .getByRole("textbox", { name: "Directory object ID" })
+          .count()) === 0 &&
+        (await share
+          .getByRole("heading", { name: "Add by directory ID" })
+          .count()) === 0,
+    );
+    // One character searches nothing; typing on searches once, after the pause.
+    await box.pressSequentially("P", { delay: 40 });
+    await page.waitForTimeout(700);
+    check(
+      `${label}: one character sends no search`,
+      searches().length === 0 &&
+        (await status.innerText()) ===
+          "Type at least 2 characters of their name.",
+      `${searches().length} searches`,
+    );
+    await box.pressSequentially("ri", { delay: 60 });
+    await expect(share.getByText("Priyanka Shah")).toBeVisible();
+    await page.waitForTimeout(500);
+    check(
+      `${label}: typing is debounced into one search for "Pri", people only, 20 results`,
+      searches().length === 1 &&
+        searches()[0].endsWith("?query=Pri&type=user&limit=20"),
+      searches().join(", "),
+    );
+    const results = share.getByRole("list", { name: "Colleagues found" });
+    check(
+      `${label}: a colleague who already has access reads "Has access"`,
+      (await results
+        .locator('[data-slot="share-search-result"]', {
+          hasText: "Priya Raman",
+        })
+        .getByText("Has access", { exact: true })
+        .count()) === 1 && (await status.innerText()) === "2 colleagues found.",
+      await status.innerText(),
+    );
+    const fit = await fitsHorizontally(share);
+    check(
+      `${label}: the dialog fits its content horizontally`,
+      fit.worst <= 0.5 && fit.scroll === 0,
+      JSON.stringify(fit),
+    );
+    await shot(page, `${label}-results`);
+    if (!full) {
+      check(
+        `${label}: no page errors`,
+        page.errors.length === 0,
+        page.errors.join(" | "),
+      );
+      await page.context().close();
+      continue;
+    }
+    // Add with a role: Contributor, then save. Choosing the role closes the results; going
+    // back into the search shows them again.
+    await share.getByRole("combobox", { name: "Role", exact: true }).click();
+    await page.getByRole("option", { name: "Contributor" }).click();
+    await box.click();
+    await share.getByRole("button", { name: "Add Priyanka Shah" }).click();
+    const added = share.locator('[data-slot="managed-grant"]', {
+      hasText: "Priyanka Shah",
+    });
+    await expect(added).toBeVisible();
+    check(
+      `${label}: an added result joins the list unsaved, with the chosen role`,
+      (await added.getByText("Not saved yet").count()) === 1 &&
+        (await added.getByRole("combobox").innerText()).includes("Contributor"),
+    );
+    check(
+      `${label}: adding says so and keeps focus in the search`,
+      (await status.innerText()) ===
+        "Priyanka Shah added. Press Done to share the folder." &&
+        (await box.evaluate((el) => el === document.activeElement)),
+      await status.innerText(),
+    );
+    check(
+      `${label}: the added result reads "Added" until saved`,
+      (await results
+        .locator('[data-slot="share-search-result"]', {
+          hasText: "Priyanka Shah",
+        })
+        .getByText("Added", { exact: true })
+        .count()) === 1,
+    );
+    await shot(page, `${label}-added`);
+    // Two people with one name: each shows a short directory ID.
+    await box.fill("Alex");
+    await expect(share.getByText("2 colleagues found.")).toBeVisible();
+    check(
+      `${label}: two people with the same name are told apart by directory ID`,
+      (await results.getByText(/^Directory ID [0-9a-f]{8}…$/).count()) === 2,
+    );
+    await shot(page, `${label}-same-name`);
+    // No match.
+    await box.fill("zzz");
+    await expect(
+      share.getByText(
+        "No colleague matches “zzz”. Check the spelling, or add them by directory ID.",
+      ),
+    ).toBeVisible();
+    check(`${label}: no match says what to do`, true);
+    // 429: try again shortly; the box stays.
+    data.searchBusy = true;
+    await box.fill("Jo");
+    await expect(
+      share.getByText("Too many searches right now. Try again shortly."),
+    ).toBeVisible();
+    check(`${label}: 429 asks to try again shortly`, await box.isVisible());
+    await shot(page, `${label}-busy`);
+    // Done: the added colleague is in the complete grant set.
+    await share.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(share).toBeHidden();
+    const saved = data.savedGrants;
+    const priyanka = data.directory[1];
+    check(
+      `${label}: Done sends the search result as a contributor grant`,
+      saved?.grants.some(
+        (g) =>
+          g.principal.objectId === priyanka.objectId &&
+          g.principal.tenantId === TENANT &&
+          g.principal.type === "user" &&
+          g.role === "contributor",
+      ) && saved.grants.length === 4,
+      JSON.stringify(saved?.grants?.map((g) => g.role)),
+    );
+    // No search on this server: hidden, with a note; the ID field keeps working and takes
+    // the focus that was in the search box.
+    for (const mode of ["unmounted", "not-found", "no-directory"]) {
+      data.search = mode;
+      const again = await openFolderMenu(page, "Team Platform");
+      await again.getByRole("menuitem", { name: "Share…" }).click();
+      const dialog = page.getByRole("dialog", {
+        name: "Share “Team Platform”",
+      });
+      const field = dialog.getByRole("searchbox", {
+        name: "Find a colleague by name",
+      });
+      await field.fill("Pri");
+      const note = dialog.getByText(
+        "Searching by name is not available on this server. Add a colleague by their directory object ID instead.",
+      );
+      await expect(note).toBeVisible();
+      const idField = dialog.getByRole("textbox", {
+        name: "Directory object ID",
+      });
+      check(
+        `${label}: ${mode}: search hidden with a note, focus on the directory ID`,
+        (await field.count()) === 0 &&
+          (await idField.isVisible()) &&
+          (await idField.evaluate((el) => el === document.activeElement)),
+      );
+      await idField.fill(uuid());
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      check(
+        `${label}: ${mode}: adding by directory ID still works`,
+        (await dialog.getByText(/^Directory ID [0-9a-f]{8}…$/).count()) === 1,
+      );
+      if (mode === "unmounted") await shot(page, `${label}-search-unavailable`);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    report.requests[label] = log;
+    await page.context().close();
+  }
+}
+
+/**
+ * Folder menus: New folder… and Delete folder… on owned folders (Personal and Shared with
+ * me), never Delete for a Personal root; New folder in a team folder names the person as
+ * owner; Delete: 204 (row and Home tile gone, toast, focus on the parent), 409 with the server's sentence, 412
+ * reload, and a server without the route (401 unmounted, 405) as a calm note.
+ */
+async function managedFolderActions(browser) {
+  for (const [size, theme] of VARIANTS) {
+    const full = size === "desktop" && theme === LIGHT_THEME;
+    const label = `folder-actions-${variantLabel(size, theme)}`;
+    const page = await newPage(browser, size, theme);
+    const data = fixtures();
+    const log = await mockManaged(page, data);
+    await page.goto(`${base}/#home`);
+    await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+    await expect(
+      page.locator(`[data-managed-home-folder="${data.sub.id}"]`),
+    ).toBeVisible();
+    await openSidebar(page);
+    const menus = {
+      personal: await page
+        .getByRole("button", { name: "Actions for your Personal area" })
+        .getAttribute("data-menu-items"),
+      architecture: (await folderMenu(page, "Architecture")).items,
+      team: (await folderMenu(page, "Team Platform")).items,
+      colleague: (await folderMenu(page, "Alice Example’s Personal")).items,
+      colleagueSub: (await folderMenu(page, "Deployment designs")).items,
+    };
+    report.measurements.push({ label: `${label} menus`, menus });
+    check(
+      `${label}: owned folders offer New folder… and Delete folder…; roots and others' folders do not`,
+      menus.personal === "new-diagram new-folder share" &&
+        menus.architecture === "new-diagram new-folder share move delete" &&
+        menus.team === "new-diagram new-folder share move delete" &&
+        menus.colleague === "new-diagram access" &&
+        menus.colleagueSub === "new-diagram access",
+      JSON.stringify(menus),
+    );
+    const menu = await openFolderMenu(page, "Team Platform");
+    check(
+      `${label}: the Team Platform menu reads New folder… and Delete folder…`,
+      (await menu.getByRole("menuitem", { name: "New folder…" }).isVisible()) &&
+        (await menu
+          .getByRole("menuitem", { name: "Delete folder…" })
+          .isVisible()),
+    );
+    await shot(page, `${label}-team-menu`);
+    // A folder the server refuses (GitHub #16): 409, the dialog stays and shows its sentence.
+    await menu.getByRole("menuitem", { name: "Delete folder…" }).click();
+    const confirm = page.getByRole("alertdialog", {
+      name: "Delete folder “Team Platform”?",
+    });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Delete folder" }).click();
+    await expect(
+      confirm.getByText(
+        "Atlas can't move “Team Platform” to the Trash: it holds 1 private document of someone else.",
+      ),
+    ).toBeVisible();
+    check(
+      `${label}: 409 keeps the folder and shows what blocks the move`,
+      (await confirm.isVisible()) &&
+        (await page
+          .locator(`[data-managed-folder="${data.team.id}"]`)
+          .count()) === 1,
+    );
+    await shot(page, `${label}-delete-not-empty`);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toBeHidden();
+    if (!full) {
+      check(
+        `${label}: no page errors`,
+        page.errors.length === 0,
+        page.errors.join(" | "),
+      );
+      await page.context().close();
+      continue;
+    }
+
+    // New folder in a team folder: the person is its owner (from the folder's grants).
+    const newMenu = await openFolderMenu(page, "Team Platform");
+    await newMenu.getByRole("menuitem", { name: "New folder…" }).click();
+    const create = page.getByRole("dialog", { name: "New folder" });
+    await expect(
+      create.getByText(
+        "The folder is created inside “Team Platform” with the same access as “Team Platform”. You become its owner.",
+      ),
+    ).toBeVisible();
+    await create.getByLabel("Name").fill("Runbooks");
+    await create.getByRole("button", { name: "Create" }).click();
+    await expect(create).toBeHidden();
+    const body = data.createdFolders?.at(-1);
+    const me = data.grants[data.team.id][0].principal;
+    const owner = { type: "user", tenantId: TENANT, objectId: me.objectId };
+    check(
+      `${label}: New folder in a team folder names the person as owner, inherited access`,
+      isDeepStrictEqual(body, {
+        parentId: data.team.id,
+        name: "Runbooks",
+        accessMode: "inherited",
+        owners: [owner],
+        grants: [
+          {
+            principal: {
+              type: "user",
+              objectId: me.objectId,
+              tenantId: TENANT,
+            },
+            role: "folder-owner",
+          },
+        ],
+      }),
+      JSON.stringify(body),
+    );
+    const runbooks = data.folders.find((f) => f.name === "Runbooks");
+    const runbooksRow = page.locator(`[data-managed-folder="${runbooks.id}"]`);
+    await expect(runbooksRow).toBeVisible();
+    check(`${label}: the new folder shows under Team Platform`, true);
+    await shot(page, `${label}-new-folder`);
+
+    // Delete it by keyboard: menu button, End, Enter; Cancel has focus, Tab to Delete.
+    const { trigger } = await folderMenu(page, "Runbooks");
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(
+      page.getByRole("menuitem", { name: "Delete folder…" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    const drop = page.getByRole("alertdialog", {
+      name: "Delete folder “Runbooks”?",
+    });
+    await expect(drop).toBeVisible();
+    check(
+      `${label}: the confirmation opens on its safe action`,
+      await drop
+        .getByRole("button", { name: "Cancel" })
+        .evaluate((el) => el === document.activeElement),
+    );
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(drop).toBeHidden();
+    await expect(
+      page.getByText("Folder “Runbooks” moved to Trash"),
+    ).toBeVisible();
+    await page.waitForTimeout(300);
+    const del = log.commands.find(
+      (c) =>
+        c.method === "DELETE" && c.path === `/api/v1/folders/${runbooks.id}`,
+    );
+    const focused = await page.evaluate(
+      () => document.activeElement?.getAttribute("data-managed-folder") ?? null,
+    );
+    check(
+      `${label}: Delete sends DELETE with If-Match and CSRF; the row goes; focus on the parent`,
+      del?.ifMatch?.startsWith('"f-new-') &&
+        del.csrf === CSRF &&
+        (await runbooksRow.count()) === 0 &&
+        focused === data.team.id,
+      `${del?.ifMatch} focus=${focused}`,
+    );
+    await shot(page, `${label}-deleted`);
+
+    // A Personal subfolder: deleted from the sidebar, gone from Home too.
+    const archMenu = await openFolderMenu(page, "Architecture");
+    await archMenu.getByRole("menuitem", { name: "Delete folder…" }).click();
+    const archConfirm = page.getByRole("alertdialog", {
+      name: "Delete folder “Architecture”?",
+    });
+    await archConfirm.getByRole("button", { name: "Delete folder" }).click();
+    await expect(archConfirm).toBeHidden();
+    check(
+      `${label}: a deleted Personal folder leaves the sidebar and Home`,
+      (await page.locator(`[data-managed-folder="${data.sub.id}"]`).count()) ===
+        0 &&
+        (await page
+          .locator(`[data-managed-home-folder="${data.sub.id}"]`)
+          .count()) === 0,
+    );
+
+    // Changed between the ETag read and the delete (412): reload.
+    data.folderDelete = "stale";
+    const teamMenu = await openFolderMenu(page, "Team Platform");
+    await teamMenu.getByRole("menuitem", { name: "Delete folder…" }).click();
+    const stale = page.getByRole("alertdialog", {
+      name: "Delete folder “Team Platform”?",
+    });
+    await stale.getByRole("button", { name: "Delete folder" }).click();
+    await expect(
+      stale.getByText(
+        "This folder changed or is no longer available. Reload the folders and try again.",
+      ),
+    ).toBeVisible();
+    await shot(page, `${label}-delete-stale`);
+    await stale.getByRole("button", { name: "Reload folders" }).click();
+    await expect(stale).toBeHidden();
+    check(
+      `${label}: 412 offers Reload folders, which closes and reloads`,
+      true,
+    );
+
+    // A server without the route: 401 for the unmounted path (session fine), or 405.
+    for (const mode of ["unmounted", "method-not-allowed"]) {
+      data.folderDelete = mode;
+      const m = await openFolderMenu(page, "Team Platform");
+      await m.getByRole("menuitem", { name: "Delete folder…" }).click();
+      const dialog = page.getByRole("alertdialog", {
+        name: "Delete folder “Team Platform”?",
+      });
+      await dialog.getByRole("button", { name: "Delete folder" }).click();
+      const note = dialog.locator('[data-slot="delete-folder-refusal"]');
+      await expect(note).toHaveText(
+        "Deleting folders is not available on this server yet.",
+      );
+      check(
+        `${label}: ${mode}: a calm "not available" note, not an error`,
+        (await note.getAttribute("role")) === "status" &&
+          (await page
+            .locator(`[data-managed-folder="${data.team.id}"]`)
+            .count()) === 1,
+      );
+      if (mode === "unmounted") await shot(page, `${label}-delete-unavailable`);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      await page.waitForTimeout(350);
+      const back = await page.evaluate(
+        () => document.activeElement?.getAttribute("aria-label") ?? null,
+      );
+      check(
+        `${label}: ${mode}: closing the dialog returns focus to the folder's "…" button`,
+        back === "Actions for folder Team Platform",
+        String(back),
+      );
+    }
+    check(
+      `${label}: no local workspace/catalog request`,
+      log.local.length === 0,
+      log.local.join(", "),
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    report.requests[label] = log;
+    await page.context().close();
+  }
+}
+
+/**
+ * Settings → Personal → API keys re-read: on opening Settings, on returning to the Personal
+ * tab, after create and revoke, and on window focus, so "Last used" is current.
+ */
+async function managedKeysRefresh(browser) {
+  const label = "managed-keys-refresh";
+  const page = await newPage(browser, "desktop");
+  const data = fixtures();
+  const log = await mockManaged(page, data);
+  await page.goto(`${base}/#home`);
+  await expect(page.locator('[data-slot="managed-home"]')).toBeVisible();
+  const reads = () =>
+    log.v1.filter((r) => r === "GET /api/v1/me/api-keys").length;
+  const before = reads();
+  let dialog = await openSettings(page, ACCOUNT_ROW);
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  const opened = reads();
+  check(
+    `${label}: opening Settings reads the keys`,
+    opened > before,
+    `${before}→${opened}`,
+  );
+  const build = dialog.locator('[data-slot="api-key"]', {
+    hasText: "Build agent",
+  });
+  check(
+    `${label}: before use, Build agent reads "Never"`,
+    (await build.getByText("Never", { exact: true }).count()) === 1,
+  );
+  // The key is used from a terminal; the person comes back to the window.
+  const usedAt = "2026-10-04T10:05:00Z";
+  data.keyList = data.keyList.map((key) =>
+    key.name === "Build agent" ? { ...key, lastUsedAt: usedAt } : key,
+  );
+  await page.waitForTimeout(1100);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(build.locator(`time[datetime="${usedAt}"]`)).toBeVisible();
+  const focused = reads();
+  check(
+    `${label}: window focus reads the keys again and shows Last used`,
+    focused > opened &&
+      (await build.getByText("Never", { exact: true }).count()) === 0,
+    `${opened}→${focused}`,
+  );
+  check(
+    `${label}: the shown list stays on screen during a re-read`,
+    (await dialog.getByText("Loading your API keys…").count()) === 0,
+  );
+  await shot(page, `${label}-last-used`);
+  // Back to Personal from another section.
+  await dialog
+    .getByRole("tab", { name: "MCP connection", exact: true })
+    .click();
+  await page.waitForTimeout(300);
+  const onMcp = reads();
+  await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: selecting Personal reads the keys again`,
+    reads() > onMcp,
+    `${onMcp}→${reads()}`,
+  );
+  // After a revoke and after a create.
+  let mark = reads();
+  await dialog.getByRole("button", { name: "Revoke Build agent" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Revoke “Build agent”?" })
+    .getByRole("button", { name: "Revoke key" })
+    .click();
+  await expect(dialog.getByText("1 of 5 active keys")).toBeVisible();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: a revoke reads the keys again`,
+    reads() > mark,
+    `${mark}→${reads()}`,
+  );
+  mark = reads();
+  await dialog.getByRole("button", { name: "Create key…" }).click();
+  const create = page.getByRole("dialog", { name: "Create an API key" });
+  await create.getByLabel("Name").fill("Laptop");
+  await create.getByRole("button", { name: "Create key" }).click();
+  const secret = page.getByRole("dialog", { name: "Copy your new API key" });
+  await expect(secret).toBeVisible();
+  await page.waitForTimeout(300);
+  check(
+    `${label}: a create reads the keys again`,
+    reads() > mark,
+    `${mark}→${reads()}`,
+  );
+  await secret.getByRole("button", { name: "Done" }).click();
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  // Closing and opening Settings again reads them once more.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  mark = reads();
+  dialog = await openSettings(page, ACCOUNT_ROW);
+  await expect(dialog.getByText("2 of 5 active keys")).toBeVisible();
+  check(
+    `${label}: reopening Settings reads the keys again`,
+    reads() > mark,
+    `${mark}→${reads()}`,
+  );
+  check(
+    `${label}: no page errors`,
+    page.errors.length === 0,
+    page.errors.join(" | "),
+  );
+  report.requests[label] = log;
+  await page.context().close();
+}
+
+// ── Layout guarantees on every section (owner requirements of 2026-10-04) ────────────────
+
+/**
+ * The widest overlay scrollbar the pane must leave room for (macOS draws its overlay
+ * scrollbar up to about 15px wide while hovered; phones draw thinner ones).
+ */
+const OVERLAY_SCROLLBAR = 15;
+
+/**
+ * Owner report of 2026-10-04: the pane's scrollbar covered the right edge of the MCP code
+ * boxes. Every visible element in the pane must end left of the scrollbar: of a classic one
+ * (`offsetWidth - clientWidth`, kept by `scrollbar-gutter: stable`) and of an overlay one
+ * (`OVERLAY_SCROLLBAR` wide, drawn over the pane's right edge). Headless Chromium hides
+ * scrollbars, so both are measured from the pane's geometry rather than seen.
+ */
+async function scrollbarClearance(page) {
+  return page.evaluate((overlay) => {
+    const pane = document.querySelector("[data-settings-pane]");
+    const box = pane.getBoundingClientRect();
+    const classic = pane.offsetWidth - pane.clientWidth;
+    const limit = box.right - Math.max(classic, overlay);
+    let right = -Infinity;
+    let widest = "";
+    for (const el of pane.querySelectorAll("*")) {
+      const b = el.getBoundingClientRect();
+      if (b.width <= 1 || b.height <= 1) continue;
+      if (getComputedStyle(el).visibility === "hidden") continue;
+      if (b.right > right) {
+        right = b.right;
+        widest = `${el.tagName.toLowerCase()}${el.dataset.slot ? `[${el.dataset.slot}]` : ""}`;
+      }
+    }
+    return {
+      paneRight: Math.round(box.right),
+      classic,
+      limit: Math.round(limit * 10) / 10,
+      contentRight: Math.round(right * 10) / 10,
+      widest,
+      gutter: getComputedStyle(pane).scrollbarGutter,
+    };
+  }, OVERLAY_SCROLLBAR);
+}
+
+/** Where the dialog, its navigation and its content pane are, and what scrolled. */
+async function settingsGeometry(page) {
+  return page.evaluate(() => {
+    const rect = (element) => {
+      const r = element.getBoundingClientRect();
+      return {
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+    };
+    const pane = document.querySelector("[data-settings-pane]");
+    const nav = document.querySelector('[data-slot="settings-nav"]');
+    const list = nav.querySelector('[role="tablist"]');
+    const dialog = document.querySelector('[data-slot="settings-dialog"]');
+    return {
+      dialog: rect(dialog),
+      nav: rect(nav),
+      list: rect(list),
+      pane: rect(pane),
+      paneScroll: Math.round(pane.scrollTop),
+      scrollable: pane.scrollHeight > pane.clientHeight + 1,
+      navScroll: Math.round(nav.scrollTop),
+      dialogScroll: Math.round(dialog.scrollTop),
+      pageScroll: Math.round(
+        window.scrollY || document.scrollingElement?.scrollTop || 0,
+      ),
+      paneOverflow: getComputedStyle(pane).overflowY,
+      paneOverscroll: getComputedStyle(pane).overscrollBehaviorY,
+      dialogOverflow: getComputedStyle(dialog).overflowY,
+      orientation: list.getAttribute("aria-orientation"),
+    };
+  });
+}
+
+/**
+ * Every section: the dialog keeps one size; the mouse wheel over the content pane scrolls the
+ * pane and nothing else (navigation, dialog and page stay put); the wheel over the navigation
+ * moves nothing; on a phone the horizontal tab bar stays above the content.
+ */
+async function layoutGuarantees(page, dialog, label, phone) {
+  const names = await dialog.getByRole("tab").allInnerTexts();
+  const sizes = {};
+  for (const name of names) {
+    const slug = name.replaceAll(" ", "-").toLowerCase();
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await page.waitForTimeout(450);
+    const before = await settingsGeometry(page);
+    sizes[name] = `${before.dialog.width}x${before.dialog.height}`;
+    await shot(page, `${label}-${slug}`);
+    const clearance = await scrollbarClearance(page);
+    report.measurements.push({
+      label: `${label} ${name} scrollbar`,
+      clearance,
+    });
+    check(
+      `${label}: ${name}: content ends left of the scrollbar (classic or overlay)`,
+      clearance.gutter === "stable" &&
+        clearance.contentRight <= clearance.limit,
+      `content right ${clearance.contentRight} (${clearance.widest}), limit ${clearance.limit}, pane right ${clearance.paneRight}, classic ${clearance.classic}px`,
+    );
+    const pane = await page.locator("[data-settings-pane]").boundingBox();
+    await page.mouse.move(
+      pane.x + pane.width / 2,
+      pane.y + Math.min(pane.height / 2, 200),
+    );
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(500);
+    const wheeled = await settingsGeometry(page);
+    const nav = await page.locator('[data-slot="settings-nav"]').boundingBox();
+    await page.mouse.move(
+      nav.x + Math.min(nav.width / 2, 60),
+      nav.y + Math.min(nav.height / 2, 20),
+    );
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(500);
+    const navWheeled = await settingsGeometry(page);
+    report.measurements.push({
+      label: `${label} ${name} layout`,
+      before,
+      wheeled,
+      navWheeled,
+    });
+    const still = (b) =>
+      b.dialog.top === before.dialog.top &&
+      b.dialog.height === before.dialog.height &&
+      b.nav.top === before.nav.top &&
+      b.list.top === before.list.top &&
+      b.dialogScroll === 0 &&
+      b.pageScroll === 0 &&
+      b.navScroll === 0;
+    check(
+      `${label}: ${name}: the wheel scrolls the content pane and nothing else`,
+      before.paneScroll === 0 &&
+        (before.scrollable
+          ? wheeled.paneScroll > 0
+          : wheeled.paneScroll === 0) &&
+        still(wheeled),
+      `pane ${before.paneScroll}→${wheeled.paneScroll} (scrollable ${before.scrollable}), dialog ${before.dialog.top}/${wheeled.dialog.top}, nav ${before.nav.top}/${wheeled.nav.top}, page ${wheeled.pageScroll}`,
+    );
+    check(
+      `${label}: ${name}: the wheel over the navigation moves nothing`,
+      still(navWheeled) && navWheeled.paneScroll === wheeled.paneScroll,
+      `pane ${wheeled.paneScroll}→${navWheeled.paneScroll}, nav ${navWheeled.navScroll}`,
+    );
+    check(
+      `${label}: ${name}: only the pane is a scroll container, its overscroll contained`,
+      wheeled.paneOverflow === "auto" &&
+        wheeled.paneOverscroll === "contain" &&
+        wheeled.dialogOverflow === "hidden",
+    );
+    if (phone)
+      check(
+        `${label}: ${name}: the tab bar stays on top of the scrolled content`,
+        navWheeled.orientation === "horizontal" &&
+          navWheeled.list.top === before.list.top &&
+          navWheeled.list.bottom <= navWheeled.pane.top + 1,
+        `bar ${navWheeled.list.top}-${navWheeled.list.bottom}, pane from ${navWheeled.pane.top}`,
+      );
+    if (before.scrollable) await shot(page, `${label}-${slug}-scrolled`);
+  }
+  report.measurements.push({ label, sizes });
+  const unique = new Set(Object.values(sizes));
+  check(
+    `${label}: dialog size identical on every section`,
+    unique.size === 1,
+    [...unique].join(", "),
+  );
+  return names;
+}
+
+/** The layout guarantees for an administrator (all seven sections), 2 sizes x 2 themes. */
+async function managedLayout(browser) {
+  for (const [size, theme] of [
+    ["desktop", LIGHT_THEME],
+    ["desktop", DARK_THEME],
+    ["phone", LIGHT_THEME],
+    ["phone", DARK_THEME],
+  ]) {
+    const label = `layout-${SIZES[size].width}x${SIZES[size].height}-${theme === DARK_THEME ? "dark" : "bright"}`;
+    const page = await newPage(browser, size, theme);
+    await mockManaged(page, fixtures({ admin: true }));
+    await page.goto(`${base}/#home`);
+    const dialog = await openSettings(page, ACCOUNT_ROW);
+    const applied = await page.evaluate(
+      () => document.documentElement.dataset.theme,
+    );
+    check(`${label}: theme ${theme} applied`, applied === theme, applied);
+    const names = await layoutGuarantees(page, dialog, label, size === "phone");
+    check(
+      `${label}: every section, Administration included`,
+      names.join("|") ===
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics",
+      names.join("|"),
+    );
+    check(
+      `${label}: no page errors`,
+      page.errors.length === 0,
+      page.errors.join(" | "),
+    );
+    await page.context().close();
+  }
+}
+
+const browser = await chromium.launch();
+try {
+  const only = process.env.ONLY;
+  const steps = {
+    localMode,
+    localPreview,
+    signInNotices,
+    managedEmployee,
+    managedHomeLanding,
+    managedKeysStates,
+    managedKeysLink,
+    managedKeysDropped,
+    managedAdministrator,
+    managedAdminGuards,
+    managedAdministratorPhone,
+    managedDarkDesktop,
+    managedLayout,
+    managedShareSearch,
+    managedFolderActions,
+    managedKeysRefresh,
+  };
+  for (const [name, step] of Object.entries(steps)) {
+    if (only && !only.split(",").includes(name)) continue;
+    console.log(`\n== ${name}`);
+    try {
+      await step(browser);
+    } catch (error) {
+      check(`${name} ran to completion`, false, error.message.split("\n")[0]);
+    }
+  }
+} finally {
+  await browser.close();
+  writeFileSync(`${out}/report.json`, JSON.stringify(report, null, 2));
+  const failed = report.checks.filter((c) => !c.ok);
+  console.log(
+    `\n${report.checks.length - failed.length}/${report.checks.length} checks passed; ${report.screenshots.length} screenshots in ${out}`,
+  );
+}

@@ -1,0 +1,979 @@
+/**
+ * The story envelope (DG-287 scopes 2, 3 and 5; RS-26 study 1, scheme (c) refined): the
+ * `story:` map in a story source's front matter, read into the validated story structure the
+ * resolver, navigation, modes and studio work from. Grammar contract: docs/story-envelope.md.
+ *
+ * It reads what the slide parser already found and never parses slides itself: the caller
+ * passes the source text (for the front matter and its line numbers) and the slide list, either
+ * the parser's slides (`parsePresentation(text).slides`) or the compiler's slide index
+ * (`compilePresentation(…).slides`, which also gives each slide its beats). Pure apart
+ * from the `yaml` package (which the client bundle already carries): no Node APIs, no I/O.
+ *
+ * Exports
+ * - `STORY_ID` the pattern of every envelope id; `STORY_ID_PREFIXES` the prefix the save pass
+ *   (story-ids.mjs) gives a new id of each element kind; `STORY_SCENE_TYPES` the scene type
+ *   registry; `STORY_MEANINGS` the connection meanings; `DEFAULT_ROUTE_ID` the id of the route
+ *   the compiler makes for a source without an envelope; `STORY_COMPLETION_EXIT` the one exit
+ *   name that means a section's completion (`done`; RS-26 study 2 found `done` and `complete`
+ *   both in use and asked for one).
+ * - `storyFrontMatter(text)` the front matter as a positioned YAML document, or null.
+ * - `storySlides(slides)` the slide list in the one shape this module reads.
+ * - `compileStory(text, slides, { resolveSection })` `{ story, diagnostics }`: `story` the
+ *   structure (story-envelope.d.mts) or null when the envelope cannot be read; `diagnostics`
+ *   the `story` stage (story-diagnostics.mjs) plus the envelope's shape problems as `L-001`.
+ *
+ * Identity. Every scene, beat, section, section instance, connection and route has an `id` in
+ * the source, written by the author or by the save pass; the compiler never makes one up, so a
+ * reorder, rename or retitle changes no id. Slide scenes are the slides, with their DG-221
+ * `{#id}`; a slide's beats are the beats after its opening (`{ id: null, step }`), counted
+ * as the renderer counts them (DG-223a: beat 0 the opening with every build hidden, build n
+ * visible from beat n; the compiler index's `beats`), named
+ * by scene id and step. An element without an id compiles with `id: null` (an editor save's id
+ * pass fills it before the save compiles; a whole-text MCP save has no such pass); runtime
+ * identity is the instance path plus the id, and here, before shared sections are resolved
+ * (DG-288), every path is the id itself.
+ *
+ * Without a `story:` key the source is a slides-only story: its scenes are the slides, its one
+ * route `DEFAULT_ROUTE_ID` lists the visible ones (not `hidden=true`) in source order and is the
+ * default, and it has no sections, connections or beats beyond the slides' own beats. A
+ * hidden slide is a scene off that route; the story stage does not run here, so it raises no
+ * L-405. Nothing is written back.
+ */
+import {
+  LineCounter,
+  isMap,
+  isScalar,
+  isSeq,
+  parseDocument,
+  visit,
+} from "yaml";
+import { checkStoryGraph, storyDiagnostic } from "./story-diagnostics.mjs";
+
+export const STORY_ID = /^[a-z][a-z0-9-]{0,63}$/;
+export const STORY_ID_PREFIXES = Object.freeze({
+  scene: "sc-",
+  beat: "bt-",
+  section: "se-",
+  instance: "in-",
+  connection: "cn-",
+  route: "rt-",
+});
+export const STORY_SCENE_TYPES = Object.freeze([
+  "slide",
+  "diagram",
+  "illustration",
+  "document-excerpt",
+  "image",
+  "demo",
+  "video",
+]);
+export const STORY_MEANINGS = Object.freeze(["continue", "explore", "goto"]);
+export const DEFAULT_ROUTE_ID = "rt-default";
+export const STORY_COMPLETION_EXIT = "done";
+
+const STORY_KEYS = ["scenes", "sections", "connections", "routes", "layout"];
+const SCENE_KEYS = ["id", "type", "title", "explanation", "notes", "fallback"];
+// The entry state of each scene type: the keys a scene of that type takes besides SCENE_KEYS.
+const ENTRY_KEYS = {
+  diagram: ["ref", "lens", "beats"],
+  illustration: ["ref", "beats"],
+  "document-excerpt": ["ref"],
+  image: ["ref", "alt"],
+  demo: ["ref"],
+  // Provisional until RS-26 study 7 settles the video source model.
+  video: ["src", "poster", "start", "end", "caption"],
+};
+const SLIDE_SCENE_KEYS = ["id", "type", "explanation"];
+const REQUIRED = {
+  diagram: "ref",
+  illustration: "ref",
+  "document-excerpt": "ref",
+  image: "ref",
+  demo: "ref",
+  video: "src",
+};
+const LENSES = ["technical", "visual"];
+const BEAT_KEYS = ["id", "label", "focus"];
+// DG-294: a reusable section's interface beside its exits. Each is compiled only when written,
+// so an owned section without them compiles exactly as before.
+const OWNED_KEYS = [
+  "id",
+  "title",
+  "scenes",
+  "details",
+  "exits",
+  "purpose",
+  "inputs",
+  "estimate",
+  "audience",
+  "provenance",
+  "exitAliases",
+];
+const INPUT_KEYS = ["name", "type", "label", "required"];
+export const SECTION_INPUT_TYPES = Object.freeze(["text", "asset"]);
+const LINKED_KEYS = ["id", "title", "link", "exits", "inputs"];
+const CONNECTION_KEYS = [
+  "id",
+  "from",
+  "to",
+  "exit",
+  "meaning",
+  "label",
+  "estimate",
+];
+const ROUTE_KEYS = ["id", "title", "audience", "default", "stops", "optional"];
+const POSITION_KEYS = ["x", "y"];
+
+/**
+ * The front matter as the slide parser finds it (a first line `---`, a byte order mark
+ * aside, up to the next line `---`), parsed with positions: `{ document, lineOf, source,
+ * start }`, `start` the offset of its first line in `text` and `lineOf(offset)` the file line
+ * of an offset into `source`. Null without front matter.
+ */
+export function storyFrontMatter(text) {
+  if (typeof text !== "string")
+    throw new TypeError("A story source must be a string.");
+  const firstEnd = text.indexOf("\n");
+  const first = (firstEnd === -1 ? text : text.slice(0, firstEnd))
+    .replace(/^\uFEFF/, "")
+    .replace(/\r$/, "");
+  if (first !== "---" || firstEnd === -1) return null;
+  const start = firstEnd + 1;
+  let at = start;
+  let close = -1;
+  while (at <= text.length) {
+    const lf = text.indexOf("\n", at);
+    const line = text.slice(at, lf === -1 ? text.length : lf);
+    if (line.trimEnd() === "---") {
+      close = at;
+      break;
+    }
+    if (lf === -1) break;
+    at = lf + 1;
+  }
+  if (close === -1) return null;
+  const source = text.slice(start, close);
+  const lineCounter = new LineCounter();
+  const document = parseDocument(source, { uniqueKeys: true, lineCounter });
+  // The front matter starts on the file's second line.
+  const lineOf = (offset) => lineCounter.linePos(offset).line + 1;
+  return { document, lineOf, source, start };
+}
+
+/**
+ * The slides as `{ id, line, title, hidden, beats }`, from the parser's or compiler's list.
+ * `beats` is the compiler index's (renderer convention, beat 0 the opening); the parser's slides
+ * have one beat.
+ */
+export function storySlides(slides = []) {
+  return slides.map((slide) => {
+    if (slide.attributes && typeof slide.attributes === "object") {
+      const hidden = slide.attributes.attributes?.find(
+        (a) => a.key === "hidden",
+      );
+      return {
+        id: slide.attributes.id ?? null,
+        line: slide.line,
+        title: slide.title?.text ?? null,
+        hidden: hidden?.value === "true",
+        beats: 1,
+      };
+    }
+    return {
+      id: slide.id ?? null,
+      line: slide.line,
+      title: slide.title ?? null,
+      hidden: slide.hidden === true,
+      beats: Number.isInteger(slide.beats) && slide.beats > 0 ? slide.beats : 1,
+    };
+  });
+}
+
+// Beat 0 is the scene's entry, so a slide's beats are 1..beats-1.
+const slideBeats = (beats) =>
+  Array.from({ length: Math.max(0, beats - 1) }, (_, index) => ({
+    id: null,
+    label: null,
+    step: index + 1,
+    focus: [],
+    line: null,
+  }));
+
+function slideScene(slide) {
+  return {
+    id: slide.id,
+    type: "slide",
+    title: slide.title,
+    line: slide.line,
+    explanation: null,
+    notes: null,
+    fallback: null,
+    hidden: slide.hidden,
+    provisional: false,
+    entry: {},
+    beats: slideBeats(slide.beats),
+  };
+}
+
+/** The slides-only story: the slides in source order on one default route. */
+function slidesOnly(slides) {
+  return {
+    envelope: false,
+    line: null,
+    scenes: slides.map(slideScene),
+    sections: [],
+    connections: [],
+    routes: [
+      {
+        id: DEFAULT_ROUTE_ID,
+        title: null,
+        audience: null,
+        default: true,
+        implicit: true,
+        // Hidden slides stay scenes but are off the main path, as presenting treats them.
+        stops: slides.filter((slide) => !slide.hidden).map((slide) => slide.id),
+        optional: [],
+        line: null,
+      },
+    ],
+    defaultRoute: DEFAULT_ROUTE_ID,
+    layout: {},
+  };
+}
+
+export function compileStory(text, slides = [], { resolveSection } = {}) {
+  const slideList = storySlides(slides);
+  const front = storyFrontMatter(text);
+  if (!front) return { story: slidesOnly(slideList), diagnostics: [] };
+  const { document, lineOf } = front;
+  // A front matter that does not parse is the slide compiler's L-001; nothing to add here.
+  if (document.errors.length || !isMap(document.contents))
+    return { story: null, diagnostics: [] };
+  const root = document.contents;
+  const storyPair = root.items.find((pair) => keyOf(pair) === "story");
+  if (!storyPair) return { story: slidesOnly(slideList), diagnostics: [] };
+
+  const diagnostics = [];
+  const report = (code, message, at) =>
+    diagnostics.push(storyDiagnostic(code, message, at));
+  const lineAt = (node, fallback = null) =>
+    node?.range ? lineOf(node.range[0]) : fallback;
+  const storyLine = lineAt(storyPair.key);
+  const envelope = storyPair.value;
+  if (!isMap(envelope)) {
+    report(
+      "L-001",
+      "The story envelope must be a map of scenes, sections, connections and routes.",
+      {
+        line: storyLine,
+        repair:
+          "Write story: as a map with the keys scenes, sections, connections and routes.",
+      },
+    );
+    return { story: null, diagnostics };
+  }
+  let aliased = false;
+  visit(envelope, {
+    Alias: (_key, node) => {
+      aliased = true;
+      report("L-001", "The story envelope takes no YAML aliases.", {
+        line: lineAt(node, storyLine),
+        repair:
+          "Write the value out in full: an alias would share one id between elements.",
+      });
+    },
+  });
+  if (aliased) return { story: null, diagnostics };
+
+  const shape = (message, line, at = {}) =>
+    report("L-001", message, {
+      line,
+      repair: "Correct the story envelope as docs/story-envelope.md describes.",
+      ...at,
+    });
+  const unknownKeys = (map, allowed, what, at) => {
+    for (const pair of map.items) {
+      const key = keyOf(pair);
+      if (!allowed.includes(key))
+        shape(`${what}: unknown key ${key}.`, lineAt(pair.key), at);
+    }
+  };
+  unknownKeys(envelope, STORY_KEYS, "Story", {});
+
+  // Every id of the story, one namespace: slides first, then envelope elements as read.
+  const nodes = new Map();
+  const claimed = new Map(); // id -> line of its first use
+  for (const slide of slideList)
+    if (typeof slide.id === "string" && !claimed.has(slide.id)) {
+      claimed.set(slide.id, slide.line);
+      nodes.set(slide.id, { kind: "scene", line: slide.line });
+    }
+  const readId = (map, what, at) => {
+    const pair = pairOf(map, "id");
+    if (!pair) return null;
+    const line = lineAt(pair.value ?? pair.key);
+    const value = isScalar(pair.value) ? pair.value.value : undefined;
+    if (typeof value !== "string" || !STORY_ID.test(value)) {
+      // A deep link splits the instance path on `/` (RS-26 study 2), so name that case.
+      const slash = typeof value === "string" && value.includes("/");
+      report(
+        "L-401",
+        `${what}: id ${isScalar(pair.value) ? String(pair.value.value) : "(not a value)"} is not a valid id${slash ? "; an id may not contain /, which separates the parts of a story address" : ""}.`,
+        { line, ...at },
+      );
+      return null;
+    }
+    if (claimed.has(value)) {
+      report(
+        "L-401",
+        `${what}: id ${value} is used twice (first on line ${claimed.get(value)}).`,
+        { line, ...at, [at.idKey]: value },
+      );
+      return null;
+    }
+    claimed.set(value, line);
+    return value;
+  };
+  const text_ = (map, key, what) => {
+    const pair = pairOf(map, key);
+    if (!pair || pair.value === null || pair.value === undefined) return null;
+    if (
+      isScalar(pair.value) &&
+      (typeof pair.value.value === "string" ||
+        typeof pair.value.value === "number")
+    )
+      return String(pair.value.value);
+    if (isScalar(pair.value) && pair.value.value === null) return null;
+    shape(`${what}: ${key} must be text.`, lineAt(pair.value));
+    return null;
+  };
+  const idList = (map, key, what) => {
+    const pair = pairOf(map, key);
+    if (!pair) return null;
+    if (!isSeq(pair.value)) {
+      shape(
+        `${what}: ${key} must be a list of ids.`,
+        lineAt(pair.value ?? pair.key),
+      );
+      return { values: [], lines: [] };
+    }
+    const values = [];
+    const lines = [];
+    for (const item of pair.value.items) {
+      if (!isScalar(item) || typeof item.value !== "string") {
+        shape(`${what}: each entry of ${key} must be an id.`, lineAt(item));
+        continue;
+      }
+      values.push(item.value);
+      lines.push(lineAt(item));
+    }
+    return { values, lines };
+  };
+  const listOf = (key) => {
+    const pair = pairOf(envelope, key);
+    if (!pair || pair.value === null) return [];
+    if (isScalar(pair.value) && pair.value.value === null) return [];
+    if (!isSeq(pair.value)) {
+      shape(`Story: ${key} must be a list.`, lineAt(pair.value ?? pair.key));
+      return [];
+    }
+    return pair.value.items.filter((item) => {
+      if (isMap(item)) return true;
+      shape(`Story: each entry of ${key} must be a map.`, lineAt(item));
+      return false;
+    });
+  };
+
+  // Scenes: slide scenes from the slides, the others from the envelope.
+  const scenes = slideList.map((slide) => ({
+    value: slideScene(slide),
+    at: { line: slide.line },
+  }));
+  const slideById = new Map(
+    scenes
+      .filter(({ value }) => typeof value.id === "string")
+      .map((entry) => [entry.value.id, entry.value]),
+  );
+  for (const item of listOf("scenes")) {
+    const line = lineAt(item);
+    const typePair = pairOf(item, "type");
+    const type =
+      typePair && isScalar(typePair.value) ? typePair.value.value : undefined;
+    if (type === "slide") {
+      // A slide scene's envelope entry adds the reader explanation to the slide of its id.
+      unknownKeys(item, SLIDE_SCENE_KEYS, "Slide scene", {});
+      const idPair = pairOf(item, "id");
+      const id =
+        idPair && isScalar(idPair.value) ? idPair.value.value : undefined;
+      const slide = typeof id === "string" ? slideById.get(id) : undefined;
+      if (!slide) {
+        report(
+          "L-402",
+          typeof id === "string"
+            ? `Slide scene ${id}: no slide {#${id}} exists.`
+            : "A slide scene needs the id of its slide.",
+          {
+            line: lineAt(idPair?.value, line),
+            repair:
+              "Name the {#id} of a slide in this source, or change the type.",
+          },
+        );
+        continue;
+      }
+      slide.explanation = text_(item, "explanation", `Slide scene ${id}`);
+      continue;
+    }
+    const id = readId(item, "Scene", { idKey: "sceneId" });
+    const what = `Scene ${id ?? `on line ${line}`}`;
+    if (type === undefined || !STORY_SCENE_TYPES.includes(type)) {
+      report(
+        "L-410",
+        type === undefined
+          ? `${what} has no type.`
+          : `${what}: type ${String(type)} is not a scene type.`,
+        { line: lineAt(typePair?.value, line), sceneId: id },
+      );
+      continue;
+    }
+    unknownKeys(item, [...SCENE_KEYS, ...ENTRY_KEYS[type]], what, {
+      sceneId: id,
+    });
+    const required = REQUIRED[type];
+    if (!pairOf(item, required))
+      shape(`${what} needs ${required}.`, line, { sceneId: id });
+    const entry = {};
+    for (const key of ENTRY_KEYS[type]) {
+      if (key === "beats") continue;
+      const pair = pairOf(item, key);
+      if (!pair) continue;
+      if (key === "start" || key === "end") {
+        const value = isScalar(pair.value) ? pair.value.value : undefined;
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+          shape(
+            `${what}: ${key} must be a number of seconds, 0 or more.`,
+            lineAt(pair.value),
+            {
+              sceneId: id,
+            },
+          );
+        else entry[key] = value;
+        continue;
+      }
+      const value = text_(item, key, what);
+      if (value === null) continue;
+      if (key === "lens" && !LENSES.includes(value)) {
+        shape(
+          `${what}: lens must be technical or visual.`,
+          lineAt(pair.value),
+          {
+            sceneId: id,
+          },
+        );
+        continue;
+      }
+      entry[key] = value;
+    }
+    const fallback = text_(item, "fallback", what);
+    if (type === "demo" && !fallback?.trim())
+      report("L-409", `${what} is a demo without a static fallback.`, {
+        line,
+        sceneId: id,
+      });
+    const beats = [];
+    const beatsPair = pairOf(item, "beats");
+    if (beatsPair) {
+      if (!isSeq(beatsPair.value))
+        shape(
+          `${what}: beats must be a list.`,
+          lineAt(beatsPair.value ?? beatsPair.key),
+          {
+            sceneId: id,
+          },
+        );
+      else
+        beatsPair.value.items.forEach((beat, index) => {
+          if (!isMap(beat)) {
+            shape(`${what}: each beat must be a map.`, lineAt(beat), {
+              sceneId: id,
+            });
+            return;
+          }
+          const beatId = readId(beat, `${what}, beat ${index + 1}`, {
+            sceneId: id,
+            idKey: "beatId",
+          });
+          unknownKeys(beat, BEAT_KEYS, `${what}, beat ${index + 1}`, {
+            sceneId: id,
+          });
+          const focus = idList(beat, "focus", `${what}, beat ${index + 1}`);
+          beats.push({
+            id: beatId,
+            label: text_(beat, "label", what),
+            step: index + 1,
+            focus: focus?.values ?? [],
+            line: lineAt(beat),
+          });
+        });
+    }
+    if (id) nodes.set(id, { kind: "scene", line });
+    scenes.push({
+      value: {
+        id,
+        type,
+        title: text_(item, "title", what),
+        line,
+        explanation: text_(item, "explanation", what),
+        notes: text_(item, "notes", what),
+        fallback,
+        hidden: false,
+        provisional: type === "video",
+        entry,
+        beats,
+      },
+      at: { line },
+    });
+  }
+
+  // Sections: owned (member scenes and named exits) or linked (an instance of a source section).
+  const sections = [];
+  for (const item of listOf("sections")) {
+    const line = lineAt(item);
+    const linked = Boolean(pairOf(item, "link"));
+    const id = readId(item, linked ? "Section instance" : "Section", {
+      idKey: "sectionId",
+    });
+    const what = `${linked ? "Section instance" : "Section"} ${id ?? `on line ${line}`}`;
+    unknownKeys(item, linked ? LINKED_KEYS : OWNED_KEYS, what, {
+      sectionId: id,
+    });
+    const exitsPair = pairOf(item, "exits");
+    const exits = [];
+    const exitLines = [];
+    const at = { line, members: [], details: [], exits: exitLines };
+    let scenesOf = [];
+    let detailsOf = [];
+    let inputs = {};
+    const extra = {};
+    if (linked) {
+      if (exitsPair && !isMap(exitsPair.value) && !isEmpty(exitsPair.value))
+        shape(
+          `${what}: exits must map each exit to a scene id.`,
+          lineAt(exitsPair.value),
+          {
+            sectionId: id,
+          },
+        );
+      else if (exitsPair && isMap(exitsPair.value))
+        for (const pair of exitsPair.value.items) {
+          const to = isScalar(pair.value) ? pair.value.value : undefined;
+          if (typeof to !== "string") {
+            shape(
+              `${what}: exit ${keyOf(pair)} must name a scene id.`,
+              lineAt(pair.value ?? pair.key),
+              {
+                sectionId: id,
+              },
+            );
+            continue;
+          }
+          exits.push({ name: keyOf(pair), to });
+          exitLines.push(lineAt(pair.value));
+        }
+      const inputsPair = pairOf(item, "inputs");
+      if (inputsPair && !isMap(inputsPair.value) && !isEmpty(inputsPair.value))
+        shape(`${what}: inputs must be a map.`, lineAt(inputsPair.value), {
+          sectionId: id,
+        });
+      else if (inputsPair && isMap(inputsPair.value))
+        inputs = inputsPair.value.toJS(document);
+    } else {
+      const members = idList(item, "scenes", what);
+      if (!members)
+        shape(
+          `${what} needs scenes, the ids of its member scenes in order.`,
+          line,
+          {
+            sectionId: id,
+          },
+        );
+      scenesOf = members?.values ?? [];
+      at.members = members?.lines ?? [];
+      // Member scenes reached only by explore (RS-26 study 2): not part of the continuation.
+      const details = idList(item, "details", what);
+      detailsOf = details?.values ?? [];
+      at.details = details?.lines ?? [];
+      const declared = exitsPair ? idList(item, "exits", what) : null;
+      for (const [index, name] of (declared?.values ?? []).entries()) {
+        exits.push({ name, to: null });
+        exitLines.push(declared.lines[index]);
+      }
+      // DG-294: the interface a host reads besides the exits, each only when written.
+      for (const key of ["purpose", "audience", "provenance"]) {
+        const value = text_(item, key, what);
+        if (value !== null) extra[key] = value;
+      }
+      const estimatePair = pairOf(item, "estimate");
+      if (estimatePair) {
+        const value = isScalar(estimatePair.value)
+          ? estimatePair.value.value
+          : undefined;
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+          shape(
+            `${what}: estimate must be a number of minutes above 0.`,
+            lineAt(estimatePair.value ?? estimatePair.key),
+            { sectionId: id },
+          );
+        else extra.estimate = value;
+      }
+      // DG-294 (RS-26 study 3): the old exit names a republished section still answers to,
+      // each mapped to one of its current exits, so a rename keeps every host's exit map.
+      const aliasPair = pairOf(item, "exitAliases");
+      if (aliasPair && !isEmpty(aliasPair.value)) {
+        if (!isMap(aliasPair.value))
+          shape(
+            `${what}: exitAliases must map each old exit name to a current exit.`,
+            lineAt(aliasPair.value ?? aliasPair.key),
+            { sectionId: id },
+          );
+        else {
+          const current = new Set(exits.map((exit) => exit.name));
+          const aliases = {};
+          for (const pair of aliasPair.value.items) {
+            const old = keyOf(pair);
+            const to = isScalar(pair.value) ? pair.value.value : undefined;
+            if (
+              typeof old !== "string" ||
+              !STORY_ID.test(old) ||
+              current.has(old)
+            )
+              shape(
+                `${what}: exit alias ${old} must be an old exit name the section no longer declares.`,
+                lineAt(pair.key),
+                { sectionId: id },
+              );
+            else if (typeof to !== "string" || !current.has(to))
+              shape(
+                `${what}: exit alias ${old} must name one of the section's exits.`,
+                lineAt(pair.value ?? pair.key),
+                { sectionId: id },
+              );
+            else aliases[old] = to;
+          }
+          extra.exitAliases = aliases;
+        }
+      }
+      const schemaPair = pairOf(item, "inputs");
+      if (schemaPair && !isEmpty(schemaPair.value)) {
+        if (!isSeq(schemaPair.value))
+          shape(
+            `${what}: inputs must list the inputs a host fills, each {name, type}.`,
+            lineAt(schemaPair.value ?? schemaPair.key),
+            { sectionId: id },
+          );
+        else {
+          const schema = [];
+          for (const entry of schemaPair.value.items) {
+            const at_ = lineAt(entry);
+            if (!isMap(entry)) {
+              shape(`${what}: each input must be a map {name, type}.`, at_, {
+                sectionId: id,
+              });
+              continue;
+            }
+            unknownKeys(entry, INPUT_KEYS, `${what} input`, { sectionId: id });
+            const name = text_(entry, "name", what);
+            const type = text_(entry, "type", what);
+            const requiredPair = pairOf(entry, "required");
+            const required =
+              requiredPair && isScalar(requiredPair.value)
+                ? requiredPair.value.value
+                : false;
+            if (name === null || !STORY_ID.test(name))
+              shape(
+                `${what}: an input needs a name, a lower-case word such as customer.`,
+                at_,
+                { sectionId: id },
+              );
+            else if (schema.some((input) => input.name === name))
+              shape(`${what}: input ${name} is declared twice.`, at_, {
+                sectionId: id,
+              });
+            else if (!SECTION_INPUT_TYPES.includes(type))
+              shape(`${what}: input ${name} needs type text or asset.`, at_, {
+                sectionId: id,
+              });
+            else if (typeof required !== "boolean")
+              shape(
+                `${what}: input ${name}: required must be true or false.`,
+                at_,
+                { sectionId: id },
+              );
+            else
+              schema.push({
+                name,
+                type,
+                label: text_(entry, "label", what),
+                required,
+                line: at_,
+              });
+          }
+          extra.inputSchema = schema;
+        }
+      }
+    }
+    if (id) nodes.set(id, { kind: linked ? "instance" : "section", line });
+    sections.push({
+      value: {
+        id,
+        kind: linked ? "linked" : "owned",
+        title: text_(item, "title", what),
+        line,
+        link: linked ? text_(item, "link", what) : null,
+        scenes: scenesOf,
+        details: detailsOf,
+        exits,
+        inputs,
+        ...extra,
+      },
+      at,
+    });
+  }
+
+  // Connections.
+  const connections = [];
+  for (const item of listOf("connections")) {
+    const line = lineAt(item);
+    const id = readId(item, "Connection", { idKey: "connectionId" });
+    const what = `Connection ${id ?? `on line ${line}`}`;
+    unknownKeys(item, CONNECTION_KEYS, what, { connectionId: id });
+    const at = { line };
+    const end = (key) => {
+      const pair = pairOf(item, key);
+      const value = pair && isScalar(pair.value) ? pair.value.value : undefined;
+      if (typeof value !== "string") {
+        shape(`${what} needs ${key}, a scene id.`, lineAt(pair?.value, line), {
+          connectionId: id,
+        });
+        return null;
+      }
+      at[key] = lineAt(pair.value);
+      return value;
+    };
+    const from = end("from");
+    // A connection ends in a scene (`to`) or in an exit of its section (`exit`, RS-26 study 2):
+    // the instance that links the section maps the exit name to one of its own scenes.
+    const exitPair = pairOf(item, "exit");
+    let to = null;
+    let exit = null;
+    if (exitPair && pairOf(item, "to"))
+      shape(`${what} takes to or exit, not both.`, lineAt(exitPair.key), {
+        connectionId: id,
+      });
+    else if (exitPair) {
+      const value = isScalar(exitPair.value) ? exitPair.value.value : undefined;
+      if (typeof value !== "string")
+        shape(
+          `${what}: exit must name an exit of the connection's section.`,
+          lineAt(exitPair.value ?? exitPair.key),
+          { connectionId: id },
+        );
+      else {
+        exit = value;
+        at.exit = lineAt(exitPair.value);
+      }
+    } else to = end("to");
+    const meaningPair = pairOf(item, "meaning");
+    const meaning =
+      meaningPair && isScalar(meaningPair.value)
+        ? meaningPair.value.value
+        : undefined;
+    if (!STORY_MEANINGS.includes(meaning))
+      shape(
+        `${what}: meaning must be continue, explore or goto.`,
+        lineAt(meaningPair?.value, line),
+        {
+          connectionId: id,
+        },
+      );
+    const estimatePair = pairOf(item, "estimate");
+    let estimate = null;
+    if (estimatePair) {
+      const value = isScalar(estimatePair.value)
+        ? estimatePair.value.value
+        : undefined;
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+        shape(
+          `${what}: estimate must be a number of minutes above 0.`,
+          lineAt(estimatePair.value),
+          {
+            connectionId: id,
+          },
+        );
+      else estimate = value;
+    }
+    connections.push({
+      value: {
+        id,
+        from,
+        to,
+        exit,
+        meaning: STORY_MEANINGS.includes(meaning) ? meaning : null,
+        label: text_(item, "label", what),
+        estimate,
+        line,
+      },
+      at,
+    });
+  }
+
+  // Routes.
+  const routes = [];
+  for (const item of listOf("routes")) {
+    const line = lineAt(item);
+    const id = readId(item, "Route", { idKey: "routeId" });
+    const what = `Route ${id ?? `on line ${line}`}`;
+    unknownKeys(item, ROUTE_KEYS, what, { routeId: id });
+    const title = text_(item, "title", what);
+    if (!title?.trim()) shape(`${what} needs a title.`, line, { routeId: id });
+    const defaultPair = pairOf(item, "default");
+    const isDefault =
+      defaultPair && isScalar(defaultPair.value)
+        ? defaultPair.value.value
+        : false;
+    if (defaultPair && typeof isDefault !== "boolean")
+      shape(
+        `${what}: default must be true or false.`,
+        lineAt(defaultPair.value),
+        {
+          routeId: id,
+        },
+      );
+    const stops = idList(item, "stops", what);
+    if (!stops?.values.length && stops?.lines.length !== 0)
+      shape(`${what} needs stops, the ids it visits in order.`, line, {
+        routeId: id,
+      });
+    else if (stops && !stops.values.length)
+      shape(`${what} needs at least one stop.`, line, { routeId: id });
+    // The stops a presenter may skip (owner decision S21); the others are essential. Each must
+    // be a stop of the route (L-411, checked with the other route rules).
+    const optionalPair = pairOf(item, "optional");
+    const optional =
+      optionalPair && !isEmpty(optionalPair.value)
+        ? idList(item, "optional", what)
+        : null;
+    routes.push({
+      value: {
+        id,
+        title,
+        audience: text_(item, "audience", what),
+        default: isDefault === true,
+        implicit: false,
+        stops: stops?.values ?? [],
+        optional: optional?.values ?? [],
+        line,
+      },
+      at: {
+        line,
+        stops: stops?.lines ?? [],
+        optional: optional?.lines ?? [],
+        default: defaultPair ? lineAt(defaultPair.value) : null,
+      },
+    });
+  }
+  const routesPair = pairOf(envelope, "routes");
+
+  // Layout: each card's position on the studio canvas (owner decision P14), in map units. Not
+  // topology: navigation never reads it. An entry for an id the story does not have is L-412.
+  const layout = {};
+  const layoutPair = pairOf(envelope, "layout");
+  if (layoutPair && !isEmpty(layoutPair.value)) {
+    if (!isMap(layoutPair.value))
+      shape(
+        "Story: layout must map scene and section ids to positions {x, y}.",
+        lineAt(layoutPair.value ?? layoutPair.key),
+      );
+    else
+      for (const pair of layoutPair.value.items) {
+        const key = keyOf(pair);
+        const at = lineAt(pair.key);
+        const what = `Layout ${key}`;
+        if (!isMap(pair.value)) {
+          shape(`${what} must be a position {x, y}.`, at);
+          continue;
+        }
+        unknownKeys(pair.value, POSITION_KEYS, what, {});
+        const position = {};
+        for (const axis of POSITION_KEYS) {
+          const axisPair = pairOf(pair.value, axis);
+          const value =
+            axisPair && isScalar(axisPair.value)
+              ? axisPair.value.value
+              : undefined;
+          if (typeof value === "number" && Number.isFinite(value))
+            position[axis] = value;
+          else
+            shape(
+              `${what}: ${axis} must be a number.`,
+              lineAt(axisPair?.value, at),
+            );
+        }
+        if (!nodes.has(key)) {
+          report(
+            "L-412",
+            `Layout ${key}: the story has no scene, section or section instance ${key}.`,
+            { line: at, sceneId: key },
+          );
+          continue;
+        }
+        if (Object.keys(position).length === POSITION_KEYS.length)
+          layout[key] = position;
+      }
+  }
+
+  diagnostics.push(
+    ...checkStoryGraph(
+      {
+        nodes,
+        scenes,
+        sections,
+        connections,
+        routes,
+        storyLine,
+        routesLine: routesPair ? lineAt(routesPair.key) : null,
+        // An envelope with the route a slides-only story's first structure edit writes
+        // (DEFAULT_ROUTE_ID) keeps that story's hidden slides as backup slides: no L-405.
+        hiddenAreBackup: routes.some(
+          ({ value }) => value.id === DEFAULT_ROUTE_ID,
+        ),
+      },
+      { resolveSection },
+    ),
+  );
+  diagnostics.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  const defaults = routes.filter(({ value }) => value.default);
+  return {
+    story: {
+      envelope: true,
+      line: storyLine,
+      scenes: scenes.map(({ value }) => value),
+      sections: sections.map(({ value }) => value),
+      connections: connections.map(({ value }) => value),
+      routes: routes.map(({ value }) => value),
+      defaultRoute: defaults.length === 1 ? defaults[0].value.id : null,
+      layout,
+    },
+    diagnostics,
+  };
+}
+
+function keyOf(pair) {
+  return isScalar(pair.key) ? String(pair.key.value) : String(pair.key);
+}
+function pairOf(map, key) {
+  return map.items.find((pair) => keyOf(pair) === key);
+}
+const isEmpty = (node) =>
+  node === null ||
+  node === undefined ||
+  (isScalar(node) && node.value === null);

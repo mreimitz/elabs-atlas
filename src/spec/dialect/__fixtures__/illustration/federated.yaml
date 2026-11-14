@@ -1,0 +1,30 @@
+diagram: "2"
+kind: illustration
+projection: flat
+title: Federated domains
+description: Each domain owns its data products; one shared ring of governance holds them together.
+elements:
+  - id: governance
+    type: ring
+    at: [384, 320]
+    radius: 72
+    segments:
+      - { id: catalog, label: Catalog }
+      - { id: policies, label: Policies, emphasis: subject }
+      - { id: quality, label: Quality }
+  - { id: sales, type: hexagon, title: Sales, fill: wash, at: [128, 320] }
+  - { id: finance, type: hexagon, title: Finance, fill: wash, at: [640, 320] }
+  - { id: ops, type: hexagon, title: Operations, fill: wash, at: [384, 96] }
+  - { id: sales-product, type: cube, at: [112, 456] }
+  - { id: sales-product-name, type: label, text: Sales data product, anchor: middle, at: [136, 536], for: sales-product }
+  - { id: finance-product, type: cube, at: [616, 456] }
+  - { id: finance-product-name, type: label, text: Finance data product, anchor: middle, at: [640, 536], for: finance-product }
+  - { id: ops-product, type: cube, at: [528, 72] }
+  - { id: ops-product-name, type: label, text: Ops data product, anchor: start, at: [600, 104], for: ops-product }
+arrows:
+  - sales <-> governance
+  - finance <-> governance
+  - ops <-> governance
+  - sales -> sales-product
+  - finance -> finance-product
+  - ops -> ops-product

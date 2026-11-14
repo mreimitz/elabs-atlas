@@ -1,0 +1,65 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "An edge device sending telemetry",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 450,
+    "height": 274
+  },
+  "viewBox": [-211, -81, 450, 274],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/edge-device.mjs",
+  "slots": {
+    "accent": ["telemetry"]
+  },
+  "hover": {
+    "float": ["scene"],
+    "lift": ["device", "antenna", "telemetry"]
+  },
+  "parts": [
+    {
+      "id": "scene-grid",
+      "role": "decor"
+    },
+    {
+      "id": "scene",
+      "role": "group",
+      "hover": "float",
+      "axis": "z",
+      "box": [0, 32, 16, 128, 100, 112]
+    },
+    {
+      "id": "device",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [32, 32, 16, 128, 96, 48]
+    },
+    {
+      "id": "antenna",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "box": [110, 46, 46, 114, 50, 98]
+    },
+    {
+      "id": "telemetry",
+      "role": "prop",
+      "parent": "scene",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [0, 96, 80, 64, 100, 112]
+    }
+  ]
+}

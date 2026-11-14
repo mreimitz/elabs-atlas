@@ -1,0 +1,35 @@
+/* DG-285 (RS-24 "Overlay, menu and focus grammar"): one geometry for every action menu the
+   design system draws (dropdown, context, menubar and their submenus all carry
+   `data-radix-menu-content`). A menu is 240 px wide unless its labels need more, never wider
+   than 320 px and always 8 px clear of each window edge, so a long label wraps onto a second
+   line instead of clipping. A caller that sizes its own menu (a width, a maximum width, or a
+   minimum other than the design system's 12rem) keeps it. Rows are 36 px at least, 44 px for a
+   finger; a wrapped row grows. Unlayered on purpose: it must outrank the utility classes. A row
+   its caller sized (a `min-h-` class, such as the 44 px phone rows of the tab switcher and the
+   Web section tree, DG-284) keeps that height: unlayered, this rule would otherwise beat it. */
+[data-radix-menu-content]:not(
+  [class*=" w-"],
+  [class*="max-w-"],
+  [class*="min-w-"]:not([class*="min-w-[12rem]"], [class*="min-w-[8rem]"])
+) {
+  min-width: min(240px, calc(100vw - 16px));
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+[data-radix-menu-content]
+  :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):not(
+    [class*="min-h-"]
+  ) {
+  min-height: 36px;
+}
+
+@media (pointer: coarse) {
+  [data-radix-menu-content]
+    :is(
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      [role="menuitemradio"]
+    ):not([class*="min-h-"]) {
+    min-height: 44px;
+  }
+}

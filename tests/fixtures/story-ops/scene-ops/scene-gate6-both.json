@@ -1,0 +1,28 @@
+{
+  "description": "Gate 6: a full-stage Atlas asset and an asset inside a slide; both are references with the asset's id, neither is copied.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "insertScene",
+      "route": "rt-tech",
+      "after": "sc-arch",
+      "scene": {
+        "kind": "asset",
+        "id": "sc-flow",
+        "type": "diagram",
+        "ref": "ws/00000000-0000-4000-8000-000000000001",
+        "title": "Data flow"
+      }
+    },
+    {
+      "op": "insertSlideAsset",
+      "slide": "s-end",
+      "directive": "include",
+      "ref": "ws/00000000-0000-4000-8000-000000000002"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-gate6-both.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

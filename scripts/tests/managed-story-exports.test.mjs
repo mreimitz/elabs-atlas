@@ -1,0 +1,1456 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { request } from "node:http";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  createManagedServer,
+  shutdownManagedServer,
+} from "../../server/managed/app.mjs";
+import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  RenderJobError,
+  planRenderPages,
+} from "../../server/managed/render-jobs.mjs";
+import { storyPdfParts } from "../../server/managed/export-records.mjs";
+import {
+  STORY_PRINT_VIEW,
+  createStoryExports,
+  storyPdfFilename,
+  storyPrintPageUrl,
+} from "../../server/managed/story-exports.mjs";
+import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
+
+// DG-226 milestones 3 and 5: the story PDF and scene thumbnails over the render grant and the
+// render service client. Fake manifest service, grants and service; the real server and routes.
+
+const fixture = JSON.parse(
+  await readFile(
+    new URL(
+      "../../tests/fixtures/story-player/print-plan-parity.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const STORY = fixture.manifest.story;
+const ORIGIN = "https://atlas.example.test";
+const HOST = "atlas.example.test";
+const CSRF = "c".repeat(43);
+const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(32, 1)]);
+
+const person = () => ({ id: randomUUID(), objectId: randomUUID() });
+
+/** The manifest service: `readable(actor)` decides; every read is counted. */
+function manifestService({
+  readable = () => true,
+  manifest = fixture.manifest,
+} = {}) {
+  const reads = [];
+  return {
+    reads,
+    manifest: async ({ actor, documentId, view }) => {
+      reads.push({ actor: actor.id, documentId, view });
+      if (documentId !== STORY || !readable(actor))
+        throw new StoreError("not-found");
+      return structuredClone(manifest);
+    },
+  };
+}
+
+function fakeGrants() {
+  const minted = [];
+  const ended = [];
+  return {
+    minted,
+    ended,
+    grants: {
+      origin: ORIGIN,
+      mint: ({ jobId, actor, manifest, deadlineMs }) => {
+        minted.push({
+          jobId,
+          actor: actor.id,
+          story: manifest.story,
+          deadlineMs,
+        });
+        return { grant: `grant-${jobId}`, expiresAt: Date.now() + 60_000 };
+      },
+      end: (jobId) => ended.push(jobId),
+    },
+  };
+}
+
+/** The service: answers the plan's pages (or what `answer` says), PNG bytes name the job. */
+function fakeService({ answer } = {}) {
+  const jobs = [];
+  return {
+    jobs,
+    service: {
+      run: async (job) => {
+        jobs.push(job);
+        if (answer) return answer(job, jobs.length);
+        if (job.kind === "pdf")
+          return { pdf: PDF, pageCount: fixture.pages.length };
+        return {
+          pages: fixture.pages.map((page, index) => ({
+            index,
+            scene: page.key,
+            kind: page.kind,
+            png: Buffer.from(`png-${jobs.length}-${index}-${job.width}`),
+            width: job.width,
+            height: Math.round((job.width * 9) / 16),
+          })),
+        };
+      },
+    },
+  };
+}
+
+function fakeRecords() {
+  const calls = [];
+  return {
+    calls,
+    records: {
+      recordStoryPdf: async (input) => {
+        calls.push(input);
+        return { id: randomUUID(), route: "default" };
+      },
+    },
+  };
+}
+
+function setup(options = {}) {
+  const manifests = manifestService(options);
+  const grants = fakeGrants();
+  const service = fakeService(options);
+  const records = fakeRecords();
+  const logs = [];
+  let now = 1_000_000;
+  const exports = createStoryExports({
+    manifests,
+    renderGrants: grants.grants,
+    renderService: service.service,
+    records: records.records,
+    logger: (entry) => logs.push(entry),
+    clock: () => now,
+    ...options.exportOptions,
+  });
+  return {
+    manifests,
+    grants,
+    service,
+    records,
+    logs,
+    exports,
+    advance: (ms) => (now += ms),
+  };
+}
+
+const failsWith = (code, status) => (error) => {
+  assert.ok(error instanceof RenderJobError, String(error));
+  assert.equal(error.code, code);
+  assert.equal(error.status, status);
+  return true;
+};
+
+test("without grants or the service every call is 503 render-unavailable", async () => {
+  const exports = createStoryExports({ manifests: manifestService() });
+  assert.equal(exports.configured, false);
+  const actor = person();
+  await assert.rejects(
+    exports.pdf({ actor, storyId: STORY }),
+    failsWith("render-unavailable", 503),
+  );
+  await assert.rejects(
+    exports.thumbnail({ actor, storyId: STORY, scene: "s-open" }),
+    failsWith("render-unavailable", 503),
+  );
+});
+
+test("pdf: reads as the person, draws the print page under its own grant, records, then answers", async () => {
+  const t = setup();
+  const actor = person();
+  const result = await t.exports.pdf({
+    actor,
+    storyId: STORY,
+    requestId: "r1",
+  });
+  assert.deepEqual(t.manifests.reads, [
+    { actor: actor.id, documentId: STORY, view: STORY_PRINT_VIEW },
+  ]);
+  assert.equal(STORY_PRINT_VIEW, "publication-live");
+  assert.equal(t.grants.minted.length, 1);
+  assert.equal(t.grants.minted[0].actor, actor.id);
+  const [job] = t.service.jobs;
+  assert.equal(job.kind, "pdf");
+  assert.equal(job.origin, ORIGIN);
+  assert.equal(job.pageUrl, storyPrintPageUrl(STORY));
+  assert.equal(job.pageUrl, `/#story/${STORY}&print-pdf&render`);
+  assert.equal(job.jobId, t.grants.minted[0].jobId);
+  assert.equal(job.grant, `grant-${job.jobId}`);
+  assert.deepEqual(t.grants.ended, [job.jobId], "the grant ends with the job");
+  // The record names the requester's manifest and its plan: one part per page.
+  assert.equal(t.records.calls.length, 1);
+  const [record] = t.records.calls;
+  assert.equal(record.actor, actor);
+  assert.equal(record.storyId, STORY);
+  assert.equal(record.manifest.revisionId, fixture.manifest.revisionId);
+  assert.deepEqual(
+    record.plan.map((page) => page.key),
+    fixture.pages.map((page) => page.key),
+  );
+  assert.ok(result.pdf.equals(PDF));
+  assert.equal(result.pageCount, fixture.pages.length);
+  assert.equal(result.filename, "parity.pdf");
+  const log = t.logs.find((entry) => entry.event === "story-export");
+  assert.equal(log.outcome, "ok");
+  assert.equal(
+    JSON.stringify(t.logs).includes("grant-"),
+    false,
+    "no grant logged",
+  );
+});
+
+test("pdf: no record and no file when the page count differs or the service fails", async () => {
+  const short = setup({
+    answer: () => ({ pdf: PDF, pageCount: fixture.pages.length - 1 }),
+  });
+  await assert.rejects(
+    short.exports.pdf({ actor: person(), storyId: STORY }),
+    failsWith("render-failed", 500),
+  );
+  assert.equal(short.records.calls.length, 0);
+  assert.equal(short.grants.ended.length, 1, "the grant ends anyway");
+
+  const down = setup({
+    answer: () => {
+      throw new RenderJobError("render-unavailable", 503, { retryable: true });
+    },
+  });
+  await assert.rejects(
+    down.exports.pdf({ actor: person(), storyId: STORY }),
+    failsWith("render-unavailable", 503),
+  );
+  assert.equal(down.records.calls.length, 0);
+  assert.equal(down.grants.ended.length, 1);
+});
+
+test("pdf: a story the person may not read, or a personal API key, never reaches a grant", async () => {
+  const t = setup({ readable: () => false });
+  await assert.rejects(
+    t.exports.pdf({ actor: person(), storyId: STORY }),
+    failsWith("not-found", 404),
+  );
+  const open = setup();
+  await assert.rejects(
+    open.exports.pdf({
+      actor: { ...person(), credential: { kind: "api-key" } },
+      storyId: STORY,
+    }),
+    failsWith("not-found", 404),
+  );
+  assert.equal(open.manifests.reads.length, 0);
+  for (const each of [t, open]) {
+    assert.equal(each.grants.minted.length, 0);
+    assert.equal(each.service.jobs.length, 0);
+  }
+});
+
+test("thumbnail: one route job per person and access, kept for 5 minutes, read checked each time", async () => {
+  const t = setup();
+  const alice = person();
+  const first = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-map",
+  });
+  assert.equal(first.kind, "static-fallback");
+  assert.equal(first.png.toString(), "png-1-1-480", "the default width is 480");
+  assert.equal(t.service.jobs[0].kind, "png");
+  assert.equal(t.service.jobs[0].width, 480);
+  // A placeholder scene answers its placeholder page.
+  const secret = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-secret",
+  });
+  assert.equal(secret.kind, "placeholder");
+  assert.equal(
+    t.service.jobs.length,
+    1,
+    "the second scene came from the kept route",
+  );
+  assert.equal(
+    t.manifests.reads.length,
+    2,
+    "the manifest is read before every lookup",
+  );
+
+  // Another person, or another width, is another key.
+  const bob = person();
+  await t.exports.thumbnail({ actor: bob, storyId: STORY, scene: "s-map" });
+  await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-map",
+    width: 320,
+  });
+  assert.equal(t.service.jobs.length, 3);
+
+  // Past five minutes the route is drawn again.
+  t.advance(5 * 60_000);
+  await t.exports.thumbnail({ actor: alice, storyId: STORY, scene: "s-map" });
+  assert.equal(t.service.jobs.length, 4);
+
+  const logs = t.logs.filter((entry) => entry.event === "story-thumbnail");
+  assert.deepEqual(
+    logs.map((entry) => entry.cache),
+    ["miss", "hit", "miss", "miss", "miss"],
+  );
+  assert.equal(logs.at(-1).cacheHits, 1);
+  assert.equal(logs.at(-1).cacheMisses, 4);
+});
+
+test("thumbnail: a person who lost read access gets 404, never the kept image", async () => {
+  let allowed = true;
+  const t = setup({ readable: () => allowed });
+  const actor = person();
+  await t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open" });
+  allowed = false;
+  await assert.rejects(
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open" }),
+    failsWith("not-found", 404),
+  );
+  assert.equal(t.service.jobs.length, 1);
+});
+
+test("thumbnail: a changed access (a scene now restricted) is a new key", async () => {
+  let manifest = fixture.manifest;
+  const manifests = {
+    manifest: async () => structuredClone(manifest),
+  };
+  const service = fakeService({
+    answer: (_job, n) => {
+      const plan =
+        manifest === fixture.manifest ? fixture.pages : restrictedPages;
+      return {
+        pages: plan.map((page, index) => ({
+          index,
+          scene: page.key,
+          kind: page.kind,
+          png: Buffer.from(`png-${n}-${index}`),
+          width: 480,
+          height: 270,
+        })),
+      };
+    },
+  });
+  const restricted = structuredClone(fixture.manifest);
+  restricted.scenes[0] = { id: "s-open", status: "restricted", fallback: "" };
+  const restrictedPages = fixture.pages.map((page) =>
+    page.key === "s-open"
+      ? {
+          key: "s-open",
+          kind: "placeholder",
+          status: "restricted",
+          fallback: "",
+        }
+      : page,
+  );
+  const exports = createStoryExports({
+    manifests,
+    renderGrants: fakeGrants().grants,
+    renderService: service.service,
+    records: fakeRecords().records,
+  });
+  const actor = person();
+  assert.equal(
+    (await exports.thumbnail({ actor, storyId: STORY, scene: "s-open" })).kind,
+    "slide",
+  );
+  manifest = restricted;
+  const after = await exports.thumbnail({
+    actor,
+    storyId: STORY,
+    scene: "s-open",
+  });
+  assert.equal(after.kind, "placeholder");
+  assert.equal(service.jobs.length, 2);
+});
+
+test("thumbnail: unknown scene 404, bad width 400, service pages checked against the plan", async () => {
+  const t = setup();
+  await assert.rejects(
+    t.exports.thumbnail({ actor: person(), storyId: STORY, scene: "s-nope" }),
+    failsWith("not-found", 404),
+  );
+  for (const width of [319, 961, 480.5])
+    await assert.rejects(
+      t.exports.thumbnail({
+        actor: person(),
+        storyId: STORY,
+        scene: "s-open",
+        width,
+      }),
+      failsWith("invalid-request", 400),
+    );
+  assert.equal(t.service.jobs.length, 0);
+
+  for (const bend of [
+    (pages) => pages.slice(1),
+    (pages) => pages.map((p, i) => (i === 2 ? { ...p, kind: "slide" } : p)),
+    (pages) => pages.map((p, i) => (i === 0 ? { ...p, scene: "s-end" } : p)),
+  ]) {
+    const off = setup({
+      answer: () => ({
+        pages: bend(
+          fixture.pages.map((page, index) => ({
+            index,
+            scene: page.key,
+            kind: page.kind,
+            png: Buffer.from("x"),
+            width: 480,
+            height: 270,
+          })),
+        ),
+      }),
+    });
+    await assert.rejects(
+      off.exports.thumbnail({
+        actor: person(),
+        storyId: STORY,
+        scene: "s-open",
+      }),
+      failsWith("render-failed", 500),
+    );
+    // Nothing is kept: the next call draws again.
+    await assert.rejects(
+      off.exports.thumbnail({
+        actor: person(),
+        storyId: STORY,
+        scene: "s-open",
+      }),
+      failsWith("render-failed", 500),
+    );
+    assert.equal(off.service.jobs.length, 2);
+  }
+});
+
+test("thumbnail: a requested width snaps up to 320, 480, 640 or 960; one bucket is one job", async () => {
+  // Every width 320..960 as its own key would let one reader keep the shared service busy.
+  const t = setup();
+  const actor = person();
+  const draw = (width) =>
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-map", width });
+  const a = await draw(481);
+  assert.equal(t.service.jobs.length, 1);
+  assert.equal(t.service.jobs[0].width, 640, "481 is drawn at 640");
+  assert.equal(a.width, 640);
+  const b = await draw(600);
+  assert.equal(t.service.jobs.length, 1, "481 and 600 share one kept route");
+  assert.equal(b.png.toString(), a.png.toString());
+  await draw(640);
+  assert.equal(t.service.jobs.length, 1, "640 is the same bucket");
+  await draw(321);
+  assert.equal(t.service.jobs.length, 2);
+  assert.equal(t.service.jobs[1].width, 480);
+  await draw(400);
+  assert.equal(t.service.jobs.length, 2, "321 and 400 share the 480 bucket");
+  await draw(320);
+  await draw(641);
+  await draw(959);
+  assert.deepEqual(
+    t.service.jobs.map((job) => job.width),
+    [640, 480, 320, 960],
+  );
+  // Concurrent misses in one bucket share the job too.
+  const other = person();
+  await Promise.all([
+    t.exports.thumbnail({
+      actor: other,
+      storyId: STORY,
+      scene: "s-map",
+      width: 700,
+    }),
+    t.exports.thumbnail({
+      actor: other,
+      storyId: STORY,
+      scene: "s-map",
+      width: 900,
+    }),
+  ]);
+  assert.equal(t.service.jobs.length, 5);
+  assert.equal(t.service.jobs[4].width, 960);
+});
+
+test("thumbnail: concurrent misses share one job", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const t = setup({
+    answer: async (job, n) => {
+      await gate;
+      return {
+        pages: fixture.pages.map((page, index) => ({
+          index,
+          scene: page.key,
+          kind: page.kind,
+          png: Buffer.from(`png-${n}-${index}`),
+          width: 480,
+          height: 270,
+        })),
+      };
+    },
+  });
+  const actor = person();
+  const both = Promise.all([
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open" }),
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-end" }),
+  ]);
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  const [open, end] = await both;
+  assert.equal(t.service.jobs.length, 1);
+  assert.equal(open.png.toString(), "png-1-0");
+  assert.equal(end.png.toString(), `png-1-${fixture.pages.length - 1}`);
+});
+
+test("story PDF parts: one per page, ids only where the scene was read", () => {
+  const plan = [
+    {
+      key: "a",
+      page: "slide",
+      entry: {
+        documentId: STORY,
+        revisionId: fixture.manifest.revisionId,
+        publicationId: fixture.manifest.publicationId,
+      },
+    },
+    {
+      key: "b",
+      page: "native",
+      entry: { documentId: STORY, revisionId: fixture.manifest.revisionId },
+    },
+    { key: "c", page: "placeholder", status: "withdrawn", fallback: "" },
+    { key: "d", page: "placeholder", status: "missing", fallback: "" },
+    { key: "e", page: "placeholder", status: "cycle", fallback: "" },
+  ];
+  assert.deepEqual(
+    storyPdfParts(plan).map((part) => [
+      part.status,
+      part.publicationId !== null,
+      part.documentId !== null,
+    ]),
+    [
+      ["published", true, true],
+      ["draft", false, true],
+      ["restricted", false, false],
+      ["restricted", false, false],
+      ["cycle", false, false],
+    ],
+  );
+  assert.ok(
+    storyPdfParts(plan).every(
+      (part) => part.depth === 0 && part.name === "story",
+    ),
+  );
+  assert.throws(() => storyPdfParts([{ key: "x", page: "slide", entry: {} }]), {
+    name: "StoreError",
+  });
+});
+
+test("story PDF file names are ASCII slugs", () => {
+  assert.equal(storyPdfFilename("Parity"), "parity.pdf");
+  assert.equal(storyPdfFilename('Q3 "Plan" / Ünïcode'), "q3-plan-unicode.pdf");
+  assert.equal(storyPdfFilename(""), "story.pdf");
+  assert.equal(storyPdfFilename("日本"), "story.pdf");
+  assert.ok(storyPdfFilename("a".repeat(500)).length <= 84);
+});
+
+// ---- the routes, on the real server ----
+
+async function startServer(t, dependencies) {
+  const dir = await mkdtemp(join(tmpdir(), "atlas-story-exports-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "dist"), { recursive: true });
+  await writeFile(
+    join(dir, "dist", "index.html"),
+    "<!doctype html><title>Atlas</title>",
+  );
+  await writeFile(
+    join(dir, "dist", ".atlas-managed-build.json"),
+    '{"version":1,"mode":"managed"}',
+  );
+  const server = await createManagedServer({
+    config: { ...loadManagedConfig({}), distDir: join(dir, "dist"), port: 0 },
+    dependencies,
+    logger: () => {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
+  return server.address().port;
+}
+
+function call(port, path, { method = "GET", headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method,
+        headers: {
+          host: HOST,
+          ...(body === undefined
+            ? {}
+            : { "content-length": String(Buffer.byteLength(body)) }),
+          ...headers,
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const bytes = Buffer.concat(chunks);
+          let json = null;
+          try {
+            json = JSON.parse(bytes.toString("utf8"));
+          } catch {
+            /* not JSON */
+          }
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            bytes,
+            json,
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+/** Sessions `s-<name>` authenticate as `people[name]`. */
+function routeDependencies(people, storyExports) {
+  return {
+    identity: {
+      origin: ORIGIN,
+      authenticate: async ({ sessionToken }) => {
+        const who = people[String(sessionToken).replace(/^s-/, "")];
+        if (!who) throw new IdentityError("authentication-required");
+        return who;
+      },
+      authenticateUnsafe(input) {
+        return unsafeThenAuthenticate(this, input);
+      },
+      assertUnsafe: async ({ origin, csrfToken }) => {
+        if (origin !== ORIGIN || csrfToken !== CSRF)
+          throw new IdentityError("csrf-invalid");
+      },
+      csrf: async () => ({ token: CSRF }),
+    },
+    ...(storyExports ? { storyExports } : {}),
+  };
+}
+
+const cookie = (name) => ({ cookie: `__Host-atlas_session=s-${name}` });
+const unsafe = (name) => ({
+  ...cookie(name),
+  origin: ORIGIN,
+  "x-csrf-token": CSRF,
+  "content-type": "application/json",
+});
+
+test("route: the PDF is sent after its record, no-store, as an attachment", async (t) => {
+  const s = setup();
+  const alice = person();
+  const port = await startServer(t, routeDependencies({ alice }, s.exports));
+  const body = JSON.stringify({ acknowledgeUngoverned: true });
+  const ok = await call(port, `/api/v1/stories/${STORY}/pdf`, {
+    method: "POST",
+    headers: unsafe("alice"),
+    body,
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers["content-type"], "application/pdf");
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.equal(ok.headers["x-content-type-options"], "nosniff");
+  assert.equal(
+    ok.headers["content-disposition"],
+    'attachment; filename="parity.pdf"',
+  );
+  assert.match(ok.headers["x-atlas-export-record"], /^[0-9a-f-]{36}$/);
+  assert.ok(ok.bytes.equals(PDF));
+  assert.equal(s.records.calls.length, 1);
+
+  // CSRF, body, query and session are checked before anything is drawn.
+  const before = s.service.jobs.length;
+  for (const [headers, payload, path, status] of [
+    [{ ...unsafe("alice"), "x-csrf-token": "x".repeat(43) }, body, "", 403],
+    [
+      unsafe("alice"),
+      JSON.stringify({ acknowledgeUngoverned: false }),
+      "",
+      400,
+    ],
+    [
+      unsafe("alice"),
+      JSON.stringify({ acknowledgeUngoverned: true, route: "main" }),
+      "",
+      400,
+    ],
+    [unsafe("alice"), body, "?route=main", 400],
+    [unsafe("nobody"), body, "", 401],
+    [{ ...unsafe("alice"), cookie: "" }, body, "", 401],
+  ]) {
+    const refused = await call(port, `/api/v1/stories/${STORY}/pdf${path}`, {
+      method: "POST",
+      headers,
+      body: payload,
+    });
+    assert.equal(refused.status, status, `${status} ${path} ${payload}`);
+  }
+  assert.equal(s.service.jobs.length, before);
+});
+
+test("route: without the render service both routes are 503 render-unavailable", async (t) => {
+  const alice = person();
+  const port = await startServer(t, routeDependencies({ alice }, null));
+  const pdf = await call(port, `/api/v1/stories/${STORY}/pdf`, {
+    method: "POST",
+    headers: unsafe("alice"),
+    body: JSON.stringify({ acknowledgeUngoverned: true }),
+  });
+  assert.equal(pdf.status, 503);
+  assert.equal(pdf.json.code, "render-unavailable");
+  const thumb = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-open`,
+    {
+      headers: cookie("alice"),
+    },
+  );
+  assert.equal(thumb.status, 503);
+  assert.equal(thumb.json.code, "render-unavailable");
+  // Readiness never waits for the render service.
+  const ready = await call(port, "/health/live");
+  assert.equal(ready.status, 200);
+});
+
+test("route: thumbnails are no-store PNGs; a non-reader gets 404, never a kept image", async (t) => {
+  const alice = person();
+  const bob = person();
+  const s = setup({ readable: (actor) => actor.id === alice.id });
+  const port = await startServer(
+    t,
+    routeDependencies({ alice, bob }, s.exports),
+  );
+  const ok = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-open&width=320`,
+    {
+      headers: cookie("alice"),
+    },
+  );
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers["content-type"], "image/png");
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.equal(ok.headers["x-content-type-options"], "nosniff");
+  assert.equal(ok.bytes.toString(), "png-1-0-320");
+  const placeholder = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-secret`,
+    {
+      headers: cookie("alice"),
+    },
+  );
+  assert.equal(placeholder.status, 200);
+  assert.equal(placeholder.bytes.toString(), "png-2-2-480");
+
+  const denied = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-open&width=320`,
+    {
+      headers: cookie("bob"),
+    },
+  );
+  assert.equal(denied.status, 404);
+  assert.equal(
+    denied.headers["content-type"].startsWith("application/json"),
+    true,
+  );
+  assert.equal(denied.json.code, "not-found");
+  const unknown = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-nope`,
+    {
+      headers: cookie("alice"),
+    },
+  );
+  assert.equal(unknown.status, 404);
+  for (const query of [
+    "",
+    "?scene=S-OPEN",
+    "?scene=s-open&width=2000",
+    "?scene=s-open&x=1",
+    "?scene=s-open&scene=s-end",
+  ]) {
+    const bad = await call(port, `/api/v1/stories/${STORY}/thumbnail${query}`, {
+      headers: cookie("alice"),
+    });
+    assert.equal(bad.status, 400, query);
+  }
+  assert.equal(s.service.jobs.length, 2);
+});
+
+test("route: a retryable render failure carries Retry-After; the service's text is never echoed", async (t) => {
+  const alice = person();
+  const s = setup({
+    answer: () => {
+      throw new RenderJobError("capacity-exceeded", 429, { retryable: true });
+    },
+  });
+  const port = await startServer(t, routeDependencies({ alice }, s.exports));
+  const busy = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-open`,
+    {
+      headers: cookie("alice"),
+    },
+  );
+  assert.equal(busy.status, 429);
+  assert.equal(busy.json.code, "capacity-exceeded");
+  assert.equal(busy.headers["retry-after"], "5");
+  const too = setup({
+    answer: () => {
+      throw new RenderJobError("render-scope-too-large", 413);
+    },
+  });
+  const port2 = await startServer(t, routeDependencies({ alice }, too.exports));
+  const large = await call(port2, `/api/v1/stories/${STORY}/pdf`, {
+    method: "POST",
+    headers: unsafe("alice"),
+    body: JSON.stringify({ acknowledgeUngoverned: true }),
+  });
+  assert.equal(large.status, 413);
+  assert.equal(large.json.code, "render-scope-too-large");
+  assert.equal(large.headers["retry-after"], undefined);
+  assert.equal(too.records.calls.length, 0);
+});
+
+// ---- Revision thumbnails (owner decision 2026-11-07: the draft and older revisions) -----------
+
+/** The head is the published revision; an older revision's default route is shorter. */
+const PUBLISHED_REV = fixture.manifest.revisionId;
+const OLD_REV = randomUUID();
+const PAGE_KIND = {
+  slide: "slide",
+  native: "static-fallback",
+  placeholder: "placeholder",
+};
+
+/**
+ * Story exports over a manifest service that reads a revision for its authors only (the
+ * revision read's rule) and the publication for everyone, grants that record the revision they
+ * seal, and a service that draws the plan of the manifest each grant was minted from.
+ */
+function revisionSetup() {
+  const authors = new Set();
+  const reads = [];
+  const minted = [];
+  const jobs = [];
+  const older = structuredClone(fixture.manifest);
+  older.revisionId = OLD_REV;
+  older.routes = older.routes.map((route) =>
+    route.default ? { ...route, stops: ["s-open", "s-end"] } : route,
+  );
+  // The older revision had no `s-map` yet; its other scenes are off its route.
+  older.scenes = older.scenes.filter((scene) => scene.id !== "s-map");
+  const manifests = {
+    manifest: async ({ actor, documentId, view, revisionId }) => {
+      reads.push({ actor: actor.id, view, revisionId });
+      if (documentId !== STORY) throw new StoreError("not-found");
+      if (revisionId === undefined) return structuredClone(fixture.manifest);
+      if (!authors.has(actor.id)) throw new StoreError("not-found");
+      // The head read as a revision is the very manifest the publication answers, so only
+      // the revision in the key keeps the two apart.
+      if (revisionId === PUBLISHED_REV)
+        return structuredClone(fixture.manifest);
+      if (revisionId === OLD_REV) return structuredClone(older);
+      throw new StoreError("not-found");
+    },
+  };
+  const renderGrants = {
+    origin: ORIGIN,
+    mint: ({ jobId, actor, manifest, revisionId }) => {
+      minted.push({ jobId, actor: actor.id, revisionId, manifest });
+      return { grant: `grant-${jobId}`, expiresAt: Date.now() + 60_000 };
+    },
+    end: () => {},
+  };
+  const renderService = {
+    run: async (job) => {
+      jobs.push(job);
+      const grant = minted.find(
+        (entry) => `grant-${entry.jobId}` === job.grant,
+      );
+      const plan = planRenderPages(grant.manifest, { scenes: null });
+      return {
+        pages: plan.map((page, index) => ({
+          index,
+          scene: page.key,
+          kind: PAGE_KIND[page.page],
+          png: Buffer.from(`png-${jobs.length}-${index}-${job.width}`),
+          width: job.width,
+          height: Math.round((job.width * 9) / 16),
+        })),
+      };
+    },
+  };
+  const exports = createStoryExports({
+    manifests,
+    renderGrants,
+    renderService,
+    records: fakeRecords().records,
+  });
+  return { authors, reads, minted, jobs, exports };
+}
+
+test("thumbnail: a revision is drawn as that revision, under a grant sealing it, kept apart", async () => {
+  const t = revisionSetup();
+  const alice = person();
+  t.authors.add(alice.id);
+  const draft = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-map",
+    revisionId: PUBLISHED_REV,
+  });
+  assert.equal(draft.png.toString(), "png-1-1-480");
+  assert.deepEqual(t.reads.at(-1), {
+    actor: alice.id,
+    view: "revision-live",
+    revisionId: PUBLISHED_REV,
+  });
+  assert.equal(t.minted.at(-1).revisionId, PUBLISHED_REV, "the grant seals it");
+  assert.equal(t.jobs[0].pageUrl, storyPrintPageUrl(STORY, { draft: true }));
+
+  // The publication's picture of the same scene is its own job: draft and published never mix.
+  const published = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-map",
+  });
+  assert.equal(published.png.toString(), "png-2-1-480");
+  assert.deepEqual(t.reads.at(-1), {
+    actor: alice.id,
+    view: STORY_PRINT_VIEW,
+    revisionId: undefined,
+  });
+  assert.equal(t.minted.at(-1).revisionId, undefined);
+  assert.equal(t.jobs[1].pageUrl, storyPrintPageUrl(STORY));
+  // Each is kept under its own key.
+  const again = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-open",
+    revisionId: PUBLISHED_REV,
+  });
+  assert.equal(again.png.toString(), "png-1-0-480");
+  assert.equal(t.jobs.length, 2);
+
+  // An older revision: the scene key is resolved on that revision's own manifest.
+  const old = await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-end",
+    revisionId: OLD_REV.toUpperCase(),
+  });
+  assert.equal(old.png.toString(), "png-3-1-480");
+  assert.equal(t.minted.at(-1).revisionId, OLD_REV, "canonical lowercase");
+  assert.equal(t.reads.at(-1).revisionId, OLD_REV);
+  await assert.rejects(
+    t.exports.thumbnail({
+      actor: alice,
+      storyId: STORY,
+      scene: "s-map",
+      revisionId: OLD_REV,
+    }),
+    failsWith("not-found", 404),
+  );
+  for (const revisionId of ["head", "", 7, null])
+    await assert.rejects(
+      t.exports.thumbnail({
+        actor: alice,
+        storyId: STORY,
+        scene: "s-open",
+        revisionId,
+      }),
+      failsWith("invalid-request", 400),
+      String(revisionId),
+    );
+  assert.equal(t.jobs.length, 3);
+});
+
+test("thumbnail: a publication reader who may not read the revision gets the uniform 404", async () => {
+  const t = revisionSetup();
+  const alice = person();
+  const bob = person();
+  t.authors.add(alice.id);
+  // Bob reads the publication.
+  await t.exports.thumbnail({ actor: bob, storyId: STORY, scene: "s-open" });
+  const jobs = t.jobs.length;
+  const unknown = await t.exports
+    .thumbnail({ actor: bob, storyId: randomUUID(), scene: "s-open" })
+    .catch((error) => error);
+  for (const revisionId of [PUBLISHED_REV, OLD_REV, randomUUID()]) {
+    const refused = await t.exports
+      .thumbnail({ actor: bob, storyId: STORY, scene: "s-open", revisionId })
+      .catch((error) => error);
+    failsWith("not-found", 404)(refused);
+    assert.equal(refused.message, unknown.message, "nothing about it leaks");
+  }
+  assert.equal(t.jobs.length, jobs, "no job for a refused revision");
+
+  // Alice's kept draft is never served once she may no longer read the revision.
+  await t.exports.thumbnail({
+    actor: alice,
+    storyId: STORY,
+    scene: "s-open",
+    revisionId: OLD_REV,
+  });
+  t.authors.delete(alice.id);
+  await assert.rejects(
+    t.exports.thumbnail({
+      actor: alice,
+      storyId: STORY,
+      scene: "s-open",
+      revisionId: OLD_REV,
+    }),
+    failsWith("not-found", 404),
+  );
+  assert.equal(t.jobs.length, jobs + 1);
+});
+
+test("route: revision thumbnails; the draft asked by a publication reader is the unknown story's 404", async (t) => {
+  const alice = person();
+  const bob = person();
+  const s = revisionSetup();
+  s.authors.add(alice.id);
+  const port = await startServer(
+    t,
+    routeDependencies({ alice, bob }, s.exports),
+  );
+  const path = (query, story = STORY) =>
+    `/api/v1/stories/${story}/thumbnail?scene=s-open${query}`;
+  const ok = await call(port, path(`&revision=${OLD_REV}&width=320`), {
+    headers: cookie("alice"),
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers["content-type"], "image/png");
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.equal(ok.bytes.toString(), "png-1-0-320");
+  assert.equal(s.minted.at(-1).revisionId, OLD_REV);
+  assert.deepEqual(s.reads.at(-1), {
+    actor: alice.id,
+    view: "revision-live",
+    revisionId: OLD_REV,
+  });
+  // Without the parameter the answer is unchanged: the publication.
+  const published = await call(port, path(""), { headers: cookie("bob") });
+  assert.equal(published.status, 200);
+  assert.equal(s.reads.at(-1).revisionId, undefined);
+
+  const unknown = await call(port, path("", randomUUID()), {
+    headers: cookie("bob"),
+  });
+  assert.equal(unknown.status, 404);
+  for (const revision of [PUBLISHED_REV, OLD_REV]) {
+    const denied = await call(port, path(`&revision=${revision}`), {
+      headers: cookie("bob"),
+    });
+    assert.equal(denied.status, 404);
+    assert.equal(denied.json.code, unknown.json.code);
+    assert.equal(denied.json.message, unknown.json.message);
+    const text = denied.bytes.toString("utf8");
+    for (const leak of [revision, STORY, fixture.manifest.title])
+      assert.ok(!text.includes(leak), `no ${leak} in the refusal`);
+  }
+  const jobs = s.jobs.length;
+  for (const query of [
+    "&revision=head",
+    "&revision=",
+    `&revision=${OLD_REV.toUpperCase()}`,
+    `&revision=${OLD_REV}&revision=${PUBLISHED_REV}`,
+    `&revision=${OLD_REV.slice(0, 35)}`,
+  ]) {
+    const bad = await call(port, path(query), { headers: cookie("alice") });
+    assert.equal(bad.status, 400, query);
+  }
+  assert.equal(s.jobs.length, jobs);
+});
+
+test("contract: getStoryThumbnail declares the optional revision query parameter", async () => {
+  const contract = JSON.parse(
+    await readFile(
+      new URL("../../schema/managed-api.v1.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const operation =
+    contract.paths["/api/v1/stories/{documentId}/thumbnail"].get;
+  assert.equal(operation.operationId, "getStoryThumbnail");
+  assert.deepEqual(
+    operation.parameters.map((parameter) => [
+      parameter.name,
+      parameter.in,
+      parameter.required,
+    ]),
+    [
+      ["documentId", "path", true],
+      ["scene", "query", true],
+      ["width", "query", false],
+      ["revision", "query", false],
+    ],
+  );
+  const revision = operation.parameters.find(
+    (parameter) => parameter.name === "revision",
+  );
+  assert.deepEqual(revision.schema, {
+    type: "string",
+    format: "uuid",
+    maxLength: 36,
+  });
+  assert.match(revision.description, /getRevision/);
+  assert.match(revision.description, /404/);
+  assert.match(operation.description, /seals that revision/);
+});
+
+/**
+ * The fixture plus scenes off its default route: `s-alt` on the named route `detour` only, a
+ * detail scene `lib/s-more` of the routed section reached by an authored link only, the member
+ * `aside/s-c` of the section `aside` that only `detour` stops at, the unrouted `s-hidden`, and
+ * `s-locked`, off every route and unreadable to the reader.
+ */
+function offRouteManifest() {
+  const manifest = structuredClone(fixture.manifest);
+  const open = manifest.scenes.find((s) => s.id === "s-open");
+  const libB = manifest.scenes.find((s) => s.id === "lib/s-b");
+  const lib = manifest.sections.find((s) => s.id === "lib");
+  manifest.scenes.push(
+    { ...structuredClone(open), id: "s-alt", title: "Alt", beats: 2 },
+    { ...structuredClone(open), id: "lib/s-more", title: "More" },
+    { ...structuredClone(libB), id: "aside/s-c", title: "Aside C" },
+    { id: "s-locked", status: "restricted", fallback: "Ask Ana." },
+  );
+  lib.details = ["lib/s-more"];
+  manifest.sections.push({
+    ...structuredClone(lib),
+    id: "aside",
+    title: "Aside",
+    scenes: ["aside/s-c"],
+    details: [],
+  });
+  manifest.connections = [
+    ...(manifest.connections ?? []),
+    { from: "lib/s-a", to: "lib/s-more", label: "More" },
+  ];
+  manifest.routes.push({
+    id: "detour",
+    title: "Detour",
+    default: false,
+    stops: ["s-alt", "aside"],
+  });
+  return manifest;
+}
+
+/** The scene the job's print page draws alone (`&scene=<key>`), or undefined for the route. */
+const pageScene = (pageUrl) => /&scene=([^&]+)$/.exec(pageUrl)?.[1];
+
+/**
+ * Story exports over `offRouteManifest()` (or `current.manifest`), grants that keep the
+ * manifest they were minted from, and a service that draws what the job's print page plans:
+ * the default route, or the one scene its URL names.
+ */
+function offRouteSetup({ readable = () => true } = {}) {
+  const current = { manifest: offRouteManifest() };
+  const minted = [];
+  const ended = [];
+  const jobs = [];
+  const manifests = {
+    manifest: async ({ actor, documentId }) => {
+      if (documentId !== STORY || !readable(actor))
+        throw new StoreError("not-found");
+      return structuredClone(current.manifest);
+    },
+  };
+  const renderGrants = {
+    origin: ORIGIN,
+    mint: ({ jobId, actor, manifest, revisionId }) => {
+      minted.push({ jobId, actor: actor.id, revisionId, manifest });
+      return { grant: `grant-${jobId}`, expiresAt: Date.now() + 60_000 };
+    },
+    end: (jobId) => ended.push(jobId),
+  };
+  const renderService = {
+    run: async (job) => {
+      jobs.push(job);
+      const grant = minted.find(
+        (entry) => `grant-${entry.jobId}` === job.grant,
+      );
+      const scene = pageScene(job.pageUrl);
+      const plan = planRenderPages(grant.manifest, {
+        scenes: scene === undefined ? null : [scene],
+      });
+      return {
+        pages: plan.map((page, index) => ({
+          index,
+          scene: page.key,
+          kind: PAGE_KIND[page.page],
+          png: Buffer.from(`png-${jobs.length}-${index}-${page.key}`),
+          width: job.width,
+          height: Math.round((job.width * 9) / 16),
+        })),
+      };
+    },
+  };
+  const logs = [];
+  const exports = createStoryExports({
+    manifests,
+    renderGrants,
+    renderService,
+    records: fakeRecords().records,
+    logger: (entry) => logs.push(entry),
+  });
+  return { current, minted, ended, jobs, logs, exports };
+}
+
+test("thumbnail: a scene off the default route is drawn alone, one grant per job, kept per scene", async () => {
+  const t = offRouteSetup();
+  const actor = person();
+  const cases = [
+    ["s-alt", "slide", "a scene of another route"],
+    ["lib/s-more", "slide", "a detail scene reached by a link only"],
+    ["aside/s-c", "static-fallback", "a member of a section off the route"],
+    ["s-hidden", "slide", "a scene on no route"],
+  ];
+  for (const [scene, kind, what] of cases) {
+    const before = t.jobs.length;
+    const page = await t.exports.thumbnail({ actor, storyId: STORY, scene });
+    assert.equal(page.kind, kind, what);
+    assert.equal(page.png.toString(), `png-${before + 1}-0-${scene}`, what);
+    assert.equal(t.jobs.length, before + 1, `${what}: one job`);
+    const job = t.jobs.at(-1);
+    assert.equal(job.kind, "png");
+    assert.equal(job.width, 480);
+    assert.equal(job.pageUrl, storyPrintPageUrl(STORY, { scene }), what);
+    assert.equal(
+      job.pageUrl,
+      `/#story/${STORY}&print-pdf&render&scene=${scene}`,
+    );
+  }
+  // One grant per job, each ended; every grant reads as the requester.
+  assert.equal(t.minted.length, t.jobs.length);
+  assert.deepEqual(
+    t.ended,
+    t.minted.map((entry) => entry.jobId),
+  );
+  assert.ok(t.minted.every((entry) => entry.actor === actor.id));
+
+  // Kept per scene: asked again, no job.
+  const jobs = t.jobs.length;
+  for (const [scene] of cases)
+    await t.exports.thumbnail({ actor, storyId: STORY, scene });
+  assert.equal(t.jobs.length, jobs, "each off-route scene was kept");
+
+  // The route's order is not part of an off-route scene's key.
+  t.current.manifest.routes = t.current.manifest.routes.map((route) =>
+    route.default ? { ...route, stops: [...route.stops].reverse() } : route,
+  );
+  const again = await t.exports.thumbnail({
+    actor,
+    storyId: STORY,
+    scene: "s-alt",
+  });
+  assert.equal(again.png.toString(), "png-1-0-s-alt");
+  assert.equal(t.jobs.length, jobs, "a reordered route keeps the scene's key");
+
+  // A scene on the default route is still one page of the whole route's job.
+  const routed = await t.exports.thumbnail({
+    actor,
+    storyId: STORY,
+    scene: "s-map",
+  });
+  assert.equal(routed.kind, "static-fallback");
+  assert.equal(t.jobs.length, jobs + 1);
+  assert.equal(t.jobs.at(-1).pageUrl, storyPrintPageUrl(STORY));
+  assert.equal(
+    routed.png.toString(),
+    `png-${jobs + 1}-${fixture.pages.length - 1}-s-map`,
+    "the reversed route's page of s-map",
+  );
+  const logs = t.logs.filter((entry) => entry.event === "story-thumbnail");
+  assert.ok(logs.every((entry) => entry.outcome === "ok"));
+});
+
+test("thumbnail: off the route, an unreadable scene is its placeholder; a non-reader, a section or an unknown key is 404", async () => {
+  let allowed = true;
+  const t = offRouteSetup({ readable: () => allowed });
+  const actor = person();
+  const locked = await t.exports.thumbnail({
+    actor,
+    storyId: STORY,
+    scene: "s-locked",
+  });
+  assert.equal(locked.kind, "placeholder");
+  assert.equal(t.jobs.length, 1);
+  assert.equal(
+    t.jobs[0].pageUrl,
+    storyPrintPageUrl(STORY, { scene: "s-locked" }),
+  );
+  // Not a scene the manifest lists: an off-route section's key, an unknown key, a bad key.
+  for (const scene of [
+    "aside",
+    "detour",
+    "s-nope",
+    "lib/s-nope",
+    "S-ALT",
+    "",
+    undefined,
+  ])
+    await assert.rejects(
+      t.exports.thumbnail({ actor, storyId: STORY, scene }),
+      failsWith("not-found", 404),
+      String(scene),
+    );
+  assert.equal(t.jobs.length, 1, "no job for a key the manifest does not list");
+  // A person who may not read the story: 404 before any job, never the kept page.
+  allowed = false;
+  for (const scene of ["s-locked", "s-alt"])
+    await assert.rejects(
+      t.exports.thumbnail({ actor, storyId: STORY, scene }),
+      failsWith("not-found", 404),
+    );
+  assert.equal(t.jobs.length, 1);
+});
+
+test("thumbnail: an off-route page the service answers wrongly is render-failed", async () => {
+  const actor = person();
+  for (const bend of [
+    () => [],
+    (page) => [page, { ...page, index: 1 }],
+    (page) => [{ ...page, kind: "placeholder" }],
+    (page) => [{ ...page, scene: "s-open" }],
+  ]) {
+    const exports = createStoryExports({
+      manifests: { manifest: async () => offRouteManifest() },
+      renderGrants: {
+        origin: ORIGIN,
+        mint: ({ jobId }) => ({ grant: `grant-${jobId}`, expiresAt: 0 }),
+        end: () => {},
+      },
+      renderService: {
+        run: async (job) => ({
+          pages: bend({
+            index: 0,
+            scene: pageScene(job.pageUrl),
+            kind: "slide",
+            png: Buffer.from("x"),
+            width: 480,
+            height: 270,
+          }),
+        }),
+      },
+      records: fakeRecords().records,
+    });
+    await assert.rejects(
+      exports.thumbnail({ actor, storyId: STORY, scene: "s-alt" }),
+      failsWith("render-failed", 500),
+    );
+  }
+});
+
+test("thumbnail: a revision's off-route scene is drawn alone as that revision", async () => {
+  const t = offRouteSetup();
+  const actor = person();
+  const revisionId = fixture.manifest.revisionId;
+  const draft = await t.exports.thumbnail({
+    actor,
+    storyId: STORY,
+    scene: "aside/s-c",
+    revisionId,
+  });
+  assert.equal(draft.kind, "static-fallback");
+  assert.equal(t.minted.at(-1).revisionId, revisionId, "the grant seals it");
+  assert.equal(
+    t.jobs.at(-1).pageUrl,
+    storyPrintPageUrl(STORY, { draft: true, scene: "aside/s-c" }),
+  );
+  assert.equal(
+    t.jobs.at(-1).pageUrl,
+    `/#story/${STORY}&print-pdf&render&draft&scene=aside/s-c`,
+  );
+  // The publication's page of the same scene is its own job and key.
+  await t.exports.thumbnail({ actor, storyId: STORY, scene: "aside/s-c" });
+  assert.equal(t.jobs.length, 2);
+  assert.equal(
+    t.jobs.at(-1).pageUrl,
+    storyPrintPageUrl(STORY, { scene: "aside/s-c" }),
+  );
+});
+
+test("thumbnail: a story without exactly one default route draws each listed scene alone", async () => {
+  for (const [what, defaults] of [
+    ["no default route", []],
+    ["two default routes", ["main", "detour"]],
+  ]) {
+    const t = offRouteSetup();
+    t.current.manifest.routes = t.current.manifest.routes.map((route) => ({
+      ...route,
+      default: defaults.includes(route.id),
+    }));
+    const actor = person();
+    for (const [scene, kind] of [
+      ["s-open", "slide"],
+      ["s-map", "static-fallback"],
+      ["s-alt", "slide"],
+      ["s-secret", "placeholder"],
+    ]) {
+      const page = await t.exports.thumbnail({ actor, storyId: STORY, scene });
+      assert.equal(page.kind, kind, `${what}: ${scene}`);
+      assert.equal(
+        t.jobs.at(-1).pageUrl,
+        storyPrintPageUrl(STORY, { scene }),
+        `${what}: ${scene} drawn alone`,
+      );
+    }
+    assert.equal(t.jobs.length, 4, what);
+    assert.equal(t.minted.length, 4, `${what}: one grant per job`);
+    for (const scene of ["s-nope", "lib", "closed"])
+      await assert.rejects(
+        t.exports.thumbnail({ actor, storyId: STORY, scene }),
+        failsWith("not-found", 404),
+        `${what}: ${scene}`,
+      );
+    assert.equal(t.jobs.length, 4, `${what}: no job for an unlisted key`);
+  }
+});
+
+test("storyPrintPageUrl refuses a scene that is not a runtime scene key", () => {
+  assert.equal(
+    storyPrintPageUrl(STORY, { scene: "lib/s-a" }),
+    `/#story/${STORY}&print-pdf&render&scene=lib/s-a`,
+  );
+  for (const scene of ["s-a&draft", "s-a#x", "S-A", "", "s-a/", 7, null])
+    assert.throws(
+      () => storyPrintPageUrl(STORY, { scene }),
+      TypeError,
+      String(scene),
+    );
+});

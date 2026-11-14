@@ -1,0 +1,282 @@
+{
+  "story": "host",
+  "title": "Reuse host",
+  "revisionId": "host-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-open",
+      "status": "ok",
+      "type": "slide",
+      "title": "Opening",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "host",
+      "revisionId": "host-r1"
+    },
+    {
+      "id": "s-mid",
+      "status": "ok",
+      "type": "slide",
+      "title": "Between the sections",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "host",
+      "revisionId": "host-r1"
+    },
+    {
+      "id": "s-close",
+      "status": "ok",
+      "type": "slide",
+      "title": "Close",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "host",
+      "revisionId": "host-r1"
+    },
+    {
+      "id": "s-detail",
+      "status": "ok",
+      "type": "slide",
+      "title": "A closer look at the demo",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "host",
+      "revisionId": "host-r1"
+    },
+    {
+      "id": "sc-demo",
+      "status": "ok",
+      "type": "demo",
+      "title": "Customer demo",
+      "fallback": "A screenshot of the customer demo",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "host",
+      "revisionId": "host-r1"
+    },
+    {
+      "id": "in-first/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-first/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-plat/s-p-intro",
+      "status": "ok",
+      "type": "slide",
+      "title": "The platform",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "platform",
+      "revisionId": "platform-r1"
+    },
+    {
+      "id": "in-plat/in-pgov/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-plat/in-pgov/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-plat/s-p-wrap",
+      "status": "ok",
+      "type": "slide",
+      "title": "What the platform gives you",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "platform",
+      "revisionId": "platform-r1"
+    },
+    {
+      "id": "in-plat/s-p-live",
+      "status": "ok",
+      "type": "slide",
+      "title": "Governance, live in the platform",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "platform",
+      "revisionId": "platform-r1"
+    },
+    {
+      "id": "in-recap/s-why",
+      "status": "ok",
+      "type": "slide",
+      "title": "Why governance",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-recap/s-how",
+      "status": "ok",
+      "type": "slide",
+      "title": "How it works",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    }
+  ],
+  "sections": [
+    {
+      "id": "in-first",
+      "status": "ok",
+      "title": "Governance (first pass)",
+      "parent": null,
+      "scenes": [
+        "in-first/s-why",
+        "in-first/s-how"
+      ],
+      "details": [],
+      "complete": "s-mid",
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-plat",
+      "status": "ok",
+      "title": "Platform essentials",
+      "parent": null,
+      "scenes": [
+        "in-plat/s-p-intro",
+        "in-plat/in-pgov",
+        "in-plat/s-p-wrap"
+      ],
+      "details": [
+        "in-plat/s-p-live"
+      ],
+      "complete": "in-recap",
+      "documentId": "platform",
+      "revisionId": "platform-r1"
+    },
+    {
+      "id": "in-plat/in-pgov",
+      "status": "ok",
+      "title": "Governance inside the platform",
+      "parent": "in-plat",
+      "scenes": [
+        "in-plat/in-pgov/s-why",
+        "in-plat/in-pgov/s-how"
+      ],
+      "details": [],
+      "complete": "in-plat/s-p-wrap",
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    },
+    {
+      "id": "in-recap",
+      "status": "ok",
+      "title": "Governance (recap)",
+      "parent": null,
+      "scenes": [
+        "in-recap/s-why",
+        "in-recap/s-how"
+      ],
+      "details": [],
+      "complete": "s-close",
+      "documentId": "govlib",
+      "revisionId": "govlib-r1"
+    }
+  ],
+  "routes": [
+    {
+      "id": "rt-main",
+      "title": "Main",
+      "default": true,
+      "stops": [
+        "s-open",
+        "in-first",
+        "s-mid",
+        "in-plat",
+        "in-recap",
+        "s-close"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "in-first/cn-live",
+      "from": "in-first/s-how",
+      "to": "sc-demo",
+      "meaning": "explore",
+      "label": "See it live",
+      "via": "in-first"
+    },
+    {
+      "id": "in-plat/in-pgov/cn-live",
+      "from": "in-plat/in-pgov/s-how",
+      "to": "in-plat/s-p-live",
+      "meaning": "explore",
+      "label": "See it live",
+      "via": "in-plat/in-pgov"
+    },
+    {
+      "id": "in-recap/cn-live",
+      "from": "in-recap/s-how",
+      "to": "sc-demo",
+      "meaning": "explore",
+      "label": "See it live",
+      "via": "in-recap"
+    },
+    {
+      "id": "in-plat/cn-plive",
+      "from": "in-plat/s-p-live",
+      "to": "sc-demo",
+      "meaning": "explore",
+      "label": "Open the customer demo",
+      "via": "in-plat"
+    },
+    {
+      "id": "cn-closer",
+      "from": "sc-demo",
+      "to": "s-detail",
+      "meaning": "explore",
+      "label": "Look closer",
+      "via": null
+    }
+  ],
+  "diagnostics": []
+}

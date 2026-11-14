@@ -1,0 +1,263 @@
+diagram: "2"
+kind: marketecture
+title: Layered platform overview
+description: A neutral stand-in with the shape of a layered capability slide.
+regions:
+  - id: outcomes
+    type: band
+    title: Business outcomes
+    justify: between
+    padding: 16
+    gap: 24
+    children:
+      - {
+          id: finance,
+          label: Finance,
+          icon: lucide/landmark,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: sales,
+          label: Sales & Marketing,
+          icon: lucide/bar-chart,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: supply,
+          label: Supply Chain,
+          icon: lucide/warehouse,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: talent,
+          label: People / Talent,
+          icon: lucide/users,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: support,
+          label: Customer Support,
+          icon: lucide/message-square,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: product,
+          label: Product / R&D,
+          icon: lucide/flask-conical,
+          size: bullet,
+          weight: 1,
+        }
+  - id: consumption
+    type: band
+    title: Consumption
+    justify: between
+    padding: 16
+    gap: 24
+    children:
+      - {
+          id: experience,
+          label: Assistant Experience,
+          icon: lucide/bot,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: prediction,
+          label: Predictive Models,
+          icon: lucide/activity,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: dashboards,
+          label: Dashboarding & Reporting,
+          icon: lucide/layout-dashboard,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: embedded,
+          label: Embedded Applications,
+          icon: lucide/app-window,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: automation,
+          label: Alerting & Automation,
+          icon: lucide/zap,
+          size: bullet,
+          weight: 1,
+        }
+  - id: platform
+    type: panel
+    title: Enterprise platform
+    gap: 18
+    padding: 12
+    children:
+      - id: core
+        type: row
+        title: Core · reasoning and business context
+        gap: 48
+        padding: 12
+        align: stretch
+        children:
+          - id: models
+            label: Foundation Models
+            icon: lucide/brain
+            size: card
+            caption: Reasoning and generation
+            weight: 1
+          - id: framework
+            label: Orchestration Framework
+            icon: lucide/bot
+            size: card
+            members:
+              - Workers
+              - Protocol
+            caption: Reasoning with business context
+            weight: 1.25
+          - id: semantics
+            label: Semantic Layer
+            icon: lucide/network
+            size: card
+            caption: Business meaning
+            weight: 1
+      - id: foundation
+        type: stack
+        gap: 12
+        children:
+          - id: governance
+            type: band
+            title: Data Products & Governance
+            icon: lucide/shield-check
+            padding: 4
+            children: []
+          - id: data_foundation
+            type: grid
+            columns: 3
+            gap: 12
+            children:
+              - id: transformation
+                label: Data Transformation / Curation
+                icon: lucide/workflow
+                size: bullet
+                caption: Prepare information for use
+              - id: lakehouse
+                label: Data Lakehouse
+                icon: lucide/database
+                size: bullet
+                caption: Store and organize data
+              - id: marts
+                label: Data Marts
+                icon: lucide/table
+                size: bullet
+                caption: Focused analytics
+  - id: ingestion
+    type: band
+    title: Ingestion
+    justify: between
+    padding: 16
+    gap: 24
+    children:
+      - {
+          id: cloud_integration,
+          label: Cloud Data Integration,
+          icon: lucide/cloud,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: cdc,
+          label: Change Data Capture (CDC),
+          icon: lucide/refresh-cw,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: etl,
+          label: ETL / ELT,
+          icon: lucide/workflow,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: app_integration,
+          label: App-to-App Integration,
+          icon: lucide/plug,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: streaming,
+          label: Real-time Streaming,
+          icon: lucide/radio,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: documents,
+          label: Unstructured Documents,
+          icon: lucide/file-text,
+          size: bullet,
+          weight: 1,
+        }
+  - id: sources
+    type: band
+    title: Sources
+    justify: between
+    padding: 16
+    gap: 24
+    children:
+      - {
+          id: relational,
+          label: Relational Data,
+          icon: lucide/database,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: saas,
+          label: SaaS Application Data,
+          icon: lucide/cloud,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: on_prem,
+          label: On-Premises Data,
+          icon: lucide/server,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: events,
+          label: Event-Streaming Data,
+          icon: lucide/radio,
+          size: bullet,
+          weight: 1,
+        }
+      - {
+          id: batch,
+          label: Batch Data,
+          icon: lucide/archive,
+          size: bullet,
+          weight: 1,
+        }
+      - { id: chip_a, label: A chip, icon: lucide/zap, size: chip }
+      - {
+          id: tile_a,
+          label: A tile with a long label that wraps,
+          caption: With a caption that is also fairly long,
+          icon: lucide/box,
+          size: tile,
+          badges: [new],
+        }
+arrows:
+  - { id: model_reasoning, from: models, to: framework, route: straight }
+  - { id: business_context, from: semantics, to: framework, route: straight }

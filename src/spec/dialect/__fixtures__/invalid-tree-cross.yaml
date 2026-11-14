@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+nodes:
+  - title: Root
+    children: [Left, { id: right, title: Right }]
+cross:
+  - left => right
+  - left -> left
+  - left -> rihgt
+  - root -> left: again
+  - left -> root
+  - left -> right: { from: left }
+  - { id: right, from: left, to: right }
+  - { id: x, from: left, to: right }
+  - { id: x, from: right, to: left }
+  - { id: y, from: left, to: right }
+  - right -> left
+  - { id: left, from: root, to: right }
+  - { from: 1a, to: left }
+  - zz -> zz
+# expect: bad-cross @ 8:5
+# expect: bad-cross @ 9:13
+# expect: unknown-endpoint @ 10:13
+# expect-suggestion: unknown-endpoint @ 10:13 = right
+# expect: redundant-cross @ 11:5
+# expect: redundant-cross @ 12:5
+# expect: bad-cross @ 13:5
+# expect: duplicate-id @ 14:11
+# expect: duplicate-id @ 16:11
+# expect: redundant-cross @ 17:5
+# expect: duplicate-id @ 19:11
+# expect: bad-id @ 20:13
+# expect: bad-cross @ 21:11

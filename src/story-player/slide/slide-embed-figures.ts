@@ -1,0 +1,295 @@
+/**
+ * DG-224: draws a deck's diagram embeds through the document figure pipeline
+ * (`figure-renderer.ts`: the same off-screen layout, cache and read checks a document's figures
+ * use) and returns the slide renderer's `embed(node)` option over what it drew
+ * (`slide-embeds.ts` writes the markup). Drawing is asynchronous and the renderer synchronous,
+ * so a caller draws a slide's embeds before it renders the slide (a scene's `load`).
+ *
+ * - The whole diagram is drawn in the embed's lens (`lens=`, default visual as the dialect's
+ *   `::diagram` default); a part without that lens (`FigureUnsupportedError("lens")`) is drawn
+ *   technical instead, as a document figure falls back.
+ * - Story step frames are the pipeline's story step figures: technical lens only (the pipeline
+ *   refuses a visual step), addressed by 1-based position.
+ * - Pictures are drawn without title block, legend or canvas colour (the slide frames them);
+ *   each drawn figure is held (`renderer.hold`) until the returned `release` runs, so an object
+ *   URL the slide shows is never revoked under it.
+ * - A part the caller cannot resolve, or one that fails to draw, keeps the renderer's neutral
+ *   placeholder (`embed` returns null): a reader without access sees no diagram.
+ * - Live embeds: with `source`, the part's source is read too (`liveSource`), for the real
+ *   canvas a live embed mounts in Present (`managed/figures/live-canvas-mount.tsx`); the drawn picture stays its
+ *   text alternative and what print and renders show.
+ * - `::scene{ref scene}`: the caller's `scene` answers what this reader may see of that scene of
+ *   the other story, as the server's story parts list it (`server/managed/story-parts.mjs`, the
+ *   DG-288 resolver): a readable diagram scene is drawn as a whole figure from the revision it
+ *   names (visual lens, technical when it has none), any other readable scene as its tile
+ *   (`sceneThumbnailSource`, the one place that decides a scene's thumbnail); an unreadable story
+ *   or scene (null, or a placeholder status) draws the DG-288 placeholder card
+ *   (`scenePlaceholderCard`: the neutral heading and the story author's fallback, nothing of the
+ *   scene). Without a `scene` reader, or when a readable scene fails to draw, the renderer's
+ *   placeholder stays.
+ */
+import type { ContentThemeInput } from "../../themes/content-root.mjs";
+import {
+  FigureUnsupportedError,
+  type Figure,
+  type FigureLens,
+  type FigureLook,
+  type FigurePart,
+  type FigureRenderer,
+  type FigureRequest,
+  type FigureTheme,
+} from "../../managed/figures/figure-renderer";
+import type { PresentationTreeNode } from "../../../server/managed/story-compile.mjs";
+import type { FigureSource } from "../../managed/figures/figure-renderer";
+import type { StoryPartScene } from "../../managed/document-embeds";
+import { sceneThumbnailSource } from "../../managed/figures/story-part";
+import { scenePlaceholderCard } from "../placeholder-adapter";
+import { slideNodes } from "./slide-steps";
+import {
+  embedMode,
+  embedPictures,
+  isSceneEmbed,
+  sceneEmbedMarkup,
+  slideEmbedMarkup,
+  type DrawnScene,
+  steppingStepCount,
+  type DrawnEmbed,
+  type DrawnPicture,
+  type EmbedNode,
+} from "./slide-embeds";
+
+/**
+ * What a slide shows around its diagram: the canvas colour only (no dots, title block or
+ * legend; the slide is the frame). The canvas colour stays because the picture is drawn in the
+ * page's theme while the slide's surface is the template's: on a dark surface a light-theme
+ * diagram's free-standing labels (a technical step frame's node titles) were unreadable.
+ */
+export const SLIDE_FIGURE_LOOK: FigureLook = {
+  background: true,
+  dots: false,
+  titleCard: false,
+  legend: false,
+};
+
+/** What a live embed draws: the part's source as the reader may read it, and the lens asked. */
+export interface LiveEmbedSource {
+  source: FigureSource;
+  lens: FigureLens;
+}
+
+export interface SlideEmbedFigureOptions {
+  renderer: FigureRenderer;
+  /** The part a `ref=` names, as the reader may read it; null keeps the placeholder. */
+  part(ref: string): FigurePart | null;
+  /** The part's title, for the pictures' text alternative. */
+  title?(ref: string): string;
+  theme?: FigureTheme;
+  /** DG-324 (owner decision H12): the story's theme; an embedded figure is drawn under it. */
+  contentTheme?: ContentThemeInput | null;
+  signal?: AbortSignal;
+  /** The part's source as the reader may read it, for a live embed's canvas; absent: none. */
+  source?(part: FigurePart, signal?: AbortSignal): Promise<FigureSource>;
+  /**
+   * What this reader may see of scene `scene` of the story `ref` names (the server's story part
+   * scene); null when the story cannot be read. Absent: every `::scene` keeps the placeholder.
+   */
+  scene?(
+    ref: string,
+    scene: string,
+    signal?: AbortSignal,
+  ): Promise<StoryPartScene | null>;
+}
+
+export interface SlideEmbedFigures {
+  /** The renderer's `embed(node)` option. */
+  embed(node: EmbedNode): string | null;
+  /** The source a live embed's viewport draws its canvas from, or null (keep the picture). */
+  liveSource(viewport: Element): LiveEmbedSource | null;
+  /** Resolved walkthrough steps, used to count the slide's beats. */
+  storySteps(node: EmbedNode): number;
+  /** Releases every drawn figure (their URLs may be revoked afterwards). */
+  release(): void;
+}
+
+const attributesOf = (node: EmbedNode): Record<string, string> =>
+  node.attributes && typeof node.attributes === "object"
+    ? (node.attributes as Record<string, string>)
+    : {};
+
+/** The key one embed's drawing is filed under: its name and attributes. */
+export function embedKey(node: EmbedNode): string {
+  const a = attributesOf(node);
+  return JSON.stringify([
+    node.name,
+    a.ref ?? "",
+    a.mode ?? "",
+    a.lens ?? "",
+    a.step ?? "",
+  ]);
+}
+
+const lensOf = (node: EmbedNode): FigureLens =>
+  attributesOf(node).lens === "technical" ? "technical" : "visual";
+
+/** The key a live embed's source is filed under: its part and lens. */
+const liveKey = (ref: string, lens: string) => JSON.stringify([ref, lens]);
+
+/** The key one `::scene` drawing is filed under. */
+const sceneKey = (node: EmbedNode) => {
+  const a = attributesOf(node);
+  return JSON.stringify([a.ref ?? "", a.scene ?? ""]);
+};
+
+/** Draws every diagram embed of `slides`; resolves when all are drawn or refused. */
+export async function drawSlideEmbeds(
+  slides: readonly PresentationTreeNode[],
+  options: SlideEmbedFigureOptions,
+): Promise<SlideEmbedFigures> {
+  const { renderer, signal } = options;
+  const drawn = new Map<string, DrawnEmbed>();
+  const counts = new Map<string, number>();
+  const sources = new Map<string, LiveEmbedSource>();
+  const scenes = new Map<string, DrawnScene>();
+  const holds: (() => void)[] = [];
+  const release = () => {
+    for (const off of holds.splice(0)) off();
+  };
+  const keep = (figure: Figure): DrawnPicture => {
+    holds.push(renderer.hold(figure));
+    return { url: figure.url, width: figure.width, height: figure.height };
+  };
+  const request = (
+    part: FigurePart,
+    lens: FigureLens,
+    step?: number,
+  ): FigureRequest => ({
+    part,
+    lens,
+    ...(step === undefined ? {} : { step }),
+    ...(options.theme ? { theme: options.theme } : {}),
+    ...(options.contentTheme ? { contentTheme: options.contentTheme } : {}),
+    look: SLIDE_FIGURE_LOOK,
+  });
+  const whole = async (part: FigurePart, lens: FigureLens) => {
+    try {
+      return await renderer.render(request(part, lens), signal);
+    } catch (error) {
+      if (lens === "visual" && error instanceof FigureUnsupportedError)
+        return renderer.render(request(part, "technical"), signal);
+      throw error;
+    }
+  };
+
+  const nodes = slides.flatMap((slide) =>
+    slideNodes(slide).filter((node) => embedMode(node as EmbedNode)),
+  ) as EmbedNode[];
+  for (const node of nodes) {
+    const key = embedKey(node);
+    if (drawn.has(key)) continue;
+    const ref = attributesOf(node).ref;
+    const part = typeof ref === "string" ? options.part(ref) : null;
+    if (!part || !ref) continue;
+    try {
+      const mode = embedMode(node);
+      const count =
+        mode === "stepping"
+          ? steppingStepCount(await renderer.story(part, signal))
+          : 0;
+      let wholePicture: DrawnPicture | null = null;
+      const steps = new Map<number, DrawnPicture>();
+      for (const picture of embedPictures(node, count)) {
+        if (picture.kind === "whole")
+          wholePicture = keep(await whole(part, lensOf(node)));
+        else
+          steps.set(
+            picture.step,
+            keep(
+              await renderer.render(
+                request(part, "technical", picture.step),
+                signal,
+              ),
+            ),
+          );
+      }
+      counts.set(key, count);
+      drawn.set(key, {
+        title: options.title?.(ref) ?? ref,
+        whole: wholePicture,
+        steps,
+      });
+      const lens = lensOf(node);
+      if (mode === "live" && options.source && !sources.has(liveKey(ref, lens)))
+        sources.set(liveKey(ref, lens), {
+          source: await options.source(part, signal),
+          lens,
+        });
+    } catch (error) {
+      if (signal?.aborted) {
+        release();
+        throw error;
+      }
+      // A part that fails to draw keeps the placeholder.
+    }
+  }
+
+  const sceneNodes = slides.flatMap((slide) =>
+    slideNodes(slide).filter((node) => isSceneEmbed(node as EmbedNode)),
+  ) as EmbedNode[];
+  for (const node of sceneNodes) {
+    const key = sceneKey(node);
+    const a = attributesOf(node);
+    if (scenes.has(key) || !options.scene || !a.ref || !a.scene) continue;
+    try {
+      const scene = await options.scene(a.ref, a.scene, signal);
+      if (!scene || scene.status !== "ok") {
+        scenes.set(key, {
+          kind: "placeholder",
+          status: scene?.status ?? null,
+          card: scenePlaceholderCard(scene?.fallback),
+        });
+        continue;
+      }
+      const tile = sceneThumbnailSource(scene);
+      if (scene.type === "diagram") {
+        const part: FigurePart = {
+          documentId: scene.documentId,
+          revisionId: scene.revisionId,
+          publicationId: scene.publicationId ?? null,
+        };
+        scenes.set(key, {
+          kind: "figure",
+          title: tile.title,
+          picture: keep(await whole(part, "visual")),
+        });
+      } else
+        scenes.set(key, {
+          kind: "tile",
+          type: scene.type,
+          label: tile.label,
+          title: tile.title,
+        });
+    } catch (error) {
+      if (signal?.aborted) {
+        release();
+        throw error;
+      }
+      // A scene that fails to draw keeps the placeholder.
+    }
+  }
+  return {
+    embed: (node) =>
+      embedMode(node)
+        ? slideEmbedMarkup(node, drawn.get(embedKey(node)) ?? null)
+        : isSceneEmbed(node)
+          ? sceneEmbedMarkup(node, scenes.get(sceneKey(node)) ?? null)
+          : null,
+    liveSource: (viewport) => {
+      const figure = viewport.closest("[data-embed-live]");
+      const ref = figure?.getAttribute("data-ref");
+      const lens = figure?.getAttribute("data-lens");
+      return ref && lens ? (sources.get(liveKey(ref, lens)) ?? null) : null;
+    },
+    storySteps: (node) => counts.get(embedKey(node)) ?? 0,
+    release,
+  };
+}

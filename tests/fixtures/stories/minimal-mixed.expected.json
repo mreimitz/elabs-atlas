@@ -1,0 +1,187 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 6,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "A minimal mixed story",
+        "line": 73,
+        "explanation": "What the story is about and the two ways through it.",
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-end",
+        "type": "slide",
+        "title": "Thank you",
+        "line": 77,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-arch",
+        "type": "diagram",
+        "title": "The architecture",
+        "line": 11,
+        "explanation": "How the parts of the platform connect.",
+        "notes": null,
+        "fallback": "The architecture diagram as a picture",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/fixture-til-layers",
+          "lens": "technical"
+        },
+        "beats": [
+          {
+            "id": "bt-src",
+            "label": "Sources",
+            "step": 1,
+            "focus": [
+              "src-1",
+              "src-2"
+            ],
+            "line": 19
+          },
+          {
+            "id": "bt-eng",
+            "label": "Engine",
+            "step": 2,
+            "focus": [
+              "engine"
+            ],
+            "line": 22
+          }
+        ]
+      },
+      {
+        "id": "sc-demo",
+        "type": "demo",
+        "title": "The live app",
+        "line": 25,
+        "explanation": null,
+        "notes": null,
+        "fallback": "A screenshot of the sales app",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "https://example.invalid/app"
+        },
+        "beats": []
+      },
+      {
+        "id": "sc-detail",
+        "type": "image",
+        "title": "Detail: lineage",
+        "line": 30,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/fixture-lineage-image",
+          "alt": "Lineage from the source to the chart"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [],
+    "connections": [
+      {
+        "id": "cn-arch",
+        "from": "s-open",
+        "to": "sc-arch",
+        "exit": null,
+        "meaning": "continue",
+        "label": "The architecture",
+        "estimate": null,
+        "line": 36
+      },
+      {
+        "id": "cn-demo",
+        "from": "sc-arch",
+        "to": "sc-demo",
+        "exit": null,
+        "meaning": "continue",
+        "label": "See it live",
+        "estimate": null,
+        "line": 41
+      },
+      {
+        "id": "cn-detail",
+        "from": "sc-arch",
+        "to": "sc-detail",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Lineage in detail",
+        "estimate": 3,
+        "line": 46
+      },
+      {
+        "id": "cn-end",
+        "from": "sc-demo",
+        "to": "s-end",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 52
+      },
+      {
+        "id": "cn-short",
+        "from": "s-open",
+        "to": "s-end",
+        "exit": null,
+        "meaning": "goto",
+        "label": "Skip to the summary",
+        "estimate": null,
+        "line": 56
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-tech",
+        "title": "Technical",
+        "audience": "Architects",
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "sc-arch",
+          "sc-demo",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 62
+      },
+      {
+        "id": "rt-exec",
+        "title": "Executive",
+        "audience": "Executives",
+        "default": false,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 67
+      }
+    ],
+    "defaultRoute": "rt-tech",
+    "layout": {}
+  },
+  "diagnostics": []
+}

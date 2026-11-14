@@ -1,0 +1,259 @@
+import { defineRoutes } from "./table.mjs";
+import {
+  invalid,
+  paginate,
+  protectedRead,
+  protectedWrite,
+  queryValue,
+  writeError,
+} from "./domain.mjs";
+
+/**
+ * Document command bodies: 4 MiB. The content service bounds one revision's
+ * YAML source (G-CAPACITY document-size decision; see content-services);
+ * the rest is headroom for JSON escaping and dependency selections.
+ */
+export const DOCUMENT_BODY_BYTES = 4 * 1024 * 1024;
+
+/** PATCH /api/v1/documents/{id} carries only {title}: 16 KiB. */
+export const DOCUMENT_RENAME_BODY_BYTES = 16 * 1024;
+
+const page = { cursor: queryValue.cursor, limit: queryValue.limit };
+
+/**
+ * GET /api/v1/documents?view=mine|shared-drafts[&folderId]: authoring
+ * documents. `mine` is the caller's private documents; `shared-drafts` is
+ * shared documents the caller may author. The `query` text filter is not
+ * implemented yet and is refused as 400 instead of being silently ignored.
+ */
+const listDocuments = protectedRead(
+  {
+    query: {
+      ...page,
+      view: queryValue.oneOf("mine", "shared-drafts"),
+      folderId: queryValue.uuid,
+      query: () => {
+        throw invalid();
+      },
+    },
+    required: ["view"],
+  },
+  async ({ actor, query, reads }) => {
+    const filters = { view: query.view, folderId: query.folderId ?? null };
+    return {
+      body: await paginate({
+        actor,
+        reads,
+        purpose: "documents.list",
+        filters,
+        query,
+        list: ({ position, limit }) =>
+          reads.listDocuments({ actor, ...filters, position, limit }),
+      }),
+    };
+  },
+);
+
+/** GET /api/v1/documents/{documentId}: authoring document with its ETag. */
+const getDocument = protectedRead({}, async ({ actor, params, reads }) => {
+  const { value, etag } = await reads.getDocument({
+    actor,
+    documentId: params.documentId,
+  });
+  return { body: value, etag };
+});
+
+/** GET /api/v1/documents/{documentId}/revisions: newest-first history page. */
+const listRevisions = protectedRead(
+  { query: page },
+  async ({ actor, params, query, reads }) => ({
+    body: await paginate({
+      actor,
+      reads,
+      purpose: "revisions.list",
+      filters: { documentId: params.documentId },
+      query,
+      list: ({ position, limit }) =>
+        reads.listRevisions({
+          actor,
+          documentId: params.documentId,
+          position,
+          limit,
+        }),
+    }),
+  }),
+);
+
+/**
+ * GET /api/v1/documents/{documentId}/revisions/{revisionId}: exact YAML. DG-338: conditional,
+ * under the tag of its body (the author's current display name is part of it).
+ */
+const getRevision = protectedRead(
+  { conditional: true },
+  async ({ actor, params, reads }) => ({
+    body: await reads.getRevision({
+      actor,
+      documentId: params.documentId,
+      revisionId: params.revisionId,
+    }),
+  }),
+);
+
+/** POST /api/v1/documents: CreateDocument (shared). 201 Document, no ETag. */
+const createDocument = protectedWrite(
+  { status: 201 },
+  async ({ actor, body, requestId, writes }) => {
+    const { value } = await writes.createDocument({
+      actor,
+      input: body,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/**
+ * POST /api/v1/documents/{documentId}/revisions: SaveRevision under the
+ * document If-Match. 201 Revision with the updated document ETag.
+ */
+const saveRevision = protectedWrite(
+  { status: 201, ifMatch: "required" },
+  async ({ actor, params, body, ifMatch, requestId, writes }) => {
+    const { value, etag } = await writes.saveRevision({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/**
+ * PATCH /api/v1/documents/{documentId}: renameDocument under the document
+ * If-Match, 200 Document with its new ETag. Only a current writer may rename
+ * (else 404, like an unknown or deleted document). Audited as `document.rename`.
+ */
+const renameDocument = protectedWrite(
+  { ifMatch: "required" },
+  async ({ actor, params, body, ifMatch, requestId, writes }) => {
+    const { value, etag } = await writes.renameDocument({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/** PUT /api/v1/documents/{id}/owner carries only {owner}: 16 KiB. */
+export const DOCUMENT_OWNER_BODY_BYTES = 16 * 1024;
+
+/**
+ * PUT /api/v1/documents/{documentId}/owner: setDocumentOwner (DG-73) under
+ * the document If-Match, 200 Document with its new ETag. Only a current
+ * owner of the document's folder may reassign a shared document, and only to
+ * an eligible employee who can already read that folder; the owner change
+ * never widens access. Every refusal that would reveal the document (unknown,
+ * deleted, private, unreadable, caller without folder ownership, assignee not
+ * eligible or without access) is the same non-leaking 404. Stale If-Match is
+ * 412 (also for the loser of two concurrent changes), a directory outage 503.
+ * Audited as `document.owner.manage`; advances the policy epoch.
+ */
+const setDocumentOwner = protectedWrite(
+  { ifMatch: "required" },
+  async ({ actor, params, body, ifMatch, requestId, writes }) => {
+    const { value, etag } = await writes.setDocumentOwner({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/**
+ * GET /api/v1/documents/{documentId}/owner: getDocumentOwner (DG-276), the
+ * shared document's owner `{documentId, ownerId}` with the document ETag that
+ * setDocumentOwner needs, for whoever may change the owner: a current owner
+ * of its folder, or the document's own owner while they can read the folder
+ * (in Public a reader, whom the authoring read refuses). Everyone else, and
+ * an unknown, deleted or private document, gets the same non-leaking 404.
+ */
+const getDocumentOwner = protectedRead(
+  { services: ["writes"], mapError: writeError },
+  async ({ actor, params, writes }) => {
+    const { value, etag } = await writes.getDocumentOwner({
+      actor,
+      documentId: params.documentId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/** Document and history reads plus create/save commands (DG-57 step 2). */
+export const documentRoutes = defineRoutes([
+  {
+    name: "documents-list",
+    method: "GET",
+    path: "/api/v1/documents",
+    handler: listDocuments,
+  },
+  {
+    name: "documents-get",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}",
+    handler: getDocument,
+  },
+  {
+    name: "documents-rename",
+    method: "PATCH",
+    path: "/api/v1/documents/{documentId}",
+    maxBodyBytes: DOCUMENT_RENAME_BODY_BYTES,
+    handler: renameDocument,
+  },
+  {
+    name: "documents-owner-get",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/owner",
+    handler: getDocumentOwner,
+  },
+  {
+    name: "documents-owner-set",
+    method: "PUT",
+    path: "/api/v1/documents/{documentId}/owner",
+    maxBodyBytes: DOCUMENT_OWNER_BODY_BYTES,
+    handler: setDocumentOwner,
+  },
+  {
+    name: "documents-create",
+    method: "POST",
+    path: "/api/v1/documents",
+    maxBodyBytes: DOCUMENT_BODY_BYTES,
+    handler: createDocument,
+  },
+  {
+    name: "revisions-create",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/revisions",
+    maxBodyBytes: DOCUMENT_BODY_BYTES,
+    handler: saveRevision,
+  },
+  {
+    name: "revisions-list",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/revisions",
+    handler: listRevisions,
+  },
+  {
+    name: "revisions-get",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/revisions/{revisionId}",
+    handler: getRevision,
+  },
+]);

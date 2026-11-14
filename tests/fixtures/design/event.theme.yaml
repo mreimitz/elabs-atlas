@@ -1,0 +1,10 @@
+# DG-320 fixture: a theme that extends the tenant default and writes only what differs.
+theme: event
+version: 1.0.0
+extends: corporate
+label: Event
+tokens:
+  light: { --primary: "oklch(0.55 0.2 300)" }
+  dark: { --primary: "oklch(0.72 0.16 300)" }
+brand:
+  accent: { light: "#7B2D8E", dark: "#B784C6" }

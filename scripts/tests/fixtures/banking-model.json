@@ -1,0 +1,279 @@
+{
+  "_note": "SYNTHETIC hand-made banking-style sample in the assumed GetTablesAndKeys shape. Not the real Demo Banking model; the real one is captured later.",
+  "appId": "00000000-demo-banking-sample",
+  "appName": "Demo Banking (sample)",
+  "qtr": [
+    {
+      "qName": "Customers",
+      "qNoOfRows": 120000,
+      "qComment": "One row per customer.",
+      "qFields": [
+        {
+          "qName": "CustomerID",
+          "qKeyType": "PRIMARY_KEY",
+          "qTags": ["$key", "$integer"]
+        },
+        {
+          "qName": "Customer Name",
+          "qTags": ["$text"]
+        },
+        {
+          "qName": "Segment",
+          "qTags": ["$text"]
+        },
+        {
+          "qName": "BranchID",
+          "qKeyType": "ANY_KEY",
+          "qHasNull": true,
+          "qTags": ["$integer"]
+        }
+      ]
+    },
+    {
+      "qName": "Accounts",
+      "qNoOfRows": 210000,
+      "qFields": [
+        {
+          "qName": "AccountID",
+          "qKeyType": "PERFECT_KEY",
+          "qTags": ["$key", "$integer"]
+        },
+        {
+          "qName": "CustomerID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "ProductID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Opened",
+          "qTags": ["$date"]
+        },
+        {
+          "qName": "Balance",
+          "qTags": ["$numeric"]
+        }
+      ]
+    },
+    {
+      "qName": "Transactions",
+      "qNoOfRows": 9800000,
+      "qFields": [
+        {
+          "qName": "TransactionID",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "AccountID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Booking Date",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$date"]
+        },
+        {
+          "qName": "Amount",
+          "qTags": ["$numeric"]
+        },
+        {
+          "qName": "Posted At",
+          "qTags": ["$timestamp"]
+        }
+      ]
+    },
+    {
+      "qName": "Branches",
+      "qNoOfRows": 340,
+      "qFields": [
+        {
+          "qName": "BranchID",
+          "qKeyType": "PRIMARY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Branch Name",
+          "qTags": ["$text"]
+        },
+        {
+          "qName": "Region",
+          "qTags": ["$text"]
+        }
+      ]
+    },
+    {
+      "qName": "Products",
+      "qNoOfRows": 42,
+      "qFields": [
+        {
+          "qName": "ProductID",
+          "qKeyType": "PRIMARY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Product Name",
+          "qTags": ["$text"]
+        }
+      ]
+    },
+    {
+      "qName": "Calendar",
+      "qNoOfRows": 7305,
+      "qFields": [
+        {
+          "qName": "Booking Date",
+          "qKeyType": "PRIMARY_KEY",
+          "qTags": ["$date"]
+        },
+        {
+          "qName": "Year",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Month",
+          "qTags": ["$text"]
+        }
+      ]
+    },
+    {
+      "qName": "Loans",
+      "qNoOfRows": 56000,
+      "qFields": [
+        {
+          "qName": "LoanID",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "$Syn 1",
+          "qKeyType": "ANY_KEY",
+          "qIsSynthetic": true
+        },
+        {
+          "qName": "Principal",
+          "qTags": ["$numeric"]
+        }
+      ]
+    },
+    {
+      "qName": "Ratings",
+      "qNoOfRows": 56000,
+      "qFields": [
+        {
+          "qName": "$Syn 1",
+          "qKeyType": "ANY_KEY",
+          "qIsSynthetic": true
+        },
+        {
+          "qName": "Rating",
+          "qTags": ["$text"]
+        }
+      ]
+    },
+    {
+      "qName": "$Syn 1 Table",
+      "qIsSynthetic": true,
+      "qNoOfRows": 56000,
+      "qFields": [
+        {
+          "qName": "$Syn 1",
+          "qKeyType": "PRIMARY_KEY",
+          "qIsSynthetic": true
+        },
+        {
+          "qName": "Customer ID",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Currency",
+          "qTags": ["$text"]
+        }
+      ]
+    },
+    {
+      "qName": "Card.Links",
+      "qNoOfRows": 450000,
+      "qFields": [
+        {
+          "qName": "AccountID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "ProductID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "BranchID",
+          "qKeyType": "ANY_KEY",
+          "qTags": ["$integer"]
+        }
+      ]
+    },
+    {
+      "qName": "Exchange Rates",
+      "qNoOfRows": 1200,
+      "qComment": "Loaded from a flat file; not linked to the model.",
+      "qFields": [
+        {
+          "qName": "Rate Date",
+          "qTags": ["$date"]
+        },
+        {
+          "qName": "Rate",
+          "qTags": ["$numeric"]
+        }
+      ]
+    },
+    {
+      "qName": "Complaints",
+      "qNoOfRows": 8800,
+      "qFields": [
+        {
+          "qName": "ComplaintID",
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "CustomerID",
+          "qKeyType": "ANY_KEY",
+          "qHasNull": true,
+          "qTags": ["$integer"]
+        },
+        {
+          "qName": "Opened Text",
+          "qTags": ["$text"]
+        }
+      ]
+    }
+  ],
+  "qk": [
+    {
+      "qKeyFields": ["CustomerID"],
+      "qTables": ["Customers", "Accounts", "Complaints"]
+    },
+    {
+      "qKeyFields": ["BranchID"],
+      "qTables": ["Customers", "Branches", "Card.Links"]
+    },
+    {
+      "qKeyFields": ["AccountID"],
+      "qTables": ["Accounts", "Transactions", "Card.Links"]
+    },
+    {
+      "qKeyFields": ["ProductID"],
+      "qTables": ["Accounts", "Products", "Card.Links"]
+    },
+    {
+      "qKeyFields": ["Booking Date"],
+      "qTables": ["Transactions", "Calendar"]
+    },
+    {
+      "qKeyFields": ["$Syn 1"],
+      "qTables": ["Loans", "Ratings", "$Syn 1 Table"]
+    }
+  ]
+}

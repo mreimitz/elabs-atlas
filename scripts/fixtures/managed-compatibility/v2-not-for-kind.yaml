@@ -1,0 +1,7 @@
+# A sequence file that writes an architecture-only root key.
+diagram: "2"
+kind: sequence
+title: Wrong vocabulary
+nodes: [{id: a}]
+messages:
+  - a -> a: ping

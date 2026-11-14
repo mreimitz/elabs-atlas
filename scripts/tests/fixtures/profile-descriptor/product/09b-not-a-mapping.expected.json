@@ -1,0 +1,10 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "content-unreadable",
+      "path": ""
+    }
+  ],
+  "references": []
+}

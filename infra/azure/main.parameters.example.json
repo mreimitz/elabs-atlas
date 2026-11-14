@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": { "value": "atlas" },
+    "tags": {
+      "value": { "application": "atlas", "environment": "production" }
+    },
+    "deployWorkloads": { "value": false },
+    "vnetAddressPrefix": { "value": "10.40.0.0/16" },
+    "appsSubnetPrefix": { "value": "10.40.0.0/23" },
+    "postgresSubnetPrefix": { "value": "10.40.2.0/28" },
+    "postgresAdminLogin": { "value": "atlasadmin" },
+    "postgresSkuName": { "value": "Standard_B2s" },
+    "postgresSkuTier": { "value": "Burstable" },
+    "postgresStorageSizeGB": { "value": 32 },
+    "postgresBackupRetentionDays": { "value": 35 },
+    "postgresGeoRedundantBackup": { "value": false },
+    "databaseName": { "value": "atlas" },
+    "registrySku": { "value": "Standard" },
+    "logRetentionDays": { "value": 30 },
+    "deploymentPrincipalId": { "value": "" },
+    "keyVaultOfficerPrincipalId": { "value": "" },
+    "appName": { "value": "atlas" },
+    "appImage": {
+      "value": "crexample.azurecr.io/atlas@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "opsImage": {
+      "value": "crexample.azurecr.io/atlas-ops@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "releaseVersion": { "value": "1.0.0" },
+    "releaseCommit": {
+      "value": "0000000000000000000000000000000000000000"
+    },
+    "appCpu": { "value": "1.0" },
+    "appMemory": { "value": "2Gi" },
+    "appMaxReplicas": { "value": 1 },
+    "databasePoolMax": { "value": 10 },
+    "backupSchedule": { "value": "0 2 * * *" },
+    "backupGitBranch": { "value": "" },
+    "publicOrigin": { "value": "https://atlas.example.com" },
+    "entraTenantId": { "value": "00000000-0000-0000-0000-000000000000" },
+    "entraClientId": { "value": "00000000-0000-0000-0000-000000000000" },
+    "entraEligibilityGroupIds": {
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    "entraMembershipMode": { "value": "transitive" },
+    "entraDirectoryAccess": { "value": "delegated" },
+    "entraReadinessObjectId": {
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    "sessionAbsoluteMs": { "value": 28800000 },
+    "sessionIdleMs": { "value": 3600000 },
+    "identityEvidenceMaxAgeMs": { "value": 300000 },
+    "loginAttemptTtlMs": { "value": 600000 },
+    "identityNetworkTimeoutMs": { "value": 5000 },
+    "graphMaxPages": { "value": 10 },
+    "graphMaxResults": { "value": 1000 },
+    "graphMaxResponseBytes": { "value": 1048576 },
+    "principalSearchEnabled": { "value": true },
+    "mcpEnabled": { "value": true }
+  }
+}

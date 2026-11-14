@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+title: Sales hand-off
+description: From a new lead to a live customer, across sales, contracts and delivery.
+direction: TB
+layout: auto
+lanes:
+  - id: sales
+    ref: catalog/generic/business-user
+    title: Sales
+  - ref: catalog/generic/administrator # id and title from the persona
+  - id: delivery
+    ref: catalog/generic/data-engineer
+    icon: lucide/users
+phases:
+  - { id: qualify, title: Qualify }
+  - { id: close, title: Close }
+  - { id: deliver, title: Deliver }
+steps:
+  - { id: lead, type: start, title: Lead received, lane: sales, phase: qualify }
+  - id: qualify-lead
+    title: Qualify the lead
+    description: Budget, authority, need and timing.
+    lane: sales
+    phase: qualify
+  - { id: fit, type: decision, title: Good fit?, lane: sales, phase: qualify }
+  - id: nurture
+    type: event
+    title: Nurture for 90 days
+    lane: sales
+    phase: qualify
+  - { id: lost, type: end, title: Lost, lane: sales, phase: qualify }
+  - { id: proposal, type: document, title: Proposal, lane: sales, phase: close }
+  - { id: merge, type: gateway, lane: sales, phase: close }
+  - id: review
+    type: subprocess
+    title: Contract review
+    ref: ws/starters/process/approval
+    lane: administrator
+    phase: close
+  - { id: signed, type: decision, title: Signed?, lane: administrator, phase: close }
+  - { id: revise, title: Revise the terms, lane: sales, phase: close }
+  - id: split
+    type: gateway
+    gateway: parallel
+    lane: delivery
+    phase: deliver
+  - id: provision
+    title: Provision the tenant
+    icon: lucide/server
+    lane: delivery
+    phase: deliver
+  - { id: crm, type: data, title: CRM record, lane: sales, phase: deliver }
+  - id: onboard
+    type: subprocess
+    title: Onboarding
+    ref: ws/starters/process/swimlanes
+    expand: true
+    lane: delivery
+    phase: deliver
+  - { id: join, type: gateway, gateway: parallel, lane: delivery, phase: deliver }
+  - { id: live, type: end, title: Customer live, lane: delivery, phase: deliver }
+  - type: annotation
+    title: Legal answers within two days.
+    at: review
+next:
+  - lead -> qualify-lead
+  - qualify-lead -> fit
+  - fit -> proposal: Yes
+  - id: no-fit
+    from: fit
+    to: nurture
+    label: No
+    condition: budget below 10k
+    default: true
+  - nurture -> lost
+  - proposal -> merge
+  - merge -> review:
+      step: 1
+  - signed -> split:
+      label: Yes
+      step: 2
+  - signed -> revise: No
+  - revise -> merge
+  - review -> signed
+  - split -> provision
+  - split -> onboard
+  - provision -> crm
+  - crm -> join
+  - onboard -> join
+  - join -> live: { step: 3 }
+notes:
+  - { at: fit, text: Sales lead decides with the team lead. }
+story:
+  steps:
+    - title: Qualify
+      targets: [qualify, lead, qualify-lead, fit]
+    - title: Close the deal
+      targets: [administrator, review, signed, merge->review]
+      callouts:
+        - { at: review, text: Legal owns this step. }
+    - title: Deliver
+      targets: [delivery, split, join, live]

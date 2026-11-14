@@ -1,0 +1,2081 @@
+/**
+ * The presentation compiler and static validator (DG-221; RS-18 template contract §5-§8, MCP
+ * contract §2.5). `compilePresentation(text, contract, resolver)` is a pure function of its
+ * inputs: it parses the source (story-source.mjs), checks it against the template's
+ * contract and returns the primitive tree, which is the only thing a renderer sees, the slide
+ * index and the diagnostics. Shared by the server and the client bundle like
+ * document-references.mjs: no Node APIs, no I/O, no database; references are checked through the
+ * injected `resolver`, never fetched.
+ *
+ * Exports
+ * - `compilePresentation(text, contract, resolver, options)` `{ tree, slides, diagnostics,
+ *   references }`.
+ * - `presentationReferences(text)` the references a source names, `[{ ref, directive, slide,
+ *   line, n? }]` (`n` the attribute of a `::slide`), so a caller can load them before compiling
+ *   with a resolver.
+ * - `REFERENCE_PURPOSES` the purposes `options.purpose` takes.
+ * - `STAGES` the stage of each rule family.
+ *
+ * `contract` is the template's compiled manifest (the shape `story_contract` returns:
+ * `template`, `tokens`, `surfaces`, `contrast`, `fixed`, `layouts`, `primitives`, `classes`,
+ * `icons`, `motion`, `tones`, `kinds`), or null when the named template is not found; then only
+ * the template-independent rules run. `resolver` is optional: `{ self, resolve(ref) }`, `self`
+ * the reference of the presentation being checked (for L-302) and `resolve(ref)` returning
+ * `{ kind, status: "published" | "draft" | "withdrawn", stories?: [{ name, steps }],
+ * slides?: [{ id, embeds: [{ ref, slide }] }] }` or null. Without a resolver the references
+ * stage does not run.
+ *
+ * `options.purpose` (DG-224; RS-18 template contract §8) says what the references stage checks
+ * for: `"save"` (an ordinary save and the preview) or `"approve"` (an approval; the default, the
+ * contract's strict reading). It moves one severity only: L-301 (a target that is missing or
+ * cannot be read, has only a draft, or lacks the embedded slide) is `warn` on a save and `error`
+ * on an approval (D11, approval refuses drafts). L-302 (circular slide embed) is `error` and
+ * L-303 (withdrawn publication, D10) `warn` for both.
+ *
+ * Diagnostic: `{ code, severity, stage, slide, region, element, range: { line, column } | null,
+ * message }`; `severity` `error` (blocks a save or an approval) or `warn`; `stage` `structure`
+ * (L-0xx), `brand` (L-1xx), `measured` (L-2xx, never produced here: it needs the rendered DOM,
+ * DG-223) or `references` (L-3xx).
+ */
+import {
+  EMBED_CONTAINERS,
+  EMBED_LEAVES,
+  ID_PREFIXES,
+  PRESENTATION_ID,
+  parsePresentation,
+} from "./story-source.mjs";
+import {
+  FIXED_CHROME_CLASS,
+  colourLiteralIn,
+  sanitizeHtml,
+} from "./story-html.mjs";
+import {
+  validateWaitingScreen,
+  waitingScreenDocument,
+} from "./story-waiting.mjs";
+import { STORY_COMPLETION_EXIT, compileStory } from "./story-envelope.mjs";
+import {
+  SECTION_DEPTH_BUDGET,
+  sectionDiagnostic,
+} from "./story-diagnostics.mjs";
+
+/** What the references stage checks for (`options.purpose`): a save or an approval. */
+export const REFERENCE_PURPOSES = Object.freeze(["save", "approve"]);
+
+export const STAGES = Object.freeze({
+  0: "structure",
+  1: "brand",
+  2: "measured",
+  3: "references",
+  4: "story",
+});
+
+const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);
+const TRANSPARENT = new Set(["internal", "guidance"]);
+const BUILD_KEYS = new Set(["reveal", "only", "animate"]);
+const HEADER_BOOLEANS = [
+  "hidden",
+  "uncounted",
+  "draft",
+  "internal",
+  "auto-animate",
+];
+const HEADER_KEYS = new Set([
+  "layout",
+  "transition",
+  "animate",
+  "surface",
+  "artwork",
+  "footnote",
+  ...HEADER_BOOLEANS,
+]);
+const FRAGMENT = "fragment";
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const FRAGMENT_ITEM = /\{\.fragment\}[ \t]*$/;
+const STEPS =
+  /^(?:[1-9]\d{0,2}(?:-(?:[1-9]\d{0,2})?)?|[1-9]\d{0,2}(?:,[1-9]\d{0,2})+)$/;
+const PERCENT = /^\d{1,3}(?:\.\d{1,2})?$/;
+const INTEGER = /^-?\d{1,6}$/;
+const ICON = /^([a-z0-9][a-z0-9-]{0,63})\/([a-z0-9][a-z0-9-]{0,63})$/;
+const LENSES = ["technical", "visual"];
+// The embed directives' attributes (documents' grammar plus the slide modes of §6).
+export const EMBED_ATTRIBUTES = {
+  diagram: { lens: LENSES, mode: ["figure", "live"] },
+  story: { lens: LENSES, mode: ["figure", "stepping", "expand", "live"] },
+  element: { lens: LENSES },
+  image: {},
+  include: {},
+  slide: {},
+  catalog: {},
+  scene: {},
+  chart: {},
+  datatable: {},
+};
+const EMBED_FREE = new Set([
+  "ref",
+  "scene",
+  "caption",
+  "step",
+  "story",
+  "element",
+  "section",
+  "n",
+  "alt",
+  "size",
+  "width",
+  "height",
+  "align",
+  "fit",
+  "aspect",
+  "type",
+  "title",
+  "lens",
+  "mode",
+]);
+
+const stageOf = (code) => STAGES[code[2]];
+
+/** The contract in the lookup form the checks use, built once per contract object. */
+const prepared = new WeakMap();
+function prepare(contract) {
+  if (prepared.has(contract)) return prepared.get(contract);
+  const value = {
+    contract,
+    layouts: new Map((contract.layouts ?? []).map((l) => [l.id, l])),
+    primitives: new Map((contract.primitives ?? []).map((p) => [p.id, p])),
+    vocabulary: {
+      pattern: new RegExp(contract.classes?.pattern ?? "^$"),
+      issued: new Set(contract.classes?.issued ?? []),
+    },
+    inkClasses: contract.classes?.ink ?? {},
+    fillClasses: contract.classes?.fill ?? {},
+    icons: new Map(
+      (contract.icons?.sets ?? []).map((set) => [set.id, new Set(set.icons)]),
+    ),
+    transitions: new Set(contract.motion?.transitions ?? []),
+    animations: new Set(contract.motion?.animations ?? []),
+    accentTones: new Set(contract.tones?.accents ?? []),
+    kinds: new Map((contract.kinds ?? []).map((k) => [k.id, k])),
+    fixedZones: new Set(
+      (contract.fixed ?? []).map((z) => z.zone).filter((z) => z !== "footnote"),
+    ),
+  };
+  prepared.set(contract, value);
+  return value;
+}
+
+/** WCAG relative luminance of a `#rrggbb` token value, or null. */
+function luminance(value) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const channel = (at) => {
+    const c = parseInt(match[1].slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+function contrastRatio(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === null || lb === null) return null;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+const pairIn = (rules, ink, on) =>
+  (rules ?? []).some((rule) => rule.ink.includes(ink) && rule.on.includes(on));
+
+/** Plain text of inline Markdown for budgets: marks, emphasis, code ticks and link targets go. */
+export function plainText(markdown) {
+  return markdown
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\{\.fragment\}/g, "")
+    .replace(/==|\*\*|__|`/g, "")
+    .replace(/(^|\s)[*_](\S)/g, "$1$2")
+    .replace(/(\S)[*_](?=\s|$|[.,;:!?])/g, "$1")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+/** `==…==` marks as segments; inside a title the mark is the key phrase (§7.4). */
+function segmentsOf(text, mark) {
+  const segments = [];
+  const pattern = /==(.+?)==/g;
+  let from = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > from)
+      segments.push({ text: text.slice(from, match.index) });
+    segments.push({ mark, text: match[1] });
+    from = match.index + match[0].length;
+  }
+  if (from < text.length) segments.push({ text: text.slice(from) });
+  return segments;
+}
+
+/** The steps a `reveal`/`only` value names: `{ first, last, values }` (`last` null: open). */
+function stepsOf(value) {
+  if (!STEPS.test(value)) return null;
+  if (value.includes(",")) {
+    const values = value.split(",").map(Number);
+    return { first: Math.min(...values), last: Math.max(...values), values };
+  }
+  const [from, to] = value.split("-");
+  const first = Number(from);
+  const last = value.includes("-") ? (to ? Number(to) : null) : first;
+  if (last !== null && last < first) return null;
+  return { first, last, values: last === null ? [first] : [first, last] };
+}
+
+/** The references a source names, so a caller can load them before compiling. */
+export function presentationReferences(text) {
+  const { slides } = parsePresentation(text);
+  const out = [];
+  for (const slide of slides) {
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (node.type !== "directive") continue;
+        const ref = node.attributes.find((a) => a.key === "ref")?.value;
+        if (EMBEDS.has(node.name) && ref) {
+          const n = node.attributes.find((a) => a.key === "n")?.value;
+          out.push({
+            ref,
+            directive: node.name,
+            slide: slide.attributes.id,
+            line: node.line,
+            ...(node.name === "slide" && n !== undefined ? { n } : {}),
+          });
+        }
+        visit(node.children);
+      }
+    };
+    for (const region of slide.regions) visit(region.nodes);
+  }
+  return out;
+}
+
+export function compilePresentation(text, contract, resolver, options = {}) {
+  const purpose = options?.purpose ?? "approve";
+  if (!REFERENCE_PURPOSES.includes(purpose))
+    throw new TypeError(`Unknown reference purpose ${String(purpose)}.`);
+  // L-301 blocks an approval (D11) and only warns on a save (RS-18 contract section 8).
+  const unresolved = purpose === "save" ? "warn" : "error";
+  // Owner ruling 2026-11-09: a slide with an empty required region saves as unfinished; an
+  // approval is refused (review-services.mjs reads the warning the save stored).
+  const emptyRequired = purpose === "save" ? "warn" : "error";
+  const parsed = parsePresentation(text);
+  const diagnostics = [];
+  const report = (code, severity, message, at = {}) =>
+    diagnostics.push({
+      code,
+      severity,
+      stage: stageOf(code),
+      slide: at.slide ?? null,
+      region: at.region ?? null,
+      element: at.element ?? null,
+      range: at.line ? { line: at.line, column: at.column ?? 1 } : null,
+      message,
+    });
+
+  // L-001: front matter, kind and template.
+  const front = parsed.frontMatter;
+  const meta = front?.data ?? {};
+  if (!front) report("L-001", "error", "The story has no front matter.");
+  for (const error of front?.errors ?? [])
+    report("L-001", "error", `Front matter: ${error}`, { line: 1 });
+  const template = typeof meta.template === "string" ? meta.template : null;
+  // DG-329: a story that names no design is drawn with the tenant's default; a caller that
+  // resolved it passes its contract with `defaultTemplate`. Without one the text stays refused.
+  const defaulted =
+    !template && options?.defaultTemplate === true && !!contract;
+  if (front?.data && !meta.kind)
+    report("L-001", "error", "The front matter names no kind.", { line: 1 });
+  if (front?.data && !template && !defaulted)
+    report("L-001", "error", "The front matter names no template.", {
+      line: 1,
+    });
+  let usable =
+    defaulted ||
+    (Boolean(template) && contract?.template?.name === template && !!contract);
+  if (template && !usable)
+    report(
+      "L-001",
+      "error",
+      `Template ${template} does not exist or has no publication.`,
+      { line: 1 },
+    );
+  const pinned = meta["template-version"];
+  if (
+    usable &&
+    pinned !== undefined &&
+    String(pinned) !== contract.template.version
+  ) {
+    report("L-001", "error", `Template ${template} has no version ${pinned}.`, {
+      line: 1,
+    });
+    usable = false;
+  }
+  if (meta.waitingScreen !== undefined) {
+    const problem = validateWaitingScreen(meta.waitingScreen);
+    if (problem) report("L-001", "error", problem, { line: 1 });
+    else if (usable) {
+      const waiting = compilePresentation(
+        waitingScreenDocument(meta.waitingScreen.source, contract),
+        contract,
+        null,
+        { purpose },
+      );
+      for (const issue of waiting.diagnostics)
+        report(issue.code, issue.severity, `Waiting screen: ${issue.message}`, {
+          line: 1,
+        });
+    }
+  }
+  const c = usable ? prepare(contract) : null;
+  const kind = c && meta.kind ? c.kinds.get(String(meta.kind)) : null;
+  if (c && meta.kind && !kind)
+    report("L-001", "error", `Kind ${meta.kind} does not exist.`, { line: 1 });
+  for (const field of kind?.fields ?? [])
+    if (!(field in meta))
+      report("L-001", "error", `Kind ${kind.id} needs the field ${field}.`, {
+        line: 1,
+      });
+  for (const [key, value] of Object.entries(meta))
+    if (typeof value === "string" && colourLiteralIn(value))
+      report("L-103", "error", `Literal colour in front matter ${key}.`, {
+        line: 1,
+      });
+  const defaults =
+    meta.defaults && typeof meta.defaults === "object" ? meta.defaults : {};
+  if (c)
+    for (const value of [defaults.transition].filter((v) => v !== undefined))
+      if (!c.transitions.has(String(value)))
+        report(
+          "L-007",
+          "error",
+          `Transition ${value} is not in the template's list.`,
+          { line: 1 },
+        );
+
+  // L-010. A slide id is unique in the presentation. An element id (a heading's or a
+  // directive's) is unique on its slide and never a slide's id, but the same element id on two
+  // slides is one element moving between them (auto-animate matches by it; DG-223a ruling).
+  const ids = new Map(); // id -> { line, slide: whether a slide claimed it }
+  const claim = (id, at, slideIds = null) => {
+    if (id === null || id === undefined) return;
+    if (!PRESENTATION_ID.test(id)) {
+      report("L-010", "error", `#${id} is not a valid id.`, at);
+      return;
+    }
+    const first = slideIds?.get(id) ?? ids.get(id);
+    if (first && (slideIds === null || first.slide || slideIds.has(id))) {
+      report(
+        "L-010",
+        "error",
+        `#${id} is used twice (first on line ${first.line}).`,
+        at,
+      );
+      return;
+    }
+    const entry = { line: at.line, slide: slideIds === null };
+    if (slideIds) slideIds.set(id, entry);
+    if (!ids.has(id)) ids.set(id, entry);
+  };
+  const prefixed = (id, kind_, at) => {
+    if (
+      id !== null &&
+      PRESENTATION_ID.test(id) &&
+      !id.startsWith(ID_PREFIXES[kind_])
+    )
+      report(
+        "L-010",
+        "error",
+        `#${id} must start with ${ID_PREFIXES[kind_]}.`,
+        at,
+      );
+  };
+
+  const references = [];
+  const slides = [];
+  const treeSlides = [];
+  const slideStates = [];
+  let previousIds = null;
+  for (const slide of parsed.slides) {
+    const compiled = compileSlide(slide);
+    treeSlides.push(compiled.node);
+    slides.push(compiled.entry);
+    slideStates.push(compiled.state);
+  }
+
+  function compileSlide(slide) {
+    const id = slide.attributes.id;
+    const where = { slide: id, line: slide.line };
+    claim(id, where);
+    prefixed(id, "slide", where);
+    for (const problem of slide.attributes.problems)
+      report("L-006", "error", `Slide header: ${problem.message}`, where);
+    const header = Object.fromEntries(
+      slide.attributes.attributes.map((a) => [a.key, a.value]),
+    );
+    for (const key of Object.keys(header)) {
+      if (c && (key === "anchor" || key === "flip" || c.fixedZones.has(key)))
+        report(
+          "L-110",
+          "error",
+          `${key} addresses fixed chrome, which a slide cannot move, hide or restyle.`,
+          where,
+        );
+      else if (!HEADER_KEYS.has(key))
+        report("L-006", "error", `Unknown slide attribute ${key}.`, where);
+    }
+    for (const key of HEADER_BOOLEANS)
+      if (key in header && header[key] !== "true" && header[key] !== "false")
+        report("L-006", "error", `${key} must be true or false.`, where);
+    for (const [key, value] of Object.entries(header))
+      if (key !== "layout" && colourLiteralIn(value))
+        report(
+          "L-103",
+          "error",
+          `Literal colour in slide attribute ${key}.`,
+          where,
+        );
+    const state = {
+      tones: new Set(),
+      scales: new Set(),
+      stats: 0,
+      steps: [],
+      fragments: 0,
+      // Elements of class `.fragment` with no reveal or only: one beat each (DG-223a).
+      fragmentElements: 0,
+      storySteps: 0,
+      elementIds: [],
+      // The element ids claimed on this slide (L-010), id -> { line, slide: false }.
+      claimed: new Map(),
+      slideEmbeds: [],
+    };
+    const classesChecked = (classes, at) =>
+      classes.filter((name) => {
+        if (name === FRAGMENT) return true;
+        if (!c) return true;
+        if (name.startsWith(FIXED_CHROME_CLASS)) {
+          report("L-110", "error", `Class ${name} addresses fixed chrome.`, at);
+          return false;
+        }
+        if (
+          !c.vocabulary.pattern.test(name) ||
+          !c.vocabulary.issued.has(name)
+        ) {
+          report(
+            "L-102",
+            "error",
+            `Class ${name} is not in the template's vocabulary.`,
+            at,
+          );
+          return false;
+        }
+        return true;
+      });
+    classesChecked(slide.attributes.classes, where);
+
+    const layoutId = header.layout ?? kind?.defaultLayout ?? "title-content";
+    const layout = c ? c.layouts.get(layoutId) : null;
+    if (c && !layout)
+      report(
+        "L-002",
+        "error",
+        `Layout ${layoutId} is not in the template.`,
+        where,
+      );
+    if (c) {
+      if (
+        header.transition !== undefined &&
+        !c.transitions.has(header.transition)
+      )
+        report(
+          "L-007",
+          "error",
+          `Transition ${header.transition} is not in the template's list.`,
+          where,
+        );
+      if (header.animate !== undefined && !c.animations.has(header.animate))
+        report(
+          "L-007",
+          "error",
+          `Animation ${header.animate} is not in the template's list.`,
+          where,
+        );
+    }
+    const surfaces = layout?.surfaces ?? (layout ? [layout.surface] : []);
+    if (
+      layout &&
+      header.surface !== undefined &&
+      !surfaces.includes(header.surface)
+    )
+      report(
+        "L-006",
+        "error",
+        `Layout ${layoutId} has no surface ${header.surface}.`,
+        where,
+      );
+    if (
+      layout &&
+      header.artwork !== undefined &&
+      !(layout.artwork ?? []).includes(header.artwork) &&
+      !(layout.retiredArtwork ?? []).includes(header.artwork)
+    )
+      report(
+        "L-006",
+        "error",
+        `Layout ${layoutId} has no artwork ${header.artwork}.`,
+        where,
+      );
+    const surface =
+      (surfaces.includes(header.surface) && header.surface) ||
+      (surfaces.includes(meta.surface) && meta.surface) ||
+      layout?.surface ||
+      contract?.defaultSurface ||
+      null;
+    const surfaceRoles = (c && contract.surfaces?.[surface]) || null;
+
+    for (const line of slide.strayCloses)
+      report("L-006", "error", "A ::: closes nothing.", { ...where, line });
+    for (const node of slide.unclosed)
+      report("L-006", "error", `:::${node.name} is not closed.`, {
+        ...where,
+        line: node.line,
+      });
+
+    // Regions: the layout's, the parsed ones mapped onto them.
+    const defs = new Map((layout?.regions ?? []).map((r) => [r.name, r]));
+    const regionNodes = new Map();
+    const into = (name) => {
+      if (!regionNodes.has(name)) regionNodes.set(name, []);
+      return regionNodes.get(name);
+    };
+    const heads = [];
+    for (const [key, heading] of [
+      ["title", slide.title],
+      ["subtitle", slide.subtitle],
+    ])
+      if (heading) {
+        if (!layout || defs.has(key)) into(key).push(heading);
+        else heads.push(heading);
+      }
+    for (const region of slide.regions) {
+      if (region.name === null) {
+        const nodes = [...heads, ...region.nodes];
+        if (!nodes.length) continue;
+        if (layout && !layout.main) {
+          report(
+            "L-003",
+            "error",
+            `Layout ${layoutId} has no default region; name one with ::slot.`,
+            { ...where, line: firstLine(nodes) },
+          );
+          continue;
+        }
+        into(layout?.main ?? "content").push(...nodes);
+        continue;
+      }
+      if (layout && !defs.has(region.name))
+        report(
+          "L-003",
+          "error",
+          `Layout ${layoutId} has no region ${region.name || "(unnamed)"}.`,
+          { ...where, region: region.name, line: region.line },
+        );
+      into(region.name).push(...region.nodes);
+    }
+
+    const regions = [];
+    for (const [name, nodes] of regionNodes) {
+      const def = defs.get(name) ?? null;
+      const ctx = { region: name, def, parent: "@region" };
+      const children = compileNodes(nodes, ctx);
+      regions.push({ name, nodes: children.nodes });
+      if (def) checkRegion(def, name, nodes, children);
+    }
+    if (layout)
+      for (const def of layout.regions)
+        if (
+          def.required &&
+          (!regionNodes.get(def.name)?.length ||
+            holdsOnlyTheHeading(def, regionNodes.get(def.name)))
+        )
+          report(
+            "L-003",
+            emptyRequired,
+            `Region ${def.name} of layout ${layoutId} is required.`,
+            { ...where, region: def.name },
+          );
+
+    /**
+     * A list or a picture holds nothing yet when the only thing in it is the slide's own heading:
+     * a layout without a title region takes its heading into the main region, and the heading is
+     * no list item and no picture (owner ruling 2026-11-09: such a region is empty, not wrong).
+     */
+    function holdsOnlyTheHeading(def, nodes) {
+      return (
+        (def.type === "list" || def.type === "image") &&
+        nodes.every((node) => heads.includes(node))
+      );
+    }
+
+    function checkRegion(def, name, nodes, children) {
+      const at = { ...where, region: name, line: firstLine(nodes) };
+      if (def.type === "inline") {
+        const text = children.plain;
+        budget(text.length, def.max, `Region ${name}`, at);
+      }
+      if (def.type === "lines") {
+        const lines = children.plain ? children.lines : [];
+        if (def.max !== undefined && lines.length > def.max)
+          report(
+            "L-004",
+            "error",
+            `Region ${name} has ${lines.length} lines; the layout allows ${def.max}.`,
+            at,
+          );
+        for (const line of lines)
+          budget(line.length, def.each, `A line of ${name}`, at);
+      }
+      if (def.type === "list") {
+        const count = children.listItems;
+        if (def.max !== undefined && count > def.max)
+          report(
+            "L-004",
+            "error",
+            `Region ${name} has ${count} items; at most ${def.max}.`,
+            at,
+          );
+        if (
+          def.min !== undefined &&
+          count < def.min &&
+          !(def.required && holdsOnlyTheHeading(def, nodes))
+        )
+          report(
+            "L-004",
+            "error",
+            `Region ${name} has ${count} items; at least ${def.min}.`,
+            at,
+          );
+      }
+      if (def.maxBoxes !== undefined && children.boxes > def.maxBoxes)
+        report(
+          "L-008",
+          "warn",
+          `Region ${name} has ${children.boxes} boxes; the layout allows ${def.maxBoxes}.`,
+          at,
+        );
+    }
+
+    function budget(length, max, what, at) {
+      if (max === undefined) return;
+      if (length > max)
+        report(
+          "L-004",
+          "error",
+          `${what} has ${length} characters; the budget is ${max}.`,
+          at,
+        );
+      else if (length >= max * 0.9)
+        report(
+          "L-004",
+          "warn",
+          `${what} has ${length} characters, over 90 % of its budget of ${max}.`,
+          at,
+        );
+    }
+
+    /** Compiles nodes: `{ nodes, plain, lines, listItems, boxes, directives }`. */
+    function compileNodes(nodes, ctx) {
+      const out = {
+        nodes: [],
+        plain: "",
+        lines: [],
+        listItems: 0,
+        boxes: 0,
+        directives: [],
+      };
+      const texts = [];
+      for (const node of nodes) {
+        if (node.type === "heading") {
+          const isSlot = node === slide.title || node === slide.subtitle;
+          const text = node.text.trim();
+          if (!isSlot)
+            claim(node.id, { ...where, line: node.line }, state.claimed);
+          scanColour(text, { ...where, region: ctx.region, line: node.line });
+          out.nodes.push({
+            type: "heading",
+            depth: node.depth,
+            ...(isSlot ? {} : { id: node.id }),
+            segments: segmentsOf(
+              text,
+              node === slide.title ? "key-phrase" : "highlight",
+            ),
+          });
+          texts.push(plainText(text));
+          out.lines.push(plainText(text));
+          if (node === slide.title) {
+            const marks = text.match(/==(.+?)==/g)?.length ?? 0;
+            if (marks > 1)
+              report(
+                "L-108",
+                "warn",
+                `The title marks ${marks} key phrases; mark one.`,
+                { ...where, region: ctx.region, line: node.line },
+              );
+          }
+          continue;
+        }
+        if (node.type === "text") {
+          const compiled = compileText(node, ctx);
+          out.nodes.push(compiled.node);
+          texts.push(compiled.plain);
+          out.lines.push(...compiled.lines);
+          out.listItems += compiled.listItems;
+          continue;
+        }
+        const compiled = compileDirective(node, ctx);
+        if (!compiled) continue;
+        out.nodes.push(compiled.node);
+        out.directives.push(compiled);
+        if (compiled.node.type === "box") out.boxes++;
+        if (compiled.transparent) {
+          texts.push(compiled.inner.plain);
+          out.listItems += compiled.inner.listItems;
+          out.boxes += compiled.inner.boxes;
+          out.directives.push(...compiled.inner.directives);
+        }
+      }
+      out.plain = texts.filter(Boolean).join(" ");
+      return out;
+    }
+
+    function compileText(node, ctx) {
+      const source = node.lines.map((l) => l.text).join("\n");
+      const at = (offset) => {
+        const before = source.slice(0, offset);
+        const row = (before.match(/\n/g) ?? []).length;
+        return {
+          ...where,
+          region: ctx.region,
+          line: node.lines[row].line,
+          column: offset - before.lastIndexOf("\n"),
+        };
+      };
+      if (node.fenced)
+        return {
+          node: { type: "code", text: source },
+          plain: "",
+          lines: [],
+          listItems: 0,
+        };
+      const html = /^\s*<[A-Za-z/!]/.test(source);
+      if (!c)
+        return {
+          node: {
+            type: html ? "html" : "markdown",
+            [html ? "html" : "text"]: source,
+          },
+          plain: plainText(source),
+          lines: [],
+          listItems: 0,
+        };
+      const result = sanitizeHtml(source, {
+        vocabulary: c.vocabulary,
+        markdown: !html,
+      });
+      for (const problem of result.problems)
+        report(problem.code, "error", problem.message, at(problem.at));
+      scanColour(result.text, at(0));
+      for (const element of result.elements)
+        for (const name of element.classes)
+          if (name.startsWith("t-")) state.scales.add(name);
+      checkContrast(result.elements, at(0));
+      const rows = source.split("\n");
+      let listItems = 0;
+      let fragments = 0;
+      for (const row of rows)
+        if (LIST_ITEM.test(row)) {
+          listItems++;
+          if (FRAGMENT_ITEM.test(row)) fragments++;
+        }
+      state.fragments += fragments;
+      const plain = html
+        ? result.text.replace(/\s+/g, " ").trim()
+        : plainText(rows.map((r) => r.replace(LIST_ITEM, "")).join(" "));
+      return {
+        node: html
+          ? { type: "html", html: result.html }
+          : {
+              type: "markdown",
+              text: result.html,
+              ...(fragments ? { fragments } : {}),
+            },
+        plain,
+        lines: rows.map((r) => plainText(r)).filter(Boolean),
+        listItems,
+      };
+    }
+
+    function checkContrast(elements, at) {
+      if (!surfaceRoles) return;
+      const inks = [];
+      const backs = [];
+      const reported = new Set();
+      elements.forEach((element, index) => {
+        const parentInk =
+          element.parent === -1 ? surfaceRoles.ink : inks[element.parent];
+        const parentBack =
+          element.parent === -1
+            ? surfaceRoles.background
+            : backs[element.parent];
+        let ink = parentInk;
+        let back = parentBack;
+        let explicit = false;
+        for (const name of element.classes) {
+          const fill = c.fillClasses[name];
+          if (fill) {
+            back = fill.background;
+            ink = fill.ink ?? ink;
+            explicit = true;
+          }
+        }
+        for (const name of element.classes)
+          if (c.inkClasses[name]) {
+            ink = c.inkClasses[name];
+            explicit = true;
+          }
+        inks[index] = ink;
+        backs[index] = back;
+        if (!explicit) return;
+        const key = `${ink} on ${back}`;
+        if (reported.has(key)) return;
+        const rules = contract.contrast ?? {};
+        let problem = null;
+        if (pairIn(rules.forbidden, ink, back))
+          problem = `Text in ${ink} may not sit on ${back}.`;
+        else if (!pairIn(rules.allowed, ink, back)) {
+          const ratio = contrastRatio(
+            contract.tokens?.[ink],
+            contract.tokens?.[back],
+          );
+          if (ratio !== null && ratio < (rules.minimum ?? 4.5))
+            problem = `Text in ${ink} on ${back} has a contrast of ${ratio.toFixed(2)}:1.`;
+        }
+        if (problem) {
+          reported.add(key);
+          report("L-109", "error", problem, at);
+        }
+      });
+    }
+
+    function scanColour(value, at) {
+      const literal = colourLiteralIn(value);
+      if (literal)
+        report(
+          "L-103",
+          "error",
+          `Literal colour ${literal}; use a role class.`,
+          at,
+        );
+    }
+
+    function buildOf(node, at) {
+      const build = {};
+      for (const attribute of node.attributes) {
+        if (!BUILD_KEYS.has(attribute.key)) continue;
+        if (attribute.key === "animate") {
+          if (c && !c.animations.has(attribute.value))
+            report(
+              "L-007",
+              "error",
+              `Animation ${attribute.value} is not in the template's list.`,
+              at,
+            );
+          build.animate = attribute.value;
+          continue;
+        }
+        const steps = stepsOf(attribute.value);
+        if (!steps)
+          report(
+            "L-009",
+            "error",
+            `${attribute.key}="${attribute.value}" is not a step, range or list.`,
+            at,
+          );
+        else state.steps.push({ ...steps, key: attribute.key, at });
+        build[attribute.key] = attribute.value;
+      }
+      return build;
+    }
+
+    function compileDirective(node, ctx) {
+      const at = {
+        ...where,
+        region: ctx.region,
+        element: node.id,
+        line: node.line,
+        column: node.column,
+      };
+      for (const problem of node.problems)
+        report("L-006", "error", `:${node.name}: ${problem.message}`, at);
+      if (node.id !== null) {
+        claim(node.id, at, state.claimed);
+        state.elementIds.push(node.id);
+      }
+      const classes = classesChecked(node.classes, at);
+      const build = buildOf(node, at);
+      if (classes.includes(FRAGMENT) && !build.reveal && !build.only)
+        state.fragmentElements++;
+      for (const attribute of node.attributes)
+        if (
+          !BUILD_KEYS.has(attribute.key) &&
+          attribute.key !== "ref" &&
+          colourLiteralIn(attribute.value)
+        )
+          scanColour(attribute.value, at);
+      const base = {
+        name: node.name,
+        ...(node.id !== null ? { id: node.id } : {}),
+        ...(classes.length ? { classes } : {}),
+        ...(Object.keys(build).length ? { build } : {}),
+      };
+      if (node.name === "box") return compileBox(node, ctx, at, base);
+      if (TRANSPARENT.has(node.name) || node.name === "incremental") {
+        const inner = compileNodes(node.children, ctx);
+        if (node.name === "incremental") state.fragments += inner.listItems;
+        return {
+          node: { type: "container", ...base, children: inner.nodes },
+          transparent: true,
+          inner,
+        };
+      }
+      if (EMBEDS.has(node.name)) return compileEmbed(node, ctx, at, base);
+      const def = c?.primitives.get(node.name);
+      if (c && !def) {
+        report("L-006", "error", `Unknown primitive ${node.name}.`, at);
+        const inner = compileNodes(node.children, {
+          ...ctx,
+          parent: node.name,
+        });
+        return { node: { type: "unknown", ...base, children: inner.nodes } };
+      }
+      if (!c) {
+        const inner = compileNodes(node.children, {
+          ...ctx,
+          parent: node.name,
+        });
+        return { node: { type: "primitive", ...base, children: inner.nodes } };
+      }
+      return compilePrimitive(def, node, ctx, at, base);
+    }
+
+    function typedAttributes(schema, attributes, at, what, skip = new Set()) {
+      const values = {};
+      for (const attribute of attributes) {
+        if (BUILD_KEYS.has(attribute.key) || skip.has(attribute.key)) continue;
+        const type = schema[attribute.key];
+        if (!type) {
+          report(
+            "L-006",
+            "error",
+            `${what} has no attribute ${attribute.key}.`,
+            at,
+          );
+          continue;
+        }
+        const value = typedValue(type, attribute, at, what);
+        if (value !== undefined) values[attribute.key] = value;
+      }
+      for (const [key, type] of Object.entries(schema)) {
+        if (
+          type.required &&
+          !(key in values) &&
+          !attributes.some((a) => a.key === key)
+        )
+          report("L-006", "error", `${what} needs the attribute ${key}.`, at);
+        if (!(key in values) && type.default !== undefined)
+          values[key] = type.default;
+      }
+      return values;
+    }
+
+    function typedValue(type, attribute, at, what) {
+      const { key, value } = attribute;
+      const fail = (message) => {
+        report("L-006", "error", `${what} ${key}: ${message}`, at);
+        return undefined;
+      };
+      switch (type.type) {
+        case "string":
+          if (type.max !== undefined && value.length > type.max)
+            return fail(`${value.length} characters; at most ${type.max}.`);
+          return value;
+        case "enum":
+          if (!type.values.includes(value))
+            return fail(`"${value}" is not one of ${type.values.join(", ")}.`);
+          return value;
+        case "int": {
+          if (!INTEGER.test(value))
+            return fail(`"${value}" is not a whole number.`);
+          const number = Number(value);
+          if (
+            (type.min !== undefined && number < type.min) ||
+            (type.max !== undefined && number > type.max)
+          )
+            return fail(`${number} is outside ${type.min}–${type.max}.`);
+          return number;
+        }
+        case "boolean":
+          if (value !== "true" && value !== "false")
+            return fail("must be true or false.");
+          return value === "true";
+        case "icon": {
+          const icon = ICON.exec(value);
+          const names = icon ? c.icons.get(icon[1]) : undefined;
+          // Template semantic validation has the declared sets but no catalog inventory.
+          // Story saves and runtime compilation keep the default exact-name check.
+          if (
+            !icon ||
+            !names ||
+            (options.iconNamesAvailable !== false && !names.has(icon[2]))
+          ) {
+            report(
+              "L-105",
+              "error",
+              `Icon ${value} is not in the template's icon sets.`,
+              at,
+            );
+            return undefined;
+          }
+          return value;
+        }
+        case "image":
+          if (!/^(?:asset:|ws\/)\S+$/.test(value))
+            return fail("must be an image asset.");
+          return value;
+        case "image-list": {
+          const list = value
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean);
+          if (list.some((v) => !/^(?:asset:|ws\/)\S+$/.test(v)))
+            return fail("must list image assets.");
+          if (type.max !== undefined && list.length > type.max)
+            return fail(`${list.length} images; at most ${type.max}.`);
+          return list;
+        }
+        default:
+          return value;
+      }
+    }
+
+    function compilePrimitive(def, node, ctx, at, base) {
+      const what = `${node.form === "leaf" ? "::" : ":::"}${node.name}`;
+      if (def.form !== node.form)
+        report(
+          "L-006",
+          "error",
+          `${node.name} is written ${def.form === "leaf" ? "::" : ":::"}${node.name}.`,
+          at,
+        );
+      if (!def.parents.includes(ctx.parent))
+        report(
+          "L-006",
+          "error",
+          `${what} cannot sit in ${ctx.parent === "@region" ? "a region" : ctx.parent}.`,
+          at,
+        );
+      const attributes = typedAttributes(
+        def.attributes ?? {},
+        node.attributes,
+        at,
+        what,
+      );
+      if (
+        typeof attributes.tone === "string" &&
+        c.accentTones.has(attributes.tone)
+      )
+        state.tones.add(attributes.tone);
+      if (def.perSlide !== undefined) state.stats++;
+      const inner = compileNodes(node.children, { ...ctx, parent: node.name });
+      checkChildren(def, inner, at, what);
+      return {
+        node: {
+          type: "primitive",
+          ...base,
+          attributes,
+          ...(node.form === "container" ? { children: inner.nodes } : {}),
+        },
+      };
+    }
+
+    function checkChildren(def, inner, at, what) {
+      if (def.children) {
+        const count = inner.directives.filter((d) =>
+          def.children.of.includes(d.node.name),
+        ).length;
+        if (def.children.max !== undefined && count > def.children.max)
+          report(
+            "L-004",
+            "error",
+            `${what} has ${count} items; at most ${def.children.max}.`,
+            at,
+          );
+        if (def.children.min !== undefined && count < def.children.min)
+          report(
+            "L-004",
+            "error",
+            `${what} has ${count} items; at least ${def.children.min}.`,
+            at,
+          );
+        if (def.crowd !== undefined && count > def.crowd)
+          report(
+            "L-008",
+            "warn",
+            `${what} has ${count} items; more than ${def.crowd} crowd a row.`,
+            at,
+          );
+      }
+      // A primitive's body characters are not a static budget: §8 gives L-004 to regions, and
+      // the body's fit is measured (L-201, fixture L-201-overflow); its bullets are counted.
+      if (def.body) {
+        if (
+          def.body.bullets !== undefined &&
+          inner.listItems > def.body.bullets
+        )
+          report(
+            "L-004",
+            "error",
+            `${what} has ${inner.listItems} bullets; at most ${def.body.bullets}.`,
+            at,
+          );
+      }
+    }
+
+    function compileBox(node, ctx, at, base) {
+      prefixed(node.id, "box", at);
+      if (ctx.parent !== "@region")
+        report("L-005", "error", "A :::box sits directly in a region.", at);
+      else if (ctx.def && !ctx.def.positionable)
+        report(
+          "L-005",
+          "error",
+          `Region ${ctx.region} is not positionable; a :::box cannot sit in it.`,
+          at,
+        );
+      const geometry = {};
+      const values = Object.fromEntries(
+        node.attributes.map((a) => [a.key, a.value]),
+      );
+      for (const key of ["x", "y", "w", "h"]) {
+        const value = values[key];
+        if (value === undefined) {
+          report("L-005", "error", `A :::box needs ${key}.`, at);
+          continue;
+        }
+        if (!PERCENT.test(value) || Number(value) > 100) {
+          report(
+            "L-005",
+            "error",
+            `${key.toUpperCase()} of ${node.id ? `box ${node.id}` : "a box"} needs a number from 0 to 100.`,
+            at,
+          );
+          continue;
+        }
+        geometry[key] = Number(value);
+      }
+      if (
+        geometry.x !== undefined &&
+        geometry.w !== undefined &&
+        geometry.x + geometry.w > 100
+      )
+        report(
+          "L-005",
+          "error",
+          `The box runs ${geometry.x + geometry.w - 100} % past the region's right edge.`,
+          at,
+        );
+      if (
+        geometry.y !== undefined &&
+        geometry.h !== undefined &&
+        geometry.y + geometry.h > 100
+      )
+        report(
+          "L-005",
+          "error",
+          `The box runs ${geometry.y + geometry.h - 100} % past the region's bottom edge.`,
+          at,
+        );
+      if (values.z !== undefined) {
+        if (!INTEGER.test(values.z))
+          report(
+            "L-006",
+            "error",
+            `Box z=${values.z} is not a whole number.`,
+            at,
+          );
+        else geometry.z = Number(values.z);
+      }
+      let primitive = null;
+      const own = new Set(["x", "y", "w", "h", "z", "primitive"]);
+      if (values.primitive !== undefined && c) {
+        const def = c.primitives.get(values.primitive);
+        if (!def || def.form !== "leaf")
+          report(
+            "L-006",
+            "error",
+            `primitive=${values.primitive} is not a leaf primitive.`,
+            at,
+          );
+        else {
+          const attributes = typedAttributes(
+            def.attributes ?? {},
+            node.attributes,
+            at,
+            `primitive=${def.id}`,
+            own,
+          );
+          if (
+            typeof attributes.tone === "string" &&
+            c.accentTones.has(attributes.tone)
+          )
+            state.tones.add(attributes.tone);
+          if (def.perSlide !== undefined) state.stats++;
+          primitive = { name: def.id, attributes };
+        }
+      } else if (c)
+        for (const attribute of node.attributes)
+          if (!own.has(attribute.key) && !BUILD_KEYS.has(attribute.key))
+            report(
+              "L-006",
+              "error",
+              `:::box has no attribute ${attribute.key}.`,
+              at,
+            );
+      const inner = compileNodes(node.children, { ...ctx, parent: "box" });
+      return {
+        node: {
+          type: "box",
+          ...base,
+          ...geometry,
+          ...(primitive ? { primitive } : {}),
+          children: inner.nodes,
+        },
+      };
+    }
+
+    function compileEmbed(node, ctx, at, base) {
+      prefixed(node.id, "embed", at);
+      const enums = EMBED_ATTRIBUTES[node.name];
+      const attributes = {};
+      for (const attribute of node.attributes) {
+        if (BUILD_KEYS.has(attribute.key)) continue;
+        if (!EMBED_FREE.has(attribute.key)) {
+          report(
+            "L-006",
+            "error",
+            `::${node.name} has no attribute ${attribute.key}.`,
+            at,
+          );
+          continue;
+        }
+        const allowed = enums[attribute.key];
+        if (allowed && !allowed.includes(attribute.value)) {
+          report(
+            "L-006",
+            "error",
+            `::${node.name} ${attribute.key}: "${attribute.value}" is not one of ${allowed.join(", ")}.`,
+            at,
+          );
+          continue;
+        }
+        attributes[attribute.key] = attribute.value;
+      }
+      if (
+        node.name === "slide" &&
+        attributes.n !== undefined &&
+        !/^[1-9]\d{0,3}$/.test(attributes.n)
+      )
+        report(
+          "L-006",
+          "error",
+          `::slide n=${attributes.n} is not a slide number.`,
+          at,
+        );
+      if (
+        node.name === "story" &&
+        attributes.step !== undefined &&
+        !/^(?:all|[1-9]\d{0,3})$/.test(attributes.step)
+      )
+        report(
+          "L-006",
+          "error",
+          `::story step=${attributes.step} is not a step.`,
+          at,
+        );
+      if (!EMBED_CONTAINERS.includes(node.name) && !attributes.ref)
+        report("L-006", "error", `::${node.name} needs a ref.`, at);
+      if (attributes.ref) {
+        const reference = {
+          ref: attributes.ref,
+          directive: node.name,
+          slide: where.slide,
+          element: node.id,
+          region: ctx.region,
+          line: node.line,
+          column: node.column,
+          attributes,
+        };
+        references.push(reference);
+        if (node.name === "slide") state.slideEmbeds.push(reference);
+        if (node.name === "story" && attributes.mode === "stepping")
+          state.storyReferences = [...(state.storyReferences ?? []), reference];
+        if (node.name === "story" && attributes.mode === "expand")
+          state.expandReferences = [
+            ...(state.expandReferences ?? []),
+            reference,
+          ];
+      }
+      const inner = compileNodes(node.children, { ...ctx, parent: node.name });
+      return {
+        node: {
+          type: "embed",
+          ...base,
+          attributes,
+          ...(node.form === "container" ? { children: inner.nodes } : {}),
+        },
+      };
+    }
+
+    // Slide-level budgets and brand rules.
+    if (c) {
+      if (state.tones.size > 2)
+        report(
+          "L-106",
+          "warn",
+          `The slide uses ${state.tones.size} accent tones (${[...state.tones].join(", ")}); at most two.`,
+          where,
+        );
+      if (state.scales.size > 3)
+        report(
+          "L-106",
+          "warn",
+          `The slide uses ${state.scales.size} type-scale steps; at most three.`,
+          where,
+        );
+      const perSlide = [...c.primitives.values()].find(
+        (p) => p.perSlide !== undefined,
+      )?.perSlide;
+      if (perSlide !== undefined && state.stats > perSlide)
+        report(
+          "L-008",
+          "warn",
+          `The slide has ${state.stats} stats; at most ${perSlide}.`,
+          where,
+        );
+    }
+    if (header["auto-animate"] === "true" && previousIds) {
+      const shared = state.elementIds.filter((value) =>
+        previousIds.includes(value),
+      );
+      if (!shared.length)
+        report(
+          "L-010",
+          "error",
+          "auto-animate needs an element id shared with the previous slide.",
+          where,
+        );
+    }
+    previousIds = state.elementIds;
+
+    const title =
+      slide.title && (!layout || defs.has("title"))
+        ? slide.title.text.trim()
+        : null;
+    const notes = slide.notes
+      ? {
+          text: slide.notes.text,
+          clicks: (slide.notes.text.match(/\[click(?::\d+)?\]/g) ?? []).length,
+        }
+      : null;
+    const flags = Object.fromEntries(
+      HEADER_BOOLEANS.filter((key) => header[key] === "true").map((key) => [
+        key,
+        true,
+      ]),
+    );
+    const node = {
+      type: "slide",
+      id,
+      layout: layoutId,
+      surface,
+      ...((header.transition ?? defaults.transition)
+        ? { transition: header.transition ?? String(defaults.transition) }
+        : {}),
+      ...(header.artwork ? { artwork: header.artwork } : {}),
+      ...(header.footnote !== undefined ? { footnote: header.footnote } : {}),
+      ...flags,
+      regions,
+      ...(notes ? { notes } : {}),
+    };
+    return {
+      node,
+      state,
+      entry: {
+        id,
+        index: slide.index,
+        line: slide.line,
+        layout: layoutId,
+        title: title ? plainText(title) : null,
+        hidden: header.hidden === "true",
+        beats: 1,
+      },
+      where,
+    };
+  }
+
+  // Beats, a story embed's step= (L-009) and references (L-3xx) need every slide compiled first.
+  stepsAndReferences();
+
+  // The story stage (L-4xx, DG-287): the `story:` envelope read against the slide index, so a
+  // slide scene's beats are its compiled beats. Its diagnostics take the compiler's shape.
+  const slideIds = new Set(slides.map((slide) => slide.id).filter(Boolean));
+  const story = compileStory(text, slides, {
+    resolveSection:
+      typeof resolver?.resolveSection === "function"
+        ? (link) => resolver.resolveSection(link)
+        : undefined,
+  });
+  for (const found of story.diagnostics)
+    diagnostics.push(fromStoryDiagnostic(found, slideIds));
+  // DG-294: the section instance tree (inputs, nesting, cycles, completion against a sequence)
+  // needs the linked sources' text, so it runs only when the resolver can load them. A required
+  // input left empty (L-502) marks the instance incomplete: like L-301 it only warns on a save,
+  // so the draft is kept, and blocks an approval (DG-294 criterion 4).
+  // `sectionDiagnostics` lists these same objects apart: their messages are the server's own
+  // (built from the saver's text and the sources they may read), so the save keeps them where
+  // every other compiler message is replaced (source-selection.mjs).
+  const sectionDiagnostics = [];
+  if (typeof resolver?.loadStory === "function")
+    for (const found of compileStorySections(text, {
+      self: resolver.self ?? null,
+      loadStory: (ref) => resolver.loadStory(ref),
+    }).diagnostics) {
+      const diagnostic = fromStoryDiagnostic(
+        purpose === "save" && found.code === "L-502"
+          ? { ...found, severity: "warn" }
+          : found,
+        slideIds,
+      );
+      diagnostics.push(diagnostic);
+      sectionDiagnostics.push(diagnostic);
+    }
+
+  function stepsAndReferences() {
+    const lookup =
+      resolver && typeof resolver.resolve === "function" ? resolver : null;
+    const infoOf = new Map();
+    const resolve = (ref) => {
+      if (!infoOf.has(ref)) infoOf.set(ref, lookup.resolve(ref) ?? null);
+      return infoOf.get(ref);
+    };
+    if (lookup)
+      for (const reference of references) {
+        const at = {
+          slide: reference.slide,
+          region: reference.region,
+          element: reference.element,
+          line: reference.line,
+          column: reference.column,
+        };
+        const info = resolve(reference.ref);
+        if (!info) {
+          report(
+            "L-301",
+            unresolved,
+            `${reference.ref} does not exist or cannot be read.`,
+            at,
+          );
+          continue;
+        }
+        if (info.status === "draft")
+          report(
+            "L-301",
+            unresolved,
+            `${reference.ref} has no publication, only a draft.`,
+            at,
+          );
+        else if (info.status === "withdrawn")
+          report(
+            "L-303",
+            "warn",
+            `The publication of ${reference.ref} was withdrawn.`,
+            at,
+          );
+        if (reference.directive === "slide") {
+          const target = slideOf(info, reference.attributes.n);
+          if (info.kind !== "story" || !target)
+            report(
+              "L-301",
+              unresolved,
+              `${reference.ref} has no slide ${reference.attributes.n ?? 1}.`,
+              at,
+            );
+          else if (cyclic(reference, target)) {
+            report(
+              "L-302",
+              "error",
+              `Embedding slide ${reference.attributes.n ?? 1} of ${reference.ref} is circular: it embeds this slide.`,
+              at,
+            );
+          }
+        }
+      }
+
+    function slideOf(info, n) {
+      const index = Number(n ?? 1) - 1;
+      return info?.slides?.[index] ?? null;
+    }
+
+    // A slide embed is circular when following embeds from its target reaches the embedding
+    // slide again; this presentation's own slides are followed through their compiled embeds.
+    function cyclic(reference, target) {
+      const self = lookup.self ?? null;
+      const start = `${self}#${reference.slide}`;
+      const seen = new Set();
+      const queue = [[reference.ref, target]];
+      while (queue.length) {
+        const [ref, slide] = queue.pop();
+        const key = `${ref}#${slide?.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        for (const embed of slide?.embeds ?? []) {
+          if (self !== null && embed.ref === self) {
+            if (`${self}#${embed.slide}` === start) return true;
+            const own = treeSlides.find((s) => s.id === embed.slide);
+            const ownEmbeds = references
+              .filter((r) => r.directive === "slide" && r.slide === own?.id)
+              .map((r) => ({ ref: r.ref, n: r.attributes.n }));
+            for (const next of ownEmbeds) {
+              const info = resolve(next.ref);
+              const nextSlide = slideOf(info, next.n);
+              if (nextSlide) queue.push([next.ref, nextSlide]);
+            }
+            continue;
+          }
+          const info = resolve(embed.ref);
+          const next =
+            info?.slides?.find((s) => s.id === embed.slide) ??
+            slideOf(info, embed.n);
+          if (next) queue.push([embed.ref, next]);
+        }
+      }
+      return false;
+    }
+
+    parsed.slides.forEach((slide, index) => {
+      const entry = slides[index];
+      const state = slideStates[index];
+      const known = new Map(); // a stepping story embed -> its story's steps, when resolved
+      if (lookup)
+        for (const reference of state.storyReferences ?? []) {
+          const info = resolve(reference.ref);
+          const story = reference.attributes.story
+            ? info?.stories?.find((s) => s.name === reference.attributes.story)
+            : info?.stories?.[0];
+          if (Number.isInteger(story?.steps) && story.steps > 0)
+            known.set(reference, story.steps);
+        }
+      // Beats (RS-18 contract section 7.6, the renderer's convention, DG-223a slide-steps.ts):
+      // beat 0 is the slide as it opens with every build hidden and beat n is reached after n
+      // Continues, so a build named n is visible from beat n and a slide has one beat more than
+      // the highest beat a build, a fragment or a stepping story's step names. A gap such as
+      // only="1,3" plays an empty beat 2. A stepping story embed's step=n starts its walk at
+      // story step n; a story whose steps are not known (no resolver, or not resolved) adds no
+      // beats, since neither the compiler nor the player can count them.
+      let lastBeat = state.fragments + state.fragmentElements;
+      for (const step of state.steps)
+        lastBeat = Math.max(lastBeat, ...step.values);
+      for (const reference of state.storyReferences ?? []) {
+        const steps = known.get(reference);
+        if (steps === undefined) continue;
+        const first = Number(reference.attributes.step);
+        const offset = Number.isInteger(first) && first >= 1 ? first - 1 : 0;
+        if (first > steps)
+          report(
+            "L-009",
+            "error",
+            `::story step=${first} names story step ${first}; the story has ${steps} step${steps === 1 ? "" : "s"}.`,
+            {
+              slide: reference.slide,
+              region: reference.region,
+              element: reference.element,
+              line: reference.line,
+              column: reference.column,
+            },
+          );
+        lastBeat = Math.max(lastBeat, steps - offset);
+      }
+      entry.beats = lastBeat + 1;
+      treeSlides[index].beats = lastBeat + 1;
+    });
+
+    // DG-224 (P16, concept section 7): a story embed with mode=expand is expanded by the
+    // compiler; the source keeps one directive. The authored slide stays as written (the
+    // whole story, as a figure) and is followed by one derived slide per story step, from
+    // step= (the first one shown, as for stepping) to the story's last step. A derived slide
+    // is a copy of the authored one whose expanding embed draws that one step as a figure;
+    // its id is `<slide id>--<step>` and its entry in `slides` names `expandedFrom` and
+    // `step`. Only the slide's first expanding embed expands; one whose story's steps are not
+    // known (no resolver, or not resolved) expands to nothing, as stepping adds no beats then.
+    const expanded = [];
+    parsed.slides.forEach((_, index) => {
+      const reference = (slideStates[index].expandReferences ?? [])[0];
+      if (!reference || !lookup) return;
+      const info = resolve(reference.ref);
+      const story = reference.attributes.story
+        ? info?.stories?.find((s) => s.name === reference.attributes.story)
+        : info?.stories?.[0];
+      const steps = story?.steps;
+      if (!Number.isInteger(steps) || steps < 1) return;
+      const first = Number(reference.attributes.step);
+      const from = Number.isInteger(first) && first >= 1 ? first : 1;
+      const at = {
+        slide: reference.slide,
+        region: reference.region,
+        element: reference.element,
+        line: reference.line,
+        column: reference.column,
+      };
+      if (from > steps) {
+        report(
+          "L-009",
+          "error",
+          `::story step=${from} names story step ${from}; the story has ${steps} step${steps === 1 ? "" : "s"}.`,
+          at,
+        );
+        return;
+      }
+      const source = slides[index];
+      const derived = [];
+      for (let step = from; step <= steps; step++) {
+        const id = source.id === null ? null : `${source.id}--${step}`;
+        if (id !== null && (!PRESENTATION_ID.test(id) || ids.has(id))) {
+          report(
+            "L-010",
+            "error",
+            ids.has(id)
+              ? `#${id} is used twice: it is the id of step ${step} expanded from #${source.id}.`
+              : `#${id}, the id of step ${step} expanded from #${source.id}, is not a valid id.`,
+            at,
+          );
+          return;
+        }
+        if (id !== null) ids.set(id, { line: reference.line, slide: true });
+        const node = expandedSlide(treeSlides[index], reference, id, step);
+        derived.push({
+          node,
+          entry: {
+            ...source,
+            id,
+            beats: node.beats,
+            expandedFrom: source.id,
+            step,
+          },
+        });
+      }
+      expanded.push({ index, derived });
+    });
+    // Inserted from the last slide back, so every earlier index stays where it was.
+    for (const { index, derived } of expanded.reverse()) {
+      treeSlides.splice(index + 1, 0, ...derived.map((d) => d.node));
+      slides.splice(index + 1, 0, ...derived.map((d) => d.entry));
+    }
+  }
+
+  /**
+   * A derived slide of an expanded story: the authored slide's tree with its id, and its
+   * expanding embed (the one `reference` names, by element id or else the first expanding
+   * story of that ref) drawn as a figure of story step `step`. A derived slide has no builds
+   * of the story, so its beats are the authored slide's other builds only.
+   */
+  function expandedSlide(slide, reference, id, step) {
+    const copy = structuredClone(slide);
+    let done = false;
+    const visit = (node) => {
+      if (!node || typeof node !== "object" || done) return;
+      if (
+        node.type === "embed" &&
+        node.name === "story" &&
+        node.attributes?.mode === "expand" &&
+        node.attributes.ref === reference.ref &&
+        (reference.element === null ||
+          reference.element === undefined ||
+          node.id === reference.element)
+      ) {
+        node.attributes = {
+          ...node.attributes,
+          mode: "figure",
+          step: String(step),
+        };
+        done = true;
+        return;
+      }
+      if (node.primitive) visit(node.primitive);
+      for (const child of Array.isArray(node.children) ? node.children : [])
+        visit(child);
+    };
+    for (const region of copy.regions ?? [])
+      for (const node of region.nodes ?? []) visit(node);
+    copy.id = id;
+    copy.expandedFrom = slide.id;
+    copy.step = step;
+    return copy;
+  }
+
+  return {
+    tree: {
+      type: "presentation",
+      template: template
+        ? {
+            name: template,
+            ...(pinned !== undefined ? { version: String(pinned) } : {}),
+          }
+        : null,
+      meta: {
+        ...(meta.kind !== undefined ? { kind: String(meta.kind) } : {}),
+        ...(meta.title !== undefined ? { title: String(meta.title) } : {}),
+        ...(meta.customer !== undefined
+          ? { customer: String(meta.customer) }
+          : {}),
+        ...(meta.surface !== undefined
+          ? { surface: String(meta.surface) }
+          : {}),
+      },
+      slides: treeSlides,
+    },
+    slides,
+    story: story.story,
+    diagnostics,
+    sectionDiagnostics,
+    references: references.map(({ ref, directive, slide, line }) => ({
+      ref,
+      directive,
+      slide,
+      line,
+    })),
+  };
+}
+
+/**
+ * A story-stage diagnostic (story-diagnostics.mjs) in the compiler's shape: its `line` becomes
+ * `range`, a scene that is a slide becomes `slide`, and any other element it names (a scene
+ * that is not a slide, a section, a connection or a route) becomes `element`.
+ */
+function fromStoryDiagnostic(found, slideIds) {
+  const scene = found.sceneId ?? null;
+  const slide = scene !== null && slideIds.has(scene) ? scene : null;
+  const element =
+    (slide === null ? scene : null) ??
+    found.sectionId ??
+    found.connectionId ??
+    found.routeId ??
+    null;
+  return {
+    code: found.code,
+    severity: found.severity,
+    stage: found.stage,
+    slide,
+    region: null,
+    element,
+    range: found.line ? { line: found.line, column: 1 } : null,
+    message: found.message,
+    ...(found.repair ? { repair: found.repair } : {}),
+  };
+}
+
+const firstLine = (nodes) =>
+  nodes.map((n) => n.line ?? n.lines?.[0]?.line).find((line) => line) ?? null;
+
+/**
+ * The design name of `compilePresentation` (DG-221: `compile(text, contract, resolver?)`;
+ * DG-224 adds `options.purpose`).
+ */
+export const compile = compilePresentation;
+
+// ---------------------------------------------------------------------------------------------
+// DG-294: the section instance tree
+
+const ASSET_INPUT = /^ws\/\S+$/;
+const joinPath = (path, id) => (path ? `${path}/${id}` : id);
+
+/**
+ * The section instance tree of a story (DG-294; RS-26 study 2): every shared section, nested
+ * ones included, named by its instance path (`in-plat/in-pgov`), its member scenes by the path
+ * plus the source scene id (`in-plat/in-pgov/s-why`), and its exit map written in its host's
+ * coordinates. `loadStory(ref)` returns the source text of the story a link names (`ref` the
+ * part of the link before `#`) or null when it cannot be read; such an instance is skipped here
+ * (its placeholder and L-311 are the resolver's). `self` is the story's own ref, so a story
+ * that links its own section is a cycle, as in the resolver.
+ *
+ * Returns `{ instances, scenes, diagnostics }`: `instances` in visiting order, each
+ * `{ path, id, link, parent, depth, title, scenes, details, exits, inputs }` (`scenes` and
+ * `details` the member paths, `exits` name -> path in the host's coordinates); `scenes` every
+ * member scene path that is not itself an instance; `diagnostics` (story-diagnostics.mjs
+ * `SECTION_CODES`):
+ * - L-501 an owned section of this story whose members are not one connected set;
+ * - L-502 a required input empty ("instance incomplete"), L-503 an undeclared or ill-typed one;
+ * - L-504 (warn) an instance that is a stop of a route or enclosing section whose completion
+ *   exit leads elsewhere: Continue follows the sequence, the exit applies only off it (owner
+ *   decision 2026-11-06), so this is a warning, not a refusal;
+ * - L-314 an instance nested deeper than SECTION_DEPTH_BUDGET levels, L-312 a link cycle with
+ *   its path.
+ * A diagnostic about a nested instance carries the line and id of the top-level instance it is
+ * reached through, and names the full path in its message. Pure, synchronous, no I/O.
+ *
+ * `loadStory(ref)` may also answer `{ restricted: true, sections }` for a story the reader may
+ * not read (DG-294 UI state "reference cycle"): `sections[id]` lists the linked members
+ * `{ id, link }` of its owned section `id`, nothing else of it. Such a source is followed only to
+ * find a cycle through it: everything below it is hidden, so no instance, scene, input or
+ * route diagnostic comes from it, and a cycle found there is the fixed L-312 sentence "… forms a
+ * cycle through a part you cannot read", naming only the instance path the reader may read
+ * (the restricted instance's own, written in a source they read). Nesting beyond the budget
+ * below a restricted source is not reported (its reader's session shows the placeholder there).
+ */
+export function compileStorySections(text, { self = null, loadStory } = {}) {
+  const diagnostics = [];
+  const instances = [];
+  const scenes = [];
+  const report = (code, message, at) =>
+    diagnostics.push(sectionDiagnostic(code, message, at));
+  const root = compileStory(text, parsePresentation(text).slides).story;
+  if (!root) return { instances, scenes, diagnostics };
+  const sources = new Map();
+  const sourceOf = (ref) => {
+    if (!sources.has(ref)) {
+      const source = typeof loadStory === "function" ? loadStory(ref) : null;
+      sources.set(
+        ref,
+        typeof source === "string"
+          ? compileStory(source, parsePresentation(source).slides).story
+          : source?.restricted === true
+            ? { restricted: true, sections: source.sections ?? {} }
+            : null,
+      );
+    }
+    return sources.get(ref);
+  };
+  const linkedOf = (story, id) =>
+    story.sections.find((s) => s.kind === "linked" && s.id === id) ?? null;
+
+  // L-501: the members of an owned section are one connected set (the continuation joins its
+  // scenes in order; connections and a linked member's exits join the rest).
+  for (const section of root.sections) {
+    if (section.kind !== "owned" || !section.id) continue;
+    const members = [...new Set([...section.scenes, ...section.details])];
+    if (members.length < 2) continue;
+    const parent = new Map(members.map((id) => [id, id]));
+    const find = (id) => {
+      while (parent.get(id) !== id) id = parent.get(id);
+      return id;
+    };
+    const union = (a, b) => {
+      if (parent.has(a) && parent.has(b)) parent.set(find(a), find(b));
+    };
+    section.scenes.forEach((id, index) => {
+      if (index) union(section.scenes[index - 1], id);
+    });
+    for (const c of root.connections) if (c.from && c.to) union(c.from, c.to);
+    for (const id of members)
+      for (const exit of linkedOf(root, id)?.exits ?? []) union(id, exit.to);
+    const main = find(members[0]);
+    const islands = new Map();
+    for (const id of members) {
+      const group = find(id);
+      if (group === main) continue;
+      if (!islands.has(group)) islands.set(group, []);
+      islands.get(group).push(id);
+    }
+    if (islands.size) {
+      const named = [...islands.values()].map((ids) => ids.join(", "));
+      report(
+        "L-501",
+        `Section ${section.id} is not one connected set: ${named.join("; ")} ${
+          [...islands.values()].flat().length === 1 ? "is" : "are"
+        } linked to none of the rest.`,
+        { line: section.line, sectionId: section.id },
+      );
+    }
+  }
+
+  // L-504: an instance on a sequence whose completion exit leads somewhere other than the next stop.
+  const checkSequence = (story, list, prefix, where, at) =>
+    list.forEach((id, index) => {
+      const def = linkedOf(story, id);
+      const done = def?.exits.find((e) => e.name === STORY_COMPLETION_EXIT);
+      if (!done) return;
+      const next = list[index + 1] ?? null;
+      if (done.to === next) return;
+      const path = joinPath(prefix, id);
+      report(
+        "L-504",
+        `Section instance ${path} is a stop of ${where}, which continues to ${
+          next === null ? "its end" : joinPath(prefix, next)
+        }, but its ${STORY_COMPLETION_EXIT} exit leads to ${joinPath(prefix, done.to)}. Continue follows ${where}; the exit applies only when the instance is reached off it.`,
+        at ?? { line: def.line, sectionId: def.id },
+      );
+    });
+
+  const checkInputs = (def, section, link, path, at) => {
+    const given = def.inputs ?? {};
+    const schema = section.inputSchema ?? [];
+    for (const input of schema) {
+      const value = given[input.name];
+      const field = input.label
+        ? `${input.name} (“${input.label}”)`
+        : input.name;
+      if (
+        value === undefined ||
+        value === null ||
+        (typeof value === "string" && !value.trim())
+      ) {
+        if (input.required)
+          report(
+            "L-502",
+            `Section instance ${path} is incomplete: input ${field} is required and empty.`,
+            at,
+          );
+        continue;
+      }
+      if (input.type === "text" && typeof value !== "string")
+        report(
+          "L-503",
+          `Section instance ${path}: input ${field} must be text.`,
+          at,
+        );
+      if (
+        input.type === "asset" &&
+        !(typeof value === "string" && ASSET_INPUT.test(value))
+      )
+        report(
+          "L-503",
+          `Section instance ${path}: input ${field} must be an asset reference (ws/…).`,
+          at,
+        );
+    }
+    for (const name of Object.keys(given))
+      if (!schema.some((input) => input.name === name))
+        report(
+          "L-503",
+          `Section instance ${path} sets input ${name}, which ${link} does not declare.`,
+          at,
+        );
+  };
+
+  // An instance path is built once: a nested instance a source lists as both member and
+  // detail gives one instance and one set of diagnostics (the resolver keys sections by path).
+  const visited = new Set();
+  // `hidden` (null, or the path of the restricted instance the walk is below): see above.
+  const hiddenCycles = new Set();
+  const instantiate = (def, parentPath, chain, at, hidden = null) => {
+    if (!def.id || typeof def.link !== "string") return;
+    const path = joinPath(parentPath, def.id);
+    if (visited.has(path)) return;
+    visited.add(path);
+    const [ref, sectionId] = def.link.split("#");
+    if (chain.includes(ref)) {
+      if (hidden === null)
+        report(
+          "L-312",
+          `Section instance ${path} links ${ref}, which is already on its link path: ${[...chain, ref].join(" → ")}.`,
+          at,
+        );
+      else if (!hiddenCycles.has(hidden)) {
+        hiddenCycles.add(hidden);
+        report(
+          "L-312",
+          `Section instance ${hidden} forms a cycle through a part you cannot read.`,
+          at,
+        );
+      }
+      return;
+    }
+    const depth = path.split("/").length;
+    if (depth > SECTION_DEPTH_BUDGET) {
+      if (hidden === null)
+        report(
+          "L-314",
+          `Section instance ${path} is nested ${depth} levels deep; shared sections nest at most ${SECTION_DEPTH_BUDGET} levels.`,
+          at,
+        );
+      return;
+    }
+    const source = sourceOf(ref);
+    if (source?.restricted === true || (source && hidden !== null)) {
+      // Followed for a cycle only; nothing of it is reported or instantiated.
+      const below = hidden ?? path;
+      const nested = source.restricted
+        ? (source.sections[sectionId] ?? [])
+        : (() => {
+            const own = source.sections.find(
+              (s) => s.kind === "owned" && s.id === sectionId,
+            );
+            return own
+              ? [...own.scenes, ...own.details]
+                  .map((id) => linkedOf(source, id))
+                  .filter(Boolean)
+              : [];
+          })();
+      for (const inner of nested)
+        if (inner && typeof inner.id === "string")
+          instantiate(inner, path, [...chain, ref], at, below);
+      return;
+    }
+    const section = source?.sections.find(
+      (s) => s.kind === "owned" && s.id === sectionId,
+    );
+    if (!section) return;
+    checkInputs(def, section, def.link, path, at);
+    const instance = {
+      path,
+      id: def.id,
+      link: def.link,
+      parent: parentPath || null,
+      depth,
+      title: def.title ?? section.title,
+      scenes: [],
+      details: [],
+      exits: Object.fromEntries(
+        def.exits.map((exit) => [exit.name, joinPath(parentPath, exit.to)]),
+      ),
+      inputs: def.inputs ?? {},
+    };
+    instances.push(instance);
+    const inner = [...chain, ref];
+    for (const [list, out] of [
+      [section.scenes, instance.scenes],
+      [section.details, instance.details],
+    ])
+      for (const id of list) {
+        out.push(joinPath(path, id));
+        const nested = linkedOf(source, id);
+        if (nested) instantiate(nested, path, inner, at);
+        else scenes.push(joinPath(path, id));
+      }
+    checkSequence(source, section.scenes, path, `section ${path}`, at);
+  };
+
+  for (const route of root.routes)
+    checkSequence(root, route.stops, "", `route ${route.id ?? route.title}`);
+  for (const section of root.sections)
+    if (section.kind === "owned")
+      checkSequence(root, section.scenes, "", `section ${section.id}`);
+  const chain = self === null ? [] : [String(self)];
+  for (const def of root.sections)
+    if (def.kind === "linked")
+      instantiate(def, "", chain, { line: def.line, sectionId: def.id });
+  return { instances, scenes, diagnostics };
+}

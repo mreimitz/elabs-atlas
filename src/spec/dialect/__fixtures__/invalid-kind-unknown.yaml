@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequense
+nodes:
+  - id: api
+# expect: not-in-enum @ 3:7
+# expect-suggestion: not-in-enum @ 3:7 = sequence

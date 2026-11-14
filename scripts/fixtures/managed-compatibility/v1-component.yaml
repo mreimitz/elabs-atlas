@@ -1,0 +1,10 @@
+# Synthetic v1 reusable component with an extension point.
+diagram: "1"
+title: Reusable component
+component:
+  state: draft
+  description: Synthetic component
+  extensionPoints:
+    - {id: sources, max: 4}
+nodes:
+  - {id: hub, title: Hub}

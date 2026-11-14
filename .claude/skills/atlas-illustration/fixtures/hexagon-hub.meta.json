@@ -1,0 +1,68 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A hub with four cards",
+  "family": "fixture",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 418,
+    "height": 290
+  },
+  "viewBox": [-17, -17, 418, 290],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/hexagon-hub.mjs",
+  "slots": {
+    "accent": ["hub"]
+  },
+  "hover": {
+    "tint": ["hub", "sources", "apps", "catalog", "governance"]
+  },
+  "parts": [
+    {
+      "id": "hub",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "sources",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "apps",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "catalog",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "governance",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "to-sources",
+      "role": "connector"
+    },
+    {
+      "id": "to-apps",
+      "role": "connector"
+    },
+    {
+      "id": "to-catalog",
+      "role": "connector"
+    },
+    {
+      "id": "to-governance",
+      "role": "connector"
+    }
+  ]
+}

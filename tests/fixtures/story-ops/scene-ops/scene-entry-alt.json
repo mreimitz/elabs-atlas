@@ -1,0 +1,15 @@
+{
+  "description": "Change an image scene's alt text.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneEntry",
+      "id": "sc-detail",
+      "alt": "Lineage from three sources to the chart"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-entry-alt.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

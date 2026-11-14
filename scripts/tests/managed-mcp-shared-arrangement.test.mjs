@@ -1,0 +1,211 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { MCP_SERVER_VERSION } from "../../server/managed/mcp/protocol.mjs";
+import { SHARED_ARRANGEMENT_BODY_BYTES } from "../../server/managed/routes/shared-arrangement.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import managedContract from "../../schema/managed-api.v1.json" with { type: "json" };
+
+/**
+ * DG-300: the Shared with me arrangement tools are thin wrappers over the
+ * route adapter (`dependencies.sharedArrangement`): each passes exactly the
+ * key's person and the route's input, maps errors as the routes, and there
+ * is no tool that removes a shared item.
+ */
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ETAG = `"${"a".repeat(43)}"`;
+const ACTOR = Object.freeze({ id: ID(100) });
+
+function fakeArrangement(overrides = {}) {
+  const calls = [];
+  const method = (name, value) => async (argument) => {
+    calls.push([name, argument]);
+    if (overrides[name]) return overrides[name](argument);
+    return structuredClone(value);
+  };
+  const arrangement = {
+    listFolders: method("listFolders", {
+      items: [{ id: ID(70), parentId: null, name: "Mine", etag: ETAG }],
+    }),
+    createFolder: method("createFolder", {
+      value: { id: ID(70), name: "Mine", etag: ETAG },
+      etag: ETAG,
+    }),
+    updateFolder: method("updateFolder", {
+      value: { id: ID(70), name: "Ours", etag: ETAG },
+      etag: ETAG,
+    }),
+    deleteFolder: method("deleteFolder", {}),
+    moveItem: method("moveItem", {
+      area: "top",
+      sharedWithEveryone: false,
+    }),
+  };
+  return { arrangement, calls };
+}
+const toolsWith = (sharedArrangement) =>
+  new Map(
+    createManagedTools({ sharedArrangement }).map((tool) => [tool.name, tool]),
+  );
+const SHARED_TOOLS = [
+  "shared_folders",
+  "shared_folder_create",
+  "shared_folder_update",
+  "shared_folder_delete",
+  "shared_item_move",
+];
+
+test("the arrangement tools are offered only with the adapter, and none removes an item", () => {
+  assert.deepEqual(
+    [...toolsWith(undefined).keys()].filter((n) => SHARED_TOOLS.includes(n)),
+    [],
+  );
+  const tools = toolsWith(fakeArrangement().arrangement);
+  for (const name of SHARED_TOOLS) assert.ok(tools.has(name), name);
+  // Nothing that removes, hides or deletes a shared item: the only delete is
+  // of the person's own folder.
+  assert.deepEqual(
+    [...tools.keys()].filter(
+      (name) =>
+        name.startsWith("shared_") && /remove|hide|delete|trash/.test(name),
+    ),
+    ["shared_folder_delete"],
+  );
+  assert.deepEqual(
+    Object.keys(tools.get("shared_item_move").inputSchema.properties).sort(),
+    ["area", "folderId", "itemId", "kind"],
+  );
+  assert.deepEqual(
+    tools.get("shared_item_move").inputSchema.properties.area.enum,
+    ["top", "everyone", "folder"],
+  );
+  assert.equal(tools.get("shared_folders").write, false);
+  for (const name of SHARED_TOOLS.slice(1))
+    assert.equal(tools.get(name).write, true, name);
+  assert.equal(
+    tools.get("shared_folder_delete").annotations.destructiveHint,
+    true,
+  );
+  // Bodies are bounded by the routes' limit (the DELETE route takes none).
+  assert.ok(
+    tools.get("shared_folder_create").maxBodyBytes >
+      SHARED_ARRANGEMENT_BODY_BYTES,
+  );
+  assert.ok(
+    tools.get("shared_folder_delete").maxBodyBytes <
+      tools.get("shared_folder_create").maxBodyBytes,
+  );
+  // shared_list describes the placement only when the arrangement is composed.
+  const list = createManagedTools({
+    sharedArrangement: fakeArrangement().arrangement,
+  }).find((tool) => tool.name === "shared_list");
+  assert.match(list.description, /sharedPlacement/);
+  assert.doesNotMatch(
+    createManagedTools({}).find((tool) => tool.name === "shared_list")
+      .description,
+    /sharedPlacement/,
+  );
+});
+
+test("each tool passes the key's person and exactly the route's input", async () => {
+  const { arrangement, calls } = fakeArrangement();
+  const tools = toolsWith(arrangement);
+  const run = (name, args) => tools.get(name).run({ actor: ACTOR, args });
+
+  assert.deepEqual(await run("shared_folders", {}), {
+    items: [{ id: ID(70), parentId: null, name: "Mine", etag: ETAG }],
+  });
+  assert.deepEqual(
+    await run("shared_folder_create", { name: "Mine", parentId: null }),
+    { folder: { id: ID(70), name: "Mine", etag: ETAG }, etag: ETAG },
+  );
+  await run("shared_folder_update", {
+    folderId: ID(70),
+    etag: ETAG,
+    name: "Ours",
+  });
+  await run("shared_folder_update", {
+    folderId: ID(70),
+    etag: ETAG,
+    parentId: null,
+  });
+  assert.deepEqual(
+    await run("shared_folder_delete", { folderId: ID(70), etag: ETAG }),
+    { folderId: ID(70), deleted: true },
+  );
+  assert.deepEqual(
+    await run("shared_item_move", {
+      itemId: ID(1),
+      kind: "folder",
+      area: "folder",
+      folderId: ID(70),
+    }),
+    { area: "top", sharedWithEveryone: false },
+  );
+  await run("shared_item_move", { itemId: ID(1), kind: "folder", area: "top" });
+  assert.deepEqual(calls, [
+    ["listFolders", { actor: ACTOR }],
+    ["createFolder", { actor: ACTOR, input: { name: "Mine", parentId: null } }],
+    [
+      "updateFolder",
+      {
+        actor: ACTOR,
+        folderId: ID(70),
+        input: { name: "Ours" },
+        ifMatch: ETAG,
+      },
+    ],
+    [
+      "updateFolder",
+      {
+        actor: ACTOR,
+        folderId: ID(70),
+        input: { parentId: null },
+        ifMatch: ETAG,
+      },
+    ],
+    ["deleteFolder", { actor: ACTOR, folderId: ID(70), ifMatch: ETAG }],
+    [
+      "moveItem",
+      {
+        actor: ACTOR,
+        itemId: ID(1),
+        input: { kind: "folder", area: "folder", folderId: ID(70) },
+      },
+    ],
+    [
+      "moveItem",
+      { actor: ACTOR, itemId: ID(1), input: { kind: "folder", area: "top" } },
+    ],
+  ]);
+});
+
+test("refusals map as the routes': another person's folder is not-found", () => {
+  const tools = toolsWith(fakeArrangement().arrangement);
+  for (const name of SHARED_TOOLS) {
+    const mapped = tools.get(name).mapError(new StoreError("not-found"));
+    assert.equal(mapped.status, 404, name);
+    assert.equal(mapped.code, "not-found", name);
+  }
+  const stale = tools
+    .get("shared_folder_update")
+    .mapError(new StoreError("precondition-failed"));
+  assert.equal(stale.status, 412);
+});
+
+test("the contract lists the tools, their operations and version 3.3.0", () => {
+  const mcp = managedContract["x-managed-mcp"];
+  assert.equal(MCP_SERVER_VERSION, "3.3.0");
+  assert.equal(mcp.serverInfo.version, MCP_SERVER_VERSION);
+  const byName = new Map(mcp.tools.map((entry) => [entry.name, entry]));
+  assert.deepEqual(byName.get("shared_item_move").operations, [
+    "moveSharedItem",
+  ]);
+  assert.deepEqual(byName.get("shared_folder_delete").operations, [
+    "deleteSharedArrangementFolder",
+  ]);
+  for (const name of SHARED_TOOLS) {
+    assert.ok(byName.has(name), name);
+    assert.match(byName.get(name).authorization, /not-found/);
+  }
+});

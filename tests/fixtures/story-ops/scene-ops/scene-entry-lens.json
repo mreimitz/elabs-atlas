@@ -1,0 +1,15 @@
+{
+  "description": "Open a diagram scene in the visual lens: only the lens value changes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneEntry",
+      "id": "sc-arch",
+      "lens": "visual"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-entry-lens.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

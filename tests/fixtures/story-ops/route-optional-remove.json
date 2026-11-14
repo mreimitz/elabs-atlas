@@ -1,0 +1,20 @@
+{
+  "description": "Removing an optional stop from a route drops it from the route's optional list too.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "markStopOptional",
+      "route": "rt-tech",
+      "stop": "sc-demo"
+    },
+    {
+      "op": "removeStop",
+      "route": "rt-tech",
+      "stop": "sc-demo"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/route-optional-remove.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "not-on-route"
+}

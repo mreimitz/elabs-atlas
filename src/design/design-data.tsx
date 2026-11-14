@@ -1,0 +1,109 @@
+/**
+ * DG-325: the data every Design read screen draws, behind one context so the approved DG-322
+ * screens stay the screens and only their source changes. The prototype harness keeps the
+ * fixtures (the default value); hosted Atlas provides what `design-source.ts` reads from the
+ * Design area, its documents and the catalog's artwork.
+ */
+import { createContext, useContext } from "react";
+import {
+  ARTWORK,
+  DESIGN_OWNERS,
+  DOCUMENT_DESIGNS,
+  PEOPLE,
+  PROPOSALS,
+  STORY_DESIGNS,
+  THEMES,
+  THEME_SUMMARIES,
+  type ArtworkPiece,
+  type DesignProposal,
+  type DocumentDesignSummary,
+  type Person,
+  type StoryDesignSummary,
+  type ThemeSummary,
+} from "./design-fixtures";
+import type { ThemeLayer } from "./design-model";
+
+/** The surfaces whose entries a design owner changes (Artwork lives inside each theme). */
+export type DesignSectionKey = "themes" | "stories" | "documents";
+
+export interface DesignData {
+  /** Every theme layer, the shipped base first; resolution walks `extends` through them. */
+  themes: readonly ThemeLayer[];
+  themeSummaries: readonly ThemeSummary[];
+  artwork: readonly ArtworkPiece[];
+  storyDesigns: readonly StoryDesignSummary[];
+  documentDesigns: readonly DocumentDesignSummary[];
+  /** The named design owners and what each owns, for the restricted notice. */
+  owners: readonly { person: Person; scope: string }[];
+  proposals: readonly DesignProposal[];
+  /**
+   * Hosted only: the sections the caller may change (the server's viewer hint). Absent in the
+   * prototype, whose "Looking as" switch decides instead.
+   */
+  changes?: Readonly<Record<DesignSectionKey, boolean>>;
+  /** Hosted only: the caller is an administrator (sets the defaults). */
+  administrator?: boolean;
+  /**
+   * Starts a new draft in a section ("New draft"). The create action shows only when this is
+   * given; the prototype's is the approved DG-322 mock, whose buttons start nothing.
+   */
+  createDraft?: (section: DesignSectionKey) => void;
+  /**
+   * Hosted only (DG-327): starts a brand-new theme ("New theme" on the Themes page). Absent: no
+   * such control, as in the prototype.
+   */
+  createTheme?: () => void;
+  /**
+   * Hosted only (DG-326): whether a draft can start in a section. A draft starts from a published
+   * version, so a section with nothing published has none, and artwork has no drafts at all: the
+   * control is absent rather than a dead end. Absent: everywhere, as in the prototype.
+   */
+  draftable?: (where: DesignSectionKey | "artwork") => boolean;
+  /** Hosted only (DG-326): opens a proposal in Reviews. Absent: the prototype's fixture routes. */
+  reviewProposal?: (proposalId: string) => void;
+  /** Hosted only (DG-326): the waiting proposals did not load; the rest of the area did. */
+  proposalsFailed?: boolean;
+  retryProposals?: () => void;
+  /** Hosted only: makes an entry the default of its kind; resolves once the server agreed. */
+  setDefault?: (section: DesignSectionKey, name: string) => Promise<void>;
+  /**
+   * The conflict state's publisher, per section: who published the version a draft ran into, as
+   * the conflict answer names them. The prototype names its fixture colleagues. Hosted Atlas has
+   * no conflict answer until proposing lands (DG-327, DG-328), and its editors never enter the
+   * conflict state before then; a conflict without a publisher names no one.
+   */
+  conflictBy?: Readonly<Partial<Record<DesignSectionKey, Person>>>;
+}
+
+/** The DG-322 fixtures: the prototype harness and the dev route draw these. */
+export const FIXTURE_DESIGN_DATA: DesignData = {
+  themes: THEMES,
+  themeSummaries: THEME_SUMMARIES,
+  artwork: ARTWORK,
+  storyDesigns: STORY_DESIGNS,
+  documentDesigns: DOCUMENT_DESIGNS,
+  owners: DESIGN_OWNERS,
+  proposals: PROPOSALS,
+  conflictBy: {
+    themes: PEOPLE.dana,
+    stories: PEOPLE.sam,
+    documents: PEOPLE.dana,
+  },
+  createDraft: () => {},
+};
+
+const DataContext = createContext<DesignData>(FIXTURE_DESIGN_DATA);
+
+export const DesignDataProvider = DataContext.Provider;
+
+export function useDesignData(): DesignData {
+  return useContext(DataContext);
+}
+
+/** The label of a theme by name, its name when no layer carries it. */
+export function themeLabelIn(
+  themes: readonly ThemeLayer[],
+  name: string,
+): string {
+  return themes.find((theme) => theme.name === name)?.label ?? name;
+}

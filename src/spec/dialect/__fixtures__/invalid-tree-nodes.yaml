@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+variant: radiall
+nodes:
+  - title: Root
+    expand: true
+    children:
+      - "   "
+      - [a, list]
+      - { description: Nameless }
+      - { id: "bad id", title: Bad }
+      - { title: Rootless, ref: generic/users }
+      - { title: Icon, icon: lucide/usr }
+      - { title: Missing, ref: catalog/generic/userz }
+      - title: Kids
+        children: plain
+      - { title: "  ", description: A blank title reported like a blank entry }
+# expect: not-in-enum @ 4:10
+# expect-suggestion: not-in-enum @ 4:10 = radial
+# expect: unknown-prop @ 7:5
+# expect: bad-node @ 9:9
+# expect: wrong-type @ 10:9
+# expect: missing-prop @ 11:9
+# expect: bad-id @ 12:15
+# expect: bad-ref @ 13:33
+# expect-suggestion: bad-ref @ 13:33 = catalog/generic/users
+# expect: unknown-icon @ 14:30
+# expect-suggestion: unknown-icon @ 14:30 = lucide/user
+# expect: ref-missing @ 15:32
+# expect: wrong-type @ 17:19
+# expect: bad-node @ 18:18

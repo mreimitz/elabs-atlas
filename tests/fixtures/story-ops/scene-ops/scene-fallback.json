@@ -1,0 +1,15 @@
+{
+  "description": "Set an image scene's static fallback.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setSceneFallback",
+      "id": "sc-detail",
+      "fallback": "The lineage chart as a picture"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-ops/scene-fallback.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

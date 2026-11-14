@@ -1,0 +1,700 @@
+import { randomUUID } from "node:crypto";
+import { json, logSafely } from "../http.mjs";
+import { validateAdministrationModel } from "../admin-services.mjs";
+import { defineRoutes } from "./table.mjs";
+import {
+  TransportError,
+  clearedSessionCookies,
+  managedCookies,
+  publicError,
+  singleHeader,
+} from "./transport.mjs";
+import {
+  UUID,
+  conflict,
+  invalid,
+  paginate,
+  parseQuery,
+  queryValue,
+  writeError,
+} from "./domain.mjs";
+import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { PRINCIPAL_SEARCH } from "../principal-search.mjs";
+
+/**
+ * Administration over HTTP (owner decisions 2026-10-04; DG-72, DG-73): the
+ * administration operations of schema/managed-api.v1.json
+ * (docs/managed-platform-contract.md, "Administration"), plus the contract
+ * operation `recoverOwnership`.
+ *
+ * Mounted: `routes/index.mjs` includes `adminRoutes`, and composition sets
+ * `dependencies.admin = adminAdapter({adminServices, folderServices,
+ * pagination, tenantId})` with the same administrator group seam passed to
+ * the admin, folder and read services.
+ *
+ * Nothing here evaluates policy. Order for every route: session cookie (401),
+ * services present (503), for unsafe methods exact Origin plus the
+ * session-bound `X-CSRF-Token` (403 `csrf-invalid`), identity recheck (401 /
+ * 503), then the administrator gate: a non-administrator gets 404
+ * `not-found` for every administration request, decided before any path
+ * parameter, query, header or body is examined, and identical to the answer
+ * an administrator gets for an unknown person. Then canonical UUID path
+ * parameters, strict query, `Idempotency-Key` refused, `If-Match` rules,
+ * JSON body, and the service, which decides again in its own transaction.
+ */
+export const ADMIN_BODY_BYTES = Object.freeze({
+  // {"reason": ≤500 code points}, fully \u-escaped at most ~3 KiB.
+  suspension: 8 * 1024,
+  // {"granted": true|false}
+  administrator: 1024,
+  // RecoveryRequest: reason and ticket up to 4,096 characters each.
+  recovery: 64 * 1024,
+  // InvitationRequest: {"person":{type,tenantId,objectId}}.
+  invitation: 1024,
+  // DG-198 BulkSuspensionRequest: the reason plus 50 {subjectId, etag}
+  // entries (~100 bytes each, at most ~600 fully \u-escaped).
+  bulkSuspension: 64 * 1024,
+  // DG-198 BulkSignOutRequest: 50 subject IDs.
+  bulkSignOut: 16 * 1024,
+  // DG-325 DesignDefaultRequest: {"kind": …, "name": ≤64 characters}.
+  designDefault: 1024,
+});
+/**
+ * DG-130 invitation and DG-198 bulk methods, present when the admin services
+ * provide them; absent ones make their routes answer 503.
+ */
+const OPTIONAL_METHODS = Object.freeze([
+  "searchDirectory",
+  "invite",
+  "cancelInvitation",
+  // Owner decision 2026-10-11: delegated Mail.Send from the admin's mailbox.
+  "sendInvitationEmail",
+  // DG-198 bulk actions (owner decision 2026-10-24).
+  "bulkSuspend",
+  "bulkSignOut",
+]);
+
+const ADAPTER_METHODS = Object.freeze([
+  "gate",
+  "listUsers",
+  "getUser",
+  "suspend",
+  "unsuspend",
+  "signOut",
+  "setAdministrator",
+  "listOrphanedFolders",
+  "recoverOwnership",
+]);
+
+/**
+ * Transport-facing administration adapter.
+ *
+ * - `adminServices`: `createAdminServices(...)`.
+ * - `folderServices`: `createFolderServices(...)` (orphan listing and the
+ *   existing orphan-owner recovery), built with the same administrator
+ *   group seam.
+ * - `pagination`, `tenantId`: the read adapter's public cursor pagination.
+ * - `starterContentServices` (optional): `createStarterContentServices(...)`
+ *   (DG-109 step 2b); without it the starter content routes answer 503.
+ */
+export function adminAdapter({
+  adminServices,
+  folderServices,
+  pagination,
+  tenantId,
+  starterContentServices,
+  designDefaultServices,
+} = {}) {
+  if (
+    ![
+      "gate",
+      "listUsers",
+      "getUser",
+      "suspend",
+      "unsuspend",
+      "signOut",
+      "setAdministrator",
+    ].every((name) => typeof adminServices?.[name] === "function") ||
+    typeof folderServices?.listOrphanedFolders !== "function" ||
+    typeof folderServices?.reassignOrphanOwner !== "function" ||
+    typeof pagination?.begin !== "function" ||
+    typeof pagination?.page !== "function" ||
+    typeof tenantId !== "string" ||
+    !tenantId ||
+    (starterContentServices !== undefined &&
+      (typeof starterContentServices?.status !== "function" ||
+        typeof starterContentServices?.batch !== "function")) ||
+    (designDefaultServices !== undefined &&
+      typeof designDefaultServices?.setDefault !== "function")
+  )
+    throw new Error("Invalid managed administration adapter configuration.");
+  return Object.freeze({
+    tenantId,
+    pagination,
+    gate: ({ actor }) => adminServices.gate({ actor }),
+    listUsers: ({ actor, status, position, limit }) =>
+      adminServices.listUsers({ actor, status, position, limit }),
+    getUser: ({ actor, subjectId }) =>
+      adminServices.getUser({ actor, subjectId }),
+    suspend: ({ actor, subjectId, input, ifMatch, requestId }) =>
+      adminServices.suspend({ actor, subjectId, input, ifMatch, requestId }),
+    unsuspend: ({ actor, subjectId, ifMatch, requestId }) =>
+      adminServices.unsuspend({ actor, subjectId, ifMatch, requestId }),
+    signOut: ({ actor, subjectId, requestId }) =>
+      adminServices.signOut({ actor, subjectId, requestId }),
+    setAdministrator: ({ actor, subjectId, input, ifMatch, requestId }) =>
+      adminServices.setAdministrator({
+        actor,
+        subjectId,
+        input,
+        ifMatch,
+        requestId,
+      }),
+    listOrphanedFolders: ({ actor, position, limit }) =>
+      folderServices.listOrphanedFolders({ actor, position, limit }),
+    recoverOwnership: ({ actor, folderId, input, ifMatch, requestId }) =>
+      folderServices.reassignOrphanOwner({
+        actor,
+        folderId,
+        input,
+        ifMatch,
+        requestId,
+      }),
+    // DG-130: absent methods make their routes answer 503.
+    ...Object.fromEntries(
+      OPTIONAL_METHODS.filter(
+        (name) => typeof adminServices[name] === "function",
+      ).map((name) => [name, (input) => adminServices[name](input)]),
+    ),
+    ...(starterContentServices
+      ? {
+          starterContent: ({ actor }) =>
+            starterContentServices.status({ actor }),
+          // One batch of the run within this request; `more` when starters are left.
+          addStarterContent: ({ actor, requestId }) =>
+            starterContentServices.batch({ actor, requestId }),
+        }
+      : {}),
+    // DG-325: absent, the design default route answers 503.
+    ...(designDefaultServices
+      ? {
+          setDesignDefault: ({ actor, input, requestId }) =>
+            designDefaultServices.setDefault({ actor, input, requestId }),
+        }
+      : {}),
+  });
+}
+
+const anonymous = () =>
+  new TransportError(
+    401,
+    "authentication-required",
+    "Authentication is required.",
+  );
+const unavailable = () =>
+  new TransportError(
+    503,
+    "service-unavailable",
+    "Managed services are unavailable.",
+  );
+
+/**
+ * Command failures as for other commands (`writeError`): 404 unknown or
+ * not an administrator, 409 a refused administration rule or concurrent
+ * change, 412/428 If-Match, 400 invalid input. A refused administration
+ * rule is 409, never 403: the service's `forbidden` (recovery's
+ * self-assignment) maps to 409 like the other rules (self-suspension,
+ * self-grant, last administrator). 403 remains only for `csrf-invalid`, a
+ * wrong Origin or X-CSRF-Token on an unsafe route, refused by `adminRoute`
+ * before any service runs, and for `consent-required` from the invitation
+ * email (owner decision 2026-10-11): Microsoft has not allowed Atlas to send
+ * email for this administrator, who must sign in again with
+ * `/api/auth/login?consent=mail`.
+ */
+export function adminError(error) {
+  if (error?.name === "StoreError" && error.code === "forbidden")
+    return conflict();
+  return writeError(error);
+}
+
+function adminRoute(
+  {
+    unsafe = false,
+    ifMatch = "forbidden",
+    body = false,
+    status = 200,
+    query = {},
+    methods = [],
+  },
+  run,
+) {
+  if (!["required", "forbidden"].includes(ifMatch))
+    throw new Error("Invalid administration precondition mode.");
+  return async ({
+    req,
+    res,
+    params = {},
+    dependencies,
+    requestId,
+    bodyLimit,
+    logger,
+  }) => {
+    const cookies = managedCookies(req);
+    if (!cookies.session) throw anonymous();
+    const identity = dependencies?.identity,
+      admin = dependencies?.admin;
+    if (
+      typeof identity?.authenticate !== "function" ||
+      (unsafe && typeof identity?.authenticateUnsafe !== "function") ||
+      !admin ||
+      [...ADAPTER_METHODS, ...methods].some(
+        (name) => typeof admin[name] !== "function",
+      ) ||
+      (body && !Number.isSafeInteger(bodyLimit))
+    )
+      throw unavailable();
+    try {
+      const actor = unsafe
+        ? await identity.authenticateUnsafe({
+            origin: singleHeader(req, "origin"),
+            sessionToken: cookies.session,
+            csrfToken: singleHeader(req, "x-csrf-token"),
+          })
+        : await identity.authenticate({ sessionToken: cookies.session });
+      await admin.gate({ actor });
+      for (const value of Object.values(params))
+        if (!UUID.test(value)) throw invalid();
+      const parsed = parseQuery(req.url, query);
+      let precondition, input;
+      if (unsafe) {
+        if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+        precondition = singleHeader(req, "if-match");
+        if (ifMatch === "forbidden" && precondition !== undefined)
+          throw invalid();
+        if (ifMatch === "required" && precondition === undefined)
+          throw writeError({
+            name: "StoreError",
+            code: "precondition-required",
+          });
+        if (body) {
+          requireJsonContentType(req);
+          input = await readJsonBody(req, bodyLimit);
+        }
+      }
+      // Audit request IDs are server-generated, never the client's.
+      const auditRequestId = unsafe ? randomUUID() : undefined;
+      const result = await run({
+        actor,
+        params,
+        query: parsed,
+        input,
+        ifMatch: precondition,
+        requestId: auditRequestId,
+        admin,
+      });
+      if (unsafe && logger)
+        logSafely(logger, {
+          event: "command-audited",
+          requestId,
+          auditRequestId,
+        });
+      if (result.etag) res.setHeader("ETag", result.etag);
+      json(req, res, result.status ?? status, result.body);
+    } catch (error) {
+      const mapped = adminError(error);
+      // As everywhere: clear cookies only after a definitive 401.
+      if (publicError(mapped).status === 401)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      throw mapped;
+    }
+  };
+}
+
+/**
+ * GET /api/v1/admin/users?cursor&limit&status → AdminUserPage. `status`
+ * `invited` (DG-198) lists pending invitations: an active invitation, not
+ * suspended, never signed in.
+ */
+const listUsers = adminRoute(
+  {
+    query: {
+      cursor: queryValue.cursor,
+      limit: queryValue.limit,
+      status: queryValue.oneOf("active", "suspended", "invited", "all"),
+    },
+  },
+  async ({ actor, query, admin }) => {
+    const filters = { status: query.status ?? "all" };
+    return {
+      body: validateAdministrationModel(
+        "AdminUserPage",
+        await paginate({
+          actor,
+          reads: admin,
+          purpose: "admin.users.list",
+          filters,
+          query,
+          list: ({ position, limit }) =>
+            admin.listUsers({
+              actor,
+              status: filters.status,
+              position,
+              limit,
+            }),
+        }),
+      ),
+    };
+  },
+);
+
+/** GET /api/v1/admin/users/{subjectId} → AdminUser + ETag. */
+const getUser = adminRoute({}, async ({ actor, params, admin }) => {
+  const { value, etag } = await admin.getUser({
+    actor,
+    subjectId: params.subjectId,
+  });
+  return { body: value, etag };
+});
+
+/** POST /api/v1/admin/users/{subjectId}/suspension {reason} + If-Match. */
+const suspend = adminRoute(
+  { unsafe: true, ifMatch: "required", body: true },
+  async ({ actor, params, input, ifMatch, requestId, admin }) => {
+    const { value, etag } = await admin.suspend({
+      actor,
+      subjectId: params.subjectId,
+      input,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/** DELETE /api/v1/admin/users/{subjectId}/suspension + If-Match (no body). */
+const unsuspend = adminRoute(
+  { unsafe: true, ifMatch: "required" },
+  async ({ actor, params, ifMatch, requestId, admin }) => {
+    const { value, etag } = await admin.unsuspend({
+      actor,
+      subjectId: params.subjectId,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/** POST /api/v1/admin/users/{subjectId}/sign-out (no body, no If-Match). */
+const signOut = adminRoute(
+  { unsafe: true },
+  async ({ actor, params, requestId, admin }) => {
+    const { value } = await admin.signOut({
+      actor,
+      subjectId: params.subjectId,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/** PUT /api/v1/admin/users/{subjectId}/administrator {granted} + If-Match. */
+const setAdministrator = adminRoute(
+  { unsafe: true, ifMatch: "required", body: true },
+  async ({ actor, params, input, ifMatch, requestId, admin }) => {
+    const { value, etag } = await admin.setAdministrator({
+      actor,
+      subjectId: params.subjectId,
+      input,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+const directoryLimit = (value) => {
+  if (!/^[1-9][0-9]?$/.test(value) || Number(value) > PRINCIPAL_SEARCH.maxLimit)
+    throw invalid();
+  return Number(value);
+};
+/**
+ * GET /api/v1/admin/directory?query&limit → AdminDirectoryPage (DG-130):
+ * enabled members of the tenant by name or mail. `query` is required and
+ * trimmed to 2–100 code points; `limit` is 1–25 (default 10). One page, no
+ * cursor. 429 `capacity-exceeded` under the people-search limit; 503 when
+ * principal search is not enabled or the directory is unavailable.
+ */
+const searchDirectory = adminRoute(
+  {
+    methods: ["searchDirectory"],
+    query: { query: (value) => value, limit: directoryLimit },
+  },
+  async ({ actor, query, admin }) => {
+    if (query.query === undefined) throw invalid();
+    const { value } = await admin.searchDirectory({
+      actor,
+      query: query.query,
+      limit: query.limit ?? PRINCIPAL_SEARCH.defaultLimit,
+    });
+    return { body: validateAdministrationModel("AdminDirectoryPage", value) };
+  },
+);
+
+/** POST /api/v1/admin/invitations {person} (no If-Match) → 201 AdminUser + ETag. */
+const invite = adminRoute(
+  { unsafe: true, body: true, status: 201, methods: ["invite"] },
+  async ({ actor, input, requestId, admin }) => {
+    const { value, etag } = await admin.invite({ actor, input, requestId });
+    return { body: value, etag, status: 201 };
+  },
+);
+
+/** DELETE /api/v1/admin/users/{subjectId}/invitation + If-Match (no body). */
+const cancelInvitation = adminRoute(
+  { unsafe: true, ifMatch: "required", methods: ["cancelInvitation"] },
+  async ({ actor, params, ifMatch, requestId, admin }) => {
+    const { value, etag } = await admin.cancelInvitation({
+      actor,
+      subjectId: params.subjectId,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/**
+ * POST /api/v1/admin/users/{subjectId}/invitation/email (no body, no
+ * If-Match) → InvitationEmailResult. Owner decision 2026-10-11.
+ */
+const sendInvitationEmail = adminRoute(
+  { unsafe: true, methods: ["sendInvitationEmail"] },
+  async ({ actor, params, requestId, admin }) => {
+    const { value } = await admin.sendInvitationEmail({
+      actor,
+      subjectId: params.subjectId,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/**
+ * POST /api/v1/admin/bulk/suspension {reason, people:[{subjectId, etag}]}
+ * (no If-Match header: each person's ETag is in the body) →
+ * BulkSuspensionResult (DG-198). All or nothing.
+ */
+const bulkSuspend = adminRoute(
+  { unsafe: true, body: true, methods: ["bulkSuspend"] },
+  async ({ actor, input, requestId, admin }) => ({
+    body: (await admin.bulkSuspend({ actor, input, requestId })).value,
+  }),
+);
+
+/**
+ * POST /api/v1/admin/bulk/sign-out {people:[subjectId]} (no If-Match) →
+ * BulkSignOutResult (DG-198). All or nothing.
+ */
+const bulkSignOut = adminRoute(
+  { unsafe: true, body: true, methods: ["bulkSignOut"] },
+  async ({ actor, input, requestId, admin }) => ({
+    body: (await admin.bulkSignOut({ actor, input, requestId })).value,
+  }),
+);
+
+/** GET /api/v1/admin/orphaned-folders?cursor&limit → OrphanedFolderPage. */
+const listOrphanedFolders = adminRoute(
+  { query: { cursor: queryValue.cursor, limit: queryValue.limit } },
+  async ({ actor, query, admin }) => ({
+    body: validateAdministrationModel(
+      "OrphanedFolderPage",
+      await paginate({
+        actor,
+        reads: admin,
+        purpose: "admin.orphans.list",
+        filters: {},
+        query,
+        list: ({ position, limit }) =>
+          admin.listOrphanedFolders({ actor, position, limit }),
+      }),
+    ),
+  }),
+);
+
+/**
+ * POST /api/v1/recovery/{resourceId}/owner: contract `recoverOwnership`
+ * (RecoveryRequest) under the folder If-Match from the orphaned-folder item.
+ * 201 Recovery with the new folder ETag.
+ */
+const recoverOwnership = adminRoute(
+  { unsafe: true, ifMatch: "required", body: true, status: 201 },
+  async ({ actor, params, input, ifMatch, requestId, admin }) => {
+    const { value, etag } = await admin.recoverOwnership({
+      actor,
+      folderId: params.resourceId,
+      input,
+      ifMatch,
+      requestId,
+    });
+    return { body: value, etag };
+  },
+);
+
+/**
+ * GET /api/v1/admin/starter-content → StarterContent (DG-109 step 2b): whether
+ * an administrator may add the starter content (`absent`), resume it
+ * (`incomplete`), or nothing is left to do (`running`, `complete`).
+ */
+const getStarterContent = adminRoute(
+  { methods: ["starterContent"] },
+  async ({ actor, admin }) => ({ body: await admin.starterContent({ actor }) }),
+);
+
+/**
+ * POST /api/v1/admin/starter-content (no body, no If-Match) → StarterContent:
+ * claims the run (add, resume or takeover) as the calling administrator and
+ * publishes one batch of starters within this request. Starters left: 202
+ * `running` with its progress, and the caller sends the next request to
+ * continue (nothing runs on the server in between). Otherwise 200 `complete`,
+ * or `incomplete` when an item could not be published yet. A complete marker
+ * answers 200 `complete` and changes nothing; a batch in progress, or a run
+ * another administrator started whose lease has not ended, is 409 `conflict`.
+ */
+const addStarterContent = adminRoute(
+  { unsafe: true, methods: ["addStarterContent"] },
+  async ({ actor, requestId, admin }) => {
+    const { more, view } = await admin.addStarterContent({
+      actor,
+      requestId,
+    });
+    return { body: view, status: more ? 202 : 200 };
+  },
+);
+
+/**
+ * PUT /api/v1/admin/design-defaults `{kind, name}` (no If-Match) →
+ * DesignDefaults (DG-325): makes the published design of `kind` named `name`
+ * the tenant's default of its kind. 404 for anyone but an administrator; 409
+ * design-not-published when no published design of that kind in the Design area
+ * has the name.
+ */
+const setDesignDefault = adminRoute(
+  { unsafe: true, body: true, methods: ["setDesignDefault"] },
+  async ({ actor, input, requestId, admin }) => ({
+    body: await admin.setDesignDefault({ actor, input, requestId }),
+  }),
+);
+
+/** Administration routes (mounted in routes/index.mjs). */
+export const adminRoutes = defineRoutes([
+  {
+    name: "admin-users-list",
+    method: "GET",
+    path: "/api/v1/admin/users",
+    handler: listUsers,
+  },
+  {
+    name: "admin-users-get",
+    method: "GET",
+    path: "/api/v1/admin/users/{subjectId}",
+    handler: getUser,
+  },
+  {
+    name: "admin-users-suspend",
+    method: "POST",
+    path: "/api/v1/admin/users/{subjectId}/suspension",
+    maxBodyBytes: ADMIN_BODY_BYTES.suspension,
+    handler: suspend,
+  },
+  {
+    name: "admin-users-unsuspend",
+    method: "DELETE",
+    path: "/api/v1/admin/users/{subjectId}/suspension",
+    handler: unsuspend,
+  },
+  {
+    name: "admin-users-sign-out",
+    method: "POST",
+    path: "/api/v1/admin/users/{subjectId}/sign-out",
+    handler: signOut,
+  },
+  {
+    name: "admin-users-administrator",
+    method: "PUT",
+    path: "/api/v1/admin/users/{subjectId}/administrator",
+    maxBodyBytes: ADMIN_BODY_BYTES.administrator,
+    handler: setAdministrator,
+  },
+  {
+    name: "admin-directory-search",
+    method: "GET",
+    path: "/api/v1/admin/directory",
+    handler: searchDirectory,
+  },
+  {
+    name: "admin-invitations-create",
+    method: "POST",
+    path: "/api/v1/admin/invitations",
+    maxBodyBytes: ADMIN_BODY_BYTES.invitation,
+    handler: invite,
+  },
+  {
+    name: "admin-users-uninvite",
+    method: "DELETE",
+    path: "/api/v1/admin/users/{subjectId}/invitation",
+    handler: cancelInvitation,
+  },
+  {
+    name: "admin-users-invitation-email",
+    method: "POST",
+    path: "/api/v1/admin/users/{subjectId}/invitation/email",
+    handler: sendInvitationEmail,
+  },
+  {
+    name: "admin-bulk-suspension",
+    method: "POST",
+    path: "/api/v1/admin/bulk/suspension",
+    maxBodyBytes: ADMIN_BODY_BYTES.bulkSuspension,
+    handler: bulkSuspend,
+  },
+  {
+    name: "admin-bulk-sign-out",
+    method: "POST",
+    path: "/api/v1/admin/bulk/sign-out",
+    maxBodyBytes: ADMIN_BODY_BYTES.bulkSignOut,
+    handler: bulkSignOut,
+  },
+  {
+    name: "admin-orphaned-folders-list",
+    method: "GET",
+    path: "/api/v1/admin/orphaned-folders",
+    handler: listOrphanedFolders,
+  },
+  {
+    name: "admin-starter-content-get",
+    method: "GET",
+    path: "/api/v1/admin/starter-content",
+    handler: getStarterContent,
+  },
+  {
+    name: "admin-starter-content-add",
+    method: "POST",
+    path: "/api/v1/admin/starter-content",
+    handler: addStarterContent,
+  },
+  {
+    name: "admin-design-defaults-set",
+    method: "PUT",
+    path: "/api/v1/admin/design-defaults",
+    maxBodyBytes: ADMIN_BODY_BYTES.designDefault,
+    handler: setDesignDefault,
+  },
+  {
+    name: "recovery-owner",
+    method: "POST",
+    path: "/api/v1/recovery/{resourceId}/owner",
+    maxBodyBytes: ADMIN_BODY_BYTES.recovery,
+    handler: recoverOwnership,
+  },
+]);

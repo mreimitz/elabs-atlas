@@ -1,0 +1,165 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 40,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-mid",
+        "type": "slide",
+        "title": "Between the sections",
+        "line": 43,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 46,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-live",
+        "type": "slide",
+        "title": "Live demo",
+        "line": 49,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-gov-why",
+        "type": "slide",
+        "title": "Why governance",
+        "line": 52,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-gov-how",
+        "type": "slide",
+        "title": "How it works",
+        "line": 55,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-gov",
+        "kind": "owned",
+        "title": "Governance",
+        "line": 7,
+        "link": null,
+        "scenes": [
+          "s-gov-why",
+          "s-gov-how"
+        ],
+        "details": [],
+        "exits": [],
+        "inputs": {},
+        "provenance": "govlib#se-gov"
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-on",
+        "from": "s-open",
+        "to": "in-gov",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 15
+      },
+      {
+        "id": "cn-demo",
+        "from": "s-close",
+        "to": "s-live",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 19
+      },
+      {
+        "id": "cn-gov-live",
+        "from": "s-gov-how",
+        "to": "s-live",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See it live",
+        "estimate": null,
+        "line": 24
+      },
+      {
+        "id": "cn-gov-done",
+        "from": "in-gov",
+        "to": "s-mid",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 29
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "in-gov",
+          "s-mid",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 34
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

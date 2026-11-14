@@ -1,0 +1,96 @@
+/* DG-183: the motion a drawing declares (data-motion), played by the motion runtime (motion.ts).
+   The runtime marks each element that plays (data-motion-play: its motions in the order draw,
+   flow, pulse) and the root (data-motion-ready); everything here applies only on screen without
+   reduced motion and while the root lacks data-motion-off (reduced motion, print), so the rest
+   state is always the drawing as authored. Import once where inline illustrations render. */
+@keyframes atlas-motion-draw {
+  from {
+    stroke-dasharray: var(--atlas-motion-length, 1);
+    stroke-dashoffset: var(--atlas-motion-length, 1);
+    fill-opacity: 0;
+  }
+  to {
+    stroke-dasharray: var(--atlas-motion-length, 1);
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes atlas-motion-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: calc(var(--atlas-flow-period, 10) * -1);
+  }
+}
+@keyframes atlas-motion-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play~="flow"] {
+    stroke-dasharray: var(--atlas-flow-dash, 6 4);
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play~="pulse"] {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="draw"] {
+    animation: atlas-motion-draw 1.2s cubic-bezier(0.3, 0, 0.2, 1)
+      var(--atlas-motion-delay, 0ms) backwards;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="flow"] {
+    animation: atlas-motion-flow 1.2s linear infinite;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="pulse"] {
+    animation: atlas-motion-pulse 1.8s ease-in-out infinite;
+  }
+  /* Combined: draws on first, then flows or pulses. */
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="draw flow"] {
+    animation:
+      atlas-motion-draw 1.2s cubic-bezier(0.3, 0, 0.2, 1)
+        var(--atlas-motion-delay, 0ms) backwards,
+      atlas-motion-flow 1.2s linear calc(var(--atlas-motion-delay, 0ms) + 1.2s)
+        infinite;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="draw pulse"] {
+    animation:
+      atlas-motion-draw 1.2s cubic-bezier(0.3, 0, 0.2, 1)
+        var(--atlas-motion-delay, 0ms) backwards,
+      atlas-motion-pulse 1.8s ease-in-out
+        calc(var(--atlas-motion-delay, 0ms) + 1.2s) infinite;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="flow pulse"] {
+    animation:
+      atlas-motion-flow 1.2s linear infinite,
+      atlas-motion-pulse 1.8s ease-in-out infinite;
+  }
+  [data-atlas-illustration][data-motion-ready]:not([data-motion-off])
+    [data-motion-play="draw flow pulse"] {
+    animation:
+      atlas-motion-draw 1.2s cubic-bezier(0.3, 0, 0.2, 1)
+        var(--atlas-motion-delay, 0ms) backwards,
+      atlas-motion-flow 1.2s linear calc(var(--atlas-motion-delay, 0ms) + 1.2s)
+        infinite,
+      atlas-motion-pulse 1.8s ease-in-out
+        calc(var(--atlas-motion-delay, 0ms) + 1.2s) infinite;
+  }
+}
+/* Print draws the rest state, whatever the screen query says. */
+@media print {
+  [data-atlas-illustration] [data-motion-play] {
+    animation: none !important;
+  }
+}

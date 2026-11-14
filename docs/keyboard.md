@@ -1,0 +1,371 @@
+# Atlas keyboard map
+
+Atlas has one keyboard listener for the whole shell. It lives in `src/shell/keymap.ts`. The
+Settings modal shows the same list, read from `SHORTCUTS` in that file. When a shortcut
+changes, update the code, and this page will then need updating to match.
+
+`Mod` means ⌘ on macOS and Ctrl on Windows and Linux.
+
+| Keys                  | Second binding    | What it does                                                                                                                                                     |
+| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E`                   |                   | Edit / Done: slide the editor in or out                                                                                                                          |
+| `P`                   |                   | Present the diagram                                                                                                                                              |
+| `L`                   |                   | Switch between the technical and visual lens (Full and Compact on a sequence diagram)                                                                            |
+| `Mod` `K`             |                   | Command palette: search diagrams, documents, components, folders and the catalog, run an action                                                                  |
+| `Mod` `W`             | `Alt` `W`         | Close the diagram tab                                                                                                                                            |
+| `Mod` `Shift` `]`     | `Alt` `Shift` `]` | Next tab                                                                                                                                                         |
+| `Mod` `Shift` `[`     | `Alt` `Shift` `[` | Previous tab                                                                                                                                                     |
+| `←` `→`               |                   | Previous / next story step (only while a story bar is shown)                                                                                                     |
+| `Esc`                 |                   | Back out one layer: close the open menu or dialog, then the inspector, then leave edit mode (asks first when a change could not be saved), then leave presenting |
+| `Mod` `B`             |                   | Show or hide the sidebar                                                                                                                                         |
+| `Mod` `Shift` `E`     |                   | Open or close the file explorer (hosted Atlas)                                                                                                                   |
+| `/`                   |                   | Open the command palette (in the file explorer: focus its search)                                                                                                |
+| `Alt` `←` `→`         |                   | Move the focused sequence participant, or marketecture tile or region, one place (edit mode; `↑` `↓` in a column region)                                         |
+| `Alt` `Shift` `←` `→` |                   | Shrink or grow the focused marketecture tile or region against its neighbour (edit mode; `↑` `↓` in a column region)                                             |
+| `Alt` `←` `→`         |                   | Slide the focused process step 16 px across its lane (edit mode; `↑` `↓` in a left-to-right process)                                                             |
+| `Esc`                 |                   | While dragging a process step: put it back, nothing is written                                                                                                   |
+| `Alt` `←` `→`         |                   | Move the focused tree card one place among its siblings (edit mode; `↑` `↓` in a left-to-right tree, any arrow in a radial one)                                  |
+| `C`                   |                   | Comment mode on a hosted diagram: the next click, or `Enter` on a focused element, opens a comment there (`Esc` leaves it)                                       |
+| `Shift` `C`           |                   | Comment on the focused or selected element of a hosted diagram                                                                                                   |
+| `Mod` `Alt` `M`       |                   | Comment on the selected text of a hosted document, in Edit and View mode                                                                                         |
+| `Mod` `Z`             |                   | Undo (edit mode)                                                                                                                                                 |
+| `Mod` `Shift` `Z`     |                   | Redo (edit mode)                                                                                                                                                 |
+
+## The command palette
+
+`Mod` `K` or `/` opens the palette anywhere outside a text field; typing in the sidebar's search
+field opens it too, with the typed text. Its groups come in a fixed order: Actions, Diagrams,
+Documents, Components, Folders, Catalog. Each shows at most five rows, then a "Show all" row.
+
+| Keys          | What it does                                                   |
+| ------------- | -------------------------------------------------------------- |
+| `↑` `↓`       | Move the selection, across groups; the preview follows it      |
+| `Enter`       | Open the selected item, run the selected action, or "Show all" |
+| `Mod` `Enter` | Open the selected diagram, document or component in edit mode  |
+| `Esc`         | Close the palette only; what was beneath it stays as it was    |
+
+## Escape backs out one layer
+
+`Esc` closes exactly one layer, the topmost, and nothing beneath it. From the top:
+
+1. An open menu, dropdown list, popover or dialog (a confirmation, Access, New folder, the
+   explorer itself). It closes wherever focus is, focus goes back to the control that opened it,
+   and nothing beneath it reacts to the same key: a dialog open over a document in edit mode
+   closes and edit mode stays; a dialog open over the explorer closes and the explorer stays.
+   In the explorer, the Details panel beside a selected item comes first: `Esc` closes it
+   (it comes back with the next item selected or the next time the explorer opens) and focus
+   returns to the selected row; the next `Esc` clears the selection, the next closes the
+   explorer.
+   The chart editor, with a change not yet applied, asks first (as Cancel and its close button
+   do): Keep editing, or `Esc` on the question, returns to the field that had focus with the
+   change kept; Discard changes closes it. A chart just inserted and never applied is removed
+   again.
+2. A document's picture editing, when it is on: `Esc` ends it, and the inspector and edit mode
+   stay.
+3. The inspector, when it is open.
+4. Edit mode. `Esc` leaves it as Done does: nothing changed, it leaves at once; a save still on
+   its way is sent now and `Esc` leaves quietly once it is stored. Only a change that could not
+   be saved (the save failed, a conflict holds it, or the text cannot be saved) asks first: Keep
+   editing stays; Leave returns to view mode and keeps the change as the draft, so the next Edit
+   shows it again. Nothing is discarded.
+5. Presenting (the presentation view owns its own `Esc`).
+
+A story that is playing, a drilled-into view and a document's picture editing also wait for any
+open menu, list, popover or dialog to close first; while one is open, picture editing ignores
+every key (Delete and the arrows too). A story's arrow keys and `Mod` `Shift` `]` / `[` (next or
+previous tab) wait only for a dialog, menu or list, not for a node's details card resting under
+the pointer. A menu, list or popover that closes
+takes no clicks while it leaves, fades for at most 120 ms, and does not fade at all after a
+keyboard dismissal or with reduced motion: a click where the list was reaches what is beneath.
+The code is `src/shell/layer-stack.ts`.
+
+## The sidebar and the file explorer
+
+Hosted Atlas has a file explorer: a large modal over the app. The top row stays above it (the
+sidebar's header and the tab strip); below that it covers everything, the sidebar included, with
+the dimmed app showing around it. Its tree sits where the sidebar was, at the sidebar's width.
+`Mod` `Shift` `E` opens and closes it, as does the Explorer button in the sidebar's header. Like
+the other shortcuts it does nothing inside a text field, a menu or a dialog (the explorer itself
+excepted). Its close button (×), a click on the dimmed margin, choosing a tab, going to another
+page (a link, Back) or opening a document closes it, and the sidebar shows at the tree's width.
+
+`Esc` closes the explorer, unless something inside it takes the key first: an open menu or
+dialog closes, a text field (a rename, the search) keeps it, and in the browser the first `Esc`
+clears the selection and the next closes the explorer. Focus moves into the explorer when it
+opens and stays there: `Tab` and `Shift` `Tab` cycle through it, and the sidebar's header and the
+tab strip above stay for the pointer only. Closing hands focus back to the Explorer button (or,
+after a tab or a link, to the tab on screen). Dialogs opened from the explorer (rename, move,
+delete, access, new) open above it and hand focus back into it.
+
+**The sash.** The edge between the sidebar and the page is a separator you can reach with
+`Tab`. `←` and `→` move it 16 px (the sidebar stays between 240 px and half the window, at least
+360 px), `Home` collapses the sidebar to its icon rail, and `End` makes it its widest. Dragged
+with a pointer, the edge follows it: below 240 px the icon rail shows, and letting go keeps
+what is shown. The sash only resizes; it never opens the explorer. Every page load starts the
+sidebar at 280 px.
+
+The explorer's tree column has its own resize handle, and the divider between the browser and
+the details is a separator too: the arrow keys move both.
+
+**The browser.** Tiles and rows are one `role="grid"` with one tab stop (the selected item,
+else the one focused last, else the first). Inside it:
+
+| Keys                  | What it does                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `←` `→` `↑` `↓`       | Move between items. In the grid they move in two dimensions; in the list `↑` `↓` move by row. |
+| `Home` `End`          | The first or last item                                                                        |
+| `Enter`               | Open the item: a folder becomes the current folder, a document opens in its tab               |
+| `F2`                  | Rename the item (a dialog asks first)                                                         |
+| `Delete`              | Move the item to the trash (a dialog asks first)                                              |
+| `Backspace`           | Go to the parent folder (out of a catalog vendor, back to the Catalog folder)                 |
+| `Esc`                 | Clear the selection                                                                           |
+| `Shift` `F10`, `Menu` | Open the item's menu (or the background menu when no item is focused); a right-click does too |
+
+After a delete, focus moves to the next item (else the previous one); after Rename or Cancel it
+returns to the item.
+
+**Tab order.** The explorer's tab order is its page order: the header's close button (×), the
+tree (Home, the search, the library tree, Reviews and Trash) and its sash, then the toolbar (the
+path, New, the view and panel switches), then the browser, then the details panel (with its
+divider before it); after the details `Tab` goes back to the close button. On a phone the order is the
+close button, the toolbar (Folders, New, Details, the path), then the browser; the tree and the
+details open in sheets, which take focus while open and hand it back to the button that opened
+them.
+
+On a phone the explorer is a single column and always shows the list. Long-pressing an item
+opens its menu, as a right-click does elsewhere.
+
+## Zone and group frames
+
+Zone and group backgrounds are passive in view mode, canvas-only previews, presenting and
+the lens: clicking their background or label does not select them, and keyboard navigation
+skips their frames. Their explicit expand/collapse buttons remain available outside
+canvas-only previews. Nodes and connections inside a zone keep their normal interactions.
+
+In Edit mode an architecture zone is active by its header band only: clicking the header
+selects the zone (and its YAML), dragging the header moves it with its children, `Tab`
+reaches it, and while it is selected its corner and edge handles resize it. The zone's body
+stays passive, so the nodes inside remain the click targets. A drag writes the zone's
+`position:`; a resize writes its `size:` (both under `layout: manual`; under `layout: auto`
+the first gesture asks to switch). Zones of an expanded diagram reference stay passive in
+every mode: their geometry is not authored in the open text.
+
+## Hosted Atlas
+
+A hosted (managed) diagram opens in the same document page, top bar and tabs as a workspace
+file, so every shortcut above works on it: `E` for Edit and Done, `L` for the lens, `P` to
+present, and so on. A diagram the person may not edit (a catalog entry, or editing paused)
+stays in view mode: `E` does nothing and the bar says why.
+
+While a hosted diagram the person may edit is shown, `Mod` `S` saves it at once instead of
+waiting for the autosave pause. It works inside the YAML editor too, and in the browser it
+replaces the "Save page" dialog. Local mode has no `Mod` `S`: its files save themselves. This
+key is bound by the hosted document page (`src/managed/document-view.tsx`), not by the shell
+keymap, so the Settings list does not show it.
+
+Comments on a hosted diagram (DG-207) open from the canvas's right-click menu (`Shift` `F10`
+or the context-menu key on a focused element): Add comment, Comment on this step while a story
+step plays, and Attach comment here while an orphaned comment waits to be re-attached. In the
+comment field, `@` opens the list of people and groups to mention: the arrow keys move, `Enter`
+or `Tab` picks, `Esc` closes the list only. `Ctrl` `Enter` (`⌘` `Enter` on a Mac) posts; `Esc`
+in an empty new-comment field drops it. The Comments panel is an app layer like the Details
+panel: `Esc` closes it when nothing is open above it. These keys are bound by the comment
+components (`src/comments/`), not by the shell keymap. Two keys are the shell's: `C` turns
+comment mode on and off (the next click on a node, flow or zone, or `Enter` on a focused one,
+opens a comment there; `Esc` leaves the mode and closes nothing else), and `Shift` `C` opens a
+comment on the focused or selected element. So the keyboard path is `C`, `Tab` to an element,
+`Enter`; or `Tab` to it and `Shift` `C`.
+
+Comments on a hosted document (DG-208) use `Mod` `Alt` `M` (`⌘` `⌥` `M` on a Mac, `Ctrl` `Alt`
+`M` elsewhere) on a text selection: it opens the comment field on the selected passage, in Edit
+and View mode alike, for anyone who may comment. Documents have no comment mode and no `Shift`
+`C`: in the editor `Shift` `C` types a capital C. The key is bound by the document's editor and
+reading view (`src/document-editor/engine/comment-marks.ts`), not by the shell keymap, and is
+read from the physical key, since `⌥` changes the typed character on a Mac. Checked for clashes
+on 2026-10-27: the visual editor (Milkdown binds `Mod` `Alt` `0` to `8`, `C` and `X`, not `M`),
+the YAML editor (Monaco's tab-focus key is `Ctrl` `M`, or `Ctrl` `Shift` `M` on a Mac) and this
+keymap have none. Outside Atlas: macOS names `⌘` `⌥` `M` "Minimize all" in an app's Window
+menu, and Firefox uses it for Responsive Design Mode; the hosted browser proof covers Chromium
+only. On Windows layouts where `AltGr` (`Ctrl` `Alt`) `M` types a character (German `µ`), that
+character cannot be typed over a selection, since the comment field opens instead.
+
+## Visual document editor
+
+In a document's visual editor, `Alt` `F10` moves the focus from the text to its toolbar: to the
+bubble when one shows over the selection (or over the column grid or table the caret is in),
+else to the top bar. The arrow keys move along the toolbar, `Enter` or `Space` runs a tool, and
+`Esc` gives the text the focus back with the selection as it was. Bold keeps its own key, `Mod`
+`B`, which writes what the bubble's B writes. `Mod` `K` in the text opens the link popover on
+the selected words or the link under the caret, as the Link tool does (the shell's palette never
+takes a key typed into text). `Alt` `F10`, `Mod` `K` and `Esc` are bound by the editor
+(`src/document-editor/visual-editor.tsx`), not by the shell keymap.
+
+## Stories
+
+A story (DG-289) has its own keys, read by the story player rather than the shell keymap. The
+keys come from `STORY_KEYS` and `operationForKey` in `src/story-player/navigation.ts`; the
+player decides who owns the focus (`src/story-player/chrome/story-keys.ts`). Each control on
+the story's control strip shows its key, and every key has a control, so nothing needs the
+keyboard. Present and Explore use the same keys.
+
+| Keys         | What it does                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `→`, `Space` | Continue: the next reveal, the next scene, finish a section, or "Return to …" at the end of a side trip; the control's label says which   |
+| `↓`          | Explore: open the one detail branch, or the list of branches when there are several (an unavailable branch is listed, its title withheld) |
+| `↑`          | Return: leave the side trip and go back to the scene it started from, as it was                                                           |
+| `←`          | Back: the scene seen before this one, even after a jump                                                                                   |
+| `M`          | Map: open or close the story map                                                                                                          |
+| `Home`       | Story overview                                                                                                                            |
+| `Esc`        | Leave a frame (a demo or other external page) and give the focus back to the strip, or close the map; it does nothing else in a story     |
+
+- **Story keys stop** while a text field, media controls (a video), an active diagram or
+  document scene, or an external frame owns the focus: those keep their own keys. A focused
+  strip button keeps `Space` and `Enter` for itself.
+- **An external frame may swallow `Esc`.** So a frame scene always shows a "Leave frame"
+  control on the strip, which comes before the scene in the tab order: `Shift` `Tab` or a click
+  always gets out.
+- **A deep link** (`#story/<story>/<scene>`) opens the scene on its own: there is no Back and no
+  Return, and the strip offers "Story overview" and "Start the main route" instead.
+- **Reduced motion** (the system setting, or Atlas's own motion setting): every key goes to the
+  same place, and the scene changes at once instead of fading in.
+- **On a phone** the strip shows Continue, Return and Map; the other controls are under More.
+- **At the end of a side trip** Continue already reads "Return to …", so the strip shows that
+  control once; `↑` still returns.
+
+### Present
+
+Every new presentation has its own audience window connection. Two presenters can present the
+same story independently, including in the same browser: navigation, blanking, pointers and
+ending affect only their own audience. Reloading the presenter or audience keeps that pairing;
+use **Open audience window** from the presenter to reopen its audience. Audience windows run
+in the same browser; use a projector or screen share to show them to others.
+
+On desktop, drag the three panel dividers to resize the columns, the current scene and map,
+or the scene previews and notes. You can also Tab to a divider and use its arrow keys.
+While a divider has focus, presentation shortcuts do not move the story. Double-click a
+divider to restore its starting proportions. Sizes stay during the current presentation
+and reset for a new one; they never change the audience view. Phone layouts keep their
+compact arrangement without these dividers.
+
+Present (DG-291) uses the keys above in the presenter view, except `M` and `Home`, and adds
+these. They come from `PRESENT_KEYS` in `src/story-player/present/present-keys.ts` and follow
+the same focus rules: nothing fires in the search field, a dialog, a frame or a native scene.
+
+- `PageDown` and `PageUp`: advance and go back, as `→` and `←` do. Remote clickers send these
+  keys (some send `→` and `←`, which work too).
+- `B`: Show the waiting screen and pause media. Navigate privately while it stays visible;
+  press `B` again or choose **Resume presentation** to reveal the prepared scene. The active
+  button is red, and an overlay over the presenter's current slide says "Audience is seeing
+  the waiting screen." When no audience window is open, the overlay says so instead.
+- `N`: move the focus to the notes of the scene, so they can be scrolled.
+- `S`: Search the story's scenes. Only the presenter sees the search; the audience moves when
+  you choose "Show to audience". While waiting, **Prepare slide** selects privately until you
+  resume. `Esc` closes the search and does nothing else.
+- In the audience window the same keys are sent to the presenter, which takes the step; the
+  audience window never moves by itself.
+- Hold the **right mouse button** over the current slide to point for the audience; move the
+  mouse to move the highlight. Release to clear it. The pointer follows the slide in both
+  windows, including when their sizes differ. It also clears when you leave the window,
+  change the slide or build, show the waiting screen, or end the presentation. This gesture only
+  applies to the current slide; previews and the story lane keep their usual behavior.
+  Pointer motion is temporary and is never saved to the story.
+
+### Story studio
+
+The story studio (DG-293) edits a story's structure. Its outline is a tree: the default route
+first, then the scenes off it, each opening to its scenes. The outline's keys come from
+`src/story-studio/studio-outline.tsx` and the studio's own from `src/story-studio/story-studio.tsx`.
+Each row also has a menu (the `…` button) that lists the same actions with their keys, so
+nothing needs the keyboard. A move or a delete shows a preview first: Confirm makes the change,
+Cancel or `Esc` drops it, and either way the focus goes back to the row (after a delete, to the
+row in its place).
+
+| Keys                                           | What it does                                                               |
+| ---------------------------------------------- | -------------------------------------------------------------------------- |
+| `↑`, `↓`, `Home`, `End`                        | Move between rows                                                          |
+| `→`, `←`                                       | Open or close a group or section; move to its first row, or up             |
+| `Enter`, `Space`                               | Select the scene and frame its card on the map                             |
+| `Alt` `↑` / `Alt` `↓` (Mac: `⌥` `↑` / `⌥` `↓`) | Move the stop earlier or later on the route (with a preview)               |
+| `F2`, or double-click                          | Rename the scene in place; `Enter` keeps it, `Esc` drops it                |
+| `Delete`, `Backspace`                          | Delete the scene (with a preview)                                          |
+| `Ctrl` `Enter` (Mac: `⌘` `Enter`), `Insert`    | Add a scene after this one                                                 |
+| `Shift` `F10`, `Menu`                          | Open the row's menu                                                        |
+| `Ctrl` `Z` (Mac: `⌘` `Z`)                      | Undo the last change in the studio                                         |
+| `Ctrl` `Shift` `Z`, `Ctrl` `Y` (Mac: `⌘` …)    | Redo                                                                       |
+| `Esc`                                          | Close the innermost thing: the preview, then the panel, then the selection |
+
+- A **read-only** story (no edit right, or viewed read only) keeps the navigation keys; an
+  editing key says "Read only — you can view this story" and changes nothing, and the menu's
+  actions are shown but locked.
+- **On a phone** the outline is where the story is edited; the map is read-only there.
+
+The map's keys come from `src/story-studio/studio-map.tsx`. The cards and connections are one
+Tab stop; the arrow keys move between them.
+
+| Keys                              | What it does                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| `↑`, `↓`, `←`, `→`, `Home`, `End` | Move the focus between the cards and connections                                     |
+| `Enter`                           | On a selected card, open it                                                          |
+| Arrow keys on a selected card     | Move the card; the new place is saved when the key is let go (not in read-only mode) |
+| `Enter`, `Space` on a card's port | Start a connection from that port                                                    |
+| `↑`, `↓`, `←`, `→`, `Home`, `End` | While connecting: choose the target card                                             |
+| `Enter`, `Space`                  | While connecting: connect to the focused card                                        |
+| `Esc`                             | While connecting: cancel; otherwise close the note about a refused drop              |
+
+- `Insert` stays for keyboards that have it; `Ctrl` / `⌘` `Enter` works on every keyboard,
+  including a Mac's.
+
+## When shortcuts are ignored
+
+- **Inside a text field.** Nothing fires while focus is in the YAML editor (Monaco), an input,
+  a textarea, a select or anything editable. This includes `Mod` `K`, because Monaco uses it
+  to start a two-key chord.
+- **Inside menus and dialogs.** Single letters are left alone inside a menu, a listbox or a
+  dialog, so typing to jump to an item still works there.
+- **Where arrows already do something.** `←` and `→` are left alone on the canvas (they move
+  the selected node), in tab strips, radio groups, toolbars, sliders and menus.
+- **Key repeat.** Holding a key down does not repeat the action.
+
+## Alt and an arrow key on the canvas
+
+On Windows and Linux, `Alt` `←` and `Alt` `→` are the browser's Back and Forward. The canvas
+takes `Alt` + an arrow key only where it moves a card: in edit mode, on a focused card of a tree,
+marketecture, sequence or process diagram. There every `Alt` + arrow belongs to the card, even
+one that moves nothing (off the card's axis, a card already first or last, a held key), so trying
+to move a card never takes you off the page. Under auto layout the first press asks "Switch to
+manual layout?" once; while that question is open, the held key's repeats belong to it and ask
+nothing more.
+
+A held key stays the canvas's once the canvas has taken it. After the canvas takes an `Alt` +
+arrow (on a card as above, or inside a layout question), the repeats of that same key while `Alt`
+is down (without `Ctrl` or `Cmd`) are taken too, wherever they land: on the question as it closes
+after you answer it, on the page, or on the workspace before focus returns to the card. This lasts
+until you let go of the arrow key, press any other key afresh (pressing `Shift`, `Alt`, `Ctrl` or
+`Cmd` alone does not end it), or the browser window loses focus. Only
+repeats are taken this way, never a new press, so a key-up the system swallows (a key released
+while `Cmd` is held on a Mac) cannot catch your next `Option` + arrow. A key the canvas never took
+is never taken: a single press, or a held key that started anywhere else (holding `Option` `↓` to
+scroll on a Mac, for example), stays the browser's.
+
+`Alt` `←` and `Alt` `→` (Back and Forward) inside a layout question ("Switch to manual layout?"
+or "Switch to auto layout?") are the canvas's for every kind of diagram, so they never go Back
+while the question is waiting. `Alt` `↑` and `Alt` `↓` there stay the browser's, so `Option` `↑` /
+`↓` still scroll the question. On architecture diagrams, moving a selected node with `Alt` + arrow
+asks that question when you let go. Every other confirmation (moving a file to the trash, closing
+unsaved work, restoring a version, …) leaves `Alt` + arrow to the browser.
+
+Everywhere else the browser keeps the key: view mode, presenting, while the lens is switching or
+the visual lens is showing, the live view, a drill-down, the published viewer, and architecture
+and ERD diagrams. (In edit mode an arrow key on a selected architecture node, with or without
+`Alt`, still moves the node, as it always has.) A text field inside a card (the same fields the shortcuts above ignore) and a
+widget with its own `Alt` + arrow keys (a combobox, list box, slider, menu or menu button) keep
+the key too. The rule lives in `src/interaction/card-keys.ts`.
+
+## Why some actions have an Alt / ⌥ binding
+
+Chromium-based browsers act on `Mod` `W` themselves: they close the browser tab. They act on
+`Mod` `Shift` `[` / `]` too, switching browser tabs. All of this happens before the page sees
+the key, and the page cannot stop it with `preventDefault`. So each of those three actions
+also answers to `Alt` / ⌥ with the same key. The browser leaves those combinations to the
+page. Where the browser does pass the `Mod` combination through (Safari, a pinned app window),
+both bindings work.

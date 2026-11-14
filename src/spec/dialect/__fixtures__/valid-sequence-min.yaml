@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+title: Request and response
+messages:
+  - browser -> server: GET /
+  - server --> browser: 200 OK

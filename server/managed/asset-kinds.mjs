@@ -1,0 +1,464 @@
+/**
+ * The managed asset kinds (DG-136): one frozen registry of what the server
+ * treats differently per document kind, so content inspection, size limits,
+ * export paths, backup checks and placement read one table instead of their
+ * own lists. Pure data: no I/O and no imports, so every module under
+ * server/managed may use it.
+ *
+ * Fields of each entry:
+ * - `id`: the kind as stored in `documents.kind` and named by the API contract.
+ * - `mediaType`: the media type of a revision's exact source text.
+ * - `maxBytes`: the most UTF-8 bytes one revision's source may hold.
+ * - `format`: how the content is inspected. `atlas-dialect` is Atlas diagram
+ *   YAML, checked by the content engine, whose catalog references are
+ *   completed against the catalog; `atlas-catalog` is a catalog source,
+ *   validated as a catalog candidate (DG-129); `markdown` is exact UTF-8
+ *   Markdown with optional YAML front matter, checked by
+ *   document-inspection.mjs without the content engine or the catalog;
+ *   `image-descriptor` (DG-145) is the small YAML descriptor of an Image
+ *   asset, checked by image-descriptor.mjs without the content engine;
+ *   `story` (DG-221, named `presentation` before DG-287) is a story's
+ *   Markdown slides, retained
+ *   unvalidated until DG-222 wires story-compile.mjs against its
+ *   brand template's contract;
+ *   `story-template` (DG-221) is a brand template's manifest and
+ *   layout parts, retained without validation until its schema exists
+ *   (DG-222), so it is never publishable.
+ * - `catalog`: the kind has catalog behaviour (DG-129): it holds a (role,
+ *   vendor) catalog slot, a shared one needs `catalog.write`, its creation
+ *   changes catalog policy and it claims its slot only in the Catalog
+ *   area (DG-299: the root or any folder below it). Anywhere in its author's Personal area it is their own
+ *   version of that catalog file (DG-297: no Personal Catalog folder).
+ * - `dependencies`: a revision of the kind may carry dependency pins; when
+ *   false, it never carries any.
+ * - `references`: where a revision's pins come from. `closure`: the client
+ *   names its dependency selections and linked assets, and the pins are the
+ *   compiled closure (diagrams, components, catalog entries). `follow`
+ *   (DG-137): the server derives one pin per distinct `ws/` reference in the
+ *   content on every create and save, and a create or save that names any
+ *   dependency selection or linked asset is `invalid-input`. `none`
+ *   (DG-145): a revision carries no pins and keeps the linked assets it
+ *   inherits (an Image asset's one image object); a save or restore that
+ *   names any dependency selection or linked asset is `invalid-input`, and
+ *   only the server's own create links the object (a brand template,
+ *   `story-template`, is the other `none` kind). The generic create
+ *   refuses every `none` kind, and the story kind by its format (it
+ *   follows its references, DG-288): a story is created only by
+ *   content-services `createStory` (DG-227: POST /api/v1/stories and the
+ *   MCP `story_create`), a brand template by DG-222's create.
+ * - `dependencySource`: the source-selection kind under which a revision of
+ *   this kind may itself be pinned as a dependency (`diagram`, `catalog`,
+ *   `doc`, `image`, `project`, `product` or `story`), or null when
+ *   it can never be pinned.
+ * - `schemaVersion`: the fixed schema version a revision of the kind carries,
+ *   or null when the version is the dialect version written in the content.
+ * - `compare`: how two revisions are compared (`yaml`: exact text diff plus
+ *   structural YAML comparison; `text`: the exact text diff only, with
+ *   `semanticStatus: "unavailable"` and no YAML parsing).
+ * - `exportRoot` and `exportExtension`: the top-level directory and the file
+ *   extension of an exported file of the kind (operator export and backup).
+ * - `proposalSlots`: the area slots offered to a proposal of a new
+ *   document of the kind (DG-128, DG-129; DG-298: Assets, Templates and
+ *   Examples for every ordinary kind; DG-299: the Catalog root for a catalog
+ *   entry; DG-323: Design › Story designs for a story design). The server's
+ *   own placement rule is wider: a catalog kind goes into any folder of the
+ *   Catalog area, any other kind into any Public folder outside its
+ *   `refusedSlots`, at any depth below a section, and a Design section takes
+ *   a proposal only of a kind that names it here (`folderProposalPlaceable`).
+ * - `refusedSlots`: the area slots whose folders, and every folder below
+ *   them, refuse the kind (DG-136 owner decision 2026-10-14): a document of
+ *   the kind is not created, copied, moved, imported or proposed into a
+ *   folder any of whose area slots (the folder's own and its ancestors') is
+ *   listed. Public's light rules (DG-298, owner decision 2026-11-01):
+ *   Products holds only products and Projects only projects among the
+ *   profile kinds, so a product refuses every other section and a project
+ *   too; Assets, Templates and Examples take any kind in any structure, and
+ *   the Catalog area (DG-299, slot `catalog-root`) refuses the document,
+ *   image, story and story-template kinds. No kind
+ *   lists a Personal slot: a Personal area takes every kind in every folder
+ *   (DG-297, owner decision 2026-11-01).
+ * - `refusedOwnSlots` (DG-320): the area slots whose folder itself refuses
+ *   the kind while the folders below it may take it: a theme or a document
+ *   design is never placed directly in the Design root, only in its own
+ *   section below it (or a Personal area). Only the folder's own slot is
+ *   matched, never an ancestor's.
+ * - `fragments` (DG-221): the parts of a revision another asset may address
+ *   and embed (a story's `slide`, `scene`, `section` and `route`, DG-287;
+ *   scenes, sections and routes need the story envelope), or null when the
+ *   registry declares none; the parts of diagrams and documents keep their
+ *   own rules (document-references.mjs).
+ * - `flatten` (DG-221): how a flattened read gives a revision as text
+ *   (`embeds-resolved`: the source with every embed resolved to text), or
+ *   null when the registry declares none; document_read_flattened keeps its
+ *   own rule. No reader serves a story's yet (DG-227).
+ *
+ * A new kind is one more entry; the consumers stay unchanged unless the kind
+ * brings a new `format` or `compare` mode.
+ */
+
+// DG-298 (owner decision 2026-11-01): every ordinary kind is offered the
+// three open Public sections; none is sorted into a section by kind any more
+// (the former Diagrams, Documents and Components sections are ordinary
+// folders below Assets).
+const OPEN_PROPOSAL_SLOTS = [
+  "public-assets",
+  "public-templates",
+  "public-examples",
+];
+// The Catalog area (DG-299: its root and every folder below it) takes only
+// catalog entries; a refused slot matches the folder's own slot or any
+// ancestor's, so the root's slot covers the whole tree.
+const CATALOG_ONLY = ["catalog-root"];
+// DG-320: a design kind lives only in its own Design section (and a
+// Personal area): the Catalog, the whole Public area and the other two
+// Design sections refuse it.
+const DESIGN_HOME = (home) =>
+  [
+    "catalog-root",
+    "public-root",
+    "design-themes",
+    "design-stories",
+    "design-documents",
+  ].filter((slot) => slot !== home);
+// DG-320: the Design root itself takes no design kind; its sections do.
+const DESIGN_ROOT_ONLY = ["design-root"];
+// DG-298: Public's light rules. A product lives only below Public/Products
+// and a project only below Public/Projects; every other Public section
+// refuses them (a Personal area takes both, DG-297).
+const PROFILE_REFUSALS = (home) =>
+  [
+    "public-assets",
+    "public-templates",
+    "public-examples",
+    "catalog-root",
+    "public-projects",
+    "public-products",
+  ].filter((slot) => slot !== home);
+
+const ENTRIES = [
+  {
+    id: "diagram",
+    mediaType: "application/yaml",
+    maxBytes: 2000000,
+    format: "atlas-dialect",
+    catalog: false,
+    dependencies: true,
+    references: "closure",
+    dependencySource: "diagram",
+    schemaVersion: null,
+    compare: "yaml",
+    exportRoot: "diagrams",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: [],
+    fragments: null,
+    flatten: null,
+  },
+  {
+    id: "component",
+    mediaType: "application/yaml",
+    maxBytes: 2000000,
+    format: "atlas-dialect",
+    catalog: false,
+    dependencies: true,
+    references: "closure",
+    dependencySource: "diagram",
+    schemaVersion: null,
+    compare: "yaml",
+    exportRoot: "components",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: [],
+    fragments: null,
+    flatten: null,
+  },
+  {
+    id: "catalog-entry",
+    mediaType: "application/yaml",
+    maxBytes: 2000000,
+    format: "atlas-catalog",
+    catalog: true,
+    dependencies: true,
+    references: "closure",
+    dependencySource: "catalog",
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "catalog",
+    exportExtension: ".yaml",
+    proposalSlots: ["catalog-root"],
+    refusedSlots: [],
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-136: a Markdown document, "Document" in the interface. It lives next
+    // to diagrams anywhere but in the Catalog area (DG-298: no Public section
+    // is its home by kind).
+    id: "doc",
+    mediaType: "text/markdown",
+    maxBytes: 2000000,
+    format: "markdown",
+    catalog: false,
+    // DG-137: its pins are derived from its ws/ references, and an
+    // ::include may pin it.
+    dependencies: true,
+    references: "follow",
+    dependencySource: "doc",
+    schemaVersion: "1",
+    compare: "text",
+    exportRoot: "documents",
+    exportExtension: ".md",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-145: an Image asset, "Image" in the interface. Its source is a small
+    // YAML descriptor (image-descriptor.mjs) and every revision links exactly
+    // one image object, which only the server's own create links; it pins
+    // nothing, a document may pin it, and it lives where documents live.
+    id: "image",
+    mediaType: "application/yaml",
+    maxBytes: 8000,
+    format: "image-descriptor",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: "image",
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "images",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-221 (RS-18), renamed by DG-287 (RS-26 study 9): a story, "Story"
+    // in the interface (kind 'presentation' before migration 078). Its
+    // source is Markdown slides on a brand template's layouts; it lives where
+    // documents live. DG-288 (RS-26 study 3): its references are followed,
+    // as a Markdown document's are: every save pins each item its `story:`
+    // envelope names (shared sections, asset scenes; story-references.mjs).
+    // Like a `none` kind it is never made by the generic create or an
+    // import and takes no uploaded picture. Its body embeds use the document
+    // references routes; envelope scenes/sections use its manifest. Only createStory (DG-227: POST /api/v1/stories, story_create) makes one.
+    id: "story",
+    mediaType: "text/markdown",
+    maxBytes: 2000000,
+    format: "story",
+    catalog: false,
+    dependencies: true,
+    references: "follow",
+    // DG-256 (RS-22 contract §8): a product's `defaults.presentation` pins
+    // one; DG-288: so does another story's shared section.
+    dependencySource: "story",
+    schemaVersion: "1",
+    compare: "text",
+    exportRoot: "stories",
+    exportExtension: ".md",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    fragments: ["slide", "scene", "section", "route"],
+    flatten: "embeds-resolved",
+  },
+  {
+    // DG-221 (RS-18): a brand template, "Story template" in the interface
+    // (kind 'presentation-template' before migration 078): its YAML manifest
+    // and layout parts as text (DG-222). A story names it in its front matter; it is never embedded.
+    // DG-323: new ones are proposed into Design › Story designs, and the other two Design sections
+    // refuse it. A copy someone keeps in Public/Templates stays allowed.
+    id: "story-template",
+    mediaType: "application/yaml",
+    maxBytes: 2000000,
+    format: "story-template",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "text",
+    exportRoot: "story-templates",
+    exportExtension: ".yaml",
+    proposalSlots: ["design-stories"],
+    refusedSlots: [...CATALOG_ONLY, "design-themes", "design-documents"],
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-320 (RS-27 concept §3.1): a theme, the brand basics: overrides of its
+    // parent (`base`, the shipped theme, or one stored theme that extends it)
+    // as one YAML text, validated by theme.mjs (schema/theme.v1.json). It
+    // carries no pins (its artwork pictures are linked assets, as an Image
+    // asset's are) and lives in Design › Themes or a Personal area; the
+    // Catalog, Public and the other Design sections refuse it. DG-327: a new
+    // one (New theme, an unlinked Personal draft) is proposed into Design ›
+    // Themes, its one proposal section.
+    id: "theme",
+    mediaType: "application/yaml",
+    maxBytes: 512000,
+    format: "theme",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "themes",
+    exportExtension: ".yaml",
+    proposalSlots: ["design-themes"],
+    refusedSlots: DESIGN_HOME("design-themes"),
+    refusedOwnSlots: DESIGN_ROOT_ONLY,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-320 (RS-27 concept §3.1, H8): a document design: its theme, the
+    // fixed code layout (`family: plain | whitepaper`), theme overrides and
+    // the cover and page-art zones as one YAML text, validated by
+    // document-design.mjs (schema/document-design.v1.json). It lives in
+    // Design › Document designs or a Personal area; no slot is offered yet.
+    id: "document-design",
+    mediaType: "application/yaml",
+    maxBytes: 512000,
+    format: "document-design",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "document-designs",
+    exportExtension: ".yaml",
+    proposalSlots: [],
+    refusedSlots: DESIGN_HOME("design-documents"),
+    refusedOwnSlots: DESIGN_ROOT_ONLY,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-260 (RS-23 contract §1-§3): a project file, the one profile file
+    // that makes its folder a project. Its source is a small YAML profile
+    // (profile-descriptor.mjs with the project key table of
+    // profile-kinds.mjs); its pins follow its ws/ references, and another
+    // project (or a ::project directive, DG-261) may pin it. It lives only in
+    // a plain folder below Public/Projects or anywhere below a Personal root
+    // (DG-297), never in a fixed folder or a Personal root itself
+    // (profile-placement.mjs); every other Public section refuses it here
+    // (DG-298). Only createProject creates one.
+    id: "project",
+    mediaType: "application/yaml",
+    maxBytes: 16000,
+    format: "profile-descriptor",
+    catalog: false,
+    dependencies: true,
+    references: "follow",
+    dependencySource: "project",
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "projects",
+    exportExtension: ".yaml",
+    proposalSlots: ["public-projects"],
+    refusedSlots: PROFILE_REFUSALS("public-projects"),
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-256 (RS-22 contract §1-§5): a product file, the one profile file
+    // that makes its folder a product. Its source is a small YAML descriptor
+    // (profile-descriptor.mjs with the product key table of
+    // profile-kinds.mjs); its pins follow its ws/ references (`defaults`,
+    // `gallery`, `children`), and a parent product (its `children`) pins it.
+    // It lives only in a plain folder below Public/Products or anywhere below
+    // a Personal root (DG-297), never in a fixed folder or a Personal root
+    // itself (profile-placement.mjs); every other Public section refuses it
+    // here. Product folders nest. Only
+    // createProduct creates one.
+    id: "product",
+    mediaType: "application/yaml",
+    maxBytes: 16000,
+    format: "profile-descriptor",
+    catalog: false,
+    dependencies: true,
+    references: "follow",
+    dependencySource: "product",
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "products",
+    exportExtension: ".yaml",
+    proposalSlots: ["public-products"],
+    refusedSlots: PROFILE_REFUSALS("public-products"),
+    fragments: null,
+    flatten: null,
+  },
+];
+
+/** Every asset kind, in registry order. Deeply frozen. */
+export const ASSET_KINDS = Object.freeze(
+  ENTRIES.map((entry) =>
+    Object.freeze({
+      ...entry,
+      proposalSlots: Object.freeze([...entry.proposalSlots]),
+      refusedSlots: Object.freeze([...entry.refusedSlots]),
+      refusedOwnSlots: Object.freeze([...(entry.refusedOwnSlots ?? [])]),
+      fragments: entry.fragments && Object.freeze([...entry.fragments]),
+    }),
+  ),
+);
+
+/**
+ * The mark the area-slot walk (`folders.areaSlots`) gives a Personal root,
+ * whose own slot is empty (DG-297): a folder whose walk ends in it lies in a
+ * Personal area. It is never stored as a folder's slot.
+ */
+export const PERSONAL_ROOT_MARK = "personal-root";
+
+/** The asset kind ids, in registry order. */
+export const ASSET_KIND_IDS = Object.freeze(ASSET_KINDS.map((k) => k.id));
+
+const BY_ID = new Map(ASSET_KINDS.map((k) => [k.id, k]));
+
+/**
+ * The registry entry of kind `id`, or null for anything that is not a known
+ * kind id (including non-strings). Callers keep their own refusal of an
+ * unknown kind.
+ */
+export function assetKind(id) {
+  return (typeof id === "string" && BY_ID.get(id)) || null;
+}
+
+/**
+ * The largest source any kind accepts: the bound applied before a request's
+ * kind is known (a save names no kind) and to every stored revision read.
+ */
+export const MAX_ASSET_SOURCE_BYTES = Math.max(
+  ...ASSET_KINDS.map((k) => k.maxBytes),
+);
+
+/** `{ [kind]: value }` for every kind whose `field` is not null, frozen. */
+export function assetKindMap(field) {
+  return Object.freeze(
+    Object.fromEntries(
+      ASSET_KINDS.filter((k) => k[field] !== null).map((k) => [k.id, k[field]]),
+    ),
+  );
+}
+
+/**
+ * Whether a proposal of a new document of `kind` may target a folder whose area slots are `slots`
+ * (nearest first, the area root last): never a folder any `refusedSlots` entry reaches; anywhere
+ * else in Public; in the Design area (DG-323) only below a section the kind's `proposalSlots`
+ * names. A catalog entry has its own rule (the Catalog area), checked before this one.
+ */
+export function folderProposalPlaceable(kind, slots) {
+  const entry = assetKind(kind);
+  if (slots.some((slot) => entry?.refusedSlots?.includes(slot))) return false;
+  const root = slots.at(-1);
+  if (root === "public-root") return true;
+  return (
+    root === "design-root" &&
+    slots.some((slot) => entry?.proposalSlots?.includes(slot))
+  );
+}

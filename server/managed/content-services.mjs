@@ -1,0 +1,1997 @@
+import { StoreError } from "./store-errors.mjs";
+import { SECTION_CODES } from "./story-diagnostics.mjs";
+import { storySaveProblems } from "./story-save-problems.mjs";
+// DG-212: registers the `history.digest` revision hook.
+import "./revision-digest.mjs";
+import { requireUuid, closedInput } from "./facts.mjs";
+import {
+  requireDecision,
+  createServiceContext,
+  validateRequest,
+  commandAudit,
+} from "./service-context.mjs";
+import { designDraftDecision } from "./policy.mjs";
+import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
+import { designIdentity } from "./design-resolution.mjs";
+import {
+  declaredThemeName,
+  newThemeText,
+  RESERVED_THEME_NAMES,
+} from "./theme.mjs";
+import * as tags from "./preconditions.mjs";
+import {
+  projectAuthoringDocument,
+  validateManagedModel,
+} from "./projections.mjs";
+import {
+  createSourceSelection,
+  CONTENT_RENDERER,
+  exactSource,
+  revisionDto,
+  boundedMetadata,
+  normalizeDiagramReference,
+  namespaceChanged,
+} from "./source-selection.mjs";
+import { canonicalMetadata } from "./content-compatibility.mjs";
+import { catalogLookup } from "./document-flatten.mjs";
+import { editComponentLink } from "./component-edit.mjs";
+import { ensurePersonalRoot } from "./folder-services.mjs";
+import {
+  catalogPlace,
+  mayBePublic,
+  claimCatalogSlot,
+  kindsPlaceable,
+} from "./catalog-documents.mjs";
+import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
+import { createDocumentResolution } from "./document-resolution.mjs";
+import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
+import { isProfileKind, profileRule } from "./profile-checks.mjs";
+import { profilesPlaceable } from "./profile-placement.mjs";
+import {
+  createDocumentImages,
+  fileIntoMedia,
+  sourceMediaNames,
+  fileMissingPictures,
+} from "./asset-services.mjs";
+import {
+  imageLinkDiagnostics,
+  inspectImageDescriptor,
+} from "./image-descriptor.mjs";
+import { documentFields, withOwner } from "./item-fields.mjs";
+import {
+  catalogBindingDiagnostic,
+  catalogIconDiagnostic,
+  freeCatalogBinding,
+} from "./product-catalog.mjs";
+import { referenceDiagnostic } from "./document-pins.mjs";
+
+/** Rolls back a dry run's transaction after every step of the save ran (`run`). */
+class DryRunRollback extends StoreError {
+  constructor() {
+    super("dry-run");
+  }
+}
+const documentDto = (d, facts = null) =>
+  projectAuthoringDocument(documentFields(d, facts));
+/**
+ * Largest YAML source one saved revision may hold, in UTF-8 bytes. The owner's
+ * G-CAPACITY document-size decision (2026-10-03) allows at most 2,097,152
+ * bytes; every read, history and snapshot path is bounded at 2,000,000 bytes
+ * (`exactSource`, facts and snapshot assembly), so writes enforce that
+ * stricter bound to keep every saved revision readable. Raising it to the
+ * decided ceiling needs those bounds and the schema's yaml maxLength raised
+ * together. It is the largest per-kind limit of the asset-kind registry
+ * (asset-kinds.mjs), because a save names no kind before its document is read.
+ */
+export const MAX_REVISION_SOURCE_BYTES = MAX_ASSET_SOURCE_BYTES;
+/**
+ * Oversized YAML is refused before schema validation and before any read, so
+ * every oversize source is one code: `content-too-large` (HTTP 413). A create
+ * names its kind and meets that kind's limit; a save meets the largest one
+ * first and its document's kind's limit once the save's read knows the kind.
+ */
+function requireSourceSize(request) {
+  const limit = assetKind(request?.kind)?.maxBytes ?? MAX_REVISION_SOURCE_BYTES;
+  if (
+    typeof request?.yaml === "string" &&
+    (request.yaml.length > limit ||
+      Buffer.byteLength(request.yaml, "utf8") > limit)
+  )
+    throw new StoreError("content-too-large");
+}
+/**
+ * Locks the documents a prepared source read (its pins' facts), in id order, before the
+ * recheck that proves them inside the writing transaction, and refreshes the policy state.
+ * Shared by every command that writes pins: create, save, and the revisions an import writes.
+ */
+export async function lockSourceDocuments(c, tx, ids, actor, state) {
+  const ordered = [...new Set(ids)].sort(),
+    bytes = BigInt(ordered.length) * 36n;
+  if (
+    ordered.length > Number(state.readBudget.nodes) ||
+    bytes > BigInt(state.readBudget.metadataBytes)
+  )
+    throw new StoreError("capacity-exceeded");
+  state.readBudget.metadataBytes = (
+    BigInt(state.readBudget.metadataBytes) - bytes
+  ).toString();
+  await tx.documents.lockIds(ordered);
+  await c.refresh(tx, actor, state);
+}
+/**
+ * DG-212: the browser's autosave writes this fixed summary
+ * (src/managed/editing/managed-editing.ts); any other save from the editor
+ * is an edit.
+ */
+export const AUTOSAVE_SUMMARY = "Edited in Atlas";
+/** DG-212: the kinds a trusted server caller may ask for. */
+const CALLER_KINDS = new Set(["edit", "autosave", "import", "mcp"]);
+/** DG-275: prepare-and-commit attempts while a catalog conversion changes the namespace. */
+const NAMESPACE_ATTEMPTS = 3;
+function callerKind(kind) {
+  if (kind === undefined) return undefined;
+  if (!CALLER_KINDS.has(kind)) throw new StoreError("invalid-input");
+  return kind;
+}
+/** DG-212: the stored kind of a save: a restore, the caller's, else by summary. */
+function saveKind(input, options) {
+  if (options.restoreId !== undefined) return "restore";
+  if (options.revisionKind !== undefined) return options.revisionKind;
+  return input.summary === AUTOSAVE_SUMMARY ? "autosave" : "edit";
+}
+/** Transport-independent commands. preparedCommands is trusted internal composition only. */
+/** The kinds the internal manifest create makes (createTemplate, createDesign; DG-323). */
+const DESIGN_CREATE_KINDS = Object.freeze([
+  "story-template",
+  "theme",
+  "document-design",
+]);
+
+export function createContentServices(config) {
+  const c = createServiceContext(config),
+    preconditions = config.preconditions ?? tags,
+    sources = createSourceSelection({ ...config, context: c }),
+    resolution = createDocumentResolution({ ...config, context: c, sources }),
+    images = createDocumentImages(c),
+    prepared = new WeakMap();
+  // DG-258: whether the release draws icon `name` (a catalog entry without
+  // a file key); without the engine (unit wiring) only the files count.
+  let icons;
+  const shippedIcon =
+    typeof config.loadEngine === "function"
+      ? async (name) =>
+          (icons ??= Promise.resolve()
+            .then(config.loadEngine)
+            .then((engine) => new Set(engine.ICON_NAMES))
+            .catch((error) => {
+              icons = undefined;
+              throw error;
+            })).then((set) => set.has(name) && !name.startsWith("custom/"))
+      : undefined;
+  /**
+   * DG-331: the saver's catalog as a predicate over entry names (`catalogLookup`, as
+   * `document_read_flattened` resolves a ::catalog line), so a save warns about a ::catalog
+   * line naming no entry instead of the reader meeting "[Part not available.]". Read before the
+   * save's transaction, through `config.catalogEntries({ actor })` (composition.mjs: the hosted
+   * catalog services' entries-only `readEntries` in the "mine" view), only for a text holding
+   * "::catalog"; a dry run and its save each read it once. Null, and no check, without that
+   * seam or when the catalog or the store refuses the read (a CatalogError or StoreError:
+   * refused, unavailable, over the read budget): the check is skipped, advice that never
+   * refuses a save on its own. Any other error (a programming or engine failure) propagates
+   * and fails the save.
+   */
+  async function catalogCheck(actor, yaml) {
+    if (
+      typeof config.catalogEntries !== "function" ||
+      typeof yaml !== "string" ||
+      !yaml.includes("::catalog")
+    )
+      return null;
+    let entries;
+    try {
+      entries = await config.catalogEntries({ actor });
+    } catch (error) {
+      if (["CatalogError", "StoreError"].includes(error?.name)) return null;
+      throw error;
+    }
+    if (!Array.isArray(entries)) return null;
+    const lookup = catalogLookup(entries);
+    return (name) => lookup(name) !== undefined;
+  }
+  /**
+   * DG-137 D5: a document's include budgets (cycle, depth, embeds, resolved
+   * bytes), resolved as the saver from the pins this capture just derived;
+   * added to the capture's reference diagnostics before inspection.
+   */
+  async function withBudgets(
+    tx,
+    actor,
+    state,
+    captured,
+    documentId,
+    kind,
+    text,
+  ) {
+    // DG-260: a profile file (a project) follows its references too, but
+    // has no includes or images: these budgets are a Markdown document's.
+    if (
+      assetKind(kind)?.references !== "follow" ||
+      assetKind(kind)?.format !== "markdown"
+    )
+      return captured;
+    captured.referenceDiagnostics.push(
+      ...(await resolution.saveDiagnostics(tx, actor, state, {
+        documentId,
+        text,
+        pins: captured.dependencies,
+        existing: captured.referenceDiagnostics,
+      })),
+    );
+    // DG-139 step 5: a new document has no staged or earlier images, so
+    // each image it names is refused (a save derives them: prepareSave).
+    if (documentId === null)
+      captured.referenceDiagnostics.push(
+        ...(
+          await images.derive(tx, actor, state, {
+            documentId: null,
+            text,
+            sourceBytes: 0,
+          })
+        ).diagnostics,
+      );
+    return captured;
+  }
+  async function authorized(
+    tx,
+    actor,
+    state,
+    action,
+    resource,
+    operation = {},
+  ) {
+    return sources.load(tx, actor, state, action, resource, operation);
+  }
+  async function head(
+    tx,
+    actor,
+    state,
+    documentId,
+    action = "document.write",
+    operation = {},
+  ) {
+    const f = await authorized(
+        tx,
+        actor,
+        state,
+        action,
+        { kind: "document", id: documentId },
+        operation,
+      ),
+      d = f.documents[documentId];
+    if (assetKind(d.kind)?.catalog && d.visibility === "shared")
+      c.decide(f, actor, state.now, "catalog.write", {
+        kind: "document",
+        id: documentId,
+        revisionId: d.headRevisionId,
+      });
+    return { f, d, r: f.revisions[d.headRevisionId] };
+  }
+  /**
+   * DG-137: refused invalid content. A document's refusal carries its reference errors (the
+   * server's fixed messages at the saver's own directives), as a refused catalog save carries
+   * its catalog diagnostics; nothing else is attached. DG-294: a story's refusal also carries
+   * its section instance tree's errors (a link cycle with its path, too deep a nesting, an
+   * undeclared input, a disconnected section), which only the server finds: they need the
+   * linked sources as the saver reads them, and a cycle through a part the saver may not read
+   * names none of it (story-compile.mjs `compileStorySections`). Its problems in plain words,
+   * each naming its slide, go with it (`storySaveProblems`).
+   */
+  function invalidContent(kind, data) {
+    const error = new StoreError("invalid-content");
+    if (["follow", "none"].includes(assetKind(kind)?.references)) {
+      const diagnostics = data.diagnostics.filter(
+        (d) =>
+          d.severity === "error" &&
+          (d.stage === "dependency" ||
+            (kind === "story" && Object.hasOwn(SECTION_CODES, d.code))),
+      );
+      if (diagnostics.length) error.diagnostics = diagnostics;
+    }
+    // The saver's own text's problems in plain words, for the refusal's message.
+    if (kind === "story") {
+      const problems = storySaveProblems(data.inspection);
+      if (problems.length) error.storyProblems = problems;
+    }
+    return error;
+  }
+  /**
+   * DG-145: the content hash of the image object `id`, which an Image asset
+   * may link: an existing, validated object of an image media type
+   * (`not-found` when there is none, `invalid-input` for another type).
+   * asset_objects rows are immutable, so a check in the read that prepares a
+   * create still holds when the write re-reads it.
+   */
+  async function imageObjectHash(tx, id) {
+    requireUuid(id);
+    const object = await tx.assets.get(id);
+    if (
+      object.status !== "validated" ||
+      typeof object.contentType !== "string" ||
+      !object.contentType.startsWith("image/")
+    )
+      throw new StoreError("invalid-input");
+    return object.contentHash;
+  }
+  /**
+   * DG-145: the link diagnostics of an Image asset revision whose descriptor
+   * is `text` and which links the image objects `ids` (always exactly one).
+   */
+  async function imageLink(tx, text, ids) {
+    const hashes = [];
+    for (const id of ids) hashes.push(await imageObjectHash(tx, id));
+    return imageLinkDiagnostics(inspectImageDescriptor(text).asset, hashes);
+  }
+  async function prepareCreate(
+    { actor, input: request, requestId },
+    options = {},
+  ) {
+    // DG-145: the generic create never creates an Image asset; only the
+    // server's own createImage (the promote service's) links its object.
+    // DG-260: nor a project file; only createProject (project-services.mjs)
+    // makes one, with its folder and its owner's grant. DG-288: nor a story,
+    // whose references are followed now; only createStory (DG-227: the
+    // POST /api/v1/stories route and the MCP story_create) makes one, and it
+    // alone passes `options.story`, which admits the story kind and nothing else.
+    // The generic create's refusal of a story names that create
+    // (`story-create-elsewhere`, 400 invalid-request); it reads nothing first.
+    const story = options.story === true;
+    const storyKind = assetKind(request?.kind)?.format === "story";
+    if (!story && storyKind) throw new StoreError("story-create-elsewhere");
+    if (story !== storyKind) throw new StoreError("invalid-input");
+    if (
+      assetKind(request?.kind)?.references === "none" ||
+      assetKind(request?.kind)?.format === "profile-descriptor"
+    )
+      throw new StoreError("invalid-input");
+    requireSourceSize(request);
+    // A story's input was validated as CreateStory and completed by createStory.
+    const input = structuredClone(
+      story ? request : validateRequest("CreateDocument", request),
+    );
+    exactSource(input.yaml);
+    commandAudit(actor, "document.create", requestId);
+    const catalogKnows = await catalogCheck(actor, input.yaml);
+    const captured = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: input.folderId },
+        { contentValidated: true },
+      );
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: input.dependencySelections,
+        completion: { kind: input.kind, yamlText: input.yaml },
+        overlay: () => sources.ownArea(tx, actor, state, input.folderId),
+        catalogKnows,
+        candidate: assetKind(input.kind)?.catalog
+          ? {
+              documentId: null,
+              targetDocumentId: null,
+              descriptor: input.catalogSource,
+            }
+          : null,
+      });
+      return withBudgets(
+        tx,
+        actor,
+        state,
+        captured,
+        null,
+        input.kind,
+        input.yaml,
+      );
+    });
+    const source = await sources.inspect(captured, {
+        kind: input.kind,
+        yamlText: input.yaml,
+        schemaVersion: input.schemaVersion,
+      }),
+      data = sources.get(source);
+    if (!data.valid) throw invalidContent(input.kind, data);
+    // DG-201: a Markdown folder import allocates its documents' ids before it
+    // writes their text, so links between them resolve in one first revision.
+    if (options.documentId !== undefined) requireUuid(options.documentId);
+    const handle = Object.freeze({});
+    prepared.set(handle, {
+      type: "create",
+      actorId: actor.id,
+      sessionId: actor.sessionId,
+      input: structuredClone(input),
+      requestId,
+      source,
+      documentId: options.documentId,
+      revisionKind: options.revisionKind ?? "edit",
+      policyMutation: false,
+      // A catalog entry may register its slot (claimCatalogSlot): the registry lock, no policy
+      // change (DG-275).
+      registry: assetKind(input.kind)?.catalog === true,
+    });
+    return handle;
+  }
+  /**
+   * DG-145: prepares the creation of an Image asset (kind `image`) in
+   * `folderId`, titled `title`, whose first revision's source is the
+   * descriptor text `descriptor` (image-descriptor.mjs) and links the one
+   * existing image object `assetId` (asset_objects; validated, of an image
+   * media type). It runs a normal create's rules: `document.create` on the
+   * folder, the folder's kind refusals (kindsPlaceable: a Catalog folder
+   * refuses an Image asset, DG-298), the read and write budgets, and
+   * the `document.create` audit. The descriptor must be valid and name that
+   * object's content hash; anything else is refused (`invalid-content`).
+   *
+   * It does NOT decide whether the actor may use the image object `assetId`:
+   * the caller (the promote service, DG-145 step 2) must establish that the
+   * actor may read and reuse that object before it calls this. No route
+   * reaches it.
+   */
+  async function prepareCreateImage({
+    actor,
+    folderId,
+    title,
+    descriptor,
+    assetId,
+    requestId,
+  }) {
+    requireUuid(folderId);
+    requireUuid(assetId);
+    // The contract's document title, checked by the contract's own schema:
+    // RenameDocument is exactly `{ title }` with CreateDocument's title rules
+    // (1-512 code points, no NUL, no lone surrogate; astral text is allowed).
+    validateRequest("RenameDocument", { title });
+    if (typeof descriptor !== "string") throw new StoreError("invalid-input");
+    requireSourceSize({ kind: "image", yaml: descriptor });
+    exactSource(descriptor);
+    commandAudit(actor, "document.create", requestId);
+    const input = {
+      folderId,
+      title,
+      kind: "image",
+      yaml: descriptor,
+      schemaVersion: assetKind("image").schemaVersion,
+      dependencySelections: [],
+    };
+    const captured = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: folderId },
+        { contentValidated: true },
+      );
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: [],
+        completion: { kind: "image", yamlText: descriptor },
+        overlay: () => sources.ownArea(tx, actor, state, folderId),
+        candidate: null,
+      });
+      captured.referenceDiagnostics.push(
+        ...(await imageLink(tx, descriptor, [assetId])),
+      );
+      return withBudgets(tx, actor, state, captured, null, "image", descriptor);
+    });
+    const source = await sources.inspect(captured, {
+        kind: "image",
+        yamlText: descriptor,
+        schemaVersion: input.schemaVersion,
+      }),
+      data = sources.get(source);
+    if (!data.valid) throw invalidContent("image", data);
+    const handle = Object.freeze({});
+    prepared.set(handle, {
+      type: "create",
+      actorId: actor.id,
+      sessionId: actor.sessionId,
+      input,
+      assetIds: [assetId],
+      requestId,
+      source,
+      policyMutation: false,
+    });
+    return handle;
+  }
+  /**
+   * DG-222-C: whether `actor` may create a document in `folderId` now (`document.create`, read
+   * only, as `assets.authorizeUpload` decides before an upload's body is read). The create
+   * decides again under its own lock; this only lets the route refuse before it reads a body.
+   */
+  async function authorizeCreate({ actor, folderId }) {
+    requireUuid(folderId);
+    await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: folderId },
+        { contentValidated: true },
+      );
+    });
+  }
+  /**
+   * DG-222-C: prepares the creation of a brand template (kind `story-template`) in
+   * `folderId`, titled `title`, whose first revision is the manifest text `manifest` (the
+   * template importer's draft, or a starter manifest). It runs a normal create's rules:
+   * `document.create` on the folder, the folder's kind refusals (a Components or Catalog folder
+   * refuses the kind), the read and write budgets and the `document.create` audit. The new
+   * document is a shared draft: nothing is published here. Two callers reach it: the template
+   * import route (template-import-services.mjs) and the starter seed (starter-seed.mjs), which
+   * publishes the starter template afterwards.
+   */
+  async function prepareCreateTemplate({
+    actor,
+    folderId,
+    title,
+    manifest,
+    requestId,
+    kind = "story-template",
+    newTheme,
+  }) {
+    requireUuid(folderId);
+    validateRequest("RenameDocument", { title });
+    if (typeof manifest !== "string" || !DESIGN_CREATE_KINDS.includes(kind))
+      throw new StoreError("invalid-input");
+    requireSourceSize({ kind, yaml: manifest });
+    exactSource(manifest);
+    commandAudit(actor, "document.create", requestId);
+    const input = {
+      folderId,
+      title,
+      kind,
+      yaml: manifest,
+      schemaVersion: assetKind(kind).schemaVersion,
+      dependencySelections: [],
+    };
+    const captured = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: folderId },
+        { contentValidated: true },
+      );
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: [],
+        completion: { kind, yamlText: manifest },
+        overlay: () => sources.ownArea(tx, actor, state, folderId),
+        candidate: null,
+      });
+      return withBudgets(tx, actor, state, captured, null, kind, manifest);
+    });
+    const source = await sources.inspect(captured, {
+        kind,
+        yamlText: manifest,
+        schemaVersion: input.schemaVersion,
+      }),
+      data = sources.get(source);
+    if (!data.valid) throw invalidContent(kind, data);
+    const handle = Object.freeze({});
+    prepared.set(handle, {
+      type: "create",
+      actorId: actor.id,
+      sessionId: actor.sessionId,
+      input,
+      requestId,
+      source,
+      policyMutation: false,
+      // DG-327: a new theme's draft decides its section and its name again when it is written.
+      ...(newTheme ? { newTheme } : {}),
+    });
+    return handle;
+  }
+  /**
+   * DG-260: prepares the project file of a new project (createProject,
+   * project-services.mjs): kind `project`, titled `title`, whose first
+   * revision is `text`. It is checked as a create in `parentFolderId` (the
+   * folder its project folder will be made in: `document.create` there, the
+   * capture and the budgets); `placeProjectFile` then places it into the new
+   * project folder inside the folder's own transaction. The text must be a
+   * valid project file. Internal: no route reaches it.
+   */
+  async function prepareProjectFile({
+    actor,
+    parentFolderId,
+    title,
+    text,
+    requestId,
+    revisionKind,
+    kind = "project",
+  }) {
+    requireUuid(parentFolderId);
+    validateRequest("RenameDocument", { title });
+    const firstKind = callerKind(revisionKind);
+    if (typeof text !== "string") throw new StoreError("invalid-input");
+    // DG-256: a product file is placed the same way (createProduct).
+    if (!["project", "product"].includes(kind))
+      throw new StoreError("invalid-input");
+    requireSourceSize({ kind, yaml: text });
+    exactSource(text);
+    commandAudit(actor, "document.create", requestId);
+    const input = {
+      folderId: parentFolderId,
+      title,
+      kind,
+      yaml: text,
+      schemaVersion: assetKind(kind).schemaVersion,
+      dependencySelections: [],
+    };
+    const captured = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: parentFolderId },
+        { contentValidated: true },
+      );
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: [],
+        completion: { kind, yamlText: text },
+        overlay: () => sources.ownArea(tx, actor, state, parentFolderId),
+        candidate: null,
+      });
+      return withBudgets(tx, actor, state, captured, null, kind, text);
+    });
+    const source = await sources.inspect(captured, {
+        kind,
+        yamlText: text,
+        schemaVersion: input.schemaVersion,
+      }),
+      data = sources.get(source);
+    if (!data.valid) throw invalidContent(kind, data);
+    const handle = Object.freeze({});
+    prepared.set(handle, {
+      type: "create",
+      project: "prepared",
+      actorId: actor.id,
+      sessionId: actor.sessionId,
+      input,
+      requestId,
+      source,
+      revisionKind: firstKind,
+      policyMutation: true,
+    });
+    return handle;
+  }
+  /**
+   * DG-260: places a prepared project file (prepareProjectFile) into the
+   * new project folder `folderId`, in the caller's transaction `tx` (the
+   * folder create's). Runs the create's rules there, the profile placement
+   * rules included. Once only per handle. Returns `{ value, etag }` as
+   * create does.
+   */
+  async function placeProjectFile(tx, { actor, handle, folderId }) {
+    requireUuid(folderId);
+    const p = prepared.get(handle);
+    if (!p || p.project !== "prepared") throw new StoreError("invalid-input");
+    p.project = "placed";
+    p.input.folderId = folderId;
+    return execute(tx, { actor, prepared: handle });
+  }
+  async function prepareSave(
+    { actor, documentId, input: request, ifMatch, requestId },
+    options = {},
+  ) {
+    requireUuid(documentId);
+    requireSourceSize(request);
+    const input = structuredClone(validateRequest("SaveRevision", request));
+    exactSource(input.yaml);
+    preconditions.validateIfMatch(ifMatch);
+    commandAudit(actor, options.action ?? "document.write", requestId);
+    const catalogKnows = await catalogCheck(actor, input.yaml);
+    const initial = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        h = await head(tx, actor, state, documentId);
+      // DG-145: the request names no kind, so the check above held it to the
+      // largest kind's limit; now the document's kind is known, its own limit
+      // applies (an Image asset's 8,000 bytes), a restore's text included.
+      requireSourceSize({ kind: h.d.kind, yaml: input.yaml });
+      // A stale If-Match is 412; a current If-Match with an expectedRevisionId
+      // that is not the head is a domain conflict (409, contract).
+      preconditions.requireIfMatch({
+        ifMatch,
+        tenantId: c.settings.tenantId,
+        kind: "document",
+        id: documentId,
+        lockedVersion: h.d.version,
+      });
+      if (h.d.headRevisionId !== input.expectedRevisionId)
+        throw new StoreError("conflict");
+      // The head's base carries over while the review target stays; the
+      // first save after a folder proposal's approval (DG-128) starts from
+      // the publication that approval made.
+      // Owner decision 2026-11-04: an original in the Public area is
+      // published after every save (`publishPublic`), so its review base is
+      // always its current publication. The server sets it, whatever base
+      // the caller read before the last automatic publication.
+      const publicOriginal =
+        typeof config.publishPublic === "function" &&
+        h.d.visibility === "shared" &&
+        h.d.kind !== "catalog-entry" &&
+        !h.d.lineage &&
+        !h.d.publishedAs &&
+        (await catalogPlace(tx, c, state, h.d.folderId)) === "public";
+      const explicitBase =
+        publicOriginal || Object.hasOwn(input, "reviewBasePublicationId");
+      const base = publicOriginal
+        ? h.d.publicationId
+        : Object.hasOwn(input, "reviewBasePublicationId")
+          ? input.reviewBasePublicationId
+          : h.r.reviewTargetId ===
+              (h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id)
+            ? h.r.reviewBasePublicationId
+            : await tx.documents.publishedAsBase(h.d);
+      const baseDocumentIds = await checkBase(
+        tx,
+        actor,
+        state,
+        h.d,
+        base,
+        explicitBase,
+      );
+      let inherited = { f: h.f, r: h.r };
+      if (options.restoreId) {
+        const f = await authorized(tx, actor, state, "history.restore", {
+          kind: "document",
+          id: documentId,
+          revisionId: options.restoreId,
+        });
+        inherited = { f, r: f.revisions[options.restoreId] };
+      }
+      // DG-137: a document's pins follow its references on every save, a restore included:
+      // they are derived again from the restored text. A reference its saver cannot read keeps
+      // the head's pin, else the restored revision's.
+      const follows = assetKind(h.d.kind)?.references === "follow";
+      // DG-145: an Image asset pins nothing and keeps the one image object
+      // its revision inherits; a client naming pins or linked assets is 400.
+      const fixed = assetKind(h.d.kind)?.references === "none";
+      if (
+        fixed &&
+        [
+          input.dependencySelections,
+          input.addedDependencySelections,
+          input.assetIds,
+        ].some((list) => Array.isArray(list) && list.length > 0)
+      )
+        throw new StoreError("invalid-input");
+      // DG-138: a kept pin carries its reference's rows from the revision whose pin it keeps
+      // (the head's, else the restored revision's); on a restore every row of the restored
+      // revision also counts for the key and body hash match, so a restored body keeps the
+      // basis it was written against.
+      const rowsOf = async (revisionId) =>
+        follows && tx.overrideBases ? tx.overrideBases.list(revisionId) : [];
+      const headRows = await rowsOf(h.r.id);
+      const restoredOverrides =
+        inherited.r.id === h.r.id ? [] : await rowsOf(inherited.r.id);
+      const parentOverrides = [
+        ...headRows,
+        ...restoredOverrides.filter(
+          (row) =>
+            !h.r.dependencies.some((head) => head.reference === row.reference),
+        ),
+      ];
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: options.restoreId ? undefined : input.dependencySelections,
+        additions: options.restoreId
+          ? undefined
+          : input.addedDependencySelections,
+        completion:
+          options.restoreId && !follows
+            ? undefined
+            : { kind: h.d.kind, yamlText: input.yaml },
+        overlay: () => sources.ownArea(tx, actor, state, h.d.folderId),
+        inherited,
+        catalogKnows,
+        ...(follows
+          ? {
+              references: {
+                documentId: h.d.id,
+                // DG-260: a project file's `below` roles are checked against its folder.
+                folderId: h.d.folderId,
+                excludePrivate: h.d.visibility !== "private",
+                parentPins: [
+                  ...h.r.dependencies,
+                  ...inherited.r.dependencies.filter(
+                    (pin) =>
+                      !h.r.dependencies.some(
+                        (head) => head.reference === pin.reference,
+                      ),
+                  ),
+                ],
+                parentOverrides,
+                restoredOverrides,
+              },
+            }
+          : {}),
+        candidate: assetKind(h.d.kind)?.catalog
+          ? {
+              documentId: h.d.id,
+              targetDocumentId:
+                h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id,
+              descriptor: h.d.catalogSource,
+            }
+          : null,
+      });
+      await withBudgets(
+        tx,
+        actor,
+        state,
+        captured,
+        h.d.id,
+        h.d.kind,
+        input.yaml,
+      );
+      // DG-136, DG-137: a document's client sends no assetIds (400).
+      if (follows && Array.isArray(input.assetIds) && input.assetIds.length > 0)
+        throw new StoreError("invalid-input");
+      // DG-139 step 5: a document's images are derived from its text on
+      // every save, a restore included (asset-services.mjs). DG-260: a
+      // project file links no image object (its pictures are pinned Image
+      // assets), so it keeps none.
+      const markdown = assetKind(h.d.kind)?.format === "markdown";
+      const derived = markdown
+        ? await images.derive(tx, actor, state, {
+            documentId: h.d.id,
+            text: input.yaml,
+            sourceBytes: Buffer.byteLength(input.yaml),
+            current: h.r,
+            inherited: inherited.r,
+            // A copy's closure includes its source revision (policy traverse).
+            lineage: h.d.lineage
+              ? (h.f.revisions?.[h.d.lineage.sourceRevisionId] ?? null)
+              : null,
+            linkedEarlier: (list) =>
+              assets(tx, actor, state, list, h.r, inherited),
+          })
+        : null;
+      if (derived) captured.referenceDiagnostics.push(...derived.diagnostics);
+      const ids = derived
+        ? derived.assetIds
+        : !fixed && Object.hasOwn(input, "assetIds")
+          ? input.assetIds
+          : inherited.r.assetIds;
+      const assetDocumentIds = derived
+        ? derived.documentIds
+        : await assets(tx, actor, state, ids, h.r, inherited);
+      // DG-145: a descriptor naming another object than the linked one makes
+      // the revision invalid (a shared document then refuses it, below). Only an
+      // Image asset links an object: a story-template also pins nothing
+      // (DG-221) but carries no descriptor (DG-222-D), and a story follows its
+      // references (DG-288).
+      if (assetKind(h.d.kind)?.format === "image-descriptor")
+        captured.referenceDiagnostics.push(
+          ...(await imageLink(tx, input.yaml, ids)),
+        );
+      // DG-260: a project file's read-only keys, its owner rule and the
+      // title and folder name its `name` sets (profile-save.mjs).
+      const profile = await planProfileSave(tx, {
+        actor,
+        state,
+        tenantId: c.settings.tenantId,
+        document: h.d,
+        facts: h.f,
+        headText: h.r.yaml,
+        text: input.yaml,
+        // DG-262: the project services' own flows write `contributors`.
+        flow: options.profileFlow === true,
+      });
+      if (profile) captured.referenceDiagnostics.push(...profile.diagnostics);
+      // DG-258 (RS-22 §3): a product binds an entry of the Public catalog
+      // that no other Public product binds.
+      if (h.d.kind === "product") {
+        await freeCatalogBinding(tx, c, actor, state, {
+          kind: h.d.kind,
+          text: input.yaml,
+          except: [h.d.id, h.d.publishedAs, h.d.lineage?.sourceDocumentId],
+        });
+        const missing = await catalogBindingDiagnostic(tx, {
+          tenantId: c.settings.tenantId,
+          text: input.yaml,
+          shippedIcon,
+          diagnostic: referenceDiagnostic,
+        });
+        if (missing) captured.referenceDiagnostics.push(missing);
+        // DG-311: a `defaults.icon` naming a catalog entry names one that
+        // exists, as `catalog` must.
+        const missingIcon = await catalogIconDiagnostic(tx, {
+          tenantId: c.settings.tenantId,
+          text: input.yaml,
+          shippedIcon,
+          diagnostic: referenceDiagnostic,
+        });
+        if (missingIcon) captured.referenceDiagnostics.push(missingIcon);
+      }
+      return {
+        profile,
+        h: { d: h.d, r: h.r },
+        captured,
+        base,
+        explicitBase,
+        assetIds: [...ids],
+        images: derived?.images ?? null,
+        restore: options.restoreId ? inherited.r : null,
+        baseDocumentIds,
+        assetDocumentIds,
+      };
+    });
+    const source = await sources.inspect(initial.captured, {
+        kind: initial.h.d.kind,
+        yamlText: input.yaml,
+        schemaVersion: input.schemaVersion,
+      }),
+      inspection = sources.get(source);
+    if (initial.h.d.visibility === "shared" && !inspection.valid)
+      throw invalidContent(initial.h.d.kind, inspection);
+    if (
+      input.schemaVersion !==
+      (initial.restore?.schemaVersion ?? input.schemaVersion)
+    )
+      throw new StoreError("invalid-input");
+    const handle = Object.freeze({});
+    prepared.set(handle, {
+      type: "save",
+      actorId: actor.id,
+      sessionId: actor.sessionId,
+      input: structuredClone(input),
+      requestId,
+      source,
+      documentId,
+      ifMatch,
+      initial,
+      action: options.action ?? "document.write",
+      component: options.component ?? null,
+      revisionKind: saveKind(input, options),
+      // DG-260: a new project owner gains a folder-owner grant.
+      policyMutation: Boolean(initial.profile?.ownerSubjectId),
+    });
+    return handle;
+  }
+  async function checkBase(tx, actor, state, d, base, explicit) {
+    if (!explicit) return [];
+    // A copy is reviewed against its source, a document published into a
+    // Public folder (DG-128) against the document that approval created.
+    const targetId = d.lineage?.sourceDocumentId ?? d.publishedAs ?? d.id;
+    const target = await boundedMetadata(tx, c, state, (r) =>
+      r.documents.getProjectionRecord({
+        tenantId: c.settings.tenantId,
+        id: targetId,
+      }),
+    );
+    // A base for the wrong document (or a null base on a private copy) is
+    // invalid input (400). A base that names the target but is no longer
+    // its current publication is `stale-base` (409): a publication landed
+    // since the caller chose it, for example between a reconcile plan and
+    // its save, and the caller must reconcile again.
+    if (base === null) {
+      if (d.visibility === "private") throw new StoreError("invalid-input");
+      if (target.publicationId !== null) throw new StoreError("stale-base");
+      return [targetId];
+    }
+    const f = await authorized(tx, actor, state, "publication.read", {
+        kind: "publication",
+        id: base,
+      }),
+      p = f.publications[base];
+    if (p.documentId !== targetId) throw new StoreError("invalid-input");
+    if (target.publicationId !== base) throw new StoreError("stale-base");
+    return Object.keys(f.documents);
+  }
+  async function assets(tx, actor, state, ids, current, inherited) {
+    if (
+      !Array.isArray(ids) ||
+      ids.length > 500 ||
+      new Set(ids).size !== ids.length
+    )
+      throw new StoreError("invalid-input");
+    const documentIds = new Set();
+    for (const id of ids) {
+      requireUuid(id);
+      // B5 has not supplied a staged-upload binding: reuse only links already on
+      // the authorized head or selected immutable copy/restore revision.
+      let owner = current.assetIds.includes(id) ? current : inherited.r;
+      if (!owner.assetIds.includes(id)) {
+        const candidates = await boundedMetadata(tx, c, state, (reads) =>
+          reads.assets.listDocumentRevisionLinks({
+            tenantId: c.settings.tenantId,
+            documentId: current.documentId,
+            assetId: id,
+            maxLinks: state.readBudget.folderMembers,
+          }),
+        );
+        if (!candidates.length) throw new StoreError("not-found");
+        // All candidates must currently be readable: no hidden-source fallback.
+        for (const revisionId of candidates) {
+          const f = await authorized(tx, actor, state, "history.read", {
+            kind: "document",
+            id: current.documentId,
+            revisionId,
+          });
+          for (const id of Object.keys(f.documents)) documentIds.add(id);
+          owner = f.revisions[revisionId];
+        }
+      }
+      const f = await c.load(tx, actor, state, "document.read", {
+        kind: "document",
+        id: owner.documentId,
+        revisionId: owner.id,
+      });
+      for (const id of Object.keys(f.documents)) documentIds.add(id);
+      const a = f.assets[id];
+      if (
+        !a ||
+        a.status !== "validated" ||
+        !a.owners.some(
+          (o) => o.documentId === owner.documentId && o.revisionId === owner.id,
+        )
+      )
+        throw new StoreError("not-found");
+      // The containing source authorization was already established with its exact scope.
+    }
+    return [...documentIds].sort();
+  }
+  const lock = (tx, ids, actor, state) =>
+    lockSourceDocuments(c, tx, ids, actor, state);
+  async function prove(tx, actor, state, d) {
+    const f = await authorized(tx, actor, state, "document.write", {
+      kind: "document",
+      id: d.id,
+      revisionId: d.headRevisionId,
+    });
+    if (
+      assetKind(f.documents[d.id].kind)?.catalog &&
+      f.documents[d.id].visibility === "shared"
+    )
+      c.decide(f, actor, state.now, "catalog.write", {
+        kind: "document",
+        id: d.id,
+        revisionId: d.headRevisionId,
+      });
+    return { f, d: f.documents[d.id], r: f.revisions[d.headRevisionId] };
+  }
+  /**
+   * DG-342 (owner decision 2026-11-12): whether a committed write's document
+   * may lie in the Public area, from the facts the write transaction already
+   * proved it with. False only when those facts show it outside Public; the
+   * after-commit publish is then not scheduled.
+   */
+  const publicPlace = new WeakMap();
+  /**
+   * Owner decision 2026-11-04: what an owner writes in the Public area is
+   * readable by every signed-in person. Every committed create or save asks
+   * `config.publishPublic` (the review services' publishPublicHead, which
+   * publishes only a head in the Public area that is not yet published) to
+   * run after the commit, in its own transaction; a refusal there leaves the
+   * write a draft and never fails it. A dry run never commits, so never asks.
+   * The callback runs before the command returns, so a publication it made
+   * moves the returned entity tag (and a created document's publication) to
+   * the document as published: the editor's next save matches it.
+   * DG-342 (owner decision 2026-11-12): a write whose facts place the
+   * document outside Public does not ask; a save that races a folder move
+   * into Public is published by the next save there.
+   */
+  async function execute(tx, args) {
+    const out = await executeCommand(tx, args);
+    const p = prepared.get(args.prepared),
+      documentId = p.type === "create" ? out.value?.id : p.documentId;
+    if (
+      typeof config.publishPublic === "function" &&
+      typeof tx.afterCommit === "function" &&
+      documentId &&
+      publicPlace.get(out) !== false
+    )
+      tx.afterCommit(async () => {
+        const published = await config.publishPublic({
+          actor: args.actor,
+          documentId,
+          requestId: p.requestId,
+        });
+        if (!published) return;
+        out.etag = tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: documentId,
+          version: String(published.version),
+        });
+        if (p.type === "create")
+          out.value = { ...out.value, publicationId: published.publicationId };
+      });
+    return out;
+  }
+  async function executeCommand(tx, { actor, prepared: handle }) {
+    const p = prepared.get(handle);
+    if (!p || p.actorId !== actor?.id || p.sessionId !== actor?.sessionId)
+      throw new StoreError("invalid-input");
+    const state = await c.authenticate(tx, actor),
+      data = sources.get(p.source);
+    if (p.type === "create") {
+      await lock(tx, data.documentIds, actor, state);
+      await authorized(
+        tx,
+        actor,
+        state,
+        "document.create",
+        { kind: "folder", id: p.input.folderId },
+        { contentValidated: data.valid },
+      );
+      await sources.recheck(tx, { actor, state, prepared: p.source });
+      // DG-129, DG-299: a catalog entry claims its slot anywhere in the
+      // Catalog area and has no place in the Public area.
+      const place = assetKind(p.input.kind)?.catalog
+        ? await catalogPlace(tx, c, state, p.input.folderId)
+        : null;
+      if (place === "public") throw new StoreError("invalid-input");
+      // DG-136: a kind is not created below a fixed folder that refuses it.
+      if (
+        !(await kindsPlaceable(tx, c, state, p.input.folderId, [p.input.kind]))
+      )
+        throw new StoreError("invalid-input");
+      // DG-260: a project file only in a project folder of its homes.
+      await profilesPlaceable(tx, c, state, p.input.folderId, [p.input.kind]);
+      // DG-327: a new theme's draft, decided again in the transaction that writes it.
+      if (p.newTheme) await newThemeAllowed(tx, actor, state, p.newTheme);
+      // DG-145: an Image asset's one image object (createImage), re-read.
+      const assetIds = p.assetIds ?? [];
+      for (const id of assetIds) await imageObjectHash(tx, id);
+      const d = await tx.documents.createWithRevision({
+        ...(p.documentId !== undefined ? { id: p.documentId } : {}),
+        folderId: p.input.folderId,
+        ownerId: actor.id,
+        title: p.input.title,
+        kind: p.input.kind,
+        visibility: "shared",
+        catalogSource: p.input.catalogSource ?? null,
+        revision: {
+          sourceBytes: exactSource(p.input.yaml),
+          actorId: actor.id,
+          schemaVersion: p.input.schemaVersion,
+          rendererVersion: CONTENT_RENDERER,
+          summary: "",
+          kind: p.revisionKind ?? "edit",
+          valid: data.valid,
+          diagnostics: data.diagnostics,
+          reviewBasePublicationId: null,
+          dependencies: data.dependencies,
+          overrideBases: data.overrideBases ?? [],
+          manifest: data.manifest.version === 2 ? data.manifest : undefined,
+          assetIds,
+        },
+        audit: commandAudit(actor, "document.create", p.requestId),
+      });
+      if (place === "catalog")
+        await claimCatalogSlot(tx, {
+          documentId: d.id,
+          descriptor: p.input.catalogSource,
+          audit: commandAudit(actor, "catalog.write", p.requestId),
+        });
+      const result = await prove(tx, actor, state, d);
+      const created = {
+        value: documentDto(await withOwner(tx, c.settings.tenantId, result.d)),
+        etag: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: d.id,
+          version: String(d.version),
+        }),
+      };
+      publicPlace.set(created, mayBePublic(result.f, result.d.folderId));
+      return created;
+    }
+    await lock(
+      tx,
+      [
+        p.documentId,
+        ...data.documentIds,
+        ...p.initial.baseDocumentIds,
+        ...p.initial.assetDocumentIds,
+        ...Object.keys(
+          p.initial.h.d.lineage
+            ? { [p.initial.h.d.lineage.sourceDocumentId]: true }
+            : {},
+        ),
+      ],
+      actor,
+      state,
+    );
+    const h = await head(tx, actor, state, p.documentId);
+    preconditions.requireIfMatch({
+      ifMatch: p.ifMatch,
+      tenantId: c.settings.tenantId,
+      kind: "document",
+      id: p.documentId,
+      lockedVersion: h.d.version,
+    });
+    if (h.d.headRevisionId !== p.input.expectedRevisionId)
+      throw new StoreError("conflict");
+    if (
+      h.d.folderId !== p.initial.h.d.folderId ||
+      h.d.kind !== p.initial.h.d.kind
+    )
+      throw new StoreError("precondition-failed");
+    await checkBase(
+      tx,
+      actor,
+      state,
+      h.d,
+      p.initial.base,
+      p.initial.explicitBase,
+    );
+    if (p.initial.restore)
+      await authorized(tx, actor, state, "history.restore", {
+        kind: "document",
+        id: p.documentId,
+        revisionId: p.initial.restore.id,
+      });
+    await sources.recheck(tx, { actor, state, prepared: p.source });
+    const assetDocumentIds = p.initial.images
+      ? await images.recheck(
+          tx,
+          actor,
+          state,
+          p.documentId,
+          p.initial.images,
+          (list) =>
+            assets(tx, actor, state, list, h.r, {
+              r: p.initial.restore ?? h.r,
+            }),
+        )
+      : await assets(tx, actor, state, p.initial.assetIds, h.r, {
+          r: p.initial.restore ?? h.r,
+        });
+    if (assetDocumentIds.some((id) => !p.initial.assetDocumentIds.includes(id)))
+      throw new StoreError("precondition-failed");
+    // DG-157 (owner decision 10): every picture the new head links is in
+    // the document's Media. A picture admitted above that the Media no
+    // longer holds (deleted since it was uploaded, or linked by a restored
+    // revision) is filed again at the top level as "Picture N". Lock order:
+    // the document rows above (FOR UPDATE, id order), then this document's
+    // Media lock inside `file`; a Media write takes the row FOR SHARE first,
+    // so none runs while the save holds the row and the Media lock is never
+    // waited for (docs/managed-platform-contract.md, Document Media).
+    const refiled = p.initial.images
+      ? await fileMissingPictures(tx, {
+          documentId: p.documentId,
+          revisionId: h.d.headRevisionId,
+          assetIds: p.initial.assetIds,
+          createdBy: actor.id,
+          createdAt: new Date(state.now).toISOString(),
+        })
+      : [];
+    if (p.component) {
+      // A component link lives in diagram-dialect YAML; a catalog entry has none.
+      if (assetKind(h.d.kind)?.format !== "atlas-dialect")
+        throw new StoreError("invalid-input");
+      await authorized(
+        tx,
+        actor,
+        state,
+        "component.write",
+        { kind: "document", id: p.documentId },
+        { targets: [], references: [] },
+      );
+    }
+    let d = await tx.documents.append({
+      documentId: p.documentId,
+      expectedHeadRevisionId: p.input.expectedRevisionId,
+      expectedVersion: h.d.version,
+      revision: {
+        sourceBytes: exactSource(p.input.yaml),
+        actorId: actor.id,
+        schemaVersion: p.input.schemaVersion,
+        rendererVersion: p.initial.restore?.rendererVersion ?? CONTENT_RENDERER,
+        summary: p.input.summary,
+        kind: p.revisionKind,
+        valid: data.valid,
+        diagnostics: data.diagnostics,
+        reviewBasePublicationId: p.initial.base,
+        restoredFromRevisionId: p.initial.restore?.id ?? null,
+        dependencies: data.dependencies,
+        overrideBases: data.overrideBases ?? [],
+        manifest: data.manifest.version === 2 ? data.manifest : undefined,
+        assetIds: p.initial.assetIds,
+      },
+      audit: {
+        ...commandAudit(actor, p.action, p.requestId),
+        ...(refiled.length
+          ? {
+              details: {
+                mediaItemIds: refiled.map((item) => item.id),
+                assetIds: refiled.map((item) => item.assetId),
+              },
+            }
+          : {}),
+      },
+    });
+    if (p.initial.profile)
+      d = await applyProfileSave(tx, {
+        actor,
+        tenantId: c.settings.tenantId,
+        document: d,
+        plan: p.initial.profile,
+        requestId: p.requestId,
+      });
+    const result = await prove(tx, actor, state, d);
+    const saved = {
+      value: revisionDto(result.r),
+      etag: tags.aggregateEtag({
+        tenantId: c.settings.tenantId,
+        kind: "document",
+        id: d.id,
+        version: String(d.version),
+      }),
+    };
+    publicPlace.set(saved, mayBePublic(result.f, result.d.folderId));
+    return saved;
+  }
+  /**
+   * Renames a document (PATCH /api/v1/documents/{id}) in one transaction: session
+   * recheck, current `document.write` authority on the document (anyone else, an
+   * unknown or a deleted document: `not-found`), the document If-Match on the
+   * locked row (`precondition-failed`), then the new title, the `document.rename`
+   * audit row and the version advance commit together. The YAML inside the
+   * revisions is untouched and no revision is written; no policy change. Returns
+   * the document and its new ETag.
+   */
+  async function rename({ actor, documentId, input, ifMatch, requestId }) {
+    requireUuid(documentId);
+    validateRequest("RenameDocument", input);
+    preconditions.validateIfMatch(ifMatch);
+    const audit = commandAudit(actor, "document.rename", requestId);
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      // DG-301: renaming is an asset Co-owner's, not its Contributor's.
+      const named = await head(tx, actor, state, documentId, "document.write", {
+        rename: true,
+      });
+      // DG-260: a project file's title is its `name` (RS-22 §5).
+      if (isProfileKind(named.d.kind))
+        throw new StoreError(`${profileRule(named.d.kind).code}-rename`);
+      const locked = await tx.documents.get(documentId, true);
+      await c.refresh(tx, actor, state);
+      const expectedVersion = preconditions.requireIfMatch({
+        ifMatch,
+        tenantId: c.settings.tenantId,
+        kind: "document",
+        id: documentId,
+        lockedVersion: locked.version,
+      });
+      const value = await tx.documents.rename({
+        documentId,
+        expectedVersion,
+        title: input.title,
+        audit: {
+          ...audit,
+          details: { title: input.title, was: locked.title },
+        },
+      });
+      return {
+        value: documentDto(await withOwner(tx, c.settings.tenantId, value)),
+        etag: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: value.id,
+          version: String(value.version),
+        }),
+      };
+    });
+  }
+  /**
+   * Commits a prepared command. A dry run executes every step of the same transaction (locks,
+   * authorization, the source recheck, the repository's own writes and checks, and the
+   * deferred constraint checks COMMIT would run) and then rolls it back: `{dryRun: true, valid, diagnostics}` of the content it would have stored,
+   * or the error the save would have raised.
+   */
+  async function run(actor, handle, { dryRun = false } = {}) {
+    const p = prepared.get(handle);
+    try {
+      return await c.store.transaction(
+        async (tx) => {
+          const result = await execute(tx, { actor, prepared: handle });
+          if (!dryRun) return result;
+          await tx.checkDeferredConstraints();
+          throw new DryRunRollback();
+        },
+        { policyMutation: p.policyMutation, registry: p.registry === true },
+      );
+    } catch (error) {
+      if (!(error instanceof DryRunRollback)) throw error;
+      const { valid, diagnostics } = sources.get(p.source);
+      return {
+        dryRun: true,
+        ...validateManagedModel("Validation", { valid, diagnostics }),
+      };
+    }
+  }
+  /**
+   * DG-275: prepares (`prepare()`) and commits a command, and does both once more when the only
+   * refusal was a catalog registration namespace that changed between its capture and its commit
+   * (an administrator's Public read registers each catalog file it converts). The new attempt
+   * captures, inspects, authorizes and rechecks everything again under the new namespace, so it is
+   * exactly the save made a moment later; every other refusal, and a namespace still changing
+   * after NAMESPACE_ATTEMPTS attempts, is returned as it is.
+   */
+  async function settled(actor, prepare, options) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run(actor, await prepare(), options);
+      } catch (error) {
+        if (attempt >= NAMESPACE_ATTEMPTS || !namespaceChanged(error))
+          throw error;
+      }
+    }
+  }
+  /**
+   * Private copy of an authorized publication. It is placed in the copier's
+   * Personal area (DG-75 owner decision, batch 5): the Personal root by
+   * default, for every kind (DG-297; a catalog entry's copy is its author's
+   * own version of that catalog file anywhere in Personal), provisioned on
+   * first need, or `destinationFolderId`, naming a
+   * folder of the copier's own Personal tree that the copier currently owns
+   * (the `copy.create` policy; anything else is 404 `not-found`). The route
+   * adapter (routes/copies.mjs) maps the contract's optional
+   * `CreateCopy.destinationFolderId` to that argument; a body destination
+   * without the same argument is refused rather than ignored. The root is
+   * provisioned only after the source publication is readable, so a refused
+   * copy writes nothing.
+   */
+  async function copy(args) {
+    closedInput(args, ["actor", "input", "requestId", "destinationFolderId"]);
+    const { actor, input: request, requestId } = args;
+    const input = structuredClone(validateRequest("CreateCopy", request));
+    if (
+      input.destinationFolderId !== undefined &&
+      input.destinationFolderId !== args.destinationFolderId
+    )
+      throw new StoreError("invalid-input");
+    return copyPublication({
+      actor,
+      input,
+      requestId,
+      destination: args.destinationFolderId,
+    });
+  }
+  /**
+   * DG-326 (RS-27 concept §4.1): a new private draft of a design, from its latest or an earlier
+   * version, for whoever may change its section: `copy.create` with the `designDraft` evidence.
+   * It is a private copy in every other respect, except that its base is always the design's
+   * current publication, whichever version its text came from, so its proposal is not stale at
+   * once. Its author bumps the version, and approval refuses one not above the current.
+   */
+  /** What a client tells its author about the draft it just made. */
+  async function draftVersions(tx, { target, p, r }) {
+    const base = target.publicationId ?? p.id;
+    const [row] = await tx.designRecords.publications([base]);
+    const texts = await tx.designRecords.revisionTexts(
+      row ? [row.revisionId] : [],
+    );
+    return {
+      kind: target.kind,
+      basePublicationId: base,
+      sourceVersion: designIdentity(target.kind, r.yaml)?.version ?? null,
+      currentVersion:
+        designIdentity(target.kind, texts.get(row?.revisionId))?.version ??
+        null,
+    };
+  }
+  async function designDraft(args) {
+    closedInput(args, ["actor", "input", "requestId"]);
+    const { actor, input: request, requestId } = args;
+    const input = structuredClone(
+      validateRequest("CreateDesignDraft", request),
+    );
+    if (input.newTheme) return newThemeDraft({ actor, input, requestId });
+    return copyPublication({ actor, input, requestId, design: true });
+  }
+  /**
+   * DG-327: whether the actor may start a new theme now, in `tx`: Design › Themes exists and
+   * the actor may change it (`designDraftDecision`, as a draft of one of its themes), and no
+   * live theme document declares `name` in its head or its current publication, nor is it
+   * reserved (base or a name the organization pack reserves). Refused by section first, so someone who may not draft there learns nothing about
+   * names. Answers the section's folder id.
+   */
+  async function newThemeAllowed(tx, actor, state, { name }) {
+    const root = await tx.folders.designRoot();
+    const section = root
+      ? (await tx.folders.slotChildren(root.id))["design-themes"]
+      : undefined;
+    if (!section) throw new StoreError("not-found");
+    const f = await authorized(tx, actor, state, "folder.read", {
+      kind: "folder",
+      id: section.id,
+    });
+    requireDecision(
+      designDraftDecision({
+        actor,
+        folderId: section.id,
+        facts: f,
+        now: state.now,
+      }),
+    );
+    const taken = Object.hasOwn(RESERVED_THEME_NAMES, name)
+      ? RESERVED_THEME_NAMES[name]
+      : (await tx.designRecords.themeNameTexts(name)).some(
+            (text) => declaredThemeName(text) === name,
+          )
+        ? `Another theme already uses the name ${name}. Choose another name.`
+        : null;
+    if (taken)
+      throw Object.assign(new StoreError("theme-name-taken"), {
+        sentence: taken,
+      });
+    return section.id;
+  }
+  /**
+   * DG-327: a new theme's draft. Refused (404) before the Personal root is provisioned, so a
+   * refusal writes nothing; then the internal design create makes the unlinked theme in the
+   * actor's Personal root, its text `newThemeText`, deciding the section and the name again in
+   * its own transaction. Answers the `DesignDraft` of a design with no version yet.
+   */
+  async function newThemeDraft({ actor, input, requestId }) {
+    const name = input.newTheme.name,
+      label = input.newTheme.label.trim();
+    commandAudit(actor, "copy.create", requestId);
+    await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await newThemeAllowed(tx, actor, state, { name });
+    });
+    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    const created = await settled(actor, () =>
+      prepareCreateTemplate({
+        actor,
+        folderId: personal.id,
+        title: label,
+        manifest: newThemeText({ name, label }),
+        requestId,
+        kind: "theme",
+        newTheme: { name },
+      }),
+    );
+    return {
+      value: validateManagedModel("DesignDraft", {
+        id: created.value.id,
+        documentId: created.value.id,
+        authorId: actor.id,
+        lineage: null,
+        kind: "theme",
+        basePublicationId: null,
+        sourceVersion: null,
+        currentVersion: null,
+      }),
+      etag: created.etag,
+    };
+  }
+  async function copyPublication({
+    actor,
+    input,
+    requestId,
+    destination,
+    design = false,
+  }) {
+    commandAudit(actor, "copy.create", requestId);
+    const named =
+      destination === undefined ? undefined : requireUuid(destination);
+    const evidence = design ? { designDraft: true } : {};
+    const initial = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        f = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: input.sourcePublicationId,
+        }),
+        p = f.publications[input.sourcePublicationId],
+        d = f.documents[p.documentId],
+        r = f.revisions[p.revisionId];
+      if (named !== undefined)
+        await authorized(
+          tx,
+          actor,
+          state,
+          "copy.create",
+          { kind: "publication", id: p.id },
+          { authorId: actor.id, destinationFolderId: named },
+        );
+      if (design) {
+        // Refused before the Personal root is provisioned: a refused draft writes nothing.
+        requireDecision(
+          designDraftDecision({
+            actor,
+            folderId: d.folderId,
+            facts: f,
+            now: state.now,
+          }),
+        );
+        if (!DESIGN_RECORD_KINDS.includes(d.kind))
+          throw new StoreError("not-found");
+      }
+      return { p, d, r, locks: Object.keys(f.documents).sort() };
+    });
+    exactSource(initial.r.yaml);
+    // Without a chosen folder every kind lands at the Personal root
+    // (DG-297): nothing is sorted by kind.
+    const destinationFolderId =
+      named ?? (await ensurePersonalRoot(c, { actor, requestId })).value.id;
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await lock(tx, initial.locks, actor, state);
+      const f = await authorized(
+          tx,
+          actor,
+          state,
+          "copy.create",
+          { kind: "publication", id: initial.p.id },
+          { authorId: actor.id, destinationFolderId, ...evidence },
+        ),
+        p = f.publications[initial.p.id],
+        target = f.documents[p.documentId],
+        r = f.revisions[p.revisionId];
+      if (
+        target.folderId !== initial.d.folderId ||
+        p.revisionDocumentId !== initial.p.revisionDocumentId ||
+        p.revisionId !== initial.p.revisionId ||
+        r.contentHash !== initial.r.contentHash ||
+        Object.keys(f.documents).some((id) => !initial.locks.includes(id))
+      )
+        throw new StoreError("precondition-failed");
+      // DG-136: a copy is not placed below a fixed folder refusing its kind.
+      if (
+        !(await kindsPlaceable(tx, c, state, destinationFolderId, [
+          target.kind,
+        ]))
+      )
+        throw new StoreError("invalid-input");
+      // DG-260: a copied project file keeps the profile placement rules.
+      await profilesPlaceable(tx, c, state, destinationFolderId, [target.kind]);
+      const origin = {
+        sourceDocumentId: p.documentId,
+        sourcePublicationId: p.id,
+        sourceRevisionId: p.revisionId,
+      };
+      const d = await tx.documents.createWithRevision({
+        folderId: destinationFolderId,
+        ownerId: actor.id,
+        title:
+          input.title ??
+          `${(p.displayMetadata.status === "recorded"
+            ? p.displayMetadata.title
+            : "Published document"
+          ).slice(0, 500)} ${design ? "(draft)" : "(copy)"}`,
+        kind: target.kind,
+        visibility: "private",
+        origin,
+        catalogSource: target.catalogSource,
+        revision: {
+          sourceBytes: r.sourceBytes,
+          actorId: actor.id,
+          schemaVersion: r.schemaVersion,
+          rendererVersion: r.rendererVersion,
+          summary: "",
+          valid: r.valid,
+          diagnostics: r.diagnostics,
+          reviewBasePublicationId: design
+            ? (target.publicationId ?? p.id)
+            : p.id,
+          dependencies: r.dependencies,
+          // DG-138: a copy carries its source revision's override bases unchanged.
+          overrideBases: tx.overrideBases
+            ? await tx.overrideBases.list(r.id)
+            : [],
+          manifest: r.manifest.version === 2 ? r.manifest : undefined,
+          assetIds: r.assetIds,
+        },
+        audit: commandAudit(actor, "copy.create", requestId),
+      });
+      // DG-157 (owner decision 8): a copy of a Markdown document gets a
+      // Media holding exactly the pictures its text links, at the top level,
+      // named as the source's Media names them when the copier may see that
+      // Media (`sourceMediaNames`: only the pictures this publication links
+      // are read), else "Picture N". Sub-folders and unused pictures stay
+      // with the source.
+      if (
+        assetKind(target.kind)?.references === "follow" &&
+        r.assetIds.length
+      ) {
+        const named = await sourceMediaNames(tx, c, actor, state, {
+          documentId: p.documentId,
+          revisionId: p.revisionId,
+        });
+        await fileIntoMedia(tx, {
+          documentId: d.id,
+          revisionId: d.headRevisionId,
+          pictures: r.assetIds.map((assetId) => ({
+            assetId,
+            name: named.get(assetId) ?? null,
+          })),
+          createdBy: actor.id,
+          createdAt: new Date(state.now).toISOString(),
+        });
+      }
+      await prove(tx, actor, state, d);
+      return {
+        value: validateManagedModel(design ? "DesignDraft" : "Copy", {
+          id: d.id,
+          documentId: d.id,
+          authorId: actor.id,
+          lineage: origin,
+          ...(design ? await draftVersions(tx, { target, p, r }) : {}),
+        }),
+        etag: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: d.id,
+          version: String(d.version),
+        }),
+      };
+    });
+  }
+  return {
+    designDraft,
+    // `revisionKind` (DG-212) is set by trusted server callers only (the
+    // hosted MCP passes "mcp"); no route forwards it.
+    async create({ dryRun, revisionKind, ...args }) {
+      if (dryRun !== undefined && typeof dryRun !== "boolean")
+        throw new StoreError("invalid-input");
+      closedInput(args, ["actor", "input", "requestId"]);
+      const options = { revisionKind: callerKind(revisionKind) };
+      return settled(args.actor, () => prepareCreate(args, options), {
+        dryRun: dryRun === true,
+      });
+    },
+    /**
+     * DG-227: creates a story (kind `story`) from the contract's CreateStory
+     * `{ folderId, title, yaml }`. It is a document create in every other
+     * respect: `document.create` on the folder, the folder's kind refusals,
+     * the budgets, the shared story compiler's validation (an invalid story is
+     * `invalid-content` with its diagnostics), the story's reference pins
+     * derived exactly as a story save derives them (story-references.mjs), and
+     * the `document.create` audit. `dryRun` validates and rolls back.
+     */
+    async createStory({ dryRun, revisionKind, ...args }) {
+      if (dryRun !== undefined && typeof dryRun !== "boolean")
+        throw new StoreError("invalid-input");
+      closedInput(args, ["actor", "input", "requestId"]);
+      const story = validateRequest("CreateStory", args.input);
+      const input = {
+        folderId: story.folderId,
+        title: story.title,
+        kind: "story",
+        yaml: story.yaml,
+        schemaVersion: assetKind("story").schemaVersion,
+        dependencySelections: [],
+      };
+      const options = { revisionKind: callerKind(revisionKind), story: true };
+      return settled(
+        args.actor,
+        () => prepareCreate({ ...args, input }, options),
+        { dryRun: dryRun === true },
+      );
+    },
+    async save({ dryRun, revisionKind, ...args }) {
+      if (dryRun !== undefined && typeof dryRun !== "boolean")
+        throw new StoreError("invalid-input");
+      closedInput(args, [
+        "actor",
+        "documentId",
+        "input",
+        "ifMatch",
+        "requestId",
+      ]);
+      const options = { revisionKind: callerKind(revisionKind) };
+      return settled(args.actor, () => prepareSave(args, options), {
+        dryRun: dryRun === true,
+      });
+    },
+    /**
+     * DG-145: creates an Image asset; see prepareCreateImage. Internal: no
+     * route calls it, and its caller must already have checked that the
+     * actor may use the image object `assetId`. Returns `{ value, etag }`
+     * as create does (value: the contract's Document).
+     */
+    async createImage(args) {
+      closedInput(args, [
+        "actor",
+        "folderId",
+        "title",
+        "descriptor",
+        "assetId",
+        "requestId",
+      ]);
+      return settled(args.actor, () => prepareCreateImage(args));
+    },
+    /**
+     * DG-222-C: whether the actor may create a document in a folder (read only); see
+     * authorizeCreate.
+     */
+    async authorizeCreate(args) {
+      closedInput(args, ["actor", "folderId"]);
+      return authorizeCreate(args);
+    },
+    /**
+     * DG-222-C: creates a brand template from an imported draft manifest; see
+     * prepareCreateTemplate. Returns `{ value, etag }` as create does.
+     */
+    async createTemplate(args) {
+      closedInput(args, [
+        "actor",
+        "folderId",
+        "title",
+        "manifest",
+        "requestId",
+      ]);
+      return settled(args.actor, () => prepareCreateTemplate(args));
+    },
+    /**
+     * DG-323: creates a theme or a document design (`kind`) from the release's shipped
+     * manifest, for the release seed alone (starter-seed.mjs `seedStarterDesigns`; no route):
+     * the create the ordinary one refuses for these kinds, with the same folder, policy,
+     * validation and audit rules as createTemplate. Returns `{ value, etag }`.
+     */
+    async createDesign(args) {
+      closedInput(args, [
+        "actor",
+        "folderId",
+        "kind",
+        "title",
+        "manifest",
+        "requestId",
+      ]);
+      if (!["theme", "document-design"].includes(args.kind))
+        throw new StoreError("invalid-input");
+      return settled(args.actor, () => prepareCreateTemplate(args));
+    },
+    /**
+     * DG-260: the two halves of a new project's file; see
+     * prepareProjectFile and placeProjectFile. Internal: createProject
+     * (project-services.mjs) alone calls them.
+     */
+    async prepareProjectFile(args) {
+      closedInput(args, [
+        "actor",
+        "parentFolderId",
+        "title",
+        "text",
+        "requestId",
+        "revisionKind",
+        "kind",
+      ]);
+      return prepareProjectFile(args);
+    },
+    placeProjectFile(tx, args) {
+      closedInput(args, ["actor", "handle", "folderId"]);
+      return placeProjectFile(tx, args);
+    },
+    copy,
+    rename,
+    async linkComponent(args) {
+      closedInput(args, ["actor", "input", "ifMatch", "requestId"]);
+      validateRequest("ComponentMutation", args.input);
+      const { actor } = args,
+        input = structuredClone(args.input),
+        ref = normalizeDiagramReference(input.reference),
+        selection = input.dependencySelections.find(
+          (s) =>
+            s.kind === "diagram" &&
+            normalizeDiagramReference(s.reference) === ref,
+        );
+      if (
+        !selection ||
+        canonicalMetadata(selection.source) !== canonicalMetadata(input.source)
+      )
+        throw new StoreError("invalid-input");
+      const initial = await c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          h = await head(tx, actor, state, input.documentId),
+          selected = await sources.selected(
+            tx,
+            actor,
+            state,
+            input.source,
+            "diagram",
+          );
+        if (selected.d.kind !== "component")
+          throw new StoreError("invalid-input");
+        preconditions.requireIfMatch({
+          ifMatch: args.ifMatch,
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: input.documentId,
+          lockedVersion: h.d.version,
+        });
+        if (h.d.headRevisionId !== input.expectedRevisionId)
+          throw new StoreError("conflict");
+        return h;
+      });
+      const yaml = editComponentLink(initial.r.yaml, ref);
+      return settled(actor, () =>
+        prepareSave(
+          {
+            ...args,
+            documentId: input.documentId,
+            input: {
+              expectedRevisionId: input.expectedRevisionId,
+              yaml,
+              schemaVersion: initial.r.schemaVersion,
+              summary: "",
+              dependencySelections: input.dependencySelections,
+            },
+          },
+          { action: "component.write", component: true },
+        ),
+      );
+    },
+    preparedCommands: Object.freeze({
+      prepareCreate,
+      prepareCreateImage,
+      prepareCreateTemplate,
+      prepareSave,
+      execute,
+      requiresPolicyMutation(handle) {
+        const p = prepared.get(handle);
+        if (!p) throw new StoreError("invalid-input");
+        // A catalog entry's registration needs the exclusive lock here too (DG-275 changed only
+        // run()'s own transaction to the registry mode).
+        return p.policyMutation || p.registry === true;
+      },
+    }),
+    // Trusted history adapter retains immutable pins; HTTP never receives this entrypoint.
+    async restoreRevision({
+      actor,
+      documentId,
+      input: request,
+      ifMatch,
+      requestId,
+    }) {
+      const input = structuredClone(validateRequest("RestoreRequest", request));
+      const r = await c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          f = await authorized(tx, actor, state, "history.restore", {
+            kind: "document",
+            id: documentId,
+            revisionId: input.revisionId,
+          });
+        return f.revisions[input.revisionId];
+      });
+      const handle = await prepareSave(
+        {
+          actor,
+          documentId,
+          input: {
+            expectedRevisionId: input.expectedRevisionId,
+            yaml: r.yaml,
+            schemaVersion: r.schemaVersion,
+            summary: input.summary,
+          },
+          ifMatch,
+          requestId,
+        },
+        { action: "history.restore", restoreId: r.id },
+      );
+      return run(actor, handle);
+    },
+  };
+}

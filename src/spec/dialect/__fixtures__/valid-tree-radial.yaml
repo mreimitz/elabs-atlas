@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+title: Launch ideas
+variant: radial
+direction: LR
+nodes:
+  - title: Launch
+    children:
+      - title: Channels
+        children: [Webinar, Blog]
+      - Pricing
+      - Partners
+cross:
+  - partners -> webinar: co-host
+# expect: direction-ignored @ 6:12

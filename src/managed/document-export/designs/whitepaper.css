@@ -1,0 +1,717 @@
+/*
+ * DG-166: the whitepaper design's print CSS, after the sample whitepaper (RS-14 note of
+ * 2026-10-18). Added to the shared page frame (`../print.css`) for a document of this design
+ * only, and every rule is scoped under its print root. The colours are the design's palette,
+ * custom properties set on the element the pages are drawn in (`whitepaper.tsx`
+ * `WHITEPAPER_PALETTE`); no colour is written here. A Markdown heading is drawn two levels down
+ * (`#` is an h3), so the sample's green H2 is the body's h3 and its navy H3 the body's h4.
+ * Paged.js splits a selector list on every comma: no selector holds one inside parentheses.
+ */
+
+/* ── The whitepaper blocks (DG-167) in this palette ────────────────────── */
+
+/* The blocks read their colours from `--atlas-wp-*` (`blocks/whitepaper-blocks.css`), set on the
+ * print surface's theme element above the pages; set again here, under the print root, they take
+ * the design's palette. A dark band or quote redefines them for its own surface. */
+[data-slot="document-print"][data-design="whitepaper"] {
+  --atlas-wp-green: var(--wp-green);
+  --atlas-wp-green-ink: var(--wp-green-text);
+  --atlas-wp-navy: var(--wp-navy);
+  --atlas-wp-navy-ink: var(--wp-navy);
+  --atlas-wp-teal-ink: var(--wp-teal);
+  --atlas-wp-muted-ink: var(--wp-muted);
+}
+
+/* ── The cover ─────────────────────────────────────────────────────────── */
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-cover"] {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  color: var(--wp-body);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-cover-head"] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8mm;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-type"] {
+  font-size: 8.5pt;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--wp-navy);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-customer-logo"] {
+  display: block;
+  max-height: 14mm;
+  max-width: 50mm;
+  width: auto;
+  margin-top: 10mm;
+  object-fit: contain;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-cover-main"] {
+  margin-top: 46mm;
+  max-width: 120mm;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-category"] {
+  margin: 0 0 7mm;
+  padding: 0.6mm 0 0.6mm 3.5mm;
+  border-left: 1.2mm solid var(--wp-green);
+  font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--wp-navy);
+}
+
+/* A template's placeholder: a labelled slot (owner walk-through 2026-10-19). */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-placeholder"] {
+  display: inline-block;
+  padding: 0 0.3em;
+  border: 1px dashed currentColor;
+  border-radius: 0.2em;
+  opacity: 0.55;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-title"] {
+  margin: 0;
+  font-size: 34pt;
+  font-weight: 700;
+  line-height: 1.08;
+  color: var(--wp-green-text);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-subtitle"] {
+  margin: 6mm 0 0;
+  font-size: 14pt;
+  line-height: 1.35;
+  color: var(--wp-muted);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-cover-site"] {
+  margin-top: auto;
+  font-size: 9pt;
+  font-weight: 700;
+  color: var(--wp-navy);
+}
+
+/* ── Body text ─────────────────────────────────────────────────────────── */
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"] {
+  font-size: 10pt;
+  line-height: 1.4;
+  color: var(--wp-body);
+  orphans: 3;
+  widows: 3;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  p,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  li,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  td,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  th {
+  line-height: 1.4;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  strong {
+  font-weight: 700;
+  color: var(--wp-navy);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  a {
+  color: var(--wp-navy);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* ── Headings and chapter openers ──────────────────────────────────────── */
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h3 {
+  margin: 6mm 0 1mm;
+  font-size: 16pt;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+  color: var(--wp-green-text);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h4 {
+  margin: 2.5mm 0 0;
+  font-size: 11pt;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--wp-navy);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h5 {
+  margin: 3mm 0 0;
+  font-size: 10pt;
+  font-weight: 700;
+  color: var(--wp-navy);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h6 {
+  margin: 3mm 0 0;
+  font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wp-muted);
+}
+
+/* A chapter heading that opens a page sits at the content top, as the sample's do
+ * (`paged-layout.ts` `markPageStarts`). */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h3[data-atlas-page-start] {
+  margin-top: 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  h4[data-atlas-page-start] {
+  margin-top: 0;
+}
+
+/* A heading keeps with its first lines: the shared frame's `break-after: avoid` on headings
+ * (`../print.css`); a sibling rule here would be dropped by Paged.js's stylesheet pass. */
+
+/* ── Lists ─────────────────────────────────────────────────────────────── */
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ul
+  > li::marker {
+  color: var(--wp-green);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ol {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ol
+  > li {
+  position: relative;
+  min-height: 6.5mm;
+  padding-inline-start: 9.5mm;
+  margin-block: 1.5mm;
+}
+
+/* Numbered circles: the number is the item's `data-print-step` (`print-view.tsx` `numberSteps`). */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ol
+  > li[data-print-step]::before {
+  content: attr(data-print-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 6.5mm;
+  height: 6.5mm;
+  border-radius: 50%;
+  background: var(--wp-green);
+  color: var(--wp-on-brand);
+  font-size: 8.5pt;
+  font-weight: 700;
+  line-height: 6.5mm;
+  text-align: center;
+}
+
+/* An item split over two pages shows its number once, where it starts. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ol
+  > li[data-split-from]::before {
+  content: none;
+}
+
+/* ── Tables ────────────────────────────────────────────────────────────── */
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9pt;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  thead
+  th {
+  padding: 2.2mm 2.5mm;
+  background: var(--wp-green);
+  color: var(--wp-on-brand);
+  font-weight: 700;
+  text-align: center;
+  border: 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  tbody
+  td {
+  padding: 2mm 2.5mm;
+  text-align: center;
+  color: var(--wp-body);
+  border: 0;
+  border-bottom: 0.5pt solid var(--wp-rule);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  tbody
+  td:first-child {
+  text-align: left;
+  font-weight: 700;
+  color: var(--wp-navy);
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  tbody
+  tr {
+  background: transparent;
+  border: 0;
+}
+
+/* ── Dark surfaces ─────────────────────────────────────────────────────── */
+
+/* A dark band, a dark quote and a call to action draw their ink white
+ * (`blocks/whitepaper-blocks.css`, `.atlas-wp--on-dark`). The body rules above paint `strong`,
+ * `a` and the headings navy, and they are the more specific selectors, so the white ink is
+ * written again here for those elements: without it bold text, links and headings disappear
+ * on the navy fill (owner finding 2026-10-19). Each selector is written out for Paged.js. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  strong {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  a {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  h3 {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  h4 {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  h5 {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  h6 {
+  color: inherit;
+}
+
+/* The numbered circles of a dark band's steps: white discs with navy numbers. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  ol
+  > li[data-print-step]::before {
+  background: var(--wp-on-brand);
+  color: var(--wp-navy);
+}
+
+/* A table inside a dark band keeps its ink readable on the fill. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  tbody
+  td {
+  color: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-wp--on-dark
+  tbody
+  td:first-child {
+  color: inherit;
+}
+
+/* ── Bands and the lead paragraph, after the sample ────────────────────── */
+
+/* A band's text starts at the page margin, as the sample's dark opener and About band do: the
+ * bleed paints the margins, so the band itself keeps no side padding on paper. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-band {
+  padding: 8mm 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-band[data-print-page="true"] {
+  padding: 5mm 0 2mm;
+}
+
+/* The sample's opener: 14pt light text on navy, its question in bold. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-lead {
+  margin: 0 0 2mm;
+  font-size: 14pt;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-lead
+  strong {
+  font-weight: 700;
+}
+
+/* ── Features, after the sample ────────────────────────────────────────── */
+
+/* The sample's feature lists flow down two columns (each column its own run), the title at
+ * 11pt beside the icon and the text at 9pt under it. On paper a list block keeps to one page. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-features[data-layout="list"] {
+  display: block;
+  columns: var(--atlas-wp-columns, 2);
+  column-gap: 8mm;
+  margin: 3mm 0;
+  break-inside: avoid;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-features[data-layout="list"]
+  .atlas-feature {
+  display: flex;
+  margin: 0 0 3mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-features {
+  gap: 4mm 8mm;
+  margin: 4mm 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-feature__title {
+  font-size: 1.1em;
+  line-height: 1.3;
+  margin-bottom: 1.5mm;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-feature__body
+  p {
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-callout {
+  font-size: 12pt;
+  line-height: 1.28;
+  margin: 2mm 0;
+}
+
+/* ── Steps, after the sample ───────────────────────────────────────────── */
+
+/* The sample's numbered steps run at 8.5pt down two independent columns (1–5, then 6–10). */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-steps {
+  margin: 2mm 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-steps
+  ol {
+  display: block;
+  columns: var(--atlas-wp-columns, 1);
+  column-gap: 8mm;
+  font-size: 8.5pt;
+  line-height: 1.4;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-steps
+  ol
+  > li {
+  margin-block: 0 1.5mm;
+  padding-inline-start: 0;
+  min-height: 6.5mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+/* The sample's step number stands at the start of the first line and the text runs on under it. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-steps
+  ol
+  > li[data-print-step]::before {
+  position: static;
+  float: left;
+  margin: 0 2.5mm 1mm 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-steps
+  ol
+  > li
+  p {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* ── Text sizes (DG-179 `size`) ────────────────────────────────────────── */
+
+/* A block's text one step smaller (8.5pt, the sample's numbered anatomy) or larger (11pt) than
+ * the body's 10pt. The block's own typography scales with it (features, steps, callout, lead). */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size="small"] {
+  font-size: 8.5pt;
+  line-height: 1.45;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size="large"] {
+  font-size: 11pt;
+  line-height: 1.45;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size]
+  p,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size]
+  li,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size]
+  .atlas-feature__body
+  p,
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-size]
+  .atlas-steps
+  ol {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-lead[data-size="small"] {
+  font-size: 12pt;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-lead[data-size="large"] {
+  font-size: 16pt;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-callout[data-size="small"] {
+  font-size: 11pt;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-callout[data-size="large"] {
+  font-size: 15pt;
+}
+
+/* ── Quote and call to action, after the sample ────────────────────────── */
+
+/* The sample's quote: 13pt bold navy, an opening and a closing green mark. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-quote__text {
+  font-size: 13pt;
+  line-height: 1.4;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-quote__text
+  > p:last-child::after {
+  content: " \201D";
+  color: var(--wp-green);
+  font-size: 1.4em;
+  line-height: 0;
+  vertical-align: -0.1em;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-quote[data-tone="dark"] {
+  padding: 8mm 0;
+}
+
+/* The sample's call to action: a square navy box, text and button centred, running off the
+ * right page edge when it stands alone in the last column. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-cta {
+  border-radius: 0;
+  align-items: center;
+  text-align: center;
+  padding: 10mm 8mm;
+  gap: 5mm;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-column:last-child
+  > .atlas-cta:only-child {
+  margin-right: -18mm;
+  padding-right: calc(8mm + 18mm);
+}
+
+/* A figure inside a band sits close to the band's text, as the sample's anatomy page does. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-band
+  [data-slot="document-figure"] {
+  margin: 0 0 1mm;
+}
+
+/* On a whole-page band the figure leaves room for the text below it, as the sample's anatomy
+ * page shares its height between the drawing and ten numbered steps. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-band[data-print-page="true"]
+  [data-slot="document-figure"]
+  img {
+  max-width: 88%;
+  margin-inline: auto;
+}
+
+/* Figures sit close to their text on paper. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-slot="document-figure"] {
+  margin: 3mm 0;
+}
+
+/* Column grids sit close to the text around them on paper. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-slot="atlas-columns"] {
+  margin: 2mm 0;
+}
+
+/* A card-framed figure on paper: the drawing already carries its own room (the export's
+ * padding), so the card adds little, as the sample's framed figures do. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-card-frame {
+  padding: 2mm;
+  border-radius: 2mm;
+}
+
+/* The sample's blocks stand one line apart (14pt): the prose gap on paper is 3mm, not the
+ * screen's 1rem. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  [data-slot="documentation-prose"],
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  .atlas-column {
+  gap: 2.5mm;
+}
+
+/* Bulleted lists on paper: the sample's items stand 2mm apart. */
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ul {
+  margin: 1mm 0;
+}
+
+[data-slot="document-print"][data-design="whitepaper"]
+  [data-slot="document-print-body"]
+  ul
+  > li {
+  margin: 0 0 1.5mm;
+}

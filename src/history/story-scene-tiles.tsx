@@ -1,0 +1,516 @@
+/**
+ * DG-226 milestone 5 (owner decision 2026-11-07): a story revision's scenes as pictures, in the
+ * Versions tab and in the compare review's Visual tab.
+ *
+ * - `StoryRevisionScenes`: one revision's default route, scene by scene in route order, each the
+ *   thumbnail service's picture of exactly that revision (the expanded history entry).
+ * - `StoryCompareScenes`: two revisions' scenes side by side per scene key (left the older,
+ *   right the newer), each changed row marked as the compare marks a diagram's elements (the
+ *   outline and the legend's badge colours: added green, changed amber, removed red dashed), and
+ *   stepped through with J and K like every other compare.
+ *
+ * A tile asks for its picture only when it comes near the viewport (`usePreviewVisible`), through
+ * the page's one queue (two renders at once, `story-thumbnails.ts`); it shows a skeleton while the
+ * picture is made, the picture when it comes (a scene the reader may not read is the server's
+ * own placeholder picture), and the studio's sketch card (`CardSchematic` of the scene's
+ * `card-preview.ts` face) when the service has no picture for it. The picture's URL is revoked
+ * when the tile goes.
+ */
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  AspectRatio,
+  Badge,
+  Button,
+  Card,
+  CardMedia,
+  Skeleton,
+  Text,
+  cn,
+} from "@elabs-ai/components-ui";
+import { isAbort, managedErrorMessage } from "../managed/client";
+import type { ManagedRevision } from "../managed/guards";
+import { formatWhen } from "../managed/session";
+import { managedClient } from "../managed/store";
+import type { CardPreview } from "../story-studio/card-preview";
+import { CardSchematic } from "../story-studio/card-schematic";
+import { CARD, CARD_ROWS } from "../story-studio/studio-model";
+import { COMPARE_BADGE, COMPARE_MARK_CLASS } from "./compare/compare-marks";
+import {
+  pairScenes,
+  routeScenes,
+  type RouteScene,
+  type SceneChange,
+  type ScenePair,
+} from "./story-scenes";
+import { useSceneThumbnail } from "./use-scene-thumbnail";
+
+export const STORY_SCENE_LABELS = {
+  scenes: "Scenes on the main route",
+  scenesOf: (when: string) => `Scenes on the main route, version of ${when}`,
+  loading: "Loading the scenes of this version…",
+  failed: (message: string) =>
+    `The scenes of this version could not be loaded (${message}).`,
+  none: "This version has no scenes on its main route.",
+  scene: (index: number, title: string) => `${index}. ${title}`,
+  absent: "Not in this version",
+  showAll: (count: number) => `Show all (${count})`,
+  showFewer: "Show fewer",
+  unchangedRun: (count: number) => `${count} unchanged scenes`,
+  hideRun: (count: number) => `Hide ${count} unchanged scenes`,
+  unchanged:
+    "No scene on the main route changed. The other tabs list every change.",
+  change: {
+    added: "Added",
+    changed: "Changed",
+    removed: "Removed",
+  } satisfies Record<SceneChange, string>,
+  rowLabel: (change: string, title: string) => `${change}: ${title}`,
+} as const;
+
+const L = STORY_SCENE_LABELS;
+
+/** The history's narrow tiles and the compare's wider ones (the server snaps them up). */
+const HISTORY_WIDTH = 320;
+const COMPARE_WIDTH = 480;
+/** An expanded history entry shows this many scenes before "Show all", so its changes stay near. */
+export const HISTORY_SCENES_SHOWN = 6;
+
+/**
+ * The sketch card's band, drawn at the map's own size (292×134, where its boxes and labels fit)
+ * and scaled whole into the tile, centred, as the map's section miniatures scale it.
+ */
+function ScaledSketch({ preview }: { preview: CardPreview }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () =>
+      setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const scale = size
+    ? Math.min(size.width / CARD.width, size.height / CARD_ROWS.preview)
+    : 0;
+  return (
+    <div
+      ref={box}
+      data-slot="story-scene-sketch"
+      className="relative size-full overflow-hidden"
+    >
+      {size && scale > 0 ? (
+        <div
+          data-slot="story-scene-sketch-band"
+          className="absolute top-0 left-0 origin-top-left"
+          style={{
+            width: CARD.width,
+            height: CARD_ROWS.preview,
+            transform: `translate(${(size.width - CARD.width * scale) / 2}px, ${(size.height - CARD_ROWS.preview * scale) / 2}px) scale(${scale})`,
+          }}
+        >
+          <CardSchematic preview={preview} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** One scene: its picture (or skeleton, or sketch card) over its number and title. */
+function SceneTile({
+  documentId,
+  revisionId,
+  scene,
+  width,
+  change,
+  current = false,
+}: {
+  documentId: string;
+  revisionId: string;
+  scene: RouteScene;
+  width: number;
+  /** In compare: the row's mark, outlined on the tile. */
+  change?: SceneChange | null;
+  /** In compare: the row J and K stopped on; its outline is drawn thicker. */
+  current?: boolean;
+}) {
+  const { ref, state } = useSceneThumbnail(
+    documentId,
+    revisionId,
+    scene.key,
+    width,
+  );
+  const shown =
+    state.status === "ready"
+      ? "picture"
+      : state.status === "failed"
+        ? "sketch"
+        : "loading";
+  return (
+    <Card
+      data-slot="story-scene-tile"
+      data-scene={scene.key}
+      data-thumbnail={shown}
+      data-compare-mark={change ?? undefined}
+      data-compare-current={change && current ? "" : undefined}
+      // h-full: the cards in one grid row end together, whatever their titles' length.
+      className="relative flex h-full min-w-0 flex-col"
+    >
+      <CardMedia
+        ref={ref}
+        ground="none"
+        className={cn(
+          "block min-h-0 overflow-hidden rounded-t-lg border-b border-border p-0",
+          // The skeleton is muted itself; behind it the card's own ground keeps it visible.
+          shown === "loading" ? "bg-card" : "bg-muted",
+        )}
+      >
+        <AspectRatio ratio={16 / 9}>
+          {shown === "picture" && state.status === "ready" ? (
+            <img
+              src={state.url}
+              alt=""
+              data-slot="story-scene-picture"
+              className="size-full object-contain"
+            />
+          ) : shown === "sketch" ? (
+            <ScaledSketch preview={scene.face.preview} />
+          ) : (
+            <Skeleton
+              data-slot="story-scene-skeleton"
+              className="absolute inset-2 rounded-sm"
+            />
+          )}
+        </AspectRatio>
+      </CardMedia>
+      <div className="flex min-w-0 flex-col px-2.5 py-1.5">
+        <Text
+          variant="meta"
+          className="line-clamp-2 break-words"
+          data-slot="story-scene-title"
+          title={scene.face.title}
+        >
+          {L.scene(scene.index + 1, scene.face.title)}
+        </Text>
+        <Text variant="meta" tone="muted" className="truncate">
+          {scene.face.typeName}
+        </Text>
+      </div>
+    </Card>
+  );
+}
+
+/** A revision's exact text: given (compare), or read once (the history entry). */
+function useRevisionText(
+  documentId: string,
+  revisionId: string,
+  given?: string,
+):
+  | { status: "loading" }
+  | { status: "ready"; text: string }
+  | { status: "failed"; message: string } {
+  const [loaded, setLoaded] = useState<
+    | { status: "loading" }
+    | { status: "ready"; text: string }
+    | { status: "failed"; message: string }
+  >(
+    given === undefined
+      ? { status: "loading" }
+      : { status: "ready", text: given },
+  );
+  useEffect(() => {
+    if (given !== undefined) {
+      setLoaded({ status: "ready", text: given });
+      return;
+    }
+    const controller = new AbortController();
+    setLoaded({ status: "loading" });
+    managedClient()
+      .getRevision(documentId, revisionId, controller.signal)
+      .then(
+        (revision) => {
+          if (!controller.signal.aborted)
+            setLoaded({ status: "ready", text: revision.yaml });
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted || isAbort(error)) return;
+          setLoaded({ status: "failed", message: managedErrorMessage(error) });
+        },
+      );
+    return () => controller.abort();
+  }, [documentId, revisionId, given]);
+  return loaded;
+}
+
+/** The Versions tab: one revision's scenes in route order, as pictures. */
+export function StoryRevisionScenes({
+  documentId,
+  revisionId,
+  when,
+}: {
+  documentId: string;
+  revisionId: string;
+  /** The version's time, for the region's name. */
+  when: string;
+}) {
+  const loaded = useRevisionText(documentId, revisionId);
+  const scenes = useMemo(
+    () => (loaded.status === "ready" ? routeScenes(loaded.text) : []),
+    [loaded],
+  );
+  const [all, setAll] = useState(false);
+  // One hidden tile is not worth a button: up to seven scenes all show.
+  const long = scenes.length > HISTORY_SCENES_SHOWN + 1;
+  const shown = all || !long ? scenes : scenes.slice(0, HISTORY_SCENES_SHOWN);
+  return (
+    <section
+      data-slot="story-revision-scenes"
+      data-status={loaded.status}
+      aria-label={L.scenesOf(when)}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <Text variant="meta" tone="muted">
+        {L.scenes}
+      </Text>
+      {loaded.status === "loading" ? (
+        <div
+          role="status"
+          aria-label={L.loading}
+          className="grid grid-cols-2 gap-2"
+        >
+          {[0, 1].map((i) => (
+            <Skeleton key={i} className="aspect-video rounded-lg" />
+          ))}
+        </div>
+      ) : loaded.status === "failed" ? (
+        <Text variant="meta" tone="muted" role="status">
+          {L.failed(loaded.message)}
+        </Text>
+      ) : scenes.length === 0 ? (
+        <Text variant="meta" tone="muted">
+          {L.none}
+        </Text>
+      ) : (
+        <>
+          <ol className="grid grid-cols-2 gap-2">
+            {shown.map((scene) => (
+              <li key={scene.key} className="min-w-0">
+                <SceneTile
+                  documentId={documentId}
+                  revisionId={revisionId}
+                  scene={scene}
+                  width={HISTORY_WIDTH}
+                />
+              </li>
+            ))}
+          </ol>
+          {long ? (
+            // One toggle, as the product page's sub-product list: it stays where it is, so
+            // focus stays on it, and it takes the list back.
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="self-start"
+              data-slot="story-scenes-show-all"
+              aria-expanded={all}
+              onClick={() => setAll((open) => !open)}
+            >
+              {all ? L.showFewer : L.showAll(scenes.length)}
+            </Button>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function AbsentTile() {
+  return (
+    <div
+      data-slot="story-scene-absent"
+      className="grid aspect-video place-items-center rounded-lg border border-dashed border-border px-2 text-center"
+    >
+      <Text variant="meta" tone="muted">
+        {L.absent}
+      </Text>
+    </div>
+  );
+}
+
+/**
+ * The compare's rows: a changed pair, an unchanged pair on its own, or a run of two or more
+ * unchanged pairs folded into one row.
+ */
+type CompareRow =
+  | { kind: "pair"; pair: ScenePair }
+  | { kind: "fold"; key: string; pairs: ScenePair[] };
+
+function compareRows(pairs: readonly ScenePair[]): CompareRow[] {
+  const rows: CompareRow[] = [];
+  for (const pair of pairs) {
+    const last = rows.at(-1);
+    if (pair.change) rows.push({ kind: "pair", pair });
+    else if (last?.kind === "fold") last.pairs.push(pair);
+    else rows.push({ kind: "fold", key: pair.key, pairs: [pair] });
+  }
+  return rows.map((row) =>
+    row.kind === "fold" && row.pairs.length === 1
+      ? { kind: "pair", pair: row.pairs[0]! }
+      : row,
+  );
+}
+
+/**
+ * The compare's Visual tab for a story: the scenes side by side per key. A run of two or more
+ * unchanged scenes is one row ("2 unchanged scenes") that opens on click and keeps its button at
+ * its top to fold again ("Hide 2 unchanged scenes"); J and K step through the changed rows only,
+ * and the one they stopped on has its tiles' outline drawn thicker.
+ */
+export function StoryCompareScenes({
+  documentId,
+  before,
+  after,
+  names,
+  current,
+}: {
+  documentId: string;
+  before: ManagedRevision;
+  after: ManagedRevision;
+  /** The two columns' names ("Left", "Right"). */
+  names: { left: string; right: string };
+  /** The changed row J and K stopped on (an index among the changed rows). */
+  current: number;
+}) {
+  const pairs = useMemo(
+    () => pairScenes(routeScenes(before.yaml), routeScenes(after.yaml)),
+    [before.yaml, after.yaml],
+  );
+  const rows = useMemo(() => compareRows(pairs), [pairs]);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  let changed = -1;
+  const heading = (name: string, revision: ManagedRevision) => (
+    <h4 className="font-medium">
+      {name}
+      <span className="ms-2 font-normal text-muted-foreground">
+        {formatWhen(revision.createdAt)}
+      </span>
+    </h4>
+  );
+  const pairRow = (pair: ScenePair) => {
+    const index = pair.change ? ++changed : -1;
+    const isCurrent = pair.change !== null && current === index;
+    const title = (pair.after ?? pair.before)!.face.title;
+    return (
+      <li
+        key={pair.key}
+        data-slot="story-scene-pair"
+        data-scene={pair.key}
+        data-change={pair.change ?? "none"}
+        {...(pair.change
+          ? {
+              "data-change-item": "",
+              "data-current": isCurrent,
+              tabIndex: -1,
+              "aria-label": L.rowLabel(L.change[pair.change], title),
+            }
+          : {})}
+        className="focus-ring flex min-w-0 flex-col gap-1.5 rounded-md"
+      >
+        {pair.change ? (
+          <Badge
+            variant={COMPARE_BADGE[pair.change]}
+            className="self-start"
+            data-slot="story-scene-change"
+          >
+            {L.change[pair.change]}
+          </Badge>
+        ) : null}
+        <div className="grid grid-cols-2 gap-3">
+          {pair.before ? (
+            <SceneTile
+              documentId={documentId}
+              revisionId={before.id}
+              scene={pair.before}
+              width={COMPARE_WIDTH}
+              change={pair.change === "added" ? null : pair.change}
+              current={isCurrent}
+            />
+          ) : (
+            <AbsentTile />
+          )}
+          {pair.after ? (
+            <SceneTile
+              documentId={documentId}
+              revisionId={after.id}
+              scene={pair.after}
+              width={COMPARE_WIDTH}
+              change={pair.change === "removed" ? null : pair.change}
+              current={isCurrent}
+            />
+          ) : (
+            <AbsentTile />
+          )}
+        </div>
+      </li>
+    );
+  };
+  return (
+    <section
+      data-slot="story-compare-scenes"
+      aria-label={L.scenes}
+      className={cn("flex min-w-0 flex-col gap-3", COMPARE_MARK_CLASS)}
+    >
+      <div className="grid grid-cols-2 gap-3">
+        {heading(names.left, before)}
+        {heading(names.right, after)}
+      </div>
+      {pairs.every((pair) => pair.change === null) ? (
+        <Text tone="muted">{pairs.length === 0 ? L.none : L.unchanged}</Text>
+      ) : null}
+      <ol className="flex flex-col gap-3">
+        {rows.flatMap((row) =>
+          row.kind === "pair"
+            ? [pairRow(row.pair)]
+            : [
+                <li
+                  key={`fold:${row.key}`}
+                  data-slot="story-scene-fold"
+                  data-scenes={row.pairs.map((pair) => pair.key).join(" ")}
+                  data-open={opened.has(row.key)}
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={opened.has(row.key)}
+                    onClick={() =>
+                      setOpened((was) => {
+                        const next = new Set(was);
+                        if (!next.delete(row.key)) next.add(row.key);
+                        return next;
+                      })
+                    }
+                  >
+                    {opened.has(row.key) ? (
+                      <ChevronDown aria-hidden="true" />
+                    ) : (
+                      <ChevronRight aria-hidden="true" />
+                    )}
+                    {opened.has(row.key)
+                      ? L.hideRun(row.pairs.length)
+                      : L.unchangedRun(row.pairs.length)}
+                  </Button>
+                </li>,
+                ...(opened.has(row.key) ? row.pairs.map(pairRow) : []),
+              ],
+        )}
+      </ol>
+    </section>
+  );
+}

@@ -1,0 +1,179 @@
+<div data-slot="home-landing" class="@container mx-auto flex w-full max-w-7xl flex-col">
+<div data-slot="home-band" class="hairline-rails px-6 py-6 [--hairline-rails-top:none] sm:py-8">
+<div data-size="lg" class="flex flex-wrap items-end justify-between gap-4">
+<div class="space-y-2">
+<div class="text-eyebrow uppercase text-muted-foreground">01 / Your workspace</div>
+<h1 class="text-foreground text-display text-balance">Welcome to Atlas</h1>
+<p class="text-body text-muted-foreground max-w-prose text-pretty">Bring your architectures together. Pick up a story, explore a building block, or start something new.</p>
+</div>
+<div class="flex items-center gap-2">
+<div class="flex flex-wrap gap-2">
+<button class="inline-flex items-center justify-center gap-2 whitespace-nowrap touch-manipulation rounded-control text-body font-control transition-[color,background-color,border-color,box-shadow,scale] duration-fast ease-standard active:scale-[0.98] motion-reduce:active:scale-100 focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-active h-control px-4 py-2" type="button" aria-haspopup="dialog">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-plus" aria-hidden="true">
+<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z">
+</path>
+<path d="M14 2v5a1 1 0 0 0 1 1h5">
+</path>
+<path d="M9 15h6">
+</path>
+<path d="M12 18v-6">
+</path>
+</svg>Create</button>
+<button class="inline-flex items-center justify-center gap-2 whitespace-nowrap touch-manipulation rounded-control text-body font-control transition-[color,background-color,border-color,box-shadow,scale] duration-fast ease-standard active:scale-[0.98] motion-reduce:active:scale-100 focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-button-outline-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground h-control px-4 py-2" type="button">Explore templates<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+</div>
+</div>
+</div>
+</div>
+<section aria-label="Recently opened" data-slot="home-band" class="hairline-rails flex flex-col gap-5 px-6 py-8">
+<div data-size="default" class="flex flex-wrap items-end justify-between gap-4">
+<div class="space-y-1">
+<div class="text-eyebrow uppercase text-muted-foreground">02 / Recent</div>
+<h2 class="text-foreground text-title">Recently opened</h2>
+<p class="text-body text-muted-foreground">Your diagrams, components and examples, ready to return to.</p>
+</div>
+<div class="flex items-center gap-2">
+<div dir="ltr" role="radiogroup" class="flex items-center gap-1 flex-wrap" aria-label="Filter recently opened" tabindex="-1" style="outline:none">
+<button type="button" data-state="on" role="radio" aria-checked="true" class="inline-flex items-center justify-center gap-2 rounded-control text-body font-control transition-colors duration-fast ease-standard focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-accent data-[state=on]:text-accent-foreground data-[state=on]:font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:font-semibold aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-semibold [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary aria-pressed:border-primary aria-checked:border-primary h-control-sm px-2 min-w-control-sm" tabindex="-1" data-radix-collection-item="">All</button>
+<button type="button" data-state="off" role="radio" aria-checked="false" class="inline-flex items-center justify-center gap-2 rounded-control text-body font-control transition-colors duration-fast ease-standard focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-accent data-[state=on]:text-accent-foreground data-[state=on]:font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:font-semibold aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-semibold [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary aria-pressed:border-primary aria-checked:border-primary h-control-sm px-2 min-w-control-sm" tabindex="-1" data-radix-collection-item="">Diagrams</button>
+<button type="button" data-state="off" role="radio" aria-checked="false" class="inline-flex items-center justify-center gap-2 rounded-control text-body font-control transition-colors duration-fast ease-standard focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-accent data-[state=on]:text-accent-foreground data-[state=on]:font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:font-semibold aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-semibold [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary aria-pressed:border-primary aria-checked:border-primary h-control-sm px-2 min-w-control-sm" tabindex="-1" data-radix-collection-item="">Components</button>
+<button type="button" data-state="off" role="radio" aria-checked="false" class="inline-flex items-center justify-center gap-2 rounded-control text-body font-control transition-colors duration-fast ease-standard focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 data-[state=on]:bg-accent data-[state=on]:text-accent-foreground data-[state=on]:font-semibold aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:font-semibold aria-checked:bg-accent aria-checked:text-accent-foreground aria-checked:font-semibold [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 border border-input bg-transparent shadow-sm hover:bg-accent hover:text-accent-foreground data-[state=on]:border-primary aria-pressed:border-primary aria-checked:border-primary h-control-sm px-2 min-w-control-sm" tabindex="-1" data-radix-collection-item="">Examples</button>
+</div>
+</div>
+</div>
+<div class="hairline-slot flex flex-wrap items-center justify-between gap-4 rounded-lg p-6">
+<p class="text-body text-muted-foreground">Diagrams and components you open will appear here. Start with an example or a template.</p>
+<button class="inline-flex items-center justify-center gap-2 whitespace-nowrap touch-manipulation rounded-control text-body font-control transition-[color,background-color,border-color,box-shadow,scale] duration-fast ease-standard active:scale-[0.98] motion-reduce:active:scale-100 focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:size-4 [&amp;_svg]:shrink-0 hover:bg-accent hover:text-accent-foreground h-control px-4 py-2" type="button">Explore diagrams<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+</div>
+<p class="text-meta text-muted-foreground" role="status" aria-live="polite">0 of 0 recent items</p>
+</section>
+<section aria-label="Make room for your next idea" data-slot="home-band" class="hairline-rails flex flex-col gap-5 px-6 py-8">
+<div data-size="default" class="flex flex-wrap items-end justify-between gap-4">
+<div class="space-y-1">
+<div class="text-eyebrow uppercase text-muted-foreground">03 / Library</div>
+<h2 class="text-foreground text-title">Make room for your next idea</h2>
+</div>
+</div>
+<div class="grid gap-x-8 gap-y-6 @xl:grid-cols-2 @4xl:grid-cols-4">
+<button type="button" data-slot="home-collection-link" class="group/collection hairline-corners focus-ring flex min-w-0 items-start gap-3 rounded-md px-2 py-2 text-start hover:[--hairline-ink-strong:var(--primary)]">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-box mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden="true">
+<path d="M14.5 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v3.8">
+</path>
+<path d="M14 2v5a1 1 0 0 0 1 1h5">
+</path>
+<path d="M11.7 14.2 7 17l-4.7-2.8">
+</path>
+<path d="M3 13.1a2 2 0 0 0-.999 1.76v3.24a2 2 0 0 0 .969 1.78L6 21.7a2 2 0 0 0 2.03.01L11 19.9a2 2 0 0 0 1-1.76V14.9a2 2 0 0 0-.97-1.78L8 11.3a2 2 0 0 0-2.03-.01z">
+</path>
+<path d="M7 17v5">
+</path>
+</svg>
+<span class="flex min-w-0 flex-1 flex-col gap-1">
+<span class="text-body font-semibold">Your diagrams</span>
+<span class="text-caption text-muted-foreground">Shape your next architecture.</span>
+<span class="text-meta text-muted-foreground">1 item</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-base ease-standard group-hover/collection:translate-x-1 motion-reduce:transition-none" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+<button type="button" data-slot="home-collection-link" class="group/collection hairline-corners focus-ring flex min-w-0 items-start gap-3 rounded-md px-2 py-2 text-start hover:[--hairline-ink-strong:var(--primary)]">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-boxes mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden="true">
+<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z">
+</path>
+<path d="m7 16.5-4.74-2.85">
+</path>
+<path d="m7 16.5 5-3">
+</path>
+<path d="M7 16.5v5.17">
+</path>
+<path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z">
+</path>
+<path d="m17 16.5-5-3">
+</path>
+<path d="m17 16.5 4.74-2.85">
+</path>
+<path d="M17 16.5v5.17">
+</path>
+<path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z">
+</path>
+<path d="M12 8 7.26 5.15">
+</path>
+<path d="m12 8 4.74-2.85">
+</path>
+<path d="M12 13.5V8">
+</path>
+</svg>
+<span class="flex min-w-0 flex-1 flex-col gap-1">
+<span class="text-body font-semibold">Reusable components</span>
+<span class="text-caption text-muted-foreground">Build on work you can trust.</span>
+<span class="text-meta text-muted-foreground">1 item</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-base ease-standard group-hover/collection:translate-x-1 motion-reduce:transition-none" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+<button type="button" data-slot="home-collection-link" class="group/collection hairline-corners focus-ring flex min-w-0 items-start gap-3 rounded-md px-2 py-2 text-start hover:[--hairline-ink-strong:var(--primary)]">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-template mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden="true">
+<rect width="18" height="7" x="3" y="3" rx="1">
+</rect>
+<rect width="9" height="7" x="3" y="14" rx="1">
+</rect>
+<rect width="5" height="7" x="16" y="14" rx="1">
+</rect>
+</svg>
+<span class="flex min-w-0 flex-1 flex-col gap-1">
+<span class="text-body font-semibold">Start with a template</span>
+<span class="text-caption text-muted-foreground">Find a useful starting point.</span>
+<span class="text-meta text-muted-foreground">1 item</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-base ease-standard group-hover/collection:translate-x-1 motion-reduce:transition-none" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+<button type="button" data-slot="home-collection-link" class="group/collection hairline-corners focus-ring flex min-w-0 items-start gap-3 rounded-md px-2 py-2 text-start hover:[--hairline-ink-strong:var(--primary)]">
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-library mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden="true">
+<path d="m16 6 4 14">
+</path>
+<path d="M12 6v14">
+</path>
+<path d="M8 8v12">
+</path>
+<path d="M4 4v16">
+</path>
+</svg>
+<span class="flex min-w-0 flex-1 flex-col gap-1">
+<span class="text-body font-semibold">Explore the catalog</span>
+<span class="text-caption text-muted-foreground">Find the right products and parts.</span>
+<span class="text-meta text-muted-foreground">1 item</span>
+</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-right mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-base ease-standard group-hover/collection:translate-x-1 motion-reduce:transition-none" aria-hidden="true">
+<path d="M5 12h14">
+</path>
+<path d="m12 5 7 7-7 7">
+</path>
+</svg>
+</button>
+</div>
+</section>
+</div>

@@ -1,0 +1,37 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A document",
+  "family": "fixture",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 198,
+    "height": 106
+  },
+  "viewBox": [-17, -17, 198, 106],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/freehand-prop.mjs",
+  "slots": {
+    "label": ["document-label"]
+  },
+  "hover": {
+    "tint": ["document"]
+  },
+  "parts": [
+    {
+      "id": "document",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "document-label",
+      "role": "label",
+      "slot": "label",
+      "for": "document"
+    }
+  ]
+}

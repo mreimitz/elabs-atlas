@@ -1,0 +1,547 @@
+# Deploy Atlas to Azure
+
+A step-by-step guide to put the hosted (managed) Atlas on Azure, switch on automatic updates from GitHub releases, and start the nightly backup to a separate private GitHub repository. It is written for the person who sets this up once and then looks after it.
+
+> **Status (2026-10-05), historical.** When this guide was written, none of it had been run on Azure or GitHub. That sentence is the record of that date.
+>
+> **Status (2026-11-07), from the repository only.** The recorded public host, the decommissioned hosts and the names of the earlier resources are in the active organization pack's deploy settings (`node scripts/pack-value.mjs azure.host`, `azure.decommissionedHosts`; "Deploy settings" in `docs/organization-pack.md`). This file has not been checked against Azure. Commands marked _(unverified)_ are still unverified. If a step fails, stop and keep the error message; nothing in this guide deletes data.
+>
+> A decommissioned host will not return. Do not target it, restore it, or use it as a fallback. The subscription, resource group, registry, task and PostgreSQL server names recorded beside it are in the same settings (`azure.subscription` and so on). Decommissioning a host does not say those resources are gone. Do not type them into a command. Use one only when the lookup for the current host prints that same value (`.claude/commands/release.md`, step 0).
+>
+> The shell variables in Steps 1–9 (`RG=rg-atlas-prod`, `$ACR`, and the rest) are placeholders for a new setup. They are not the names of the deployment above.
+
+The exact reference for every resource, setting, secret, database permission and workflow stage is [managed-deployment.md](managed-deployment.md). This guide tells you what to do, in order.
+
+## What you will end up with
+
+```text
+GitHub (this repository)                       Azure resource group
+  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops images)
+                                    │
+                                    └──────────► Container Apps environment (private network)
+                                                   ├─ atlas            the app, https://atlas.<domain>
+                                                   ├─ atlas-migrate    database updates
+                                                   ├─ atlas-db-roles*  database accounts and permissions
+                                                   ├─ atlas-admin      first administrator (once)
+                                                   └─ atlas-backup     nightly ──► GitHub: private backup repo
+                                                 PostgreSQL 16 (private, automatic backups)
+                                                 Key Vault (all secrets; each part reads only its own)
+                                                 Log Analytics (logs)
+Entra ID: sign-in app "Atlas", eligibility group, readiness probe user, deployment identity for GitHub
+```
+
+The arrow from a published `vX.Y.Z` release is the GitHub Actions path. While Actions is off, a release is the registry task in [Releasing](#releasing). The task and registry are the ones step 0 of `.claude/commands/release.md` finds for the recorded host, not a name carried over from the decommissioned host.
+
+- **Sign-in:** employees sign in with their organization (Entra) account. Members of the eligibility group get in, and so does any colleague an Atlas administrator invites. Guests, disabled accounts and other tenants never do.
+- **Updates:** the current path is a Container Registry task, started on purpose with `/release` or `az acr task run` (see [Releasing](#releasing)). It builds the head of GitHub `main` and gives the new version traffic only after it reports ready. `/release` discovers the registry and the task from the app that serves the recorded host. The setup below creates a task named `atlas-release` for a new environment; that name is not assumed for the current host. The GitHub Release workflow is the other path, and only while GitHub Actions is available. Actions were turned off on 2026-11-06 (billing).
+- **Backup:** every night at 02:00 UTC, the current version of every diagram (including Personal areas and private drafts) is committed to your private backup repository. PostgreSQL's own automatic backups (35 days) cover full disaster recovery.
+
+## Before you start
+
+**People and rights you need**
+
+| What                                                                   | Why                                                                                                 |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Owner on the target Azure subscription or resource group               | The template creates resources and assigns roles to managed identities.                             |
+| An Entra administrator who can grant admin consent for Microsoft Graph | Only if you choose `application` directory access (see Step 4); the default needs no admin consent. |
+| Admin rights on this GitHub repository                                 | Environment, variables and release publishing.                                                      |
+| A GitHub account that can create a private repository                  | The backup repository.                                                                              |
+| The approvals the platform plan asks for                               | Region, budget and tiers (gate G-AZURE), Entra permissions (G-IDENTITY), named operator (G-OPS).    |
+
+**Tools on your machine**
+
+- Azure CLI 2.60 or newer with the Container Apps extension: `az extension add --name containerapp --upgrade`
+- `jq`, `openssl`, `ssh-keygen`, `git`, and optionally the GitHub CLI `gh`
+- A clone of this repository (the commands below run from its root)
+
+**Shell variables used throughout.** Open one terminal and keep it for the whole setup. Commands that set secrets put values on the command line; to keep them out of your shell history, run `set +o history` (bash) or `setopt HIST_IGNORE_SPACE` and prefix those lines with a space (zsh).
+
+```sh
+export SUB="<subscription id>"
+export LOCATION="westeurope"          # your approved region
+export RG="rg-atlas-prod"
+export GH_REPO="<owner>/<repository>" # this repository; the pack records it: node scripts/pack-value.mjs repository.slug
+export BACKUP_REPO="<owner>/atlas-backup"
+mkdir -p ~/atlas-azure && chmod 700 ~/atlas-azure
+az login
+az account set --subscription "$SUB"
+```
+
+## Step 1 — Prepare the subscription
+
+```sh
+for p in Microsoft.App Microsoft.ContainerRegistry Microsoft.DBforPostgreSQL Microsoft.KeyVault \
+         Microsoft.ManagedIdentity Microsoft.Network Microsoft.OperationalInsights; do
+  az provider register --namespace "$p"
+done
+az group create --name "$RG" --location "$LOCATION"
+```
+
+## Step 2 — Create the deployment identity for GitHub
+
+GitHub signs in to Azure without any stored password (OpenID Connect federation). The identity may only push images and update the app in this resource group.
+
+```sh
+DEPLOY_APP_ID=$(az ad app create --display-name "atlas-github-deploy" --query appId -o tsv)
+DEPLOY_SP_ID=$(az ad sp create --id "$DEPLOY_APP_ID" --query id -o tsv)
+az ad app federated-credential create --id "$DEPLOY_APP_ID" --parameters "{
+  \"name\": \"github-production\",
+  \"issuer\": \"https://token.actions.githubusercontent.com\",
+  \"subject\": \"repo:${GH_REPO}:environment:production\",
+  \"audiences\": [\"api://AzureADTokenExchange\"]
+}"
+ME_ID=$(az ad signed-in-user show --query id -o tsv)
+```
+
+`DEPLOY_SP_ID` gets the AcrPush and Contributor roles in Step 3; `ME_ID` gets permission to write Key Vault secrets.
+
+## Step 3 — Create the foundation (network, database server, registry, Key Vault)
+
+```sh
+cp infra/azure/main.parameters.example.json ~/atlas-azure/main.parameters.json
+```
+
+Edit `~/atlas-azure/main.parameters.json` (keep it outside the repository; it holds internal IDs):
+
+- `deployWorkloads`: `false`
+- `deploymentPrincipalId`: the value of `$DEPLOY_SP_ID`
+- `keyVaultOfficerPrincipalId`: the value of `$ME_ID`
+- Sizes (`postgresSkuName`, `appCpu`, …) if your approval says otherwise. Leave the identity values for Step 7.
+- `privateNetwork`: `false` only if a policy forbids creating virtual networks (for example "DenyVnetCreation"). The environment then runs on the Azure-managed network, and the database gets a public endpoint that accepts only Azure services, over TLS with password authentication. Private endpoints can be added later without moving data (see the next point).
+- A network your IT team provides instead: set `privateNetwork` to `false`, `existingAppsSubnetId` to a subnet delegated to `Microsoft.App/environments` (a `/27` or larger), `privateEndpointSubnetId` to a subnet for the Key Vault's private endpoint and, if the database endpoint goes elsewhere, `postgresEndpointSubnetId`. The database and the Key Vault then accept connections only through their private endpoints in that network. An existing deployment moves with [Moving into a network your IT team provides](#moving-into-a-network-your-it-team-provides).
+
+```sh
+PG_ADMIN_PASSWORD=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')
+az deployment group create --resource-group "$RG" --name atlas \
+  --template-file infra/azure/main.bicep \
+  --parameters @"$HOME/atlas-azure/main.parameters.json" \
+  --parameters postgresAdminPassword="$PG_ADMIN_PASSWORD"
+
+OUT=$(az deployment group show -g "$RG" -n atlas --query properties.outputs -o json)
+KV=$(jq -r .keyVaultName.value <<<"$OUT")
+ACR=$(jq -r .registryName.value <<<"$OUT")
+PG_FQDN=$(jq -r .postgresServerFqdn.value <<<"$OUT")
+ORIGIN="https://atlas.$(jq -r .environmentDefaultDomain.value <<<"$OUT")"
+echo "Atlas will live at $ORIGIN"
+```
+
+This can take 15 minutes or more. The database server has no public address; only the app and the jobs reach it. Role assignments can take a few minutes to apply; if a later Key Vault command says "Forbidden", wait and retry.
+
+**Pass the same administrator password on every later template run** (a different value resets it). Step 5 stores it in Key Vault so you can always get it back.
+
+## Step 4 — Set up sign-in in Entra
+
+**4a. The app registration.**
+
+```sh
+SIGNIN_APP_ID=$(az ad app create --display-name "Atlas" --sign-in-audience AzureADMyOrg \
+  --web-redirect-uris "$ORIGIN/api/auth/callback" --query appId -o tsv)
+az ad sp create --id "$SIGNIN_APP_ID" >/dev/null
+GRAPH=00000003-0000-0000-c000-000000000000
+role() { az ad sp show --id "$GRAPH" --query "appRoles[?value=='$1'].id" -o tsv; }
+# Delegated permissions (type Scope): User.Read, User.ReadBasic.All, offline_access, Mail.Send
+scope() { az ad sp show --id "$GRAPH" --query "oauth2PermissionScopes[?value=='$1'].id" -o tsv; }
+az ad app permission add --id "$SIGNIN_APP_ID" --api "$GRAPH" \
+  --api-permissions "$(scope User.Read)=Scope" "$(scope User.ReadBasic.All)=Scope" "$(scope offline_access)=Scope" \
+    "$(scope Mail.Send)=Scope"
+```
+
+(In the portal: _App registrations → Atlas → API permissions → Add a permission → Microsoft Graph → Delegated permissions_. `openid` and `profile` are implicit.)
+
+**Optional: try it on your Mac first.** The same registration can serve the local Docker stack with real sign-in (`pnpm local:entra`, see [docs/managed-server.md](managed-server.md), "Local Docker stack with Entra sign-in"). Add its redirect URI next to the Azure one; the command replaces the list, so name both:
+
+```sh
+az ad app update --id "$SIGNIN_APP_ID" \
+  --web-redirect-uris "$ORIGIN/api/auth/callback" "https://localhost:8443/api/auth/callback"
+```
+
+(In the portal: _App registrations → Atlas → Authentication → Add a platform → **Web**_. Both redirect URIs must sit under **Web**. Under _Mobile and desktop applications_ or _Single-page application_ Entra treats Atlas as a public client and refuses its client secret at sign-in, so every sign-in ends on "Sign-in is temporarily unavailable".)
+
+Admin consent is **not** required if your tenant lets people consent to low-risk permissions themselves: each person then approves them once at first sign-in. If sign-in shows "Need admin approval", ask your IT administrator to grant consent for those delegated permissions (_API permissions → Grant admin consent_, or `az ad app permission admin-consent --id "$SIGNIN_APP_ID"`).
+
+- Atlas reads the directory with each person's own sign-in. The delegated `User.Read` and `offline_access` let it check that a person is an enabled employee (not a guest) and read which groups they are in (group IDs only); sign-in asks for nothing more. The delegated `User.ReadBasic.All` lets it find colleagues by name in the share and invite dialogs; Atlas asks for it separately, so a tenant that reserves it for administrator approval still lets everyone sign in, and colleague search works for the people who hold it until an administrator grants consent for the organization. Add **no application permissions**. The delegated `Mail.Send` lets Atlas send email from the person's own mailbox (owner decisions 2026-10-11): an administrator's invitation email, and the email everyone gets when someone shares a folder with them. Atlas asks for it only the first time a person sends one of these, never at ordinary sign-in. Many tenants reserve `Mail.Send` for administrator approval: if Microsoft then shows "Need admin approval", ask your IT administrator to grant consent for it. Until then, use _Copy invitation_, and tell the people you share with yourself. This is the template's `entraDirectoryAccess` parameter, default `delegated` (see [managed-identity.md](managed-identity.md#directory-access-application-or-delegated) for the limits: for example, after a restart people sign in again before colleague search works).
+- Only if your IT administrator grants the **Application** permission `User.Read.All` with admin consent, you may set `entraDirectoryAccess` to `application` instead. Then use `--api-permissions "$(role User.Read.All)=Role"` with `role() { az ad sp show --id "$GRAPH" --query "appRoles[?value=='$1'].id" -o tsv; }`, and grant admin consent.
+- Atlas does **not** need `GroupMember.Read.All`. Without a group permission, Microsoft Graph still lists a person's groups by ID, which is all the eligibility check uses.
+- If you plan `entraMembershipMode: "direct"`, also add `Directory.Read.All`. `transitive`, the value Step 9 sets, does not need it.
+
+**4b. The eligibility group and the readiness probe user.**
+
+- Choose or create a security group whose members may use Atlas (for example "Atlas users"), and note its object ID.
+- Ask your Entra administrator for a dedicated, enabled member account (for example `atlas-readiness@…`), add it to that group, and note its object ID. With `application` directory access Atlas checks this account through Graph every few seconds to prove sign-in works (with the default `delegated` access it only checks that the tenant accepts the app's client secret and ignores this account); it must not be a real person's account. With `delegated` access the setting must still hold a valid object ID, and any member works, for example your own.
+
+```sh
+GROUP_ID=$(az ad group show --group "Atlas users" --query id -o tsv)
+PROBE_ID=$(az ad user show --id "atlas-readiness@<your domain>" --query id -o tsv)
+TENANT_ID=$(az account show --query tenantId -o tsv)
+```
+
+**4c. The client secret**, written straight into Key Vault:
+
+```sh
+az keyvault secret set --vault-name "$KV" --name atlas-entra-client-secret --output none \
+  --value "$(az ad app credential reset --id "$SIGNIN_APP_ID" --append --display-name atlas-production --years 1 --query password -o tsv)"
+```
+
+`--append` keeps the registration's other secrets, such as the one your local Docker stack uses; without it the command replaces them all. (In the portal instead: _App registrations → Atlas → Certificates & secrets → New client secret_, copy the **Value**, then _Key vaults → your vault → Secrets → Generate/Import_ with the name `atlas-entra-client-secret`.)
+
+Put a reminder in your calendar: the secret expires after one year (see [Maintenance](#maintenance)).
+
+## Step 5 — Create the other secrets
+
+All secrets live in Key Vault; nothing secret is stored in GitHub, in the image or in the parameter file.
+
+```sh
+gen() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
+key32() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }
+kv() { az keyvault secret set --vault-name "$KV" --name "$1" --value "$2" --output none; }
+
+MIGRATOR_PW=$(gen); RUNTIME_PW=$(gen); BACKUP_PW=$(gen)
+kv atlas-db-admin-password      "$PG_ADMIN_PASSWORD"
+kv atlas-db-admin-url           "postgresql://atlasadmin:${PG_ADMIN_PASSWORD}@${PG_FQDN}:5432/postgres"
+kv atlas-db-migrator-password   "$MIGRATOR_PW"
+kv atlas-db-runtime-password    "$RUNTIME_PW"
+kv atlas-db-backup-password     "$BACKUP_PW"
+kv atlas-migration-database-url "postgresql://atlas_migrator:${MIGRATOR_PW}@${PG_FQDN}:5432/atlas"
+kv atlas-database-url           "postgresql://atlas_runtime:${RUNTIME_PW}@${PG_FQDN}:5432/atlas"
+kv atlas-backup-database-url    "postgresql://atlas_backup:${BACKUP_PW}@${PG_FQDN}:5432/atlas"
+kv atlas-cursor-keys            "k1:$(key32)"
+kv atlas-api-key-pepper         "$(key32)"
+unset MIGRATOR_PW RUNTIME_PW BACKUP_PW
+```
+
+- If you changed `postgresAdminLogin` from `atlasadmin`, use your login in `atlas-db-admin-url`.
+- The passwords contain only URL-safe characters, so they go into the URLs unchanged.
+- **Never replace `atlas-api-key-pepper` later**: doing so invalidates every personal API key.
+
+## Step 6 — Create the backup repository and its deploy key
+
+1. Create an **empty private** repository, for example `atlas-backup` (web UI, or `gh repo create "$BACKUP_REPO" --private`). Keep access to it as narrow as possible: **it will contain everyone's diagrams, including private drafts and Personal areas.**
+2. Create a key pair that is used for nothing else, add the public half as a deploy key **with write access**, and move the private half straight into Key Vault:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "atlas-nightly-backup" -f ~/atlas-azure/backup-key
+gh repo deploy-key add ~/atlas-azure/backup-key.pub --repo "$BACKUP_REPO" \
+  --title "Atlas nightly backup" --allow-write      # or: repository Settings → Deploy keys
+az keyvault secret set --vault-name "$KV" --name atlas-backup-git-ssh-key \
+  --file ~/atlas-azure/backup-key --output none
+kv atlas-backup-git-url "git@github.com:${BACKUP_REPO}.git"
+rm -P ~/atlas-azure/backup-key 2>/dev/null || shred -u ~/atlas-azure/backup-key
+```
+
+The backup job checks GitHub's server key against GitHub's published keys and refuses anything else. Only the backup job can read the key from Key Vault; the app and the other jobs cannot.
+
+## Step 7 — Configure GitHub
+
+1. **Environment.** In this repository: _Settings → Environments → New environment_ `production`. Under _Deployment branches and tags_, choose _Selected branches and tags_ and add the tag rule `v*` and the branch `main`. Do **not** add required reviewers (that would make updates manual).
+2. **Variables** of that environment (no secrets):
+
+```sh
+gh variable set AZURE_CLIENT_ID       --env production --repo "$GH_REPO" --body "$DEPLOY_APP_ID"
+gh variable set AZURE_TENANT_ID       --env production --repo "$GH_REPO" --body "$TENANT_ID"
+gh variable set AZURE_SUBSCRIPTION_ID --env production --repo "$GH_REPO" --body "$SUB"
+gh variable set ATLAS_RESOURCE_GROUP  --env production --repo "$GH_REPO" --body "$RG"
+gh variable set ATLAS_ACR_NAME        --env production --repo "$GH_REPO" --body "$ACR"
+```
+
+Keep the default app and job names unless you changed them in the template.
+
+## Step 8 — First release: build and push the images
+
+```sh
+gh release create v1.0.0 --repo "$GH_REPO" --target main --title "Atlas 1.0.0" --notes "First hosted release"
+gh run watch --repo "$GH_REPO"
+```
+
+**If GitHub Actions cannot run** (for example a billing or spending-limit block), build the images in your registry instead and continue below; the release workflow takes over from the next release:
+
+```sh
+git switch main && git pull --ff-only
+COMMIT=$(git rev-parse HEAD)
+# az acr build reads .dockerignore with its own matcher, which drops files that
+# Docker keeps (such as workspace/examples/*.yaml). Let Docker pick the files.
+rm -rf ~/atlas-azure/ctx && printf 'FROM scratch\nCOPY . /\n' > ~/atlas-azure/ctx.Dockerfile
+docker buildx build -q -f ~/atlas-azure/ctx.Dockerfile --output type=local,dest="$HOME/atlas-azure/ctx" .
+az acr build --registry "$ACR" --platform linux/amd64 --image atlas:1.0.0 --image "atlas:$COMMIT" ~/atlas-azure/ctx
+az acr build --registry "$ACR" --platform linux/amd64 --target ops --image atlas-ops:1.0.0 --image "atlas-ops:$COMMIT" ~/atlas-azure/ctx
+```
+
+Each build runs in Azure (about 10–15 minutes) and skips the workflow's checks, so run `pnpm check` and `pnpm smoke:managed` locally first. Then use `COMMIT` from here instead of `git rev-list` below.
+
+The **Release** workflow verifies the commit (all checks, database tests, image smoke tests; this can take about an hour), then pushes the two images. **This first time, its deploy job fails** because the app does not exist yet. That is expected; nothing in Azure changed except the registry.
+
+```sh
+LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
+APP_IMAGE="$LOGIN_SERVER/atlas@$(az acr repository show -n "$ACR" --image atlas:1.0.0 --query digest -o tsv)"
+OPS_IMAGE="$LOGIN_SERVER/atlas-ops@$(az acr repository show -n "$ACR" --image atlas-ops:1.0.0 --query digest -o tsv)"
+COMMIT=$(git rev-list -n 1 v1.0.0)
+```
+
+## Step 9 — Start the app and the jobs
+
+Edit `~/atlas-azure/main.parameters.json` again:
+
+| Parameter                  | Value                                                                                                 |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `deployWorkloads`          | `true`                                                                                                |
+| `appImage`, `opsImage`     | `$APP_IMAGE`, `$OPS_IMAGE`                                                                            |
+| `releaseVersion`           | `1.0.0`                                                                                               |
+| `releaseCommit`            | `$COMMIT`                                                                                             |
+| `publicOrigin`             | `$ORIGIN` (exactly, no trailing slash)                                                                |
+| `entraTenantId`            | `$TENANT_ID`                                                                                          |
+| `entraClientId`            | `$SIGNIN_APP_ID`                                                                                      |
+| `entraEligibilityGroupIds` | `$GROUP_ID` (comma-separated if several)                                                              |
+| `entraMembershipMode`      | `transitive`                                                                                          |
+| `entraReadinessObjectId`   | `$PROBE_ID`                                                                                           |
+| Session and Graph limits   | Keep the example values unless security asks otherwise (8 h session, 1 h idle).                       |
+| `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                               |
+| `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)). |
+
+```sh
+az deployment group create --resource-group "$RG" --name atlas \
+  --template-file infra/azure/main.bicep \
+  --parameters @"$HOME/atlas-azure/main.parameters.json" \
+  --parameters postgresAdminPassword="$(az keyvault secret show --vault-name "$KV" -n atlas-db-admin-password --query value -o tsv)"
+```
+
+This run first gives the app and each job permission to read exactly the secrets it needs, and nothing else, then starts them. Azure can take a few minutes to apply new permissions, so the first run may fail with a message that the app or a job could not read a Key Vault secret. If so, wait five minutes and run the same command again; repeating it is safe _(unverified)_.
+
+The app starts but is not ready yet: the database is still empty.
+
+## Step 10 — Create the database accounts and tables
+
+Run three jobs, one after the other, each to **Succeeded**:
+
+```sh
+run_job() {   # starts a job and waits until it has finished
+  local exec status=""
+  exec=$(az containerapp job start -n "$1" -g "$RG" --query name -o tsv)
+  echo "Started $exec"
+  while true; do
+    status=$(az containerapp job execution show -n "$1" -g "$RG" --job-execution-name "$exec" \
+               --query properties.status -o tsv 2>/dev/null || true)
+    case "$status" in Succeeded|Failed|Stopped|Degraded) break ;; esac
+    sleep 10
+  done
+  echo "$1: $status"
+}
+run_job atlas-db-roles-init   # creates the three database accounts and the database
+run_job atlas-migrate         # creates the tables
+run_job atlas-db-roles        # applies the least-privilege permissions
+```
+
+If a job fails, open it in the portal (_Container Apps job → Execution history → Logs_). Every job prints one JSON line with a `code` and never a password.
+
+Then check the app:
+
+```sh
+curl -s "$ORIGIN/health/ready"     # expect {"status":"ready","mode":"managed","mcp":"enabled"}
+```
+
+Readiness 503 means one of: a wrong identity setting, (in `application` mode) missing admin consent, the probe user not in the group, a missing Key Vault secret, or a database permission problem. See [Troubleshooting](#troubleshooting).
+
+## Step 11 — Make yourself the first administrator
+
+1. Make sure you are in the eligibility group, open `$ORIGIN` in Chrome or Edge and sign in.
+2. In Atlas, open _Settings → Access_ and copy your **Identity** (your Atlas ID).
+3. In the browser's developer tools (_Application → Cookies_), copy the value of `__Host-atlas_session`. Treat it like a password.
+4. Preview, then apply:
+
+```sh
+bash scripts/deploy/start-admin-bootstrap.sh --resource-group "$RG" \
+  --actor "<your Atlas Identity>" --object-id "$ME_ID" \
+  --reason "First administrator" --ticket "<your ticket>"
+# it asks for the cookie value without showing it, waits for the job, and tells you
+# how to read its log; the log shows the plan and its digest (sha256:…). Then:
+bash scripts/deploy/start-admin-bootstrap.sh --resource-group "$RG" \
+  --actor "<your Atlas Identity>" --object-id "$ME_ID" \
+  --reason "First administrator" --ticket "<your ticket>" --apply --expect-plan "<digest>"
+```
+
+5. **Sign out of Atlas** afterwards. That ends the session you copied.
+6. Reload Atlas: _Settings_ now shows the _Administration_ section. From here on, administrators manage people and roles inside Atlas.
+
+## Step 12 — Run the first backup
+
+Don't wait for 02:00 UTC:
+
+```sh
+run_job atlas-backup
+```
+
+Open the backup repository on GitHub: there is a commit "Atlas backup …" with an `atlas-backup-manifest.json`. While Atlas is still empty the backup only holds the manifest. A night without changes makes no commit.
+
+## Step 13 — Check the automatic update
+
+Publish the next release (for example after merging a change):
+
+```sh
+gh release create v1.0.1 --repo "$GH_REPO" --target main --title "Atlas 1.0.1" --notes "…"
+```
+
+The workflow verifies, pushes, updates the database, starts the new version next to the old one without traffic, waits until it reports ready, switches all traffic, checks again, and switches back if that check fails. Watch it with `gh run watch`; the run summary names the old and new revision.
+
+**From now on, every published stable release deploys itself.** Drafts and pre-releases never deploy; an older version never replaces a newer one.
+
+## Day to day
+
+### AI assistants
+
+Hosted MCP is on by default, so an AI assistant (Claude Code, VS Code, other MCP clients) can work in Atlas as the person who connects it, with exactly that person's permissions.
+
+- Each person creates a personal API key in Atlas under _Settings → Personal → API keys_ (at most five, with an expiry they choose), then follows _Settings → MCP connection_, which shows the server address and ready-to-copy client setup.
+- A suspended or departed person's keys stop working with their account.
+- To switch it off for everyone, [change the setting](#changing-a-setting-outside-a-release) `ATLAS_MCP_ENABLED=false`, and set `mcpEnabled` to `false` in your parameter file so a later template run keeps it off. The endpoint then answers that it is disabled; keys stay listed. Turn it back on the same way with `true`.
+
+### Inviting colleagues
+
+Administrators can let in a colleague who is not in the eligibility group: _Settings → Administration → Users → Invite colleague_, search by name, then _Invite_. Then tell them: choose _Copy invitation_ on the person's row and send the message yourself, or _Send invitation email_ to have Atlas email the fixed invitation text from your own mailbox. The first time, Microsoft asks you to allow Atlas to send email for you; afterwards choose _Send invitation email_ again. Email works only with the default `delegated` directory access. The colleague signs in with their organization account as usual.
+
+- Only enabled members of your own tenant can be invited; guests and disabled accounts are refused, at invite time and at every sign-in.
+- _Cancel invitation_ removes the access again. Unless the person is also in the eligibility group, their sessions and API keys end at once.
+- Inviting needs people search (below). Suspending someone works for invited people exactly as for group members.
+
+### Email when sharing a folder
+
+When you share a folder, Atlas emails each person you added from your own mailbox: who shared it, the folder, their role and where to find it in Atlas, with an _Open Atlas_ button. Groups, role changes and removals get no email. The first time, Microsoft asks you to allow Atlas to send email for you; Atlas then sends the waiting email when you are back. Email works only with the default `delegated` directory access; otherwise Atlas says it could not email the people, and you tell them yourself.
+
+### Finding colleagues when sharing
+
+People search is on by default: the share dialog finds colleagues by name through Microsoft Graph. If your tenant does not allow it, the dialog says search is unavailable and offers "Add by directory ID" instead. To switch it off, [change the setting](#changing-a-setting-outside-a-release) `ATLAS_ENTRA_PRINCIPAL_SEARCH=false`, and set `principalSearchEnabled` to `false` in your parameter file.
+
+### Changing a setting outside a release
+
+Production traffic is pinned to one named revision, so a changed setting starts a new revision **without traffic**; switch to it once it is ready _(unverified)_:
+
+```sh
+OLD=$(az containerapp show -n atlas -g "$RG" --query "properties.configuration.ingress.traffic[?weight==\`100\`].revisionName | [0]" -o tsv)
+az containerapp update -n atlas -g "$RG" --set-env-vars NAME=value      # or --revision-suffix <name> to only reload secrets
+NEW=$(az containerapp show -n atlas -g "$RG" --query properties.latestRevisionName -o tsv)
+curl -s "https://$(az containerapp revision show -n atlas -g "$RG" --revision "$NEW" --query properties.fqdn -o tsv)/health/ready"
+az containerapp ingress traffic set -n atlas -g "$RG" --revision-weight "$NEW=100" "$OLD=0"
+```
+
+Wait until the `curl` answers `"status":"ready"` before the last command. To undo, set the weights the other way round.
+
+### Releasing
+
+**On command, from the registry (the current path).** Commits to `main` never go live by themselves. A release of the recorded host is started on purpose with `/release`, which first discovers the registry and the task (`.claude/commands/release.md`, step 0) and always ships the head of GitHub `main`. Do not pass a registry or task name from the decommissioned host. For a new environment, after the task in the block below exists, the same ship is `az acr task run -r "$ACR" -n atlas-release`. It uses no GitHub Actions minutes: a task in the container registry (`infra/azure/release-task.yaml`) clones `main`, prepares the build context with `scripts/deploy/registry-context.sh` (the registry's builder mis-reads nested `.dockerignore` exceptions and would drop starter content), builds and pushes both images, and runs `scripts/deploy/azure-release.sh`. That script waits for older runs to finish, names the release `1.<UTC yymmdd>.<UTC hhmmss>`, refuses it unless it is newer than production, runs the migrations and the database grants, points the other jobs at the new operations image, and rolls the app over with `scripts/deploy/rollout.sh` (no traffic before the readiness checks pass, traffic back to the old revision if they fail after the switch). The task reruns no tests; `/release` runs `pnpm check` on `main` first. List runs with `az acr task list-runs -r "$ACR" -o table`; read a finished run with `az acr task logs -r "$ACR" --run-id <id>`.
+
+Set it up once. A fine-grained GitHub token for the repository only (Contents: read) is stored as the Key Vault secret `github-release-token`; it is read here without printing it, and the task keeps its own copy for cloning. When the token expires, releases fail at the clone: store a new one and run `az acr task update … --git-access-token` the same way. The task is created without a commit trigger. `az acr task update --commit-trigger-enabled false` fails in Azure CLI 2.x with `Object of type set is not JSON serializable`; switch the trigger off through the Azure API instead. The deployment's first host (the pack's `links.earlierOrigins`) is decommissioned (owner, 2026-11-07) and will not return. A task created for that host on 2026-10-11, including any webhook left behind, is not a release path. Do not target that host, its task, or its webhook.
+
+```sh
+az acr task create --registry "$ACR" --name atlas-release \
+  --context "https://github.com/$GH_REPO.git#main" --file infra/azure/release-task.yaml \
+  --git-access-token "$(az keyvault secret show --vault-name "$KV" --name github-release-token --query value -o tsv)" \
+  --commit-trigger-enabled false --pull-request-trigger-enabled false --base-image-trigger-enabled false \
+  --assign-identity --timeout 7200 --set subscription="$SUB" --set resourceGroup="$RG" --output none
+az role assignment create --role Contributor --scope "$(az group show -n "$RG" --query id -o tsv)" \
+  --assignee-principal-type ServicePrincipal \
+  --assignee-object-id "$(az acr task show -r "$ACR" -n atlas-release --query identity.principalId -o tsv)"
+az acr task run -r "$ACR" -n atlas-release      # a release, from the head of main
+```
+
+The task's identity is a Contributor on the resource group, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`), or the template run puts an older version back.
+
+**From GitHub (when Actions is available).** The release workflow below does the same from a published GitHub release:
+
+- Use tags `vMAJOR.MINOR.PATCH`. Publish the GitHub release; that's all. Note that the automatic releases above are named `1.<date>.<time>`, so a tag must be newer than that to deploy.
+- A release **without a database change** switches with no interruption and can be rolled back.
+- A release **with a database change** (a new file in `server/managed/migrations/`) has a window of a few minutes between the database update and the switch, in which the old version may answer some requests with errors. It **cannot be rolled back** to the previous version afterwards; fix forward with a new release. Prefer to publish such releases outside working hours.
+- A promoted pre-release (switched to a full release) deploys like a new release.
+
+### Rolling back (only if the bad release changed no database tables)
+
+```sh
+gh workflow run release.yml --repo "$GH_REPO" -f tag=v1.0.0 -f allow_older=true
+```
+
+In an emergency, switch traffic back directly (the previous revision stays active for this; the run summary names it):
+
+```sh
+az containerapp ingress traffic set -n atlas -g "$RG" --revision-weight <previous revision>=100 <new revision>=0
+```
+
+### The nightly backup
+
+- Runs at 02:00 UTC (`backupSchedule`). A failed night is not retried automatically; the next night or a manual `run_job atlas-backup` catches up.
+- Check it weekly at first: the backup repository's latest commit, or _Container Apps job atlas-backup → Execution history_.
+- **Deleting a diagram in Atlas does not remove it from the backup repository's history.** Removing content from git history is a manual, deliberate operation on that repository.
+- What the backup does **not** contain: earlier versions (git history starts with the first backup), permissions, proposals, publications, comments.
+
+### Restoring
+
+| Situation                                        | What to do                                                                                                                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One diagram was lost or damaged                  | Open it in the backup repository (it is plain YAML) and paste it into a new diagram in Atlas, or restore an earlier version from the diagram's own history in Atlas.                                                                                  |
+| The database is lost, corrupted or badly changed | Use PostgreSQL point-in-time restore to a new server for a moment before the problem (`az postgres flexible-server restore`), point the database URL secrets at the restored server, run the three database jobs, and restart the app. _(unverified)_ |
+| Many diagrams must come back from git            | Not automated yet: the import tool exists but has no Azure job. See [Open points](#open-points).                                                                                                                                                      |
+
+Restoring through the import makes every imported diagram a shared diagram owned by the person running it, including former private drafts. Tell the owners before doing it.
+
+## Maintenance
+
+| What                        | When                           | How                                                                                                                                                                                                       |
+| --------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entra client secret         | Before it expires (1 year)     | Repeat Step 4c, then start a new revision so it reads the secret ([changing a setting](#changing-a-setting-outside-a-release), with `--revision-suffix secret-$(date +%Y%m%d)`).                          |
+| Database passwords          | As your policy requires        | Replace the password secret and the matching URL secret together (Step 5), then `run_job atlas-db-roles-init` and start a new app revision ([changing a setting](#changing-a-setting-outside-a-release)). |
+| Backup deploy key           | Yearly, or when someone leaves | Create a new key (Step 6), add it, replace the secret, then delete the old deploy key on GitHub.                                                                                                          |
+| Cursor keys                 | Yearly                         | Prepend a new key: `k2:<new>,k1:<old>`; drop the old one a day later.                                                                                                                                     |
+| API key pepper              | Never                          | Replacing it signs every personal API key out.                                                                                                                                                            |
+| Base image security updates | Monthly                        | Update the pinned Node image digest in the Dockerfile, publish a release.                                                                                                                                 |
+
+## Moving into a network your IT team provides
+
+An environment cannot join a network after it is created, so the move creates a new environment and recreates the app and the five jobs in it. The database server, its data, the Key Vault, the registry, the identities and their permissions, and the log workspace stay as they are. The app gets a new address (the environment's domain changes), so everyone signs in again and each AI assistant connection needs the new address.
+
+1. Deploy the template with `existingAppsSubnetId`, `privateEndpointSubnetId`, `postgresEndpointSubnetId`, `keepPublicDataAccess=true` and a new `environmentName` (for example `cae-atlas-private`), with `deployWorkloads=false`. This adds the environment, the private endpoints and their DNS zones; the old environment keeps running. The endpoints may not answer for up to about 15 minutes after they are created; wait before step 2.
+2. Export the app and each job (`az containerapp show`, `az containerapp job show`), add the new address's `/api/auth/callback` to the Entra app's **Web** redirect URIs, then delete the app and the jobs (their names must be free) and recreate them from the exports in the new environment (`az rest --method put` with API version `2025-02-02-preview`, after removing read-only and empty fields: the export carries fields that older API versions reject), with `ATLAS_PUBLIC_ORIGIN` and the `origin` and `callbackUrl` in `ATLAS_ADMIN_IDENTITY_CONFIG_JSON` changed to the new address. Set `publicOrigin` in your parameter file to match.
+3. When `/health/ready` answers on the new address, deploy the template again with `keepPublicDataAccess=false`. That closes the public endpoints of the database and the Key Vault. Delete the database's `AllowAllAzureServicesAndResourcesWithinAzureIps` firewall rule by hand (the template no longer manages it; with public access off, `az postgres flexible-server firewall-rule` refuses, but `az rest --method delete` on the rule works), then remove the old redirect URI and delete the old environment.
+
+The subnets need outbound internet access for sign-in, Microsoft Graph, the registry and the backup push. A Container Apps environment brings its own outbound route, so this works even with `defaultOutboundAccess` off and no NAT gateway; if a route table or firewall later blocks it, sign-in fails with "Sign-in is temporarily unavailable".
+
+### Reading a secret when the Key Vault is private
+
+With its public endpoint closed, `az keyvault secret show` and `set` from your own computer fail with `ForbiddenByConnection`. Open the vault for your address only, for as long as you need it:
+
+```sh
+MYIP=$(curl -s https://api.ipify.org)
+az keyvault update -n "$KV" -g "$RG" --public-network-access Enabled --default-action Deny
+az keyvault network-rule add -n "$KV" -g "$RG" --ip-address "$MYIP/32"
+# … az keyvault secret show / set …
+az keyvault network-rule remove -n "$KV" -g "$RG" --ip-address "$MYIP/32"
+az keyvault update -n "$KV" -g "$RG" --public-network-access Disabled
+```
+
+The app and the jobs are not affected: they read the vault through its private endpoint.
+
+## Troubleshooting
+
+| Symptom                                              | Likely cause and check                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/health/ready` is 503                               | App log line `managed-services-composed` shows which part is `unconfigured` or `invalid` (store, identity, cursors). Then: admin consent, probe user in the group, the three database jobs succeeded, secrets exist.                                                                                                                           |
+| Sign-in ends on "Your account can't use Atlas"       | The person is neither in the eligibility group nor invited, is a guest, or the account is disabled.                                                                                                                                                                                                                                            |
+| Sign-in ends on "Sign-in is temporarily unavailable" | Entra, Graph or the database could not be reached, or Entra refused the code exchange. The app log's `request-failed` line names Entra's `oauth` error and its numeric `entra` (AADSTS) codes: `invalid_client` with 700025 or 7000215 means the redirect URI is not under the **Web** platform or the client secret is wrong.                 |
+| Nobody can sign in, readiness is red                 | Delegated mode (default): the client ID, tenant or client secret is wrong. Application mode: `User.Read.All` is missing, is the delegated kind, or has no admin consent; or the probe user is not in the eligibility group. If people see "Need admin approval" at sign-in, an administrator must grant consent for the delegated permissions. |
+| Step 9 fails: a Key Vault secret could not be read   | The new read permissions were not applied yet: wait five minutes and repeat Step 9. If it keeps failing, check that the secret exists with exactly the name from Step 4c, 5 or 6.                                                                                                                                                              |
+| Release run fails in _Verify_                        | A check failed on the tagged commit; production is untouched. Fix and publish a new release.                                                                                                                                                                                                                                                   |
+| Release run fails in _Deploy_ before the switch      | The new revision never became ready or the migration failed; production stayed on the old version. Read the run log and the app log of the new revision.                                                                                                                                                                                       |
+| Backup job fails                                     | Its log line names the step: database access, `git-*` (deploy key missing, no write access, host key) or limits (more than 20,000 documents or 1 GB: raise them with `az containerapp job update -n atlas-backup -g "$RG" --set-env-vars ATLAS_BACKUP_MAX_DOCUMENTS=<n> ATLAS_BACKUP_MAX_BYTES=<bytes>`).                                      |
+
+App and job logs are in the Log Analytics workspace `log-atlas` (_Container App → Monitoring → Log stream_ for live logs).
+
+## Later (optional)
+
+- **Custom domain** (for example `atlas.example.com`): add it with a managed certificate to the Container App, then change `publicOrigin` and the Entra redirect URI together.
+
+## Open points
+
+These are known and not yet built or not yet verified:
+
+- Nothing here has run on Azure or GitHub. Expect to adjust details during the first setup.
+- No restore job for bulk re-import from the backup repository.
+- No alerts or budget yet: set an Azure budget alert and a failure alert for the `atlas-backup` and `atlas-migrate` jobs in the portal.
+- The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.
+- The security sign-off for AI assistant access (G-HOSTED-MCP) and the live check of colleague search in your tenant (G-IDENTITY) are not recorded, although both are on by default.
+- The GitHub workflow's third-party actions are pinned to major versions, not exact commits.
+- The deployment identity has Contributor on the resource group; a narrower custom role is a follow-up. Until then, whoever controls that identity could change a job or the app and so read its secrets.
+- Retention of the database backups (35 days) and of the backup repository is a placeholder until the retention decision (G-RETENTION).

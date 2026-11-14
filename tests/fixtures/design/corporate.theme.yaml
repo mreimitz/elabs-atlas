@@ -1,0 +1,50 @@
+# DG-320 fixture: the tenant default theme the migration of DG-326 would write (RS-27 §3.3,
+# corporate column): overrides of base only.
+theme: corporate
+version: 1.0.0
+extends: base
+label: Corporate
+description: The company look; every unwritten key follows the shipped base theme.
+brand:
+  surface-alt: "#F6F7F8"
+  surface-dark: "#19416C"
+  surface-dark-deep: "#0F2D4F"
+  ink: "#545659"
+  ink-strong: "#19416C"
+  ink-inverse: "#FFFFFF"
+  muted: "#A9B3B6"
+  accent: "#009845"
+  accent-strong: "#007A38"
+  accent-2-ink: "#1C758D"
+  contrast: "#93579C"
+  link: "#19406C"
+  link-visited: "#2D3543"
+fonts:
+  display: Source Sans 3
+  body: Source Sans 3
+logos:
+  primary: logo-colour
+  inverse: logo-white
+artwork:
+  logo-colour:
+    image: sha256:1111111111111111111111111111111111111111111111111111111111111111
+    family: logo
+    tone: light
+  logo-white:
+    image: sha256:2222222222222222222222222222222222222222222222222222222222222222
+    family: logo
+    tone: dark
+  streak-light:
+    image: sha256:3333333333333333333333333333333333333333333333333333333333333333
+    family: streak
+    anchor: right-middle
+    bleed: true
+    size: 0.75
+    tone: light
+diagram:
+  other: "#1E4E78"
+  ground: "#0E2340"
+illustration:
+  wash: { light: "#EEF2F1", dark: "#1C2A2E" }
+  accent-2: "#0A8F8B"
+  shade: "#E3E8E7"

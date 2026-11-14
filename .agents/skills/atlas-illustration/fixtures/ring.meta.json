@@ -1,0 +1,55 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "Ingest, transform and govern around data products",
+  "family": "fixture",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 302,
+    "height": 253
+  },
+  "viewBox": [9, 47, 302, 253],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/ring.mjs",
+  "slots": {
+    "accent": ["transform"],
+    "label": ["centre"]
+  },
+  "hover": {
+    "tint": ["ingest", "transform", "govern"]
+  },
+  "parts": [
+    {
+      "id": "cycle",
+      "role": "group"
+    },
+    {
+      "id": "ingest",
+      "role": "prop",
+      "parent": "cycle",
+      "hover": "tint"
+    },
+    {
+      "id": "transform",
+      "role": "prop",
+      "parent": "cycle",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "govern",
+      "role": "prop",
+      "parent": "cycle",
+      "hover": "tint"
+    },
+    {
+      "id": "centre",
+      "role": "label",
+      "slot": "label"
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+// DG-327 round 3: the client side of "New theme". The id a name gives, the one POST the client
+// sends (`newTheme` alone, no source version), the draft it parses back (no lineage, no base, no
+// version), and what the dialog says for each refusal: the taken id named as the id, the
+// server's sentence for a shipped theme's id, a plain refusal for lost permission, the shared
+// message for anything else.
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { ssrTestServer } from "./helpers/vite-server.mjs";
+import {
+  CSRF,
+  errorBody,
+  respond,
+  scriptedFetch,
+  uuid,
+} from "./helpers/managed-ui-fixtures.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const server = await ssrTestServer(root);
+after(() => server.close());
+const { themeIdFromName, THEME_ID_MAX } = await server.ssrLoadModule(
+  "/src/design/new-theme-id.ts",
+);
+const { newThemeError, newThemeRefusal, NEW_THEME_LABELS } =
+  await server.ssrLoadModule("/src/design/new-theme-dialog.tsx");
+const { createManagedClient, ManagedApiError, managedErrorMessage } =
+  await server.ssrLoadModule("/src/managed/client.ts");
+
+const DRAFTS = "POST /api/v1/design-drafts";
+
+test("a theme's id comes from its name and always fits the theme schema's rule", () => {
+  for (const [name, id] of [
+    ["Acme", "acme"],
+    ["Acme Brand 2026", "acme-brand-2026"],
+    ["  Acme -- brand!  ", "acme-brand"],
+    ["Café Ölz", "cafe-olz"],
+    ["2026 Acme", "acme"],
+    ["Acme: brand", "acme-brand"],
+    ["2026", ""],
+    ["", ""],
+    ["!!!", ""],
+    ["日本", ""],
+  ])
+    assert.equal(themeIdFromName(name), id, JSON.stringify(name));
+  const long = themeIdFromName(`${"a".repeat(63)} b`);
+  assert.equal(long, "a".repeat(63), "a cut never ends on a dash");
+  assert.ok(themeIdFromName("x".repeat(200)).length === THEME_ID_MAX);
+});
+
+test("createDesignDraft sends newTheme alone and parses a draft with no lineage, base or version", async () => {
+  const draft = {
+    id: uuid(301),
+    documentId: uuid(301),
+    authorId: uuid(302),
+    lineage: null,
+    kind: "theme",
+    basePublicationId: null,
+    sourceVersion: null,
+    currentVersion: null,
+  };
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () => respond(201, draft),
+  });
+  const client = createManagedClient(fetcher);
+  assert.deepEqual(
+    await client.createDesignDraft({
+      newTheme: { name: "acme", label: "Acme: brand" },
+    }),
+    draft,
+  );
+  const post = calls.find((call) => call.key === DRAFTS);
+  assert.equal(post.headers.get("X-CSRF-Token"), CSRF);
+  assert.deepEqual(JSON.parse(post.body), {
+    newTheme: { name: "acme", label: "Acme: brand" },
+  });
+});
+
+test("createDesignDraft from a version still sends the source alone", async () => {
+  const source = uuid(303);
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () =>
+      respond(201, {
+        id: uuid(304),
+        documentId: uuid(304),
+        authorId: uuid(302),
+        lineage: {
+          sourceDocumentId: uuid(305),
+          sourcePublicationId: source,
+          sourceRevisionId: uuid(306),
+        },
+        kind: "theme",
+        basePublicationId: source,
+        sourceVersion: "1.0.0",
+        currentVersion: "1.0.0",
+      }),
+  });
+  const client = createManagedClient(fetcher);
+  const made = await client.createDesignDraft({ sourcePublicationId: source });
+  assert.equal(made.basePublicationId, source);
+  assert.deepEqual(JSON.parse(calls.find((call) => call.key === DRAFTS).body), {
+    sourcePublicationId: source,
+  });
+});
+
+test("a draft answer with a malformed base is refused, not shown", async () => {
+  const { fetcher } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () =>
+      respond(201, {
+        id: uuid(307),
+        documentId: uuid(307),
+        authorId: uuid(302),
+        lineage: null,
+        kind: "theme",
+        basePublicationId: "not-a-uuid",
+        sourceVersion: null,
+        currentVersion: null,
+      }),
+  });
+  await assert.rejects(
+    createManagedClient(fetcher).createDesignDraft({
+      newTheme: { name: "acme", label: "Acme" },
+    }),
+  );
+});
+
+test("the New theme dialog names each refusal plainly", async () => {
+  const taken =
+    "Another theme already uses the name acme. Choose another name.";
+  const { fetcher } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () => respond(409, errorBody("conflict", taken)),
+  });
+  const refusal = await createManagedClient(fetcher)
+    .createDesignDraft({ newTheme: { name: "acme", label: "Acme" } })
+    .catch((error) => error);
+  assert.ok(refusal instanceof ManagedApiError);
+  // Critic round 2: the server's sentence calls the id a name; the dialog names it the id, and
+  // sets it apart (`takenId`) so it shows in code type.
+  assert.equal(
+    newThemeError(refusal, "acme"),
+    "Another theme already uses the id acme. Choose another name.",
+  );
+  assert.deepEqual(newThemeRefusal(refusal, "acme"), {
+    text: NEW_THEME_LABELS.taken("acme"),
+    takenId: "acme",
+  });
+  // An id only a shipped theme may have keeps the server's sentence: it says why.
+  const reserved =
+    "base is the shipped theme's name; a stored theme needs another name.";
+  assert.deepEqual(
+    newThemeRefusal(
+      new ManagedApiError(409, "conflict", reserved, "req-3"),
+      "base",
+    ),
+    { text: reserved, takenId: null },
+  );
+  // A 409 without the server's sentence (no request id: a proxy answered) still names the id.
+  assert.equal(
+    newThemeError(new ManagedApiError(409, "conflict", ""), "acme"),
+    NEW_THEME_LABELS.taken("acme"),
+  );
+  for (const status of [403, 404])
+    assert.equal(
+      newThemeError(
+        new ManagedApiError(status, "not-found", "Not found.", "req-1"),
+        "acme",
+      ),
+      NEW_THEME_LABELS.refused,
+    );
+  const offline = new TypeError("Failed to fetch");
+  assert.equal(newThemeError(offline, "acme"), managedErrorMessage(offline));
+  const outage = new ManagedApiError(
+    503,
+    "service-unavailable",
+    "The database did not answer.",
+    "req-2",
+  );
+  assert.equal(newThemeError(outage, "acme"), managedErrorMessage(outage));
+});

@@ -1,0 +1,171 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 44,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-mid",
+        "type": "slide",
+        "title": "Between the sections",
+        "line": 47,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 50,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-detail",
+        "type": "slide",
+        "title": "A closer look at the demo",
+        "line": 53,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-demo",
+        "type": "demo",
+        "title": "Customer demo",
+        "line": 7,
+        "explanation": null,
+        "notes": null,
+        "fallback": "A screenshot of the customer demo",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "https://example.invalid/demo"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-first",
+        "kind": "linked",
+        "title": "Governance (first pass)",
+        "line": 13,
+        "link": "govlib#se-gov",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-mid"
+          },
+          {
+            "name": "deep",
+            "to": "sc-demo"
+          }
+        ],
+        "inputs": {}
+      },
+      {
+        "id": "in-plat",
+        "kind": "linked",
+        "title": "Platform essentials",
+        "line": 19,
+        "link": "platform#se-plat",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "in-recap"
+          },
+          {
+            "name": "deep",
+            "to": "sc-demo"
+          }
+        ],
+        "inputs": {}
+      },
+      {
+        "id": "in-recap",
+        "kind": "linked",
+        "title": "Governance (recap)",
+        "line": 25,
+        "link": "govlib#se-gov",
+        "scenes": [],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": "s-close"
+          },
+          {
+            "name": "deep",
+            "to": "sc-demo"
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-closer",
+        "from": "sc-demo",
+        "to": "s-detail",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Look closer",
+        "estimate": null,
+        "line": 32
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "in-first",
+          "s-mid",
+          "in-plat",
+          "in-recap",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 38
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

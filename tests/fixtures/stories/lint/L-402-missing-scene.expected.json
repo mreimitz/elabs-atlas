@@ -1,0 +1,12 @@
+[
+  {
+    "code": "L-402",
+    "severity": "error",
+    "stage": "story",
+    "message": "Connection cn-gone: to sc-gone is not a scene, section or section instance of this story.",
+    "line": 10,
+    "sceneId": "s-a",
+    "connectionId": "cn-gone",
+    "repair": "Name an existing scene, section or section instance by its id, or add the missing scene."
+  }
+]

@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-410",
+    "severity": "error",
+    "stage": "story",
+    "message": "Scene sc-page: type page is not a scene type.",
+    "line": 8,
+    "sceneId": "sc-page",
+    "repair": "Use one of the scene types slide, diagram, illustration, document-excerpt, image, demo or video."
+  }
+]

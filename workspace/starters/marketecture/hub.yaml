@@ -1,0 +1,33 @@
+# starter-label: Hub
+# starter-summary: A central hub with a stack of inputs on the left and outputs on the right.
+diagram: "2"
+kind: marketecture
+title: Hub and spokes
+description: Inputs reach the hub; the hub serves the outputs.
+regions:
+  - id: overview
+    type: hub
+    gap: 48
+    children:
+      - id: inputs
+        type: panel
+        title: Inputs
+        children:
+          - { id: source-a, label: Source A, icon: lucide/database }
+          - { id: source-b, label: Source B, icon: lucide/file-text }
+          - { id: source-c, label: Source C, icon: lucide/cloud }
+      - id: core
+        label: Hub
+        icon: lucide/plug
+        size: card
+        caption: The shared point every input and output goes through.
+      - id: outputs
+        type: panel
+        title: Outputs
+        children:
+          - { id: output-a, label: Output A, icon: lucide/bar-chart }
+          - { id: output-b, label: Output B, icon: lucide/bell }
+          - { id: output-c, label: Output C, icon: lucide/app-window }
+arrows:
+  - { from: inputs, to: core, route: straight }
+  - { from: core, to: outputs, route: straight }

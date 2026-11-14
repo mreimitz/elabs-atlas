@@ -1,0 +1,491 @@
+/**
+ * DG-225 D1: the Slides pane of the story editor: the presented slide on the shipped stage
+ * (`SlideStage`), fitted into the pane, with previous and next below it. No sorter, no
+ * thumbnails: the slide order is the source's.
+ *
+ * - The deck is compiled from the source the page holds (`compilePresentation`, as a save
+ *   checks it) on every change, so the slide shows the next edit at once. Hidden slides stay in
+ *   the editor's deck (an author edits them too) and are marked so; they keep no page number.
+ * - Each slide shows its last beat: every build visible (P36), nothing waits on a click.
+ * - In Edit (`editable`) the renderer marks the nodes the layers edit (`data-editable`), the
+ *   slot layer (D2) and the box layer (D3) draw over the slide, fed by the stage's canvas, and
+ *   the story panel stands beside it. A reader sees the slide and its navigation only.
+ * - This is where both layers mount, so their stacking is one order (`OVERLAY_Z`,
+ *   `overlay-order.ts`): a press on a text slot reaches the slot over a fixed template zone; a
+ *   box frame over a slot takes the press (drag), and a double-click on it opens the slot under
+ *   the pointer for typing (`slotTargetAt`). The slot layer's "All settings" opens a panel tab.
+ * - The Validation tab lists the story's problems (`editorDiagnostics`, D4): the last save's
+ *   (`saved`) merged with the client compile of the current source on the template's contract,
+ *   counted on the tab. Choosing one reveals its line (`onRevealLine`).
+ * - The presented slide is the story's (`store.ts`): a view switch, or a slide edited away from
+ *   its place, finds it again by id.
+ */
+import { Badge, Button } from "@elabs-ai/components-ui";
+import { ChevronLeft, ChevronRight, PanelRight } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  compilePresentation,
+  type PresentationCompilation,
+  type PresentationTreeNode,
+} from "../../server/managed/story-compile.mjs";
+import type { TemplateManifest } from "../../server/managed/story-template.mjs";
+import { templatePreviewResolve } from "../managed/template-preview-model";
+import { baseLineIconText, storyIconText } from "../managed/story-icon-text";
+import { WithTooltip } from "../shell/with-tooltip";
+import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
+import { slideBeats } from "../story-player/slide/slide-steps";
+import { deckSlides, type DeckSlide } from "../story-player/slide/slide-deck";
+import {
+  SlideStage,
+  canvasOf,
+  slideTitle,
+} from "../story-player/slide/slide-view";
+import { BoxLayer } from "./box-layer";
+import { editorDiagnostics, type ValidationSources } from "./validation-model";
+import { SlotLayer } from "./slot-layer";
+import {
+  storyEditorActions,
+  useStoryState,
+  type PresentedSlide,
+} from "./store";
+import { STORY_PANEL_TOGGLE_SLOT, StoryPanel } from "./story-panel";
+import type { StoryTemplate } from "./template-load";
+import type {
+  EditorDiagnostic,
+  SlideAnnotate,
+  SlideEditingProps,
+  SourceEdit,
+} from "./types";
+
+export const SLIDES_PANE_LABELS = {
+  region: "Slides",
+  previous: "Previous slide",
+  next: "Next slide",
+  position: (at: number, of: number) => `${at} / ${of}`,
+  positionName: (at: number, of: number) => `Slide ${at} of ${of}`,
+  hidden: "Hidden",
+  hiddenName: "Hidden from the presentation",
+  panel: "Slide panel",
+  empty: "This story has no slides yet.",
+} as const;
+
+/** The editor's deck of a story: every slide, hidden ones included and marked. */
+export interface EditorDeck {
+  compilation: PresentationCompilation;
+  deck: DeckSlide[];
+  /** The source indexes of the slides a presentation skips (`hidden=true`). */
+  hidden: ReadonlySet<number>;
+}
+
+export function editorDeck(
+  source: string,
+  template: Pick<StoryTemplate, "manifest" | "contract" | "defaulted">,
+): EditorDeck {
+  const compilation = compilePresentation(source, template.contract, null, {
+    purpose: "save",
+    defaultTemplate: template.defaulted === true,
+  });
+  const hidden = new Set<number>();
+  const slides = compilation.tree.slides.map((slide, index) => {
+    if (slide.hidden !== true) return slide;
+    hidden.add(index);
+    // Shown in the editor; numbered as the presentation numbers it (not at all).
+    return { ...slide, hidden: false, uncounted: true };
+  });
+  return {
+    compilation,
+    deck: deckSlides({ slides }, template.manifest),
+    hidden,
+  };
+}
+
+/** The deck position of the presented slide: by id, else its last place, clamped. */
+export function presentedPosition(
+  deck: readonly DeckSlide[],
+  presented: PresentedSlide,
+): number {
+  if (!deck.length) return 0;
+  if (presented.slideId) {
+    const found = deck.findIndex((d) => d.id === presented.slideId);
+    if (found >= 0) return found;
+  }
+  return Math.min(Math.max(presented.index, 0), deck.length - 1);
+}
+
+const NO_PROBLEMS: readonly EditorDiagnostic[] = [];
+
+/** The text-slot target (slot layer) at a screen point, under whatever covers it there. */
+export function slotTargetAt(x: number, y: number): HTMLElement | null {
+  for (const element of document.elementsFromPoint(x, y))
+    if (
+      element instanceof HTMLElement &&
+      element.hasAttribute("data-slot-target")
+    )
+      return element;
+  return null;
+}
+
+/** The node marks the editing layers find their targets by. */
+const editingAnnotate: SlideAnnotate = (node: PresentationTreeNode) => {
+  if (node.type === "heading" && (node.depth === 1 || node.depth === 2))
+    return { "data-editable": "slot" };
+  if (node.type === "box") return { "data-editable": "box" };
+  if (node.type === "embed") return { "data-editable": "embed" };
+  return null;
+};
+
+/**
+ * Icons read once per page from the catalog's files, shared between stories. A base line icon
+ * has no file: its text is built for the design shown (DG-357, `baseLineIconText`).
+ */
+const iconCache = new Map<string, string | null>();
+
+/** A slide icon's SVG text under `manifest`, as the slide renderer asks for it. */
+const slideIconText = (ref: string, manifest: TemplateManifest) =>
+  baseLineIconText(ref, manifest) ?? iconCache.get(ref) ?? null;
+
+function useIcons(
+  compilation: PresentationCompilation,
+  manifest: TemplateManifest,
+): number {
+  const [loaded, setLoaded] = useState(0);
+  useEffect(() => {
+    const refs = new Set<string>();
+    for (const m of JSON.stringify(compilation.tree).matchAll(
+      /"icon":"([^"]+)"/g,
+    ))
+      if (!iconCache.has(m[1]!) && !baseLineIconText(m[1]!, manifest))
+        refs.add(m[1]!);
+    if (!refs.size) return;
+    let live = true;
+    void Promise.all(
+      [...refs].map(async (ref) => {
+        iconCache.set(
+          ref,
+          await storyIconText(ref, manifest, async (url) => {
+            const response = await fetch(url).catch(() => null);
+            return response?.ok
+              ? await response.text().catch(() => null)
+              : null;
+          }),
+        );
+      }),
+    ).then(() => {
+      if (live) setLoaded((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [compilation, manifest]);
+  return loaded;
+}
+
+export interface SlidesPaneProps {
+  /** The story's page path (its state in `store.ts`). */
+  path: string;
+  source: string;
+  onSourceEdit: SourceEdit;
+  template: StoryTemplate;
+  /** Edit: the layers, the node marks and the story panel; otherwise the slide alone. */
+  editable: boolean;
+  /**
+   * The last save's diagnostics and the text they point into (the head revision); null or absent
+   * before a save. The Validation tab merges them with the client compile (`editorDiagnostics`).
+   */
+  saved?: ValidationSources["saved"];
+  /** Reveals a 1-based source line (the Validation tab's chosen entry); absent: nothing to reveal. */
+  onRevealLine?: (line: number) => void;
+  /** A phone: the panel opens over the slide. */
+  phone: boolean;
+  drawEmbeds?: DrawSlideEmbeds;
+  /** A static waiting screen has no presenter notes. */
+  hideNotes?: boolean;
+  /** A nested editor must not publish its canvas into the surrounding story. */
+  isolatedStage?: boolean;
+}
+
+export function SlidesPane({
+  path,
+  source,
+  onSourceEdit,
+  template,
+  editable,
+  saved = null,
+  onRevealLine,
+  phone,
+  drawEmbeds,
+  hideNotes = false,
+  isolatedStage = false,
+}: SlidesPaneProps) {
+  const { manifest, contract, defaulted } = template;
+  const { compilation, deck, hidden } = useMemo(
+    () => editorDeck(source, template),
+    [source, template],
+  );
+  const iconsLoaded = useIcons(compilation, manifest);
+  // Only an author's panel lists them; a reader's view computes nothing.
+  const diagnostics = useMemo(
+    () =>
+      editable
+        ? editorDiagnostics({ source, saved, contract, defaulted })
+        : NO_PROBLEMS,
+    [editable, source, saved, contract, defaulted],
+  );
+  const story = useStoryState(path);
+  const [stage, setStage] = useState<{
+    canvas: HTMLElement | null;
+    scale: number;
+  }>({ canvas: null, scale: 1 });
+  const position = presentedPosition(deck, story.presented);
+  const shown = deck[position];
+  const node = shown?.slide;
+  const contentTheme = template.contentTheme;
+  type Drawn = Awaited<ReturnType<DrawSlideEmbeds>>;
+  const [drawn, setDrawn] = useState<{
+    node: PresentationTreeNode;
+    drawer: DrawSlideEmbeds;
+    contentTheme: typeof contentTheme;
+    result: Drawn;
+  } | null>(null);
+  useEffect(() => {
+    if (!node || !drawEmbeds) return;
+    const abort = new AbortController();
+    let held: Drawn | null = null;
+    void drawEmbeds([node], abort.signal, contentTheme)
+      .then((result) => {
+        if (abort.signal.aborted) result.release();
+        else {
+          held = result;
+          setDrawn({ node, drawer: drawEmbeds, contentTheme, result });
+        }
+      })
+      .catch(() => {
+        // A refused or failed embed keeps the neutral placeholder.
+      });
+    return () => {
+      abort.abort();
+      held?.release();
+    };
+  }, [node, drawEmbeds, contentTheme]);
+  const embeds =
+    drawn &&
+    drawn.node === node &&
+    drawn.drawer === drawEmbeds &&
+    drawn.contentTheme === contentTheme
+      ? drawn.result
+      : null;
+  const stageDeck = useMemo(
+    () =>
+      embeds?.storySteps
+        ? deck.map((entry) =>
+            entry.slide === node
+              ? {
+                  ...entry,
+                  beats: slideBeats(entry.slide, {
+                    storySteps: embeds.storySteps,
+                  }),
+                }
+              : entry,
+          )
+        : deck,
+    [deck, node, embeds],
+  );
+  // The store follows the slide actually shown (a slide gone, a first draw with no choice yet);
+  // settling is not the author's choice, so the source cursor stays where it is.
+  useEffect(() => {
+    if (!shown) return;
+    if (
+      story.presented.slideId !== shown.id ||
+      story.presented.index !== position
+    )
+      storyEditorActions.present(
+        path,
+        { slideId: shown.id, index: position },
+        "source",
+      );
+  }, [path, shown, position, story.presented]);
+  const go = (to: number) => {
+    const next = deck[to];
+    if (next) storyEditorActions.present(path, { slideId: next.id, index: to });
+  };
+  const options = useMemo(
+    () => ({
+      resolve: templatePreviewResolve,
+      icon: (ref: string) => slideIconText(ref, manifest),
+      ...(embeds ? { embed: embeds.embed } : {}),
+      ...(editable ? { annotate: editingAnnotate } : {}),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- iconsLoaded: the cache grew
+    [editable, iconsLoaded, embeds, manifest],
+  );
+  const { width, height } = canvasOf(manifest);
+  if (!shown)
+    return (
+      <div
+        data-slot="story-slides"
+        className="grid h-full place-items-center p-6 text-body text-muted-foreground"
+      >
+        {SLIDES_PANE_LABELS.empty}
+      </div>
+    );
+  const slideId = shown.id;
+  const editing: SlideEditingProps | null =
+    editable && slideId
+      ? {
+          source,
+          onSourceEdit,
+          canvas: stage.canvas,
+          scale: stage.scale,
+          slideId,
+          manifest,
+          selection: story.selection,
+          onSelectionChange: (next) => storyEditorActions.select(path, next),
+          editable,
+        }
+      : null;
+  const isHidden = hidden.has(shown.index);
+  const panelOpen = story.panelOpen ?? !phone;
+  const entry = compilation.slides.find((s) => s.index === shown.index);
+  const at = position + 1;
+  const stageStyle: CSSProperties = {
+    width: `min(100cqw, calc(100cqh * ${width} / ${height}))`,
+  };
+  return (
+    <section
+      data-slot="story-slides"
+      data-slide-id={slideId ?? undefined}
+      data-editable={editable || undefined}
+      aria-label={SLIDES_PANE_LABELS.region}
+      className="relative flex h-full min-h-0 w-full min-w-0"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          data-slot="story-slide-stage"
+          className="grid min-h-0 flex-1 place-items-center overflow-hidden p-4"
+          style={{ containerType: "size" }}
+        >
+          <SlideStage
+            deck={stageDeck}
+            manifest={manifest}
+            index={position}
+            beat={Math.max(0, stageDeck[position]!.beats - 1)}
+            mode="render"
+            contentTheme={template.contentTheme}
+            options={options}
+            onCanvas={
+              editing
+                ? (canvas, scale) => {
+                    setStage((current) =>
+                      current.canvas === canvas && current.scale === scale
+                        ? current
+                        : { canvas, scale },
+                    );
+                    if (!isolatedStage)
+                      storyEditorActions.setStage(canvas, scale);
+                  }
+                : undefined
+            }
+            overlay={
+              editing ? (
+                <>
+                  <SlotLayer
+                    {...editing}
+                    focusedSlot={story.focusedSlot}
+                    onFocusedSlotChange={(slot) =>
+                      storyEditorActions.setFocusedSlot(path, slot)
+                    }
+                    onOpenPanel={(tab) =>
+                      storyEditorActions.setPanelTab(path, tab)
+                    }
+                  />
+                  <BoxLayer
+                    {...editing}
+                    onFrameDoubleClick={(x, y) => slotTargetAt(x, y)?.click()}
+                  />
+                </>
+              ) : undefined
+            }
+            style={stageStyle}
+          />
+        </div>
+        <nav
+          data-slot="story-slide-nav"
+          aria-label={SLIDES_PANE_LABELS.region}
+          className="flex shrink-0 items-center justify-center gap-2 border-t px-3 py-2"
+        >
+          <WithTooltip label={SLIDES_PANE_LABELS.previous}>
+            <Button
+              variant="ghost"
+              size="icon"
+              data-slot="story-slide-previous"
+              disabled={position === 0}
+              onClick={() => go(position - 1)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+          </WithTooltip>
+          <span
+            data-slot="story-slide-position"
+            aria-label={SLIDES_PANE_LABELS.positionName(at, deck.length)}
+            aria-live="polite"
+            className="min-w-16 text-center text-meta tabular-nums"
+          >
+            {SLIDES_PANE_LABELS.position(at, deck.length)}
+          </span>
+          <WithTooltip label={SLIDES_PANE_LABELS.next}>
+            <Button
+              variant="ghost"
+              size="icon"
+              data-slot="story-slide-next"
+              disabled={position === deck.length - 1}
+              onClick={() => go(position + 1)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </WithTooltip>
+          {isHidden ? (
+            <Badge
+              variant="outline"
+              data-slot="story-slide-hidden"
+              title={SLIDES_PANE_LABELS.hiddenName}
+            >
+              {SLIDES_PANE_LABELS.hidden}
+            </Badge>
+          ) : null}
+          {editing ? (
+            <WithTooltip label={SLIDES_PANE_LABELS.panel}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ms-auto"
+                data-slot={STORY_PANEL_TOGGLE_SLOT}
+                aria-pressed={panelOpen}
+                onClick={() =>
+                  storyEditorActions.setPanelOpen(path, !panelOpen)
+                }
+              >
+                <PanelRight aria-hidden="true" />
+              </Button>
+            </WithTooltip>
+          ) : null}
+        </nav>
+      </div>
+      {editing ? (
+        <StoryPanel
+          {...editing}
+          path={path}
+          title={
+            slideTitle(shown.slide) ??
+            SLIDES_PANE_LABELS.positionName(at, deck.length)
+          }
+          layout={entry?.layout ?? ""}
+          contract={contract}
+          diagnostics={diagnostics}
+          onRevealLine={onRevealLine}
+          overlay={phone}
+          hideNotes={hideNotes}
+        />
+      ) : null}
+    </section>
+  );
+}

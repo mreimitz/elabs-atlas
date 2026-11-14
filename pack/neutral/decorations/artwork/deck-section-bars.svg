@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1080" viewBox="0 0 720 1080" preserveAspectRatio="xMaxYMid slice" fill="none" role="img" aria-label="Bars hanging from the top edge">
+  <path d="M40 0H104V268A32 32 0 0 1 40 268Z" fill="#A1BBD4" fill-opacity="0.6"/>
+  <path d="M136 0H200V428A32 32 0 0 1 136 428Z" fill="#BAE2FF" fill-opacity="0.75"/>
+  <path d="M232 0H296V588A32 32 0 0 1 232 588Z" fill="#73AAD3"/>
+  <path d="M328 0H392V388A32 32 0 0 1 328 388Z" fill="#A1BBD4" fill-opacity="0.6"/>
+  <path d="M424 0H488V748A32 32 0 0 1 424 748Z" fill="#D0E268"/>
+  <path d="M520 0H584V508A32 32 0 0 1 520 508Z" fill="#588AAE"/>
+  <path d="M616 0H680V328A32 32 0 0 1 616 328Z" fill="#BAE2FF" fill-opacity="0.75"/>
+</svg>

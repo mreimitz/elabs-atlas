@@ -1,0 +1,12 @@
+[
+  {
+    "code": "L-403",
+    "severity": "error",
+    "stage": "story",
+    "message": "s-a has more than one continue: cn-one and cn-two.",
+    "line": 12,
+    "sceneId": "s-a",
+    "connectionId": "cn-two",
+    "repair": "Keep one continue from this scene and make the others explore or goto."
+  }
+]

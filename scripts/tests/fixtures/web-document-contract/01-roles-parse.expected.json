@@ -1,0 +1,20 @@
+{
+  "diagnostics": [],
+  "directiveNames": ["hero","metrics","menu","hero","aside","callout","band","image","quote","gallery","image","diagram","story","element","menu","faq"],
+  "frontMatter": { "menu-title": "Village Roadshow", "hero": "split", "kind": "customer-story" },
+  "directives": {
+    "0": { "name": "hero", "heroOf": "document", "attrs": { "variant": "split", "align": "right", "tone": "light" } },
+    "3": { "name": "hero", "heroOf": 0 },
+    "7": { "name": "image", "background": true, "parent": "band" },
+    "9": { "name": "gallery", "attrs": { "style": "feature", "pages": "sequence" }, "items": 4 },
+    "12": { "name": "story", "expands": "steps" }
+  },
+  "headings": [
+    { "level": 2, "id": "challenge", "menu": { "title": "Challenge" }, "hero": 3 },
+    { "level": 2, "id": "about", "inBand": true },
+    { "level": 2, "id": "faq", "menu": { "hide": true } },
+    { "level": 3, "id": "q-ds", "inFaq": true },
+    { "level": 3, "id": "q-src", "inFaq": true }
+  ],
+  "heroSynthesised": false
+}

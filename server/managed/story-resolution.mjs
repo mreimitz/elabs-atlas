@@ -1,0 +1,1204 @@
+import { StoreError } from "./store-errors.mjs";
+import { unfinishedArea, unfinishedScenes } from "./story-save-problems.mjs";
+import { slideShownName, UNTITLED_SLIDE } from "./story-slide-name.mjs";
+import { createServiceContext } from "./service-context.mjs";
+import {
+  INFRASTRUCTURE,
+  createSourceSelection,
+  requireAuthoring,
+} from "./source-selection.mjs";
+import { assetKind } from "./asset-kinds.mjs";
+import { evaluatePolicy } from "./policy.mjs";
+import { requireUuid } from "./facts.mjs";
+import { DOCUMENT_BUDGETS } from "./document-references.mjs";
+import { MAX_DOCUMENT_PINS } from "./document-pins.mjs";
+import { partStatus } from "./document-resolution.mjs";
+import { parsePresentation } from "./story-source.mjs";
+import { waitingScreenSource } from "./story-waiting.mjs";
+import {
+  presentationFront,
+  publicationReader,
+  approvedTemplateVersion,
+  defaultTemplateName,
+  resolveTemplate,
+} from "./story-templates.mjs";
+import {
+  compileStory,
+  STORY_COMPLETION_EXIT,
+  STORY_ID,
+} from "./story-envelope.mjs";
+
+/**
+ * DG-288 (RS-26 studies 3 and 6): the story resolver and the session manifest.
+ *
+ * A story (kind `story`) names things it does not own: shared sections of other stories
+ * (`link: ws/<story id>#<section id>` in the `story:` envelope) and the assets of its asset
+ * scenes (`ref: ws/<id>` of a diagram, illustration, document excerpt or image scene). This
+ * module resolves them for one reader into the session manifest the player, Explore, the
+ * handout and MCP read (consumer contract: src/story-player/manifest.ts).
+ *
+ * Pure core, `resolveStory({ root, lookup, budgets })`: no store, no policy, no I/O. `lookup`
+ * answers one reference for the reader (null when the reader may not read it). The service,
+ * `createStoryResolution(config)`, builds `lookup` over the policy-checked source selection the
+ * document resolver uses (document-resolution.mjs), inside one read transaction.
+ *
+ * Runtime identity (study 1/2): a scene or instance reached through instance `in-a` is keyed
+ * `in-a/<id>`; ids never hold `/`. Scene, section and instance ids share one namespace.
+ *
+ * Statuses. Readable: `ok` (one status for everything the reader may see, slides, story-owned
+ * scenes, asset scenes and shared sections alike). Placeholders, the document resolver's names
+ * where it has them: `restricted` (unknown, unreadable or wrong-kind target; identical for all
+ * three), `withdrawn` (the source is in the Trash and the reader could read it otherwise),
+ * `missing` (a readable source lacks the shared section, or the reference is not a `ws/` one),
+ * `cycle`, `too-deep`, `over-budget`. A placeholder is exactly `{ id, status, fallback }`:
+ * the consumer's own key, the status and the consuming author's fallback ("" when none). No
+ * title, thumbnail, notes, scenes, exits or source id of the unreadable target.
+ *
+ * Budgets (DOCUMENT_BUDGETS, the document resolver's, unchanged until study 8 measures):
+ * every linked-section instance and every asset scene is one embed; the 61st and later are
+ * `over-budget`. An instance whose source story is already on the link path is `cycle`; an
+ * instance inside a section at depth 3 (the story is 0) is `too-deep`. At most
+ * MAX_DOCUMENT_PINS (99) distinct referenced documents per source text; later ones are
+ * `over-budget`. A linked source text is charged to `sourceBytes` once per distinct revision
+ * (the root is not charged); a section's resolved bytes (the UTF-8 JSON of its own member
+ * scenes plus their slide notes) once per distinct (revision, section); the root's text counts
+ * from the start. Order per reference, as documents: embeds, cycle, depth, pins, readability,
+ * source bytes, section lookup, resolved bytes. Nothing below a refused node is looked up.
+ *
+ * Follow model (study 3). A reference the containing revision pins (`dependencies`, recorded
+ * at save, part b of DG-288) resolves exactly as a document's part (`partStatus`). A reference
+ * without a pin follows its current publication the reader may read (the head draft too in
+ * the revision views, when the reader may author it); a trashed one is `withdrawn` when the
+ * reader could read its last publication were it not in the Trash. `publication-approved` is
+ * exactly the approval's recorded dependency set: an unpinned reference is `restricted` there
+ * (`referenceStatus`).
+ *
+ * Text limits (MANIFEST_LIMITS, the schema's): titles, labels, fallbacks, beat ids and a
+ * scene's `fragment` are clamped. Keys are never clamped (two keys must not collide): an id
+ * the compiler refuses (STORY_ID, at most 64 characters, no `/`) is not followed here either,
+ * so a key is at most four ids deep and well inside the schema's 400.
+ *
+ * Exit compatibility (study 3, S22): an exit a linked instance maps that its source section no
+ * longer declares is diagnostic L-316 and the mapping is dropped; a connection of the source
+ * that ends in an exit the instance does not map (or the source no longer declares) is
+ * suspended: no connection, diagnostic L-316. Never retargeted. DG-294: an exit the source
+ * renamed and keeps under `exitAliases` (old name -> current exit) maps the current exit.
+ */
+
+export const STORY_VIEWS = Object.freeze([
+  "revision-live",
+  "revision-pinned",
+  "publication-live",
+  "publication-approved",
+]);
+export const DEFAULT_STORY_VIEW = "publication-live";
+/**
+ * DG-292: the manifest's audience modes. `explore` (a reader walking the story) omits presenter
+ * notes; `present` (DG-291) carries them for anyone who can read the scene (S15). No mode keeps
+ * the DG-288 payload, which carries them as `present` does.
+ */
+export const STORY_MODES = Object.freeze(["explore", "present"]);
+export const READABLE_STATUS = "ok";
+export const PLACEHOLDER_STATUSES = Object.freeze([
+  "restricted",
+  "withdrawn",
+  "missing",
+  "cycle",
+  "too-deep",
+  "over-budget",
+]);
+export const STORY_BUDGETS = Object.freeze({
+  ...DOCUMENT_BUDGETS,
+  pins: MAX_DOCUMENT_PINS,
+});
+/** Scene types whose `ref` names an Atlas asset, and the dependency kind each expects. */
+export const ASSET_SCENE_KINDS = Object.freeze({
+  diagram: "diagram",
+  illustration: "diagram",
+  "document-excerpt": "doc",
+  image: "image",
+});
+/** The `references`-stage diagnostics for story targets (siblings of L-301..L-303). */
+export const STORY_REFERENCE_CODES = Object.freeze({
+  "L-311": { severity: "error", status: ["restricted", "missing"] },
+  "L-312": { severity: "error", status: ["cycle"] },
+  "L-313": { severity: "warn", status: ["withdrawn"] },
+  "L-314": { severity: "error", status: ["too-deep"] },
+  "L-315": { severity: "error", status: ["over-budget"] },
+  "L-316": { severity: "warn", status: [] },
+});
+const REPAIR = "Pin an older version or remove the link.";
+const MESSAGE = Object.freeze({
+  restricted: (key) => `${key} cannot be shown: it is not available.`,
+  missing: (key) => `${key} cannot be shown: it is not available.`,
+  cycle: (key) => `${key} links a story that is already on its link path.`,
+  withdrawn: (key) => `${key} cannot be shown: its source was withdrawn.`,
+  "too-deep": (key) =>
+    `${key} is nested deeper than ${DOCUMENT_BUDGETS.includeDepth} shared sections.`,
+  "over-budget": (key) => `${key} is over the story's resolution budget.`,
+});
+const CODE_OF = Object.freeze({
+  restricted: "L-311",
+  missing: "L-311",
+  cycle: "L-312",
+  withdrawn: "L-313",
+  "too-deep": "L-314",
+  "over-budget": "L-315",
+});
+const WS =
+  /^ws\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#(.+))?$/;
+/** P37: a draft revision is presented as one (the slide adapter's Draft strip). */
+const kindOfHit = (hit) => (hit.status === "draft" ? "draft" : "publication");
+const utf8Bytes = (text) => Buffer.byteLength(text, "utf8");
+const join = (path, id) => (path ? `${path}/${id}` : id);
+/** The StoryManifest schema's text limits (schema/managed-api.v1.json). */
+export const MANIFEST_LIMITS = Object.freeze({
+  title: 400,
+  fallback: 2000,
+  beatId: 64,
+  beatIds: 256,
+  fragment: 400,
+});
+/** An id the resolver follows: the compiler's own rule (story-envelope.mjs STORY_ID). */
+const validId = (id) => typeof id === "string" && STORY_ID.test(id);
+/** `text` cut to `max` code points (the schema's `maxLength` unit); never splits one. */
+export function clamp(text, max) {
+  if (typeof text !== "string") return "";
+  if (text.length <= max) return text;
+  const points = [...text];
+  return points.length <= max ? text : points.slice(0, max).join("");
+}
+const budgetsOf = (budgets) => {
+  const out = { ...STORY_BUDGETS };
+  for (const [key, value] of Object.entries(budgets ?? {}))
+    if (value !== undefined) out[key] = value;
+  return out;
+};
+
+/** `ws/<uuid>` (and its fragment) of a reference as written, or null. */
+export function wsReference(ref) {
+  const match = typeof ref === "string" ? WS.exec(ref) : null;
+  return match ? { documentId: match[1], fragment: match[2] ?? null } : null;
+}
+
+/** What the manifest calls a scene without a title that is not a slide. */
+const SCENE_KIND_NAMES = {
+  diagram: "Diagram",
+  illustration: "Illustration",
+  "document-excerpt": "Document excerpt",
+  image: "Image",
+  demo: "Web demo",
+  video: "Video",
+};
+
+/**
+ * One story source read for resolution: its title, its envelope structure (story-envelope.mjs,
+ * null when the envelope cannot be read), its diagnostics, and its slides' presenter notes.
+ */
+export function compileStorySource(text) {
+  const parsed = parsePresentation(text);
+  const { story, diagnostics } = compileStory(text, parsed.slides);
+  const notes = new Map();
+  const names = new Map();
+  for (const slide of parsed.slides) {
+    const id = slide.attributes?.id;
+    if (id && slide.notes?.text) notes.set(id, slide.notes.text);
+    if (id) names.set(id, slideShownName(slide));
+  }
+  const title = parsed.frontMatter?.data?.title;
+  return {
+    title: typeof title === "string" ? title : "",
+    story,
+    diagnostics,
+    notes,
+    names,
+  };
+}
+
+/**
+ * The placeholder: exactly these three keys (study 6 finding 4, DG-288 criterion 3); the
+ * fallback cut to the schema's 2,000 code points.
+ */
+export const placeholder = (id, status, fallback) => ({
+  id,
+  status,
+  fallback: clamp(fallback, MANIFEST_LIMITS.fallback),
+});
+
+/** True for the three-key placeholder shape. */
+export const isPlaceholder = (entry) => entry.status !== READABLE_STATUS;
+
+/**
+ * The pure resolver. `root` `{ documentId, revisionId, publicationId, revisionKind, text,
+ * pins }` is the story at the session's revision (`revisionKind` "draft" when it is not the
+ * story's current publication, P37). Every readable scene carries the `revisionKind` of the
+ * revision it is read from: its story's (root or linked source) or its asset's. `lookup({ documentId, kind, pin })` answers one reference
+ * for the reader: null (`restricted`) or `{ status: "published" | "draft" | "withdrawn",
+ * target: { documentId, revisionId, publicationId }, text, pins }` (`text` and `pins` only
+ * needed for a story). `compile(text, revisionId)` reads a source (default
+ * `compileStorySource`). Returns `{ title, scenes, sections, routes, connections,
+ * diagnostics, usage }`; `usage` counts embeds, bytes and lookups (never part of a response).
+ * Throws StoreError `invalid-content` when the root's envelope cannot be read.
+ *
+ * DG-295 check mode: an optional `observe` hears what the readiness report needs and the
+ * manifest does not carry; it never changes the result. `root(envelope)` the root's compiled
+ * envelope; `scene(key, scene)` each readable story-owned scene with its envelope entry (the
+ * demo's `ref`, the video's `src` and `poster`); `settled(key, status, budget, limit)` each
+ * placeholder, with the budget it exceeded (`embeds`, `pins`, `sourceBytes`, `resolvedBytes`,
+ * `includeDepth`) and its limit, or null; `changed(key)` each readable linked-section
+ * instance whose source revision is no longer the one the containing revision pins.
+ */
+export async function resolveStory({
+  root,
+  lookup,
+  budgets,
+  compile = compileStorySource,
+  observe,
+}) {
+  const limits = budgetsOf(budgets);
+  const usage = {
+    embeds: 0,
+    lookups: 0,
+    sourceBytes: 0,
+    resolvedBytes: utf8Bytes(root.text),
+    parses: 0,
+  };
+  const compiled = new Map();
+  const compileOnce = (revisionId, text) => {
+    if (revisionId != null && compiled.has(revisionId))
+      return compiled.get(revisionId);
+    usage.parses++;
+    const value = compile(text, revisionId);
+    if (revisionId != null) compiled.set(revisionId, value);
+    return value;
+  };
+  const charged = new Set();
+  const sectionsCharged = new Set();
+  const top = compileOnce(root.revisionId, root.text);
+  if (!top.story)
+    throw new StoreError("invalid-content", {
+      cause: { diagnostics: top.diagnostics },
+    });
+  // A section's source is published, and a published revision has no unfinished slide.
+  const unfinishedOfRoot = unfinishedScenes({
+    text: root.text,
+    diagnostics: root.diagnostics,
+  });
+  observe?.root?.(top.story, root);
+
+  const scenes = new Map();
+  const sections = new Map();
+  const connections = [];
+  const diagnostics = [];
+  const pinCounts = new Map();
+
+  const note = (status, key, extra = {}) => {
+    const code = CODE_OF[status];
+    diagnostics.push({
+      code,
+      severity: STORY_REFERENCE_CODES[code].severity,
+      stage: "references",
+      message: MESSAGE[status](key),
+      key,
+      repair: REPAIR,
+      ...extra,
+    });
+  };
+  const index = (src) => {
+    src.byId ??= {
+      scenes: new Map(
+        src.story.scenes.filter((s) => validId(s.id)).map((s) => [s.id, s]),
+      ),
+      sections: new Map(
+        src.story.sections.filter((s) => validId(s.id)).map((s) => [s.id, s]),
+      ),
+    };
+    return src.byId;
+  };
+  // One pin slot per distinct referenced document per source text.
+  const pinSlot = (ctx, documentId) => {
+    const seen = pinCounts.get(ctx.sourceKey) ?? new Set();
+    pinCounts.set(ctx.sourceKey, seen);
+    if (seen.has(documentId)) return true;
+    if (seen.size >= limits.pins) return false;
+    seen.add(documentId);
+    return true;
+  };
+  const pinOf = (ctx, documentId) =>
+    ctx.pins.find((pin) => pin?.reference === `ws/${documentId}`) ?? null;
+  const ask = async (input) => {
+    usage.lookups++;
+    return lookup(input);
+  };
+
+  // Never an id: a slide without a heading is named by its text (story-slide-name.mjs), any other
+  // scene by its kind.
+  const sceneTitle = (src, scene) =>
+    clamp(
+      scene.title ??
+        (scene.type === "slide"
+          ? (src.names?.get(scene.id) ?? UNTITLED_SLIDE)
+          : (SCENE_KIND_NAMES[scene.type] ?? "Scene")),
+      MANIFEST_LIMITS.title,
+    );
+  const positions = (scene) =>
+    // A slide opens at step 1 and its beats are steps 2..n; a diagram or illustration opens at
+    // its first beat. Either way the positions are the distinct steps (builds + 1).
+    scene.type === "slide"
+      ? scene.beats.length + 1
+      : Math.max(1, scene.beats.length);
+  const ownedScene = (ctx, key, scene, extra) => {
+    const notes =
+      scene.type === "slide" ? ctx.src.notes.get(scene.id) : scene.notes;
+    const unfinished =
+      ctx.src === top && scene.type === "slide"
+        ? unfinishedOfRoot.get(scene.id)?.map(unfinishedArea)
+        : undefined;
+    const beats = positions(scene);
+    const beatIds =
+      scene.type !== "slide" &&
+      scene.beats.length > 0 &&
+      scene.beats.every((b) => typeof b.id === "string")
+        ? scene.beats
+            .slice(0, MANIFEST_LIMITS.beatIds)
+            .map((b) => clamp(b.id, MANIFEST_LIMITS.beatId))
+        : null;
+    return {
+      id: key,
+      status: READABLE_STATUS,
+      type: scene.type,
+      title: sceneTitle(ctx.src, scene),
+      ...(beats > 1 ? { beats } : {}),
+      ...(beatIds ? { beatIds } : {}),
+      ...(scene.explanation ? { explanation: scene.explanation } : {}),
+      ...(notes ? { notes } : {}),
+      ...(unfinished?.length ? { unfinished: unfinished.join(" ") } : {}),
+      ...(scene.fallback ? { fallback: scene.fallback } : {}),
+      ...(scene.provisional ? { provisional: true } : {}),
+      ...extra,
+    };
+  };
+
+  async function emitScene(ctx, scene) {
+    const key = join(ctx.path, scene.id);
+    if (scenes.has(key)) return key;
+    scenes.set(key, null); // reserved: a repeated id resolves once
+    const kind = ASSET_SCENE_KINDS[scene.type];
+    if (!kind) {
+      observe?.scene?.(key, scene);
+      scenes.set(
+        key,
+        ownedScene(ctx, key, scene, {
+          capabilities: ["show"],
+          documentId: ctx.documentId,
+          revisionId: ctx.revisionId,
+          revisionKind: ctx.revisionKind,
+          ...(ctx.publicationId ? { publicationId: ctx.publicationId } : {}),
+        }),
+      );
+      return key;
+    }
+    const settle = (status, budget = null) => {
+      scenes.set(key, placeholder(key, status, scene.fallback));
+      note(status, key);
+      observe?.settled?.(key, status, budget, budget ? limits[budget] : null);
+      return key;
+    };
+    usage.embeds++;
+    if (usage.embeds > limits.embeds) return settle("over-budget", "embeds");
+    const ref = wsReference(scene.entry?.ref);
+    if (!ref) return settle("missing");
+    if (!pinSlot(ctx, ref.documentId)) return settle("over-budget", "pins");
+    const hit = await ask({
+      documentId: ref.documentId,
+      kind,
+      pin: pinOf(ctx, ref.documentId),
+    });
+    if (!hit) return settle("restricted");
+    if (hit.status === "withdrawn") return settle("withdrawn");
+    scenes.set(
+      key,
+      ownedScene(ctx, key, scene, {
+        capabilities: ["show", "open-in-atlas"],
+        documentId: hit.target.documentId,
+        revisionId: hit.target.revisionId,
+        revisionKind: kindOfHit(hit),
+        ...(hit.target.publicationId
+          ? { publicationId: hit.target.publicationId }
+          : {}),
+        ...(ref.fragment
+          ? { fragment: clamp(ref.fragment, MANIFEST_LIMITS.fragment) }
+          : {}),
+      }),
+    );
+    return key;
+  }
+
+  /**
+   * The member keys of the ids in `ids` at `ctx`: scenes and instances as keys, owned sections
+   * flattened into their own continuation (their details go to `details`).
+   */
+  async function members(ctx, ids, details, seen = new Set()) {
+    const out = [];
+    const { scenes: sceneById, sections: sectionById } = index(ctx.src);
+    for (const id of ids) {
+      if (sceneById.has(id)) out.push(await emitScene(ctx, sceneById.get(id)));
+      else if (sectionById.get(id)?.kind === "linked")
+        out.push(await instantiate(ctx, sectionById.get(id)));
+      else if (sectionById.get(id)?.kind === "owned" && !seen.has(id)) {
+        seen.add(id);
+        const owned = sectionById.get(id);
+        out.push(...(await members(ctx, owned.scenes, details, seen)));
+        details?.push(...(await members(ctx, owned.details, details, seen)));
+      }
+    }
+    return out;
+  }
+  /** The key a connection end or exit target `id` leads to at `ctx`, or null. */
+  async function targetOf(ctx, id) {
+    const [first] = await members(ctx, [id], null);
+    return first ?? null;
+  }
+  /** Every scene id an owned section holds, its nested owned sections included. */
+  function ownedSceneIds(src, section, seen = new Set()) {
+    const { scenes: sceneById, sections: sectionById } = index(src);
+    const out = new Set();
+    for (const id of [...section.scenes, ...section.details]) {
+      if (sceneById.has(id)) out.add(id);
+      else if (sectionById.get(id)?.kind === "owned" && !seen.has(id)) {
+        seen.add(id);
+        for (const inner of ownedSceneIds(src, sectionById.get(id), seen))
+          out.add(inner);
+      }
+    }
+    return out;
+  }
+  /** UTF-8 JSON of the section's own member scenes plus their slide notes. */
+  function sectionBytes(src, section) {
+    let size = 0;
+    const { scenes: sceneById } = index(src);
+    for (const id of ownedSceneIds(src, section)) {
+      size += utf8Bytes(JSON.stringify(sceneById.get(id)));
+      size += utf8Bytes(src.notes.get(id) ?? "");
+    }
+    return size;
+  }
+
+  async function instantiate(ctx, def) {
+    const key = join(ctx.path, def.id);
+    if (sections.has(key)) return key;
+    sections.set(key, null);
+    const settle = (status, budget = null) => {
+      sections.set(key, placeholder(key, status, ""));
+      note(status, key);
+      observe?.settled?.(key, status, budget, budget ? limits[budget] : null);
+      return key;
+    };
+    usage.embeds++;
+    if (usage.embeds > limits.embeds) return settle("over-budget", "embeds");
+    const ref = wsReference(def.link);
+    if (!ref || !ref.fragment) return settle("missing");
+    if (ctx.chain.includes(ref.documentId)) return settle("cycle");
+    if (ctx.depth >= limits.includeDepth)
+      return settle("too-deep", "includeDepth");
+    if (!pinSlot(ctx, ref.documentId)) return settle("over-budget", "pins");
+    const pin = pinOf(ctx, ref.documentId);
+    const hit = await ask({ documentId: ref.documentId, kind: "story", pin });
+    if (hit?.status === "withdrawn") return settle("withdrawn");
+    if (!hit || typeof hit.text !== "string") return settle("restricted");
+    const revisionId = hit.target.revisionId;
+    if (!charged.has(revisionId)) {
+      const cost = utf8Bytes(hit.text);
+      if (usage.sourceBytes + cost > limits.sourceBytes)
+        return settle("over-budget", "sourceBytes");
+      usage.sourceBytes += cost;
+      charged.add(revisionId);
+    }
+    const src = compileOnce(revisionId, hit.text);
+    const section = src.story ? index(src).sections.get(ref.fragment) : null;
+    if (!section || section.kind !== "owned") return settle("missing");
+    const sectionKey = `${revisionId}#${ref.fragment}`;
+    if (!sectionsCharged.has(sectionKey)) {
+      const size = sectionBytes(src, section);
+      if (usage.resolvedBytes + size > limits.resolvedBytes)
+        return settle("over-budget", "resolvedBytes");
+      usage.resolvedBytes += size;
+      sectionsCharged.add(sectionKey);
+    }
+    const inner = {
+      src,
+      path: key,
+      documentId: hit.target.documentId,
+      revisionId,
+      publicationId: hit.target.publicationId ?? null,
+      revisionKind: kindOfHit(hit),
+      pins: hit.pins ?? [],
+      chain: [...ctx.chain, ref.documentId],
+      depth: ctx.depth + 1,
+      sourceKey: revisionId,
+    };
+    const details = [];
+    const sequence = await members(inner, section.scenes, details);
+    details.push(...(await members(inner, section.details, details)));
+    // Exits: what this instance maps, checked against what the source declares now.
+    // DG-294: an old exit name the source keeps as an alias maps its current exit, unless the
+    // instance maps the current name itself.
+    const declared = new Set(section.exits.map((exit) => exit.name));
+    const aliases = section.exitAliases ?? {};
+    const direct = new Set(def.exits.map((exit) => exit.name));
+    const mapped = new Map();
+    let complete = null;
+    for (const exit of def.exits) {
+      const name = declared.has(exit.name)
+        ? exit.name
+        : Object.hasOwn(aliases, exit.name) &&
+            declared.has(aliases[exit.name]) &&
+            !direct.has(aliases[exit.name])
+          ? aliases[exit.name]
+          : null;
+      if (name === null) {
+        diagnostics.push(exitDiagnostic(key, exit.name));
+        continue;
+      }
+      const to = exit.to ? await targetOf(ctx, exit.to) : null;
+      mapped.set(name, to);
+      // The host's completion keeps its target when the source renamed `done`.
+      if (exit.name === STORY_COMPLETION_EXIT) complete = to;
+    }
+    // The source's own connections between this section's scenes, and those ending in exits.
+    const own = ownedSceneIds(src, section);
+    for (const c of src.story.connections) {
+      if (!validId(c.id) || !c.from || !own.has(c.from) || !c.meaning) continue;
+      const from = join(key, c.from);
+      if (c.exit) {
+        const to = mapped.get(c.exit);
+        if (!to) {
+          diagnostics.push(
+            exitDiagnostic(key, c.exit, { connectionId: join(key, c.id) }),
+          );
+          continue;
+        }
+        connections.push(connection(join(key, c.id), from, to, c, key));
+      } else if (c.to) {
+        const inside =
+          own.has(c.to) || index(src).sections.get(c.to)?.kind === "linked";
+        if (!inside) continue;
+        const to = await targetOf(inner, c.to);
+        if (to) connections.push(connection(join(key, c.id), from, to, c));
+      }
+    }
+    if (
+      typeof pin?.revisionId === "string" &&
+      pin.revisionId !== hit.target.revisionId
+    )
+      observe?.changed?.(key);
+    sections.set(key, {
+      id: key,
+      status: READABLE_STATUS,
+      title: clamp(def.title ?? section.title ?? def.id, MANIFEST_LIMITS.title),
+      parent: ctx.path || null,
+      scenes: sequence,
+      details: [...new Set(details)],
+      complete: complete ?? null,
+      documentId: hit.target.documentId,
+      revisionId,
+      ...(hit.target.publicationId
+        ? { publicationId: hit.target.publicationId }
+        : {}),
+    });
+    return key;
+  }
+  const exitDiagnostic = (key, exit, extra = {}) => ({
+    code: "L-316",
+    severity: STORY_REFERENCE_CODES["L-316"].severity,
+    stage: "references",
+    message: `${key}: the path through exit ${exit} is no longer offered.`,
+    key,
+    exit,
+    repair: REPAIR,
+    ...extra,
+  });
+  const connection = (id, from, to, c, via = null) => ({
+    id,
+    from,
+    to,
+    meaning: c.meaning,
+    label: clamp(c.label ?? "", MANIFEST_LIMITS.title),
+    via,
+  });
+
+  const rootCtx = {
+    src: top,
+    path: "",
+    documentId: root.documentId,
+    revisionId: root.revisionId,
+    publicationId: root.publicationId ?? null,
+    revisionKind: root.revisionKind === "draft" ? "draft" : "publication",
+    pins: root.pins ?? [],
+    chain: [root.documentId],
+    depth: 0,
+    sourceKey: root.revisionId ?? "root",
+  };
+  const story = top.story;
+  for (const scene of story.scenes)
+    if (validId(scene.id)) await emitScene(rootCtx, scene);
+  for (const section of story.sections)
+    if (validId(section.id) && section.kind === "linked")
+      await instantiate(rootCtx, section);
+  for (const c of story.connections) {
+    if (!validId(c.id) || !c.from || !c.to || !c.meaning) continue;
+    const from = await targetOf(rootCtx, c.from);
+    const to = await targetOf(rootCtx, c.to);
+    if (from && to) connections.push(connection(c.id, from, to, c));
+  }
+  const routes = [];
+  for (const route of story.routes) {
+    if (!validId(route.id)) continue;
+    routes.push({
+      id: route.id,
+      title: clamp(route.title ?? "", MANIFEST_LIMITS.title),
+      default: route.id === story.defaultRoute,
+      stops: await members(rootCtx, route.stops, null),
+    });
+  }
+  return {
+    title: clamp(top.title, MANIFEST_LIMITS.title),
+    scenes: [...scenes.values()].filter(Boolean),
+    sections: [...sections.values()].filter(Boolean),
+    routes,
+    connections,
+    diagnostics,
+    usage,
+  };
+}
+
+/**
+ * DG-292: the manifest as `mode` shapes it. `explore` drops every scene's `notes` and `unfinished`
+ * keys (absent, never an empty string), which is what an audience window reads; `present` and no mode (undefined) return the manifest unchanged.
+ * Applied after resolution, so statuses, placeholders, budgets and diagnostics are identical in
+ * every mode; a placeholder never carries notes in any mode. Any other mode is StoreError
+ * `invalid-input`.
+ */
+export function manifestForMode(manifest, mode) {
+  if (mode !== undefined && !STORY_MODES.includes(mode))
+    throw new StoreError("invalid-input");
+  if (mode !== "explore") return manifest;
+  return {
+    ...manifest,
+    scenes: manifest.scenes.map((scene) => {
+      if (!Object.hasOwn(scene, "notes") && !Object.hasOwn(scene, "unfinished"))
+        return scene;
+      const { notes: _notes, unfinished: _unfinished, ...rest } = scene;
+      return rest;
+    }),
+  };
+}
+
+/**
+ * Check mode (scope 9, DG-295 reads it): per route, the readiness classes of its stops from a
+ * resolved manifest, as data. Nothing is written and no session exists. Classes: `unavailable`
+ * (withdrawn, missing), `restricted` (this reader may not read it), `over-budget` (over-budget,
+ * too-deep, cycle), `unreachable` (a stop that is neither a scene nor a section).
+ */
+export function storyReadiness(manifest) {
+  const byKey = new Map(
+    [...manifest.scenes, ...manifest.sections].map((e) => [e.id, e]),
+  );
+  const classOf = (status) =>
+    status === "restricted"
+      ? "restricted"
+      : ["withdrawn", "missing"].includes(status)
+        ? "unavailable"
+        : "over-budget";
+  return manifest.routes.map((route) => {
+    const problems = [];
+    const visit = (key, seen = new Set()) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      const entry = byKey.get(key);
+      if (!entry) problems.push({ class: "unreachable", key });
+      else if (isPlaceholder(entry))
+        problems.push({ class: classOf(entry.status), key });
+      else if (entry.scenes)
+        for (const inner of [...entry.scenes, ...entry.details])
+          visit(inner, seen);
+    };
+    for (const stop of route.stops) visit(stop);
+    return { route: route.id, ready: problems.length === 0, problems };
+  });
+}
+
+/**
+ * The service. `manifest({ actor, documentId, view, mode })` resolves the story for the reader
+ * in one read transaction and returns the StoryManifest (schema/managed-api.v1.json), shaped
+ * by `manifestForMode` (DG-292: `explore` without presenter notes). The root is the
+ * story's current publication the reader may read (`publication-*` views) or its head revision
+ * when the reader may author it (`revision-*` views); anything else, an unknown id, a trashed
+ * story and a document of another kind are all StoreError `not-found` (404, non-leaking). No
+ * session is stored and nothing is written (S16); `resolvedAt` is the transaction's clock.
+ * DG-226 (owner decision 2026-11-07, thumbnails of drafts and older revisions): an internal
+ * `revisionId` (never a route parameter; the thumbnail service and the render grant that pins
+ * it pass it) makes the root that revision of the story instead of its head, in a `revision-*`
+ * view only (else `invalid-input`). It is read exactly as the revision read reads it
+ * (history-services.mjs `read`): `history.read` of that revision, then authoring of the story,
+ * in this transaction; a revision of another document, or one the reader may not read, is the
+ * same `not-found` as an unknown story.
+ * `config.onMeasure({ decisions, loads, rows, lookups, embeds, durationMs })` receives the
+ * counts of each call (criterion 10); nothing of it reaches the response.
+ * `check(...)` is check mode: the same resolution, returning `storyReadiness` instead.
+ */
+export function createStoryResolution(config) {
+  const base = config.context ?? createServiceContext(config);
+  const clock = config.clock ?? Date.now;
+
+  async function resolve(
+    { actor, documentId, view = DEFAULT_STORY_VIEW, mode, revisionId },
+    observe,
+  ) {
+    requireUuid(documentId);
+    if (!STORY_VIEWS.includes(view)) throw new StoreError("invalid-input");
+    if (
+      revisionId !== undefined &&
+      (requireUuid(revisionId) !== revisionId.toLowerCase() ||
+        !view.startsWith("revision-"))
+    )
+      throw new StoreError("invalid-input");
+    if (mode !== undefined && !STORY_MODES.includes(mode))
+      throw new StoreError("invalid-input");
+    const started = clock();
+    const stats = { decisions: 0, loads: 0, rows: 0 };
+    const c = {
+      ...base,
+      load: (...args) => {
+        stats.loads++;
+        return base.load(...args);
+      },
+      decide: (...args) => {
+        stats.decisions++;
+        return base.decide(...args);
+      },
+    };
+    const sources = createSourceSelection({ ...config, context: c });
+    const result = await guard(() =>
+      c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const probe = probes(tx, actor, state, sources, c, stats);
+        const row = await probe.row(documentId);
+        if (!row || row.deletedAt != null || row.kind !== "story")
+          throw new StoreError("not-found");
+        const publicationView = view.startsWith("publication-");
+        if (publicationView && !row.publicationId)
+          throw new StoreError("not-found");
+        if (revisionId !== undefined)
+          requireAuthoring(
+            await sources.load(
+              tx,
+              actor,
+              state,
+              "history.read",
+              { kind: "document", id: documentId, revisionId },
+              { partial: true },
+            ),
+            actor,
+            state.now,
+            documentId,
+          );
+        const got = await sources.selected(
+          tx,
+          actor,
+          state,
+          publicationView
+            ? { type: "publication", publicationId: row.publicationId }
+            : {
+                type: "revision",
+                documentId,
+                revisionId: revisionId ?? row.headRevisionId,
+              },
+          "story",
+        );
+        if (got.d.id !== documentId) throw new StoreError("not-found");
+        // P37: in a revision view the head is a draft unless it is the current publication.
+        const current =
+          publicationView || !row.publicationId
+            ? null
+            : await probe.lookup("publication-live")({
+                documentId,
+                kind: "story",
+                pin: null,
+              });
+        const revisionKind =
+          publicationView || current?.target.revisionId === got.r.id
+            ? "publication"
+            : "draft";
+        const resolved = await resolveStory({
+          root: {
+            documentId,
+            revisionId: got.r.id,
+            publicationId: got.p?.id ?? null,
+            revisionKind,
+            text: got.r.yaml,
+            diagnostics: got.r.diagnostics ?? [],
+            pins: got.r.dependencies ?? [],
+          },
+          lookup: probe.lookup(view),
+          budgets: config.budgets,
+          observe,
+        });
+        const template = await storyTemplate(tx, c, actor, state, {
+          view,
+          documentId,
+          text: got.r.yaml,
+          publicationId: got.p?.id ?? null,
+        });
+        const waitingScreen = await resolveWaitingScreen(tx, c, actor, state, {
+          text: got.r.yaml,
+          template,
+        });
+        return {
+          story: documentId,
+          title: resolved.title || clamp(got.d.title, MANIFEST_LIMITS.title),
+          revisionId: got.r.id,
+          ...(got.p ? { publicationId: got.p.id } : {}),
+          ...(template ? { template } : {}),
+          ...(waitingScreen ? { waitingScreen } : {}),
+          resolvedAt: new Date(state.now).toISOString(),
+          scenes: resolved.scenes,
+          sections: resolved.sections,
+          routes: resolved.routes,
+          connections: resolved.connections,
+          diagnostics: resolved.diagnostics,
+          usage: resolved.usage,
+        };
+      }),
+    );
+    const { usage, ...manifest } = result;
+    config.onMeasure?.({
+      ...stats,
+      lookups: usage.lookups,
+      embeds: usage.embeds,
+      durationMs: clock() - started,
+    });
+    return manifestForMode(manifest, mode);
+  }
+
+  return Object.freeze({
+    /** GET /api/v1/stories/{documentId}/manifest. */
+    manifest: resolve,
+    /** Check mode (scope 9): readiness per route, nothing written. */
+    async check(input) {
+      const manifest = await resolve(input);
+      return { story: manifest.story, routes: storyReadiness(manifest) };
+    },
+    /**
+     * DG-295 readiness: the manifest of `input` (as `manifest(input)`, nothing written) with
+     * what the resolver observed on the way (`resolveStory`'s `observe`): `envelope` the root's
+     * compiled envelope, `entries` key -> readable story-owned scene (type and entry), `settled`
+     * key -> `{ status, budget, limit }` per placeholder, `changed` the instance keys whose
+     * source moved past the pin. Internal to the server; never a response as is.
+     */
+    async inspect(input) {
+      let seen;
+      let stored;
+      const observe = {
+        // A retried read transaction starts over at its root.
+        root(envelope, root) {
+          stored = root;
+          seen = {
+            envelope,
+            entries: new Map(),
+            settled: new Map(),
+            changed: new Set(),
+          };
+        },
+        scene(key, scene) {
+          seen.entries.set(key, { type: scene.type, entry: scene.entry ?? {} });
+        },
+        settled(key, status, budget, limit) {
+          seen.settled.set(key, { status, budget, limit });
+        },
+        changed(key) {
+          seen.changed.add(key);
+        },
+      };
+      const manifest = await resolve(input, observe);
+      const titleOf = (id) =>
+        manifest.sections.find((section) => section.id === id)?.title ?? null;
+      return {
+        manifest,
+        ...seen,
+        unfinished: stored
+          ? unfinishedScenes({
+              text: stored.text,
+              diagnostics: stored.diagnostics,
+              titleOf,
+            })
+          : new Map(),
+      };
+    },
+  });
+}
+
+/**
+ * DG-228 D3: the brand template publication a story view compiles against, for the manifest's
+ * optional `template` (`{ name, version, publicationId, pinned }`), or null when the text names
+ * no template or the reader may read none. `publication-approved` is the publication the
+ * approval recorded (story_publication_templates), so a later template publication changes only
+ * the live and revision views; a recorded publication the reader may no longer read gives null
+ * (never another version). A publication approved before schema 79 has no record and resolves
+ * as the live view does: the pinned `template-version`, else the highest version the reader may
+ * read (`publication.read`) with the major the story's current publication recorded (DG-321 D2),
+ * else the highest.
+ */
+async function storyTemplate(
+  tx,
+  c,
+  actor,
+  state,
+  { view, documentId, text, publicationId },
+) {
+  const named = presentationFront(text);
+  // DG-329: a story that names no design resolves as the tenant's default design.
+  const front = {
+    ...named,
+    name: named.name ?? (await defaultTemplateName(tx, c.settings.tenantId)),
+  };
+  if (!front.name) return null;
+  const readable = publicationReader(c, tx, actor, state);
+  if (view === "publication-approved" && publicationId) {
+    const recorded =
+      await tx.presentationTemplates.storyTemplate(publicationId);
+    if (recorded)
+      return (await readable({ publicationId: recorded.publicationId }))
+        ? {
+            name: recorded.name,
+            version: recorded.version,
+            publicationId: recorded.publicationId,
+            pinned: recorded.pinned,
+          }
+        : null;
+  }
+  // DG-321 D2: the live and revision views follow the major the story's current publication
+  // recorded at approval (same-major follow); a never approved story follows the highest.
+  const approved = await approvedTemplateVersion(tx, documentId);
+  const found = await resolveTemplate(tx, { ...front, approved, readable });
+  if (!found || found.documentId === documentId) return null;
+  return {
+    name: found.name,
+    version: found.version,
+    publicationId: found.publicationId,
+    pinned: front.version !== null,
+  };
+}
+
+/** One global waiting screen, independent of the story-selected template. No content leaks. */
+export async function resolveWaitingScreen(
+  tx,
+  c,
+  actor,
+  state,
+  { text, template },
+) {
+  const front = parsePresentation(text).frontMatter?.data;
+  if (front && Object.hasOwn(front, "waitingScreen")) {
+    return template && waitingScreenSource(front.waitingScreen)
+      ? { origin: "story", template }
+      : null;
+  }
+  const name = await defaultTemplateName(tx, c.settings.tenantId);
+  if (!name) return null;
+  const found = await resolveTemplate(tx, {
+    name,
+    readable: publicationReader(c, tx, actor, state),
+  });
+  if (!found || !waitingScreenSource(found.manifest?.waitingScreen))
+    return null;
+  return {
+    origin: "default",
+    template: {
+      name: found.name,
+      version: found.version,
+      publicationId: found.publicationId,
+      pinned: true,
+    },
+  };
+}
+
+async function guard(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e?.code === "read-budget-exceeded")
+      throw new StoreError("capacity-exceeded");
+    throw e;
+  }
+}
+
+/** The reader's probes for one transaction: memoized rows, publications, drafts, tombstones. */
+function probes(tx, actor, state, sources, c, stats) {
+  const memo = new Map();
+  const once = (key, fn) => {
+    if (!memo.has(key)) memo.set(key, fn());
+    return memo.get(key);
+  };
+  async function quietly(fn) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+      return null;
+    }
+  }
+  const hit = (status, got, p) => ({
+    status,
+    target: {
+      documentId: got.d.id,
+      revisionId: got.r.id,
+      publicationId: p?.id ?? null,
+    },
+    text: got.r.yaml,
+    pins: got.r.dependencies ?? [],
+  });
+  const row = (id) =>
+    once(`row:${id}`, () =>
+      quietly(async () => {
+        stats.rows++;
+        return tx.documents.get(id);
+      }),
+    );
+  const publication = (id, kind, publicationId) =>
+    once(`publication:${kind}:${id}:${publicationId}`, async () => {
+      const target = await row(id);
+      if (!target || target.deletedAt != null) return null;
+      return quietly(async () => {
+        const got = await sources.selected(
+          tx,
+          actor,
+          state,
+          { type: "publication", publicationId },
+          kind,
+        );
+        return got.p.documentId === id ? hit("published", got, got.p) : null;
+      });
+    });
+  const draft = (id, kind, revisionId) =>
+    once(`draft:${kind}:${id}:${revisionId}`, async () => {
+      const target = await row(id);
+      if (!target || target.deletedAt != null) return null;
+      return quietly(async () => {
+        const got = await sources.selected(
+          tx,
+          actor,
+          state,
+          {
+            type: "revision",
+            documentId: id,
+            revisionId: revisionId ?? target.headRevisionId,
+          },
+          kind,
+        );
+        return got.d.id === id ? hit("draft", got, null) : null;
+      });
+    });
+  // Could the reader read this publication were the part not in the Trash (the document
+  // resolver's withdrawn probe)? Needs no right to the Trash.
+  const withdrawn = (id, kind, publicationId) =>
+    once(`withdrawn:${kind}:${id}:${publicationId}`, async () => {
+      const target = await row(id);
+      if (!target || target.deletedAt == null || !publicationId) return null;
+      if (assetKind(target.kind)?.dependencySource !== kind) return null;
+      return quietly(async () => {
+        const facts = await c.load(
+          tx,
+          actor,
+          state,
+          "document.deleted.read",
+          { kind: "document", id },
+          { view: "publication", publicationId },
+        );
+        const tombstone = facts.documents[id],
+          p = facts.publications[publicationId];
+        if (
+          !tombstone ||
+          tombstone.deletedAt == null ||
+          p?.documentId !== id ||
+          !facts.revisions[p.revisionId]
+        )
+          return null;
+        stats.decisions++;
+        const decision = evaluatePolicy({
+          facts: {
+            ...facts,
+            documents: {
+              ...facts.documents,
+              [id]: { ...tombstone, deletedAt: null },
+            },
+          },
+          actor,
+          now: state.now,
+          action: "publication.read",
+          resource: { kind: "publication", id: publicationId },
+          operation: {},
+        });
+        if (!decision.allowed) {
+          if (
+            ["policy-unavailable", "capacity-exceeded"].includes(decision.code)
+          )
+            throw new StoreError("unavailable");
+          return null;
+        }
+        return {
+          status: "withdrawn",
+          target: { documentId: id, revisionId: p.revisionId, publicationId },
+        };
+      });
+    });
+  const lookup =
+    (view) =>
+    async ({ documentId, kind, pin }) => {
+      const current = async () => {
+        const target = await row(documentId);
+        return target?.publicationId && target.deletedAt == null
+          ? publication(documentId, kind, target.publicationId)
+          : null;
+      };
+      const probe = {
+        current,
+        publication: (publicationId) =>
+          publication(documentId, kind, publicationId),
+        draft: (revisionId) => draft(documentId, kind, revisionId),
+        withdrawn: (sealed) =>
+          withdrawn(documentId, kind, sealed.authority.publicationId),
+      };
+      return referenceStatus(view, pin, {
+        ...probe,
+        trashed: async () => {
+          const target = await row(documentId);
+          return target?.deletedAt != null
+            ? withdrawn(documentId, kind, target.publicationId)
+            : null;
+        },
+      });
+    };
+  return { row, lookup };
+}
+
+/**
+ * The status of one story reference in `view` (pure; the probes do the reading). A pinned
+ * reference is a document's part (`partStatus`). Without a pin, the follow model: the current
+ * readable publication; the head draft too in the revision views; else `trashed()` (the last
+ * publication of a trashed part as `withdrawn`). `publication-approved` is exactly the
+ * approval's recorded dependency set (scope 4, concept §10): the published revision's pins,
+ * which approval copies unchanged into `publication_dependencies`. A reference the approved
+ * set does not hold is `restricted` there, as a never-pinned part is in a document; it is
+ * never followed live, and no probe is asked.
+ */
+export async function referenceStatus(view, pin, probe) {
+  if (!STORY_VIEWS.includes(view)) throw new StoreError("invalid-input");
+  if (pin) return partStatus(view, pin, probe);
+  if (view === "publication-approved") return null;
+  return (
+    (await probe.current()) ??
+    (view.startsWith("revision-") ? await probe.draft(null) : null) ??
+    (await probe.trashed())
+  );
+}

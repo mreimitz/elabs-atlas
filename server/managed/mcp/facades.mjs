@@ -1,0 +1,303 @@
+import { compileInput } from "./schemas.mjs";
+import { TOOL_GROUPS } from "./groups.mjs";
+
+/**
+ * The facade convention of the hosted MCP tools (DG-334; owner decision
+ * 2026-11-08): every new capability is one tool whose `verb` argument picks
+ * the operation, instead of one tool per operation. docs/managed-mcp.md,
+ * "Facade convention", is the written rule; `facadeProblems` checks it, and
+ * createMcpProtocol refuses to start with a facade that breaks it.
+ *
+ * A facade:
+ *
+ * - is named with one lower-case word (`find`, `guide`, `story`);
+ * - takes a required `verb` (an enum of its verbs) plus the arguments of the
+ *   chosen verb; each verb's required arguments are required for it, and
+ *   another verb's arguments are refused;
+ * - has one description generated from its parts: the summary, then per verb
+ *   its hint (read-only, write or destructive), its summary, one example of
+ *   its arguments and the error codes it can answer;
+ * - declares an `outputSchema`; the result's `structuredContent` (and the
+ *   same JSON as text) is `{verb, ...}` of the chosen verb's output schema;
+ * - carries tool annotations that hold for every verb: `readOnlyHint` only
+ *   when every verb reads, `destructiveHint` when any verb is destructive.
+ *   The per-verb hint is in the description and in docs/managed-mcp.md.
+ */
+
+/** Error codes a tool can answer (docs/managed-mcp.md, Errors). */
+export const TOOL_ERROR_CODES = Object.freeze([
+  "invalid-request",
+  "request-too-large",
+  "not-found",
+  "forbidden",
+  "precondition-failed",
+  "conflict",
+  "validation-failed",
+  "invalid-cursor",
+  "capacity-exceeded",
+  // DG-332: a tool's read budget, image_create's download limits and a
+  // stored or concurrent limit that is no read budget.
+  "read-budget",
+  "image-download-limited",
+  "limit-reached",
+  "timed-out",
+  "session-read-only",
+  "authentication-required",
+  "service-unavailable",
+]);
+
+/** The per-verb hints and the words the description uses for them. */
+export const VERB_HINTS = Object.freeze({
+  read: "read-only",
+  write: "write",
+  destructive: "destructive",
+});
+
+const ANNOTATION_HINTS = {
+  read: {
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+  write: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  destructive: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+};
+
+/** The heaviest weight a verb may carry (protocol.mjs MAX_TOOL_COST). */
+export const MAX_VERB_COST = 16;
+
+const FACADE_NAME = /^[a-z]{2,32}$/;
+const VERB_NAME = /^[a-z][a-z-]{1,31}$/;
+
+/** One verb's line of the generated description. */
+const verbLine = (verb, spec) =>
+  `- ${verb} (${VERB_HINTS[spec.hint]}): ${spec.summary} Example: ${JSON.stringify(
+    { verb, ...spec.example },
+  )}. Errors: ${spec.errors.join(", ")}.`;
+
+/**
+ * Builds a facade tool definition (the shape createManagedTools' `tool`
+ * returns, plus `outputSchema`, `facade`, `writeFor`, `costFor` and
+ * `mapErrorFor`). `verbs`: `{[verb]: {summary, hint, properties, required,
+ * example, errors, output, run, cost?, mapError?}}`, where `output` is the
+ * object schema of the verb's result without `verb`, and `run({actor, args,
+ * requestId, state})` gets the arguments without `verb`.
+ */
+export function facade({
+  name,
+  title,
+  summary,
+  group,
+  verbs,
+  mapError,
+  maxBodyBytes,
+}) {
+  const names = Object.keys(verbs);
+  const properties = {
+    verb: { enum: names, description: `The operation: ${names.join(", ")}.` },
+  };
+  const owner = new Map();
+  for (const [verb, spec] of Object.entries(verbs))
+    for (const [key, schema] of Object.entries(spec.properties ?? {})) {
+      if (key === "verb" || (owner.has(key) && properties[key] !== schema))
+        throw new Error(`Facade ${name}: argument ${key} is defined twice.`);
+      properties[key] = schema;
+      owner.set(key, [...(owner.get(key) ?? []), verb]);
+    }
+  const inputSchema = {
+    type: "object",
+    properties,
+    required: ["verb"],
+    additionalProperties: false,
+    allOf: names.map((verb) => {
+      const own = verbs[verb].properties ?? {};
+      const foreign = [...owner.keys()].filter((key) => !(key in own));
+      return {
+        if: { properties: { verb: { const: verb } }, required: ["verb"] },
+        // Another verb's argument is refused (a `false` property schema);
+        // the verb's own required arguments are required.
+        then: {
+          properties: Object.fromEntries([
+            ...(verbs[verb].required ?? []).map((key) => [key, true]),
+            ...foreign.map((key) => [key, false]),
+          ]),
+          required: verbs[verb].required ?? [],
+        },
+      };
+    }),
+  };
+  const outputSchema = {
+    type: "object",
+    properties: { verb: { enum: names } },
+    required: ["verb"],
+    oneOf: names.map((verb) => {
+      const output = verbs[verb].output;
+      return {
+        ...output,
+        properties: { verb: { const: verb }, ...output.properties },
+        required: ["verb", ...(output.required ?? [])],
+      };
+    }),
+  };
+  const hints = names.map((verb) => verbs[verb].hint);
+  const annotations = {
+    title,
+    ...ANNOTATION_HINTS.write,
+    readOnlyHint: hints.every((hint) => hint === "read"),
+    destructiveHint: hints.includes("destructive"),
+    idempotentHint: hints.every((hint) => hint === "read"),
+  };
+  const costs = names.map((verb) => verbs[verb].cost ?? 1);
+  const verbOf = (args) =>
+    args !== null && typeof args === "object" && Object.hasOwn(verbs, args.verb)
+      ? args.verb
+      : undefined;
+  return {
+    name,
+    title,
+    description: [
+      `${summary} Pass verb to choose the operation.`,
+      ...names.map((verb) => verbLine(verb, verbs[verb])),
+    ].join("\n"),
+    inputSchema,
+    outputSchema,
+    annotations,
+    group,
+    write: hints.some((hint) => hint !== "read"),
+    writeFor: (args) => verbs[verbOf(args)]?.hint !== "read",
+    cost: Math.max(...costs),
+    // A known verb weighs its own cost (1 by default); arguments without
+    // one weigh the heaviest verb.
+    costFor: (args) =>
+      verbOf(args) ? (verbs[verbOf(args)].cost ?? 1) : Math.max(...costs),
+    mapError,
+    mapErrorFor: (state) => verbs[state?.verb]?.mapError ?? mapError,
+    maxBodyBytes,
+    facade: Object.freeze({
+      verbs: Object.fromEntries(
+        names.map((verb) => [
+          verb,
+          Object.freeze({
+            hint: verbs[verb].hint,
+            summary: verbs[verb].summary,
+            example: verbs[verb].example,
+            errors: [...verbs[verb].errors],
+            output: verbs[verb].output,
+            cost: verbs[verb].cost ?? 1,
+          }),
+        ]),
+      ),
+    }),
+    async run({ args, state, ...context }) {
+      const { verb, ...rest } = args;
+      state.verb = verb;
+      const value = await verbs[verb].run({ ...context, state, args: rest });
+      return { verb, ...value };
+    },
+  };
+}
+
+/**
+ * Every way the tool `definition` (as createMcpProtocol receives it) breaks
+ * the facade convention; empty for a conforming facade. Only tools that
+ * carry `facade` are facades.
+ */
+export function facadeProblems(definition) {
+  const problems = [];
+  const name = definition?.name;
+  const say = (text) => problems.push(`${name}: ${text}`);
+  const verbs = definition?.facade?.verbs;
+  if (!verbs || typeof verbs !== "object" || !Object.keys(verbs).length) {
+    say("declares no verbs");
+    return problems;
+  }
+  if (!FACADE_NAME.test(name ?? "")) say("name is not one lower-case word");
+  if (!TOOL_GROUPS.includes(definition.group)) say("has no known group");
+  const names = Object.keys(verbs);
+  const schema = definition.inputSchema;
+  const verb = schema?.properties?.verb;
+  if (
+    !verb ||
+    !Array.isArray(verb.enum) ||
+    JSON.stringify(verb.enum) !== JSON.stringify(names)
+  )
+    say("verb argument does not enumerate the verbs");
+  if (!schema?.required?.includes("verb")) say("verb is not required");
+  let validate;
+  try {
+    validate = compileInput(schema).validate;
+  } catch {
+    say("input schema does not compile");
+  }
+  const output = definition.outputSchema;
+  let validateOutput;
+  if (!output || output.type !== "object") say("declares no output schema");
+  else
+    try {
+      validateOutput = compileInput(output).validate;
+    } catch {
+      say("output schema does not compile");
+    }
+  const description = definition.description ?? "";
+  for (const [verbName, spec] of Object.entries(verbs)) {
+    const at = `verb ${verbName}`;
+    if (!VERB_NAME.test(verbName)) say(`${at}: bad verb name`);
+    if (!Object.hasOwn(VERB_HINTS, spec.hint))
+      say(`${at}: no read/write/destructive hint`);
+    if (typeof spec.summary !== "string" || spec.summary.length < 10)
+      say(`${at}: no summary`);
+    if (
+      !spec.example ||
+      typeof spec.example !== "object" ||
+      Array.isArray(spec.example)
+    )
+      say(`${at}: no example`);
+    else if (validate && !validate({ verb: verbName, ...spec.example }))
+      say(`${at}: example does not match the input schema`);
+    if (
+      !Array.isArray(spec.errors) ||
+      !spec.errors.length ||
+      spec.errors.some((code) => !TOOL_ERROR_CODES.includes(code))
+    )
+      say(`${at}: error list is empty or names an unknown code`);
+    if (!spec.output || spec.output.type !== "object")
+      say(`${at}: no output schema`);
+    if (
+      !Number.isSafeInteger(spec.cost) ||
+      spec.cost < 1 ||
+      spec.cost > MAX_VERB_COST
+    )
+      say(`${at}: weight is not 1 to ${MAX_VERB_COST}`);
+    if (
+      Object.hasOwn(VERB_HINTS, spec.hint) &&
+      spec.example &&
+      Array.isArray(spec.errors) &&
+      !description.includes(verbLine(verbName, spec))
+    )
+      say(`${at}: description lacks its hint, example or errors`);
+  }
+  if (validateOutput && validate) {
+    // The output schema must distinguish the verbs it answers.
+    for (const verbName of names)
+      if (validateOutput({ verb: `${verbName}-unknown` }))
+        say("output schema accepts an unknown verb");
+  }
+  const hints = Object.values(verbs).map((spec) => spec.hint);
+  const annotations = definition.annotations ?? {};
+  if (annotations.readOnlyHint !== hints.every((hint) => hint === "read"))
+    say("readOnlyHint does not hold for every verb");
+  if (annotations.destructiveHint !== hints.includes("destructive"))
+    say("destructiveHint does not cover a destructive verb");
+  return problems;
+}

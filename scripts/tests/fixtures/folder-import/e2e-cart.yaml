@@ -1,0 +1,6 @@
+# Linked from the shop of the same import (DG-131).
+diagram: "1"
+title: E2E import cart
+nodes:
+  - id: basket
+    title: Basket

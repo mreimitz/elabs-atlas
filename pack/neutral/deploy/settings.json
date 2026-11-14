@@ -1,0 +1,19 @@
+{
+  "azure": {
+    "subscription": "<your-subscription>",
+    "resourceGroup": "<your-resource-group>",
+    "registry": "<your-registry>",
+    "registryTask": "<your-registry-task>",
+    "containerApp": "<your-container-app>",
+    "postgresServer": "<your-postgres-server>",
+    "host": "<your-host>",
+    "decommissionedHosts": []
+  },
+  "repository": {
+    "slug": "<owner>/<repository>",
+    "branch": "main"
+  },
+  "signIn": {
+    "accountLabel": "<your-organization>"
+  }
+}

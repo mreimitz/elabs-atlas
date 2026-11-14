@@ -1,0 +1,14 @@
+# starter-label: Blank
+# starter-summary: A hub tile feeding two tiles, placed on the 8 px grid.
+diagram: "2"
+kind: illustration
+projection: flat
+title: "Untitled illustration"
+description: A whitepaper figure. Place each element with at [x, y] in pixels on the 8 px grid.
+elements:
+  - { id: hub, type: tile, label: Hub, icon: lucide/layout-dashboard, at: [176, 0], emphasis: subject }
+  - { id: left, type: tile, label: Reports, icon: lucide/bar-chart, at: [0, 160] }
+  - { id: right, type: tile, label: Apps, icon: lucide/app-window, at: [352, 160] }
+arrows:
+  - hub -> left
+  - hub -> right

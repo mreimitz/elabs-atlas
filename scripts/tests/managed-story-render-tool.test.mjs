@@ -1,0 +1,500 @@
+/**
+ * DG-227 criterion 3: `story_render`, the measured stage (L-201..L-203) of a saved story through
+ * the DG-226 render path. The tool runs story_read's own read first (same refusal for the same
+ * person), then `stories.measure`, which is story-exports.mjs `measure` over the requester's
+ * manifest (view `revision-live`, the print page's `&draft`) and one render-service `measure`
+ * job under a one-job grant. Fake manifest service, grants and render service; the real tool,
+ * export service and diagnostics check. The policy-checked manifest service itself is covered by
+ * the DB suites of DG-288 (story manifest) and DG-226 (managed-render-grant).
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import { RenderJobError } from "../../server/managed/render-jobs.mjs";
+import {
+  createStoryExports,
+  storyPrintPageUrl,
+} from "../../server/managed/story-exports.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { toolFailure } from "../../server/managed/mcp/errors.mjs";
+import { compileInput } from "../../server/managed/mcp/schemas.mjs";
+import {
+  MEASURED_MEANINGS,
+  STORY_RENDERS_MAX,
+  renderAnswer,
+} from "../../server/managed/mcp/story-tools.mjs";
+
+const fixture = JSON.parse(
+  await readFile(
+    new URL(
+      "../../tests/fixtures/story-player/print-plan-parity.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const STORY = fixture.manifest.story;
+const OTHER = "00000000-0000-4000-8000-000000000077";
+const HEAD = "00000000-0000-4000-8000-000000000020";
+const ETAG = `"${"a".repeat(43)}"`;
+const ORIGIN = "https://atlas.example.test";
+const now = Date.now();
+/** An MCP caller: a personal API key's person. */
+const keyPerson = () => ({
+  id: randomUUID(),
+  tenantId: "11111111-1111-4111-8111-111111111111",
+  objectId: randomUUID(),
+  sessionId: randomUUID(),
+  sessionVersion: "1",
+  identityVersion: "1",
+  verifiedAt: now - 1,
+  expiresAt: now + 3600000,
+  writableUntil: now + 3600000,
+  eligible: true,
+  complete: true,
+  groupIds: [],
+  credential: "api-key",
+});
+/** The default route's slide pages of the fixture, in route order. */
+const SLIDES = ["s-open", "lib/s-a", "s-end"];
+
+const overflow = {
+  code: "L-201",
+  severity: "error",
+  stage: "measured",
+  slide: "s-open",
+  region: "main",
+  element: null,
+  range: null,
+  message: "Content overflows the region by 11 px",
+};
+const overlap = {
+  code: "L-203",
+  severity: "warn",
+  stage: "measured",
+  slide: "s-a",
+  region: "right",
+  element: "b-1",
+  range: null,
+  message: "Two boxes overlap and neither sets z",
+};
+
+function setup({
+  readable = () => true,
+  manifest = fixture.manifest,
+  diagnostics = [overflow, overlap],
+} = {}) {
+  const manifestReads = [];
+  const minted = [];
+  const ended = [];
+  const jobs = [];
+  const logs = [];
+  let clock = 1_000_000;
+  const exports = createStoryExports({
+    manifests: {
+      manifest: async ({ actor, documentId, view }) => {
+        manifestReads.push({ actor: actor.id, documentId, view });
+        if (documentId !== STORY || !readable(actor))
+          throw new StoreError("not-found");
+        return structuredClone(manifest);
+      },
+    },
+    renderGrants: {
+      origin: ORIGIN,
+      mint: ({ jobId, actor, manifest: m, deadlineMs }) => {
+        minted.push({ jobId, actor: actor.id, story: m.story, deadlineMs });
+        return { grant: `grant-${jobId}`, expiresAt: clock + 90_000 };
+      },
+      end: (jobId) => ended.push(jobId),
+    },
+    renderService: {
+      run: async (job) => {
+        jobs.push(job);
+        return { diagnostics: structuredClone(diagnostics) };
+      },
+    },
+    logger: (entry) => logs.push(entry),
+    clock: () => clock,
+  });
+  return {
+    exports,
+    manifestReads,
+    minted,
+    ended,
+    jobs,
+    logs,
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
+}
+
+/** The story tools over fake route adapters and `measure` (default: the real export service's). */
+function toolWorld({ measure, readable = () => true } = {}) {
+  const calls = [];
+  const reads = {
+    getDocument: async ({ actor, documentId }) => {
+      calls.push(["getDocument", documentId]);
+      if (documentId !== STORY || !readable(actor))
+        throw new StoreError("not-found");
+      return {
+        value: {
+          id: STORY,
+          folderId: OTHER,
+          title: "Pitch",
+          kind: "story",
+          visibility: "shared",
+          headRevisionId: HEAD,
+          publicationId: null,
+          deletedAt: null,
+        },
+        etag: ETAG,
+      };
+    },
+    getRevision: async ({ revisionId }) => {
+      calls.push(["getRevision", revisionId]);
+      return { id: revisionId, yaml: "---\nkind: story\n---\n\n# Hi\n" };
+    },
+  };
+  const stories = {
+    contract: async () => {
+      throw new StoreError("not-found");
+    },
+    manifest: async () => ({ scenes: [], sections: [] }),
+    createStory: async () => ({}),
+    ...(measure ? { measure } : {}),
+  };
+  const tools = new Map(
+    createManagedTools({ reads, writes: {}, stories }).map((t) => [t.name, t]),
+  );
+  return { calls, tools };
+}
+
+const run = (tools, name, actor, args) =>
+  tools.get(name).run({ actor, args, requestId: randomUUID(), state: {} });
+
+test("story_render is a read tool of rate weight 6 with the contract's caps in its schema", () => {
+  const { tools } = toolWorld({ measure: async () => ({}) });
+  const render = tools.get("story_render");
+  assert.ok(render, "story_render is offered with the story adapter");
+  assert.equal(render.cost, 6);
+  assert.equal(render.write, false);
+  assert.deepEqual(render.inputSchema.required, ["documentId"]);
+  const { validate } = compileInput(render.inputSchema);
+  const ok = (args) => validate({ documentId: STORY, ...args });
+  assert.equal(ok({}), true);
+  assert.equal(ok({ width: 1920 }), true);
+  assert.equal(ok({ width: 1921 }), false, "at most 1920 pixels wide");
+  assert.equal(ok({ width: 319 }), false);
+  assert.equal(ok({ step: "last" }), true);
+  assert.equal(ok({ step: 2 }), true);
+  assert.equal(ok({ step: "middle" }), false);
+  const ids = (n) => Array.from({ length: n }, (_, i) => `s-${i}`);
+  assert.equal(STORY_RENDERS_MAX, 30);
+  assert.equal(ok({ slides: ids(30) }), true);
+  assert.equal(ok({ slides: ids(31) }), false, "at most 30 renders per call");
+  assert.equal(ok({ slides: ["S Bad"] }), false);
+});
+
+test("story_render answers renders and the measured diagnostics of the head revision, as the person", async () => {
+  const world = setup();
+  const actor = keyPerson();
+  const { calls, tools } = toolWorld({ measure: world.exports.measure });
+  const answer = await run(tools, "story_render", actor, {
+    documentId: STORY,
+    revisionId: HEAD,
+  });
+  assert.deepEqual(answer, {
+    revisionId: HEAD,
+    renders: SLIDES.map((slideId) => ({
+      slideId,
+      step: "last",
+      imageUrl: null,
+    })),
+    valid: false,
+    diagnosticCount: 2,
+    diagnostics: [overflow, overlap],
+    meanings: {
+      "L-201": MEASURED_MEANINGS["L-201"],
+      "L-203": MEASURED_MEANINGS["L-203"],
+    },
+  });
+  // story_read's read first, then the manifest as this person at the head (revision-live).
+  assert.deepEqual(calls, [
+    ["getDocument", STORY],
+    ["getRevision", HEAD],
+  ]);
+  assert.deepEqual(world.manifestReads, [
+    { actor: actor.id, documentId: STORY, view: "revision-live" },
+  ]);
+  // One measure job on the print page's draft view, under its own grant, ended after.
+  assert.equal(world.jobs.length, 1);
+  assert.equal(world.jobs[0].kind, "measure");
+  assert.equal(world.jobs[0].width, 960);
+  assert.equal(
+    world.jobs[0].pageUrl,
+    storyPrintPageUrl(STORY, { draft: true }),
+  );
+  assert.equal(
+    world.jobs[0].pageUrl,
+    `/#story/${STORY}&print-pdf&render&draft`,
+  );
+  assert.equal(world.jobs[0].grant, `grant-${world.minted[0].jobId}`);
+  assert.deepEqual(world.ended, [world.minted[0].jobId]);
+  assert.equal(world.minted[0].actor, actor.id);
+});
+
+test("story_render narrows to the named slides and refuses one off the default route", async () => {
+  const world = setup();
+  const actor = keyPerson();
+  const { tools } = toolWorld({ measure: world.exports.measure });
+  const one = await run(tools, "story_render", actor, {
+    documentId: STORY,
+    slides: ["lib/s-a"],
+    width: 1920,
+  });
+  assert.deepEqual(one.renders, [
+    { slideId: "lib/s-a", step: "last", imageUrl: null },
+  ]);
+  // A shared section's slide is measured under its own id.
+  assert.deepEqual(one.diagnostics, [overlap]);
+  assert.equal(one.valid, true);
+  assert.deepEqual(Object.keys(one.meanings), ["L-203"]);
+  assert.equal(world.jobs.at(-1).width, 1920);
+  await assert.rejects(
+    run(tools, "story_render", actor, {
+      documentId: STORY,
+      slides: ["s-hidden"],
+    }),
+    (error) =>
+      error.name === "ToolArgumentError" &&
+      /s-hidden/.test(error.issues[0]) &&
+      /s-open, lib\/s-a, s-end/.test(error.issues[0]),
+  );
+});
+
+test("story_render refuses more than 30 renders, an unsaved text, another revision and another step", async () => {
+  const many = {
+    plan: Array.from({ length: 31 }, (_, i) => ({
+      key: `s-${i}`,
+      page: "slide",
+    })),
+    diagnostics: [],
+  };
+  assert.throws(
+    () => renderAnswer(many, { slides: undefined, step: "last" }),
+    (error) =>
+      error.name === "ToolArgumentError" && /At most 30/.test(error.issues[0]),
+  );
+  assert.equal(
+    renderAnswer(many, {
+      slides: many.plan.slice(0, 30).map((p) => p.key),
+      step: "last",
+    }).renders.length,
+    30,
+  );
+  // The export service refuses a longer route before any job (the print page draws it all).
+  const long = structuredClone(fixture.manifest);
+  long.scenes = Array.from({ length: 31 }, (_, i) => ({
+    id: `s-${i}`,
+    type: "slide",
+    status: "ok",
+    capabilities: ["show"],
+    documentId: STORY,
+    revisionId: HEAD,
+    beats: 1,
+  }));
+  long.sections = [];
+  long.routes = [
+    { id: "main", default: true, stops: long.scenes.map((s) => s.id) },
+  ];
+  const world = setup({ manifest: long });
+  await assert.rejects(
+    world.exports.measure({ actor: keyPerson(), storyId: STORY }),
+    (error) =>
+      error instanceof RenderJobError && error.code === "too-many-pages",
+  );
+  assert.equal(world.jobs.length, 0);
+
+  const measures = [];
+  const { calls, tools } = toolWorld({
+    measure: async (args) => {
+      measures.push(args);
+      return { plan: [], diagnostics: [] };
+    },
+  });
+  const actor = keyPerson();
+  for (const args of [
+    { text: "---\nkind: story\n---\n" },
+    { step: "first" },
+    { step: 1 },
+    { revisionId: OTHER },
+  ])
+    await assert.rejects(
+      run(tools, "story_render", actor, { documentId: STORY, ...args }),
+      (error) => error.name === "ToolArgumentError",
+      JSON.stringify(args),
+    );
+  assert.equal(measures.length, 0, "nothing is drawn for a refused call");
+  // Argument refusals (text, step) come before any read; only the revision check reads.
+  assert.equal(calls.filter(([name]) => name === "getDocument").length, 1);
+});
+
+test("a person who may not read the story gets story_read's refusal from story_render, and nothing is drawn", async () => {
+  const world = setup();
+  const outsider = keyPerson();
+  const { tools } = toolWorld({
+    measure: world.exports.measure,
+    readable: (actor) => actor.id !== outsider.id,
+  });
+  const failure = async (name) => {
+    const tool = tools.get(name);
+    try {
+      await run(tools, name, outsider, { documentId: STORY });
+    } catch (error) {
+      return toolFailure(error, tool.mapError);
+    }
+    assert.fail(`${name} answered`);
+  };
+  const read = await failure("story_read");
+  const render = await failure("story_render");
+  assert.deepEqual(render, read);
+  assert.equal(render.code, "not-found");
+  assert.equal(world.manifestReads.length, 0);
+  assert.equal(world.jobs.length, 0);
+  // The export service refuses an unreadable manifest the same way, before any job.
+  const direct = setup({ readable: () => false });
+  await assert.rejects(
+    direct.exports.measure({
+      actor: keyPerson(),
+      storyId: STORY,
+      view: "revision-live",
+    }),
+    (error) => error instanceof RenderJobError && error.code === "not-found",
+  );
+  assert.equal(direct.jobs.length, 0);
+  assert.equal(direct.minted.length, 0);
+});
+
+test("a repeated measure is a cache hit for the same person, read again first; another person misses", async () => {
+  const world = setup();
+  const actor = keyPerson();
+  const first = await world.exports.measure({
+    actor,
+    storyId: STORY,
+    view: "revision-live",
+  });
+  const again = await world.exports.measure({
+    actor,
+    storyId: STORY,
+    view: "revision-live",
+  });
+  assert.equal(first.cache, "miss");
+  assert.equal(again.cache, "hit");
+  assert.deepEqual(again.diagnostics, first.diagnostics);
+  assert.equal(world.jobs.length, 1);
+  assert.equal(
+    world.manifestReads.length,
+    2,
+    "the manifest is read every call",
+  );
+  // The published view and another person are their own entries.
+  await world.exports.measure({ actor, storyId: STORY });
+  assert.equal(world.jobs.at(-1).pageUrl, storyPrintPageUrl(STORY));
+  await world.exports.measure({
+    actor: keyPerson(),
+    storyId: STORY,
+    view: "revision-live",
+  });
+  assert.equal(world.jobs.length, 3);
+  // Concurrent misses share one job.
+  const other = setup();
+  const both = await Promise.all([
+    other.exports.measure({ actor, storyId: STORY }),
+    other.exports.measure({ actor, storyId: STORY }),
+  ]);
+  assert.equal(other.jobs.length, 1);
+  assert.deepEqual(both[0].diagnostics, both[1].diagnostics);
+  // A kept result ends with the cache lifetime.
+  world.advance(5 * 60_000);
+  await world.exports.measure({ actor, storyId: STORY, view: "revision-live" });
+  assert.equal(world.jobs.length, 4);
+  // The ops log names counts and the outcome, never the story or the person.
+  const entry = world.logs.find((e) => e.event === "story-measure");
+  assert.deepEqual(Object.keys(entry).sort(), [
+    "cache",
+    "cacheHits",
+    "cacheMisses",
+    "event",
+    "ms",
+    "outcome",
+    "slides",
+  ]);
+});
+
+test("the service's measured answer is checked: only L-201..L-203 of stage measured", async () => {
+  for (const bad of [
+    { ...overflow, code: "L-103" },
+    { ...overflow, stage: "brand" },
+    { ...overflow, severity: "info" },
+    { ...overflow, message: 7 },
+  ]) {
+    const world = setup({ diagnostics: [bad] });
+    await assert.rejects(
+      world.exports.measure({ actor: keyPerson(), storyId: STORY }),
+      (error) =>
+        error instanceof RenderJobError && error.code === "render-failed",
+      JSON.stringify(bad),
+    );
+    assert.equal(world.ended.length, 1, "the grant is ended after a failure");
+  }
+  const world = setup();
+  for (const args of [{ view: "publication-approved" }, { width: 1921 }])
+    await assert.rejects(
+      world.exports.measure({ actor: keyPerson(), storyId: STORY, ...args }),
+      (error) =>
+        error instanceof RenderJobError && error.code === "invalid-request",
+    );
+  // A browser-only export still refuses an API key: only measure takes one.
+  await assert.rejects(
+    world.exports.thumbnail({
+      actor: keyPerson(),
+      storyId: STORY,
+      scene: "s-open",
+    }),
+    (error) => error instanceof RenderJobError && error.code === "not-found",
+  );
+});
+
+test("without a render service story_render answers 503 render-unavailable after the read", async () => {
+  const unconfigured = createStoryExports({
+    manifests: { manifest: async () => fixture.manifest },
+  });
+  const { calls, tools } = toolWorld({ measure: unconfigured.measure });
+  const tool = tools.get("story_render");
+  let failure;
+  try {
+    await run(tools, "story_render", keyPerson(), { documentId: STORY });
+  } catch (error) {
+    failure = toolFailure(error, tool.mapError);
+  }
+  assert.deepEqual(failure, {
+    status: 503,
+    code: "render-unavailable",
+    message: "The render service is unavailable.",
+  });
+  assert.equal(calls.length, 2);
+  // An adapter without measure (no render path composed) answers the same.
+  const bare = toolWorld();
+  try {
+    await run(bare.tools, "story_render", keyPerson(), { documentId: STORY });
+    assert.fail("answered");
+  } catch (error) {
+    assert.equal(
+      toolFailure(error, bare.tools.get("story_render").mapError).code,
+      "render-unavailable",
+    );
+  }
+});

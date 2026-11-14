@@ -1,0 +1,20 @@
+{
+  "description": "Removing a scene removes its map position.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "layoutMove",
+      "id": "sc-detail",
+      "x": 480,
+      "y": 160
+    },
+    {
+      "op": "removeScene",
+      "id": "sc-detail"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/layout-scene-remove.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-scene"
+}

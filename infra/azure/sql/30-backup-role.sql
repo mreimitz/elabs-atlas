@@ -1,0 +1,123 @@
+-- Grants of the nightly backup database role `atlas_backup` (owner decisions
+-- 2026-10-05; scripts/backup-managed.mjs, server/managed/backup-*.mjs).
+--
+-- Applied by the migration owner after the migrations, in file-name order
+-- with the other infra/azure/sql/*.sql files. This file neither creates the
+-- role nor sets a password or role attributes; the deployment runner creates
+-- atlas_migrator, atlas_runtime and atlas_backup first. Idempotent: it first
+-- removes every table and function privilege the role holds in schema public
+-- (column privileges go with REVOKE ... ON TABLE), then grants exactly the
+-- read set the backup needs plus recording its own run. Nothing else: no
+-- UPDATE, DELETE or TRUNCATE anywhere, no audit or other content writes, no
+-- DDL (schema CREATE stays revoked from PUBLIC by migration 001), and no
+-- access to sessions, login_attempts, api_keys, grants, audit or any other
+-- table.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM atlas_backup;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM atlas_backup;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM atlas_backup;
+REVOKE CREATE ON SCHEMA public FROM atlas_backup;
+GRANT USAGE ON SCHEMA public TO atlas_backup;
+-- The backup refuses any schema version it does not know.
+GRANT SELECT (version) ON public.schema_migrations TO atlas_backup;
+-- Folder tree and Personal areas (names, parents, Personal owner); folders
+-- in the Trash (GitHub #16) are left out.
+GRANT SELECT (id, parent_id, name, personal_owner_id, deleted_at) ON public.folders TO atlas_backup;
+-- Live documents and their current head revision.
+GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at) ON public.documents TO atlas_backup;
+-- Exact bytes and hash of the head; root author (first revision's actor).
+GRANT SELECT (id, document_id, parent_revision_id, actor_id, source_bytes, content_hash) ON public.revisions TO atlas_backup;
+-- Owner, author, Personal-area and comment people names, tenant check, and
+-- each person's comment marker colour (DG-203).
+GRANT SELECT (id, tenant_id, display_name, marker_color) ON public.subjects TO atlas_backup;
+-- Catalog document descriptors, recorded in the manifest for restore.
+GRANT SELECT (document_id, format, role, vendor) ON public.catalog_source_descriptors TO atlas_backup;
+-- One immutable row per completed backup (no UPDATE or DELETE).
+GRANT SELECT, INSERT ON public.backup_runs TO atlas_backup;
+
+-- Mutable hosted catalog YAML is captured inside the repeatable-read snapshot.
+GRANT SELECT (tenant_id, role, vendor, source_text, revision) ON public.hosted_catalog_sources TO atlas_backup;
+
+-- public.reference_edges (schema 27): no access. The reference index is
+-- derived from the pins and rebuilt as content is restored; the backup does
+-- not read it.
+
+-- public.catalog_reference_edges (schema 58): no access. The catalog pin
+-- index is derived from the catalog snapshots and rebuilt as content is
+-- restored; the backup does not read it.
+
+-- Shared with me arrangements (schema 59, DG-300, owner decision
+-- 2026-11-01): each person's own folders in Shared with me and where they
+-- put each shared item, read inside the snapshot and exported one file per
+-- person. Inside Atlas the arrangement stays private to its person,
+-- administrators included; the backup reads it as it reads private drafts.
+GRANT SELECT (id, tenant_id, subject_id, parent_id, name, version, created_at, updated_at) ON public.shared_arrangement_folders TO atlas_backup;
+GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at) ON public.shared_placements TO atlas_backup;
+
+-- public.asset_grants and public.asset_access (schema 65, DG-301): no
+-- access, as for folder_grants. Sharing is not part of the content backup.
+
+-- public.notification_entries (schema 27): no access. Inbox entries are
+-- per-person notices that only point at documents and publications; the
+-- backup does not read them.
+
+-- public.reader_marks (schema 27): no access. Reader change marks are
+-- per-person state that only points at documents, revisions and
+-- publications; after a restore every reader's next visit starts again as a
+-- first visit. The backup does not read them.
+
+-- Comments of the exported documents (DG-203, owner decision 2026-10-24):
+-- threads, entries (deleted ones as their stored tombstones), participants
+-- and the pictures entries use, read inside the snapshot; picture bytes are
+-- immutable and fetched afterwards by object key.
+GRANT SELECT (id, document_id, anchor, anchor_label, revision_id, publication_id, proposal_id, mode, patch, status, created_by, created_at, resolved_by, resolved_at, resolved_note, resolved_revision_id, orphaned, orphaned_revision_id, published_anchor, published_anchor_label) ON public.comment_threads TO atlas_backup;
+GRANT SELECT (id, thread_id, author_id, body, mentions, mention_groups, picture_id, via, created_at, edited_at, deleted_at) ON public.comment_entries TO atlas_backup;
+GRANT SELECT (thread_id, subject_id, last_read_at, muted) ON public.comment_participants TO atlas_backup;
+GRANT SELECT (asset_id, document_id, uploaded_by, created_at) ON public.comment_pictures TO atlas_backup;
+GRANT SELECT (id, object_key, content_type, content_hash, byte_length) ON public.asset_objects TO atlas_backup;
+GRANT SELECT (object_key, bytes) ON public.asset_bytes TO atlas_backup;
+-- Images the head revision of every live document links (DG-151 milestone 1,
+-- owner decision 2026-11-02, migration 069): which revision links which
+-- image; the image rows and bytes come through the two grants above.
+GRANT SELECT (revision_id, asset_id) ON public.revision_assets TO atlas_backup;
+-- public.asset_views (schema 41): no access. View rows are per-person
+-- activity that only points at documents and publications; the backup does
+-- not read them.
+-- public.revisions.revision_kind, public.revision_digests and
+-- public.revision_summary_edits (schema 42): no access. The export carries
+-- revision source bytes only; how a revision was made, its change digest and
+-- an edited summary are history metadata the backup does not read.
+-- public.editing_locks and public.asset_presence (schema 43): no access. A
+-- draft lock and who had an asset open are short-lived editing state, not
+-- content; the backup does not read them.
+-- public.document_search_text and public.search_index_state (schema 44): no
+-- access. The search index is derived from revisions the export already
+-- carries; a restored database rebuilds it with the startup backfill.
+-- public.asset_watches and public.notification_settings (schema 45): no
+-- access. Who watches or muted an asset and which notifications a person
+-- switched off are per-person preferences, not content; the backup does not
+-- read them.
+-- public.project_applications and public.project_follows (schema 51): no
+-- access. Who applied to or follows a project is people's activity around
+-- a project, not content; the project's members are in its revisions,
+-- which the export carries.
+-- public.stats_asset_daily, public.stats_user_daily,
+-- public.stats_platform_daily and public.stats_rollup_days (DG-217, schema 53): no
+-- access. Daily statistics are derived from views, comments and revisions;
+-- a restored database rolls its days up again on demand.
+-- public.feedback, public.feedback_screenshots and public.feedback_settings
+-- (DG-308, schema 66): no access. Feedback is filed as GitHub issues, the
+-- screenshots are people's screens, and the settings hold a sealed token
+-- that only this deployment's keyring opens.
+-- The fix columns of schema 67 (DG-309) and the feedback-fixed inbox entries
+-- (notification_entries, see above) add no access.
+-- public.announcements, public.announcement_batches and
+-- public.announcement_tests (DG-312, schema 70): no access. Announcements are
+-- emails already sent from an administrator's mailbox (its Sent Items keep
+-- them), not content.
+-- Tags of the exported documents and folders (DG-319, schema 77): each tag's
+-- item, stored spelling, position and key, read inside the snapshot and
+-- exported in one file. A project's tags live on its project folder, so they
+-- are here too. public.tag_adoption_state: no access; it only records that
+-- the one-time copy of project YAML tags onto their folders ran.
+GRANT SELECT (document_id, label, position, tag_key) ON public.document_tags TO atlas_backup;
+GRANT SELECT (folder_id, label, position, tag_key) ON public.folder_tags TO atlas_backup;

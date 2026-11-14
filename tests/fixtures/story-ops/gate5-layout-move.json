@@ -1,0 +1,28 @@
+{
+  "description": "Gate 5: map positions live in layout; the first move appends the block, later moves change one line.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "layoutMove",
+      "id": "sc-arch",
+      "x": 120,
+      "y": 40
+    },
+    {
+      "op": "layoutMove",
+      "id": "sc-demo",
+      "x": 360,
+      "y": 40
+    },
+    {
+      "op": "layoutMove",
+      "id": "sc-arch",
+      "x": 200,
+      "y": 40
+    }
+  ],
+  "after": "tests/fixtures/story-ops/gate5-layout-move.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

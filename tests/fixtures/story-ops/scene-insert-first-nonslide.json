@@ -1,0 +1,21 @@
+{
+  "description": "Add a diagram scene as the first scene of a story whose route has an empty stops key.",
+  "before": "tests/fixtures/story-ops/empty-route-stops.md",
+  "operations": [
+    {
+      "op": "insertScene",
+      "after": null,
+      "scene": {
+        "kind": "asset",
+        "id": "sc-arch",
+        "type": "diagram",
+        "ref": "ws/00000000-0000-4000-8000-000000000001",
+        "title": "The architecture"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-insert-first-nonslide.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

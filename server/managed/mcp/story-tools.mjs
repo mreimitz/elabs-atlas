@@ -1,0 +1,870 @@
+import { randomUUID } from "node:crypto";
+import { domainError, writeError } from "../routes/domain.mjs";
+import { storyExportError } from "../routes/story-exports.mjs";
+import {
+  DEFAULT_PNG_WIDTH,
+  MAX_PNG_WIDTH,
+  MAX_RENDER_PAGES,
+  MIN_PNG_WIDTH,
+  RenderJobError,
+} from "../render-jobs.mjs";
+import { StoreError } from "../store-errors.mjs";
+import { assetKind } from "../asset-kinds.mjs";
+import { presentationFront } from "../story-templates.mjs";
+import {
+  fromStoreDiagnostic,
+  sectionFindings,
+  slideIndex,
+  storySummary,
+  validateStory,
+} from "../story-validation.mjs";
+import { unreachableStops } from "../../../src/spec/story-reachability.mjs";
+import { STORY_KIND } from "./documents.mjs";
+import { ToolArgumentError } from "./errors.mjs";
+import { contractField, etag, uuid } from "./schemas.mjs";
+import { MCP_BODY_BYTES } from "./transport.mjs";
+
+/**
+ * DG-227: the hosted MCP story tools story_contract, story_read, story_create, story_write,
+ * story_validate and story_render. Like every hosted tool they act as the API key's person, over the same
+ * services the HTTP routes call: the brand contract is GET /api/v1/story-contract's
+ * (`stories.contract`), the readable sections are GET /api/v1/stories/{id}/manifest's
+ * (`stories.manifest`, story-resolution.mjs, under the caller's rights), a create is
+ * POST /api/v1/stories's (`stories.createStory`, stored with revision kind `mcp`), a save
+ * check is a dry-run `writes.saveRevision`, a save is `writes.saveRevision` as POST
+ * /api/v1/documents/{id}/revisions (the studio's save), a document is read through `reads`.
+ * Nothing here evaluates policy or filters for permission.
+ *
+ * story_write takes the whole text or a list of operations. Operations run through the
+ * studio's one operation entry point (src/spec/story-ops/dispatch.ts, through the content
+ * engine's `flow.storyOperations`) over the text of the revision the caller names, and the
+ * resulting text is saved by exactly the save the text path makes, so both paths store
+ * byte-identical text. A refused operation refuses the whole call with its index and reason,
+ * and nothing is written.
+ *
+ * The validation is story-validation.mjs: the shared story compiler over the text, against
+ * the contract of the template its front matter names as the caller reads it (none: the
+ * compiler reports L-001, as a save does). Diagnostics have the compiler's shape `{ code,
+ * severity ("error" | "warn"), stage, slide, region, element, range, message, repair? }`.
+ * Story text, contract text and arguments are data.
+ *
+ * story_render is the measured stage (L-201..L-203) of a saved story's head revision, drawn by
+ * the private render service (DG-226) through `stories.measure` (story-exports.mjs `measure`,
+ * view `revision-live`) as the person, under a one-job render grant; the same read as
+ * story_read comes first, so a person story_read refuses gets exactly that refusal. It draws
+ * slide scenes only; a native scene is not measured (amendment S23). Each render's `imageUrl`
+ * (owner decision 2026-11-07, "short-lived link") comes from `stories.renderImages`
+ * (story-render-images.mjs `render`): one PNG job of the head's route through the kept route
+ * renders thumbnails use, and a sealed link per chosen slide that opens for the same signed-in
+ * person for at most five minutes. The render service's protocol answers one kind per job
+ * (`measure` diagnostics or `png` pages), so a call that misses both caches runs two jobs.
+ * Without that adapter `imageUrl` is null and no PNG job runs.
+ */
+
+/** The largest story text, in UTF-8 bytes (the story kind's own limit). */
+export const STORY_TEXT_MAX_BYTES = assetKind(STORY_KIND).maxBytes;
+/** The most diagnostics one answer lists (a count is always given). */
+export const STORY_DIAGNOSTICS = 50;
+/** The contract's top-level sections, the `sections` filter of story_contract. */
+export const STORY_CONTRACT_SECTIONS = Object.freeze([
+  "template",
+  "canvas",
+  "tokens",
+  "scale",
+  "surfaces",
+  "defaultSurface",
+  "contrast",
+  "fixed",
+  "layouts",
+  "primitives",
+  "classes",
+  "icons",
+  "motion",
+  "stage",
+  "waitingScreen",
+  "tones",
+  "kinds",
+]);
+/**
+ * DG-321 D2: what story_contract's `sections` names: the contract's sections and `theme`, the
+ * template's effective theme (about 40 KB), which `sections` keeps only when it names it.
+ */
+export const STORY_CONTRACT_ANSWER_SECTIONS = Object.freeze([
+  ...STORY_CONTRACT_SECTIONS,
+  "theme",
+]);
+/** The most operations one story_write applies (MCP contract, refusals and limits). */
+export const STORY_OPERATIONS_MAX = 64;
+/** The longest operation name story_write accepts (the dispatch refuses unknown names). */
+const OPERATION_NAME_MAX = 64;
+/** The most slide renders one story_render answers (MCP contract, refusals and limits). */
+export const STORY_RENDERS_MAX = MAX_RENDER_PAGES;
+/** What each measured code means (src/story-player/slide/slide-measure.ts, DG-223c). */
+export const MEASURED_MEANINGS = Object.freeze({
+  "L-201":
+    "Text overflows its region, box or primitive: shorten the text or choose a lighter layout; do not shrink type.",
+  "L-202":
+    "A box overlaps the template's fixed chrome (header, footer, logo, page number, artwork), or content reaches outside the canvas: move or shrink the box.",
+  "L-203":
+    "Two boxes overlap and neither sets z, or a box is drawn narrower or lower than 24 px: set z or give the box room.",
+});
+const SCENE_KEY = "^[a-z][a-z0-9-]{0,63}(?:/[a-z][a-z0-9-]{0,63}){0,8}$";
+/** A render job failure as its route answers it; every other failure as a read's. */
+export const renderError = (error) =>
+  error instanceof RenderJobError
+    ? storyExportError(error)
+    : domainError(error);
+
+/** The title a folder check (story_validate with folderId) creates under, then discards. */
+const VALIDATE_TITLE = "Story check";
+
+const STORY_METHODS = Object.freeze(["contract", "manifest", "createStory"]);
+
+/** Whether `stories` is the adapter these tools need. */
+export function usableStories(stories) {
+  return STORY_METHODS.every((name) => typeof stories?.[name] === "function");
+}
+
+const storeCode = (error) =>
+  error?.name === "StoreError" ? error.code : undefined;
+
+function checkSize(text) {
+  if (Buffer.byteLength(text, "utf8") > STORY_TEXT_MAX_BYTES)
+    throw new StoreError("content-too-large");
+}
+
+/** story_write's own argument rules: exactly one of text and operations, the text's size. */
+function writeArguments(args) {
+  if ((args.text === undefined) === (args.operations === undefined))
+    throw new ToolArgumentError(["Give exactly one of text and operations."]);
+  if (args.text !== undefined) checkSize(args.text);
+}
+
+/** At most STORY_DIAGNOSTICS diagnostics, with the full count. */
+const listed = (diagnostics) => ({
+  diagnosticCount: diagnostics.length,
+  diagnostics: diagnostics.slice(0, STORY_DIAGNOSTICS),
+});
+
+/** The readiness report's bound on a route title and a stop id (the manifest's text limit). */
+const REACHABILITY_TEXT = 400;
+/** The most Unreachable stop rows one route lists (a count is always given). */
+export const STORY_REACHABILITY_ROWS = 50;
+
+/**
+ * DG-295: story_validate's `reachability`, the studio readiness report's Unreachable stop rows
+ * per route, with the report's text bounds and at most STORY_REACHABILITY_ROWS rows a route.
+ */
+const reachabilityOf = (story) =>
+  unreachableStops(story).map((route) => ({
+    route: route.route,
+    title: route.title.slice(0, REACHABILITY_TEXT),
+    default: route.default,
+    unreachableCount: route.unreachable.length,
+    unreachable: route.unreachable
+      .slice(0, STORY_REACHABILITY_ROWS)
+      .map((row) => ({ ...row, stop: row.stop.slice(0, REACHABILITY_TEXT) })),
+  }));
+
+/**
+ * story_render's answer from a measure result: the requested slide pages of the default route
+ * (all of them by default), the measured diagnostics of those slides and their meanings.
+ */
+export function renderAnswer({ plan, diagnostics }, { slides, step }) {
+  const slidePages = plan.filter((page) => page.page === "slide");
+  const keys = slidePages.map((page) => page.key);
+  let chosen = keys;
+  if (slides !== undefined) {
+    const unknown = slides.filter((id) => !keys.includes(id));
+    if (unknown.length)
+      throw new ToolArgumentError([
+        `Not a slide on the story's default route: ${unknown.slice(0, 10).join(", ")}. The default route's slides: ${keys.slice(0, 40).join(", ") || "none"}.`,
+      ]);
+    chosen = keys.filter((key) => slides.includes(key));
+  }
+  if (chosen.length > STORY_RENDERS_MAX)
+    throw new ToolArgumentError([
+      `At most ${STORY_RENDERS_MAX} renders per call: name the slides to render.`,
+    ]);
+  // A measured diagnostic names the slide's own id (`data-slide`); a shared section's slide
+  // is keyed by its instance path, so its last segment is that id.
+  const ownId = (key) => key.split("/").at(-1);
+  const wanted = new Set(chosen.map(ownId));
+  const measured = diagnostics.filter(
+    (d) => slides === undefined || wanted.has(d.slide),
+  );
+  const meanings = {};
+  for (const d of measured)
+    if (Object.hasOwn(MEASURED_MEANINGS, d.code))
+      meanings[d.code] = MEASURED_MEANINGS[d.code];
+  return {
+    renders: chosen.map((slideId) => ({ slideId, step, imageUrl: null })),
+    valid: !measured.some((d) => d.severity === "error"),
+    ...listed(measured),
+    meanings,
+  };
+}
+
+function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
+  // The route adapters `reads` and `writes` are always composed; only the
+  // story adapter decides whether these tools are offered.
+  if (!usableStories(stories)) return [];
+
+  /**
+   * The compiler contract of the template `text` names, as `actor` may read it, or null
+   * when the caller cannot read it (unknown, unpublished and unreadable alike: the compiler
+   * then reports L-001). DG-329: a text naming none takes the tenant's default design, as its
+   * save does (source-selection); with no default the compiler reports the missing name.
+   */
+  async function contractFor(actor, text) {
+    const { name, version } = presentationFront(text);
+    try {
+      // The compiler needs the contract only; the effective theme is story_contract's.
+      const found = await stories.contract({
+        actor,
+        ...(name ? { template: name } : { tenantDefault: true }),
+        version,
+        theme: false,
+      });
+      return found?.contract ?? null;
+    } catch (error) {
+      if (["not-found", "invalid-input"].includes(storeCode(error)))
+        return null;
+      throw error;
+    }
+  }
+
+  async function validated(actor, text) {
+    // As a save compiles it: an empty required region is the warning that names an unfinished
+    // slide (owner ruling 2026-11-09), so a save that keeps it reports valid with that warning.
+    return validateStory(text, {
+      contract: await contractFor(actor, text),
+      purpose: "save",
+      defaultTemplate: !presentationFront(text).name,
+    });
+  }
+
+  /** The story document as this person reads it; any other kind is not-found. */
+  async function storyDocument(actor, documentId) {
+    const found = await reads.getDocument({ actor, documentId });
+    if (found?.value?.kind !== STORY_KIND) throw new StoreError("not-found");
+    return found;
+  }
+
+  /** The readable scenes and sections of a story for this person, or null. */
+  async function readable(actor, documentId) {
+    try {
+      const manifest = await stories.manifest({
+        actor,
+        documentId,
+        view: "revision-live",
+        mode: "explore",
+      });
+      const brief = (entry) =>
+        entry.status === "ok"
+          ? { id: entry.id, status: entry.status, title: entry.title }
+          : { id: entry.id, status: entry.status, fallback: entry.fallback };
+      return {
+        scenes: (manifest.scenes ?? []).map(brief),
+        sections: (manifest.sections ?? []).map(brief),
+      };
+    } catch (error) {
+      if (["not-found", "invalid-content"].includes(storeCode(error)))
+        return null;
+      throw error;
+    }
+  }
+
+  /** A revision's text as this person reads it, or undefined when it is not found. */
+  async function revisionText(actor, documentId, revisionId) {
+    try {
+      const revision = await reads.getRevision({
+        actor,
+        documentId,
+        revisionId,
+      });
+      return typeof revision?.yaml === "string" ? revision.yaml : undefined;
+    } catch (error) {
+      if (storeCode(error) === "not-found") return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * `head` with `operations` applied in order by the studio's dispatch, with the previews it
+   * reports. The first refusal refuses the whole call (invalid-request) with that operation's
+   * index, name, reason and sentence; nothing is saved.
+   */
+  async function applied(head, operations, state) {
+    if (typeof flow?.storyOperations !== "function")
+      throw new StoreError("unavailable");
+    const result = await flow.storyOperations(head, operations);
+    if (result?.ok === true && typeof result.text === "string")
+      return {
+        text: result.text,
+        previews: Array.isArray(result.previews) ? result.previews : [],
+      };
+    if (result?.ok !== false) throw new StoreError("unavailable");
+    const index = Number.isInteger(result.index) ? result.index : null;
+    const name = index === null ? undefined : operations[index]?.op;
+    const given =
+      typeof result.message === "string" && result.message
+        ? result.message
+        : "That change could not be made.";
+    // A missing or non-text argument is interpolated by the dispatch ("[object Object]",
+    // "undefined"): say what is wrong instead of that.
+    const message =
+      /\[object Object\]|\bundefined\b/.test(given) && index !== null
+        ? `Operation ${index} (${typeof name === "string" ? name : "?"}): an argument is missing or is not text; story_read lists the ids.`
+        : given;
+    state.diagnosis = {
+      operation: {
+        index,
+        op: typeof name === "string" ? name : null,
+        reason: typeof result.reason === "string" ? result.reason : null,
+        message,
+        ...(Number.isInteger(result.line) ? { line: result.line } : {}),
+      },
+      hint: "Nothing was saved. Correct or drop that operation (story_read lists the ids of every scene, connection, section and route) and send the whole list again.",
+    };
+    throw new ToolArgumentError([
+      index === null || message !== given
+        ? message
+        : `Operation ${index}: ${message}`,
+    ]);
+  }
+
+  /**
+   * The one save behind both story_write paths: the compiler's check of `text`, then
+   * writes.saveRevision as the person, as the studio's save. `head` is the text of the
+   * revision the caller named (undefined when it is not found: the save answers). A text that
+   * is the head's saves nothing; a dry run still proves the etag, revision and right to save.
+   */
+  async function saveStory({ actor, requestId, state, args, text, head }) {
+    checkSize(text);
+    const result = await validated(actor, text);
+    const own = listed(result.diagnostics);
+    const unchanged = head !== undefined && text === head;
+    let saved;
+    try {
+      saved = await writes.saveRevision({
+        actor,
+        documentId: args.documentId,
+        input: {
+          expectedRevisionId: args.expectedRevisionId,
+          yaml: text,
+          schemaVersion: assetKind(STORY_KIND).schemaVersion,
+          summary: args.summary ?? "",
+          ...(args.reviewBasePublicationId !== undefined
+            ? { reviewBasePublicationId: args.reviewBasePublicationId }
+            : {}),
+        },
+        ifMatch: args.etag,
+        requestId: requestId ?? randomUUID(),
+        ...(args.dryRun === true || unchanged ? { dryRun: true } : {}),
+      });
+    } catch (error) {
+      if (storeCode(error) === "invalid-content")
+        state.diagnosis = {
+          valid: false,
+          ...listed([
+            ...result.diagnostics,
+            ...sectionFindings(error?.diagnostics),
+          ]),
+        };
+      throw error;
+    }
+    if (unchanged)
+      return {
+        unchanged: true,
+        revisionId: args.expectedRevisionId,
+        ...(args.dryRun === true ? { dryRun: true } : {}),
+      };
+    const after = {
+      slides: slideIndex(result.slides),
+      story: storySummary(result.story),
+    };
+    if (args.dryRun === true) {
+      const { all: _all, ...merged } = mergedWith(
+        result.diagnostics,
+        saved?.diagnostics,
+      );
+      return {
+        dryRun: true,
+        valid: saved?.valid !== false && result.valid,
+        ...merged,
+        ...after,
+      };
+    }
+    const { yaml: _yaml, ...revision } = saved?.value ?? {};
+    // DG-294: the section instance tree is the server's (a cycle, too deep a nesting, an
+    // incomplete instance); a private draft keeps such a revision, marked invalid.
+    const sections = sectionFindings(revision.diagnostics);
+    return {
+      revision,
+      etag: saved?.etag,
+      valid: result.valid && !sections.some((d) => d.severity === "error"),
+      ...(sections.length ? listed([...result.diagnostics, ...sections]) : own),
+      ...after,
+    };
+  }
+
+  const textProperty = (description) => ({ type: "string", description });
+  const errorExtra = (state) => state.diagnosis ?? {};
+
+  return [
+    tool({
+      name: "story_contract",
+      title: "Read story contract",
+      description: `The brand contract a story is compiled against: the layouts, regions, primitives, classes, tokens, icons and limits of a published brand template. Give template (its name, as a story's front matter names it) and optionally version (exactly that published version; default the highest you may read), or documentId of a story to read the template its front matter names; a story naming none reads the tenant's default design, which its save compiles against (no default: not-found). sections limits the answer to some of the contract's top-level sections (${STORY_CONTRACT_SECTIONS.join(", ")}) and keeps theme only when it names "theme"; without sections the answer carries everything, as GET /api/v1/story-contract does. Returns {template, version, publicationId, documentId, contract, theme}: theme is the template's effective theme as you may read it (the same-major rule from its approval; null when it resolves none): effective (the merged light and dark values), root (the content root's data-atlas-theme and inline custom properties per scheme), the nearest theme, the design, the chain of layers nearest first, problems (a theme you may not read is skipped and named here; its values never appear) and the tenant defaults used. A template that does not exist, a version never published and one you may not read are the same not-found.`,
+      cost: 2,
+      properties: {
+        template: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Brand template name, as `template:` in a story.",
+        },
+        version: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Exact published version (semver). Default: the highest.",
+        },
+        documentId: uuid(
+          "A story whose front matter names the template (and template-version); naming none, the tenant's default design.",
+        ),
+        sections: {
+          type: "array",
+          items: {
+            type: "string",
+            enum: [...STORY_CONTRACT_ANSWER_SECTIONS],
+          },
+          minItems: 1,
+          maxItems: STORY_CONTRACT_ANSWER_SECTIONS.length,
+          uniqueItems: true,
+          description:
+            'Only these top-level sections of the contract, and the effective theme only with "theme". Default: everything.',
+        },
+      },
+      run: async ({ actor, args }) => {
+        if ((args.template === undefined) === (args.documentId === undefined))
+          throw new ToolArgumentError(["Give template or documentId."]);
+        let query = { template: args.template, version: args.version ?? null };
+        if (args.documentId !== undefined) {
+          if (args.version !== undefined)
+            throw new ToolArgumentError([
+              "version goes with template; a story's own pin is read from its front matter.",
+            ]);
+          const { value } = await storyDocument(actor, args.documentId);
+          const revision = await reads.getRevision({
+            actor,
+            documentId: args.documentId,
+            revisionId: value.headRevisionId,
+          });
+          const front = presentationFront(revision?.yaml ?? "");
+          // DG-329: a story naming none is compiled against the tenant's default; with no
+          // default, the contract read answers not-found.
+          query = front.name
+            ? { template: front.name, version: front.version }
+            : { tenantDefault: true, version: front.version };
+        }
+        const found = await stories.contract({ actor, ...query });
+        if (!args.sections) return { ...found };
+        const { theme, ...rest } = found;
+        const contract = Object.fromEntries(
+          args.sections
+            .filter((key) => Object.hasOwn(found.contract ?? {}, key))
+            .map((key) => [key, found.contract[key]]),
+        );
+        return {
+          ...rest,
+          contract,
+          ...(args.sections.includes("theme") && theme !== undefined
+            ? { theme }
+            : {}),
+        };
+      },
+    }),
+    tool({
+      name: "story_read",
+      title: "Read story",
+      description: `Read a story (kind "story") you may author: its document, etag and whole text (Markdown slides plus the story: envelope), the slide index, a summary of the compiled envelope (scenes, sections, routes, connection count) and the compiler's diagnostics against its brand template (at most ${STORY_DIAGNOSTICS}). readable lists every scene and shared section as you may read it right now: {id, status: "ok", title} or a placeholder {id, status, fallback} (restricted, withdrawn, missing, cycle, too-deep, over-budget); null when the story's own envelope cannot be read. Any other kind is not-found.`,
+      cost: 3,
+      properties: {
+        documentId: uuid("Story document ID."),
+      },
+      required: ["documentId"],
+      run: async ({ actor, args }) => {
+        const { value, etag } = await storyDocument(actor, args.documentId);
+        const revision = await reads.getRevision({
+          actor,
+          documentId: args.documentId,
+          revisionId: value.headRevisionId,
+        });
+        const text = typeof revision?.yaml === "string" ? revision.yaml : "";
+        const result = await validated(actor, text);
+        return {
+          document: value,
+          etag,
+          revisionId: value.headRevisionId,
+          text,
+          slides: slideIndex(result.slides),
+          story: storySummary(result.story),
+          valid: result.valid,
+          ...listed(result.diagnostics),
+          readable: await readable(actor, args.documentId),
+        };
+      },
+    }),
+    tool({
+      name: "story_create",
+      title: "Create story",
+      description: `Create a story (kind "story": Markdown slides on a brand template, with an optional story: envelope of scenes, sections, connections and routes) in a folder, from your own text (at most ${STORY_TEXT_MAX_BYTES} bytes). The front matter names the template (story_contract reads it). Placement, permission and validation are the app's, as POST /api/v1/stories: the story compiler checks the text, and an invalid story is refused with validation-failed and its diagnostics (at most ${STORY_DIAGNOSTICS}); every story and asset the envelope names is pinned as a save pins it. Returns {document, valid, diagnosticCount, diagnostics} (warnings only on success). dryRun: true checks the whole create and writes nothing.`,
+      kind: "write",
+      maxBodyBytes: MCP_BODY_BYTES,
+      cost: 4,
+      properties: {
+        folderId: uuid(
+          "Folder ID to create the story in: any folder of your Personal area or a team folder you may edit. Omitted, the top of your Personal area.",
+        ),
+        title: contractField("CreateStory", "title", {
+          description: "Story title, shown in Atlas.",
+        }),
+        text: textProperty("The whole story text."),
+        dryRun: {
+          type: "boolean",
+          description:
+            "true: run the whole create and discard it. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the create would return. Default false.",
+        },
+      },
+      required: ["title", "text"],
+      errorExtra,
+      run: async ({ actor, args, requestId, state }) => {
+        checkSize(args.text);
+        const result = await validated(actor, args.text);
+        const own = listed(result.diagnostics);
+        try {
+          const created = await stories.createStory({
+            actor,
+            input: {
+              folderId: args.folderId ?? (await personalRootId(actor)),
+              title: args.title,
+              yaml: args.text,
+            },
+            requestId: requestId ?? randomUUID(),
+            ...(args.dryRun === true ? { dryRun: true } : {}),
+          });
+          if (created?.dryRun === true) {
+            const { all: _all, ...merged } = mergedWith(
+              result.diagnostics,
+              created.diagnostics,
+            );
+            return { dryRun: true, valid: created.valid !== false, ...merged };
+          }
+          return { document: created.value, valid: true, ...own };
+        } catch (error) {
+          if (storeCode(error) === "invalid-content")
+            state.diagnosis = {
+              valid: false,
+              ...listed([
+                ...result.diagnostics,
+                ...sectionFindings(error?.diagnostics),
+              ]),
+            };
+          throw error;
+        }
+      },
+    }),
+    tool({
+      name: "story_write",
+      title: "Save story",
+      description: `Save a new revision of a story (kind "story"), as the story studio saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest story_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. Give exactly one of text (the whole story text, at most ${STORY_TEXT_MAX_BYTES} bytes) or operations (at most ${STORY_OPERATIONS_MAX}, applied in order to the text of expectedRevisionId by the same operations the studio runs: add, remove, move and rename a scene; add, remove, retarget, relabel and re-mean a connection; create, insert, map, copy, replace and remove a section and set its inputs; create a named route, add, remove, move and mark its stops, and set the default route; scene notes, explanations, fallbacks and entries; and on slides insertSlide, deleteSlide, moveSlide, setSlideHeader, setSlideNotes, setSlot, appendSlot, setBox, insertBox, deleteBox, setEmbed, replaceEmbed and setFrontmatter). setBox clamps an out-of-bounds geometry (x, y, w, h are per cent of the region) into the allowed range, while insertBox refuses one; setSlot replaces an existing region and cannot create a missing slot; in a story with an envelope, insertSlide's after must be a slide on the default route. Both save exactly the same text for the same change. An operation that cannot be applied refuses the whole call with invalid-request and operation {index, op, reason, message}; nothing is saved. Placement, permission and validation are the app's, as the studio's save: an invalid shared story is refused with validation-failed and its diagnostics (at most ${STORY_DIAGNOSTICS}). A text that is the replaced revision's saves nothing and returns {unchanged: true, revisionId}. Returns {revision (without text), etag, valid, diagnosticCount, diagnostics, slides, story} (and previews, the navigation changes, with operations). dryRun: true checks the whole save and writes nothing. Any other kind is not-found.`,
+      kind: "write",
+      maxBodyBytes: MCP_BODY_BYTES,
+      cost: 2,
+      properties: {
+        documentId: uuid("Story document ID."),
+        etag: etag(
+          "The story's etag from your latest story_read, exactly as returned (quotes included).",
+        ),
+        expectedRevisionId: contractField(
+          "SaveRevision",
+          "expectedRevisionId",
+          {
+            description:
+              "The head revision id your change is based on; operations apply to its text.",
+          },
+        ),
+        text: textProperty("The whole story text. Instead of operations."),
+        operations: {
+          type: "array",
+          minItems: 1,
+          maxItems: STORY_OPERATIONS_MAX,
+          items: {
+            type: "object",
+            required: ["op"],
+            properties: {
+              op: {
+                type: "string",
+                minLength: 1,
+                maxLength: OPERATION_NAME_MAX,
+                description: "The operation's name, as the studio names it.",
+              },
+            },
+            // Each operation's own arguments are the dispatch's to check: an unknown or
+            // malformed one is refused there with its index, before anything is saved.
+            additionalProperties: true,
+          },
+          description:
+            "Story operations, each {op, ...its arguments}, applied in order. Instead of text.",
+        },
+        summary: contractField("SaveRevision", "summary", {
+          description: "What changed, shown in history (default empty).",
+        }),
+        reviewBasePublicationId: contractField(
+          "SaveRevision",
+          "reviewBasePublicationId",
+          {
+            description:
+              "The publication this revision is based on, as document_write takes it. Omitted, the previous revision's base is kept.",
+          },
+        ),
+        dryRun: {
+          type: "boolean",
+          description:
+            "true: run the whole save and discard it, so nothing is written. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the save would return. Default false.",
+        },
+      },
+      required: ["documentId", "etag", "expectedRevisionId"],
+      errorExtra,
+      // Argument checks that need no read come before the Public guard reads (DG-315).
+      precheck: ({ args }) => writeArguments(args),
+      run: async ({ actor, args, requestId, state }) => {
+        writeArguments(args);
+        await storyDocument(actor, args.documentId);
+        const head = await revisionText(
+          actor,
+          args.documentId,
+          args.expectedRevisionId,
+        );
+        if (args.operations === undefined)
+          return saveStory({
+            actor,
+            requestId,
+            state,
+            args,
+            text: args.text,
+            head,
+          });
+        // Operations need the text they apply to: a revision this person cannot read is
+        // not-found, as the read would be.
+        if (head === undefined) throw new StoreError("not-found");
+        const { text, previews } = await applied(head, args.operations, state);
+        const saved = await saveStory({
+          actor,
+          requestId,
+          state,
+          args,
+          text,
+          head,
+        });
+        return { ...saved, previews };
+      },
+    }),
+    tool({
+      name: "story_validate",
+      title: "Check story",
+      description: `Check a story text without saving anything. Always: the story compiler's structure, brand and story (envelope) rules against the brand template its front matter names, as you may read it. With documentId: also checks it exactly as a save of that story would (references as you resolve them; needs the right to save it). With folderId instead: checks it as a create there would (placement, references). Returns {valid, checked ("text", "save" or "create"), referencesResolved, diagnosticCount, diagnostics (at most ${STORY_DIAGNOSTICS}, each {code, severity, stage, slide, region, element, range, message, repair?}), slides, story, reachability (per route, default route first: {route, title, default, unreachableCount, unreachable (at most ${STORY_REACHABILITY_ROWS}): [{position, stop, cause ("unknown" or "empty-section"), fix}]}, the studio's Unreachable stop check; titles and stop ids at most 400 characters)}.`,
+      maxBodyBytes: MCP_BODY_BYTES,
+      mapError: writeError,
+      cost: 4,
+      properties: {
+        text: textProperty("The whole story text."),
+        documentId: uuid("Check as a save of this story."),
+        folderId: uuid("Check as a new story in this folder."),
+      },
+      required: ["text"],
+      // personalTop: the Public-edit guard (public-edit.mjs) took a Public folderId away
+      // without editLive; the check is then a create at the Personal top, as story_create's.
+      run: async ({ actor, args, requestId, personalTop }) => {
+        if (
+          args.documentId !== undefined &&
+          (args.folderId !== undefined || personalTop === true)
+        )
+          throw new ToolArgumentError([
+            "Give documentId or folderId, not both.",
+          ]);
+        checkSize(args.text);
+        const result = await validated(actor, args.text);
+        const answer = (valid, checked, diagnostics) => ({
+          valid,
+          checked,
+          referencesResolved: checked !== "text",
+          ...listed(diagnostics),
+          slides: slideIndex(result.slides),
+          story: storySummary(result.story),
+          // DG-295: the studio's readiness report runs this same diagnostic.
+          reachability: reachabilityOf(result.story),
+        });
+        let check;
+        if (args.documentId !== undefined) {
+          const { value, etag } = await storyDocument(actor, args.documentId);
+          check = () =>
+            writes.saveRevision({
+              actor,
+              documentId: args.documentId,
+              input: {
+                expectedRevisionId: value.headRevisionId,
+                yaml: args.text,
+                schemaVersion: assetKind(STORY_KIND).schemaVersion,
+                summary: "",
+              },
+              ifMatch: etag,
+              requestId: requestId ?? randomUUID(),
+              dryRun: true,
+            });
+        } else if (args.folderId !== undefined || personalTop === true) {
+          const folderId = args.folderId ?? (await personalRootId(actor));
+          check = () =>
+            stories.createStory({
+              actor,
+              input: {
+                folderId,
+                title: VALIDATE_TITLE,
+                yaml: args.text,
+              },
+              requestId: requestId ?? randomUUID(),
+              dryRun: true,
+            });
+        }
+        if (!check) return answer(result.valid, "text", result.diagnostics);
+        const checked = args.documentId !== undefined ? "save" : "create";
+        try {
+          const dry = await check();
+          const merged = mergedWith(result.diagnostics, dry?.diagnostics);
+          return answer(
+            dry?.valid !== false && result.valid,
+            checked,
+            merged.all,
+          );
+        } catch (error) {
+          if (storeCode(error) !== "invalid-content") throw error;
+          return answer(false, checked, [
+            ...result.diagnostics,
+            ...sectionFindings(error?.diagnostics),
+          ]);
+        }
+      },
+    }),
+    tool({
+      name: "story_render",
+      title: "Render story",
+      description: `Draw a saved story's slides in the server's renderer and measure them: the measured stage the compiler cannot check (L-201 text overflow, L-202 a box over the template's fixed chrome or off the canvas, L-203 overlapping or tiny boxes), each {code, severity, stage: "measured", slide, region, element, range: null, message}, with their meanings. It draws the head revision of a story you may read (the same read as story_read, refused exactly as story_read refuses), the slides of its default route, at most ${STORY_RENDERS_MAX} per call (slides names them; default all); a diagram, demo or video scene is not drawn. Save with story_write first: an unsaved text is not rendered, story_validate checks one. step is the build state: only "last" (every build step is measured either way). Each render's imageUrl is a private link to that slide's picture (PNG at width), valid about 5 minutes and only for you: fetch it with this connection's API key (Authorization: Bearer) or open it in a browser where you are signed in to Atlas as the same person; anyone else, and you after it expires, get 404 not-found, so call story_render again for a fresh link. imageUrl is null when no picture could be kept. The render takes seconds; a call answered timed-out keeps rendering, so call again shortly with the same arguments and it is answered from that render. Returns {renders: [{slideId, step, imageUrl}], revisionId, valid, diagnosticCount, diagnostics (at most ${STORY_DIAGNOSTICS}), meanings}. Fix overflow by shortening text or choosing a lighter layout, not by shrinking type.`,
+      cost: 6,
+      mapError: renderError,
+      properties: {
+        documentId: uuid("Story document ID."),
+        revisionId: uuid(
+          "The head revision id from your latest story_read or story_write. Only the head is drawn: another revision is refused.",
+        ),
+        text: textProperty(
+          "Not supported yet: an unsaved text is refused. Save it with story_write, or check it with story_validate.",
+        ),
+        slides: {
+          type: "array",
+          minItems: 1,
+          maxItems: STORY_RENDERS_MAX,
+          uniqueItems: true,
+          items: { type: "string", pattern: SCENE_KEY, maxLength: 600 },
+          description:
+            "Slide ids on the default route (story_read slides and readable). Default: every slide of the default route.",
+        },
+        step: {
+          anyOf: [
+            { type: "string", enum: ["first", "last"] },
+            { type: "integer", minimum: 0, maximum: 255 },
+          ],
+          description:
+            'Build state to draw: only "last" (the default) for now.',
+        },
+        width: {
+          type: "integer",
+          minimum: MIN_PNG_WIDTH,
+          maximum: MAX_PNG_WIDTH,
+          description: `Image width in pixels (default ${DEFAULT_PNG_WIDTH}, at most ${MAX_PNG_WIDTH}). Measurement is in the template's canvas pixels whatever the width.`,
+        },
+      },
+      required: ["documentId"],
+      run: async ({ actor, args }) => {
+        if (args.text !== undefined)
+          throw new ToolArgumentError([
+            "Rendering an unsaved text is not available: save it with story_write and render the story, or check the text with story_validate.",
+          ]);
+        const step = args.step ?? "last";
+        if (step !== "last")
+          throw new ToolArgumentError([
+            'Only step "last" is drawn for now; every build step is measured either way.',
+          ]);
+        // story_read's own read, so the same person gets the same refusal.
+        const { value } = await storyDocument(actor, args.documentId);
+        await reads.getRevision({
+          actor,
+          documentId: args.documentId,
+          revisionId: value.headRevisionId,
+        });
+        if (
+          args.revisionId !== undefined &&
+          args.revisionId.toLowerCase() !==
+            String(value.headRevisionId).toLowerCase()
+        )
+          throw new ToolArgumentError([
+            `Only the head revision (${value.headRevisionId}) is drawn; read the story again to render it.`,
+          ]);
+        if (typeof stories.measure !== "function")
+          throw new RenderJobError("render-unavailable", 503, {
+            retryable: true,
+          });
+        const result = await stories.measure({
+          actor,
+          storyId: args.documentId,
+          view: "revision-live",
+          width: args.width ?? DEFAULT_PNG_WIDTH,
+        });
+        const answer = renderAnswer(result, { slides: args.slides, step });
+        if (
+          typeof stories.renderImages === "function" &&
+          answer.renders.length
+        ) {
+          const urls = await stories.renderImages({
+            actor,
+            storyId: args.documentId,
+            width: args.width ?? DEFAULT_PNG_WIDTH,
+            slides: answer.renders.map((render) => render.slideId),
+            step,
+          });
+          answer.renders = answer.renders.map((render, index) => ({
+            ...render,
+            imageUrl: typeof urls?.[index] === "string" ? urls[index] : null,
+          }));
+        }
+        return { revisionId: value.headRevisionId, ...answer };
+      },
+    }),
+  ];
+}
+
+/**
+ * The compiler's diagnostics plus a dry run's store diagnostics of other stages (pins,
+ * placement), in the compiler's shape.
+ */
+function mergedWith(compiled, store) {
+  const extra = (Array.isArray(store) ? store : [])
+    .map(fromStoreDiagnostic)
+    .filter(Boolean);
+  const all = [...compiled, ...extra];
+  return { all, ...listed(all) };
+}
+
+export { storyTools };

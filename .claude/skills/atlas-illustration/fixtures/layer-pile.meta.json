@@ -1,0 +1,103 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "Five platform layers",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 356,
+    "height": 266
+  },
+  "viewBox": [-128, -121, 356, 266],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/layer-pile.mjs",
+  "slots": {
+    "label": ["label-1", "label-2", "label-3", "label-4", "label-5"]
+  },
+  "hover": {
+    "lift": ["layer-1", "layer-2", "layer-3", "layer-4", "layer-5"]
+  },
+  "parts": [
+    {
+      "id": "pile",
+      "role": "group",
+      "box": [0, 0, 0, 128, 128, 104]
+    },
+    {
+      "id": "layer-1",
+      "role": "slab",
+      "parent": "pile",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 0, 128, 128, 8]
+    },
+    {
+      "id": "layer-2",
+      "role": "slab",
+      "parent": "pile",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 24, 128, 128, 32]
+    },
+    {
+      "id": "layer-3",
+      "role": "slab",
+      "parent": "pile",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 48, 128, 128, 56]
+    },
+    {
+      "id": "layer-4",
+      "role": "slab",
+      "parent": "pile",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 72, 128, 128, 80]
+    },
+    {
+      "id": "layer-5",
+      "role": "slab",
+      "parent": "pile",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 96, 128, 128, 104]
+    },
+    {
+      "id": "label-1",
+      "role": "label",
+      "slot": "label",
+      "for": "layer-1"
+    },
+    {
+      "id": "label-2",
+      "role": "label",
+      "slot": "label",
+      "for": "layer-2"
+    },
+    {
+      "id": "label-3",
+      "role": "label",
+      "slot": "label",
+      "for": "layer-3"
+    },
+    {
+      "id": "label-4",
+      "role": "label",
+      "slot": "label",
+      "for": "layer-4"
+    },
+    {
+      "id": "label-5",
+      "role": "label",
+      "slot": "label",
+      "for": "layer-5"
+    }
+  ]
+}

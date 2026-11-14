@@ -1,0 +1,607 @@
+/**
+ * A managed document's parts of the shared top bar (owner decision of 2026-10-06: the same bar
+ * as a workspace file; the server's actions sit in the File menu on the document's name, not
+ * in a second header row). The File menu's entries, the save state and the Shared / Private
+ * draft badges. Nothing here calls the local workspace services.
+ */
+import {
+  Check,
+  CloudUpload,
+  Info,
+  LayoutTemplate,
+  Loader2,
+  TriangleAlert,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Badge,
+  Button,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@elabs-ai/components-ui";
+import { barControls } from "../shell/bar-controls";
+import {
+  diagramActions,
+  diagramStore,
+  diagramTextChangeable,
+} from "../state/diagram-store";
+import { useLens } from "../shell/lens-store";
+import { exportCurrentYaml, focusFileMenu } from "../io/document-controls";
+import { readYamlFile } from "../io/files";
+import { currentMode, modeActions } from "../shell/mode-store";
+import { managedPath } from "../state/managed-path";
+import { heldAsPlainText, type SaveStatus } from "./editing/managed-editing";
+import {
+  InvalidSaveNote,
+  statusWords,
+  useHeldMarkdown,
+} from "./editing/save-status";
+import {
+  managedEditing,
+  useManagedEditing,
+} from "./editing/use-managed-editing";
+import { pickYamlFile } from "./import-yaml";
+import { prepareProperties } from "./prepare-properties";
+import { openAction } from "./action-host";
+import { canMakeCopy, copyMenuLabel, makeCopy } from "./copy-document";
+import { copyDocumentLink } from "./copy-document-link";
+import { documentRequests } from "./folder-actions";
+import {
+  itemActionEntries,
+  type ItemActionEntry,
+  type ItemActionOffers,
+} from "./menu-entries";
+import { REPLACE_CONTENT_LABELS, replacementFits } from "./replace-content";
+import { pickMarkdownFile, replaceFromMarkdownApply } from "./replace-markdown";
+import { hostedCollectionKind, readerSuggests } from "./library-collections";
+import { useManagedSession } from "./session";
+import {
+  managedDocumentActions,
+  useShownManagedDocument,
+  type ShownManagedDocument,
+} from "./document-store";
+import type { ManagedDocument, WatchState } from "./guards";
+import { useDocumentWatch, watchOffers } from "./document-watch";
+import { openDetails, type DetailsTab } from "./details-store";
+import { MANAGED_FILE_LABELS, proposalRefusal } from "./document-permissions";
+import {
+  inPersonalTree,
+  managedClient,
+  useKnownFolders,
+  useManagedNav,
+} from "./store";
+import { findPlaceholders } from "./document-placeholders";
+import { approvesOwnProposal } from "./self-approval";
+import { PUBLISH_COPY, proposeCopy } from "../shell/copy";
+
+// DG-153: the File menu's gating lives beside it, pure, for the tree and the explorer.
+export {
+  MANAGED_FILE_LABELS,
+  documentPermissions,
+  editable,
+} from "./document-permissions";
+
+/**
+ * One File menu entry: an entry of the shared item-actions menu (`ITEM_ACTIONS`, DG-187) with
+ * what it does, its words, its icon and why it is unavailable.
+ */
+export type ManagedFileEntry = ItemActionEntry;
+
+/**
+ * What a confirmed Replace content does: write `file`'s text as the open diagram's text. It
+ * never succeeds without writing: where the text cannot change now (the visual lens or a lens
+ * switch, a drilled-into part, a view route; `diagramTextChangeable`) or the write did not take,
+ * it fails, and the action host shows why.
+ */
+export function replaceContentApply(
+  document: Pick<ManagedDocument, "kind" | "id">,
+  file: Pick<File, "name" | "size" | "arrayBuffer">,
+): () => Promise<void> {
+  return async () => {
+    // The size and UTF-8 checks every YAML import makes; a refusal reaches the action host.
+    const text = await readYamlFile(file);
+    if (!replacementFits(document.kind, text))
+      throw new Error(REPLACE_CONTENT_LABELS.tooLarge(file.name));
+    // Only the document whose menu offered this may be written (DG-187), not whatever is open now.
+    if (
+      diagramStore.get().path !== managedPath(document.id) ||
+      !diagramTextChangeable()
+    )
+      throw new Error(REPLACE_CONTENT_LABELS.notWritable(file.name));
+    // View mode blocks every other edit; unsaved edits show in edit mode, so switch first and
+    // write nothing if a lock or a pending navigation refuses it.
+    if (currentMode() === "view") modeActions.setMode("edit");
+    if (currentMode() !== "edit")
+      throw new Error(REPLACE_CONTENT_LABELS.notWritable(file.name));
+    diagramActions.setText(text);
+    if (diagramStore.get().text !== text)
+      throw new Error(REPLACE_CONTENT_LABELS.notWritable(file.name));
+  };
+}
+
+/** Pick a `.yaml` file and ask before the open diagram's text is replaced with it. */
+async function startReplaceContent(
+  document: Pick<ManagedDocument, "title" | "kind" | "id">,
+): Promise<void> {
+  const file = await pickYamlFile();
+  if (!file) return;
+  openAction({
+    kind: "replace-content",
+    title: document.title,
+    fileName: file.name,
+    apply: replaceContentApply(document, file),
+    onClosed: () => focusFileMenu(),
+  });
+}
+
+/**
+ * DG-201: pick a `.md` file and ask before the document's text is replaced with it; the
+ * confirmed replacement is a new revision with the file's exact text (`replace-markdown.ts`).
+ */
+async function startReplaceFromMarkdown(
+  document: Pick<ManagedDocument, "id">,
+): Promise<void> {
+  const file = await pickMarkdownFile();
+  if (!file) return;
+  openAction({
+    kind: "replace-markdown",
+    fileName: file.name,
+    apply: replaceFromMarkdownApply(document, file, {
+      client: managedClient,
+      editing: managedEditing,
+    }),
+    onClosed: () => focusFileMenu(),
+  });
+}
+
+/** The Details panel on `tab`; closing it hands focus back to the File menu. */
+function showDetails(document: Pick<ManagedDocument, "id">, tab: DetailsTab) {
+  openDetails(document.id, tab, { onClosed: () => focusFileMenu() });
+}
+
+/**
+ * The File menu for a managed document, in the order of the shared item-actions definition
+ * (`itemActionEntries` on the "title" surface): the document's text and link, then who may see
+ * it and its review, then where it lives and its history. Pure, for the render tests.
+ */
+export function managedFileMenuEntries(
+  shown: Pick<ShownManagedDocument, "head" | "permissions" | "settled"> & {
+    document: Pick<ShownManagedDocument["document"], "publicationId"> &
+      Partial<
+        Pick<
+          ShownManagedDocument["document"],
+          "kind" | "id" | "title" | "lineage"
+        >
+      >;
+  },
+  /** Whether the open text may change now (`diagramTextChangeable`); read when not given. */
+  textChangeable: boolean = diagramTextChangeable(),
+  /** Whether the person may approve their own change (`approvesOwnProposal`): Publish…. */
+  approve = false,
+  /** DG-210: the person's Watch state for the document; `null` while unknown (no entries). */
+  watch: WatchState | null = null,
+  /**
+   * DG-315: where it sits for the person. `inPersonal`: in their own Personal area (the copy
+   * entry says "Make a copy", else "Copy to Personal"); `suggest`: a reader's Suggest changes…
+   * makes their copy (`readerSuggests`).
+   */
+  place: { inPersonal: boolean; suggest: boolean } = {
+    inPersonal: false,
+    suggest: false,
+  },
+): ManagedFileEntry[] {
+  const { permissions, head, settled } = shown;
+  // The callbacks run on a loaded document; the render tests only read the entries' words.
+  const full = shown as ShownManagedDocument;
+  const kind = shown.document.kind;
+  const refusal = proposalRefusal({ settled, head });
+  const draftReason = refusal ? { disabledReason: refusal } : {};
+  const offers: ItemActionOffers = {
+    "copy-link": { run: () => void copyDocumentLink(full.document) },
+    access: { run: () => managedDocumentActions.openDialog("access") },
+    // DG-190: History, Published versions and Used in open the Details panel on their tab.
+    publications: { run: () => showDetails(full.document, "published") },
+  };
+  // Rename and Replace content follow whether the text may be edited here. Replace content also
+  // needs the open text to be changeable now: not in the visual lens or mid-switch, not on a
+  // drilled-into part (where `setText` would write nothing), so it is hidden there.
+  if (permissions.edit) {
+    offers.rename = {
+      run: () =>
+        openAction({
+          ...documentRequests.rename(full.document),
+          onClosed: () => focusFileMenu(),
+        }),
+    };
+    if (textChangeable)
+      offers["replace-content"] = {
+        run: () => void startReplaceContent(full.document),
+      };
+    // DG-201: a document's counterpart, offered for kind "doc" only (`ITEM_ACTIONS`).
+    offers["replace-markdown"] = {
+      run: () => void startReplaceFromMarkdown(full.document),
+    };
+  }
+  // "Export YAML" saves the diagram store's text; a Markdown document keeps none there.
+  if (barControls(kind).export)
+    offers.export = { run: () => exportCurrentYaml() };
+  // Owner request 2026-10-19: a text document's fields to fill in open from here, in a window;
+  // DG-199: only when its saved text has a field to fill in. DG-329: a story and a document always,
+  // and a diagram: Properties is where their Design or Theme lives.
+  if (
+    kind === "story" ||
+    kind === "doc" ||
+    kind === "diagram" ||
+    (kind &&
+      kind !== "image" &&
+      kind !== "project" &&
+      kind !== "product" &&
+      kind !== "theme" &&
+      kind !== "document-design" &&
+      heldAsPlainText(kind) &&
+      findPlaceholders(head.yaml).length > 0)
+  )
+    offers.properties = {
+      run: () => managedDocumentActions.openDialog("properties"),
+    };
+  if (permissions.history)
+    offers.history = { run: () => showDetails(full.document, "versions") };
+  // DG-327: a new theme's draft (a theme in the person's own Personal area, not a copy) goes to
+  // Design › Themes for review and is never published in place (the server refuses that): its one
+  // proposal entry is Suggest changes…, which proposes it into Themes.
+  const newTheme = isNewThemeDraft(shown.document, place.inPersonal);
+  // Suggest changes (Publish… for an approver), Publish to Public and Copy to Personal go through
+  // the one action host (DG-153), naming the document they act on.
+  if (newTheme) {
+    if (permissions.publish)
+      offers.submit = {
+        label: PUBLISH_COPY.propose,
+        run: () =>
+          openAction({
+            kind: "publish",
+            document: full.document,
+            head: full.head,
+          }),
+        ...draftReason,
+      };
+  } else if (permissions.submit)
+    offers.submit = {
+      label: proposeCopy(approve).menu,
+      run: () =>
+        openAction({
+          kind: "submit",
+          document: full.document,
+          head: full.head,
+        }),
+      ...draftReason,
+    };
+  // DG-315: a reader's Suggest changes… makes their copy and opens it to edit.
+  else if (place.suggest)
+    offers.submit = {
+      dialog: false,
+      run: () =>
+        openAction({ kind: "copy", document: full.document, suggest: true }),
+    };
+  if (permissions.publish && !newTheme)
+    offers.publish = {
+      run: () =>
+        openAction({
+          kind: "publish",
+          document: full.document,
+          head: full.head,
+        }),
+      ...draftReason,
+    };
+  // Catalog entries are not indexed for uses; the workspace kinds are (DG-260: a Project too,
+  // DG-256 a Product).
+  if (
+    kind === "diagram" ||
+    kind === "component" ||
+    kind === "doc" ||
+    kind === "image" ||
+    kind === "project" ||
+    kind === "product"
+  )
+    offers["used-in"] = { run: () => showDetails(full.document, "used-in") };
+  if (permissions.copy)
+    offers.copy = {
+      label: copyMenuLabel(place.inPersonal),
+      run: () => openAction({ kind: "copy", document: full.document }),
+    };
+  if (watch !== null) Object.assign(offers, watchOffers(full.document, watch));
+  if (permissions.move)
+    offers.move = { run: () => managedDocumentActions.openDialog("move") };
+  if (permissions.delete)
+    offers.delete = { run: () => managedDocumentActions.openDialog("delete") };
+  return itemActionEntries("title", { kind: kind ?? "diagram" }, offers);
+}
+
+/**
+ * Local imports beside the open file; hosted beside the open document when it is editable for
+ * this session, otherwise (null) into Personal.
+ */
+export function importTargetFolder(
+  shown: Pick<ShownManagedDocument, "permissions"> & {
+    document: Pick<ManagedDocument, "folderId">;
+  },
+): string | null {
+  return shown.permissions.edit ? shown.document.folderId : null;
+}
+
+/** The File menu's items for the managed document at `path` (nothing until it is loaded). */
+export function ManagedFileItems({ path }: { path: string }) {
+  const shown = useShownManagedDocument(path);
+  const session = useManagedSession();
+  const folders = useKnownFolders();
+  const watch = useDocumentWatch(shown?.document.id);
+  const folderId = shown?.document.folderId ?? null;
+  const inPersonal = useManagedNav((s) =>
+    folderId === null ? false : inPersonalTree(s, folderId),
+  );
+  // Redrawn as the lens moves, so Replace content shows exactly while the text may change.
+  useLens((s) => s.target === "technical" && s.position === 0);
+  // These items exist only while their menu is open: Properties gets ready as the menu opens.
+  const shownKind = shown?.document.kind;
+  useEffect(() => prepareProperties(shownKind), [shownKind]);
+  if (!shown) return null;
+  const entries = managedFileMenuEntries(
+    shown,
+    diagramTextChangeable(),
+    approvesOwnProposal(session, shown.document, folders),
+    watch,
+    {
+      inPersonal,
+      suggest: readerSuggests(
+        shown.document,
+        shown.publication === null,
+        shown.permissions.copy,
+        folders,
+      ),
+    },
+  );
+  const reason = shown.permissions.readOnlyReason;
+  return (
+    <>
+      {reason ? (
+        <>
+          <DropdownMenuLabel className="flex max-w-72 items-start gap-2 font-normal text-muted-foreground">
+            <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>{MANAGED_FILE_LABELS.viewOnly(reason)}</span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+        </>
+      ) : null}
+      {entries.map((entry, index) => {
+        const Icon = entry.Icon;
+        const separated =
+          index > 0 && entries[index - 1]!.group !== entry.group;
+        return (
+          <div key={entry.id} className="contents">
+            {separated ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              data-managed-file-entry={entry.id}
+              disabled={entry.disabledReason !== undefined}
+              onSelect={() => entry.run(null)}
+            >
+              <Icon aria-hidden="true" />
+              {entry.disabledReason ? (
+                <span className="flex flex-col">
+                  <span>{entry.label}</span>
+                  <span className="text-meta text-muted-foreground">
+                    {entry.disabledReason}
+                  </span>
+                </span>
+              ) : (
+                entry.label
+              )}
+            </DropdownMenuItem>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** The compact bar's file entries, first in its options menu. */
+export function ManagedDocumentMenuItems({ path }: { path: string }) {
+  return (
+    <>
+      <ManagedFileItems path={path} />
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** The status's short words for the bar; the full sentence is its tooltip. */
+function shortWords(status: SaveStatus): string {
+  switch (status.kind) {
+    case "saved":
+      return MANAGED_FILE_LABELS.saved;
+    case "pending":
+      return MANAGED_FILE_LABELS.pending;
+    case "saving":
+      return MANAGED_FILE_LABELS.saving;
+    default:
+      return MANAGED_FILE_LABELS.notSaved;
+  }
+}
+
+function StatusIcon({ status }: { status: SaveStatus }) {
+  const className = "size-3.5 shrink-0";
+  switch (status.kind) {
+    case "saved":
+      return <Check aria-hidden="true" className={className} />;
+    case "pending":
+      return <CloudUpload aria-hidden="true" className={className} />;
+    case "saving":
+      return (
+        <Loader2
+          aria-hidden="true"
+          className={`${className} motion-safe:animate-spin`}
+        />
+      );
+    default:
+      return <TriangleAlert aria-hidden="true" className={className} />;
+  }
+}
+
+/**
+ * The autosave's state in the bar, like a workspace file's ("Saved", "Saving…", "Not saved").
+ * A document that is not edited here reads "Saved": what is on screen is the server's.
+ */
+export function ManagedSaveState({ path }: { path: string }) {
+  const documentId = useManagedEditing((s) => s.documentId);
+  const status = useManagedEditing((s) => s.status);
+  const shown = useShownManagedDocument(path);
+  const markdown = useHeldMarkdown();
+  const own =
+    shown !== null && documentId === shown.document.id
+      ? status
+      : ({ kind: "saved" } as const);
+  // Progress belongs to Done; only actionable failure states need a separate label. Text with
+  // errors says so in the errors button's list (`InvalidSaveNote`): a label here came and went
+  // as the person typed and pushed the bar into its folded layout (owner report 2026-10-10).
+  if (
+    own.kind === "saved" ||
+    own.kind === "pending" ||
+    own.kind === "saving" ||
+    own.kind === "invalid"
+  )
+    return null;
+  return (
+    <span
+      role="status"
+      data-slot="managed-save-status"
+      data-status={own.kind}
+      title={statusWords(own, markdown)}
+      className="inline-flex items-center gap-1 text-meta text-nowrap text-muted-foreground tabular-nums"
+    >
+      <StatusIcon status={own} />
+      {shortWords(own)}
+      <span className="sr-only">{` ${statusWords(own, markdown)}`}</span>
+    </span>
+  );
+}
+
+/** In the top bar's problem list: why the shown document is not saved, and a download. */
+export function ManagedInvalidNote({ path }: { path: string }) {
+  const shown = useShownManagedDocument(path);
+  if (!shown) return null;
+  return (
+    <InvalidSaveNote
+      documentId={shown.document.id}
+      title={shown.document.title}
+    />
+  );
+}
+
+/**
+ * DG-327: a new theme's draft: a theme in the person's own Personal area that is not a copy of a
+ * published one (no lineage). The File menu proposes it into Design › Themes; the bar marks it.
+ */
+export function isNewThemeDraft(
+  document: Partial<Pick<ManagedDocument, "kind">> & { lineage?: unknown },
+  inPersonal: boolean,
+): boolean {
+  return (
+    document.kind === "theme" &&
+    inPersonal &&
+    (document.lineage ?? null) === null
+  );
+}
+
+/**
+ * DG-327 (critic round 2): the mark of a new theme's draft, the Private draft badge's look. It
+ * says the theme is not in Design › Themes yet, never who may open it (its owner may share it).
+ */
+export function NewThemeDraftBadge() {
+  return (
+    <Badge
+      title={MANAGED_FILE_LABELS.newThemeDraftHint}
+      variant="secondary"
+      data-slot="new-theme-draft-badge"
+    >
+      {MANAGED_FILE_LABELS.newThemeDraft}
+      <span className="sr-only">: {MANAGED_FILE_LABELS.newThemeDraftHint}</span>
+    </Badge>
+  );
+}
+
+/** Private draft and Has problems, beside the document's name. */
+export function ManagedDocumentBadges({ path }: { path: string }) {
+  const shown = useShownManagedDocument(path);
+  const folders = useKnownFolders();
+  const session = useManagedSession();
+  const [copying, setCopying] = useState(false);
+  const folderId = shown?.document.folderId ?? null;
+  const inPersonal = useManagedNav((s) =>
+    folderId === null ? false : inPersonalTree(s, folderId),
+  );
+  if (!shown) return null;
+  const { document, head } = shown;
+  // Owner walk-through 2026-10-19: a document under Public/Templates says it is a template and
+  // offers "Use this template" (a private copy of its publication in Personal).
+  const template = hostedCollectionKind(document, folders) === "template";
+  const copyable = template && canMakeCopy(session, document);
+  return (
+    <span
+      data-slot="managed-document-badges"
+      className="flex items-center gap-1.5"
+    >
+      {template ? (
+        <Badge
+          variant="outline"
+          title={MANAGED_FILE_LABELS.templateHint}
+          data-slot="template-badge"
+        >
+          <LayoutTemplate aria-hidden="true" className="size-3" />
+          {MANAGED_FILE_LABELS.template}
+        </Badge>
+      ) : null}
+      {copyable ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={copying}
+          data-slot="use-template"
+          onClick={() => {
+            setCopying(true);
+            void makeCopy(document).finally(() => setCopying(false));
+          }}
+        >
+          {MANAGED_FILE_LABELS.useTemplate}
+        </Button>
+      ) : null}
+      {document.visibility === "private" ? (
+        <Badge
+          aria-label="Private draft: only you can access this draft"
+          title="Only you can access this draft."
+          variant="secondary"
+        >
+          {MANAGED_FILE_LABELS.private}
+        </Badge>
+      ) : isNewThemeDraft(document, inPersonal) ? (
+        <NewThemeDraftBadge />
+      ) : null}
+      {head.valid ? null : (
+        <Badge variant="warning">{MANAGED_FILE_LABELS.invalid}</Badge>
+      )}
+    </span>
+  );
+}
+
+/** Folder names from the top of the document's tree down to its own folder, as far as known. */
+export function useManagedFolderTrail(path: string): string[] {
+  const shown = useShownManagedDocument(path);
+  const folders = useKnownFolders();
+  if (!shown) return [];
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const trail: string[] = [];
+  let current = byId.get(shown.document.folderId);
+  for (let depth = 0; current && depth < 16; depth += 1) {
+    trail.unshift(current.name);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return trail;
+}

@@ -1,0 +1,21 @@
+{
+  "description": "A continue that closes a loop is written and reported as L-404.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "createConnection",
+      "id": "cn-loop",
+      "from": "s-end",
+      "to": "s-open",
+      "meaning": "continue"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-cycle.after.md",
+  "previews": [
+    "New Continue connection cn-loop from \"Thank you\" (s-end) to \"A minimal mixed story\" (s-open)."
+  ],
+  "newStoryDiagnostics": [
+    "L-404"
+  ],
+  "repeat": "duplicate-id"
+}

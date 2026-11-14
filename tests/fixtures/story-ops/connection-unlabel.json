@@ -1,0 +1,17 @@
+{
+  "description": "Remove a connection's label.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "relabelConnection",
+      "id": "cn-short",
+      "label": null
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-unlabel.after.md",
+  "previews": [
+    "Go to connection cn-short from \"A minimal mixed story\" (s-open) to \"Thank you\" (s-end): the label changes from \"Skip to the summary\" to no label."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

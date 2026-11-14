@@ -1,0 +1,567 @@
+import pg from "pg";
+import { randomUUID } from "node:crypto";
+import { attachRepositories } from "./repositories/index.mjs";
+import { markPolicyWrite } from "./repositories/read-models.mjs";
+import { STORE_SCHEMA } from "./repositories/common.mjs";
+import { measureStatement } from "./request-cost.mjs";
+import { currentCallScope, outsideCallScope } from "./call-scope.mjs";
+import { StoreError, storeError } from "./store-errors.mjs";
+import { postgresPoolOptions } from "./postgres-options.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";
+export { SUPPORTED_SCHEMA_VERSION };
+/**
+ * DG-152: how often one transaction asks for the policy row lock before its 55P03 lock timeout
+ * reaches the caller. Each ask waits up to the lock timeout (2 s by default); between asks a short
+ * random pause lets the readers queued behind a waiting policy change through.
+ */
+export const POLICY_LOCK_ATTEMPTS = 3;
+const POLICY_LOCK_PAUSE_MS = 50;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A lock timeout on the policy row itself: nothing of the callback has run yet. */
+const policyLockTimeout = (error) =>
+  error instanceof StoreError &&
+  error.code === "transaction-retry-required" &&
+  error.stage === "policy-lock" &&
+  error.cause?.code === "55P03";
+/**
+ * DG-332: the read transaction a hosted MCP read call shares
+ * (call-scope.mjs) lives at most as long as the call (which its 11-second
+ * budget ends) and is released once idle for SHARED_READ_IDLE_MS, well inside
+ * the server's idle-in-transaction limit (10 s), so the policy row it holds
+ * shared (FOR SHARE) stays bounded; an exclusive policy writer of this
+ * process releases it at once. Idle gaps are the call's own computation
+ * (a layout) between two reads, normally milliseconds.
+ */
+export const SHARED_READ_IDLE_MS = 2000;
+// The number of statements a transaction's callback started and has not
+// awaited, for the shared read transaction's per-use check.
+const UNSETTLED = Symbol("unsettled statements");
+// Whether a statement of the transaction failed: PostgreSQL then refuses
+// every later statement of it (25P02), so a shared read transaction whose
+// callback caught such a failure is not used again.
+const STATEMENT_FAILED = Symbol("statement failed");
+function boundMs(value) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 60000)
+    throw new StoreError("invalid-input");
+  return value;
+}
+export function createPostgresStore(options = {}) {
+  const poolOptions = postgresPoolOptions(options);
+  const pool = poolOptions
+    ? new pg.Pool({ ...poolOptions, application_name: "atlas-managed" })
+    : null;
+  // Pool errors contain infrastructure details; keep them out of logs and readiness DTOs.
+  pool?.on("error", () => {});
+  // DG-337: this store's (this pool's) presence probe answer, once every
+  // probed table is present (`historySchema`); never shared between stores.
+  const storeSchema = {};
+  let closed = false;
+  // `registry` (DG-275): the exclusive policy lock for the catalog registry alone. A registry
+  // transaction may register or release a catalog slot (`tx.registryWrite`) but makes no policy
+  // write (`tx.policyWrite` is refused) and never advances the policy epoch: live registrations
+  // are no authorization fact (the policy reads each revision's own registration snapshot, and a
+  // new revision's namespace is rechecked exactly), so previews and cursors bound to the epoch
+  // stay valid while the catalog converts.
+  // DG-152: a lock timeout while waiting for the policy row is asked again, up to
+  // POLICY_LOCK_ATTEMPTS times. The callback runs only once the lock is held, so nothing ran
+  // and nothing is repeated. A transaction with its own `bounds` chose to fail fast and is not
+  // asked again, nor is one on a closing store.
+  // Production incident 2026-11-07: how many transactions that take the policy row exclusively
+  // (`policyMutation` or `registry`) are waiting for it or holding it in this process, from
+  // their first ask to their commit or last failure. Background work that holds the row shared
+  // for long (the Public catch-up) waits on `exclusiveIdle()` between its transactions, so an
+  // approval or a folder change is never starved by it.
+  let exclusive = 0;
+  const idleWaiters = [];
+  function exclusiveIdle() {
+    return exclusive === 0
+      ? Promise.resolve()
+      : new Promise((resolve) => idleWaiters.push(resolve));
+  }
+  async function run(fn, options = {}) {
+    const exclusiveRun = Boolean(options.policyMutation || options.registry);
+    if (exclusiveRun) {
+      exclusive++;
+      // An exclusive policy writer never waits for a call's shared read.
+      for (const session of liveSessions) retire(session);
+    }
+    let settled = false;
+    const settle = () => {
+      if (!exclusiveRun || settled) return;
+      settled = true;
+      if (--exclusive === 0)
+        for (const resolve of idleWaiters.splice(0)) resolve();
+    };
+    try {
+      return await runExclusiveAware(fn, options, settle);
+    } finally {
+      settle();
+    }
+  }
+  async function runExclusiveAware(fn, options, settle) {
+    for (let attempt = 1; ; attempt++) {
+      const after = [];
+      let value;
+      try {
+        value = await once(fn, options, after);
+      } catch (error) {
+        if (
+          !policyLockTimeout(error) ||
+          options.bounds ||
+          closed ||
+          attempt >= POLICY_LOCK_ATTEMPTS
+        )
+          throw error;
+        await pause(Math.random() * POLICY_LOCK_PAUSE_MS * attempt);
+        continue;
+      }
+      // Committed: the policy row is free again before the after-commit work runs.
+      settle();
+      // Work registered with `tx.afterCommit` runs once the transaction has
+      // committed and its client is released, in registration order. It
+      // never fails the committed transaction: each callback owns its errors.
+      // They belong to the committed write, not to the call that wrote it,
+      // so a timed-out call's abort never cuts their reads (call-scope.mjs).
+      for (const callback of after)
+        try {
+          await outsideCallScope(() => callback());
+        } catch {
+          // Deliberately ignored; the callback logs its own failure.
+        }
+      return value;
+    }
+  }
+  async function once(
+    fn,
+    { readOnly = false, policyMutation = false, registry = false, bounds } = {},
+    after = [],
+  ) {
+    if (!pool || closed) throw new StoreError("store-unavailable");
+    // DG-332: the read transactions of a hosted MCP call whose answer timed
+    // out send no further statement (only their ROLLBACK), so the abandoned
+    // work stops and frees its request's slots. Writes are never cut.
+    const scope = readOnly ? currentCallScope() : undefined;
+    if (scope?.signal.aborted) throw new StoreError("transaction-closed");
+    let client;
+    let active = true;
+    let terminal = false;
+    let changed = false;
+    let pending = 0;
+    let discard = false;
+    let statementFailed = false;
+    const events = [];
+    // DG-339: a change in this transaction may let a reader see a document
+    // they could not see before (a new publication); see `markAccess`.
+    let accessMark = false;
+    // A checked-out client that loses its connection emits "error"; unhandled, that
+    // ends the process. The pending query still rejects, so only mark it for discard.
+    const onClientError = () => {
+      discard = true;
+    };
+    // The step a failure happened in, kept on the mapped StoreError for the
+    // request-failed log (DG-61): a lock wait at "policy-lock" differs from
+    // one on a row inside the callback.
+    let stage = "connect";
+    // Every statement of this transaction, counted for the request's log line
+    // (DG-336). Waiting for a pool connection is no statement.
+    const send = (...statement) =>
+      scope?.signal.aborted && statement[0] !== "ROLLBACK"
+        ? Promise.reject(new StoreError("transaction-closed"))
+        : measureStatement(() => client.query(...statement)).catch((error) => {
+            statementFailed = true;
+            throw error;
+          });
+    // DG-332: a connection held by an idle shared read of a call is the
+    // first to go back when the pool has none left to give or requests are
+    // already waiting for one.
+    if (liveSessions.size && poolNeedsConnection())
+      for (const session of liveSessions) if (!session.busy) retire(session);
+    try {
+      client = await pool.connect();
+      client.on("error", onClientError);
+      stage = "begin";
+      await send("BEGIN");
+      // Tighter waits for this one transaction (DG-205 view writes), set
+      // before the policy lock so every wait in it is bounded.
+      if (bounds) {
+        stage = "bounds";
+        await send(
+          "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$2,true)",
+          [`${boundMs(bounds.lockMs)}ms`, `${boundMs(bounds.statementMs)}ms`],
+        );
+      }
+      stage = "policy-lock";
+      const policy = (
+        await send(
+          `SELECT epoch FROM policy_state WHERE singleton=true FOR ${policyMutation || registry ? "UPDATE" : "SHARE"}`,
+        )
+      ).rows[0];
+      if (!policy) throw new StoreError("store-unavailable");
+      const guard = () => {
+        if (!active || terminal) throw new StoreError("transaction-closed");
+      };
+      const tx = attachRepositories({
+        [UNSETTLED]: () => pending,
+        [STATEMENT_FAILED]: () => statementFailed,
+        policyEpoch: policy.epoch,
+        [STORE_SCHEMA]: storeSchema,
+        write() {
+          guard();
+          if (readOnly) throw new StoreError("read-only-transaction");
+        },
+        policyWrite() {
+          this.write();
+          if (!policyMutation) throw new StoreError("policy-lock-required");
+          // DG-342: every later write of this transaction drops every
+          // shared read (read-models.mjs, `dropShared`).
+          markPolicyWrite(this);
+        },
+        registryWrite() {
+          this.write();
+          if (!policyMutation && !registry)
+            throw new StoreError("policy-lock-required");
+        },
+        enqueue(event) {
+          guard();
+          events.push({ ...event, id: randomUUID() });
+        },
+        // DG-339 (event time): records a tenant-wide access mark at the
+        // outbox step, at the clock value before this transaction's own
+        // events, so the change stream withholds every earlier event from
+        // every reader (event-services.mjs, `listVisible`). A policy epoch
+        // advance writes its own mark (migration 087); this is for a change
+        // that widens access without one.
+        markAccess() {
+          this.write();
+          accessMark = true;
+        },
+        // Owner decision 2026-11-04 (Public auto-publish): `callback` runs
+        // after this transaction commits, in its own transactions. A read,
+        // a rollback or a dry run never runs it.
+        afterCommit(callback) {
+          guard();
+          if (typeof callback !== "function")
+            throw new StoreError("invalid-input");
+          if (!readOnly) after.push(callback);
+        },
+        // A dry run's last step before it rolls back: the deferred constraint triggers that
+        // COMMIT would fire run now, so the dry run fails exactly where the save would.
+        async checkDeferredConstraints() {
+          guard();
+          pending++;
+          try {
+            await send("SET CONSTRAINTS ALL IMMEDIATE");
+          } finally {
+            pending--;
+          }
+        },
+        async query(sql, values = []) {
+          guard();
+          if (
+            typeof sql !== "string" ||
+            !/^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\b/i.test(sql)
+          )
+            throw new StoreError("invalid-input");
+          // Internal raw SQL is still subject to mode. Read callbacks cannot commit DML.
+          let result;
+          pending++;
+          try {
+            // Extended protocol makes PostgreSQL parse exactly one statement even
+            // with no values. Comments or trailing transaction control cannot
+            // escape this checked-out client's transaction boundary.
+            result = await send({
+              text: sql,
+              values,
+              queryMode: "extended",
+            });
+          } finally {
+            pending--;
+          }
+          if (
+            ["INSERT", "UPDATE", "DELETE"].includes(result.command) &&
+            result.rowCount > 0
+          ) {
+            if (readOnly) throw new StoreError("read-only-transaction");
+            changed = true;
+          }
+          return result;
+        },
+      });
+      stage = "callback";
+      const value = await fn(tx);
+      terminal = true;
+      if (pending) throw new StoreError("transaction-unawaited-query");
+      if (readOnly) {
+        stage = "rollback";
+        await send("ROLLBACK");
+        return value;
+      }
+      stage = "policy-epoch";
+      if (policyMutation && changed)
+        await send(
+          "UPDATE policy_state SET epoch=epoch+1 WHERE singleton=true",
+        );
+      // Final lock only after every domain/audit write. No callback/repository may run after it.
+      terminal = true;
+      stage = "outbox";
+      if (events.length) {
+        // DG-342: the clock moves and every event is written in one
+        // statement; the events take the clock's last `events.length`
+        // sequence numbers in enqueue order. DG-339: an access mark rides in
+        // the same statement, at the clock value before those events.
+        const written = await send(
+          `WITH c AS (UPDATE event_clock SET sequence=sequence+$1 WHERE singleton=true RETURNING sequence)${accessMark ? ", m AS (INSERT INTO access_marks(clock_sequence) SELECT c.sequence-$1 FROM c)" : ""} INSERT INTO event_outbox(sequence,id,type,resource_id,request_id) SELECT c.sequence-$1+e.n,e.id,e.type,e.resource_id,e.request_id FROM c CROSS JOIN unnest($2::uuid[],$3::text[],$4::uuid[],$5::text[]) WITH ORDINALITY AS e(id,type,resource_id,request_id,n) RETURNING sequence`,
+          [
+            events.length,
+            events.map((event) => event.id),
+            events.map((event) => event.type),
+            events.map((event) => event.resourceId ?? null),
+            events.map((event) => event.requestId),
+          ],
+        );
+        if (written.rowCount !== events.length)
+          throw new Error("event outbox write incomplete");
+      } else if (accessMark) {
+        const marked = await send(
+          "WITH c AS (UPDATE event_clock SET sequence=sequence WHERE singleton=true RETURNING sequence) INSERT INTO access_marks(clock_sequence) SELECT c.sequence FROM c",
+        );
+        if (marked.rowCount !== 1)
+          throw new Error("access mark write incomplete");
+      }
+      stage = "commit";
+      await send("COMMIT");
+      return value;
+    } catch (error) {
+      terminal = true;
+      if (client)
+        try {
+          await send("ROLLBACK");
+        } catch {
+          discard = true;
+        }
+      throw storeError(error, stage);
+    } finally {
+      active = false;
+      client?.off("error", onClientError);
+      client?.release(discard);
+    }
+  }
+  // DG-332: the shared read transaction of each open hosted MCP read call
+  // (call-scope.mjs). The call's sequential reads use it one at a time; a
+  // read that finds it in use, or with `bounds`, gets its own transaction as
+  // before. It is released when the call ends or is aborted, when it is idle
+  // (SHARED_READ_IDLE_MS), after a failed use or a use in which a statement
+  // failed, when the call writes (`transaction`), when an exclusive policy
+  // writer of this process asks, and whenever the pool needs its connection:
+  // at the end of each use, and before it is used again, while other
+  // requests wait for a connection (`waitingCount`), and when a new
+  // transaction finds the pool full. A read transaction runs at READ COMMITTED, so each of
+  // its statements sees what a new transaction would; what it shares beyond
+  // a statement (the read models' per-transaction answers) rests on its
+  // policy lock, which it holds until it is released, exactly as each of the
+  // separate transactions held it.
+  const callSessions = new WeakMap();
+  const liveSessions = new Set();
+  // Whether a connection should go back to the pool: requests are waiting
+  // for one (pg-pool's queue), or none is idle and no more may be opened.
+  function poolNeedsConnection() {
+    return (
+      pool.waitingCount > 0 ||
+      (pool.idleCount === 0 && pool.totalCount >= pool.options.max)
+    );
+  }
+  function retire(session) {
+    session.retired = true;
+    if (callSessions.get(session.scope) === session)
+      callSessions.delete(session.scope);
+    if (session.busy) return session.done;
+    clearTimeout(session.timer);
+    liveSessions.delete(session);
+    session.release();
+    return session.done;
+  }
+  function openSession(scope) {
+    let release, opened;
+    const released = new Promise((resolve) => (release = resolve));
+    const ready = new Promise(
+      (resolve, reject) => (opened = { resolve, reject }),
+    );
+    // Nobody may wait on a failed open but its first user.
+    ready.catch(() => {});
+    const session = {
+      scope,
+      ready,
+      release,
+      busy: false,
+      retired: false,
+      timer: undefined,
+    };
+    session.done = run(
+      async (tx) => {
+        opened.resolve(tx);
+        await released;
+      },
+      { readOnly: true },
+    ).then(
+      () => {},
+      (error) => {
+        opened.reject(error);
+        retire(session);
+      },
+    );
+    callSessions.set(scope, session);
+    liveSessions.add(session);
+    scope.onEnd(() => retire(session));
+    return session;
+  }
+  async function readShared(session, fn) {
+    session.busy = true;
+    clearTimeout(session.timer);
+    let failed = false;
+    let statementFailed = false;
+    try {
+      const tx = await session.ready;
+      let value;
+      try {
+        value = await fn(tx);
+      } catch (error) {
+        throw storeError(error, "callback");
+      } finally {
+        statementFailed = tx[STATEMENT_FAILED]();
+      }
+      if (tx[UNSETTLED]()) throw new StoreError("transaction-unawaited-query");
+      return value;
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      session.busy = false;
+      if (
+        failed ||
+        statementFailed ||
+        session.retired ||
+        !session.scope.shares ||
+        exclusive > 0 ||
+        pool.waitingCount > 0
+      ) {
+        const done = retire(session);
+        // A failed use rolls back before its error reaches the caller, as
+        // its own transaction would have.
+        if (failed) await done;
+      } else {
+        session.timer = setTimeout(() => retire(session), SHARED_READ_IDLE_MS);
+        session.timer.unref?.();
+      }
+    }
+  }
+  function sharedRead(fn) {
+    const scope = currentCallScope();
+    if (!scope?.shares || exclusive > 0 || !pool || closed) return null;
+    let session = callSessions.get(scope);
+    if (session?.busy) return null;
+    // Requests wait for a connection: the idle shared read gives its own
+    // back, and this read takes its turn in its own transaction.
+    if (pool.waitingCount > 0) {
+      if (session && !session.retired) retire(session);
+      return null;
+    }
+    if (!session || session.retired) session = openSession(scope);
+    return readShared(session, fn);
+  }
+  // A readiness request's statements count like a transaction's (DG-336).
+  const probe = (sql) => measureStatement(() => pool.query(sql));
+  return {
+    async ready() {
+      if (!pool || closed) return false;
+      try {
+        await probe(
+          "SELECT d.version,r.source_bytes,r.content_hash,s.token_hash,f.policy_revision,f.personal_owner_id FROM documents d JOIN revisions r ON r.id=d.head_revision_id CROSS JOIN sessions s CROSS JOIN folders f LIMIT 0",
+        );
+        await probe(
+          "SELECT p.creation_xid,p.decision_comment,m.submitted_title,pub.title FROM proposals p CROSS JOIN proposal_display_metadata m CROSS JOIN publication_display_metadata pub LIMIT 0",
+        );
+        await probe(
+          "SELECT tenant_id,actor_id,session_id,proof_digest,expires_at FROM move_previews LIMIT 0",
+        );
+        await probe(
+          "SELECT proposal_id,proposal_version,approver_id FROM review_approval_receipts LIMIT 0",
+        );
+        await probe(
+          "SELECT s.admin_version,s.atlas_administrator,s.suspended_at,s.last_sign_in_at,g.subject_id,g.revoked_at FROM subjects s CROSS JOIN administrator_grants g LIMIT 0",
+        );
+        await probe(
+          "SELECT id,subject_id,secret_hash,expires_at,last_used_at,revoked_at,version,eligibility_checked_at,eligibility_identity_version,eligibility_group_ids FROM api_keys LIMIT 0",
+        );
+        // Schema 10's triggers run with the runtime role's rights: every
+        // suspension, forced sign-out and recorded loss of eligibility
+        // updates api_keys, and every move preview reads it. Each privilege
+        // is checked on its own; a comma list would accept any one of them.
+        const keyGrant = await probe(
+          "SELECT has_table_privilege(current_user,'public.api_keys','SELECT') AND has_table_privilege(current_user,'public.api_keys','INSERT') AND has_table_privilege(current_user,'public.api_keys','UPDATE') AS granted",
+        );
+        if (keyGrant.rows[0]?.granted !== true) return false;
+        // Schema 38: held directory tokens are read, stored and deleted,
+        // and its triggers delete them on every suspension, forced sign-out
+        // and recorded loss of eligibility with the runtime role's rights.
+        const heldGrant = await probe(
+          "SELECT has_table_privilege(current_user,'public.held_directory_tokens','SELECT') AND has_table_privilege(current_user,'public.held_directory_tokens','INSERT') AND has_table_privilege(current_user,'public.held_directory_tokens','DELETE') AND has_column_privilege(current_user,'public.held_directory_tokens','sealed','UPDATE') AS granted",
+        );
+        if (heldGrant.rows[0]?.granted !== true) return false;
+        const coverage = await probe(
+          "SELECT EXISTS(SELECT 1 FROM documents d LEFT JOIN document_manifest_seals s ON s.document_id=d.id WHERE s.document_id IS NULL) OR EXISTS(SELECT 1 FROM revisions r LEFT JOIN revision_manifest_seals s ON s.revision_id=r.id WHERE s.revision_id IS NULL) OR EXISTS(SELECT 1 FROM proposals p LEFT JOIN proposal_manifest_seals s ON s.proposal_id=p.id LEFT JOIN proposal_display_metadata m ON m.proposal_id=p.id WHERE s.proposal_id IS NULL OR m.proposal_id IS NULL) OR EXISTS(SELECT 1 FROM publications p LEFT JOIN publication_manifest_seals s ON s.publication_id=p.id LEFT JOIN publication_display_metadata m ON m.publication_id=p.id WHERE s.publication_id IS NULL OR m.publication_id IS NULL) AS missing",
+        );
+        if (coverage.rows[0]?.missing) return false;
+        const result = await probe(
+          "SELECT (SELECT count(*) FROM schema_migrations) AS count,(SELECT max(version) FROM schema_migrations) AS version,(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence",
+        );
+        return (
+          result.rows[0]?.version === SUPPORTED_SCHEMA_VERSION &&
+          result.rows[0]?.count === String(SUPPORTED_SCHEMA_VERSION) &&
+          result.rows[0]?.epoch != null &&
+          result.rows[0]?.sequence != null
+        );
+      } catch {
+        return false;
+      }
+    },
+    /**
+     * `bounds`, optional: `{ lockMs, statementMs }` (each 1 to 60000) replace
+     * the pool's lock and statement timeouts for this transaction only,
+     * from its first statement on (`read` too: DG-216's comment search).
+     */
+    read(fn, { bounds } = {}) {
+      if (!bounds) {
+        const shared = sharedRead(fn);
+        if (shared) return shared;
+      }
+      return run(fn, { readOnly: true, bounds });
+    },
+    async transaction(
+      fn,
+      { policyMutation = false, registry = false, bounds } = {},
+    ) {
+      // A call that writes first ends its shared read: its policy lock would
+      // hold off the write's own exclusive one, and the write's reads must
+      // not answer from before it.
+      const scope = currentCallScope();
+      const session = scope && callSessions.get(scope);
+      // (A write inside the shared read's own callback cannot wait for it;
+      // the shared read then ends after that callback.)
+      if (session) {
+        const done = retire(session);
+        if (!session.busy) await done;
+      }
+      return run(fn, { policyMutation, registry, bounds });
+    },
+    /**
+     * Resolves once no transaction of this process waits for or holds the
+     * policy row exclusively (production incident 2026-11-07). Background
+     * work calls it between its transactions to let such writers go first.
+     */
+    exclusiveIdle,
+    async close() {
+      closed = true;
+      await pool?.end();
+    },
+  };
+}

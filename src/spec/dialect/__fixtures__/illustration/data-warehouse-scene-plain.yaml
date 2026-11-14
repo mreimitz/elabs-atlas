@@ -1,0 +1,56 @@
+diagram: "2"
+kind: illustration
+projection: iso
+title: A warehouse on one floor
+description: Sources feed the warehouse through a pipe, a lake loads it, and a dashboard card floats in front. The file asks for a plinth under the scene.
+scene:
+  plinth: true
+elements:
+  - id: sources
+    type: block
+    at: [0, 0, 0]
+    size: [2, 2]
+    height: 2
+    rounded: true
+    details:
+      top:
+        - { led: [20, 20] }
+      left:
+        - { grille: [8, 8, 40, 12], pitch: 4 }
+        - { led: [56, 8] }
+  - id: warehouse
+    type: block
+    at: [5, 0, 0]
+    size: [3, 3]
+    height: 3
+    emphasis: subject
+    details:
+      left:
+        - { text: [8, 8, 48], lines: 3 }
+        - { bars: [8, 26, 40, 16], values: [0.3, 0.6, 0.9, 0.5], accent: 2 }
+      right:
+        - { ports: [10, 36], count: 4, pitch: 12 }
+  - id: feed
+    type: pipe
+    path: [[2, 1, 1], [5, 1, 1]]
+  - { id: lake, type: cone, at: [1, 5, 0], radius: 1, top: 0, height: 4 }
+  - id: dashboard
+    type: panel
+    at: [12, 4, 0]
+    size: [3, 4]
+    facing: left
+    lift: 1
+    details:
+      - { text: [8, 8, 60], lines: 2, accent: true }
+      - { spark: [8, 28, 72, 20], accent: true }
+  - { id: warehouse-name, type: label, text: Warehouse, anchor: middle, at: [9, 4, 0], for: warehouse }
+arrows:
+  - lake -> warehouse: loads
+story:
+  steps:
+    - title: Sources
+      targets: [sources, feed]
+    - title: Warehouse
+      targets: [warehouse]
+    - title: Dashboard
+      targets: [dashboard]

@@ -1,0 +1,95 @@
+/**
+ * A folder as a drop target (owner report 2026-10-07; DG-153): the sidebar tree's folder rows
+ * and the explorer's folder tiles and rows use this one hook, so both give the same feedback and
+ * hand a drop to the same `actions.drop` (`folder-actions.ts`: the move preview decides, and a
+ * move that widens access opens the Move dialog through the one action host).
+ */
+import { useState, type DragEvent } from "react";
+import {
+  MANAGED_DRAG_TYPE,
+  currentDrag,
+  decodeDrag,
+  dropAllowed,
+  type DragItem,
+} from "./drop-move";
+import type { FolderActions } from "./folder-actions";
+import type { ManagedFolder } from "./guards";
+import { useKnownFolders } from "./store";
+
+/** Local mode's drop highlight (`workspace-tree.tsx`). */
+export const DROP_HIGHLIGHT =
+  "bg-sidebar-accent text-sidebar-accent-foreground";
+
+/**
+ * Whether a folder target takes a dragged item (`useFolderDrop`'s rule, kept pure so tests pin
+ * the runtime path): `null` takes nothing; no item (a drag that did not start in this page, whose
+ * `currentDrag()` is null) is not taken; otherwise never onto itself, its own subtree or where
+ * it already is (`dropAllowed`).
+ */
+export function folderDropAccepts(
+  folder: ManagedFolder | null,
+  item: DragItem | null,
+  known: readonly ManagedFolder[],
+): boolean {
+  return (
+    folder !== null && item !== null && dropAllowed(item, folder.id, known)
+  );
+}
+
+/**
+ * The item a drop acts on: the in-page drag (`currentDrag()`), and only when the payload the
+ * browser hands over names the same row. Any window can set our custom drag type with any id and
+ * name, so a payload alone is never trusted; with no in-page drag, or a payload for another row,
+ * nothing is dropped. `dragend` (which clears the in-page drag) fires after `drop`.
+ */
+export function droppedItem(
+  current: DragItem | null,
+  payload: DragItem | null,
+): DragItem | null {
+  return current &&
+    payload &&
+    current.id === payload.id &&
+    current.kind === payload.kind
+    ? current
+    : null;
+}
+
+/**
+ * A folder row as a drop target, like local mode's tree folders: it highlights while a row that
+ * could go here is over it, and a drop hands that row to `actions.drop`. A drop onto itself, a
+ * descendant or the row's current parent is ignored, as is a drag that did not start in this
+ * page; `null` accepts nothing.
+ */
+export function useFolderDrop(
+  folder: ManagedFolder | null,
+  actions: FolderActions,
+) {
+  const known = useKnownFolders();
+  const [dropping, setDropping] = useState(false);
+  const accepts = (item: DragItem | null) =>
+    Boolean(actions.drop) && folderDropAccepts(folder, item, known);
+  const dropProps = {
+    onDragOver(event: DragEvent<HTMLElement>) {
+      if (!event.dataTransfer.types.includes(MANAGED_DRAG_TYPE)) return;
+      if (!accepts(currentDrag())) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setDropping(true);
+    },
+    onDragLeave() {
+      setDropping(false);
+    },
+    onDrop(event: DragEvent<HTMLElement>) {
+      setDropping(false);
+      const item = droppedItem(
+        currentDrag(),
+        decodeDrag(event.dataTransfer.getData(MANAGED_DRAG_TYPE)),
+      );
+      if (!item) return;
+      event.preventDefault();
+      if (!accepts(item)) return;
+      if (folder) actions.drop?.(item, folder, event.currentTarget);
+    },
+  };
+  return { dropping, dropProps };
+}

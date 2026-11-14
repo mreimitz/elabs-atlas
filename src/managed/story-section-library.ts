@@ -1,0 +1,457 @@
+/**
+ * The hosted page's reads behind the story studio's reusable sections (`SectionLibrary`,
+ * `src/story-studio/section-model.ts`) and its Atlas assets (the chooser's `findAssets`). Every
+ * read is an existing permissioned route, so the server alone decides who may read what:
+ *
+ * - The picker lists the sections of the published stories the person may read: the library
+ *   (`GET /api/v1/library`) narrowed to stories, each read through its current publication
+ *   (`GET /api/v1/documents/{id}/published`). No route lists sections, so this costs one read per
+ *   story; `MAX_LISTED_STORIES` bounds it and each story is read once per open story. A query also
+ *   asks the hosted search (`GET /api/v1/search`), whose index holds section titles, so it reaches
+ *   a section in any story the person may read; another `MAX_LISTED_STORIES` bounds those reads.
+ *   Either bound answers `cut`, and the picker says so.
+ * - A linked instance's state comes from the story's session manifest
+ *   (`GET /api/v1/stories/{id}/manifest?view=revision-live`, handed in through `update`), which
+ *   tells a restricted source from a withdrawn one and leaks nothing of either. Its title and
+ *   scenes come from the source's text, read like the picker's; a source the person edits but
+ *   never published is read through its head revision (the draft the manifest's revision views
+ *   follow). A link the manifest does not know yet (an instance added since the last save) is
+ *   only what those reads answer.
+ */
+import { parsePresentation } from "../../server/managed/story-source.mjs";
+import { normalizeText, queryWords } from "../spec/search-fields";
+import type { ManagedClient } from "./client";
+import type { DocumentKind, SubjectDisplay } from "./guards";
+import type { StoryManifest } from "../story-player/manifest";
+import type { ChooserAsset } from "../story-studio/studio-chooser";
+import type {
+  ReusableSectionEntry,
+  SectionFindings,
+  SectionLibrary,
+  SectionSourceState,
+} from "../story-studio/section-model";
+import { readStudio } from "../story-studio/studio-model";
+import { searchHosted, searchText } from "./full-text-search";
+
+export type StudioReads = Pick<
+  ManagedClient,
+  | "listLibrary"
+  | "listDocuments"
+  | "searchDocuments"
+  | "getPublishedDocument"
+  | "getDocument"
+  | "getRevision"
+>;
+
+/** The most library pages and published stories one picker list reads. */
+const LIST_PAGES = 3;
+const LIST_LIMIT = 50;
+export const MAX_LISTED_STORIES = 12;
+const READ_AT_ONCE = 4;
+/** How the section picker orders what it lists: by title, numbers in order, case ignored (P6). */
+const SECTION_ORDER = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+const LISTING_MS = 30_000;
+
+/** An Atlas document's own page, opened in a new tab by the links that take it. */
+export const documentHref = (documentId: string) => `#m/doc/${documentId}`;
+
+const WS_REF =
+  /^ws\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#(.+))?$/;
+
+/** The document and part an Atlas reference names, or null for any other text. */
+export function parseWorkspaceRef(
+  ref: string,
+): { documentId: string; part: string | null } | null {
+  const match = WS_REF.exec(ref);
+  return match ? { documentId: match[1]!, part: match[2] ?? null } : null;
+}
+
+const personOf = (owner: SubjectDisplay | undefined) =>
+  owner ? { subjectId: owner.id, name: owner.displayName } : undefined;
+
+/** A story's sections other stories may link: its own, with their interface and scenes. */
+export function sectionEntriesOf(
+  documentId: string,
+  text: string,
+  owner?: SubjectDisplay,
+): ReusableSectionEntry[] {
+  // Read as the studio reads a story, so slide scenes are scenes too.
+  const story = readStudio(text).story;
+  if (!story) return [];
+  const slides = parsePresentation(text).slides;
+  const person = personOf(owner);
+  return story.sections.flatMap((section): ReusableSectionEntry[] => {
+    if (section.kind !== "owned") return [];
+    const scenes = section.scenes.flatMap((id) =>
+      story.scenes.filter((scene) => scene.id === id),
+    );
+    if (!scenes.length) return [];
+    return [
+      {
+        link: `ws/${documentId}#${section.id}`,
+        access: "available",
+        title: section.title ?? "",
+        ...(section.purpose ? { purpose: section.purpose } : {}),
+        ...(person ? { owner: person } : {}),
+        ...(section.estimate ? { estimate: section.estimate } : {}),
+        ...(section.audience ? { audience: section.audience } : {}),
+        exits: section.exits.map((exit) => exit.name),
+        inputs: (section.inputSchema ?? []).map((input) => ({
+          name: input.name,
+          type: input.type,
+          ...(input.label ? { label: input.label } : {}),
+          ...(input.required ? { required: true } : {}),
+        })),
+        scenes,
+        slides,
+      },
+    ];
+  });
+}
+
+/** The stories the unsearched picker reads, and whether there were more than it reads. */
+interface ListedStories {
+  ids: readonly string[];
+  cut: boolean;
+}
+
+/** One source story as this person may read it. */
+type SourceRead =
+  | {
+      state: "read";
+      text: string;
+      title: string;
+      entries: readonly ReusableSectionEntry[];
+      /** Read through a current publication; a head draft is read only for its own link. */
+      published: boolean;
+    }
+  | { state: "refused" };
+
+const isMissing = (error: unknown) =>
+  (error as { status?: unknown } | null)?.status === 404;
+
+/** A manifest placeholder's status for an instance as the section state it shows. */
+function stateOfStatus(status: string): SectionSourceState | null {
+  if (status === "ok") return null;
+  // A withdrawn or missing source shows nothing, a section the person cannot read names nothing.
+  return status === "withdrawn" || status === "missing"
+    ? { state: "unavailable" }
+    : { state: "restricted" };
+}
+
+export interface HostedSectionLibrary extends SectionLibrary {
+  /** The current text and the head revision's manifest, or null while it is not known. */
+  update(text: string, manifest: StoryManifest | null): void;
+  /** A source whose read has not answered yet: the card and panel wait instead of guessing. */
+  pending(link: string): boolean;
+}
+
+/**
+ * The library of one open story. `onChange` fires when a read settles, because `sourceOf` is
+ * synchronous: the studio asks again and now finds the answer.
+ */
+export function createHostedSectionLibrary({
+  storyId,
+  reads,
+  onChange,
+}: {
+  storyId: string;
+  reads: StudioReads;
+  onChange(): void;
+}): HostedSectionLibrary {
+  const sources = new Map<string, Promise<SourceRead>>();
+  const settled = new Map<string, SourceRead>();
+  let statuses = new Map<string, string>();
+  let listing: { at: number; stories: Promise<ListedStories> } | null = null;
+
+  const readText = async (
+    documentId: string,
+  ): Promise<{
+    text: string;
+    title: string;
+    owner?: SubjectDisplay;
+    published: boolean;
+  }> => {
+    try {
+      const published = await reads.getPublishedDocument(documentId);
+      return {
+        text: published.snapshot.root.yaml,
+        title: published.document.title,
+        owner: published.document.owner,
+        published: true,
+      };
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+    const { value: document } = await reads.getDocument(documentId);
+    const head = await reads.getRevision(documentId, document.headRevisionId);
+    return {
+      text: head.yaml,
+      title: document.title,
+      owner: document.owner,
+      published: false,
+    };
+  };
+
+  const readSource = (documentId: string): Promise<SourceRead> => {
+    const known = sources.get(documentId);
+    if (known) return known;
+    const read = readText(documentId)
+      .then(({ text, title, owner, published }): SourceRead => ({
+        state: "read",
+        text,
+        title,
+        published,
+        entries: sectionEntriesOf(documentId, text, owner),
+      }))
+      .catch((error: unknown): SourceRead => {
+        // A failure that is not a refusal is asked again; a 404 stays this session's answer.
+        if (!isMissing(error)) sources.delete(documentId);
+        return { state: "refused" };
+      })
+      .then((answer) => {
+        settled.set(documentId, answer);
+        onChange();
+        return answer;
+      });
+    sources.set(documentId, read);
+    return read;
+  };
+
+  const listedStories = (signal: AbortSignal): Promise<ListedStories> => {
+    if (listing && Date.now() - listing.at < LISTING_MS) return listing.stories;
+    const stories = (async () => {
+      const found: string[] = [];
+      let cursor: string | undefined;
+      let more = false;
+      for (let page = 0; page < LIST_PAGES; page += 1) {
+        const answer = await reads.listLibrary({
+          limit: LIST_LIMIT,
+          cursor,
+          signal,
+        });
+        for (const item of answer.items)
+          if (item.kind === "story" && item.id !== storyId) found.push(item.id);
+        cursor = answer.nextCursor ?? undefined;
+        more = Boolean(cursor);
+        if (!cursor || found.length > MAX_LISTED_STORIES) break;
+      }
+      return {
+        ids: found.slice(0, MAX_LISTED_STORIES),
+        cut: more || found.length > MAX_LISTED_STORIES,
+      };
+    })();
+    listing = { at: Date.now(), stories };
+    stories.catch(() => {
+      listing = null;
+    });
+    return stories;
+  };
+
+  const readInBatches = async (ids: readonly string[]) => {
+    const answers: SourceRead[] = [];
+    for (let at = 0; at < ids.length; at += READ_AT_ONCE)
+      answers.push(
+        ...(await Promise.all(
+          ids.slice(at, at + READ_AT_ONCE).map(readSource),
+        )),
+      );
+    return answers;
+  };
+
+  /** The stories the hosted search finds for a query, read up to the bound. */
+  const storiesFound = async (text: string, signal: AbortSignal) => {
+    const found = await searchHosted(reads, text, signal);
+    const ids = [
+      ...new Set(
+        found.hits
+          .filter((hit) => hit.kind === "story" && hit.id !== storyId)
+          .map((hit) => hit.id),
+      ),
+    ];
+    return {
+      ids: ids.slice(0, MAX_LISTED_STORIES),
+      cut: !found.complete || ids.length > MAX_LISTED_STORIES,
+    };
+  };
+
+  return {
+    async findSections(query, signal): Promise<SectionFindings> {
+      const text = searchText(query);
+      const listed = await listedStories(signal);
+      const searched = text ? await storiesFound(text, signal) : null;
+      const answers = await readInBatches([
+        ...new Set([...(searched?.ids ?? []), ...listed.ids]),
+      ]);
+      signal.throwIfAborted();
+      const words = queryWords(query);
+      const sections = answers.flatMap((answer) =>
+        answer.state === "read" && answer.published
+          ? answer.entries.filter((entry) => {
+              const held = normalizeText(
+                [
+                  entry.title,
+                  entry.purpose,
+                  entry.owner?.name,
+                  answer.title,
+                ].join(" "),
+              );
+              return words.every((word) => held.includes(word));
+            })
+          : [],
+      );
+      // A section's exact name stands first, then names that begin with what was typed: the
+      // words match anywhere, so "Pricing 1" also finds "Pricing 11".
+      const typed = normalizeText(query.trim());
+      const rank = (title: string | undefined) => {
+        const name = normalizeText(title ?? "");
+        return name === typed ? 0 : name.startsWith(typed) ? 1 : 2;
+      };
+      // P6: within a rank the list reads by section title (numbers in order, "2" before "11"),
+      // never in the order the story reads happened to answer.
+      sections.sort(
+        (a, b) =>
+          (typed ? rank(a.title) - rank(b.title) : 0) ||
+          SECTION_ORDER.compare(a.title ?? "", b.title ?? ""),
+      );
+      const cut = searched
+        ? searched.cut
+          ? "search"
+          : null
+        : listed.cut
+          ? "list"
+          : null;
+      return { sections, cut };
+    },
+    sourceOf(link) {
+      const from = statuses.get(link);
+      const refused = from ? stateOfStatus(from) : null;
+      if (refused) return refused;
+      const ref = parseWorkspaceRef(link);
+      if (!ref?.part) return { state: "unavailable" };
+      const read = settled.get(ref.documentId);
+      if (!read) {
+        // Asked during a render: the read starts after it, and `onChange` brings the answer.
+        queueMicrotask(() => void readSource(ref.documentId));
+        return { state: "available", entry: { link, access: "available" } };
+      }
+      if (read.state === "refused") return { state: "restricted" };
+      const entry = read.entries.find((e) => e.link === link);
+      return entry ? { state: "available", entry } : { state: "unavailable" };
+    },
+    sourceHref(link) {
+      const ref = parseWorkspaceRef(link);
+      return ref ? documentHref(ref.documentId) : "";
+    },
+    async readSource(link) {
+      const ref = parseWorkspaceRef(link);
+      const read = ref ? await readSource(ref.documentId) : null;
+      if (read?.state !== "read") throw new Error("The source cannot be read.");
+      return { text: read.text, title: read.title };
+    },
+    update(text, manifest) {
+      const next = new Map<string, string>();
+      const byId = new Map(manifest?.sections.map((s) => [s.id, s.status]));
+      const story = readStudio(text).story;
+      for (const section of story?.sections ?? [])
+        if (section.kind === "linked" && section.link) {
+          const status = section.id ? byId.get(section.id) : null;
+          if (status) next.set(section.link, status);
+          // A card waits while `pending` is true and asks nothing, so the read starts here.
+          const ref = parseWorkspaceRef(section.link);
+          if (ref?.part) void readSource(ref.documentId);
+        }
+      const same =
+        next.size === statuses.size &&
+        [...next].every(([link, status]) => statuses.get(link) === status);
+      statuses = next;
+      if (!same) onChange();
+    },
+    pending(link) {
+      if (statuses.has(link) && stateOfStatus(statuses.get(link)!))
+        return false;
+      const ref = parseWorkspaceRef(link);
+      return Boolean(ref?.part && !settled.has(ref.documentId));
+    },
+  };
+}
+
+/** The document kinds a full-stage scene shows, and the scene type each is shown as. */
+const SCENE_TYPE_OF: Partial<Record<DocumentKind, ChooserAsset["type"]>> = {
+  diagram: "diagram",
+  component: "diagram",
+  doc: "document-excerpt",
+  image: "image",
+};
+
+interface AssetRow {
+  id: string;
+  title: string;
+  kind: DocumentKind;
+  owner?: SubjectDisplay;
+  updatedAt?: string;
+}
+
+/**
+ * The Atlas assets a query finds, every one a document the server let this person read: a typed
+ * query through search, no query the person's own drafts and the published library, newest first.
+ * A person's name comes from the lists that send it; the search sends none, so its rows take the
+ * library's where the same query finds them there.
+ */
+export async function findStudioAssets(
+  reads: StudioReads,
+  query: string,
+  signal: AbortSignal,
+): Promise<ChooserAsset[]> {
+  const text = searchText(query);
+  const rows = new Map<string, AssetRow>();
+  const add = (row: AssetRow) => {
+    const known = rows.get(row.id);
+    rows.set(
+      row.id,
+      known ? { ...row, ...known, owner: known.owner ?? row.owner } : row,
+    );
+  };
+  if (text) {
+    const found = await searchHosted(reads, text, signal, 1);
+    for (const hit of found.hits)
+      add({ id: hit.id, title: hit.title, kind: hit.kind });
+    const library = await reads
+      .listLibrary({ query: text, limit: LIST_LIMIT, signal })
+      .catch(() => null);
+    for (const item of library?.items ?? []) add(item);
+  } else {
+    const lists = await Promise.allSettled([
+      reads.listDocuments({ view: "mine", limit: LIST_LIMIT, signal }),
+      reads.listDocuments({ view: "shared-drafts", limit: LIST_LIMIT, signal }),
+      reads.listLibrary({ limit: LIST_LIMIT, signal }),
+    ]);
+    if (lists.every((list) => list.status === "rejected"))
+      throw (lists[0] as PromiseRejectedResult).reason;
+    for (const list of lists)
+      if (list.status === "fulfilled")
+        for (const item of list.value.items) add(item);
+  }
+  const sorted = text
+    ? [...rows.values()]
+    : [...rows.values()].sort((a, b) =>
+        (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
+      );
+  return sorted.flatMap((row): ChooserAsset[] => {
+    const type = SCENE_TYPE_OF[row.kind];
+    if (!type) return [];
+    const owner = personOf(row.owner);
+    return [
+      {
+        id: row.id,
+        title: row.title,
+        type,
+        access: "available",
+        ...(owner ? { owner } : {}),
+      },
+    ];
+  });
+}

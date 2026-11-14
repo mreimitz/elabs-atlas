@@ -1,0 +1,1498 @@
+# Atlas parts — generic. Vendor-neutral building blocks drawn with Lucide icons.
+# Folders live in catalog/.folders.yaml. Protocols are kind: protocol (drawn as a service node in architecture); on a connection, prefer the
+# edge's own `protocol:` badge and use these when a protocol needs a node or legend entry.
+users:
+  layoutRole: source
+  name: Users
+  icon: lucide/users
+  kind: actor
+  description: People who use the system.
+  tags:
+    - people
+    - team
+    - organization
+    - users
+business-user:
+  layoutRole: consumer
+  name: Business user
+  icon: lucide/user
+  kind: actor
+  description: A person who consumes dashboards, reports and answers to make decisions.
+  tags:
+    - people
+    - consumer
+    - analyst
+    - business
+    - exploration
+data-engineer:
+  layoutRole: source
+  name: Data engineer
+  icon: lucide/workflow
+  kind: actor
+  description: A person who builds and runs data pipelines and models.
+  tags:
+    - people
+    - engineering
+    - data
+    - architecture
+    - design
+    - modeling
+administrator:
+  layoutRole: support
+  name: Administrator
+  icon: lucide/shield
+  kind: actor
+  description: A person who configures, secures and operates the platform.
+  tags:
+    - people
+    - operations
+    - user
+    - administration
+    - roles
+    - configuration
+developer:
+  layoutRole: source
+  name: Developer
+  icon: lucide/code
+  kind: actor
+  description: A person who builds, tests and ships software for the platform.
+  tags:
+    - people
+    - engineering
+    - developer
+    - workstation
+    - code
+    - web
+data-steward:
+  layoutRole: support
+  name: Data steward
+  icon: lucide/list-checks
+  kind: actor
+  description: A person who owns data quality, definitions and access rules for a data domain.
+  tags:
+    - people
+    - governance
+    - database
+    - quality
+    - stewardship
+executive:
+  layoutRole: consumer
+  name: Executive
+  icon: lucide/landmark
+  kind: actor
+  description: A leader who sponsors the work, approves budgets and reads the headline results.
+  tags:
+    - people
+    - leadership
+    - executive
+    - goals
+    - sponsorship
+support-engineer:
+  layoutRole: support
+  name: Support engineer
+  icon: lucide/message-square
+  kind: actor
+  description: A person who helps customers and teams resolve incidents and questions.
+  tags:
+    - people
+    - operations
+    - support
+    - helpdesk
+    - it
+external-partner:
+  layoutRole: consumer
+  name: External partner
+  icon: lucide/building
+  kind: actor
+  description: A customer, supplier or partner organisation outside the company.
+  tags:
+    - people
+    - external
+    - partner
+    - agreement
+    - supplier
+    - collaboration
+browser:
+  name: Web browser
+  icon: lucide/globe
+  kind: actor
+  description: A user's web browser reaching the system over the internet.
+  tags:
+    - client
+    - web
+    - browser
+    - access
+mobile-app:
+  name: Mobile app
+  icon: lucide/smartphone
+  kind: actor
+  description: An app on a phone or tablet that calls the system's APIs.
+  tags:
+    - client
+    - mobile
+    - phone
+    - voice
+    - telephony
+    - communication
+desktop-app:
+  name: Desktop application
+  icon: lucide/laptop
+  kind: actor
+  description: An application installed on a user's workstation.
+  tags:
+    - client
+    - desktop
+    - laptop
+    - approved
+    - endpoint
+    - device
+email-client:
+  layoutRole: consumer
+  name: Email recipient
+  icon: lucide/mail
+  kind: actor
+  description: A mailbox that receives scheduled reports, alerts or notifications.
+  tags:
+    - client
+    - email
+    - mailbox
+    - messaging
+    - notification
+iot-device:
+  layoutRole: source
+  name: IoT device
+  icon: lucide/radio
+  kind: external
+  description: A sensor or machine that sends telemetry.
+  tags:
+    - client
+    - iot
+    - device
+    - edge
+    - telemetry
+erp:
+  layoutRole: source
+  name: ERP system
+  icon: lucide/factory
+  kind: external
+  description: Runs finance, supply chain and operations records for the business.
+  tags:
+    - application
+    - source
+    - manufacturing
+    - factory
+    - industry
+    - production
+crm:
+  layoutRole: source
+  name: CRM system
+  icon: lucide/contact
+  kind: external
+  description: Holds customer, sales and service records.
+  tags:
+    - application
+    - source
+    - crm
+    - customer
+    - accounts
+    - contacts
+hr-system:
+  layoutRole: source
+  name: HR system
+  icon: lucide/id-card
+  kind: external
+  description: Holds employee, payroll and organisation records.
+  tags:
+    - application
+    - source
+    - hr
+    - employees
+    - workforce
+    - people
+ecommerce:
+  layoutRole: source
+  name: E-commerce platform
+  icon: lucide/shopping-cart
+  kind: external
+  description: Runs an online store with orders, products and customers.
+  tags:
+    - application
+    - source
+    - commerce
+    - checkout
+    - orders
+    - retail
+saas-application:
+  layoutRole: source
+  name: SaaS application
+  icon: lucide/app-window
+  kind: external
+  description: A third-party application delivered as a cloud service.
+  tags:
+    - application
+    - saas
+    - cloud
+    - web
+web-application:
+  name: Web application
+  icon: lucide/app-window
+  kind: service
+  description: A custom application served over HTTP to browsers.
+  tags:
+    - application
+    - web
+    - browser
+    - code
+    - development
+mainframe:
+  layoutRole: source
+  name: Mainframe
+  icon: lucide/server
+  kind: external
+  description: A central host system running long-lived transactional workloads.
+  tags:
+    - application
+    - legacy
+    - server
+    - rack
+    - compute
+    - infrastructure
+legacy-application:
+  layoutRole: source
+  name: Legacy application
+  icon: lucide/history
+  kind: external
+  description: An older line-of-business system that still produces or holds data.
+  tags:
+    - application
+    - legacy
+    - computer
+    - workstation
+    - endpoint
+relational-database:
+  layoutRole: source
+  name: Relational database
+  icon: lucide/database
+  kind: datastore
+  description: Stores structured data in tables queried with SQL.
+  tags:
+    - database
+    - sql
+    - relational
+    - connected
+operational-database:
+  layoutRole: source
+  name: Operational database
+  icon: lucide/database-zap
+  kind: datastore
+  description: The transactional database behind a business application.
+  tags:
+    - database
+    - oltp
+    - operational
+    - connected
+nosql-database:
+  layoutRole: source
+  name: NoSQL database
+  icon: lucide/braces
+  kind: datastore
+  description: Stores documents, key-value pairs or wide-column data without a fixed schema.
+  tags:
+    - database
+    - nosql
+    - repository
+    - management
+    - storage
+    - configuration
+data-warehouse:
+  layoutRole: process
+  name: Data warehouse
+  icon: lucide/warehouse
+  kind: datastore
+  description: Stores integrated, modelled history for reporting and analytics.
+  tags:
+    - database
+    - analytics
+    - warehouse
+    - storage
+    - reporting
+data-mart:
+  layoutRole: process
+  name: Data mart
+  icon: lucide/store
+  kind: datastore
+  description: A subject-specific subset of the warehouse for one team or domain.
+  tags:
+    - database
+    - analytics
+    - data-mart
+    - repository
+    - domain
+lakehouse:
+  layoutRole: process
+  name: Lakehouse
+  icon: lucide/layers
+  kind: datastore
+  description: Open table formats on object storage that serve both data engineering and SQL analytics.
+  tags:
+    - database
+    - lake
+    - analytics
+    - data-lake
+    - cloud
+    - processing
+    - storage
+vector-database:
+  layoutRole: process
+  name: Vector database
+  icon: lucide/cylinder
+  kind: datastore
+  description: Stores embeddings and finds similar items for search and AI retrieval.
+  tags:
+    - database
+    - ai
+    - relationships
+    - vector
+    - search
+cache:
+  layoutRole: support
+  name: Cache
+  icon: lucide/gauge
+  kind: datastore
+  description: Keeps frequently read data in memory to answer quickly.
+  tags:
+    - database
+    - performance
+    - cloud
+    - monitoring
+    - speed
+search-index:
+  layoutRole: support
+  name: Search index
+  icon: lucide/search
+  kind: datastore
+  description: Indexes text and documents for full-text search.
+  tags:
+    - database
+    - search
+    - document
+    - indexing
+    - content
+time-series-database:
+  layoutRole: source
+  name: Time-series database
+  icon: lucide/activity
+  kind: datastore
+  description: Stores timestamped measurements such as metrics and sensor readings.
+  tags:
+    - database
+    - iot
+    - monitoring
+    - realtime
+    - operations
+data-lake:
+  layoutRole: process
+  name: Data lake
+  icon: lucide/waves
+  kind: datastore
+  description: Holds raw and curated data of any format in low-cost storage.
+  tags:
+    - storage
+    - lake
+    - data-lake
+    - analytics
+    - repository
+    - layers
+object-storage:
+  name: Object storage
+  icon: lucide/hard-drive
+  kind: datastore
+  description: Stores files as objects in buckets.
+  tags:
+    - storage
+    - cloud
+    - files
+    - mobile
+file-share:
+  layoutRole: source
+  name: File share
+  icon: lucide/folder-open
+  kind: datastore
+  description: A network file system shared over SMB or NFS.
+  tags:
+    - storage
+    - files
+    - folder
+    - configuration
+    - management
+flat-files:
+  layoutRole: source
+  name: Flat files
+  icon: lucide/file-text
+  kind: datastore
+  description: CSV, JSON, XML or Parquet files exchanged between systems.
+  tags:
+    - storage
+    - files
+    - csv
+    - data
+    - file
+    - export
+spreadsheet:
+  layoutRole: source
+  name: Spreadsheet
+  icon: lucide/file-spreadsheet
+  kind: datastore
+  description: An Excel or similar workbook used as a data source.
+  tags:
+    - storage
+    - files
+    - spreadsheet
+    - document
+    - data
+    - export
+document-store:
+  layoutRole: source
+  name: Document repository
+  icon: lucide/library
+  kind: datastore
+  description: Holds unstructured documents such as PDFs, policies and manuals.
+  tags:
+    - storage
+    - unstructured
+    - ai
+    - library
+    - knowledge
+    - books
+    - reference
+backup-archive:
+  layoutRole: support
+  name: Backup archive
+  icon: lucide/archive
+  kind: datastore
+  description: Long-term copies kept for recovery and retention.
+  tags: [ storage, backup ]
+etl-server:
+  layoutRole: process
+  name: ETL / ELT engine
+  icon: lucide/workflow
+  kind: service
+  description: Extracts, transforms and loads data between systems on a schedule.
+  tags:
+    - integration
+    - pipeline
+    - database
+    - connectivity
+    - sources
+cdc-replication:
+  layoutRole: process
+  name: Change data capture
+  icon: lucide/refresh-cw
+  kind: service
+  description: Captures database changes from logs and replicates them to targets in near real time.
+  tags:
+    - integration
+    - cdc
+    - replication
+    - database
+api-gateway:
+  layoutRole: process
+  name: API gateway
+  icon: lucide/waypoints
+  kind: service
+  description: Publishes, secures and meters APIs in front of back-end services.
+  tags:
+    - integration
+    - api
+    - development
+    - data
+rest-api:
+  name: REST API
+  icon: lucide/plug
+  kind: service
+  description: An HTTP interface that exposes resources as JSON.
+  tags:
+    - integration
+    - api
+    - specification
+    - document
+ipaas:
+  layoutRole: process
+  name: Integration platform
+  icon: lucide/cable
+  kind: service
+  description: Connects applications through managed connectors, mappings and flows.
+  tags:
+    - integration
+    - ipaas
+    - server
+    - middleware
+    - connectivity
+sftp-server:
+  layoutRole: source
+  name: SFTP server
+  icon: lucide/file-lock
+  kind: service
+  description: Exchanges files securely between organisations over SSH.
+  tags: [ integration, files ]
+scheduler:
+  layoutRole: support
+  name: Job scheduler
+  icon: lucide/calendar
+  kind: service
+  description: Starts jobs and pipelines on a schedule or after dependencies.
+  tags:
+    - integration
+    - orchestration
+    - scheduler
+    - jobs
+    - recurring
+data-gateway:
+  layoutRole: process
+  name: On-premises gateway
+  icon: lucide/cloud-cog
+  kind: service
+  description: An agent inside the private network that connects cloud services to local data.
+  tags:
+    - integration
+    - gateway
+    - hybrid
+    - cloud
+    - connector
+webhook:
+  name: Webhook
+  icon: lucide/webhook
+  kind: service
+  description: An HTTP callback that notifies another system when an event happens.
+  tags:
+    - integration
+    - events
+    - application
+    - connectivity
+    - workflow
+data-quality:
+  layoutRole: process
+  name: Data quality service
+  icon: lucide/shield-check
+  kind: service
+  description: Profiles, validates and cleanses data against rules.
+  tags:
+    - integration
+    - quality
+    - database
+    - validation
+    - governance
+    - certification
+    - data quality
+    - trust
+data-catalog:
+  layoutRole: support
+  name: Data catalog
+  icon: lucide/book-open
+  kind: service
+  description: Inventories datasets with descriptions, owners, lineage and classifications.
+  tags:
+    - governance
+    - metadata
+    - catalog
+    - discovery
+message-queue:
+  name: Message queue
+  icon: lucide/inbox
+  kind: queue
+  description: Holds messages between producers and consumers until they are processed.
+  tags:
+    - messaging
+    - database
+    - transfer
+    - migration
+    - integration
+event-stream:
+  layoutRole: process
+  name: Event stream
+  icon: lucide/activity
+  kind: queue
+  description: An ordered, replayable log of events that many consumers read.
+  tags:
+    - messaging
+    - streaming
+    - optimization
+    - throughput
+    - performance
+event-bus:
+  layoutRole: process
+  name: Event bus
+  icon: lucide/share-2
+  kind: queue
+  description: Routes events from publishers to subscribed services by rule.
+  tags:
+    - messaging
+    - events
+    - network
+    - management
+    - connectivity
+    - endpoints
+email-service:
+  layoutRole: support
+  name: Email service
+  icon: lucide/send
+  kind: service
+  description: Sends email such as notifications and report distribution.
+  tags:
+    - messaging
+    - email
+    - server
+    - infrastructure
+bi-dashboard:
+  layoutRole: consumer
+  name: BI dashboard
+  icon: lucide/layout-dashboard
+  kind: service
+  description: Interactive dashboards and visual analysis for business users.
+  tags:
+    - analytics
+    - bi
+    - dashboard
+    - kpi
+    - visualization
+report:
+  layoutRole: consumer
+  name: Report
+  icon: lucide/file-text
+  kind: service
+  description: A formatted, often scheduled report such as a PDF or Excel output.
+  tags:
+    - analytics
+    - reporting
+    - report
+    - document
+    - summary
+semantic-layer:
+  layoutRole: process
+  name: Semantic layer
+  icon: lucide/book-open
+  kind: service
+  description: Shared business definitions of measures, dimensions and joins.
+  tags:
+    - analytics
+    - modelling
+    - data-model
+    - schema
+    - relationships
+    - design
+notebook:
+  layoutRole: process
+  name: Data science notebook
+  icon: lucide/notebook-pen
+  kind: service
+  description: An interactive environment for code, analysis and models.
+  tags:
+    - analytics
+    - data-science
+    - browser
+    - scripting
+    - automation
+    - web
+ml-model:
+  layoutRole: process
+  name: Machine learning model
+  icon: lucide/brain
+  kind: service
+  description: A trained model that scores data to produce predictions.
+  tags:
+    - ai
+    - ml
+    - machine-learning
+    - model
+    - training
+    - prediction
+llm:
+  layoutRole: process
+  name: Large language model
+  icon: lucide/sparkles
+  kind: service
+  description: A generative AI model that reads and writes natural language.
+  tags:
+    - ai
+    - genai
+    - generative-ai
+    - model
+    - language
+    - service
+ai-agent:
+  layoutRole: process
+  name: AI agent
+  icon: lucide/bot
+  kind: service
+  description: Software that uses a model and tools to carry out tasks.
+  tags:
+    - ai
+    - agent
+    - automation
+    - assistant
+    - robot
+embedded-analytics:
+  layoutRole: consumer
+  name: Embedded analytics
+  icon: lucide/bar-chart
+  kind: service
+  description: Charts and analysis placed inside another application or portal.
+  tags:
+    - analytics
+    - embedded
+    - application
+    - visualization
+on-prem-server:
+  name: On-premises server
+  icon: lucide/server-cog
+  kind: service
+  badges: [ on-prem ]
+  description: A server in the organisation's own data centre.
+  tags:
+    - compute
+    - on-prem
+    - server
+    - infrastructure
+virtual-machine:
+  name: Virtual machine
+  icon: lucide/monitor
+  kind: service
+  description: A virtualised server running an operating system.
+  tags: [ compute, vm ]
+container:
+  name: Container
+  icon: lucide/container
+  kind: service
+  description: A packaged application process running on a container runtime.
+  tags:
+    - compute
+    - container
+    - package
+    - import
+    - unpack
+    - delivery
+container-platform:
+  name: Container platform
+  icon: lucide/boxes
+  kind: service
+  description: A cluster that schedules and runs containers, such as Kubernetes.
+  tags:
+    - compute
+    - container
+    - orchestration
+    - platform
+    - services
+    - components
+    - architecture
+serverless-function:
+  name: Serverless function
+  icon: lucide/zap
+  kind: service
+  description: Code that runs on demand in response to events without managing servers.
+  tags:
+    - compute
+    - serverless
+    - speed
+    - action
+    - performance
+    - energy
+batch-worker:
+  layoutRole: process
+  name: Batch worker
+  icon: lucide/server-cog
+  kind: service
+  description: A process that runs scheduled or queued jobs.
+  tags:
+    - compute
+    - batch
+    - automation
+    - process
+    - configuration
+    - orchestration
+firewall:
+  layoutRole: support
+  name: Firewall
+  icon: lucide/brick-wall
+  kind: service
+  description: Filters network traffic between zones by rule.
+  tags:
+    - network
+    - security
+    - firewall
+    - protection
+load-balancer:
+  name: Load balancer
+  icon: lucide/scale
+  kind: service
+  description: Spreads incoming requests across several servers.
+  tags:
+    - network
+    - balance
+    - comparison
+    - fairness
+    - decision
+reverse-proxy:
+  name: Reverse proxy
+  icon: lucide/arrow-left-right
+  kind: service
+  description: Receives client requests and forwards them to internal servers.
+  tags:
+    - network
+    - web
+    - data
+    - connections
+    - graph
+    - integration
+forward-proxy:
+  layoutRole: support
+  name: Forward proxy
+  icon: lucide/arrow-left-right
+  kind: service
+  description: Controls and inspects outbound traffic from internal systems.
+  tags: [ network, security ]
+waf:
+  layoutRole: support
+  name: Web application firewall
+  icon: lucide/shield
+  kind: service
+  description: Inspects HTTP traffic and blocks web attacks.
+  tags:
+    - network
+    - security
+    - web
+    - protection
+    - verification
+    - trust
+vpn-gateway:
+  layoutRole: support
+  name: VPN gateway
+  icon: lucide/route
+  kind: service
+  description: Joins networks or users over an encrypted tunnel.
+  tags:
+    - network
+    - vpn
+    - locked
+    - access
+    - security
+    - protection
+private-link:
+  layoutRole: support
+  name: Private connection
+  icon: lucide/link
+  kind: service
+  description: A private network path to a cloud service that avoids the public internet.
+  tags:
+    - network
+    - private
+    - key
+    - connector
+    - integration
+    - access
+router:
+  layoutRole: support
+  name: Router
+  icon: lucide/router
+  kind: service
+  description: Forwards traffic between networks.
+  tags: [ network ]
+dns:
+  layoutRole: support
+  name: DNS
+  icon: lucide/network
+  kind: service
+  description: Resolves host names to network addresses.
+  tags:
+    - network
+    - world
+    - geography
+    - global
+    - location
+cdn:
+  name: Content delivery network
+  icon: lucide/globe
+  kind: service
+  description: Caches and serves content from locations close to users.
+  tags:
+    - network
+    - web
+    - global
+    - deployment
+    - regions
+    - infrastructure
+internet:
+  layoutRole: support
+  name: Internet
+  icon: lucide/earth
+  kind: external
+  description: The public internet between networks.
+  tags: [ network ]
+identity-provider:
+  layoutRole: support
+  name: Identity provider
+  icon: lucide/fingerprint
+  kind: service
+  description: Authenticates users and issues tokens for single sign-on.
+  tags:
+    - security
+    - identity
+    - sso
+    - fingerprint
+    - authentication
+    - verification
+directory:
+  layoutRole: support
+  name: Directory service
+  icon: lucide/folder-tree
+  kind: service
+  description: Holds users, groups and their attributes, such as an LDAP or Active Directory domain.
+  tags:
+    - security
+    - identity
+    - people
+    - network
+    - organization
+    - community
+secrets-vault:
+  layoutRole: support
+  name: Secrets vault
+  icon: lucide/vault
+  kind: service
+  description: Stores and rotates passwords, keys and certificates.
+  tags:
+    - security
+    - secrets
+    - package
+    - approved
+    - artifact
+    - delivery
+    - protection
+key-management:
+  layoutRole: support
+  name: Key management
+  icon: lucide/key-round
+  kind: service
+  description: Creates and controls encryption keys.
+  tags: [ security, encryption ]
+certificate-authority:
+  layoutRole: support
+  name: Certificate authority
+  icon: lucide/shield-check
+  kind: service
+  description: Issues and revokes TLS certificates.
+  tags:
+    - security
+    - pki
+    - certificate
+    - credential
+    - compliance
+    - document
+siem:
+  layoutRole: support
+  name: SIEM
+  icon: lucide/radar
+  kind: service
+  description: Collects security events and alerts on threats.
+  tags:
+    - security
+    - monitoring
+    - control
+    - policy
+    - configuration
+monitoring:
+  layoutRole: support
+  name: Monitoring
+  icon: lucide/timer
+  kind: service
+  description: Collects metrics and health checks and alerts on problems.
+  tags:
+    - operations
+    - observability
+    - monitoring
+    - service
+    - metrics
+logging:
+  layoutRole: support
+  name: Log management
+  icon: lucide/scroll-text
+  kind: service
+  description: Collects, stores and searches logs.
+  tags:
+    - operations
+    - observability
+    - log
+    - file
+    - trace
+alerting:
+  layoutRole: support
+  name: Alerting
+  icon: lucide/bell
+  kind: service
+  description: Notifies people when a condition is met.
+  tags:
+    - operations
+    - warning
+    - notification
+    - attention
+    - status
+ci-cd:
+  layoutRole: support
+  name: CI/CD pipeline
+  icon: lucide/git-branch
+  kind: service
+  description: Builds, tests and deploys changes automatically.
+  tags:
+    - operations
+    - devops
+    - pipeline
+    - data-flow
+    - integration
+    - processing
+source-control:
+  layoutRole: support
+  name: Source control
+  icon: lucide/git-branch
+  kind: service
+  description: Stores versioned code and configuration.
+  tags: [ operations, devops ]
+data-center:
+  name: Data centre
+  icon: lucide/building-2
+  kind: external
+  description: A customer-operated site hosting servers and networks.
+  tags:
+    - location
+    - on-prem
+    - enterprise
+    - business
+    - organization
+    - buildings
+cloud:
+  name: Public cloud
+  icon: lucide/cloud
+  kind: external
+  description: A public cloud provider's region.
+  tags:
+    - location
+    - cloud
+    - computing
+    - platform
+    - infrastructure
+branch-office:
+  name: Branch office
+  icon: lucide/building
+  kind: external
+  description: A remote office or plant site.
+  tags: [ location ]
+https:
+  layoutRole: auto
+  name: HTTPS
+  icon: lucide/lock-keyhole
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: HTTP carried over TLS, usually on port 443.
+  docs: https://www.rfc-editor.org/rfc/rfc9110
+  tags: [ protocol, web, encrypted ]
+http:
+  layoutRole: auto
+  name: HTTP
+  icon: lucide/globe
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The request-response protocol of the web, unencrypted on port 80.
+  docs: https://www.rfc-editor.org/rfc/rfc9110
+  tags: [ protocol, web ]
+rest:
+  layoutRole: auto
+  name: REST
+  icon: lucide/braces
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A resource-oriented API style over HTTP, usually with JSON.
+  tags: [ protocol, web, api ]
+graphql:
+  layoutRole: auto
+  name: GraphQL
+  icon: lucide/share-2
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A query language and runtime for APIs that return exactly the requested fields.
+  docs: https://spec.graphql.org/
+  tags: [ protocol, web, api ]
+grpc:
+  layoutRole: auto
+  name: gRPC
+  icon: lucide/zap
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A remote procedure call framework using HTTP/2 and Protocol Buffers.
+  docs: https://grpc.io/docs/
+  tags:
+    - protocol
+    - web
+    - api
+    - rpc
+    - exchange
+    - transfer
+    - synchronization
+    - data
+soap:
+  layoutRole: auto
+  name: SOAP
+  icon: lucide/file-code
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: An XML messaging protocol for web services.
+  docs: https://www.w3.org/TR/soap12/
+  tags:
+    - protocol
+    - web
+    - api
+    - xml
+    - data
+    - integration
+    - file
+websocket:
+  layoutRole: auto
+  name: WebSocket
+  icon: lucide/repeat
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A full-duplex connection over a single TCP connection, upgraded from HTTP.
+  docs: https://www.rfc-editor.org/rfc/rfc6455
+  aliases: [ WSS ]
+  tags: [ protocol, web, realtime ]
+tls:
+  layoutRole: auto
+  name: TLS
+  icon: lucide/lock
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: "Transport Layer Security: encrypts and authenticates a connection."
+  docs: https://www.rfc-editor.org/rfc/rfc8446
+  aliases: [ SSL ]
+  tags: [ protocol, security, encrypted ]
+mtls:
+  layoutRole: auto
+  name: Mutual TLS
+  icon: lucide/lock-keyhole
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: TLS where both client and server present certificates.
+  docs: https://www.rfc-editor.org/rfc/rfc8705
+  aliases: [ mTLS ]
+  tags: [ protocol, security, encrypted ]
+ssh:
+  layoutRole: auto
+  name: SSH
+  icon: lucide/terminal
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: "Secure Shell: encrypted remote login, commands and tunnels."
+  docs: https://www.rfc-editor.org/rfc/rfc4251
+  tags: [ protocol, security, encrypted ]
+ipsec:
+  layoutRole: auto
+  name: IPsec
+  icon: lucide/lock
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Encrypts IP traffic between networks, as used by site-to-site VPNs.
+  docs: https://www.rfc-editor.org/rfc/rfc4301
+  tags: [ protocol, security, vpn ]
+oauth2:
+  layoutRole: auto
+  name: OAuth 2.0
+  icon: lucide/key
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: An authorization framework that grants applications scoped access tokens.
+  docs: https://www.rfc-editor.org/rfc/rfc6749
+  tags: [ protocol, security, identity ]
+oidc:
+  layoutRole: auto
+  name: OpenID Connect
+  icon: lucide/fingerprint
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: An identity layer on OAuth 2.0 for single sign-on.
+  docs: https://openid.net/specs/openid-connect-core-1_0.html
+  aliases: [ OIDC ]
+  tags: [ protocol, security, identity, sso ]
+saml:
+  layoutRole: auto
+  name: SAML 2.0
+  icon: lucide/file-code
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: XML-based single sign-on between an identity provider and a service.
+  docs: https://docs.oasis-open.org/security/saml/v2.0/
+  tags:
+    - protocol
+    - security
+    - identity
+    - sso
+    - license
+    - entitlement
+    - authorization
+jwt:
+  layoutRole: auto
+  name: JWT
+  icon: lucide/key
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: "JSON Web Token: a signed token carrying identity claims."
+  docs: https://www.rfc-editor.org/rfc/rfc7519
+  tags: [ protocol, security, identity ]
+ldap:
+  layoutRole: auto
+  name: LDAP / LDAPS
+  icon: lucide/folder-tree
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Reads and authenticates against a directory; LDAPS adds TLS.
+  docs: https://www.rfc-editor.org/rfc/rfc4511
+  tags: [ protocol, security, identity, directory ]
+kerberos:
+  layoutRole: auto
+  name: Kerberos
+  icon: lucide/key-round
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Ticket-based network authentication used by Active Directory.
+  docs: https://www.rfc-editor.org/rfc/rfc4120
+  tags: [ protocol, security, identity ]
+scim:
+  layoutRole: auto
+  name: SCIM
+  icon: lucide/users
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Provisions users and groups between identity systems.
+  docs: https://www.rfc-editor.org/rfc/rfc7644
+  tags:
+    - protocol
+    - security
+    - identity
+    - provisioning
+    - people
+    - user
+    - invite
+    - onboarding
+odbc:
+  layoutRole: auto
+  name: ODBC
+  icon: lucide/plug
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A standard driver interface for SQL database access.
+  tags:
+    - protocol
+    - data-access
+    - sql
+    - connector
+    - integration
+    - connectivity
+    - data
+jdbc:
+  layoutRole: auto
+  name: JDBC
+  icon: lucide/cable
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The Java API for SQL database access.
+  tags: [ protocol, data-access, sql ]
+sql:
+  layoutRole: auto
+  name: SQL
+  icon: lucide/table
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The query language for relational databases.
+  tags: [ protocol, data-access, sql ]
+arrow-flight:
+  layoutRole: auto
+  name: Arrow Flight
+  icon: lucide/send
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A high-throughput protocol for moving Apache Arrow data.
+  docs: https://arrow.apache.org/docs/format/Flight.html
+  tags: [ protocol, data-access, columnar ]
+s3-api:
+  layoutRole: auto
+  name: S3 API
+  icon: lucide/hard-drive
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The object storage API many stores implement for buckets and objects.
+  tags: [ protocol, data-access, storage ]
+sftp:
+  layoutRole: auto
+  name: SFTP
+  icon: lucide/file-lock
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: File transfer over an SSH connection.
+  tags: [ protocol, file-transfer, encrypted ]
+ftps:
+  layoutRole: auto
+  name: FTPS
+  icon: lucide/file-lock
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: FTP secured with TLS.
+  docs: https://www.rfc-editor.org/rfc/rfc4217
+  tags: [ protocol, file-transfer, encrypted ]
+ftp:
+  layoutRole: auto
+  name: FTP
+  icon: lucide/folder
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The legacy unencrypted file transfer protocol.
+  docs: https://www.rfc-editor.org/rfc/rfc959
+  tags:
+    - protocol
+    - file-transfer
+    - documents
+    - repository
+    - files
+    - content
+smb:
+  layoutRole: auto
+  name: SMB / CIFS
+  icon: lucide/folder-open
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Windows file sharing over the network.
+  tags: [ protocol, file-transfer, files ]
+nfs:
+  layoutRole: auto
+  name: NFS
+  icon: lucide/hard-drive
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Network File System for sharing files between Unix-like hosts.
+  docs: https://www.rfc-editor.org/rfc/rfc7530
+  tags: [ protocol, file-transfer, files ]
+smtp:
+  layoutRole: auto
+  name: SMTP
+  icon: lucide/mail
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Sends email between servers.
+  docs: https://www.rfc-editor.org/rfc/rfc5321
+  tags: [ protocol, messaging, email ]
+amqp:
+  layoutRole: auto
+  name: AMQP
+  icon: lucide/inbox
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A wire protocol for message queues and brokers.
+  docs: https://www.amqp.org/
+  tags: [ protocol, messaging, queue ]
+mqtt:
+  layoutRole: auto
+  name: MQTT
+  icon: lucide/wifi
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A lightweight publish-subscribe protocol for devices and IoT.
+  docs: https://mqtt.org/
+  tags: [ protocol, messaging, iot ]
+kafka-protocol:
+  layoutRole: auto
+  name: Kafka protocol
+  icon: lucide/waves
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The binary protocol clients use to produce to and consume from Kafka topics.
+  docs: https://kafka.apache.org/protocol
+  tags: [ protocol, messaging, streaming ]
+http11:
+  layoutRole: auto
+  name: HTTP/1.1
+  icon: lucide/link
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The text-based version of HTTP, one request at a time per connection.
+  docs: https://www.rfc-editor.org/rfc/rfc9112
+  aliases: [ HTTP 1.1 ]
+  tags: [ protocol, web ]
+http2:
+  layoutRole: auto
+  name: HTTP/2
+  icon: lucide/network
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: Binary HTTP that multiplexes many requests over a single connection.
+  docs: https://www.rfc-editor.org/rfc/rfc9113
+  aliases: [ HTTP 2 ]
+  tags: [ protocol, web ]
+tcp:
+  layoutRole: auto
+  name: TCP
+  icon: lucide/ethernet-port
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: "Transmission Control Protocol: reliable, ordered delivery of a byte stream."
+  docs: https://www.rfc-editor.org/rfc/rfc9293
+  tags: [ protocol, network ]
+tls13:
+  layoutRole: auto
+  name: TLS 1.3
+  icon: lucide/lock
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The current TLS version, with a one-round-trip handshake and forward secrecy.
+  docs: https://www.rfc-editor.org/rfc/rfc8446
+  aliases: [ TLSv1.3 ]
+  tags: [ protocol, security, encrypted ]
+sse:
+  layoutRole: auto
+  name: Server-Sent Events
+  icon: lucide/radio
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: A one-way stream of events from a server to a browser over HTTP.
+  docs: https://html.spec.whatwg.org/multipage/server-sent-events.html
+  aliases:
+    - SSE
+  tags:
+    - protocol
+    - web
+    - realtime
+    - signal
+    - wireless
+    - connectivity
+    - status
+mcp:
+  layoutRole: auto
+  name: Model Context Protocol
+  icon: lucide/bot
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: An open protocol that lets AI applications call tools and read context from servers.
+  docs: https://modelcontextprotocol.io/specification
+  aliases: [ MCP ]
+  tags: [ protocol, api, ai ]
+qix-engine-api:
+  layoutRole: auto
+  name: QIX Engine API
+  icon: lucide/cpu
+  kind: protocol
+  usableIn: [ architecture, sequence ]
+  description: The JSON-RPC over WebSocket interface to an associative analytics engine.
+  docs: https://www.jsonrpc.org/specification
+  aliases:
+    - QIX
+  tags:
+    - protocol
+    - api
+    - analytics
+    - associative
+    - data-model
+    - relationships

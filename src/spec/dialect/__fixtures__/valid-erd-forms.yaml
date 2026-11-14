@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: Sugar and map forms side by side
+entities:
+  - name: a
+    columns:
+      - id int pk
+      - b_id int fk nullable
+      - email pii varchar(320)
+      - name: note text
+        type: text
+        nullable: true
+  - name: b
+    columns:
+      - name: id
+        type: int
+        pk: true
+relations:
+  - a.b_id -> b.id
+  - a.b_id -> b.id: zero-many-zero-one
+  - a.b_id -> b.id: { cardinality: many-one, label: owns }
+  - { from: a.b_id, to: b.id, cardinality: one-zero-many }
+  - from: { entity: a, column: b_id }
+    to: { entity: b }
+  - a -> b
+  - a.id -> a.id: one-one

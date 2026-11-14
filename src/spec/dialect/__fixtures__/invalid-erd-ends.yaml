@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+entities:
+  - name: orders
+    columns: [id int pk, customer_id int fk]
+  - name: customers
+    columns: [id int pk]
+relations:
+  - orders.customer_id -> custmers.id
+  - orders.custmer_id -> customers.id
+  - from: { entity: Orders, column: customer_id }
+    to: { entity: customers, column: idd }
+  - from: orderz
+    to: customers
+# expect: unknown-entity @ 10:27
+# expect: unknown-column @ 11:12
+# expect: unknown-entity @ 12:21
+# expect: unknown-column @ 13:38
+# expect: unknown-entity @ 14:11
+# expect-suggestion: unknown-entity @ 10:27 = customers
+# expect-suggestion: unknown-column @ 11:12 = customer_id
+# expect-suggestion: unknown-entity @ 12:21 = orders
+# expect-suggestion: unknown-column @ 13:38 = id
+# expect-suggestion: unknown-entity @ 14:11 = orders

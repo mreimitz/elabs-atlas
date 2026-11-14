@@ -1,0 +1,41 @@
+{
+  "instances": [
+    {
+      "path": "in-x",
+      "id": "in-x",
+      "link": "brief#se-brief",
+      "parent": null,
+      "depth": 1,
+      "title": "Brief",
+      "scenes": [
+        "in-x/s-intro",
+        "in-x/s-ask"
+      ],
+      "details": [
+        "in-x/sc-estate"
+      ],
+      "exits": {
+        "done": "s-c"
+      },
+      "inputs": {
+        "customer": "Acme Retail"
+      }
+    }
+  ],
+  "scenes": [
+    "in-x/s-intro",
+    "in-x/s-ask",
+    "in-x/sc-estate"
+  ],
+  "diagnostics": [
+    {
+      "code": "L-504",
+      "severity": "warn",
+      "stage": "story",
+      "message": "Section instance in-x is a stop of route rt-main, which continues to s-b, but its done exit leads to s-c. Continue follows route rt-main; the exit applies only when the instance is reached off it.",
+      "line": 7,
+      "sectionId": "in-x",
+      "repair": "Map the completion exit to the next stop, or take the instance off the sequence if the exit should apply."
+    }
+  ]
+}

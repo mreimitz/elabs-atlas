@@ -1,0 +1,65 @@
+{
+  "instances": [
+    {
+      "path": "in-d1",
+      "id": "in-d1",
+      "link": "depth-1#se-d1",
+      "parent": null,
+      "depth": 1,
+      "title": "Level 1",
+      "scenes": [
+        "in-d1/s-d1",
+        "in-d1/in-d2"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    },
+    {
+      "path": "in-d1/in-d2",
+      "id": "in-d2",
+      "link": "depth-2#se-d2",
+      "parent": "in-d1",
+      "depth": 2,
+      "title": "Level 2",
+      "scenes": [
+        "in-d1/in-d2/s-d2",
+        "in-d1/in-d2/in-d3"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    },
+    {
+      "path": "in-d1/in-d2/in-d3",
+      "id": "in-d3",
+      "link": "depth-3#se-d3",
+      "parent": "in-d1/in-d2",
+      "depth": 3,
+      "title": "Level 3",
+      "scenes": [
+        "in-d1/in-d2/in-d3/s-d3",
+        "in-d1/in-d2/in-d3/in-d4"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {}
+    }
+  ],
+  "scenes": [
+    "in-d1/s-d1",
+    "in-d1/in-d2/s-d2",
+    "in-d1/in-d2/in-d3/s-d3"
+  ],
+  "diagnostics": [
+    {
+      "code": "L-314",
+      "severity": "error",
+      "stage": "references",
+      "message": "Section instance in-d1/in-d2/in-d3/in-d4 is nested 4 levels deep; shared sections nest at most 3 levels.",
+      "line": 7,
+      "sectionId": "in-d1",
+      "repair": "Link the innermost section from a shallower level; sections nest at most 3 levels."
+    }
+  ]
+}

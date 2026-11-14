@@ -1,0 +1,84 @@
+# starter-label: HTTPS handshake
+# starter-summary: TCP, a TLS 1.3 handshake with PSK resumption, then the first HTTP/2 request.
+diagram: "2"
+kind: sequence
+title: HTTPS connection setup
+description: >-
+  A browser opens a TCP connection, negotiates TLS 1.3 (resuming a session with a pre-shared key
+  when it can, otherwise a full handshake), then sends its first HTTP/2 request.
+participants:
+  - { id: client, title: Browser, type: actor }
+  - { id: server, title: Web server, type: service }
+messages:
+  # TCP three-way handshake (messages 1 to 3)
+  - client ->> server:
+      label: SYN
+      protocol: TCP
+  - server ->> client: SYN-ACK
+  - client ->> server:
+      id: ack
+      label: ACK
+  # TLS 1.3 handshake (messages 4 to 13)
+  - id: client-hello
+    from: client
+    to: server
+    kind: async
+    label: "ClientHello: key_share, supported_versions"
+    protocol: TLS 1.3
+  - id: hello-psk
+    from: server
+    to: client
+    kind: async
+    label: "ServerHello: pre_shared_key, key_share"
+  - server ->> client: EncryptedExtensions
+  - server ->> client: Finished
+  - id: hello-full
+    from: server
+    to: client
+    kind: async
+    label: "ServerHello: key_share"
+  - server ->> client: EncryptedExtensions
+  - server ->> client: Certificate
+  - server ->> client: CertificateVerify
+  - id: finished-full
+    from: server
+    to: client
+    kind: async
+    label: Finished
+  - id: client-finished
+    from: client
+    to: server
+    kind: async
+    label: Finished
+  # first request over the established connection (messages 14 and 15)
+  - id: request
+    from: client
+    to: server
+    label: GET /index.html
+    protocol: HTTP/2
+    security: tls
+  - server --> client: 200 OK
+fragments:
+  - type: alt
+    title: Session resumption (the server accepts the pre-shared key)
+    from: hello-psk
+    to: finished-full
+    else:
+      - { at: hello-full, title: Full handshake (no usable pre-shared key) }
+notes:
+  - { at: [client, server], text: TCP connection established, after: 3 }
+  - { at: [client, server], text: Traffic keys derived on both sides, after: client-finished }
+story:
+  steps:
+    - title: TCP connection established
+      text: The three-way handshake (SYN, SYN-ACK, ACK) opens the connection.
+      targets: [ack]
+    - title: TLS hello
+      text: The browser offers TLS 1.3 with its key share, and the server answers with a pre-shared key.
+      targets: [client-hello, hello-psk]
+    - title: Keys derived
+      text: Both sides finish the handshake and derive the traffic keys.
+      targets: [client-finished]
+    - title: First request
+      text: The browser sends its first HTTP/2 request over the encrypted connection.
+      targets: [request]

@@ -1,0 +1,791 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import {
+  compareVersions,
+  guardDeployment,
+  parseReleaseTag,
+  revisionSuffix,
+  runReleaseVersion,
+} from "../deploy/release-version.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const stub = fileURLToPath(
+  new URL("./helpers/azure-cli-stub.mjs", import.meta.url),
+);
+const hasTools = ["bash", "jq"].every(
+  (tool) => spawnSync("sh", ["-c", `command -v ${tool}`]).status === 0,
+);
+
+test("release tags: exactly vMAJOR.MINOR.PATCH", () => {
+  assert.deepEqual(parseReleaseTag("v1.2.3"), {
+    version: "1.2.3",
+    parts: [1, 2, 3],
+  });
+  assert.deepEqual(parseReleaseTag("v0.10.0").parts, [0, 10, 0]);
+  for (const tag of [
+    "1.2.3",
+    "v1.2",
+    "v1.2.3-rc.1",
+    "v1.2.3+build",
+    "v01.2.3",
+    "v1.2.3 ",
+    "V1.2.3",
+    "v1.2.3\n",
+    "",
+    undefined,
+    "v1.2.3;rm",
+  ])
+    assert.throws(
+      () => parseReleaseTag(tag),
+      { code: "tag-invalid" },
+      String(tag),
+    );
+});
+
+test("version guard: only newer releases replace production unless allowed", () => {
+  assert.equal(compareVersions([1, 10, 0], [1, 9, 9]), 1);
+  assert.equal(compareVersions([1, 2, 3], [1, 2, 3]), 0);
+  assert.equal(compareVersions([0, 9, 9], [1, 0, 0]), -1);
+  const guard = (candidate, deployed, allowOlder = false) =>
+    guardDeployment({ candidate, deployed, allowOlder }).allowed;
+  assert.equal(guard("1.2.4", "1.2.3"), true);
+  assert.equal(guard("1.10.0", "1.9.0"), true);
+  assert.equal(guard("2.0.0", "1.99.99"), true);
+  assert.equal(guard("1.2.3", "1.2.3"), false);
+  assert.equal(guard("1.2.2", "1.2.3"), false);
+  assert.equal(guard("1.2.2", "1.2.3", true), true);
+  assert.equal(guard("1.2.3", "1.2.3", true), true);
+  // First provisioning: nothing recorded yet.
+  assert.equal(guard("1.0.0", ""), true);
+  // Something that is not a version needs the explicit override.
+  assert.equal(guard("1.0.0", "dev"), false);
+  assert.equal(guard("1.0.0", "dev", true), true);
+  assert.throws(() => guard("v1.0.0", "1.0.0"), { code: "candidate-invalid" });
+  const cli = (...args) => runReleaseVersion(args);
+  assert.deepEqual(cli("tag", "v3.1.4"), { output: "3.1.4", exitCode: 0 });
+  assert.equal(cli("guard", "1.0.1", "1.0.0", "false").exitCode, 0);
+  assert.equal(cli("guard", "1.0.0", "1.0.0", "false").exitCode, 1);
+  assert.match(cli("guard", "0.9.0", "1.0.0", "false").output, /allow_older/);
+  assert.throws(() => cli("guard", "1.0.0", "1.0.0", "yes"), { code: "usage" });
+  assert.throws(() => cli("deploy"), { code: "usage" });
+});
+
+test("revision suffixes are valid, distinct per attempt and bounded", () => {
+  assert.equal(
+    revisionSuffix({ version: "1.12.0", runId: "9876543210", attempt: "2" }),
+    "v1-12-0-r9876543210-2",
+  );
+  const suffix = revisionSuffix({
+    version: "999999999.999999999.999999999",
+    runId: "99999999999999999999",
+    attempt: "9999",
+  });
+  assert.match(suffix, /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  assert.doesNotMatch(suffix, /--/);
+  // atlas--<suffix> stays well inside the revision name limit.
+  assert.ok(`atlas--${suffix}`.length <= 64);
+  assert.throws(() =>
+    revisionSuffix({ version: "1.0.0", runId: "0", attempt: "1" }),
+  );
+  assert.throws(() =>
+    revisionSuffix({ version: "1.0.0", runId: "1", attempt: "x" }),
+  );
+});
+
+// --- Shell scripts against the az/curl stand-in -----------------------------
+
+function harness(initial) {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-deploy-"));
+  for (const tool of ["az", "curl"]) {
+    const path = join(dir, tool);
+    writeFileSync(
+      path,
+      `#!/bin/sh\nexec "${process.execPath}" "${stub}" ${tool} "$@"\n`,
+    );
+    chmodSync(path, 0o755);
+  }
+  const statePath = join(dir, "state.json");
+  writeFileSync(
+    statePath,
+    JSON.stringify({
+      app: "atlas",
+      calls: [],
+      jobs: {},
+      newRevision: {},
+      ...initial,
+    }),
+  );
+  const tmp = join(dir, "tmp");
+  mkdirSync(tmp);
+  return {
+    dir,
+    tmp,
+    state: () => JSON.parse(readFileSync(statePath, "utf8")),
+    run(script, args = [], env = {}, input = "") {
+      const output = join(dir, "github-output");
+      writeFileSync(output, "");
+      const result = spawnSync(
+        "bash",
+        [join(root, "scripts/deploy", script), ...args],
+        {
+          encoding: "utf8",
+          input,
+          // A hung script fails its test instead of the whole run.
+          timeout: 120_000,
+          killSignal: "SIGKILL",
+          env: {
+            TMPDIR: tmp,
+            PATH: `${dir}:${process.env.PATH}`,
+            AZ_STUB_STATE: statePath,
+            GITHUB_OUTPUT: output,
+            ATLAS_RESOURCE_GROUP: "rg-atlas",
+            ATLAS_CONTAINER_APP: "atlas",
+            POLL_SECONDS: "0",
+            ATLAS_POLL_SECONDS: "0",
+            ...env,
+          },
+        },
+      );
+      const outputs = Object.fromEntries(
+        readFileSync(output, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => line.split(/=(.*)/s).slice(0, 2)),
+      );
+      return { ...result, outputs };
+    },
+    close: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+const production = (extra = {}) => ({
+  latest: "atlas--v1-0-0-r1-1",
+  traffic: [{ latestRevision: true, weight: 100 }],
+  revisions: {
+    "atlas--v0-9-0-r1-1": {
+      active: true,
+      image: "img@sha256:09",
+      version: "0.9.0",
+    },
+    "atlas--v1-0-0-r1-1": {
+      active: true,
+      image: "img@sha256:10",
+      version: "1.0.0",
+    },
+  },
+  ...extra,
+});
+// Readiness in the stand-in is driven by poll counts (readyAfter), never by
+// time, so the wait deadline is set far beyond what a correct run needs under
+// any load; the deadline itself is tested with a revision that never gets
+// ready and a 1 s deadline. A script that never stops polling is ended by
+// the harness's own 120 s limit.
+const release = {
+  IMAGE: "cr.example/atlas@sha256:11",
+  RELEASE_VERSION: "1.1.0",
+  RELEASE_COMMIT: "a".repeat(40),
+  REVISION_SUFFIX: "v1-1-0-r7-1",
+  READY_TIMEOUT_SECONDS: "100",
+  POST_CHECK_ATTEMPTS: "2",
+};
+const azCalls = (state) =>
+  state.calls
+    .filter(([tool]) => tool === "az")
+    .map((call) => call.slice(1).join(" "));
+
+test(
+  "current-release.sh reports the version serving production",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production());
+    try {
+      const result = h.run("current-release.sh");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "1.0.0");
+      assert.deepEqual(result.outputs, {
+        serving_revision: "atlas--v1-0-0-r1-1",
+        serving_version: "1.0.0",
+      });
+    } finally {
+      h.close();
+    }
+    const split = harness(
+      production({
+        traffic: [
+          { revisionName: "atlas--v0-9-0-r1-1", weight: 50 },
+          { revisionName: "atlas--v1-0-0-r1-1", weight: 50 },
+        ],
+      }),
+    );
+    try {
+      const result = split.run("current-release.sh");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /not on exactly one revision/);
+    } finally {
+      split.close();
+    }
+  },
+);
+
+test(
+  "rollout: pin, create with no traffic, wait, check, switch, keep the previous",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ newRevision: { readyAfter: 2 } }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 0, result.stderr);
+      const state = h.state();
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
+      assert.deepEqual(
+        Object.fromEntries(
+          Object.entries(state.revisions).map(([n, r]) => [n, r.active]),
+        ),
+        {
+          "atlas--v0-9-0-r1-1": false,
+          "atlas--v1-0-0-r1-1": true,
+          "atlas--v1-1-0-r7-1": true,
+        },
+      );
+      const created = state.revisions["atlas--v1-1-0-r7-1"];
+      assert.equal(created.image, release.IMAGE);
+      assert.equal(created.commit, release.RELEASE_COMMIT);
+      // Readiness was polled until it answered 200 (two refusals, then 200),
+      // on the revision's own FQDN, then checked again before and after the
+      // switch.
+      assert.equal(created.readinessPolls, 5);
+      const calls = azCalls(state);
+      const pin = calls.indexOf(
+        "containerapp ingress traffic set --name atlas --resource-group rg-atlas --revision-weight atlas--v1-0-0-r1-1=100 --output none",
+      );
+      const update = calls.findIndex((c) =>
+        c.startsWith("containerapp update"),
+      );
+      const switched = calls.indexOf(
+        "containerapp ingress traffic set --name atlas --resource-group rg-atlas --revision-weight atlas--v1-1-0-r7-1=100 atlas--v1-0-0-r1-1=0 --output none",
+      );
+      assert.ok(
+        pin >= 0 && pin < update && update < switched,
+        calls.join("\n"),
+      );
+      const urls = state.calls
+        .filter(([tool]) => tool === "curl")
+        .map((c) => c.at(-1));
+      const firstMain = urls.findIndex((u) =>
+        u.startsWith("https://atlas.example"),
+      );
+      assert.ok(
+        urls
+          .slice(0, firstMain)
+          .every((u) => u.startsWith("https://atlas--v1-1-0-r7-1.")),
+        "every check before the switch targets the new revision",
+      );
+      assert.ok(urls.some((u) => u.endsWith("/api/session")));
+      assert.ok(urls.some((u) => u.endsWith("/mcp")));
+      assert.deepEqual(result.outputs, {
+        new_revision: "atlas--v1-1-0-r7-1",
+        previous_revision: "atlas--v1-0-0-r1-1",
+      });
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a revision that never gets ready never receives traffic",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ newRevision: { ready: false } }));
+    try {
+      const result = h.run("rollout.sh", [], {
+        ...release,
+        READY_TIMEOUT_SECONDS: "1",
+      });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /not ready within/);
+      const state = h.state();
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 100 },
+      ]);
+      assert.equal(state.revisions["atlas--v1-1-0-r7-1"].active, false);
+      assert.ok(
+        !azCalls(state).some((c) => c.includes("atlas--v1-1-0-r7-1=100")),
+      );
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a ready revision failing its checks is not switched to",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ newRevision: { mcpStatus: 503 } }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /failed its checks/);
+      assert.match(result.stderr, /\/mcp answered 503, expected 401/);
+      assert.deepEqual(h.state().traffic, [
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 100 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: hosted MCP switched off is accepted when /mcp answers 503",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ newRevision: { mcp: "disabled" } }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(
+        azCalls(h.state()).some((c) =>
+          c.includes("--revision-weight atlas--v1-1-0-r7-1=100"),
+        ),
+      );
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a readiness answer without the hosted MCP state is not switched to",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ newRevision: { mcp: null } }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /reported no hosted MCP state/);
+      assert.deepEqual(h.state().traffic, [
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 100 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: failed post-switch checks switch traffic back",
+  { skip: !hasTools },
+  () => {
+    const h = harness(production({ appBroken: true }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /traffic is back on atlas--v1-0-0-r1-1/);
+      const state = h.state();
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 100 },
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 0 },
+      ]);
+      // Nothing was deactivated on the failed path.
+      assert.equal(state.revisions["atlas--v0-9-0-r1-1"].active, true);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: an unexpected CLI failure after the switch returns traffic",
+  { skip: !hasTools },
+  () => {
+    // containerapp show answers twice (serving revision, weight check), then fails.
+    const h = harness(production({ failAppShowAfter: 2 }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Unexpected failure after the switch/);
+      assert.deepEqual(h.state().traffic, [
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 100 },
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 0 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: split traffic is refused before anything changes",
+  { skip: !hasTools },
+  () => {
+    const h = harness(
+      production({
+        traffic: [
+          { revisionName: "atlas--v0-9-0-r1-1", weight: 10 },
+          { revisionName: "atlas--v1-0-0-r1-1", weight: 90 },
+        ],
+      }),
+    );
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.ok(
+        !azCalls(h.state()).some(
+          (c) => c.includes("traffic set") || c.includes("update"),
+        ),
+      );
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "job.sh: run with a new image waits for success; failure restores the image",
+  { skip: !hasTools },
+  () => {
+    const h = harness({
+      jobs: {
+        "atlas-migrate": {
+          image: "ops@sha256:old",
+          result: "Succeeded",
+          executions: [],
+        },
+        "atlas-db-roles": {
+          image: "ops@sha256:old",
+          result: "Failed",
+          executions: [],
+        },
+      },
+    });
+    try {
+      const ok = h.run("job.sh", ["run", "atlas-migrate", "ops@sha256:new"]);
+      assert.equal(ok.status, 0, ok.stderr);
+      let state = h.state();
+      assert.equal(state.jobs["atlas-migrate"].image, "ops@sha256:new");
+      assert.deepEqual(
+        state.jobs["atlas-migrate"].executions.map((e) => e.image),
+        ["ops@sha256:new"],
+      );
+      const failed = h.run("job.sh", [
+        "run",
+        "atlas-db-roles",
+        "ops@sha256:new",
+      ]);
+      assert.equal(failed.status, 1);
+      assert.match(failed.stderr, /ended Failed/);
+      state = h.state();
+      assert.equal(state.jobs["atlas-db-roles"].image, "ops@sha256:old");
+      assert.equal(
+        state.jobs["atlas-db-roles"].executions[0].image,
+        "ops@sha256:new",
+      );
+      const updated = h.run("job.sh", [
+        "update",
+        "atlas-migrate",
+        "ops@sha256:newer",
+      ]);
+      assert.equal(updated.status, 0, updated.stderr);
+      assert.equal(h.state().jobs["atlas-migrate"].image, "ops@sha256:newer");
+      assert.equal(h.run("job.sh", ["start", "atlas-migrate"]).status, 1);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test("deploy scripts are strict bash and never echo a secret-shaped value", () => {
+  const names = readdirSync(join(root, "scripts/deploy")).filter((n) =>
+    n.endsWith(".sh"),
+  );
+  assert.deepEqual(names.sort(), [
+    "azure-release.sh",
+    "current-release.sh",
+    "job.sh",
+    "lib.sh",
+    "lint.sh",
+    "push-images.sh",
+    "registry-context.sh",
+    "rollout.sh",
+    "start-admin-bootstrap.sh",
+  ]);
+  for (const name of names) {
+    const text = readFileSync(join(root, "scripts/deploy", name), "utf8");
+    if (name !== "lib.sh") assert.match(text, /^set -euo pipefail$/m, name);
+    assert.doesNotMatch(text, /set -x|PASSWORD|SECRET|DATABASE_URL/, name);
+  }
+});
+
+// --- Administrator bootstrap (start-admin-bootstrap.sh) ---------------------
+
+const TOKEN = "Tk_" + "x".repeat(37) + "-9Z";
+const ACTOR = "00000000-0000-4000-8000-0000000000a1";
+const OBJECT = "00000000-0000-4000-8000-0000000000b2";
+const PLAN = `sha256:${"c".repeat(64)}`;
+const IDENTITY_JSON = JSON.stringify({ tenantId: "t", clientId: "c" });
+const adminJob = (extra = {}) => ({
+  jobs: {
+    "atlas-admin": {
+      image: "cr.example/atlas-ops@sha256:aa",
+      result: "Succeeded",
+      executions: [],
+      container: {
+        command: ["node", "scripts/admin-managed.mjs"],
+        env: [
+          { name: "ATLAS_ADMIN_DATABASE_URL", secretRef: "database-url" },
+          {
+            name: "ATLAS_ADMIN_CLIENT_SECRET",
+            secretRef: "entra-client-secret",
+          },
+          { name: "ATLAS_ADMIN_IDENTITY_CONFIG_JSON", value: IDENTITY_JSON },
+        ],
+        resources: { cpu: 0.5, memory: "1Gi", ephemeralStorage: "2Gi" },
+      },
+      ...extra,
+    },
+    "atlas-backup": {
+      image: "cr.example/atlas-ops@sha256:aa",
+      result: "Succeeded",
+      executions: [],
+      container: { command: ["node", "scripts/backup-nightly.mjs"] },
+    },
+  },
+});
+const bootstrapArgs = [
+  "--resource-group",
+  "rg-atlas",
+  "--actor",
+  ACTOR,
+  "--object-id",
+  OBJECT,
+  "--reason",
+  "First administrator: Ops Bootstrap",
+  "--ticket",
+  "OPS-1",
+];
+/** The token never reaches an az argument, the output or a leftover file. */
+function assertTokenContained(h, result) {
+  for (const call of h.state().calls)
+    assert.ok(!call.join(" ").includes(TOKEN), call.slice(0, 4).join(" "));
+  assert.ok(!result.stdout.includes(TOKEN), "token on stdout");
+  assert.ok(!result.stderr.includes(TOKEN), "token on stderr");
+  assert.deepEqual(readdirSync(h.tmp), [], "temporary directory removed");
+}
+
+test(
+  "start-admin-bootstrap.sh: preview with the job's own template, token only in the execution template",
+  { skip: !hasTools },
+  () => {
+    const h = harness(adminJob());
+    try {
+      const result = h.run(
+        "start-admin-bootstrap.sh",
+        bootstrapArgs,
+        { ATLAS_POLL_SECONDS: "0" },
+        `${TOKEN}\n`,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assertTokenContained(h, result);
+      const [execution] = h.state().jobs["atlas-admin"].executions;
+      assert.equal(execution.mode, 0o600);
+      assert.equal(execution.directoryMode, 0o700);
+      assert.ok(execution.directory.startsWith(h.tmp));
+      assert.equal(existsSync(execution.directory), false);
+      assert.deepEqual(execution.template, {
+        containers: [
+          {
+            name: "atlas-admin",
+            image: "cr.example/atlas-ops@sha256:aa",
+            command: ["node", "scripts/admin-managed.mjs"],
+            args: [
+              "--actor",
+              ACTOR,
+              "--object-id",
+              OBJECT,
+              "--grant",
+              "--reason",
+              "First administrator: Ops Bootstrap",
+              "--ticket",
+              "OPS-1",
+            ],
+            env: [
+              { name: "ATLAS_ADMIN_DATABASE_URL", secretRef: "database-url" },
+              {
+                name: "ATLAS_ADMIN_CLIENT_SECRET",
+                secretRef: "entra-client-secret",
+              },
+              {
+                name: "ATLAS_ADMIN_IDENTITY_CONFIG_JSON",
+                value: IDENTITY_JSON,
+              },
+              { name: "ATLAS_ADMIN_SESSION_TOKEN", value: TOKEN },
+            ],
+            resources: { cpu: 0.5, memory: "1Gi" },
+          },
+        ],
+      });
+      const calls = azCalls(h.state());
+      assert.ok(
+        calls.some((c) =>
+          /^containerapp job start --name atlas-admin --resource-group rg-atlas --yaml \S+ --output json$/.test(
+            c,
+          ),
+        ),
+        calls.join("\n"),
+      );
+      assert.match(
+        result.stdout,
+        /Execution atlas-admin-exec1 of atlas-admin: Succeeded\./,
+      );
+      assert.match(
+        result.stdout,
+        /Execution history > atlas-admin-exec1 > Console logs/,
+      );
+      assert.match(result.stdout, /Sign out of Atlas/);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "start-admin-bootstrap.sh: apply passes the reviewed digest; a failed execution fails and cleans up",
+  { skip: !hasTools },
+  () => {
+    const h = harness(adminJob({ result: "Failed" }));
+    try {
+      const result = h.run(
+        "start-admin-bootstrap.sh",
+        [
+          ...bootstrapArgs,
+          "--apply",
+          "--expect-plan",
+          PLAN,
+          "--job",
+          "atlas-admin",
+        ],
+        { ATLAS_POLL_SECONDS: "0" },
+        // A pasted "name=value" cookie and a CRLF line end are accepted.
+        `__Host-atlas_session=${TOKEN}\r\n`,
+      );
+      assert.equal(result.status, 1);
+      assertTokenContained(h, result);
+      const [execution] = h.state().jobs["atlas-admin"].executions;
+      assert.deepEqual(execution.template.containers[0].args.slice(-3), [
+        "--apply",
+        "--expect-plan",
+        PLAN,
+      ]);
+      assert.equal(execution.template.containers[0].env.at(-1).value, TOKEN);
+      assert.match(result.stdout, /: Failed\./);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "start-admin-bootstrap.sh: refuses bad input and the wrong job before starting anything",
+  { skip: !hasTools },
+  () => {
+    const cases = [
+      ["bad token", bootstrapArgs, "not-a-token\n", adminJob()],
+      ["empty token", bootstrapArgs, "", adminJob()],
+      [
+        "token as an argument",
+        [...bootstrapArgs, TOKEN],
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "no reason",
+        bootstrapArgs.filter((a, i) => i < 6 || i > 7),
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "uppercase actor",
+        bootstrapArgs.map((a) => (a === ACTOR ? ACTOR.toUpperCase() : a)),
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "apply without plan",
+        [...bootstrapArgs, "--apply"],
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "plan without apply",
+        [...bootstrapArgs, "--expect-plan", PLAN],
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "reason with a line break",
+        bootstrapArgs.map((a) => (a === "OPS-1" ? "OPS-1\nOPS-2" : a)),
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "another job",
+        [...bootstrapArgs, "--job", "atlas-backup"],
+        `${TOKEN}\n`,
+        adminJob(),
+      ],
+      [
+        "a volume mount",
+        bootstrapArgs,
+        `${TOKEN}\n`,
+        adminJob({
+          container: {
+            command: ["node", "scripts/admin-managed.mjs"],
+            volumeMounts: [{ volumeName: "admin-identity", mountPath: "/mnt" }],
+          },
+        }),
+      ],
+    ];
+    for (const [title, args, input, state] of cases) {
+      const h = harness(state);
+      try {
+        const result = h.run(
+          "start-admin-bootstrap.sh",
+          args,
+          { ATLAS_POLL_SECONDS: "0" },
+          input,
+        );
+        assert.equal(result.status, 1, title);
+        assertTokenContained(h, result);
+        assert.ok(
+          !azCalls(h.state()).some((c) =>
+            c.startsWith("containerapp job start"),
+          ),
+          title,
+        );
+        for (const job of Object.values(h.state().jobs))
+          assert.deepEqual(job.executions, [], title);
+      } finally {
+        h.close();
+      }
+    }
+  },
+);

@@ -1,0 +1,7 @@
+{
+  "examples/lakehouse-aws.yaml": {
+    "nat": "custom",
+    "dbx-jobs": "databricks/jobs",
+    "snow-db": "snowflake/database"
+  }
+}

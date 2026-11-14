@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  STORY_GUIDE,
+  STORY_GUIDE_EXAMPLES,
+  STORY_GUIDE_OPERATIONS_EXAMPLE,
+} from "../../server/managed/mcp/story-guide.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { compilePresentation } from "../../server/managed/story-compile.mjs";
+import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
+import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { NEUTRAL_PACK } from "../../server/organization-pack.mjs";
+import { readGuard } from "../check-organization-words.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const server = await ssrTestServer(root);
+/** The guard's words and every organization pack's id and names, lower case. */
+function readOrganizationWords(base) {
+  const words = new Set(
+    readGuard(base).words.map((word) => word.toLowerCase()),
+  );
+  for (const id of readdirSync(join(base, "pack"))) {
+    const file = join(base, "pack", id, "pack.json");
+    if (id === NEUTRAL_PACK || !existsSync(file)) continue;
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    for (const word of [
+      manifest.id,
+      manifest.organization?.name,
+      manifest.organization?.shortName,
+    ])
+      if (word) words.add(word.toLowerCase());
+  }
+  return [...words];
+}
+const organizationWordList = readOrganizationWords(root);
+const organizationWords = organizationWordList.length
+  ? new RegExp(
+      organizationWordList
+        .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("|"),
+      "i",
+    )
+  : /(?!)/;
+after(() => server.close());
+const { DISPATCHED_OPERATIONS, dispatchStoryOperations } =
+  await server.ssrLoadModule(`${root}src/spec/story-ops/dispatch.ts`);
+
+const SKILL = "mcp/skills/atlas-stories/SKILL.md";
+const guideText = JSON.stringify(STORY_GUIDE);
+const skillText = await readFile(join(root, SKILL), "utf8");
+
+/** The fenced `markdown` blocks of a skill text that are story sources. */
+function storySources(text) {
+  const out = [];
+  const re = /```markdown\n([\s\S]*?)\n```/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (/^---\nkind: /.test(m[1])) out.push(`${m[1]}\n`);
+  }
+  return out;
+}
+
+async function files(dir) {
+  const out = [];
+  for (const entry of await readdir(join(root, dir), { withFileTypes: true }))
+    out.push(
+      ...(entry.isDirectory()
+        ? await files(`${dir}/${entry.name}`)
+        : [`${dir}/${entry.name}`]),
+    );
+  return out;
+}
+
+const compiles = (text, label) => {
+  const { diagnostics } = compilePresentation(text, contract);
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === "error"),
+    [],
+    label,
+  );
+  assert.deepEqual(diagnostics, [], `${label}: warnings`);
+};
+
+test("every example in the story guide compiles with no diagnostic", () => {
+  assert.deepEqual(Object.keys(STORY_GUIDE_EXAMPLES).sort(), [
+    "connections",
+    "routes",
+    "scenes",
+    "sections",
+    "slides",
+  ]);
+  for (const [name, text] of Object.entries(STORY_GUIDE_EXAMPLES))
+    compiles(text, name);
+  compiles(STORY_GUIDE.example, "example");
+});
+
+test("the guide's operations example applies and leaves a story that compiles", () => {
+  const result = dispatchStoryOperations(
+    STORY_GUIDE_EXAMPLES.routes,
+    STORY_GUIDE_OPERATIONS_EXAMPLE,
+  );
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.match(result.text, /\{#s-extra layout=title-content\}/);
+  assert.match(result.text, /stops: \[s-open, s-middle, s-extra, s-end\]/);
+  assert.match(result.text, /optional: \[s-middle, s-extra\]/);
+  compiles(result.text, "after the operations");
+});
+
+test("the examples carry what the guide teaches", () => {
+  const { scenes, connections, sections, routes } = STORY_GUIDE_EXAMPLES;
+  for (const type of ["slide", "diagram", "demo", "video", "image"])
+    assert.ok(scenes.includes(`type: ${type}`), type);
+  for (const meaning of ["continue", "explore", "goto"])
+    assert.ok(connections.includes(`meaning: ${meaning}`), meaning);
+  assert.match(sections, /sections:\n {4}- id: se-/);
+  assert.match(sections, /details: \[/);
+  assert.match(routes, /title: Main\n {6}default: true/);
+  assert.match(routes, /optional: \[/);
+});
+
+test("the guide names every dispatched operation and none outside them", () => {
+  assert.deepEqual(
+    Object.keys(STORY_GUIDE.operations).sort(),
+    [...DISPATCHED_OPERATIONS].sort(),
+  );
+  assert.equal(DISPATCHED_OPERATIONS.length, 44);
+  for (const op of DISPATCHED_OPERATIONS) assert.ok(guideText.includes(op), op);
+  for (const { op } of STORY_GUIDE_OPERATIONS_EXAMPLE)
+    assert.ok(DISPATCHED_OPERATIONS.includes(op), op);
+  // The skill names an operation, if at all, by a backticked camelCase name; every such name
+  // is a dispatched operation or one of the argument and result fields it also mentions.
+  const fields = new Set(["documentId", "expectedRevisionId", "savedTo"]);
+  const camel = [...skillText.matchAll(/`([a-z]+[A-Z][A-Za-z]*)`/g)].map(
+    (m) => m[1],
+  );
+  assert.ok(camel.length > 0);
+  for (const name of camel)
+    assert.ok(DISPATCHED_OPERATIONS.includes(name) || fields.has(name), name);
+  const slideOps = DISPATCHED_OPERATIONS.slice(
+    DISPATCHED_OPERATIONS.indexOf("insertSlide"),
+  );
+  assert.equal(slideOps.length, 13);
+});
+
+test("the guide says ungroupSection refuses a shared section and points to removeSection", () => {
+  // Review R6: an MCP client learns the refusal before it is refused.
+  assert.match(
+    STORY_GUIDE.operations.ungroupSection,
+    /Refused for a shared section \(take an instance out with removeSection\)/,
+  );
+});
+
+test("the guide names the tools of the authoring loop", () => {
+  for (const name of [
+    "story_contract",
+    "story_read",
+    "story_create",
+    "story_validate",
+    "story_write",
+    "story_render",
+    "find",
+  ]) {
+    assert.ok(guideText.includes(name), name);
+    assert.ok(skillText.includes(name) || name === "story_create", name);
+  }
+  // DG-331: find is named as the tool (a backticked name in the skill, "with
+  // find" in the guide), and the removed tool is named nowhere.
+  assert.ok(skillText.includes("`find`"), "the skill names `find`");
+  assert.match(guideText, /with find: kind/);
+  for (const text of [guideText, skillText])
+    assert.equal(text.includes("reference_search"), false);
+});
+
+test("every story source in the skill compiles with no diagnostic", () => {
+  const sources = storySources(skillText);
+  assert.ok(sources.length >= 1, "the skill carries a story source");
+  for (const [i, text] of sources.entries()) compiles(text, `skill ${i}`);
+});
+
+// DG-333: moved from spec_guide to guide verb write.
+test("guide offers kind story only with the story tools and returns the guide", async () => {
+  const toolsWith = (options) =>
+    new Map(createManagedTools(options).map((tool) => [tool.name, tool]));
+  const plain = toolsWith({}).get("guide");
+  assert.ok(!plain.inputSchema.properties.kind.enum.includes("story"));
+  assert.doesNotMatch(
+    plain.inputSchema.properties.kind.description,
+    /\bstory\b/,
+  );
+  const guide = toolsWith({ stories: {} }).get("guide");
+  assert.ok(guide.inputSchema.properties.kind.enum.includes("story"));
+  assert.ok(!guide.inputSchema.properties.kind.enum.includes("presentation"));
+  const value = await guide.run({
+    actor: { id: "11111111-1111-4111-8111-111111111111" },
+    state: {},
+    args: { verb: "write", kind: "story" },
+    requestId: "r-1",
+  });
+  assert.equal(value.kind, "story");
+  assert.equal(value.example, STORY_GUIDE.example);
+  assert.deepEqual(value.operations, STORY_GUIDE.operations);
+});
+
+test("the old tool names appear nowhere in the MCP server, the guide or the skill", async () => {
+  const old = [
+    "presentation_contract",
+    "presentation_read",
+    "presentation_create",
+    "presentation_write",
+    "presentation_validate",
+    "presentation_render",
+    "presentation_from_document",
+    "spec_guide kind presentation",
+    // DG-333: the guide facade replaced spec_guide.
+    "spec_guide",
+  ];
+  const scanned = [...(await files("server/managed/mcp")), SKILL];
+  for (const path of scanned) {
+    const text = await readFile(join(root, path), "utf8");
+    for (const name of old) assert.ok(!text.includes(name), `${path}: ${name}`);
+  }
+  for (const name of old) assert.ok(!guideText.includes(name), name);
+});
+
+test("the guide and the skill name no company and no colour", () => {
+  for (const [label, text] of [
+    ["guide", guideText],
+    ["skill", skillText],
+  ]) {
+    assert.ok(!organizationWords.test(text.split("## House rules")[0]), label);
+    assert.ok(!/#[0-9a-fA-F]{3,6}\b/.test(text), `${label}: a hex colour`);
+  }
+});

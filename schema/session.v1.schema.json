@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas session response v1",
+  "description": "GET /api/session. Capabilities describe effective operations in the current mode; document grants still require per-resource authorization in managed mode.",
+  "type": "object",
+  "required": [
+    "version",
+    "mode",
+    "subject",
+    "deploymentRole",
+    "userAuthorizationEnforced",
+    "capabilities"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "mode": { "enum": ["local", "managed"] },
+    "subject": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["id", "displayName"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "displayName": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "deploymentRole": {
+      "oneOf": [
+        { "type": "null" },
+        { "enum": ["viewer", "author", "publisher", "admin"] }
+      ]
+    },
+    "userAuthorizationEnforced": { "type": "boolean" },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "workspace.read",
+        "workspace.write",
+        "catalog.read",
+        "catalog.documentation.write",
+        "mcp.connect",
+        "role.manage"
+      ],
+      "properties": {
+        "workspace.read": { "$ref": "#/$defs/capability" },
+        "workspace.write": { "$ref": "#/$defs/capability" },
+        "catalog.read": { "$ref": "#/$defs/capability" },
+        "catalog.documentation.write": { "$ref": "#/$defs/capability" },
+        "mcp.connect": { "$ref": "#/$defs/capability" },
+        "role.manage": { "$ref": "#/$defs/capability" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "mode": { "const": "local" } } },
+      "then": {
+        "properties": {
+          "subject": { "type": "null" },
+          "deploymentRole": { "type": "null" },
+          "userAuthorizationEnforced": { "const": false }
+        }
+      },
+      "else": {
+        "properties": {
+          "subject": { "type": "object" },
+          "deploymentRole": {
+            "enum": ["viewer", "author", "publisher", "admin"]
+          },
+          "userAuthorizationEnforced": { "const": true }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "capability": {
+      "type": "object",
+      "required": ["allowed", "reason"],
+      "properties": {
+        "allowed": { "type": "boolean" },
+        "reason": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,63 @@
+diagram: "2"
+kind: illustration
+title: Streaming data pipeline
+description: Events flow from the sources through a stream processor into the analytics engine; the processor's light pulses while it runs.
+svg: |
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 280">
+    <style type="text/css">
+      @keyframes turn { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+      [data-part=processor] #gear { animation: turn 6s linear infinite; transform-box: fill-box; transform-origin: center }
+    </style>
+    <g data-part="sources" data-hover="lift">
+      <rect x="24" y="72" width="136" height="136" rx="12" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+      <path data-motion="draw" d="M56 112 H128 M56 140 H128 M56 168 H104" stroke="var(--ink-faint)" stroke-width="1.5" fill="none"/>
+      <text x="92" y="236" text-anchor="middle" font-size="14" fill="var(--ink)">Sources</text>
+    </g>
+    <path data-part="stream" data-motion="flow" d="M160 140 H248" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 6" fill="none"/>
+    <g data-part="processor" data-hover="glow">
+      <rect x="248" y="72" width="144" height="136" rx="12" fill="var(--wash)" stroke="var(--ink)" stroke-width="1.5"/>
+      <circle id="gear" cx="320" cy="140" r="28" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="8 6"/>
+      <circle data-part="status" data-motion="pulse" cx="372" cy="92" r="6" fill="var(--accent)"/>
+      <text x="320" y="236" text-anchor="middle" font-size="14" fill="var(--ink)">Stream processor</text>
+    </g>
+    <path data-part="load" data-motion="flow" d="M392 140 H480" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 6" fill="none"/>
+    <g data-part="engine" data-hover="lift">
+      <rect x="480" y="72" width="136" height="136" rx="12" fill="var(--paper)" stroke="var(--ink)" stroke-width="1.5"/>
+      <rect x="512" y="160" width="16" height="24" fill="var(--accent-2)">
+        <animate attributeName="height" values="24;40;24" dur="3s" repeatCount="indefinite"/>
+      </rect>
+      <rect x="540" y="136" width="16" height="48" fill="var(--accent)"/>
+      <rect x="568" y="120" width="16" height="64" fill="var(--accent-2)"/>
+      <text x="548" y="236" text-anchor="middle" font-size="14" fill="var(--ink)">Analytics engine</text>
+    </g>
+  </svg>
+parts:
+  sources:
+    title: Sources
+    documentation: Applications, devices and databases emit **change events**.
+  stream:
+    title: Event stream
+    documentation: An ordered, replayable log of events.
+  processor:
+    title: Stream processor
+    documentation: Filters, joins and aggregates events as they arrive.
+  status:
+    title: Running
+    documentation: Pulses while the processor is consuming the stream.
+  load:
+    title: Continuous load
+  engine:
+    title: Analytics engine
+    documentation: Answers questions over data that is seconds old.
+notes:
+  - { at: processor, text: Exactly-once processing. }
+story:
+  steps:
+    - title: Capture
+      targets: [sources, stream]
+    - title: Process
+      targets: [processor]
+      callouts:
+        - { at: status, text: The light pulses while events flow. }
+    - title: Analyse
+      targets: [load, engine]

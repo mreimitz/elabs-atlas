@@ -1,0 +1,23 @@
+{
+  "description": "Gate 6: an Atlas asset as a full-stage scene is a reference by id, never a copy.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "insertScene",
+      "route": "rt-tech",
+      "after": "sc-arch",
+      "scene": {
+        "kind": "asset",
+        "id": "sc-flow",
+        "type": "diagram",
+        "ref": "ws/00000000-0000-4000-8000-000000000001",
+        "title": "Data flow",
+        "lens": "visual"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/gate6-full-stage-asset.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

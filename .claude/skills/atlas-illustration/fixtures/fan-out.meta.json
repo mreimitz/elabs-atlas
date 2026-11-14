@@ -1,0 +1,83 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "One gateway fans out to four services",
+  "family": "archetype",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 418,
+    "height": 298
+  },
+  "viewBox": [-17, -17, 418, 298],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/fan-out.mjs",
+  "slots": {
+    "accent": ["source", "target-2", "flow-2"]
+  },
+  "hover": {
+    "tint": ["source", "target-1", "target-2", "target-3", "target-4"]
+  },
+  "parts": [
+    {
+      "id": "source",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "target-1",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "flow-1",
+      "role": "connector",
+      "motion": "draw"
+    },
+    {
+      "id": "target-2",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "flow-2",
+      "role": "connector",
+      "slot": "accent",
+      "motion": "draw"
+    },
+    {
+      "id": "target-3",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "flow-3",
+      "role": "connector",
+      "motion": "draw"
+    },
+    {
+      "id": "target-4",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "flow-4",
+      "role": "connector",
+      "motion": "draw"
+    }
+  ],
+  "motion": {
+    "mode": "reveal",
+    "clock": {
+      "fast": 160,
+      "step": 480,
+      "hold": 720
+    },
+    "steps": [["flow-1"], ["flow-2"], ["flow-3"], ["flow-4"]]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "description": "Outline Rename: a slide's # title line and an envelope scene's title change, nothing else.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "renameScene",
+      "id": "s-open",
+      "title": "Why this story"
+    },
+    {
+      "op": "renameScene",
+      "id": "sc-arch",
+      "title": "How the platform fits together"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-rename.after.md",
+  "previews": [
+    "\"A minimal mixed story\" (s-open) is renamed \"Why this story\".",
+    "\"The architecture\" (sc-arch) is renamed \"How the platform fits together\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

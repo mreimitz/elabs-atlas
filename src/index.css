@@ -1,0 +1,1288 @@
+@import "tailwindcss";
+@import "@elabs-ai/components-tokens/styles.css";
+/* The organization pack's font and theme stylesheets (docs/organization-pack.md), in this place
+   of the cascade: the pack plugin replaces this line with their imports. The last of them is the
+   corporate theme's content fallback (DG-323, the pack's theme/themes.css), before every consumer
+   of its roles. */
+@import "virtual:atlas-pack/styles";
+@import "@xyflow/react/dist/style.css";
+/* DG-167: the whitepaper blocks and the card frame, in the app, the viewer and the paged view. */
+@import "./managed/blocks/whitepaper-blocks.css";
+/* DG-247: the Web presentation's grid, only under `[data-presentation="web"]`. */
+@import "./managed/document-web/web-grid.css";
+/* DG-285: action menu width and row heights (RS-24), for every menu the design system draws. */
+@import "./shell/menu-geometry.css";
+
+/* Owner report 2026-10-18: the token base draws a bare `border` in `--color-border`, which is
+   resolved once at the root, so inside a nested theme (the light paper of the paged view and
+   the print document) a border kept the app's dark rule. Reading `--border` on each element
+   takes the nearest theme's rule. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+}
+
+/* The app fills the window and scrolls only inside its panes. A wheel the hovered pane cannot
+   use (it fits, or it is at its end) would otherwise reach the window, and macOS rubber-bands
+   the whole app, tab row included. Every page, not only the browsing ones. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+/* Atlas chrome uses the theme's surface ladder; the canvas stays undecorated. */
+[data-slot="sidebar-header"] {
+  border-bottom: 1px solid var(--sidebar-border);
+}
+
+[data-slot="sidebar-footer"] {
+  border-top: 1px solid var(--sidebar-border);
+}
+
+[data-slot="doc-tabs"] {
+  background: var(--atlas-tabs);
+  border-bottom-color: var(--rule);
+}
+
+/* The selected document joins its toolbar; the rail holds the other documents. */
+[data-slot="document-tab"] {
+  background: transparent;
+  color: var(--muted-foreground);
+  border-start-start-radius: var(--radius-base);
+  border-start-end-radius: var(--radius-base);
+}
+
+/* Short separators only between inactive neighbours, never around the active tab. */
+[data-slot="document-tab"][data-active="false"]
+  + [data-slot="document-tab"][data-active="false"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(50% - 8px);
+  height: 16px;
+  width: 1px;
+  background: var(--rule-strong);
+  pointer-events: none;
+}
+
+[data-slot="document-tab"]:hover {
+  color: var(--foreground);
+}
+
+/* The active tab is a real tab: ruled in the divider grey on three sides, open at the bottom
+   into its toolbar. Its sides flare outward into the strip divider with the same radius as its
+   top corners. Above its neighbours so their hover backgrounds never cover a flare. The flare
+   radius reaches the decorative child. */
+[data-slot="document-tab"][data-active="true"] {
+  --doc-tab-flare: var(--radius-base);
+  z-index: 1;
+  background: var(--atlas-toolbar);
+  color: var(--foreground);
+}
+
+/* Top and sides, stopping where each side starts to flare. */
+[data-slot="document-tab"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 var(--doc-tab-flare);
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  pointer-events: none;
+}
+
+/* A decorative child of the active tab: the toolbar surface across the strip divider under the
+   tab, so tab and toolbar read as one continuous surface, and the two flares. */
+[data-slot="document-tab-flare"] {
+  position: absolute;
+  z-index: 1;
+  inset-inline: calc(-1 * var(--doc-tab-flare));
+  bottom: -1px;
+  height: calc(var(--doc-tab-flare) + 1px);
+  background: var(--atlas-toolbar);
+  pointer-events: none;
+}
+
+/* Each flare is a real rounded border, so it meets the straight side and the divider on the
+   same pixels: strip colour inside the curve, the toolbar surface beneath showing outside it. */
+[data-slot="document-tab-flare"]::before,
+[data-slot="document-tab-flare"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: calc(var(--doc-tab-flare) + 1px);
+  height: 100%;
+  background: var(--atlas-tabs);
+  border-bottom: 1px solid var(--rule);
+}
+
+[data-slot="document-tab-flare"]::before {
+  inset-inline-start: 0;
+  border-inline-end: 1px solid var(--rule);
+  border-end-end-radius: calc(var(--doc-tab-flare) + 1px);
+}
+
+[data-slot="document-tab-flare"]::after {
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--rule);
+  border-end-start-radius: calc(var(--doc-tab-flare) + 1px);
+}
+
+[data-slot="document-tab"] > [role="tab"] {
+  color: inherit;
+  background: transparent;
+}
+
+[data-slot="diagram-toolbar"],
+[data-slot="drill-down"] > header,
+#diagram-workspace > header {
+  /* Where the toolbar's own fade ends and the fade over the content begins. */
+  --toolbar-fade-seam: color-mix(
+    in oklch,
+    var(--atlas-toolbar),
+    var(--background) 60%
+  );
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(
+    var(--atlas-toolbar) 35%,
+    var(--toolbar-fade-seam)
+  );
+  border-bottom-color: transparent;
+  --hairline-stripe-reach: 16rem;
+}
+
+/* No rule under the toolbar: its surface starts fading inside the toolbar and carries on over
+   the top of the content, whatever that content's own background, so there is no edge where
+   the two meet. */
+[data-slot="diagram-toolbar"]::after,
+[data-slot="drill-down"] > header::after,
+#diagram-workspace > header::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 1rem;
+  background: linear-gradient(var(--toolbar-fade-seam), transparent);
+  pointer-events: none;
+}
+
+[data-slot="sidebar-footer"] {
+  min-height: calc(4rem + 1px);
+  flex-shrink: 0;
+}
+
+[data-slot="sidebar-footer"] {
+  justify-content: center;
+}
+
+/* Keep the mobile account row clear of the screen edge and device home indicator. */
+[data-slot="sidebar"][data-mobile="true"] [data-slot="sidebar-footer"] {
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* Uploaded portraits keep their proportions inside the account's fixed square avatar. */
+[data-slot="sidebar-footer"] [data-slot="avatar-image"] {
+  object-fit: cover;
+  object-position: center;
+}
+
+/* DG-88: the rail is a navigation. The current item carries the one "live" signal, a short
+   green bar at its leading edge, in the icon rail and the expanded panel alike; the tint is the
+   sidebar accent the library already gives it. */
+[data-slot="sidebar-menu-button"] {
+  position: relative;
+}
+[data-slot="sidebar-menu-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -0.5rem;
+  top: 0.375rem;
+  bottom: 0.375rem;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+[data-slot="sidebar-menu-button"][data-active="true"]
+  [data-slot="sidebar-menu-button"]::before {
+  content: none;
+}
+
+/* A capability box's "Contains: …" HoverCardContent renders inside its own React Flow node —
+   every node is its own stacking context, each with an inline `z-index` React Flow sets itself,
+   so a later box in lane order painted over an earlier box's open card. `packages/ui`'s
+   HoverCardContent has no portal (a documented library gap, see
+   docs/findings/lens-switch-slice.md; this app cannot edit packages/), so the workaround is
+   here: raise the hovered/focused node's own stacking context above its siblings. `!important`
+   is required — it must beat React Flow's own inline `style="z-index: …"`, which no ordinary
+   selector specificity can. */
+.react-flow__node:has([data-slot="capability-box"]:hover),
+.react-flow__node:has([data-slot="capability-box"]:focus-visible) {
+  z-index: 20 !important;
+}
+
+/* DG-92 S4c: a participant header being dragged to a new place rides above the other columns
+   (its node is its own stacking context, so the header's own z-index cannot escape it). */
+.react-flow__node:has([data-slot="seq-participant-header"][data-reordering]) {
+  z-index: 5 !important;
+}
+
+/* Chrome is portaled outside these composited content layers. */
+[data-lens-pane] {
+  will-change: opacity;
+  transition-property: none;
+}
+
+/* Compose the existing minimap and zoom primitives inside one positioned panel. */
+.react-flow [data-slot="canvas-navigation"] .react-flow__panel {
+  position: static;
+  margin: 0;
+}
+/* Monaco's brand highlight uses the accent fill; suggestions need the readable text token. */
+[data-slot="diagram-yaml-editor"] .suggest-widget {
+  --vscode-editorSuggestWidget-highlightForeground: var(--primary-text);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--primary-text);
+}
+@source "../node_modules/@elabs-ai/components-ui/dist";
+@source "../node_modules/@elabs-ai/components-icons/dist";
+@source "../node_modules/@elabs-ai/components-flow/dist";
+@source "../node_modules/@elabs-ai/components-editor/dist";
+@source "../node_modules/@elabs-ai/components-data/dist";
+@source "../node_modules/@elabs-ai/components-charts/dist";
+/* Dark mode follows the neutral scheme marker the theme's element carries (src/themes/app-theme.ts). */
+@custom-variant dark (&:where([data-color-scheme="dark"], [data-color-scheme="dark"] *));
+
+/* Dark only: the selected segment's fill sits within a few values of its track and a dark shadow
+   shows nothing there, so a ring is its shape (at least 3:1 against the track, measured in
+   design-area-browser). Light's fill and shadow already read. A keyboard focus keeps its own
+   ring, which is also a box-shadow. */
+[data-color-scheme="dark"]
+  [data-slot="segmented-field-segment"][data-state="on"]:not(:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+
+/* A story design's part guides sit on the slide, not on the app, so the slide's ground chooses
+   them and the app's theme does not. Each stays at least 3:1 against its ground. */
+[data-canvas] {
+  --design-part-guide: oklch(0.62 0 0);
+  --design-part-guide-hover: oklch(0.45 0 0);
+}
+[data-canvas][data-slide-ground="dark"] {
+  --design-part-guide: oklch(0.78 0 0);
+  --design-part-guide-hover: oklch(0.95 0 0);
+}
+
+/* A restrained elevation ladder: content rests low, transient surfaces rise above it.
+   Ring shadows already draw the perimeter; do not double it with a second border. The
+   explorer is a dialog under its own slot name (DG-153) and wears the same frame. */
+:is(
+  [data-slot="dialog-content"],
+  [data-slot="explorer"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"]
+) {
+  border: 0;
+  box-shadow: var(--dialog-shadow);
+}
+/* The explorer (DG-153) has a fixed size, so it centres by its margins, not by the Dialog's
+   half-size shift: that shift leaves it on a fraction of a pixel, and a card lifting on hover
+   inside it drew a blurred, brighter border until the lift ended. */
+[data-slot="explorer"] {
+  inset: 0;
+  margin: auto;
+  translate: none;
+}
+
+:is(
+  [data-slot="dialog-header"],
+  [data-slot="alert-dialog-header"],
+  [data-slot="sheet-header"]
+):not(.sr-only) {
+  position: relative;
+  border-bottom-style: solid;
+  border-bottom-color: var(--border);
+  padding-bottom: 1rem;
+}
+
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
+}
+
+/* Detail comes from the surface, while text keeps a solid, readable ground. */
+[data-slot="preview-identity"] {
+  background-image: linear-gradient(120deg, var(--card), var(--surface-muted));
+}
+[data-slot="preview-identity"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(
+    var(--rule-strong) 0.6px,
+    transparent 0.6px
+  );
+  background-size: 8px 8px;
+  mask-image: linear-gradient(to left, var(--foreground), transparent 45%);
+  opacity: 0.25;
+  pointer-events: none;
+}
+[data-slot="preview-identity"] > * {
+  position: relative;
+}
+[data-atlas-surface="preview-drawer"] [data-slot="sheet-header"] {
+  flex-shrink: 0;
+}
+[data-slot="entry-view"] {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 1px 1rem;
+}
+
+/* DG-84: the card family. Every density rests on the card shadow and rises the same way;
+   a tile sits its mark on the vendor's plate, which carries the only colour on the card. */
+[data-slot="browser-result"]:is(article, div) {
+  box-shadow: var(--card-shadow);
+  transition:
+    translate var(--t-base) var(--ease-standard),
+    box-shadow var(--t-base) var(--ease-standard),
+    border-color var(--t-base) var(--ease-standard);
+}
+[data-slot="browser-result"]:is(article, div):is(:hover, :focus-within) {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+/* DG-153: an explorer card is itself a grid cell that takes focus and selection. The rules above
+   replace the card's box-shadow, so its focus ring and its selection are drawn here: selected,
+   a border in the primary colour and a second line around it (owner 2026-10-18: the primary
+   colour, not the text colour; the doubled line keeps it from being colour alone); focused, the
+   ring. */
+[data-slot="browser-result"][aria-selected="true"]:is(article, div) {
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 1px var(--primary),
+    var(--card-shadow);
+}
+[data-slot="browser-result"][aria-selected="true"]:is(article, div):hover {
+  border-color: var(--primary);
+  box-shadow:
+    0 0 0 1px var(--primary),
+    var(--shadow-md);
+}
+[data-slot="browser-result"][data-explorer-item]:is(
+    article,
+    div
+  ):focus-visible {
+  box-shadow:
+    0 0 0 var(--focus-ring-width) var(--focus-ring-color, var(--ring)),
+    var(--shadow-md);
+}
+/* DG-261 (owner 2026-10-27): a project folder's grid cell holds the project card. The cell takes
+   the family's shadow, focus ring and selection line (the rules above); the card inside keeps only
+   its border, which follows the cell as a card's own border does: stronger on hover or focus, the
+   primary colour when selected. */
+[data-slot="browser-result"] > [data-slot="project-card"] {
+  box-shadow: none;
+}
+[data-slot="browser-result"]:is(:hover, :focus-within)
+  > [data-slot="project-card"] {
+  border-color: var(--border-strong);
+}
+[data-slot="browser-result"][aria-selected="true"]
+  > [data-slot="project-card"] {
+  border-color: var(--primary);
+}
+[data-slot="browser-result"][data-density="tile"]:hover {
+  translate: 0 -1px;
+}
+/* Owner (round 3): no vendor plate, no border, a larger mark on the card's own ground. */
+[data-slot="tile-plate"] {
+  background: transparent;
+  border: 0;
+}
+[data-slot="catalog-shelf"] + [data-slot="catalog-shelf"] {
+  border-top: 1px solid var(--rule);
+  padding-top: 2rem;
+}
+/* A shelf's rail is one row. The tile grid is auto-fill over 17rem columns with a 1rem gap, so
+   the visible count follows the shelves container's width; hidden tiles leave the tab order. */
+[data-slot="catalog-shelf"] ul > li:nth-child(n + 3) {
+  display: none;
+}
+@container (min-width: 53rem) {
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 3) {
+    display: block;
+  }
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 4) {
+    display: none;
+  }
+}
+@container (min-width: 71rem) {
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 4) {
+    display: block;
+  }
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 5) {
+    display: none;
+  }
+}
+@container (min-width: 89rem) {
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 5) {
+    display: block;
+  }
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 6) {
+    display: none;
+  }
+}
+@container (min-width: 107rem) {
+  [data-slot="catalog-shelf"] ul > li:nth-child(n + 6) {
+    display: block;
+  }
+}
+/* DG-178 (owner report 2026-10-19): the Document artwork shelf is the folder's whole page, not a
+   one-row rail: every piece shows, in a compact grid of its own. */
+[data-slot="catalog-shelf"][data-vendor="design"] ul > li {
+  display: flex;
+}
+[data-slot="browser-cover"] {
+  background-image: radial-gradient(
+    var(--rule-strong) 0.6px,
+    transparent 0.6px
+  );
+  background-size: 12px 12px;
+}
+[data-slot="browser-cover-art"] {
+  transition: transform var(--t-base) var(--ease-standard);
+}
+[data-slot="browser-result"]:is(:hover, :focus-within)
+  [data-slot="browser-cover-art"] {
+  transform: scale(1.025);
+}
+[data-slot="browser-result"][data-featured="true"]:hover {
+  translate: 0 -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="browser-result"]:is(:hover, :focus-within)
+    [data-slot="browser-cover-art"] {
+    transform: none;
+  }
+}
+[data-motion-pref="reduced"] [data-slot="browser-cover-art"] {
+  transform: none;
+}
+[data-slot="browser-table"] {
+  box-shadow: var(--shadow-sm);
+}
+[data-slot="browser-table"] th {
+  border-bottom: 1px solid var(--rule-strong);
+}
+[data-slot="browser-table"] tbody > tr:nth-child(even) {
+  background: var(--table-stripe);
+}
+[data-slot="browser-table"] tbody > tr:is(:hover, :focus-within) {
+  background: var(--table-row-hover);
+}
+
+[data-slot="story-bar"] {
+  box-shadow: var(--shadow-ring-md);
+}
+[data-slot="story-caption"] {
+  background-image: linear-gradient(
+    to bottom,
+    var(--surface-elevated),
+    var(--card)
+  );
+}
+[data-slot="story-controls"] {
+  background: var(--surface-muted);
+}
+[data-slot="edge-story-card"] {
+  --story-enter-offset: 4px;
+  box-shadow: var(--popover-shadow);
+}
+[data-slot="edge-story-trigger"] {
+  transition:
+    opacity var(--t-fast) var(--ease-standard),
+    box-shadow var(--t-fast) var(--ease-standard);
+}
+[data-slot="edge-story-trigger"]:hover {
+  box-shadow: var(--shadow-ring-sm);
+}
+/* Keep the Radix anchor and card bounds stationary. Moving their inner content
+   gives the reveal a gentle settle without changing collision or hover geometry. */
+[data-slot="edge-story-card"][data-state="open"] {
+  animation: story-surface-enter var(--t-base) var(--ease-entrance);
+}
+[data-slot="edge-story-card"][data-state="closed"] {
+  animation: story-surface-exit var(--t-fast) var(--ease-exit);
+  pointer-events: none;
+}
+[data-slot="edge-story-chip"] {
+  transition:
+    width var(--t-base) var(--ease-entrance),
+    box-shadow var(--t-fast) var(--ease-standard);
+}
+[data-slot="edge-story-card"][data-state="open"]
+  [data-slot="edge-story-title"] {
+  animation: story-title-enter var(--t-base) var(--ease-entrance);
+}
+[data-slot="edge-story-card"][data-state="open"]
+  > [data-slot="edge-story-body"] {
+  animation: story-body-enter var(--t-base) var(--ease-entrance);
+}
+@keyframes story-surface-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes story-surface-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes story-title-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes story-body-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--story-enter-offset));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+[data-slot="edge-story-body"] > :last-child {
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+/* Collision handling may flip the card above a marker; the chip follows its near edge. */
+[data-slot="edge-story-card"][data-side="top"] {
+  --story-enter-offset: -4px;
+}
+[data-slot="edge-story-card"][data-side="top"] > [data-slot="edge-story-chip"] {
+  top: auto;
+  bottom: 0;
+  translate: 0 50%;
+}
+[data-slot="edge-story-card"][data-side="top"] > [data-slot="edge-story-body"] {
+  padding-top: 1rem;
+  padding-bottom: 1.5rem;
+}
+
+/* DG-284 (owner report 2026-10-31): every right panel's header is the top bar's height, as the
+   editor's toolbar row beside it is, so both share one top, one bottom and one line. */
+[data-slot="inspector-panel-container"] > div > :first-child {
+  background: var(--surface-muted);
+  box-sizing: border-box;
+  height: calc(var(--spacing) * var(--header-size));
+  flex-shrink: 0;
+  padding-block: 0;
+}
+
+/* A long title is one line (PanelTitle cuts it); the heading shrinks beside the close button. */
+[data-slot="inspector-panel-container"] > div > :first-child > h3 {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin-inline-end: 0.5rem;
+}
+
+[data-slot="diagram-title-documentation"] {
+  animation: title-documentation-enter var(--t-base) var(--ease-entrance);
+}
+[data-motion-pref="reduced"] [data-slot="diagram-title"] {
+  transition: none;
+}
+[data-motion-pref="reduced"] [data-slot="diagram-title-documentation"] {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="diagram-title"] {
+    transition: none;
+  }
+  [data-slot="diagram-title-documentation"] {
+    animation: none;
+  }
+}
+@keyframes title-documentation-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* DG-85: fingerprint covers fade out at the bottom instead of clipping a plate mid-mark; the
+   hero stage lets the ambient field show through the canvas ground. */
+[data-slot="fingerprint"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2.5rem;
+  background: linear-gradient(to bottom, transparent, var(--surface-muted));
+  pointer-events: none;
+}
+[data-slot="home-hero-stage"] .react-flow {
+  background: transparent;
+}
+/* Owner round 4 (2026-10-05): the hero band is the sheet. Its dot field sits under the drawing
+   and fades toward the welcome copy and the band's edges (a mask reads alpha only: `black` and
+   `transparent` are geometry, as in the token file's own fades). The drawing's title block
+   rules its cells like the canvas's (`diagram-title-cells`). */
+[data-slot="home-hero-paper"] {
+  --paper-fade: radial-gradient(
+    ellipse 55% 80% at 72% 50%,
+    black 15%,
+    transparent 100%
+  );
+}
+/* Home's welcome (owner request 2026-10-17): its drawing and the dots under it lie behind the
+   band, from the page header's edge into "Recently opened", so the sheet's ruler, rails,
+   hatching and bottom edge are drawn over them. One fade takes both out on every side and ends
+   at the backdrop's own edges, so nothing is cut off. It is two straight ramps, across and down,
+   intersected, so it fades along the sheet's own edges: an oval fade showed its curve where it
+   crossed the drawing's corners (owner feedback). Each ramp is eased (smoothstep, sampled at
+   sixths) so no line marks where it starts or ends. The drawing sits between 42% and the end
+   (`HeroWelcome`, `ManagedHome`). */
+[data-slot="home-hero-backdrop"] {
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 32%,
+      color-mix(in srgb, black 7.4%, transparent) 35.8%,
+      color-mix(in srgb, black 25.9%, transparent) 39.7%,
+      color-mix(in srgb, black 50%, transparent) 43.5%,
+      color-mix(in srgb, black 74.1%, transparent) 47.3%,
+      color-mix(in srgb, black 92.6%, transparent) 51.2%,
+      black 55%,
+      black 80%,
+      color-mix(in srgb, black 92.6%, transparent) 83.3%,
+      color-mix(in srgb, black 74.1%, transparent) 86.7%,
+      color-mix(in srgb, black 50%, transparent) 90%,
+      color-mix(in srgb, black 25.9%, transparent) 93.3%,
+      color-mix(in srgb, black 7.4%, transparent) 96.7%,
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in srgb, black 7.4%, transparent) 5%,
+      color-mix(in srgb, black 25.9%, transparent) 10%,
+      color-mix(in srgb, black 50%, transparent) 15%,
+      color-mix(in srgb, black 74.1%, transparent) 20%,
+      color-mix(in srgb, black 92.6%, transparent) 25%,
+      black 30%,
+      black 68%,
+      color-mix(in srgb, black 92.6%, transparent) 73.3%,
+      color-mix(in srgb, black 74.1%, transparent) 78.7%,
+      color-mix(in srgb, black 50%, transparent) 84%,
+      color-mix(in srgb, black 25.9%, transparent) 89.3%,
+      color-mix(in srgb, black 7.4%, transparent) 94.7%,
+      transparent 100%
+    );
+  mask-composite: intersect;
+  mask-repeat: no-repeat;
+}
+[data-slot="home-hero-cells"] > * + * {
+  border-inline-start: var(--hairline-weight) dashed var(--hairline-ink-strong);
+}
+
+/* Owner (round 3): a segmented control's chosen item must read in Dark, where the elevated
+   surface sits one step from the toolbar: a hairline ring joins the lift, in both themes. */
+[data-slot="diagram-toolbar"] [role="radiogroup"] > [aria-checked="true"],
+[data-slot="diagram-toolbar"] [role="group"] > [data-state="on"],
+[data-slot="lens-indicator"] {
+  background-color: var(--surface-elevated);
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 0 0 1px var(--rule-strong),
+    inset 0 -2px 0 var(--primary);
+}
+[data-slot="lens-control"] [aria-checked="true"] {
+  color: var(--foreground);
+}
+
+/* DG-89: the drafting sheet. The paper is a dot grid that haloes the drawing and fades out
+   beyond its outermost boxes (owner, 2026-10-04; src/ground/dot-ground.tsx sets the mask). Its
+   ink follows the lens's text colour, so it reads on every ground; it stays hidden until its
+   first mask lands. The exporter keeps only the renderer and the picture panels, so the grid
+   never reaches a picture. The crop marks hide while presenting. */
+/* DG-285 (RS-24 "Canvas composition"): one subtle layer, a rung lighter than before (40 %). */
+.react-flow__background.dot-ground {
+  --dot-ground-ink: color-mix(in oklab, var(--foreground) 28%, transparent);
+  visibility: hidden;
+  mask-repeat: no-repeat;
+}
+[data-lens-root][data-presenting] [data-slot="canvas-sheet-marks"] {
+  display: none;
+}
+/* The drawing's title block: a dashed plotted frame that overshoots its corners. */
+[data-slot="diagram-title-card"] {
+  --hairline-overshoot: 0.75rem;
+}
+[data-slot="diagram-title-cells"] > * + * {
+  border-inline-start: var(--hairline-weight) dashed var(--hairline-ink-strong);
+}
+
+/* DG-86: the first picture assembles itself as a sweep along the flow direction. Every node,
+   edge and label carries `--enter-delay` from its position (src/panes/canvas-entry.ts); zones
+   lead, nodes slide in along the axis, edges and labels follow. Opacity lives on descendants
+   only — the lens tween owns `[data-lens-pane]`'s own opacity — and the flag clears before any
+   export may capture. */
+[data-entering="true"] .react-flow__node {
+  animation: canvas-enter-node var(--t-base) var(--ease-entrance) both;
+  animation-delay: var(--enter-delay, 60ms);
+  --enter-shift-x: -8px;
+  --enter-shift-y: 0px;
+}
+[data-entering="true"][data-enter-axis="y"] .react-flow__node {
+  --enter-shift-x: 0px;
+  --enter-shift-y: -8px;
+}
+[data-entering="true"] .react-flow__node:has([data-slot="arch-zone"]) {
+  animation-name: canvas-enter-zone;
+  animation-delay: var(--enter-delay, 0ms);
+}
+[data-entering="true"] .react-flow__background.dot-ground {
+  animation: canvas-enter-zone var(--t-base) var(--ease-entrance) both;
+}
+[data-entering="true"] .react-flow__edge {
+  animation: canvas-enter-zone var(--t-base) var(--ease-entrance) both;
+  animation-delay: var(--enter-delay, 150ms);
+}
+[data-entering="true"] .react-flow__edgelabel-renderer > * {
+  animation: canvas-enter-zone var(--t-base) var(--ease-entrance) both;
+  animation-delay: var(--enter-delay, 210ms);
+}
+@keyframes canvas-enter-zone {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes canvas-enter-node {
+  from {
+    opacity: 0;
+    translate: var(--enter-shift-x) var(--enter-shift-y);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+[data-motion-pref="reduced"]
+  [data-entering="true"]
+  :is(
+    .react-flow__node,
+    .react-flow__edge,
+    .react-flow__edgelabel-renderer > *
+  ) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-entering="true"]
+    :is(
+      .react-flow__node,
+      .react-flow__edge,
+      .react-flow__edgelabel-renderer > *
+    ) {
+    animation: none;
+  }
+}
+
+/* DG-86: the navigation panel rests translucent and solidifies when it is used. */
+.react-flow [data-slot="canvas-navigation"] {
+  opacity: 0.78;
+  transition: opacity var(--t-fast) var(--ease-standard);
+}
+.react-flow [data-slot="canvas-navigation"]:is(:hover, :focus-within) {
+  opacity: 1;
+}
+
+/* Path highlight (src/interaction/path-highlight.ts): the selected node's whole path stays at
+   full strength under a primary outline / stroke, the selection itself heavier; everything else
+   on the canvas recedes. Open zones are frames and carry no class. Opacity changes ease only
+   when motion is allowed.
+   DG-285 (RS-24 "Canvas composition", A15): an unrelated node keeps its text at full contrast;
+   only its border, shadow and mark recede. The selection is a heavy solid outline flush on the
+   box, a node on its path a dashed one, and keyboard focus the design system's ring with its
+   background gap and contour (FlowNodeCard), so the three differ in shape, not only in
+   colour. */
+.react-flow__node.hl-faded:not(:focus-visible) > * {
+  border-color: color-mix(in oklab, var(--border) 45%, transparent);
+  box-shadow: none;
+}
+.react-flow__node.hl-faded :is(svg, img) {
+  opacity: 0.45;
+}
+.react-flow__edge.hl-faded {
+  opacity: 0.2;
+}
+.react-flow__node.hl-selected > * {
+  outline: 3px solid var(--primary);
+  outline-offset: 0;
+  border-radius: inherit;
+}
+.react-flow__node.hl-path > * {
+  outline: 2px dashed color-mix(in srgb, var(--primary) 65%, transparent);
+  outline-offset: 0;
+  border-radius: inherit;
+}
+.react-flow__edge.hl-path path.react-flow__edge-path {
+  stroke: var(--primary) !important;
+  stroke-width: 2.5px !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .react-flow__node,
+  .react-flow__edge {
+    transition: opacity var(--t-base, 150ms) ease;
+  }
+}
+[data-motion-pref="reduced"] :is(.react-flow__node, .react-flow__edge) {
+  transition: none;
+}
+/* DG-243 (owner decision 2026-10-25): with the beams off (the pause control: the pane's
+   data-flow-motion, set by ParticleLayer; reduced motion) a flow that would move draws its line
+   in the accent; still flows stay gray. Same selector as stillFlows (src/particles/profiles.ts),
+   which does it for an export. !important: FlowEdgePath paints its stroke inline. */
+:is([data-flow-motion="still"], [data-motion-pref="reduced"])
+  .react-flow__edge:not(.selected)
+  [data-slot="data-flow-edge"][data-motion]:not([data-muted]) {
+  stroke: var(--primary) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-pref="full"])
+    .react-flow__edge:not(.selected)
+    [data-slot="data-flow-edge"][data-motion]:not([data-muted]) {
+    stroke: var(--primary) !important;
+  }
+}
+
+/* The sign-in screen (src/shell/sign-in-screen.tsx, sign-in-art.tsx): the card settles in, the
+   blueprint's compile line flows, particles travel its flows and the editor caret blinks. All of
+   it stays still for reduced motion; the particles then stay hidden. */
+[data-slot="sign-in-particle"] {
+  visibility: hidden;
+}
+@keyframes sign-in-enter {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.985;
+  }
+}
+@keyframes sign-in-flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes sign-in-travel {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes sign-in-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion-pref="reduced"]) {
+    & [data-slot="sign-in-card"] {
+      animation: sign-in-enter var(--t-slow, 400ms)
+        var(--ease-entrance, ease-out) both;
+    }
+    & [data-slot="sign-in-drawing"] [data-flow] {
+      animation: sign-in-flow 1.2s linear infinite;
+    }
+    & [data-slot="sign-in-particle"] {
+      visibility: visible;
+      offset-rotate: 0deg;
+      animation: sign-in-travel 2.6s var(--sign-in-delay, 0s) linear infinite
+        both;
+    }
+    & [data-slot="sign-in-caret"] {
+      animation: sign-in-caret 1.1s steps(1) infinite;
+    }
+  }
+}
+
+/* DG-159 (owner 2026-10-21): a page break's dashed, labelled rule is an editing mark, drawn only
+   in the visual editor. The continuous views (the preview beside the editor, the reading view and
+   the published view) draw a plain line in the brand green instead, with space above and below,
+   so a new section is easy to see (owner request 2026-10-21). The paged view and the PDF break
+   the page there and draw neither (print.css, paged-layout.ts). */
+[data-slot="atlas-pagebreak"] {
+  display: block;
+  height: 0;
+  margin-top: 2.5rem;
+  margin-bottom: 2.5rem;
+  border-top-width: 2px;
+  border-top-style: solid;
+  border-top-color: var(--primary);
+}
+[data-slot="atlas-pagebreak"] > * {
+  display: none;
+}
+[data-slot="markdown-visual"] [data-slot="atlas-pagebreak"] {
+  display: flex;
+  height: auto;
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-top-style: none;
+}
+[data-slot="markdown-visual"] [data-slot="atlas-pagebreak"] > * {
+  display: revert;
+}
+
+/* Owner request 2026-10-21: in a document (the reading view, the preview, the paged view and the
+   PDF) each heading level has its own size, and a heading has more space above it than below, so
+   it groups with the text it introduces. The space above shrinks with the level; the space below
+   is the column's 1rem gap less 0.375rem. Markdown `#` is drawn as h3 (the page's h1 and h2 are
+   the app's own). The visual editor uses the same scale (visual-editor.css). Selectors are
+   written out, no ":is(a, b)", so Paged.js reads them. */
+[data-slot="documentation-prose"][data-variant="document"] > h3,
+[data-slot="documentation-prose"][data-variant="document"] > h4,
+[data-slot="documentation-prose"][data-variant="document"] > h5,
+[data-slot="documentation-prose"][data-variant="document"] > h6 {
+  line-height: 1.3;
+  margin-bottom: -0.375rem;
+}
+[data-slot="documentation-prose"][data-variant="document"] > h3 {
+  font-size: 1.5rem;
+  margin-top: 1.5rem;
+}
+[data-slot="documentation-prose"][data-variant="document"] > h4 {
+  font-size: 1.25rem;
+  margin-top: 1.25rem;
+}
+[data-slot="documentation-prose"][data-variant="document"] > h5 {
+  font-size: 1.0625rem;
+  margin-top: 0.75rem;
+}
+[data-slot="documentation-prose"][data-variant="document"] > h6 {
+  font-size: 0.9375rem;
+  margin-top: 0.5rem;
+}
+[data-slot="documentation-prose"][data-variant="document"] > :first-child {
+  margin-top: 0;
+}
+
+/* DG-159: a document's column grid stacks on a phone (its template is inline, hence !important). */
+@media (max-width: 40rem) {
+  [data-slot="atlas-columns"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Owner request 2026-10-19: a grid written with divider="true" draws a 1px line in the border
+   colour in the middle of each gap between its columns (the gap is `gap-6`, 1.5rem); on a phone,
+   where the columns stack, the line runs between the stacked cells. A border, not a background,
+   so the PDF prints it. The preview, the published view and the PDF draw each column as a cell
+   of the grid; in the visual editor a cell is the node view around a column. */
+[data-slot="atlas-columns"][data-divider="true"] > [data-slot="atlas-column"],
+[data-slot="atlas-columns"][data-divider="true"]
+  > [data-node-view-content]
+  > [data-node-view-root] {
+  position: relative;
+}
+[data-slot="atlas-columns"][data-divider="true"]
+  > [data-slot="atlas-column"]
+  + [data-slot="atlas-column"]::before,
+[data-slot="atlas-columns"][data-divider="true"]
+  > [data-node-view-content]
+  > [data-node-view-root]
+  + [data-node-view-root]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-0.75rem - 0.5px);
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+@media (max-width: 40rem) {
+  [data-slot="atlas-columns"][data-divider="true"]
+    > [data-slot="atlas-column"]
+    + [data-slot="atlas-column"]::before,
+  [data-slot="atlas-columns"][data-divider="true"]
+    > [data-node-view-content]
+    > [data-node-view-root]
+    + [data-node-view-root]::before {
+    top: calc(-0.75rem - 0.5px);
+    bottom: auto;
+    left: 0;
+    right: 0;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+/*
+ * DG-163: the paged view draws the PDF's pages (`.pagedjs_page`, laid out by the export) as
+ * sheets on a desk: side by side when the zoom leaves room, each with paper and a shadow. The
+ * pages' own wrapper is dissolved into the flex row (`display: contents`).
+ */
+.paged-view-sheets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  min-height: 100%;
+}
+.paged-view-sheets > [data-slot="document-print-pages"] {
+  display: contents;
+}
+.paged-view-sheets .pagedjs_page {
+  flex: none;
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-hairline), var(--shadow-lg);
+}
+.paged-view-sheets .pagedjs_pages {
+  display: contents;
+}
+
+/*
+ * DG-178: the paged view's design edit layer (`src/managed/design-edit-layer.tsx`). In edit mode
+ * the pictures a page design placed (`data-rule`, an administrator's) and the document's own
+ * decorations (`data-offset`, the author's), band artwork of either kind included, rise over the
+ * text so they can be grabbed.
+ */
+.paged-view-sheets[data-design-editing]
+  .pagedjs_pagebox
+  > .atlas-page-art[data-rule],
+.paged-view-sheets[data-design-editing]
+  .pagedjs_pagebox
+  > .atlas-page-art[data-offset],
+.paged-view-sheets[data-design-editing]
+  [data-print-bleed="band"]
+  > .atlas-band-art[data-rule],
+.paged-view-sheets[data-design-editing]
+  [data-print-bleed="band"]
+  > .atlas-band-art[data-offset] {
+  pointer-events: auto;
+  z-index: 2;
+  cursor: move;
+  touch-action: none;
+  outline: 1px dashed var(--primary);
+  outline-offset: -1px;
+}
+/* The design's own pictures (every document) are told apart by a dotted warning outline. */
+.paged-view-sheets[data-design-editing]
+  .pagedjs_pagebox
+  > .atlas-page-art[data-rule],
+.paged-view-sheets[data-design-editing]
+  [data-print-bleed="band"]
+  > .atlas-band-art[data-rule] {
+  outline: 2px dotted var(--warning);
+}
+.paged-view-sheets[data-design-editing]
+  .pagedjs_pagebox
+  > .atlas-page-art[data-design-selected],
+.paged-view-sheets[data-design-editing]
+  [data-print-bleed="band"]
+  > .atlas-band-art[data-design-selected] {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+
+/*
+ * DG-186 (finding C2): a closing menu, popover or dropdown leaves at once. Radix keeps closing
+ * content mounted until its exit animation ends; it must take no clicks meanwhile (a click where
+ * the list was reaches the page beneath), fade for at most 120 ms, and not fade at all after a
+ * keyboard dismissal or under reduced motion. `data-overlay-input` is set by `trackOverlayInput`
+ * (src/shell/layer-stack.ts). Unlayered, so it wins over the design system's animation utilities.
+ *
+ * After a key the exit keeps its animation name and only loses its duration: a key pressed while
+ * a pointer-closed menu is still fading must end that fade, not remove it. Radix unmounts on the
+ * end of the animation it started with; with `animation: none` mid-fade it never hears that end,
+ * the closed menu stays mounted as an invisible layer and takes the next Escape (the explorer
+ * then did not close).
+ */
+[data-radix-popper-content-wrapper] > [data-state="closed"] {
+  /* Over the inline `pointer-events: auto` Radix gives a modal menu's content. */
+  pointer-events: none !important;
+  animation-duration: 120ms;
+}
+[data-radix-popper-content-wrapper]:has(> [data-state="closed"]) {
+  pointer-events: none;
+}
+html[data-overlay-input="keyboard"]
+  [data-radix-popper-content-wrapper]
+  > [data-state="closed"] {
+  animation-duration: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-radix-popper-content-wrapper] > [data-state="closed"] {
+    animation-duration: 0s;
+  }
+}
+
+/* DG-231 — emphasis: focal. The one or two things the picture is about: a tinted fill, the accent
+   stroke and the accent title, from theme tokens only (light and dark follow). The `icon` look
+   has no box, so its tile carries the fill and stroke; the `card` look and a zone are the box.
+   Flows are drawn in the accent by the edge itself (edge-style.ts). */
+[data-focal][data-slot="arch-zone"],
+[data-focal][data-slot^="arch-"]:has(> [data-slot="arch-node-header"]),
+[data-focal][data-slot^="arch-"] [data-slot="arch-node-tile"] {
+  border-color: var(--primary);
+  background-color: color-mix(in oklab, var(--primary) 12%, var(--flow-node));
+}
+[data-focal][data-slot^="arch-"]:has(> [data-slot="arch-node-header"]),
+[data-focal] [data-flow-tone-part="ink"],
+[data-focal] [data-slot="arch-zone-title"] {
+  color: var(--primary-text);
+}
+
+/* DG-207-b — the six comment marker inks (src/comments/marks/ink.ts has the contrast table).
+   Brand-ui chart tokens only; the dark ramp is ordered differently, so its column names the
+   lifted variant of the same hue. Defined on the theme element, where the chart tokens live. */
+[data-color-scheme="light"] {
+  --comment-ink-0: var(--chart-5);
+  --comment-ink-1: var(--chart-12);
+  --comment-ink-2: var(--chart-div-neg-2);
+  --comment-ink-3: var(--chart-8);
+  --comment-ink-4: var(--chart-1);
+  --comment-ink-5: var(--chart-7);
+}
+[data-color-scheme="dark"] {
+  --comment-ink-0: var(--chart-2);
+  --comment-ink-1: var(--chart-8);
+  --comment-ink-2: var(--chart-div-neg-1);
+  --comment-ink-3: var(--chart-7);
+  --comment-ink-4: var(--chart-1);
+  --comment-ink-5: var(--chart-3);
+}
+
+/* Owner decision 2026-10-29 ("one avatar colour everywhere"): an avatar the design system draws
+   itself (the sidebar's account row) takes its person's ink through `data-person-ink`, in the
+   same wash as `PersonAvatar` (`inkWash` in src/comments/marks/ink.ts). */
+[data-person-ink] [data-slot="avatar-fallback"] {
+  background-color: color-mix(in oklab, var(--person-ink) 24%, var(--card));
+  color: color-mix(in oklab, var(--person-ink) 45%, var(--foreground));
+}
+
+/* DG-207: comment mode (C): the next click on an element opens a comment there. */
+:root[data-comment-mode] [data-lens-pane] .react-flow__pane,
+:root[data-comment-mode] [data-lens-pane] .react-flow__node,
+:root[data-comment-mode] [data-lens-pane] .react-flow__edge {
+  cursor: crosshair;
+}
+
+/*
+ * DG-284 (RS-24 §4, "Tables"): a reading view's table wider than its column fades 16 px at each
+ * side that has more columns (`documentation/table-scroll.tsx` marks the sides), and an endpoint
+ * or other code in a cell keeps to one line instead of breaking mid-word.
+ */
+[data-slot="markdown-preview"]
+  [data-slot="table-scroll-region"][data-more-end] {
+  mask-image: linear-gradient(
+    to right,
+    var(--foreground) calc(100% - 16px),
+    transparent
+  );
+}
+[data-slot="markdown-preview"]
+  [data-slot="table-scroll-region"][data-more-start] {
+  mask-image: linear-gradient(
+    to left,
+    var(--foreground) calc(100% - 16px),
+    transparent
+  );
+}
+[data-slot="markdown-preview"]
+  [data-slot="table-scroll-region"][data-more-start][data-more-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--foreground) 16px,
+    var(--foreground) calc(100% - 16px),
+    transparent
+  );
+}
+[data-slot="markdown-preview"]
+  [data-slot="table-scroll-region"]
+  :is(td, th)
+  code {
+  white-space: nowrap;
+}
+
+/* DG-285 (RS-24 "Motion"): the raw duration scale the gated `--t-*` tokens multiply: hover and
+   press 120 ms, menus and popovers 160 ms, dialogs and sheets 200 ms. Declared on the root after
+   the token stylesheet, so the design system's own menus and dialogs follow; the reduced-motion
+   gate (`--motion-factor`) is untouched. */
+:root {
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 200ms;
+}
+
+/* DG-285 M4: floating surfaces (menus, popovers, list boxes, hover cards) round at 8 px, RS-24's
+   popup radius; controls keep the theme's 4 px. Only a surface drawing one of the design
+   system's own radii (`rounded-md`, or `rounded-lg` as the account menu does) is mapped, so a
+   caller's own radius stays. Every Radix floating surface sits directly in its popper wrapper,
+   also when a caller renames its slot (the link form); tooltips keep their small radius. */
+:is(
+  [data-radix-menu-content],
+  [data-slot="popover-content"],
+  [data-slot="hover-card-content"],
+  [data-radix-popper-content-wrapper] > :not([data-slot="tooltip-content"])
+):is(.rounded-md, .rounded-lg) {
+  border-radius: calc(var(--radius) + 4px);
+}
+
+/* DG-308: while the feedback overlay is open, toasts sit below it (sonner's own layer is above
+   every dialog), so none covers Send. */
+body:has([data-feedback-overlay]) [data-sonner-toaster] {
+  z-index: 40;
+}
+
+/* Sonner sets its own system font on the toaster; a toast is in the product's. */
+[data-sonner-toaster] {
+  font-family: var(--font-sans);
+}
+
+/* Sonner's own dark toast is pure black, a hole below a canvas where every other floating surface
+   is lighter: a toast is the product's overlay. Doubled to beat Sonner's rule of equal weight,
+   whichever loads first. */
+[data-sonner-toaster][data-sonner-toaster][data-theme] {
+  --normal-bg: var(--popover);
+  --normal-border: var(--border);
+  --normal-text: var(--popover-foreground);
+}
+
+/* Owner report 2026-11-03: a picture opens in the lightbox on a click (`figure-lightbox.tsx`),
+   on the pages of the Pages view too (`paged-view.tsx`); the pointer says so. */
+[data-figure-picture],
+.paged-view-sheets [data-picture-src] {
+  cursor: zoom-in;
+}

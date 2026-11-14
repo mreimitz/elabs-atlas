@@ -1,0 +1,343 @@
+// The hosted section library the story map reads shared sections through. A card waits while its
+// source is pending and asks nothing, so opening a story that already links a section has to start
+// the read itself: found in the hosted app after a reload, where the card stayed "no title, 0 scenes".
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { installDom } from "./helpers/story-studio-dom.mjs";
+
+installDom();
+const { ssrTestServer } = await import("./helpers/vite-server.mjs");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const noCss = {
+  name: "section-library-no-css",
+  enforce: "pre",
+  resolveId: (id) => (id.endsWith(".css") ? "\0section-library-css" : null),
+  load: (id) => (id === "\0section-library-css" ? "export default '';" : null),
+};
+const server = await ssrTestServer(root, { plugins: [noCss] });
+after(() => server.close());
+
+const { createHostedSectionLibrary } = await server.ssrLoadModule(
+  "/src/managed/story-section-library.ts",
+);
+
+const SOURCE_ID = "11111111-1111-4111-8111-111111111111";
+const LINK = `ws/${SOURCE_ID}#sec-brief`;
+
+const HOST = `---
+kind: customer-pitch
+template: corporate
+title: "Host"
+customer: "Acme"
+story:
+  sections:
+    - id: sec-linked
+      link: ${LINK}
+  routes:
+    - title: "Main"
+      id: rt-main
+      default: true
+      stops: [s-open, sec-linked]
+---
+
+--- {#s-open layout=cover}
+# Host
+`;
+
+const SOURCE = `---
+kind: customer-pitch
+template: corporate
+title: "Source"
+customer: "Acme"
+story:
+  sections:
+    - id: sec-brief
+      title: "Customer brief"
+      scenes: [s-who]
+  routes:
+    - title: "Main"
+      id: rt-main
+      default: true
+      stops: [sec-brief]
+---
+
+--- {#s-who layout=cover}
+# Who the customer is
+`;
+
+const notFound = () =>
+  Object.assign(new Error("not found"), {
+    status: 404,
+    name: "ManagedApiError",
+  });
+
+/** A settled turn: the library's reads are promise chains over these answers. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function libraryOver(getPublishedDocument) {
+  const changes = { count: 0 };
+  const library = createHostedSectionLibrary({
+    storyId: "22222222-2222-4222-8222-222222222222",
+    reads: {
+      getPublishedDocument,
+      getDocument: () => Promise.reject(notFound()),
+      getRevision: () => Promise.reject(notFound()),
+      listLibrary: () => Promise.resolve({ items: [], nextCursor: null }),
+    },
+    onChange: () => {
+      changes.count += 1;
+    },
+  });
+  return { library, changes };
+}
+
+const published = () =>
+  Promise.resolve({
+    snapshot: { root: { yaml: SOURCE } },
+    document: {
+      title: "Source",
+      owner: { id: "o-1", displayName: "Ana Author" },
+    },
+  });
+
+test("opening a story that already links a section reads its source without anyone asking", async () => {
+  const { library, changes } = libraryOver(published);
+  assert.equal(library.pending(LINK), true);
+  library.update(HOST, null);
+  await settle();
+  assert.equal(library.pending(LINK), false);
+  assert.ok(changes.count >= 1, "the map is told the answer arrived");
+  const source = library.sourceOf(LINK);
+  assert.equal(source.state, "available");
+  assert.equal(source.entry.title, "Customer brief");
+  assert.equal(source.entry.owner.name, "Ana Author");
+});
+
+test("a source this person may not read settles as restricted and names nothing", async () => {
+  const { library } = libraryOver(() => Promise.reject(notFound()));
+  library.update(HOST, null);
+  await settle();
+  assert.equal(library.pending(LINK), false);
+  assert.deepEqual(library.sourceOf(LINK), { state: "restricted" });
+});
+
+test("the manifest's answer for an instance wins over the read", async () => {
+  const { library } = libraryOver(published);
+  library.update(HOST, {
+    sections: [{ id: "sec-linked", status: "withdrawn" }],
+  });
+  await settle();
+  assert.deepEqual(library.sourceOf(LINK), { state: "unavailable" });
+  library.update(HOST, {
+    sections: [{ id: "sec-linked", status: "restricted" }],
+  });
+  assert.deepEqual(library.sourceOf(LINK), { state: "restricted" });
+});
+
+test("one source read per document, however often the text changes", async () => {
+  let reads = 0;
+  const { library } = libraryOver(() => {
+    reads += 1;
+    return published();
+  });
+  library.update(HOST, null);
+  library.update(`${HOST}\nMore.\n`, null);
+  await settle();
+  library.update(`${HOST}\nMore still.\n`, null);
+  await settle();
+  assert.equal(reads, 1);
+});
+
+// The picker: the unsearched list is bounded and says so; a query reaches any story the person
+// may read, through the hosted search, keeping the read bound.
+const SELF = "22222222-2222-4222-8222-222222222222";
+const storyId = (n) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, "0")}`;
+const sectionTitle = (n) => `Section Número ${n}`;
+const storyText = (n) => SOURCE.replace("Customer brief", sectionTitle(n));
+
+/** A library of `count` published stories; `search` answers the hosted search. */
+function pickerOver({ count, search = () => [], cursors = false, reads = {} }) {
+  const seen = { published: [], searches: [], lists: 0 };
+  const ids = Array.from({ length: count }, (_, i) => storyId(i + 1));
+  const library = createHostedSectionLibrary({
+    storyId: SELF,
+    reads: {
+      getPublishedDocument: (id) => {
+        seen.published.push(id);
+        return Promise.resolve({
+          snapshot: { root: { yaml: storyText(ids.indexOf(id) + 1) } },
+          document: { title: `Story ${id}` },
+        });
+      },
+      getDocument: () => Promise.reject(notFound()),
+      getRevision: () => Promise.reject(notFound()),
+      listLibrary: () => {
+        seen.lists += 1;
+        return Promise.resolve({
+          items: ids.map((id) => ({ id, kind: "story", title: id })),
+          nextCursor: cursors ? "more" : null,
+        });
+      },
+      searchDocuments: async ({ query }) => {
+        seen.searches.push(query);
+        const answer = await search(query, ids);
+        return Array.isArray(answer)
+          ? { items: answer, comments: [], nextCursor: null }
+          : answer;
+      },
+      ...reads,
+    },
+    onChange: () => {},
+  });
+  return { library, seen, ids };
+}
+const signal = () => new AbortController().signal;
+const titles = (found) => found.sections.map((s) => s.title);
+
+test("the unsearched picker reads at most 12 stories and says when there were more", async () => {
+  const { library, seen } = pickerOver({ count: 20 });
+  const found = await library.findSections("", signal());
+  assert.equal(found.sections.length, 12);
+  assert.equal(found.cut, "list");
+  assert.equal(seen.published.length, 12);
+  assert.equal(seen.searches.length, 0, "no query, no search");
+});
+
+test("exactly 12 stories with no further page is the whole list, not a cut one", async () => {
+  const exact = pickerOver({ count: 12 });
+  assert.equal((await exact.library.findSections("", signal())).cut, null);
+  const more = pickerOver({ count: 12, cursors: true });
+  assert.equal((await more.library.findSections("", signal())).cut, "list");
+});
+
+test("the picker lists sections by title, numbers in order, not in read order (P6)", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => storyId(i + 1));
+  const { library } = pickerOver({
+    count: 12,
+    reads: {
+      // The library answers newest first, so the stories read 12, 11, ... 1.
+      listLibrary: () =>
+        Promise.resolve({
+          items: [...ids]
+            .reverse()
+            .map((id) => ({ id, kind: "story", title: id })),
+          nextCursor: null,
+        }),
+    },
+  });
+  const found = titles(await library.findSections("", signal()));
+  assert.deepEqual(
+    found,
+    Array.from({ length: 12 }, (_, i) => sectionTitle(i + 1)),
+  );
+});
+
+test("a section's exact name stands first, then names that begin with what was typed", async () => {
+  const { library } = pickerOver({
+    count: 14,
+    search: (_query, all) => [
+      { id: all[10], kind: "story", title: "T" },
+      { id: all[0], kind: "story", title: "T" },
+    ],
+  });
+  const asked = sectionTitle(1);
+  const found = titles(await library.findSections(asked, signal()));
+  assert.equal(found[0], asked);
+  assert.ok(found.includes(sectionTitle(11)), "the wider match stays listed");
+});
+
+test("a section in the 13th story is found by its name, through the hosted search", async () => {
+  const { library, seen, ids } = pickerOver({
+    count: 20,
+    search: (query, all) =>
+      query === sectionTitle(13)
+        ? [{ id: all[12], kind: "story", title: "T" }]
+        : [],
+  });
+  const unsearched = await library.findSections("", signal());
+  assert.ok(!titles(unsearched).includes(sectionTitle(13)));
+  const before = seen.published.length;
+  const found = await library.findSections(sectionTitle(13), signal());
+  assert.deepEqual(titles(found), [sectionTitle(13)]);
+  assert.equal(found.cut, null, "the search answered in full");
+  assert.deepEqual(seen.published.slice(before), [ids[12]], "one more read");
+});
+
+test("a query matching more stories than the bound reads 12 and says so", async () => {
+  const { library, seen } = pickerOver({
+    count: 40,
+    search: (_, all) =>
+      all.slice(20).map((id) => ({ id, kind: "story", title: "T" })),
+  });
+  const found = await library.findSections("Section", signal());
+  assert.equal(found.cut, "search");
+  // The listed 12 and at most 12 the search brought: the bound holds per query.
+  assert.equal(seen.published.length, 24);
+  assert.ok(titles(found).includes(sectionTitle(21)));
+});
+
+test("a search that stopped at its page cap says the answer may be short", async () => {
+  const { library } = pickerOver({
+    count: 2,
+    search: (_, all) => ({
+      items: [{ id: all[0], kind: "story", title: "T" }],
+      comments: [],
+      nextCursor: "again",
+    }),
+  });
+  assert.equal((await library.findSections("Section", signal())).cut, "search");
+});
+
+test("search hits that are not stories, and this story itself, are not read", async () => {
+  const { library, seen } = pickerOver({
+    count: 1,
+    search: (_, all) => [
+      { id: SELF, kind: "story", title: "Me" },
+      {
+        id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        kind: "diagram",
+        title: "D",
+      },
+      { id: all[0], kind: "story", title: "T" },
+    ],
+  });
+  await library.findSections("Section", signal());
+  assert.ok(!seen.published.includes(SELF));
+  assert.ok(!seen.published.includes("dddddddd-dddd-4ddd-8ddd-dddddddddddd"));
+});
+
+test("a draft the search finds is not offered: only a published section can be linked", async () => {
+  const draft = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const { library } = pickerOver({
+    count: 0,
+    search: () => [{ id: draft, kind: "story", title: "Draft" }],
+    reads: {
+      getPublishedDocument: () => Promise.reject(notFound()),
+      getDocument: () =>
+        Promise.resolve({
+          value: { title: "Draft", headRevisionId: "r-1" },
+        }),
+      getRevision: () => Promise.resolve({ yaml: storyText(1) }),
+    },
+  });
+  assert.deepEqual(titles(await library.findSections("Section", signal())), []);
+});
+
+test("words match in any order, without regard to case or accents", async () => {
+  const { library } = pickerOver({ count: 3 });
+  assert.deepEqual(titles(await library.findSections("2 NUMERO", signal())), [
+    sectionTitle(2),
+  ]);
+});
+
+test("a failed search fails the picker, so it offers a retry instead of a short list", async () => {
+  const { library } = pickerOver({
+    count: 2,
+    search: () => Promise.reject(new Error("server down")),
+  });
+  await assert.rejects(
+    library.findSections("Section", signal()),
+    /server down/,
+  );
+});

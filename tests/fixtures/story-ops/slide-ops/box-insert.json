@@ -1,0 +1,25 @@
+{
+  "description": "Insert a positioned box with a generated id at the end of the default region.",
+  "before": "tests/fixtures/story-player/box-slide.md",
+  "operations": [
+    {
+      "op": "insertBox",
+      "slideId": "s-layer",
+      "region": null,
+      "attributes": {
+        "x": 4,
+        "y": 52,
+        "w": 36,
+        "h": 30,
+        "reveal": "3"
+      },
+      "body": "Re-use your existing data estate."
+    }
+  ],
+  "after": "tests/fixtures/story-ops/slide-ops/box-insert.after.md",
+  "previews": [
+    "Slide s-layer: box b-a2q inserted in the default region."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "changes"
+}

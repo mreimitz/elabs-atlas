@@ -1,0 +1,197 @@
+{
+  "story": "concept",
+  "title": "From data to decisions",
+  "revisionId": "concept-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-open",
+      "status": "ok",
+      "type": "slide",
+      "title": "Opening",
+      "explanation": "Why data should reach decisions faster.",
+      "notes": "Open with the customer's question.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-overview",
+      "status": "ok",
+      "type": "slide",
+      "title": "Platform overview",
+      "explanation": "The platform in one picture: sources, engine, apps.",
+      "notes": "Offer the two detours.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-value",
+      "status": "ok",
+      "type": "slide",
+      "title": "Business value",
+      "explanation": "What the platform changes for the business.",
+      "notes": "Name their numbers.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-demo",
+      "status": "ok",
+      "type": "slide",
+      "title": "Demo",
+      "explanation": "A live app built on the platform.",
+      "notes": "Keep it to two minutes.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-evidence",
+      "status": "ok",
+      "type": "slide",
+      "title": "Evidence",
+      "explanation": "Customers who made the same move.",
+      "notes": "Pick the closest reference.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-next",
+      "status": "ok",
+      "type": "slide",
+      "title": "Next steps",
+      "explanation": "The steps from here to a pilot.",
+      "notes": "Ask for the pilot date.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-arch",
+      "status": "ok",
+      "type": "slide",
+      "title": "Architecture",
+      "explanation": "How the parts connect.",
+      "notes": "Only if they ask about the stack.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-engine",
+      "status": "ok",
+      "type": "slide",
+      "title": "Engine illustration",
+      "explanation": "What the engine does with a question.",
+      "notes": "Use the query example.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-security",
+      "status": "ok",
+      "type": "slide",
+      "title": "Security detail",
+      "explanation": "How access and data stay governed.",
+      "notes": "Mention the audit trail.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    },
+    {
+      "id": "s-query",
+      "status": "ok",
+      "type": "slide",
+      "title": "How a query runs",
+      "explanation": "One query from question to answer.",
+      "notes": "Show the timing.",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "concept",
+      "revisionId": "concept-r1"
+    }
+  ],
+  "sections": [],
+  "routes": [
+    {
+      "id": "rt-exec",
+      "title": "Executive walkthrough",
+      "default": true,
+      "stops": [
+        "s-open",
+        "s-overview",
+        "s-value",
+        "s-demo",
+        "s-evidence",
+        "s-next"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cn-arch",
+      "from": "s-overview",
+      "to": "s-arch",
+      "meaning": "explore",
+      "label": "Explore the architecture",
+      "via": null
+    },
+    {
+      "id": "cn-engine",
+      "from": "s-overview",
+      "to": "s-engine",
+      "meaning": "explore",
+      "label": "How the engine works",
+      "via": null
+    },
+    {
+      "id": "cn-security",
+      "from": "s-arch",
+      "to": "s-security",
+      "meaning": "explore",
+      "label": "Security detail",
+      "via": null
+    },
+    {
+      "id": "cn-see-demo",
+      "from": "s-arch",
+      "to": "s-demo",
+      "meaning": "explore",
+      "label": "See the demo",
+      "via": null
+    },
+    {
+      "id": "cn-query",
+      "from": "s-engine",
+      "to": "s-query",
+      "meaning": "explore",
+      "label": "How a query runs",
+      "via": null
+    }
+  ],
+  "diagnostics": []
+}

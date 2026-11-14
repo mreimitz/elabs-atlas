@@ -1,0 +1,18 @@
+{
+  "description": "A header key that addresses the template's fixed chrome (L-110) is refused.",
+  "before": "tests/fixtures/stories/slides-only.md",
+  "operations": [
+    {
+      "op": "setSlideHeader",
+      "slideId": "s-first",
+      "set": {
+        "anchor": "left"
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "fixed-chrome",
+  "messageIncludes": [
+    "L-110"
+  ]
+}

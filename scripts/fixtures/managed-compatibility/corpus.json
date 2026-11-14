@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "description": "Synthetic frozen content; hashes include every authored UTF-8 byte.",
+  "dependencyContentHashes": {
+    "service.yaml": "62df65236a6a4ec538a36bf8830e0c2b7758c50973e162d34fc631beed3dfd24",
+    "storage.yaml": "11696b7cf0ca091a55dfce523bb1d185f70579230451598df438b8124da459a6"
+  },
+  "cases": [
+    {
+      "file": "current.yaml",
+      "status": "valid",
+      "dialectVersion": "1",
+      "contentHash": "86a633767d9f0580cedcf431a06a44d6ac5a9ecb47487c138beb02b644db7002",
+      "nodes": ["reader", "store"],
+      "edges": [["reader", "store"]],
+      "issueCodes": []
+    },
+    {
+      "file": "legacy.yaml",
+      "status": "valid",
+      "dialectVersion": "0",
+      "contentHash": "b31c0723524402992bd126a76715e71f219ea5d9c78dff8672b8e1a3e1574c5e",
+      "nodes": ["source", "target"],
+      "edges": [["source", "target"]],
+      "issueCodes": ["deprecated-dialect"]
+    },
+    {
+      "file": "legacy-crlf.yaml",
+      "status": "valid",
+      "dialectVersion": "0",
+      "contentHash": "215d8bbdd37633034888c2ef824b503d2d6088ef5be5610f0fa213bf996e798f",
+      "nodes": ["source", "target"],
+      "edges": [["source", "target"]],
+      "issueCodes": ["deprecated-dialect"]
+    },
+    {
+      "file": "composed.yaml",
+      "dependencies": true,
+      "status": "valid",
+      "dialectVersion": "1",
+      "contentHash": "8a630a59edf7fc7ee9ca591b5c95666a0e589ac5231174823f5fd690d8f9e73a",
+      "nodes": ["service", "service.storage", "service.storage.db", "user"],
+      "edges": [["user", "service.storage.db"]],
+      "issueCodes": []
+    },
+    {
+      "file": "story-visual.yaml",
+      "status": "valid",
+      "dialectVersion": "1",
+      "contentHash": "6a668b986f88ffbd84ad46186604bc39d53457407cbf98da9c0a65cb59f5b23b",
+      "nodes": ["input", "output"],
+      "edges": [["input", "output"]],
+      "issueCodes": ["story-autoplay-reserved"]
+    },
+    {
+      "file": "malformed.yaml.txt",
+      "status": "invalid",
+      "dialectVersion": null,
+      "contentHash": "d67e398176e47540cf631df270f226261d2683352690ef56cda9385335f7d57b",
+      "nodes": null,
+      "edges": null,
+      "issueCodes": ["yaml-syntax"]
+    },
+    {
+      "file": "invalid.yaml",
+      "status": "invalid",
+      "dialectVersion": "1",
+      "contentHash": "e00b3d589b6a3d1a68c62308c2dd697a90f0160f783186ea87bfab539c4c01cc",
+      "nodes": ["one"],
+      "edges": [],
+      "issueCodes": ["unknown-endpoint"]
+    },
+    {
+      "file": "newer.yaml",
+      "status": "unsupported",
+      "dialectVersion": "99",
+      "contentHash": "eab33799316defeaf107f2bb9f4ff094ed965c0fd59f6d2a8111221901aeb5c7",
+      "nodes": null,
+      "edges": null,
+      "issueCodes": ["unsupported-version"]
+    },
+    {
+      "file": "v1-component.yaml",
+      "status": "valid",
+      "dialectVersion": "1",
+      "contentHash": "8b5372700ef10ee920e88b2d282c5637a279a05e7331195f9c4c710b08ced77c",
+      "nodes": ["hub"],
+      "edges": [],
+      "issueCodes": [],
+      "kind": null
+    },
+    {
+      "file": "v2-architecture.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "177e6faf09543efa48010c7361b92c24b260192174a764fa6b15ff683ab23eb0",
+      "nodes": ["source", "lake"],
+      "edges": [["source", "lake"]],
+      "issueCodes": [],
+      "kind": "architecture"
+    },
+    {
+      "file": "v2-composed.yaml",
+      "dependencies": true,
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "b96b69e188c2d1c4c1f8af91b7a1406356b8af426fd5957f6756e4d4760b5e1a",
+      "nodes": ["service", "service.storage", "service.storage.db", "user"],
+      "edges": [["user", "service.storage.db"]],
+      "issueCodes": [],
+      "kind": "architecture"
+    },
+    {
+      "file": "v2-no-kind.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "c9f931fc93870c5c076f370147edd8646fa5e4e1f1d2a0e24b3313218550c8d3",
+      "nodes": ["only"],
+      "edges": [],
+      "issueCodes": [],
+      "kind": null
+    },
+    {
+      "file": "v2-sequence.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "81cb35957706670994786c2b70b504f78d504ab6ad9d3ab1d6e165366fe51611",
+      "nodes": ["browser", "server"],
+      "edges": [
+        ["browser", "server"],
+        ["server", "browser"]
+      ],
+      "issueCodes": [],
+      "kind": "sequence"
+    },
+    {
+      "file": "v2-marketecture.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "6b4fe4b4375d2942dd2f26f10251385d784704d5a5e30c4cdc8ea4c7caa5d184",
+      "nodes": ["@marketecture", "row", "ingest", "analyze", "act"],
+      "edges": [],
+      "issueCodes": [],
+      "kind": "marketecture"
+    },
+    {
+      "file": "v2-process.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "98c9ec57c408d78625b128df89b312852d7faf41e720b5716a5738e2d399f85e",
+      "nodes": ["start", "order", "end"],
+      "edges": [
+        ["start", "order"],
+        ["order", "end"]
+      ],
+      "issueCodes": [],
+      "kind": "process"
+    },
+    {
+      "file": "v2-tree.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "0028d82afab76de3b97fbc85ed3014f3e0161213b7e0d424e722cc1942120ac5",
+      "nodes": ["ship-the-release", "build", "test", "publish"],
+      "edges": [
+        ["ship-the-release", "build"],
+        ["ship-the-release", "test"],
+        ["ship-the-release", "publish"]
+      ],
+      "issueCodes": [],
+      "kind": "tree"
+    },
+    {
+      "file": "v2-illustration.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "dd71fb2a9341cac605157878cc91d5ecb52d6e9facbe2e68809294c509bb58ac",
+      "nodes": ["figure"],
+      "edges": [],
+      "issueCodes": [],
+      "kind": "illustration"
+    },
+    {
+      "file": "v2-erd.yaml",
+      "status": "valid",
+      "dialectVersion": "2",
+      "contentHash": "9036c6f95549ba17da98dcaf416a092b8e6d6dddd2547da7f892b8e9758354cd",
+      "nodes": ["customers", "orders"],
+      "edges": [["orders", "customers"]],
+      "issueCodes": [],
+      "kind": "erd"
+    },
+    {
+      "file": "v2-invalid-kind.yaml",
+      "status": "invalid",
+      "dialectVersion": "2",
+      "contentHash": "38ed9db200bf618051388788de04694d8c54ea39f1740a27ea186f2388cb6031",
+      "nodes": ["a"],
+      "edges": [],
+      "issueCodes": ["not-in-enum"],
+      "kind": null
+    },
+    {
+      "file": "v2-not-for-kind.yaml",
+      "status": "invalid",
+      "dialectVersion": "2",
+      "contentHash": "d8233559332ee1b93fd90a5a81db6e098c06d318c2cbbcb440098e0b6b40983d",
+      "nodes": ["a"],
+      "edges": [["a", "a"]],
+      "issueCodes": ["not-for-kind"],
+      "kind": "sequence"
+    },
+    {
+      "file": "v2-malformed.yaml.txt",
+      "status": "invalid",
+      "dialectVersion": null,
+      "contentHash": "e98efbfeab5e5e2cbfc05bd6b41ec319404a9c72b88719febf9fedc719759f56",
+      "nodes": null,
+      "edges": null,
+      "issueCodes": ["yaml-syntax", "yaml-syntax"],
+      "kind": null
+    }
+  ]
+}

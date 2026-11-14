@@ -1,0 +1,46 @@
+# Atlas catalog — illustration-primitives. The ready-made drawings of the atlas-illustration kit
+# (.claude/skills/atlas-illustration/fixtures/), one entry per file in
+# public/icons/illustration-primitives/; the key is the file stem. Each file is a contract SVG
+# (data-part groups, colour tokens with fallbacks): a tile, node or illustration element draws it
+# inline with `art: catalog/illustration-primitives/<slug>`. Original Atlas artwork, checked by the
+# maintainer (curated: true).
+slab:
+  name: Slab
+  description: An isometric dotted platform slab with a label slot, the base for layered platform figures.
+  tags: [illustration, isometric, platform]
+  curated: true
+disc-stack:
+  name: Disc stack
+  description: An isometric stack of discs on a slab, a data store with a label slot.
+  tags: [illustration, isometric, data, store]
+  curated: true
+screen-card:
+  name: Screen card
+  description: An isometric screen standing on a card, an application or dashboard with icon and label slots.
+  tags: [illustration, isometric, application, screen]
+  curated: true
+cube:
+  name: Cube
+  description: An isometric accent cube on a slab, an engine or service with accent and label slots.
+  tags: [illustration, isometric, engine, accent]
+  curated: true
+hexagon-hub:
+  name: Hexagon hub
+  description: A flat hexagon hub joined to four cards, a platform at the centre of its sources and uses.
+  tags: [illustration, flat, hub, platform]
+  curated: true
+ring:
+  name: Ring
+  description: A flat ring of three segments, ingest, transform and govern, around a central label.
+  tags: [illustration, flat, cycle, lifecycle]
+  curated: true
+freehand-prop:
+  name: Document
+  description: A flat document prop drawn freehand, with a label slot.
+  tags: [illustration, flat, document]
+  curated: true
+layer-pile:
+  name: Layer pile
+  description: Five isometric platform layers piled on each other, each with its own label slot.
+  tags: [illustration, isometric, layers, platform]
+  curated: true

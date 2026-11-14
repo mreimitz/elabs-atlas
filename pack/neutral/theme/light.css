@@ -1,0 +1,713 @@
+/**
+ * The neutral organization pack's light theme (docs/organization-pack.md, "Theme"):
+ * `[data-theme="light"]`, the light reference theme of @elabs-ai/components-tokens
+ * (themes/light.css) with the system font stack, plus every custom property Atlas reads
+ * beyond the token contract. scripts/build-theme-tokens.mjs reads this block
+ * (ATLAS_PACK=neutral pnpm theme:tokens).
+ */
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Tight 4px (subtle) base radius. */
+  --radius-base: 0.25rem;
+
+  /* The system font stack: the neutral pack ships no font. --font-cjk-sans is declared in
+     :root and re-pointed per locale by @elabs-ai/components-tokens. */
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, var(--font-cjk-sans),
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    system-ui, -apple-system, "Segoe UI", Roboto, var(--font-cjk-sans),
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-family: var(--font-sans);
+
+  /* Neutral near-white ground; white cards. */
+  --background: oklch(0.985 0.002 257);
+  --foreground: oklch(0.3 0.021 257); /* #404040 neutral grey — not blue */
+
+  /* #59 — --card and --popover are byte-identical pure white here, and
+     --surface-elevated (declared further below, aliased by --surface-4) is
+     too. A real design coincidence, not an oversight: all three want to read
+     as "the lightest surface in the system", and OKLCH's lightness ceiling
+     (L 1.0) leaves no headroom left to tell them apart once they're already
+     there. See dark.css, where the same three tokens ARE differentiated —
+     the dark ground has headroom to spare, so they don't collide there. */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.3 0.021 257);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.3 0.021 257);
+
+  /* Neo-yellow (lime) brand primary, #D0E268 sampled from the reference.
+     The INK FLIPS: at L 0.875 this plate is far too light for white, so
+     --primary-foreground is near-black. Every filled primary surface in the
+     library (Button, Badge, StatusBadge, CTASection, Calendar's selected day,
+     the flow-node primary tone) now carries dark ink — that flip is the one
+     structural consequence of the lime, not a per-component override. */
+  --primary: oklch(0.875 0.148 116.5);
+  --primary-foreground: oklch(0.24 0.015 285);
+  /* #399 — On-surface TEXT variant of the brand hue. The plate above is a 3:1
+     MARK rung (#381) and measures ~1.1:1 as bare text, so it can never be the
+     text rung: this is a deep olive at the same hue that clears AA (≥4.5:1) on
+     all five content surfaces. Does NOT retune --primary. */
+  --primary-text: oklch(0.44 0.14 116.5);
+
+  --secondary: oklch(0.95 0.003 257);
+  --secondary-foreground: oklch(0.3 0.021 257);
+
+  --muted: oklch(0.968 0.002 257);
+  --muted-foreground: oklch(0.5 0.012 257); /* neutral, AA-safe caption grey */
+
+  /* Powder blue (#B1C6D7 sampled) as a hover/selected tint. The reference uses
+     this blue as a peer SURFACE, so it lands on --accent and --chart-2 — NOT on
+     --secondary (which components use as a neutral grey surface) and NOT on
+     --info, which keeps its own distinct blue so status stays separable. */
+  --accent: oklch(0.93 0.025 242);
+  --accent-foreground: oklch(0.3 0.021 257);
+
+  /* Danger — VIVID RED, hue 25.3 (the #EF4444 family), replacing the former
+     pink-red at hue 8. Outside the reference's three-colour range, kept as its
+     own hue precisely because it must never be confused with the brand.
+     The four status tones now share one authored source palette
+     (#10B981 / #0EA5E9 / #F59E0B / #EF4444). Those literals are the DARK
+     theme's fills verbatim; this theme takes the same HUE at a deeper rung,
+     because a Tailwind-500 plate clears 3:1 against nothing on a near-white
+     canvas (see the --warning note below, and #381). Mark rung 4.20-4.86:1,
+     white ink on it 4.51:1. */
+  --destructive: oklch(0.575 0.225 25.3);
+  --destructive-foreground: oklch(0.985 0 0);
+  /* #38 — DEEPENED from 0.555 to 0.52: the bare-surface AA margin (+0.23-0.84)
+     was consumed by the shipped bg-destructive/10 wash (InlineCitationCardTrigger,
+     StatusBadge, the editor entity chip), which measured 4.05-4.35:1. Retuned
+     so the COMPOSITED wash also clears 4.5:1 on background/card/surface-muted
+     (now 4.51-5.04:1); see the WASH_SURFACES sweep in themes-contrast.test.ts.
+     Fix round 1 — DEEPENED again from 0.52 to 0.511: that sweep never tested
+     --secondary, and the composited wash there measured 4.386:1, sub-AA.
+     WASH_SURFACES/TEXT_SURFACES now also cover --muted/--secondary; worst case
+     is 4.5056:1 on --secondary. */
+  --destructive-text: oklch(0.496 0.224 25.3);
+
+  /* #334 — success is its own pine/emerald, never the brand hue: a success chip
+     that reads as a primary button collapses two different messages onto one
+     signal. It survived the Phase-4 debrand unchanged because the brand moved
+     the OTHER way — --primary went from green 153° to lime 116.5° and --ring to
+     a deep olive, so this token's separation only improved (ΔE 0.41 from
+     --primary, 0.17 from --ring). White on this fill is 5.46:1 (AA).
+     Hue moved pine 170 -> EMERALD 162.5 with the authored signal palette
+     (#10B981), which is the dark theme's fill verbatim. */
+  --success: oklch(0.535 0.115 162.5);
+  --success-foreground: oklch(0.985 0 0);
+  /* #38 — DEEPENED from 0.515 to 0.495: the bare-surface AA margin (+0.22-0.81)
+     was consumed by the shipped bg-success/10 wash (InlineCitationCardTrigger,
+     StatusBadge, the editor entity chip), which measured 4.16-4.46:1. Retuned
+     so the COMPOSITED wash also clears 4.5:1 on background/card/surface-muted
+     (now 4.51-5.03:1); see the WASH_SURFACES sweep in themes-contrast.test.ts.
+     Fix round 1 — DEEPENED again from 0.495 to 0.488: that sweep never tested
+     --secondary, and the composited wash there measured 4.362:1, sub-AA.
+     WASH_SURFACES/TEXT_SURFACES now also cover --muted/--secondary; worst case
+     is 4.5074:1 on --secondary. */
+  --success-text: oklch(0.473 0.112 162.5);
+  /* #381 — DEEP amber (was the light `oklch(0.78 0.16 67)` plate, which cleared
+     3:1 against NO shipped surface in this theme: 2.07:1 on --card at best,
+     1.79:1 on --secondary). A colour-only warning mark (Timeline's
+     `awaiting-approval` dot, a flow-node stroke, a Rating star) must clear WCAG
+     1.4.11's ≥3:1, and amber only gets there by going darker than its most
+     saturated point. The ink flips to light with it, which also makes warning
+     the same "dark plate + white ink" shape as success/info/destructive here.
+     Now 3.12-3.67:1 on the content surfaces; dark ink on it is 5.03:1 (AA).
+     HUE IS DELIBERATELY NOT THE DARK THEME'S. The authored amber (#F59E0B,
+     hue 70.1) cannot be both bright and ≥3:1 against a near-white ground —
+     at hue 70 the ≥3:1 bar caps lightness at L 0.635, where the sRGB gamut
+     caps chroma at 0.137, and the result (#be7902) reads as BROWN, not as a
+     warning. Rotating to hue 55 buys chroma at the same lightness (0.157 vs
+     0.137) and lands a burnt orange (#d06b01) that is unambiguously a caution
+     signal. Dark keeps #F59E0B verbatim; the two themes share the concept, not
+     the hue — the same per-theme retune the chart ramp uses. The ink flips
+     DARK here (light ink on an orange this bright is 3.45:1, sub-AA), so
+     warning is the one light status plate with dark ink. */
+  --warning: oklch(0.635 0.157 55);
+  --warning-foreground: oklch(0.2 0.02 55);
+  /* #38 — nudged from 0.53 to 0.525: the bare-surface margin already held on
+     --background/--card but the shipped bg-warning/10 wash failed on
+     --surface-muted (4.41:1). Retuned so the COMPOSITED wash also clears
+     4.5:1 on all three surfaces (now 4.51-5.03:1); see the WASH_SURFACES sweep
+     in themes-contrast.test.ts.
+     Fix round 1 — nudged again from 0.525 to 0.518: those three surfaces never
+     included --secondary, and the composited wash there measured 4.367:1,
+     sub-AA. WASH_SURFACES/TEXT_SURFACES now also cover --muted/--secondary;
+     worst case is 4.5053:1 on --secondary. */
+  --warning-text: oklch(0.503 0.13 55);
+  /* Status blue, DEEPENED from `oklch(0.6 0.13 245)` by #406. #383 chose
+     the other exit from the L 0.6 dead zone (white on that fill was 3.74:1, and
+     AA-Large never applies at the 12px `Badge`/`StatusBadge` call sites) by
+     flipping the INK dark — correct in isolation, but it made `--info` the only
+     reversed plate in a theme whose other four status tones are all white-ink.
+     Committing the fill restores one polarity; the ≥3:1 1.4.11 mark rung only
+     improves (4.52-5.51:1, up from 3.24-3.95:1). Chroma was eased 0.13 → 0.11 to
+     hold `--info` perceptibly apart from the focus ring at the shared lightness:
+     against the BLUE ring of the day (`oklch(0.52 0.17 255)`) keeping chroma at
+     0.13 would have measured OKLab ΔE 0.0487 — under the 0.05 floor that
+     themes-contrast.test.ts's ROLE_PAIRS enforces — and the ease bought 0.0653.
+     #427 has since moved the focus ring into the GREEN family, so that
+     constraint no longer binds: the pair now measures ΔE 0.2309. The 0.11 is
+     KEPT (the contrast figures above are its, and nothing else asked it to
+     move), but a maintainer retuning `--info` has ~0.23 of headroom against the
+     ring, not 0.065 — re-measure, do not reason from this note.
+     Hue 245 -> 237.3, the authored SKY blue (#0EA5E9), which is the dark
+     theme's fill verbatim. */
+  --info: oklch(0.545 0.12 237.3);
+  /* #406 — white, like the other four light status plates. */
+  --info-foreground: oklch(0.985 0 0);
+  /* #38 — DEEPENED from 0.525 to 0.504, the same reasoning as success-text:
+     the bg-info/10 wash every wash badge composites consumed the bare-surface
+     margin, measuring 4.14-4.44:1. Retuned so the COMPOSITED wash also clears
+     4.5:1 on background/card/surface-muted (now 4.51-5.04:1); see the
+     WASH_SURFACES sweep in themes-contrast.test.ts.
+     Fix round 1 — DEEPENED again from 0.504 to 0.497: that sweep never tested
+     --secondary, and the composited wash there measured 4.386:1, sub-AA.
+     WASH_SURFACES/TEXT_SURFACES now also cover --muted/--secondary; worst case
+     is 4.5069:1 on --secondary. */
+  --info-text: oklch(0.482 0.114 237.3);
+
+  /* Match highlight — warm amber plate, dark ink; AA-verified. */
+  --highlight: oklch(0.865 0.155 90);
+  --highlight-foreground: oklch(0.27 0.05 90);
+  /* The current one among many — burnt orange, white ink (ADR 0025). Orange,
+     not red: it must not read as `--destructive` (see the :root comment). */
+  --highlight-active: oklch(0.56 0.16 60);
+  --highlight-active-foreground: oklch(0.99 0.005 90);
+
+  /* Neutral hairlines; --border-strong darkened to clear WCAG 1.4.11 (≥3:1) vs --card/--background. */
+  --border: oklch(0.88 0.004 257);
+  --border-strong: oklch(0.65 0.008 257);
+  --input: oklch(0.88 0.004 257);
+  /* THE FOCUS RING IS THE BRAND PLATE ITSELF — a maintainer decision that
+     SUPERSEDES ADR 0027 clauses 1 and 3 (see the ADR's 2026-08-16 amendment).
+     It was `oklch(0.5 0.13 116.5)`, the lime hue at a deep rung chosen so the
+     ring could clear WCAG 1.4.11 (≥3:1) on a white ground.
+
+     KNOWN, ACCEPTED REGRESSION — READ BEFORE RETUNING. The bright lime measures
+     1.23-1.42:1 against this theme's five mark surfaces. A keyboard user cannot
+     see where focus is. That is WCAG 2.4.7 (Focus Visible) and 1.4.11
+     (Non-text Contrast), both failing, in the light theme only; the dark theme
+     renders the same token at 10.26-12.46:1 and is unaffected.
+
+     Two gate rows were removed to let this land, so nothing will warn you:
+       - themes-contrast.test.ts "ring ≥ 3:1 on every mark surface" now exempts
+         this theme (the assertion still runs everywhere else);
+       - MUST_DIFFER lost (--ring, --primary) and (--ring, --chart-1) in
+         scripts/check-role-distinctness.mjs.
+
+     THE COMPLIANT FIX, if this is ever revisited, is a COMPOUND indicator —
+     keep the lime and add a dark contour layer so one edge of the ring clears
+     3:1 against both the lime and the page. That is a sweep of every
+     `focus-visible:ring-ring` call site behind a shared utility, not a token
+     change. Do not "fix" it by quietly deepening this value back: that would
+     silently undo an explicit maintainer decision.
+
+     The --sidebar-ring alias below is the sanctioned mirror of this token, so an
+     override reaches sidebar focus for free — never re-declare it with a literal. */
+  --ring: var(--primary);
+
+  /* #67 — the CONTOUR layer that makes the alias above compliant. The lime plate
+     measures 1.23-1.42:1 on this theme's five mark surfaces; a deep olive of the
+     SAME brand hue drawn as a 1px hairline just outside the ring measures
+     7.85-9.08:1 against those surfaces and 6.39:1 against the lime itself, so the
+     compound indicator always has one edge past WCAG 1.4.11 (>=3:1) — including
+     around a focused `--primary` button, where the ring merges into the fill.
+     This is the repair ADR 0027's Amendment prescribed; it is an ADDITIVE layer,
+     so `--ring: var(--primary)` above is untouched and the brand is not retuned.
+     Only the `focus-ring` utility (themes.css) may reach for this token. */
+  --ring-contour: oklch(0.4 0.06 116.5);
+
+  --surface: oklch(0.985 0.002 257);
+  --surface-muted: oklch(0.96 0.003 257);
+  /* #59 — pure white; the same lightness-ceiling collision as --card/--popover
+     above (see that comment) — --surface-elevated, --card and --popover all
+     land on the same L 1.0 value with no headroom left to separate them.
+     --surface-4 aliases this token, so surface-3 (== --card) and surface-4
+     also render identically in `light` — documented alongside surface-1/
+     surface-2 in docs/TOKEN_GUIDELINES.md. dark.css differentiates all three. */
+  --surface-elevated: oklch(1 0 0);
+
+  /* Ordered neutral ramp (#14) — see themes.css :root for the rung -> role
+     map. -1/-3 alias --foreground/--muted-foreground; -2/-4 are new literals
+     in the same hue family. Measured (oklch->sRGB->WCAG) vs background/card/
+     surface-muted/muted/secondary: foreground-2 ~7.95-9.2:1, foreground-4
+     ~2.49-2.88:1 (sub-AA by design — WCAG 1.4.3 exempts inactive-control
+     text). border-1/border-2 alias --border/--border-strong — the ramp is
+     the SAME binary 1.4.11 contract (fix round 1 dropped a "mid" border
+     rung with no legitimate role; see themes.css :root comment). */
+  --foreground-1: var(--foreground);
+  --foreground-2: oklch(0.4 0.021 257);
+  --foreground-3: var(--muted-foreground);
+  --foreground-4: oklch(0.68 0.015 257);
+
+  --border-1: var(--border);
+  --border-2: var(--border-strong);
+
+  --surface-1: var(--background);
+  --surface-2: var(--surface);
+  --surface-3: var(--card);
+  --surface-4: var(--surface-elevated);
+
+  /* DARK CHARCOAL CHROME under a light canvas — the reference's shell, where a
+     full charcoal panel sits as a peer surface beside the light one. The
+     chrome < canvas < raised hierarchy is preserved and then some:
+     chrome(0.30) < canvas(0.985) < card(1.0), ΔL 0.685 (the invariant
+     `pnpm surface-elevation:check` enforces needs only ≥0.02).
+     Everything below is re-tuned FOR A DARK GROUND — the sidebar family is the
+     one part of a light theme that is not a light surface. */
+  --sidebar: oklch(0.3 0.021 257);
+  --sidebar-foreground: oklch(0.95 0.004 257);
+  --sidebar-muted-foreground: oklch(0.745 0.008 257);
+  /* Lifted (not deepened) a step: on dark chrome a divider reads by going
+     LIGHTER than its ground. */
+  --sidebar-border: oklch(0.38 0.018 257);
+  /* Hover/selected lifts ΔL≈0.06 off the chrome, same direction as the border. */
+  --sidebar-accent: oklch(0.36 0.02 257);
+  /* UN-MIRRORED, deliberately (#385). Everywhere else this is
+     `var(--accent-foreground)`, but --accent-foreground is the dark charcoal ink
+     the LIGHT canvas needs; on dark chrome that mirror would paint dark ink on a
+     dark ground. This is the case the #385 rule names: a mirror is for an
+     intentional shared decision, and this one stopped being shared the moment
+     the chrome went dark. Kept as a literal with the reason attached. */
+  --sidebar-accent-foreground: oklch(0.95 0.004 257);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+
+  --canvas: oklch(0.97 0.002 257);
+  --canvas-grid: oklch(0.9 0.004 257);
+  --flow-node: oklch(1 0 0);
+  --flow-node-foreground: oklch(0.3 0.021 257);
+  --flow-edge: oklch(0.62 0.04 242);
+  --flow-helper-line: var(--primary);
+  /* Lime-tinted group wash, re-hued 153 -> 116.5 with the brand. */
+  --flow-group: oklch(0.94 0.018 116.5);
+  --flow-group-border: var(--border-strong);
+  --flow-minimap-node: var(--muted-foreground);
+  --flow-minimap-mask: oklch(1 0 0 / 0.65);
+
+  /* NEUTRAL grey bubble. Was a mint-green tint that read as a brand/success
+     wash rather than "the other speaker". The user
+     turn is a FILL channel (surface separation), not a status: its job is to
+     sit one step below the assistant turn (0.97) and the card (1.0) so the
+     conversation reads as two alternating grounds. Hue belongs to the brand and
+     status roles, not to whose turn it is. */
+  --chat-user: oklch(0.93 0.003 257);
+  --chat-user-foreground: oklch(0.3 0.021 257);
+  --chat-assistant: oklch(0.97 0.002 257);
+  --chat-assistant-foreground: oklch(0.3 0.021 257);
+
+  /* TWELVE-SERIES categorical ramp, authored as three hue FAMILIES — yellow
+     (the brand lime, hue ~114-118), blue (~238-242) and grey (~248-254) —
+     INTERLEAVED so the first three series drawn are one per family and
+     therefore maximally separable. Series 4+ walk back through the families at
+     successively different rungs.
+
+     THIS RAMP IS THE DARK THEME'S, VALUE FOR VALUE — one palette, both themes.
+     That is a deliberate, signed-off WCAG 1.4.11 regression, decided
+     2026-08-16, and it is the whole reason this comment is long.
+
+     This theme used to carry a re-tuned ramp: same hue families, same
+     within-family order, every member deepened into the band a white ground can
+     carry. It satisfied the ≥3:1 mark bar on every one of the twelve. It also
+     turned the brand lime into an olive that read as mud, and the maintainer
+     rejected it on sight — twice on the same axis, which is the signal that the
+     MODEL was wrong (a contrast bar was driving the palette) and not the values.
+
+     The decision: the authored palette ships verbatim, and the light theme takes
+     the cost. Measured against this theme's --chart-background (--card, white),
+     NINE of the twelve are under 3:1:
+       chart-1 1.42 · chart-2 2.50 · chart-3 2.62 · chart-4 1.62 · chart-5 1.66
+       chart-7 1.28 · chart-9 1.78 · chart-10 1.22 · chart-12 1.37
+       (passing: chart-6 4.48 · chart-8 3.82 · chart-11 8.71)
+     A pale series on a white card is a data mark a low-vision user cannot see.
+     `charts-contrast.test.ts` exempts THIS THEME ONLY, via CHART_1411_EXEMPT,
+     and the exempt branch asserts the ramp is still identical to dark's — so if
+     someone later re-tunes it, the exemption fails loudly instead of going
+     quietly stale. `:root` deliberately KEEPS its own compliant ramp, so a
+     consumer who imports no theme stylesheet still gets legible charts.
+
+     The systemic repair, if this is ever revisited: darken the plot ground
+     (point --chart-background at a dark panel) rather than lighten the palette.
+     Charts would render as a dark card inside a light app; the palette would
+     need no change at all. That is a design decision, not a token edit.
+
+     The ≥0.05 OKLab ΔE floor across all 66 pairs (roles:check) is NOT exempted
+     and still holds — worst pair is (--chart-1, --chart-4) at 0.0589. Retuning
+     one member can break a pair it is not adjacent to; re-run `pnpm roles:check`,
+     never eyeball it. */
+  --chart-1: var(--primary); /* yellow — the brand lime */
+  --chart-2: oklch(0.715 0.084 241.8); /* blue — #7FA9C8 */
+  --chart-3: oklch(0.705 0.009 247.7); /* grey — #98A1AA */
+  --chart-4: oklch(0.817 0.158 117.6); /* yellow — #BFD651 */
+  --chart-5: oklch(0.895 0.058 239.4); /* blue — #AFCDE3 */
+  --chart-6: oklch(0.595 0.004 253.2); /* grey — #6F7883 */
+  --chart-7: oklch(0.917 0.095 113.8); /* yellow — #E0EA95 */
+  --chart-8: oklch(0.612 0.077 241.4); /* blue — #5F87A5 */
+  --chart-9: oklch(0.78 0.046 248.5); /* grey — #BCC3CA, chroma lifted */
+  --chart-10: oklch(0.949 0.006 238.9); /* blue — #DAEBF7 */
+  --chart-11: oklch(0.539 0.054 254.3); /* slate — #434C57, lifted for 3:1 */
+  --chart-12: oklch(0.843 0.004 248.4); /* grey — #D9DDE1 */
+
+  --chart-grid: oklch(
+    0.74 0.006 257
+  ); /* hairline furniture — its own rung, NOT var(--border): grid rows,
+     axis rules, drop lines, network edges and tree links all render as sub-pixel
+     strokes, so the UI hairline (1.44:1 here) disappeared at 0.65px. 2.31:1 flat,
+     ~1.67:1 as drawn. See .claude/rules/chart-components.md § Hairline furniture. */
+  --chart-foreground: var(--foreground);
+  --chart-foreground-muted: var(--muted-foreground);
+  --chart-background: var(--card);
+  --chart-label: var(--foreground);
+  --chart-crosshair: var(--muted-foreground);
+  --chart-line-primary: var(--chart-1);
+  --chart-line-secondary: var(--chart-2);
+  --chart-brush-border: var(--border);
+  --chart-indicator-color: var(--chart-1);
+  --chart-indicator-secondary-color: var(--chart-2);
+  --chart-marker-background: var(--card);
+  --chart-marker-foreground: var(--foreground);
+  --chart-marker-border: var(--border);
+  --chart-marker-badge-background: var(--primary);
+  --chart-marker-badge-foreground: var(--primary-foreground);
+  --chart-ring-background: oklch(0.88 0.006 257);
+  --chart-segment-background: var(--muted);
+  --chart-segment-line: var(--chart-grid);
+  --chart-tooltip-background: var(--popover);
+  --chart-tooltip-foreground: var(--popover-foreground);
+  --chart-tooltip-muted: var(--muted-foreground);
+  --legend-foreground: var(--foreground);
+  --legend-muted: var(--muted);
+  --legend-muted-foreground: var(--muted-foreground);
+  --legend-track: var(--muted);
+
+  /* ELEVATION — a light theme, so the stacked black ink reads at face value and
+     the hairline can stay very quiet (it darkens away from a near-white page). */
+  --shadow-color: oklch(0 0 0);
+  --shadow-strength: 1;
+  --shadow-ring-color: oklch(0 0 0 / 0.05);
+
+  --rule: oklch(0.88 0.004 257);
+  --rule-strong: oklch(0.74 0.006 257);
+  --grid-line: oklch(0.9 0.004 257);
+  --grid-line-major: oklch(0.82 0.006 257);
+
+  /* Calc syntax — neutralised foreground; role hues retained, currency
+     re-hued onto the brand lime. */
+  --calc-foreground: oklch(0.3 0.021 257);
+  --calc-number: oklch(0.4 0.15 240);
+  --calc-unit: oklch(0.42 0.12 200);
+  --calc-currency: oklch(0.45 0.13 116.5);
+  --calc-variable: oklch(0.38 0.14 300);
+  --calc-reference: oklch(0.4 0.15 264);
+  --calc-function: oklch(0.42 0.12 55);
+  --calc-operator: oklch(0.3 0.01 257);
+  --calc-result: oklch(0.38 0.16 264);
+  --calc-comment: oklch(0.5 0.012 257);
+  --calc-warning: oklch(0.5 0.2 27);
+
+  /* CodeBlock syntax-highlight roles (#315) — see the :root comment for why
+     these are separate literal tokens, not var(--calc-*) aliases. */
+  --code-background: var(--card);
+  --code-foreground: var(--foreground);
+  --code-comment: oklch(0.5 0.012 257);
+  --code-string: oklch(0.45 0.13 116.5);
+  --code-number: oklch(0.4 0.15 240);
+  --code-constant: oklch(0.42 0.12 200);
+  --code-keyword: oklch(0.38 0.16 264);
+  --code-function: oklch(0.42 0.12 55);
+  --code-type: oklch(0.38 0.14 300);
+  --code-tag: oklch(0.42 0.16 336);
+  --code-property: oklch(0.3 0.01 257);
+
+  /* TERMINAL / CONSOLE (#115) — see the long derivation note in themes.css
+     :root, which states the rule this block re-measures against its OWN ground.
+     Nothing here is transcribed from a published terminal scheme.
+
+     THE CONSOLE IS DARK IN THIS LIGHT THEME, AND THAT IS ON-IDIOM, NOT AN
+     EXCEPTION. This theme already ships a dark charcoal chrome under a
+     near-white canvas (see --sidebar) — the light-sheet / dark-rail shell — so a
+     dark machine surface is part of its vocabulary, not a foreign object. The
+     console grounds one rung BELOW that chrome (0.30 → 0.24), which makes it the
+     deepest surface in the theme and gives the sixteen-slot ink ladder the
+     headroom it needs. It is the same repair `.claude/rules/theming.md` names for
+     the chart ramp: darken the plot ground rather than lighten the palette.
+
+     Hues come from THIS theme's own roles — red 25.3 (--destructive), green
+     162.5 (--success), yellow 90 (--highlight, the theme's marker yellow, NOT
+     --warning's burnt orange at 55, which exists only because a near-white canvas
+     forced it), blue 237.3 (--info), magenta 336 (--code-tag), cyan 200
+     (--code-constant). The RUNGS are this console's, not those roles': this
+     theme's status fills are deep (0.535-0.635) because they are tuned for white,
+     and on a 0.24 ground they would be barely legible.
+
+     Measured (ground `oklch(0.24 0.016 257)`): every slot except `ansi-black` is
+     ≥4.52:1 (worst: `ansi-bright-black`); foreground 12.98:1; accent 11.56:1;
+     border 3.05:1; the 16 ANSI slots pairwise ≥0.0771 OKLab ΔE. */
+  --terminal-background: oklch(0.24 0.016 257);
+  --terminal-foreground: oklch(0.92 0.006 257);
+  /* The brand plate itself: this theme's --primary is a bright lime that
+     measures 11.56:1 as ink on the console ground, so the console accent can be
+     the brand with no separate rung — and a re-brand reaches the console for
+     free (#385 — an intentional mirror is `var()`). A theme whose --primary is a
+     mid-lightness plate must author its own console rung instead; :root does. */
+  --terminal-accent: var(--primary);
+  --terminal-accent-foreground: var(--terminal-background);
+  --terminal-cursor: var(--terminal-accent);
+  /* Brand-hued (116.5) selection band, quiet at 1.66:1 off the ground so the ink
+     over it stays AA: --terminal-foreground 7.82:1, --terminal-ansi-white 5.45:1. */
+  --terminal-selection: oklch(0.38 0.045 116.5);
+  --terminal-border: oklch(0.525 0.012 257);
+  --terminal-muted: oklch(0.695 0.008 257);
+
+  --terminal-ansi-black: oklch(0.295 0.014 257);
+  --terminal-ansi-red: oklch(0.715 0.152 25.3);
+  --terminal-ansi-green: oklch(0.715 0.132 162.5);
+  --terminal-ansi-yellow: oklch(0.715 0.124 90);
+  --terminal-ansi-blue: oklch(0.715 0.133 237.3);
+  --terminal-ansi-magenta: oklch(0.715 0.19 336);
+  --terminal-ansi-cyan: oklch(0.715 0.103 200);
+  --terminal-ansi-white: oklch(0.808 0.006 257);
+  --terminal-ansi-bright-black: oklch(0.62 0.01 257);
+  --terminal-ansi-bright-red: oklch(0.845 0.072 25.3);
+  --terminal-ansi-bright-green: oklch(0.845 0.156 162.5);
+  --terminal-ansi-bright-yellow: oklch(0.845 0.147 90);
+  --terminal-ansi-bright-blue: oklch(0.845 0.075 237.3);
+  --terminal-ansi-bright-magenta: oklch(0.845 0.105 336);
+  --terminal-ansi-bright-cyan: oklch(0.845 0.122 200);
+  --terminal-ansi-bright-white: var(--terminal-foreground);
+
+  /* Brand mark — the reference logo's two inks: `-ring` is the DRAWN linework
+     (hatched circle, register dots, stray strokes), `-tail` the construction
+     square that carries the brand hue.
+
+     The ring is `currentColor` ON PURPOSE. A fixed charcoal would vanish on this
+     theme's own dark sidebar chrome, which is exactly where an app puts its
+     logo; following the surface's text colour makes the mark correct on the
+     canvas, in the chrome, and on a surface a consumer invents, with no per-place
+     override. It is still a token, so a brand that needs one fixed ink can set
+     one.
+
+     The plane mirrors `--primary` — the BRIGHT brand plate, deliberately, not the
+     muted `--primary-text` rung. A logotype is exempt from WCAG contrast (the mark
+     is identity, not UI), and the identity is the lime itself; the drawn linework
+     above is what carries the mark's legibility on any ground. Declared with
+     `var()` so retuning the brand plate moves the logo with it. */
+  --brand-mark-ring: currentColor;
+  --brand-mark-tail: var(--primary);
+  /* Logo art — the APP's, never a theme's. `initial` in every theme (enforced for
+     `themes/` families by `pnpm check --rule community-themes`), so BrandLogo draws
+     brand-ui's own mark; an app sets all three in its own CSS to swap it. */
+  --brand-logo-mark: initial;
+  --brand-logo-lockup: initial;
+  --brand-logo-lockup-aspect: initial;
+  /* Component geometry & state knobs — identity defaults (see themes.css :root). */
+  --control-size: 9;
+  --control-radius: calc(var(--radius) - 2px);
+  --control-weight: 500;
+  --input-background: var(--background);
+  --input-shadow: var(--shadow-sm);
+  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  --primary-active: color-mix(in oklab, var(--primary) 90%, transparent);
+  --destructive-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
+  --destructive-active: color-mix(
+    in oklab,
+    var(--destructive) 90%,
+    transparent
+  );
+  --link: var(--primary-text);
+  --overlay: color-mix(in oklab, var(--foreground) 50%, transparent);
+  --overlay-blur: 8px;
+  /* Theme-invariant darkening tint (`bg-scrim`) — see the :root comment. */
+  --scrim: oklch(0 0 0 / 0.2);
+  --table-header-weight: var(--control-weight);
+  --table-stripe: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --table-row-hover: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --table-row-rule-width: 0px;
+  --icon-stroke: 2;
+  --header-size: 14;
+  --sidebar-indicator: var(--sidebar-primary);
+  --sidebar-indicator-width: 0.25rem;
+  --sidebar-indicator-radius: 9999px;
+  --sidebar-indicator-inset: 0.375rem;
+  --shell-secondary-width: 16rem;
+  --button-outline-border: var(--input);
+  --secondary-border: transparent;
+  --secondary-text: var(--secondary-foreground);
+  --table-header-background: transparent;
+  --table-header-foreground: var(--muted-foreground);
+  --table-header-size: 1em;
+  --table-header-transform: none;
+  --table-header-tracking: var(--type-tracking-body);
+  --card-shadow: var(--shadow-sm);
+  --card-border: var(--border);
+  --card-title-leading: 1;
+  --popover-shadow: var(--shadow-ring-md);
+  --dialog-shadow: var(--shadow-ring-lg);
+  --badge-radius: 9999px;
+  --badge-appearance: auto;
+  --tabs-variant: segmented;
+  --tabs-indicator-width: 2px;
+  --tabs-active-weight: var(--control-weight);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 0px;
+  --input-focus-border: var(--input);
+  --icon-fill: outline;
+  --selection: var(--accent);
+  --selection-foreground: var(--accent-foreground);
+  --selection-muted: color-mix(in oklab, var(--accent) 50%, transparent);
+
+  /* ── Chart ramps — RM-018 ─────────────────────────────────────────────────
+     ORDERED ramps, for the charts where LIGHTNESS IS DATA (heatmap, calendar,
+     treemap, matrix, choropleth, signed bars). The categorical `--chart-1..12`
+     ramp above answers *which series*; these answer *how much*. Four families:
+
+       --chart-seq-1 .. -7    single hue — this theme's LEAD series colour
+                              (`--chart-1`'s hue), so a heatmap reads in the
+                              same colour as the theme's bars and lines. Step 7
+                              the most INTENSE. Step 1 is the QUIET step and the
+                              only member exempt from the 1.4.11 3:1 mark bar —
+                              it still clears 1.5:1, so one low cell reads as a
+                              pinprick instead of as blank paper.
+       --chart-div-neg-2 ..
+       --chart-div-pos-2      diverging, negative arm on the blue family and
+                              positive arm on the brand lime, neutral in the
+                              middle. Every member clears 3:1 INCLUDING the mid,
+                              because a zero-valued cell is still a drawn cell.
+       --chart-mono-1 .. -7   the neutral ladder (chroma ≤ 0.02) that a
+                              categorical chart falls back to past six series,
+                              and the ground of the "wire" palette.
+       --chart-accent         the one hero colour the wire palette draws over
+                              that ladder. Aliased to `--chart-1`, so a re-brand
+                              reaches it for free (#385 — an intentional mirror
+                              is `var()`, never a copied literal).
+
+     RAMP DIRECTION IS A PROPERTY OF THE THEME'S GROUND, not of the names. On a
+     white `--chart-background` "more intense" means DARKER; on a dark one it
+     means lighter. Both are monotonic; neither direction is portable.
+
+     RETUNE WITH THE GATES, NEVER BY EYE — three machine-checked invariants, and
+     moving one step can break a pair it is not adjacent to:
+       · contrast    every step ≥ 3:1 vs `--chart-background`, except the two
+                     quiet steps, which must clear 1.5:1 (charts-contrast.test.ts)
+       · monotonic   each 7-step ramp is strictly monotonic in OKLab L AND in
+                     contrast against its own ground; the diverging ramp rises in
+                     contrast from the mid outward on both arms (same file)
+       · distinct    adjacent steps, all ten diverging pairs, and accent-vs-ladder
+                     clear the 0.05 OKLab ΔE role floor (`pnpm roles:check`)
+       · uniform     each 7-step ramp is spaced by equal OKLab L, not equal
+                     contrast ratio: the largest adjacent ΔE is ≤ 1.6× the
+                     smallest (#180, charts-contrast.test.ts) */
+  --chart-seq-1: oklch(0.726 0.095 116.5);
+  --chart-seq-2: oklch(0.655 0.127 116.5);
+  --chart-seq-3: oklch(0.584 0.123 116.5);
+  --chart-seq-4: oklch(0.513 0.108 116.5);
+  --chart-seq-5: oklch(0.443 0.094 116.5);
+  --chart-seq-6: oklch(0.372 0.079 116.5);
+  --chart-seq-7: oklch(0.301 0.064 116.5);
+
+  --chart-div-neg-2: oklch(0.403 0.093 241.8);
+  --chart-div-neg-1: oklch(0.56 0.1 241.8);
+  --chart-div-mid: oklch(0.641 0.006 257);
+  --chart-div-pos-1: oklch(0.557 0.115 117.6);
+  --chart-div-pos-2: oklch(0.401 0.091 117.6);
+
+  --chart-mono-1: oklch(0.726 0.006 257);
+  --chart-mono-2: oklch(0.655 0.01 257);
+  --chart-mono-3: oklch(0.584 0.01 257);
+  --chart-mono-4: oklch(0.513 0.01 257);
+  --chart-mono-5: oklch(0.443 0.01 257);
+  --chart-mono-6: oklch(0.372 0.01 257);
+  --chart-mono-7: oklch(0.301 0.01 257);
+
+  --chart-accent: var(--chart-1);
+
+  /* On-mark ink (#238, #243) — for a label or a cut printed ON a chart mark,
+     never on the plot ground. Achromatic extremes, identical in every theme:
+     the charts package picks whichever contrasts better with the mark's own
+     resolved fill, so the pair clears ≥4.58:1 on ANY opaque plate. */
+  --chart-ink-on-light: oklch(0 0 0);
+  --chart-ink-on-dark: oklch(1 0 0);
+
+  /* Flow edge ramp — RM-043, retuned TWICE under #282; this note supersedes
+     round one's, which recorded a tradeoff that has since been reversed.
+
+     Round one raised --flow-edge-weak from its authored L 0.82, which measured
+     1.60:1 against --canvas (WCAG 1.4.11 fails; 47% of the interpolated ramp
+     rendered under 3:1, since the component lerps per-channel in gamma-sRGB and
+     the ramp's minimum sits at whichever endpoint is nearer the canvas). L 0.63
+     clears 3.19:1 — the ramp's minimum across the whole weak→strong sweep — and
+     is a CEILING, not a preference: any lighter and the bar fails again.
+
+     Round two widens the OTHER end, because buying that compliance at the quiet
+     end alone COLLAPSED the ramp. With strong at L 0.45 the five stops the
+     ColourRamp story renders were, at their closest, only ΔE 0.0407 apart in
+     OKLab — the same metric scripts/check-role-distinctness.mjs uses, and below
+     this repo's own 0.05 "these are two different colours" floor — so a viewer
+     could not rank two edges in the bottom half of the domain. --flow-edge-strong
+     therefore moves L 0.45 → 0.32. That direction is free: darkening a stroke
+     against a light --canvas only RAISES contrast, so the 1.4.11 bar round one
+     existed to clear cannot regress (the ramp minimum is still the weak stop, at
+     3.19:1). The five stops now sit ΔE ≥ 0.0712 apart, clear of the dark theme's
+     own 0.0655, and the "flow edge ramp" block in themes-contrast.test.ts now
+     asserts that DISTINCTNESS alongside the contrast it already swept — nothing
+     asserted it in round one, which is why a full green battery could not see
+     the collapse.
+
+     C 0.16 at h 242 is outside sRGB — as it already was before this round.
+     Browsers clamp per channel, so the stop RENDERS as rgb(0,51,123); the
+     tokens tests and the component model that same clamp, so the declared L is
+     the authoring handle, not the rendered lightness.
+
+     STILL OPEN, and deliberately not addressed here: the weak stop (L 0.63
+     C 0.02) sits ΔE 0.0231 from the flat --flow-edge default (L 0.62 C 0.04),
+     so an edge at the ramp's quiet end and an edge carrying no value at all read
+     alike. Widening the strong end does not move that number at all — it is
+     bounded above by the 3:1 floor and below by a token this ramp does not own,
+     so it needs a darker --canvas or a re-tuned --flow-edge. Filed separately. */
+  --flow-edge-weak: oklch(0.63 0.02 242);
+  --flow-edge-strong: oklch(0.32 0.16 242);
+
+  /* Atlas's own custom properties (type steps, hairlines, chrome surfaces, vendor tints),
+     with the values the app's other theme uses: no stored theme may override them. */
+  --atlas-browser-navigation: oklch(0.975 0 0);
+  --atlas-browser-toolbar: var(--card);
+  --atlas-tabs: var(--surface-muted);
+  --atlas-toolbar: var(--card);
+  --hairline-ink: var(--rule);
+  --hairline-ink-strong: var(--rule-strong);
+  --hairline-rail-gutter: 0.5rem;
+  --hairline-rail-reach: 7rem;
+  --hairline-rail-width: 80rem;
+  --hairline-stripe-ink: oklch(from var(--foreground) l c h / 0.07);
+  --paper-dot-ink: oklch(from var(--foreground) l c h / 0.07);
+  --type-leading-display: 2rem;
+  --type-leading-subtitle: 1.25rem;
+  --type-leading-title: 1.625rem;
+  --type-size-display: 1.5rem;
+  --type-size-subtitle: 1rem;
+  --type-size-title: 1.25rem;
+  --type-tracking-display: 0em;
+  --type-tracking-eyebrow: 0.04em;
+  --type-tracking-subtitle: 0em;
+  --type-tracking-title: 0em;
+  --type-weight-display: 600;
+  --type-weight-subtitle: 600;
+  --type-weight-title: 600;
+  --vendor-aws-tint: oklch(0.965 0.028 75);
+  --vendor-azure-tint: oklch(0.965 0.024 255);
+  --vendor-clickhouse-tint: oklch(0.97 0.035 95);
+  --vendor-databricks-tint: oklch(0.965 0.025 30);
+  --vendor-gcp-tint: oklch(0.965 0.022 240);
+  --vendor-k8s-tint: oklch(0.965 0.025 265);
+  --vendor-microsoft-tint: oklch(0.965 0.02 250);
+  --vendor-oracle-tint: oklch(0.965 0.025 25);
+  --vendor-salesforce-tint: oklch(0.965 0.025 230);
+  --vendor-sap-tint: oklch(0.965 0.022 245);
+  --vendor-snowflake-tint: oklch(0.965 0.028 220);
+}

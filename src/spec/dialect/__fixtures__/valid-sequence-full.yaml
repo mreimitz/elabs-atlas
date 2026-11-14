@@ -1,0 +1,104 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: sequence
+title: HTTPS with session resumption
+description: TCP, a TLS 1.3 handshake that may resume a session, then the first request.
+participants:
+  - id: client
+    title: Browser
+    type: actor
+  - id: server
+    title: Web server
+    type: service
+    icon: lucide/server
+  - id: cache
+    title: Session cache
+    type: database
+  - id: worker
+    type: control
+messages:
+  - client -> server: SYN
+  - server --> client: SYN-ACK
+  - client ->> server: ACK
+  - id: hello
+    from: client
+    to: server
+    label: ClientHello
+    protocol: TLS 1.3
+    security: tls
+    step: 1
+  - server -> cache: look up ticket
+  - cache --> server: ticket
+  - id: resumed
+    from: server
+    to: client
+    label: ServerHello (PSK)
+    kind: return
+  - id: full
+    from: server
+    to: client
+    label: ServerHello, Certificate
+    kind: return
+  - server -> server: derive keys
+  - client -> server:
+      label: Finished
+      step: 2
+  - server -> worker:
+      kind: create
+      label: spawn
+  - worker --> server: done
+  - server -> worker:
+      kind: destroy
+  - client -> server: GET /index.html
+  - server --> client: 200 OK
+fragments:
+  - type: alt
+    title: ticket valid
+    from: hello
+    to: 10
+    else:
+      - at: full
+        title: no ticket
+    fragments:
+      - type: opt
+        title: cache configured
+        from: 5
+        to: 6
+  - type: loop
+    title: until the page loads
+    from: 14
+    to: 15
+    fragments:
+      - type: par
+        title: request
+        from: 14
+        to: 15
+        and:
+          - at: 15
+            title: response
+  - type: critical
+    from: 11
+    to: 13
+    fragments:
+      - type: break
+        title: worker failed
+        from: 12
+notes:
+  - at: client
+    text: Opens a TCP connection first.
+  - at: [client, server]
+    text: TLS 1.3 handshake
+    after: 3
+  - at: cache
+    side: left
+    text: In-memory store
+    after: resumed
+story:
+  steps:
+    - title: Handshake
+      targets: [hello, resumed]
+    - title: First request
+      targets: [client, server]
+      callouts:
+        - at: server
+          text: Serves the page.

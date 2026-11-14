@@ -1,0 +1,103 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A platform in three layers",
+  "family": "archetype",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 562,
+    "height": 282
+  },
+  "viewBox": [-17, -17, 562, 282],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/layered-platform.mjs",
+  "slots": {
+    "accent": ["band-2-base"]
+  },
+  "hover": {
+    "tint": [
+      "band-1-base",
+      "band-1-item-1",
+      "band-1-item-2",
+      "band-2-base",
+      "band-2-item-1",
+      "band-2-item-2",
+      "band-2-item-3",
+      "band-3-base",
+      "band-3-item-1"
+    ]
+  },
+  "parts": [
+    {
+      "id": "band-1",
+      "role": "group"
+    },
+    {
+      "id": "band-1-base",
+      "role": "prop",
+      "parent": "band-1",
+      "hover": "tint"
+    },
+    {
+      "id": "band-1-item-1",
+      "role": "prop",
+      "parent": "band-1",
+      "hover": "tint"
+    },
+    {
+      "id": "band-1-item-2",
+      "role": "prop",
+      "parent": "band-1",
+      "hover": "tint"
+    },
+    {
+      "id": "band-2",
+      "role": "group"
+    },
+    {
+      "id": "band-2-base",
+      "role": "prop",
+      "parent": "band-2",
+      "hover": "tint",
+      "slot": "accent"
+    },
+    {
+      "id": "band-2-item-1",
+      "role": "prop",
+      "parent": "band-2",
+      "hover": "tint"
+    },
+    {
+      "id": "band-2-item-2",
+      "role": "prop",
+      "parent": "band-2",
+      "hover": "tint"
+    },
+    {
+      "id": "band-2-item-3",
+      "role": "prop",
+      "parent": "band-2",
+      "hover": "tint"
+    },
+    {
+      "id": "band-3",
+      "role": "group"
+    },
+    {
+      "id": "band-3-base",
+      "role": "prop",
+      "parent": "band-3",
+      "hover": "tint"
+    },
+    {
+      "id": "band-3-item-1",
+      "role": "prop",
+      "parent": "band-3",
+      "hover": "tint"
+    }
+  ]
+}

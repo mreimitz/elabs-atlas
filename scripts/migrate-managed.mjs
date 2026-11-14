@@ -1,0 +1,143 @@
+import pg from "pg";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { StoreError, storeError } from "../server/managed/store-errors.mjs";
+const defaultDirectory = fileURLToPath(
+  new URL("../server/managed/migrations/", import.meta.url),
+);
+export async function migrateManaged({
+  connectionString,
+  ssl = { rejectUnauthorized: true },
+  directory = defaultDirectory,
+} = {}) {
+  if (!connectionString || !/^postgres(?:ql)?:\/\//.test(connectionString))
+    throw new StoreError("invalid-store-config");
+  let connectionUrl;
+  try {
+    connectionUrl = new URL(connectionString);
+  } catch {
+    throw new StoreError("invalid-store-config");
+  }
+  if (
+    !connectionUrl.hostname ||
+    !connectionUrl.username ||
+    connectionUrl.pathname.length < 2 ||
+    connectionUrl.searchParams.size
+  )
+    throw new StoreError("invalid-store-config");
+  if (
+    ssl !== false &&
+    (typeof ssl !== "object" || ssl === null || ssl.rejectUnauthorized !== true)
+  )
+    throw new StoreError("invalid-store-config");
+  if (
+    ssl === false &&
+    !["127.0.0.1", "localhost", "[::1]"].includes(connectionUrl.hostname)
+  )
+    throw new StoreError("invalid-store-config");
+  const files = (await readdir(directory))
+    .filter((v) => /^\d{3}-[a-z0-9-]+\.sql$/.test(v))
+    .sort();
+  const migrations = await Promise.all(
+    files.map(async (file, index) => {
+      const version = Number(file.slice(0, 3));
+      if (version !== index + 1)
+        throw new StoreError("migration-order-invalid");
+      const sql = await readFile(resolve(directory, file), "utf8");
+      return {
+        version,
+        file,
+        sql,
+        checksum: createHash("sha256").update(sql).digest("hex"),
+      };
+    }),
+  );
+  if (!migrations.length) throw new StoreError("migration-order-invalid");
+  const client = new pg.Client({
+    connectionString,
+    ssl,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 60000,
+    lock_timeout: 10000,
+    application_name: "atlas-migrator",
+  });
+  let connected = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query("SELECT pg_advisory_lock(742913001)");
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS schema_migrations(version integer PRIMARY KEY CHECK(version>0),name text NOT NULL,checksum text NOT NULL CHECK(checksum ~ '^[a-f0-9]{64}$'),applied_at timestamptz NOT NULL DEFAULT clock_timestamp())",
+    );
+    const applied = (
+      await client.query("SELECT * FROM schema_migrations ORDER BY version")
+    ).rows;
+    for (let i = 0; i < applied.length; i++) {
+      const old = applied[i];
+      const next = migrations[i];
+      if (
+        !next ||
+        old.version !== next.version ||
+        old.name !== next.file ||
+        old.checksum !== next.checksum
+      )
+        throw new StoreError("migration-checksum-drift");
+    }
+    for (const migration of migrations.slice(applied.length)) {
+      await client.query("BEGIN");
+      try {
+        await client.query(migration.sql);
+        await client.query(
+          "INSERT INTO schema_migrations(version,name,checksum) VALUES($1,$2,$3)",
+          [migration.version, migration.file, migration.checksum],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        // 044-search-index.sql: the server does not allow pg_trgm.
+        if (error?.code === "AT044")
+          throw new StoreError("migration-extension-unavailable", {
+            cause: error,
+          });
+        throw error;
+      }
+    }
+    await client.query("REVOKE ALL ON schema_migrations FROM PUBLIC");
+    return {
+      version: migrations.at(-1).version,
+      applied: migrations.length - applied.length,
+    };
+  } catch (error) {
+    throw storeError(error);
+  } finally {
+    if (connected)
+      try {
+        await client.query("SELECT pg_advisory_unlock(742913001)");
+      } catch {
+        /* connection may be lost */
+      }
+    await client.end();
+  }
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  try {
+    // Explicit migration credential, never startup or inherited PG* defaults.
+    const connectionString = process.env.ATLAS_MIGRATION_DATABASE_URL;
+    const caPath = process.env.ATLAS_MIGRATION_DATABASE_CA;
+    const ssl = caPath
+      ? { rejectUnauthorized: true, ca: await readFile(caPath, "utf8") }
+      : { rejectUnauthorized: true };
+    const result = await migrateManaged({ connectionString, ssl });
+    console.log(JSON.stringify({ migration: "complete", ...result }));
+  } catch (error) {
+    console.error(
+      JSON.stringify({ migration: "failed", code: storeError(error).code }),
+    );
+    process.exitCode = 1;
+  }
+}

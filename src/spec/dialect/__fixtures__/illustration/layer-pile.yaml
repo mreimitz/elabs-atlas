@@ -1,0 +1,35 @@
+diagram: "2"
+kind: illustration
+projection: iso
+title: Five platform layers
+description: A data platform as a pile of five layers, from the sources at the bottom to the apps on top; the semantic layer is the subject.
+elements:
+  - { id: heading, type: caption, text: "A data platform, layer by layer", anchor: middle, at: [0, 0, 11] }
+  - id: pile
+    type: stack
+    at: [0, 0, 0]
+    size: [4, 4]
+    gap: 2
+    layers:
+      - { id: sources }
+      - { id: ingestion }
+      - { id: storage, texture: true }
+      - { id: semantics, emphasis: subject }
+      - { id: apps }
+  - { id: sources-note, type: leader, at: [4, 2, 0], to: [6, 0, 0], text: "Sources: apps, files and streams", for: pile }
+  - { id: ingestion-note, type: leader, at: [4, 2, 2], to: [6, 0, 2], text: "Ingestion: pipelines and change capture", for: pile }
+  - { id: storage-note, type: leader, at: [4, 2, 4], to: [6, 0, 4], text: "Storage: tables and history", for: pile }
+  - { id: semantics-note, type: leader, at: [4, 2, 6], to: [6, 0, 6], text: "Semantics: shared metrics and meaning", for: pile }
+  - { id: apps-note, type: leader, at: [4, 2, 8], to: [6, 0, 8], text: "Apps: dashboards and agents", for: pile }
+story:
+  steps:
+    - title: Sources
+      targets: [pile#sources]
+    - title: Ingestion
+      targets: [pile#ingestion]
+    - title: Storage
+      targets: [pile#storage]
+    - title: Semantics
+      targets: [pile#semantics]
+    - title: Apps
+      targets: [pile#apps]

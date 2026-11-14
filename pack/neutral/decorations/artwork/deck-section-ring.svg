@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="1080" viewBox="0 0 760 1080" preserveAspectRatio="xMaxYMid slice" fill="none" role="img" aria-label="A ring of nodes around a disc">
+  <circle cx="760" cy="540" r="300" stroke="#BAE2FF" stroke-width="56" stroke-opacity="0.45"/>
+  <circle cx="760" cy="540" r="420" stroke="#A1BBD4" stroke-width="2"/>
+  <path d="M365.3 396.4A420 420 0 0 1 701.5 124.1" stroke="#D0E268" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="760" cy="540" r="120" fill="#73AAD3"/>
+  <circle cx="396.3" cy="750.0" r="18" fill="#73AAD3"/>
+  <circle cx="340.0" cy="540.0" r="14" fill="#BAE2FF"/>
+  <circle cx="903.6" cy="145.3" r="18" fill="#588AAE"/>
+  <circle cx="550.0" cy="903.7" r="12" fill="#A1BBD4"/>
+  <circle cx="1081.7" cy="270.0" r="14" fill="#D0E268"/>
+</svg>

@@ -1,0 +1,484 @@
+/**
+ * DG-293 chooser and scene panel, without a browser.
+ *
+ * - The chooser's operations are the shared story operations (what an MCP client sends): a new
+ *   slide, a full-stage asset by reference (`ws/<id>`, never a copy), an asset inside a slide
+ *   (DG-224's directive, only for a diagram or a document), a web demo with its fallback, a new
+ *   section. Replayed, each changes the source only in inserted lines.
+ * - The scene panel writes only the fields that changed, as scene operations; nothing when
+ *   nothing changed.
+ * - Mounted in jsdom over a fake studio context: the panel shows titles and plain words, never
+ *   ids; a restricted scene shows "Content unavailable" with Keep (no write) and Remove; a
+ *   refused save keeps the typed text; read-only disables every field; a slide offers Edit slide
+ *   through `context.open`.
+ * - No unrequested entry: no video in the chooser's kinds; the source holds no hex colours or
+ *   company names.
+ */
+import { join } from "node:path";
+import {
+  NEUTRAL_PACK,
+  loadOrganizationPack,
+} from "../../server/organization-pack.mjs";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { installDom } from "./helpers/story-studio-dom.mjs";
+
+installDom();
+const { ssrTestServer } = await import("./helpers/vite-server.mjs");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+
+/**
+ * Every organization pack's names (docs/organization-pack.md: the neutral pack names none) as one
+ * pattern, so this file names no organization; with no organization pack there is none to name.
+ */
+const organizationNames = readdirSync(join(root, "pack"))
+  .filter((id) => id !== NEUTRAL_PACK)
+  .flatMap((id) => {
+    try {
+      const { organization } = loadOrganizationPack({
+        root,
+        env: { ATLAS_PACK: id },
+      }).manifest;
+      return [organization.name, organization.shortName];
+    } catch {
+      return [];
+    }
+  })
+  .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const ORGANIZATION = (bounded) =>
+  organizationNames.length
+    ? new RegExp(
+        bounded
+          ? `\\b(?:${organizationNames.join("|")})\\b`
+          : organizationNames.join("|"),
+        "i",
+      )
+    : /(?!)/;
+const noCss = {
+  name: "chooser-no-css",
+  enforce: "pre",
+  resolveId: (id) => (id.endsWith(".css") ? "\0chooser-css" : null),
+  load: (id) => (id === "\0chooser-css" ? "export default '';" : null),
+};
+const server = await ssrTestServer(root, { plugins: [noCss] });
+after(() => server.close());
+const chooser = await server.ssrLoadModule(
+  "/src/story-studio/studio-chooser.tsx",
+);
+const panel = await server.ssrLoadModule("/src/story-studio/scene-panel.tsx");
+const model = await server.ssrLoadModule("/src/story-studio/studio-model.ts");
+const { act, createElement: h } = await import("react");
+const { createRoot } = await import("react-dom/client");
+
+const read = (path) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const MIXED = read("tests/fixtures/stories/minimal-mixed.md");
+
+const at = (after, route = "rt-default") => ({
+  after,
+  route,
+  origin: "outline",
+});
+const ASSET = {
+  id: "00000000-0000-4000-8000-000000000002",
+  title: "Order flow",
+  type: "diagram",
+  access: "available",
+};
+const DOC = {
+  id: "00000000-0000-4000-8000-000000000003",
+  title: "Pricing guide",
+  type: "document-excerpt",
+  access: "available",
+};
+
+test("scene panel operations: only changed fields, nothing when unchanged", () => {
+  const story = model.readStudio(MIXED).story;
+  const arch = story.scenes.find((s) => s.id === "sc-arch");
+  const draft = {
+    explanation: arch.explanation,
+    notes: "",
+    fallback: arch.fallback,
+    lens: "technical",
+    alt: "",
+    heading: "",
+    address: arch.entry.ref,
+  };
+  assert.deepEqual(panel.sceneEditOperations(arch, draft), []);
+  assert.deepEqual(
+    panel.sceneEditOperations(arch, {
+      ...draft,
+      lens: "visual",
+      notes: "Pause here.",
+    }),
+    [
+      { op: "setSceneEntry", id: "sc-arch", lens: "visual" },
+      { op: "setSceneNotes", id: "sc-arch", notes: "Pause here." },
+    ],
+  );
+  const slide = story.scenes.find((s) => s.id === "s-open");
+  const slideOps = panel.sceneEditOperations(slide, {
+    ...draft,
+    explanation: "",
+    notes: "ignored",
+    fallback: "ignored",
+  });
+  assert.deepEqual(slideOps, [
+    { op: "setSceneExplanation", id: "s-open", explanation: null },
+  ]);
+});
+
+test("scene panel operations: a field that would be written as it already is is no change", () => {
+  // The panel writes alt, heading, address and fallback trimmed, and blank explanation or notes
+  // as "none"; a draft that differs from the saved scene only in what the write drops must
+  // produce no operation, so Save does not stay enabled after a save that wrote nothing.
+  const story = model.readStudio(MIXED).story;
+  const arch = story.scenes.find((s) => s.id === "sc-arch");
+  const base = {
+    explanation: arch.explanation ?? "",
+    notes: "",
+    fallback: arch.fallback ?? "",
+    lens: "technical",
+    alt: "",
+    heading: "",
+    address: arch.entry.ref,
+  };
+  assert.equal(arch.notes ?? "", "");
+  assert.deepEqual(
+    panel.sceneEditOperations(arch, { ...base, notes: "   " }),
+    [],
+  );
+  const image = story.scenes.find((s) => s.type === "image");
+  const imageDraft = {
+    ...base,
+    explanation: image.explanation ?? "",
+    fallback: image.fallback ?? "",
+    alt: ` ${image.entry.alt} `,
+    address: image.entry.ref,
+  };
+  assert.deepEqual(panel.sceneEditOperations(image, imageDraft), []);
+  assert.equal(image.explanation ?? "", "");
+  assert.deepEqual(
+    panel.sceneEditOperations(image, { ...imageDraft, explanation: "  " }),
+    [],
+  );
+});
+
+function contextOf(text, overrides = {}) {
+  const calls = { apply: [], open: [], select: [], announce: [] };
+  const context = {
+    path: "/stories/test",
+    text,
+    model: model.readStudio(text),
+    editable: true,
+    selection: null,
+    apply(operations, label, refused) {
+      calls.apply.push({ operations, label });
+      if (!overrides.refuse) return true;
+      refused?.("That value cannot be used here.");
+      return false;
+    },
+    propose: () => false,
+    select: (id) => calls.select.push(id),
+    open: (id) => calls.open.push(id),
+    announce: (m) => calls.announce.push(m),
+    ...overrides,
+  };
+  return { context, calls };
+}
+
+async function render(element) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(element));
+  return {
+    host,
+    async unmount() {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+const slot = (host, name) => host.querySelector(`[data-slot="${name}"]`);
+async function type(element, value) {
+  const setter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(element),
+    "value",
+  ).set;
+  await act(async () => {
+    setter.call(element, value);
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+const click = (element) =>
+  act(async () => {
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+
+test("scene panel: titles not ids; a refused save keeps the typed text", async () => {
+  const { context, calls } = contextOf(MIXED, {
+    selection: "sc-arch",
+    refuse: true,
+  });
+  const view = await render(h(panel.ScenePanel, { context }));
+  const text = view.host.textContent;
+  assert.match(text, /The architecture/);
+  assert.doesNotMatch(text, /sc-arch|rt-default|ws\//);
+  // The fixture's default route has its own title; an untitled one reads Main.
+  assert.match(text, /Stop 2 of 4 on Technical/);
+  const explanation = slot(view.host, "scene-panel-explanation");
+  await type(explanation, "Changed words.");
+  await click(slot(view.host, "scene-panel-save"));
+  assert.equal(calls.apply.length, 1);
+  assert.deepEqual(calls.apply[0].operations, [
+    { op: "setSceneExplanation", id: "sc-arch", explanation: "Changed words." },
+  ]);
+  assert.equal(
+    slot(view.host, "scene-panel-refused")?.textContent,
+    "Not saved: That value cannot be used here. Your changes are still here.",
+    "says it was not saved, and why, in its own line (critic round 4)",
+  );
+  assert.equal(explanation.value, "Changed words.", "nothing lost");
+  await view.unmount();
+});
+
+test("scene panel: restricted scene offers Keep (no write) and Remove", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "sc-arch" });
+  const view = await render(
+    h(panel.ScenePanel, { context, access: () => "restricted" }),
+  );
+  assert.match(view.host.textContent, /Content unavailable/);
+  assert.doesNotMatch(view.host.textContent, /The architecture/);
+  assert.equal(slot(view.host, "scene-panel-explanation"), null);
+  await click(slot(view.host, "scene-panel-keep"));
+  assert.equal(calls.apply.length, 0, "keeping writes nothing");
+  assert.ok(slot(view.host, "scene-panel-kept"));
+  await view.unmount();
+
+  const second = contextOf(MIXED, { selection: "sc-arch" });
+  const view2 = await render(
+    h(panel.ScenePanel, {
+      context: second.context,
+      access: () => "restricted",
+    }),
+  );
+  await click(slot(view2.host, "scene-panel-remove"));
+  assert.deepEqual(second.calls.apply[0].operations, [
+    { op: "removeScene", id: "sc-arch" },
+  ]);
+  assert.deepEqual(second.calls.select, [null]);
+  await view2.unmount();
+});
+
+test("scene panel: slide Edit slide opens through the context; read-only disables", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "s-open" });
+  const view = await render(h(panel.ScenePanel, { context }));
+  assert.equal(
+    slot(view.host, "scene-panel-notes"),
+    null,
+    "a slide has no notes",
+  );
+  await click(slot(view.host, "scene-panel-edit-slide"));
+  assert.deepEqual(calls.open, ["s-open"]);
+  await view.unmount();
+
+  const ro = contextOf(MIXED, { selection: "sc-arch", editable: false });
+  const view2 = await render(h(panel.ScenePanel, { context: ro.context }));
+  // The fields stay readable and focusable: read only and locked (aria-disabled), not native
+  // disabled, with the one read-only sentence as their title.
+  const fields = view2.host.querySelectorAll("input, textarea");
+  assert.ok(fields.length > 0);
+  for (const field of fields) {
+    assert.equal(field.readOnly, true);
+    assert.equal(field.getAttribute("aria-disabled"), "true");
+    assert.equal(field.disabled, false);
+  }
+  assert.equal(
+    slot(view2.host, "scene-panel-read-only").textContent,
+    "You can view this story but not change it.",
+  );
+  assert.equal(slot(view2.host, "scene-panel-save"), null);
+  assert.ok(slot(view2.host, "scene-panel-read-only"));
+  await view2.unmount();
+});
+
+test("no unrequested entry and no raw colours or company names", () => {
+  for (const file of [
+    "src/story-studio/studio-chooser.tsx",
+    "src/story-studio/scene-panel.tsx",
+    "src/spec/story-ops/scene-ops.ts",
+  ]) {
+    const source = read(file);
+    assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b(?!\{)/, `${file}: no hex`);
+    assert.doesNotMatch(source, ORGANIZATION(true), `${file}: no company name`);
+  }
+  const labels = Object.values(chooser.CHOOSER_LABELS)
+    .filter((v) => typeof v === "string")
+    .join(" ");
+  assert.doesNotMatch(labels, /video/i, "the video entry stays hidden");
+  assert.doesNotMatch(
+    read("src/story-studio/studio-chooser.tsx"),
+    /data-kind="video"|\["video"/,
+  );
+});
+
+const CHOOSER_ASSETS = [
+  {
+    ...ASSET,
+    owner: { subjectId: null, name: "Dana Reyes" },
+  },
+  DOC,
+  {
+    id: "00000000-0000-4000-8000-000000000005",
+    title: "Board-only roadmap",
+    type: "diagram",
+    access: "restricted",
+    owner: { subjectId: null, name: "Sam Board" },
+  },
+];
+const LAYOUTS = [{ name: "cover", title: "Cover" }];
+const settle = (ms = 0) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+const press = (element, key) =>
+  act(async () => {
+    element.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key, bubbles: true }),
+    );
+  });
+const inDialog = (name) =>
+  document.querySelector(`[data-slot="studio-chooser"] [data-slot="${name}"]`);
+
+function chooserElement(request, findAssets = async () => CHOOSER_ASSETS) {
+  return h(chooser.StudioChooser, {
+    request,
+    onClose() {},
+    layouts: LAYOUTS,
+    findAssets,
+    assetHref: (asset) => `/d/${asset.id}`,
+  });
+}
+
+test("chooser: closing returns focus to the control that opened it", async () => {
+  const { context } = contextOf(MIXED);
+  const opener = document.createElement("button");
+  opener.textContent = "Add scene";
+  document.body.append(opener);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(chooserElement(null)));
+  opener.focus();
+  await act(async () =>
+    root.render(chooserElement({ at: at("sc-arch"), context })),
+  );
+  await settle(20);
+  const dialog = document.querySelector('[data-slot="studio-chooser"]');
+  assert.ok(dialog, "the chooser is open");
+  assert.ok(dialog.contains(document.activeElement), "focus moved inside");
+  await act(async () => root.render(chooserElement(null)));
+  await settle(20);
+  assert.equal(document.querySelector('[data-slot="studio-chooser"]'), null);
+  assert.equal(document.activeElement, opener, "focus is back on the opener");
+  await act(async () => root.unmount());
+  host.remove();
+  opener.remove();
+});
+
+test("chooser: assets are tree rows; a restricted one is reachable, unnamed and not chosen", async () => {
+  const { context } = contextOf(MIXED);
+  const view = await render(chooserElement({ at: at("sc-arch"), context }));
+  await click(document.querySelector('[data-kind="asset"]'));
+  await settle(260);
+  const tree = inDialog("chooser-assets");
+  assert.equal(tree?.getAttribute("role"), "tree");
+  const rows = [...tree.querySelectorAll('[role="treeitem"]')];
+  assert.equal(rows.length, 3);
+  const locked = rows[2];
+  assert.equal(locked.getAttribute("aria-disabled"), "true");
+  assert.match(locked.textContent, /Content unavailable/);
+  assert.match(locked.textContent, /cannot be added/, "says why");
+  assert.doesNotMatch(tree.textContent, /Board-only roadmap|Sam Board/);
+  assert.ok(
+    inDialog("chooser-restricted-why"),
+    "the why is shown, not clipped",
+  );
+  // Every owner shown has the shared avatar.
+  const owners = [
+    ...tree.querySelectorAll('[data-slot="person-card-trigger"]'),
+  ].map((el) => el.getAttribute("aria-label"));
+  assert.deepEqual(owners, ["Owner: Dana Reyes"]);
+  // The arrow keys reach the restricted row; choosing it chooses nothing.
+  rows[0].focus();
+  await press(rows[0], "ArrowDown");
+  await press(document.activeElement, "ArrowDown");
+  assert.equal(document.activeElement, locked, "restricted row reached");
+  await press(locked, "Enter");
+  assert.equal(locked.getAttribute("aria-selected"), "false");
+  assert.equal(inDialog("chooser-add").disabled, true);
+  await press(locked, "ArrowUp");
+  await press(document.activeElement, "Enter");
+  assert.equal(rows[1].getAttribute("aria-selected"), "true");
+  assert.equal(inDialog("chooser-add").disabled, false);
+  await view.unmount();
+});
+
+test("chooser: loading and no match are state panels in a live region", async () => {
+  const { context } = contextOf(MIXED);
+  const view = await render(
+    chooserElement({ at: at("sc-arch"), context }, async () => []),
+  );
+  await click(document.querySelector('[data-kind="asset"]'));
+  const live = inDialog("chooser-results-state");
+  assert.equal(live?.getAttribute("aria-live"), "polite");
+  const status = live.querySelector(
+    '[data-slot="chooser-loading"] [role="status"]',
+  );
+  assert.ok(status);
+  // P4: one line, the specific one; never a title over a second "Loading…".
+  assert.equal(status.textContent, "Looking for assets…");
+  assert.equal(status.querySelector("h3"), null);
+  await settle(260);
+  assert.equal(inDialog("chooser-results-state"), live, "the region stays");
+  assert.ok(live.querySelector('[data-slot="chooser-none"]'), "no match");
+  assert.match(live.textContent, /No asset matches/);
+  // The subtitle quotes titles with typographic quotes.
+  assert.match(
+    document.querySelector('[data-slot="studio-chooser"]').textContent,
+    /Adds after “The architecture” on “Technical”\./,
+  );
+  await view.unmount();
+});
+
+test("chooser: a failed search is a destructive alert with no eyebrow and one Try again (P5)", async () => {
+  const { context } = contextOf(MIXED);
+  let fail = true;
+  const view = await render(
+    chooserElement({ at: at("sc-arch"), context }, async () => {
+      if (fail) throw new Error("offline");
+      return [];
+    }),
+  );
+  await click(document.querySelector('[data-kind="asset"]'));
+  await settle(260);
+  const failed = inDialog("chooser-load-failed");
+  assert.ok(failed, "the failure shows");
+  const alert = failed.querySelector('[data-slot="alert"][role="alert"]');
+  assert.ok(alert, "a destructive Alert");
+  assert.match(alert.className, /destructive/);
+  assert.doesNotMatch(failed.textContent, /ERROR/);
+  assert.equal(failed.querySelectorAll("button").length, 1);
+  assert.equal(
+    failed.querySelector('[data-slot="chooser-retry"]').textContent,
+    "Try again",
+  );
+  fail = false;
+  await click(failed.querySelector('[data-slot="chooser-retry"]'));
+  await settle(260);
+  assert.equal(inDialog("chooser-load-failed"), null);
+  await view.unmount();
+});

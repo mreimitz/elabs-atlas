@@ -1,0 +1,17 @@
+{
+  "description": "Rename a slide whose only # line sits inside a slot: that heading is slot content, not the title, so it stays and the title is added under the header line.",
+  "before": "tests/fixtures/story-ops/scene-rename-slot.before.md",
+  "operations": [
+    {
+      "op": "renameScene",
+      "id": "s-quote",
+      "title": "What customers say"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/scene-rename-slot.after.md",
+  "previews": [
+    "s-quote is renamed \"What customers say\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

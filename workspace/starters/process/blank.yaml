@@ -1,0 +1,13 @@
+# starter-label: Blank
+# starter-summary: A start, one task and an end, ready to extend.
+diagram: "2"
+kind: process
+title: "Untitled process"
+description: What happens, step by step. Add steps and connect them with next.
+steps:
+  - { id: start, type: start, title: Start }
+  - { id: task, title: Do the work }
+  - { id: done, type: end, title: Done }
+next:
+  - start -> task
+  - task -> done

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: architecture
+direction: TB
+nodes:
+  - id: api
+# expect: none

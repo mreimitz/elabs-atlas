@@ -1,0 +1,31 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "duplicate-id",
+      "path": "gallery[1]"
+    },
+    {
+      "code": "duplicate-id",
+      "path": "children[2]"
+    },
+    {
+      "code": "duplicate-id",
+      "path": "people.specialist[1].subject"
+    }
+  ],
+  "references": [
+    {
+      "id": "ws/00000005-0000-4000-8000-000000000000",
+      "role": "gallery"
+    },
+    {
+      "id": "ws/00000007-0000-4000-8000-000000000000",
+      "role": "child"
+    },
+    {
+      "id": "ws/00000008-0000-4000-8000-000000000000",
+      "role": "child"
+    }
+  ]
+}

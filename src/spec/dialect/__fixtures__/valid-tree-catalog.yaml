@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: tree
+title: Data platform capability map
+description: What the data platform does, three levels deep.
+direction: TB
+variant: tidy
+nodes:
+  - id: cloud
+    title: Data cloud
+    ref: catalog/snowflake/snowflake
+    description: The platform every capability runs on.
+    children:
+      - title: Analytics
+        icon: lucide/bar-chart
+        children: [Visualization, Reporting]
+      - id: ai
+        ref: catalog/databricks/databricks
+        children:
+          - Model serving
+          - { title: Jobs, ref: catalog/databricks/jobs }
+      - Data integration
+      - title: Drill into the platform
+        ref: ws/starters/process/approval
+cross:
+  - cloud -> reporting: feeds
+  - ai -> visualization
+  - data-integration -> ai:
+      label: trains
+  - { from: visualization, to: data-integration, label: embeds, id: x1 }
+notes:
+  - { at: ai, text: Serving and jobs share one model store. }
+story:
+  steps:
+    - title: The analytics branch
+      targets: [analytics, visualization, reporting, cloud->reporting]
+      callouts:
+        - { at: reporting, text: Scheduled and on demand. }
+    - title: AI
+      targets: [ai, x1]

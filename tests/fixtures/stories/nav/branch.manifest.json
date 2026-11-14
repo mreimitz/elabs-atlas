@@ -1,0 +1,123 @@
+{
+  "story": "branch",
+  "title": "Two ways through: AI analysis",
+  "revisionId": "branch-r1",
+  "resolvedAt": "2026-11-06T00:00:00.000Z",
+  "scenes": [
+    {
+      "id": "s-cover",
+      "status": "ok",
+      "type": "slide",
+      "title": "Two ways through",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "branch",
+      "revisionId": "branch-r1"
+    },
+    {
+      "id": "s-end",
+      "status": "ok",
+      "type": "slide",
+      "title": "Thank you",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "branch",
+      "revisionId": "branch-r1"
+    },
+    {
+      "id": "sc-arch",
+      "status": "ok",
+      "type": "diagram",
+      "title": "The architecture",
+      "beats": 2,
+      "beatIds": [
+        "beat-0",
+        "beat-1"
+      ],
+      "fallback": "The AI stack diagram",
+      "capabilities": [
+        "show",
+        "open-in-atlas"
+      ],
+      "documentId": "branch",
+      "revisionId": "branch-r1"
+    },
+    {
+      "id": "sc-demo",
+      "status": "ok",
+      "type": "demo",
+      "title": "Live app",
+      "fallback": "A sales app screenshot",
+      "capabilities": [
+        "show"
+      ],
+      "documentId": "branch",
+      "revisionId": "branch-r1"
+    },
+    {
+      "id": "sc-lineage",
+      "status": "ok",
+      "type": "image",
+      "title": "Detail: lineage",
+      "fallback": "Lineage picture",
+      "capabilities": [
+        "show",
+        "open-in-atlas"
+      ],
+      "documentId": "branch",
+      "revisionId": "branch-r1"
+    }
+  ],
+  "sections": [],
+  "routes": [
+    {
+      "id": "rt-0",
+      "title": "Technical",
+      "default": true,
+      "stops": [
+        "s-cover",
+        "sc-arch",
+        "sc-demo",
+        "s-end"
+      ]
+    },
+    {
+      "id": "rt-1",
+      "title": "Executive",
+      "default": false,
+      "stops": [
+        "s-cover",
+        "s-end"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "cn-0",
+      "from": "s-cover",
+      "to": "sc-arch",
+      "meaning": "continue",
+      "label": "Technical path",
+      "via": null
+    },
+    {
+      "id": "cn-1",
+      "from": "sc-arch",
+      "to": "sc-lineage",
+      "meaning": "explore",
+      "label": "See lineage",
+      "via": null
+    },
+    {
+      "id": "cn-2",
+      "from": "s-cover",
+      "to": "s-end",
+      "meaning": "goto",
+      "label": "Short path",
+      "via": null
+    }
+  ],
+  "diagnostics": []
+}

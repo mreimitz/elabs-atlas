@@ -1,0 +1,24 @@
+{
+  "description": "Create a section from a selected connected set; every crossing link decided.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "createSection",
+      "id": "se-core",
+      "title": "The core",
+      "members": [
+        "sc-arch",
+        "sc-demo"
+      ],
+      "crossing": {
+        "cn-arch": "map",
+        "cn-detail": "include",
+        "cn-end": "leave"
+      }
+    }
+  ],
+  "after": "tests/fixtures/story-ops/section-create.after.md",
+  "previews": [],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id"
+}

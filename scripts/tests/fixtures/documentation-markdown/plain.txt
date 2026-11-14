@@ -1,0 +1,62 @@
+<div data-slot="documentation-prose" class="flex min-w-0 flex-col gap-4 break-words [&amp;_table]:min-w-0 [&amp;_p]:leading-relaxed">
+<h3 class="scroll-m-20 font-semibold tracking-tight text-foreground text-lg">Title <em>em</em> <strong>strong</strong> <del>del</del> <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">code</code>
+</h3>
+<p class="text-body leading-relaxed text-foreground">Para with a <a href="https://example.com" class="font-medium text-link underline underline-offset-4 hover:no-underline focus-ring" target="_blank" rel="noopener noreferrer">link</a>, an <a href="#steps" class="font-medium text-link underline underline-offset-4 hover:no-underline focus-ring">anchor</a>, a <span>bad</span> and line<br/>break.</p>
+<h4 class="scroll-m-20 font-semibold tracking-tight text-foreground text-subtitle">Steps</h4>
+<ul class="my-1 space-y-1 ps-6 text-body text-foreground list-disc">
+<li class="leading-relaxed [&amp;&gt;ul]:mt-1 [&amp;&gt;ol]:mt-1">
+<p class="text-body leading-relaxed text-foreground">one</p>
+</li>
+<li class="leading-relaxed [&amp;&gt;ul]:mt-1 [&amp;&gt;ol]:mt-1 -ms-6 flex list-none items-baseline gap-2" data-task="done">
+<span role="img" aria-label="Completed" class="w-4 shrink-0 text-center text-muted-foreground">✓</span>
+<div class="min-w-0 flex-1">
+<p class="text-body leading-relaxed text-foreground">done</p>
+</div>
+</li>
+<li class="leading-relaxed [&amp;&gt;ul]:mt-1 [&amp;&gt;ol]:mt-1 -ms-6 flex list-none items-baseline gap-2" data-task="open">
+<span role="img" aria-label="Incomplete" class="w-4 shrink-0 text-center text-muted-foreground">○</span>
+<div class="min-w-0 flex-1">
+<p class="text-body leading-relaxed text-foreground">open</p>
+</div>
+</li>
+</ul>
+<ol class="my-1 space-y-1 ps-6 text-body text-foreground list-decimal">
+<li class="leading-relaxed [&amp;&gt;ul]:mt-1 [&amp;&gt;ol]:mt-1">
+<p class="text-body leading-relaxed text-foreground">first</p>
+</li>
+<li class="leading-relaxed [&amp;&gt;ul]:mt-1 [&amp;&gt;ol]:mt-1">
+<p class="text-body leading-relaxed text-foreground">second</p>
+</li>
+</ol>
+<blockquote class="border-s-2 border-border ps-4 text-body italic text-muted-foreground">
+<p class="text-body leading-relaxed text-foreground">quoted</p>
+</blockquote>
+<pre data-slot="documentation-code" class="whitespace-pre-wrap rounded-lg border border-border bg-surface-muted p-4 text-code [overflow-wrap:anywhere]">
+<code>pnpm check</code>
+</pre>
+<div data-orientation="horizontal" role="none" data-slot="separator" class="shrink-0 bg-border h-px w-full">
+</div>
+<div data-slot="table-scroll-region" class="relative w-full overflow-auto focus-ring-inset">
+<table class="w-full caption-bottom text-body">
+<thead class="[&amp;_tr]:border-b [&amp;_tr]:border-border-strong">
+<tr class="border-b border-border-strong transition-colors duration-fast ease-standard hover:bg-surface-muted/50 data-[state=selected]:bg-selection">
+<th class="h-10 px-3 text-start align-middle font-table-header bg-table-header-background text-table-header-foreground text-table-header tracking-(--table-header-tracking) [text-transform:var(--table-header-transform)]">A</th>
+<th class="h-10 px-3 text-start align-middle font-table-header bg-table-header-background text-table-header-foreground text-table-header tracking-(--table-header-tracking) [text-transform:var(--table-header-transform)]">B</th>
+</tr>
+</thead>
+<tbody class="[&amp;_tr:last-child]:border-0">
+<tr class="border-b border-border-strong transition-colors duration-fast ease-standard hover:bg-surface-muted/50 data-[state=selected]:bg-selection">
+<td class="px-3 py-2 align-middle">1</td>
+<td class="px-3 py-2 align-middle">
+<strong>2</strong>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p class="text-body text-foreground whitespace-pre-wrap break-words">&lt;div&gt;raw&lt;/div&gt;</p>
+<p class="text-body leading-relaxed text-foreground">
+<p class="text-body text-muted-foreground">alt text</p>
+</p>
+<p class="text-body leading-relaxed text-foreground">Guide <strong>me</strong>.</p>
+</div>

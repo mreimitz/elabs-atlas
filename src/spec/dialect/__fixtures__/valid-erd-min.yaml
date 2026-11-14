@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: erd
+title: A blank data model
+entities:
+  - name: customers
+    columns: [id uuid pk]

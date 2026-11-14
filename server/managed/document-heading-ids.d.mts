@@ -1,0 +1,12 @@
+/** Types of document-heading-ids.mjs: the heading-id rules of a document save (DG-137, DG-144). */
+
+export const GENERATED_HEADING_ID: RegExp;
+export const MOVE_HEADING_MAX: number;
+export function codeSpans(text: string): [start: number, end: number][];
+export function headingIdsOf(text: string): string[];
+export function lostHeadingIds(
+  typed: string,
+  head: string,
+): (heading: { level: number; text: string }) => string | undefined;
+export function moveHeadingIdsToEnd(typed: string, head?: string): string;
+export function prepareMarkdownForSave(typed: string, head?: string): string;

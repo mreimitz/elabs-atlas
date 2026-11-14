@@ -1,0 +1,7 @@
+/* DG-139 step 3: the title Monaco injects after a reference id; muted, never selectable text. */
+.atlas-reference-title {
+  margin-inline-start: 1ch;
+  color: var(--muted-foreground);
+  user-select: none;
+  white-space: pre;
+}

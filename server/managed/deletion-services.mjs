@@ -1,0 +1,532 @@
+import { requireUuid, closedInput } from "./facts.mjs";
+import { evaluatePolicy } from "./policy.mjs";
+import {
+  createServiceContext,
+  commandAudit,
+  validateRequest,
+  requireDecision,
+} from "./service-context.mjs";
+import * as tags from "./preconditions.mjs";
+import {
+  projectDeletedDocumentItem,
+  projectDeletedFolderItem,
+} from "./projections.mjs";
+import { authoringDto, folderDto } from "./folder-services.mjs";
+import { restoreFolderTree } from "./folder-trash.mjs";
+import { withOwner } from "./item-fields.mjs";
+import { StoreError } from "./store-errors.mjs";
+import { recordPartWithdrawn } from "./notification-services.mjs";
+import { SCAN_EXAMINE_FACTOR } from "./read-services.mjs";
+import { profilesPlaceable } from "./profile-placement.mjs";
+import {
+  catalogPlace,
+  claimCatalogSlot,
+  projectCatalogDocument,
+  releaseCatalogSlot,
+} from "./catalog-documents.mjs";
+
+// Denials a list skips silently, exactly as the live list scan; any other
+// denial (unavailable policy, lost session) fails the page.
+const SKIPPED = Object.freeze([
+  "forbidden",
+  "not-found",
+  "invalid-scope",
+  "dependency-denied",
+  "audience-unproven",
+]);
+// The read budget ran out (facts loader, metadata reads or members cap).
+const budgetStop = (e) =>
+  e?.name === "StoreError" &&
+  ["read-budget-exceeded", "capacity-exceeded"].includes(e.code);
+export function createDeletionServices(config) {
+  const { preconditions = tags } = config,
+    c = createServiceContext(config),
+    { store, settings } = c,
+    // DG-129: runs after a commit that rewrote the hosted catalog.
+    catalogChanged =
+      typeof config.onCatalogChange === "function"
+        ? config.onCatalogChange
+        : () => {};
+  function item(facts, id) {
+    const d = facts.documents[id],
+      owner = facts.subjects[d.ownerId];
+    return projectDeletedDocumentItem({
+      id: d.id,
+      folderId: d.folderId,
+      title: d.title,
+      kind: d.kind,
+      visibility: d.visibility,
+      owner: { id: owner.id, displayName: owner.displayName },
+      deletedAt: d.deletedAt,
+      // The last edit before the deletion (DG-153); deleting is not one.
+      ...(typeof d.updatedAt === "string" ? { updatedAt: d.updatedAt } : {}),
+      restore: { allowed: true, reason: "allowed" },
+    });
+  }
+  async function deleted(tx, actor, id, state) {
+    const facts = await c.load(tx, actor, state, "document.deleted.read", {
+      kind: "document",
+      id,
+    });
+    requireDecision(
+      evaluatePolicy({
+        facts,
+        actor,
+        now: state.now,
+        action: "document.deleted.read",
+        resource: { kind: "document", id },
+      }),
+      { tombstone: true },
+    );
+    return facts;
+  }
+  /**
+   * GitHub #16: a folder in the Trash, decided as `folder.delete` of its own
+   * Trash entry (a current effective owner of it). Live, unknown and
+   * unauthorized folders, and a folder inside another Trash entry, are the
+   * same `not-found`.
+   */
+  async function deletedFolderFacts(tx, actor, id, state) {
+    const resource = { kind: "folder", id },
+      facts = await c.load(tx, actor, state, "folder.delete", resource);
+    requireDecision(
+      evaluatePolicy({
+        facts,
+        actor,
+        now: state.now,
+        action: "folder.delete",
+        resource,
+        operation: { trashRootId: id },
+      }),
+      { tombstone: true },
+    );
+    return facts;
+  }
+  async function folderItem(tx, facts, id) {
+    const f = facts.folders[id],
+      by = await tx.readModels.subjects.get({
+        tenantId: settings.tenantId,
+        id: f.deletedBy,
+      });
+    return projectDeletedFolderItem({
+      id,
+      name: f.name,
+      deletedAt: f.deletedAt,
+      deletedBy: { id: by.id, displayName: by.displayName },
+      restore: { allowed: true, reason: "allowed" },
+    });
+  }
+  const folderEtag = (id, version) =>
+    preconditions.aggregateEtag({
+      tenantId: settings.tenantId,
+      kind: "folder",
+      id,
+      version,
+    });
+  /**
+   * The shared scan of both Trash lists: candidates from `candidates` are
+   * authorized one by one by `decide` (throwing a load error, returning the
+   * decision and its facts) and denied ones skipped silently, with the
+   * continuation rule documented on `scanDeleted`.
+   */
+  async function scanTrash(tx, state, { position, limit }, next, decide, make) {
+    const maxExamined = settings.readBudget.candidates * SCAN_EXAMINE_FACTOR,
+      items = [];
+    let after = position,
+      examined = 0,
+      lastReturned = null,
+      outcome = null;
+    scanning: while (outcome === null) {
+      if (examined >= maxExamined) {
+        outcome = "budget";
+        break;
+      }
+      let page;
+      try {
+        const reads = tx.readModels.withMetadataBudget({
+          maxBytes: state.readBudget.metadataBytes,
+        });
+        page = await next(reads, {
+          after,
+          limit: Math.min(limit + 1, 100, maxExamined - examined),
+        });
+        state.readBudget = {
+          ...state.readBudget,
+          metadataBytes: (
+            BigInt(state.readBudget.metadataBytes) -
+            BigInt(reads.metadataConsumption().total)
+          ).toString(),
+        };
+      } catch (e) {
+        if (examined > 0 && budgetStop(e)) {
+          outcome = "budget";
+          break;
+        }
+        throw e;
+      }
+      for (const candidate of page.items) {
+        let outcomeOf;
+        try {
+          outcomeOf = await decide(candidate.id);
+        } catch (e) {
+          if (examined > 0 && budgetStop(e)) {
+            outcome = "budget";
+            break scanning;
+          }
+          throw e;
+        }
+        examined++;
+        after = candidate.id;
+        const { facts, decision } = outcomeOf;
+        if (!decision.allowed) {
+          if (SKIPPED.includes(decision.code)) continue;
+          // Unavailable policy is 503 and a lost session 401; never a
+          // silently empty or not-found page.
+          requireDecision(decision);
+        }
+        if (items.length === limit) {
+          outcome = "more";
+          break scanning;
+        }
+        items.push(await make(facts, candidate.id));
+        lastReturned = candidate.id;
+      }
+      if (page.exhausted) outcome = "exhausted";
+    }
+    const policyVersion = String(tx.policyEpoch);
+    if (outcome === "exhausted")
+      return { items, nextPosition: null, exhausted: true, policyVersion };
+    return {
+      items,
+      // After a look-ahead the next page restarts after the last returned
+      // item; after a budget stop, after the last examined one.
+      nextPosition: outcome === "more" ? lastReturned : after,
+      exhausted: false,
+      policyVersion,
+    };
+  }
+  function pageInput(position, limit) {
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > settings.readBudget.candidates
+    )
+      throw new StoreError("invalid-input");
+    if (position !== null) requireUuid(position);
+  }
+  return {
+    async deleteDocument({ actor, documentId, ifMatch, requestId }) {
+      requireUuid(documentId);
+      preconditions.validateIfMatch(ifMatch);
+      const audit = commandAudit(actor, "document.delete", requestId),
+        changes = { catalog: false };
+      const result = await store.transaction(
+        async (tx) => {
+          const state = await c.authenticate(tx, actor),
+            resource = { kind: "document", id: documentId },
+            facts = await c.load(tx, actor, state, "document.delete", resource);
+          c.decide(facts, actor, state.now, "document.delete", resource);
+          const locked = (await tx.documents.lockMany([documentId]))[0];
+          await c.refresh(tx, actor, state);
+          const expectedVersion = preconditions.requireIfMatch({
+            ifMatch,
+            tenantId: settings.tenantId,
+            kind: "document",
+            id: documentId,
+            lockedVersion: locked.version,
+          });
+          // DG-129: a Public/Catalog entry gives up its slot and its hosted
+          // source before it goes to the trash.
+          if (facts.documents[documentId].kind === "catalog-entry") {
+            const released = await releaseCatalogSlot(tx, {
+              tenantId: settings.tenantId,
+              documentId,
+              audit: commandAudit(actor, "catalog.write", requestId),
+            });
+            if (released?.changed) changes.catalog = true;
+          }
+          const value = await tx.documents.softDelete({
+            id: documentId,
+            expectedVersion,
+            audit,
+          });
+          await recordPartWithdrawn(tx, {
+            partId: documentId,
+            actorId: actor.id,
+          });
+          return {
+            value: null,
+            etag: preconditions.aggregateEtag({
+              tenantId: settings.tenantId,
+              kind: "document",
+              id: documentId,
+              version: value.version,
+            }),
+          };
+        },
+        { policyMutation: true },
+      );
+      if (changes.catalog) catalogChanged();
+      return result;
+    },
+    async deletedDocument({ actor, documentId }) {
+      requireUuid(documentId);
+      return store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          facts = await deleted(tx, actor, documentId, state);
+        return {
+          value: item(facts, documentId),
+          etag: preconditions.aggregateEtag({
+            tenantId: settings.tenantId,
+            kind: "document",
+            id: documentId,
+            version: facts.documents[documentId].version,
+          }),
+        };
+      });
+    },
+    /**
+     * Internal tombstone scan for `GET /api/v1/deleted-documents`, with the
+     * same continuation rule as the live list scan in read-services: deleted
+     * candidates are authorized one by one under `document.deleted.read` and
+     * denied ones are skipped silently; the scan continues until `limit + 1`
+     * authorized items are found (the extra one is a look-ahead and is not
+     * returned), the candidates are exhausted, or the examine cap or read
+     * budget stops it. A continuation is therefore reported only when another
+     * restorable tombstone exists or the budget stopped the scan, so hidden
+     * tombstones cannot be counted by stepping small pages. A budget failure
+     * before any candidate was examined is `read-budget-exceeded` (429).
+     *
+     * A `folderId` filter is first a `folder.read` of that folder: unknown and
+     * unreadable folders are the same `not-found`, before any scan, exactly as
+     * the live documents list. `policyVersion` is the policy epoch this read
+     * transaction evaluated, for public cursor binding.
+     */
+    async scanDeleted({ actor, filters = {}, position = null, limit = 20 }) {
+      closedInput(filters, ["folderId"]);
+      pageInput(position, limit);
+      if (filters.folderId !== undefined) requireUuid(filters.folderId);
+      return store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        if (filters.folderId !== undefined) {
+          const resource = { kind: "folder", id: filters.folderId },
+            facts = await c.load(tx, actor, state, "folder.read", resource);
+          c.decide(facts, actor, state.now, "folder.read", resource);
+        }
+        return scanTrash(
+          tx,
+          state,
+          { position, limit },
+          (reads, page) =>
+            reads.documents.listDeletedCandidates({
+              tenantId: settings.tenantId,
+              ...filters,
+              ...page,
+            }),
+          async (id) => {
+            const resource = { kind: "document", id },
+              facts = await c.load(
+                tx,
+                actor,
+                state,
+                "document.deleted.read",
+                resource,
+              );
+            return {
+              facts,
+              decision: evaluatePolicy({
+                facts,
+                actor,
+                now: state.now,
+                action: "document.deleted.read",
+                resource,
+              }),
+            };
+          },
+          (facts, id) => item(facts, id),
+        );
+      });
+    },
+    async restoreDeleted({ actor, documentId, input, ifMatch, requestId }) {
+      requireUuid(documentId);
+      validateRequest("RestoreDeletedRequest", input);
+      preconditions.validateIfMatch(ifMatch);
+      const audit = commandAudit(actor, "document.restore", requestId),
+        changes = { catalog: false };
+      const result = await store.transaction(
+        async (tx) => {
+          const state = await c.authenticate(tx, actor),
+            facts = await deleted(tx, actor, documentId, state),
+            resource = { kind: "document", id: documentId };
+          requireDecision(
+            evaluatePolicy({
+              facts,
+              actor,
+              now: state.now,
+              action: "document.restore",
+              resource,
+            }),
+            { tombstone: true },
+          );
+          const locked = (await tx.documents.lockMany([documentId]))[0];
+          await c.refresh(tx, actor, state);
+          const expectedVersion = preconditions.requireIfMatch({
+            ifMatch,
+            tenantId: settings.tenantId,
+            kind: "document",
+            id: documentId,
+            lockedVersion: locked.version,
+          });
+          // DG-260: a restored project file keeps the profile placement
+          // rules (one per folder, no nesting, RS-22 §3).
+          await profilesPlaceable(
+            tx,
+            c,
+            state,
+            facts.documents[documentId].folderId,
+            [facts.documents[documentId].kind],
+          );
+          const value = await tx.documents.restoreDeleted({
+            id: documentId,
+            expectedVersion,
+            audit,
+          });
+          // DG-129, DG-299: an entry restored into the Catalog area takes its slot
+          // back (or `catalog-slot-taken`) and projects its publication.
+          const d = facts.documents[documentId];
+          if (
+            d.kind === "catalog-entry" &&
+            (await catalogPlace(tx, c, state, d.folderId)) === "catalog"
+          ) {
+            await claimCatalogSlot(tx, {
+              documentId,
+              descriptor: d.catalogSource,
+              audit: commandAudit(actor, "catalog.write", requestId),
+            });
+            const written = await projectCatalogDocument(tx, {
+              tenantId: settings.tenantId,
+              documentId,
+              actorId: actor.id,
+            });
+            if (written?.changed) changes.catalog = true;
+          }
+          return {
+            value: authoringDto(
+              await withOwner(tx, settings.tenantId, value),
+              facts,
+            ),
+            etag: preconditions.aggregateEtag({
+              tenantId: settings.tenantId,
+              kind: "document",
+              id: documentId,
+              version: value.version,
+            }),
+          };
+        },
+        { policyMutation: true },
+      );
+      if (changes.catalog) catalogChanged();
+      return result;
+    },
+    /** GitHub #16: one folder in the Trash with its ETag (getDeletedFolder). */
+    async deletedFolder({ actor, folderId }) {
+      requireUuid(folderId);
+      return store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor),
+          facts = await deletedFolderFacts(tx, actor, folderId, state);
+        return {
+          value: await folderItem(tx, facts, folderId),
+          etag: folderEtag(folderId, facts.folders[folderId].version),
+        };
+      });
+    },
+    /**
+     * GitHub #16: the folders in the Trash the caller may restore
+     * (listDeletedFolders): every Trash entry decided as `folder.delete` of
+     * that entry, with the scan rules of `scanDeleted`.
+     */
+    async scanDeletedFolders({ actor, position = null, limit = 20 }) {
+      pageInput(position, limit);
+      return store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        return scanTrash(
+          tx,
+          state,
+          { position, limit },
+          (reads, page) =>
+            reads.folders.listTrashCandidates({
+              tenantId: settings.tenantId,
+              ...page,
+            }),
+          async (id) => {
+            const resource = { kind: "folder", id },
+              facts = await c.load(tx, actor, state, "folder.delete", resource);
+            return {
+              facts,
+              decision: evaluatePolicy({
+                facts,
+                actor,
+                now: state.now,
+                action: "folder.delete",
+                resource,
+                operation: { trashRootId: id },
+              }),
+            };
+          },
+          (facts, id) => folderItem(tx, facts, id),
+        );
+      });
+    },
+    /**
+     * GitHub #16: restores a folder from the Trash with everything deleted
+     * with it (restoreDeletedFolder) in one exclusive policy transaction:
+     * session recheck, `folder.delete` of the Trash entry, the If-Match of
+     * getDeletedFolder on the locked row, then the folder it was in checked
+     * (live, and the caller still a folder-owner of it), every folder
+     * inside decided the same way and every document brought back
+     * (`folder-trash.mjs`).
+     * Returns the Folder and its new ETag.
+     */
+    async restoreDeletedFolder({ actor, folderId, input, ifMatch, requestId }) {
+      requireUuid(folderId);
+      validateRequest("RestoreDeletedRequest", input);
+      preconditions.validateIfMatch(ifMatch);
+      const changes = { catalog: false };
+      const result = await store.transaction(
+        async (tx) => {
+          const state = await c.authenticate(tx, actor),
+            entry = await tx.folders.trashEntry(folderId);
+          if (entry[0] !== folderId) throw new StoreError("not-found");
+          const facts = await deletedFolderFacts(tx, actor, folderId, state);
+          const locked = await tx.folders.get(folderId, { lock: true });
+          await c.refresh(tx, actor, state);
+          preconditions.requireIfMatch({
+            ifMatch,
+            tenantId: settings.tenantId,
+            kind: "folder",
+            id: folderId,
+            lockedVersion: locked.version,
+          });
+          const restored = await restoreFolderTree(tx, c, actor, state, {
+            folderId,
+            parentId: locked.parentId ?? null,
+            name: facts.folders[folderId].name,
+            folderIds: entry,
+            requestId,
+          });
+          if (restored.catalog) changes.catalog = true;
+          const value = await tx.folders.get(folderId),
+            resource = { kind: "folder", id: folderId },
+            live = await c.load(tx, actor, state, "folder.read", resource);
+          return {
+            value: folderDto(value, live, actor, state.now),
+            etag: folderEtag(folderId, value.version),
+          };
+        },
+        { policyMutation: true },
+      );
+      if (changes.catalog) catalogChanged();
+      return result;
+    },
+  };
+}

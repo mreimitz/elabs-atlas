@@ -1,0 +1,35 @@
+# Azure Container Registry task that releases the head of GitHub main when it
+# is run: `az acr task run -n <task>` (the pack's azure.registryTask) (the /release command,
+# docs/deploy-to-azure.md, "Releasing"). It has no commit trigger. It builds
+# both images inside the registry, pushes them, then
+# scripts/deploy/azure-release.sh migrates the database and rolls the
+# Container App over behind the readiness checks of scripts/deploy/rollout.sh.
+# The task is created once with `az acr task create`; the subscription and
+# resource group come from its --set values. No GitHub Actions minutes are
+# used. The registry's builder mis-reads nested .dockerignore exceptions, so
+# scripts/deploy/registry-context.sh prepares the clone first; both builds
+# use BuildKit.
+version: v1.1.0
+stepTimeout: 1800
+steps:
+  - id: context
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 bash scripts/deploy/registry-context.sh
+  - id: build-runtime
+    build: --target runtime -t $Registry/atlas:{{.Run.ID}} -f Dockerfile .
+    env: ["DOCKER_BUILDKIT=1"]
+  - id: build-ops
+    build: --target ops -t $Registry/atlas-ops:{{.Run.ID}} -f Dockerfile .
+    env: ["DOCKER_BUILDKIT=1"]
+  - id: push
+    push:
+      - $Registry/atlas:{{.Run.ID}}
+      - $Registry/atlas-ops:{{.Run.ID}}
+  - id: release
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 bash scripts/deploy/azure-release.sh
+    timeout: 5400
+    env:
+      - ATLAS_ACR_NAME={{.Run.RegistryName}}
+      - ATLAS_RUN_ID={{.Run.ID}}
+      - ATLAS_RUN_COMMIT={{.Run.Commit}}
+      - ATLAS_SUBSCRIPTION={{.Values.subscription}}
+      - ATLAS_RESOURCE_GROUP={{.Values.resourceGroup}}

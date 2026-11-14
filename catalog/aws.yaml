@@ -1,0 +1,1984 @@
+# Atlas catalog — aws. One entry per icon in public/icons/aws/; the key is the icon's file stem.
+# Written by the fill-catalog MCP prompt (curated: false), checked by the maintainer (curated: true).
+glue:
+  name: AWS Glue
+  description: Serverless data integration service that discovers, prepares and combines data for analytics, machine learning and apps.
+  docs: https://docs.aws.amazon.com/glue/
+  tags: [analytics, etl, data-integration]
+  curated: false
+  capability: Data integration
+amplify:
+  name: AWS Amplify
+  description: Builds and hosts web or mobile applications with managed backend resources.
+  capability: Application development
+  docs: https://docs.aws.amazon.com/amplify/
+  kind: service
+  tags: [development, web]
+  curated: false
+apache-mxnet-on-aws:
+  name: Apache MXNet on AWS
+  description: Provides AWS guidance for training and deploying models with the Apache MXNet deep learning framework.
+  capability: Deep learning
+  docs: https://docs.aws.amazon.com/mxnet/
+  kind: service
+  tags: [machine-learning, development]
+  curated: false
+api-gateway:
+  name: Amazon API Gateway
+  description: Publishes HTTP, REST and WebSocket APIs and manages their access, traffic and backend integrations.
+  capability: API management
+  docs: https://docs.aws.amazon.com/apigateway/
+  kind: service
+  tags: [networking, integration]
+  curated: false
+app-mesh:
+  name: AWS App Mesh
+  description: Service mesh for traffic control and observability; support ends September 30, 2026.
+  capability: Service networking
+  docs: https://docs.aws.amazon.com/app-mesh/latest/userguide/what-is-app-mesh.html
+  kind: service
+  tags: [networking, containers]
+  curated: false
+app-runner:
+  name: AWS App Runner
+  description: Deploys source code or container images as web services with managed scaling and infrastructure.
+  capability: Web application hosting
+  docs: https://docs.aws.amazon.com/apprunner/
+  kind: service
+  tags: [compute, containers]
+  curated: false
+appconfig:
+  name: AWS AppConfig
+  description: Validates and gradually deploys application configuration and feature flags.
+  capability: Configuration management
+  docs: https://docs.aws.amazon.com/appconfig/
+  kind: service
+  tags: [management, development]
+  curated: false
+appflow:
+  name: Amazon AppFlow
+  description: Transfers application data between supported SaaS products and AWS services using managed flows.
+  capability: Application integration
+  docs: https://docs.aws.amazon.com/appflow/
+  kind: service
+  tags: [integration, data]
+  curated: false
+application-auto-scaling:
+  name: Application Auto Scaling
+  description: Adjusts supported AWS resource capacity using scaling policies and schedules.
+  capability: Resource scaling
+  docs: https://docs.aws.amazon.com/autoscaling/application/userguide/what-is-application-auto-scaling.html
+  kind: service
+  tags: [compute, management]
+  curated: false
+application-auto-scaling-management-governance:
+  name: Application Auto Scaling
+  description: Adjusts supported AWS resource capacity using scaling policies and schedules.
+  capability: Resource scaling
+  docs: https://docs.aws.amazon.com/autoscaling/application/userguide/what-is-application-auto-scaling.html
+  kind: service
+  tags: [compute, management]
+  curated: false
+application-cost-profiler:
+  name: AWS Application Cost Profiler
+  description: Legacy service for allocating shared application infrastructure costs to individual tenants.
+  capability: Tenant cost allocation
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/ApplicationCostProfiler.html
+  kind: service
+  tags: [cost, legacy]
+  curated: false
+application-discovery-service:
+  name: AWS Application Discovery Service
+  description: Collects server inventory and usage information to help plan application migrations.
+  capability: Migration discovery
+  docs: https://docs.aws.amazon.com/application-discovery/
+  kind: service
+  tags: [migration, discovery]
+  curated: false
+appstream:
+  name: Amazon WorkSpaces Applications
+  description: Streams desktop applications to users without installing those applications on their devices.
+  capability: Application streaming
+  docs: https://docs.aws.amazon.com/appstream2/latest/developerguide/what-is-appstream.html
+  kind: service
+  tags: [desktop, streaming]
+  aliases: [Amazon AppStream 2.0]
+  curated: false
+appsync:
+  name: AWS AppSync
+  description: Connects applications to data through managed GraphQL APIs and real-time updates.
+  capability: GraphQL APIs
+  docs: https://docs.aws.amazon.com/appsync/
+  kind: service
+  tags: [integration, development]
+  curated: false
+artifact:
+  name: AWS Artifact
+  description: Provides access to AWS compliance reports and selected compliance agreements.
+  capability: Compliance documentation
+  docs: https://docs.aws.amazon.com/artifact/
+  kind: service
+  tags: [security, compliance]
+  curated: false
+athena:
+  name: Amazon Athena
+  description: Runs SQL queries against data in S3 and supported sources without managing query servers.
+  capability: SQL analytics
+  docs: https://docs.aws.amazon.com/athena/
+  kind: service
+  tags: [analytics, serverless]
+  curated: false
+audit-manager:
+  name: AWS Audit Manager
+  description: Collects evidence from AWS resources to support compliance assessments and audit preparation.
+  capability: Audit evidence
+  docs: https://docs.aws.amazon.com/audit-manager/
+  kind: service
+  tags: [compliance, governance]
+  curated: false
+augmented-ai-a2i:
+  name: Amazon A2I
+  description: Adds human review workflows to machine learning predictions.
+  capability: Human review
+  docs: https://docs.aws.amazon.com/augmented-ai/
+  kind: service
+  tags: [machine-learning, review]
+  aliases: [Amazon Augmented AI]
+  curated: false
+aurora:
+  name: Amazon Aurora
+  description: Runs managed relational databases compatible with MySQL or PostgreSQL.
+  capability: Relational database
+  docs: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html
+  kind: datastore
+  tags: [database, relational]
+  curated: false
+auto-scaling:
+  name: AWS Auto Scaling
+  description: Creates scaling plans for supported application resources across AWS services.
+  capability: Application scaling
+  docs: https://docs.aws.amazon.com/autoscaling/plans/userguide/what-is-a-scaling-plan.html
+  kind: service
+  tags: [compute, management]
+  curated: false
+backint-agent:
+  name: AWS Backint Agent for SAP HANA
+  description: Backs up and restores SAP HANA databases on EC2 using S3 or AWS Backup.
+  capability: SAP HANA backup
+  docs: https://docs.aws.amazon.com/sap/latest/sap-hana/aws-backint-agent-sap-hana.html
+  kind: service
+  tags: [backup, sap]
+  curated: false
+backup:
+  name: AWS Backup
+  description: Schedules and manages backups across supported AWS services and hybrid workloads.
+  capability: Backup management
+  docs: https://docs.aws.amazon.com/aws-backup/
+  kind: service
+  tags: [backup, storage]
+  curated: false
+batch:
+  name: AWS Batch
+  description: Schedules batch computing jobs and provisions the compute resources they need.
+  capability: Batch processing
+  docs: https://docs.aws.amazon.com/batch/
+  kind: service
+  tags: [compute, batch]
+  curated: false
+braket:
+  name: Amazon Braket
+  description: Provides tools and access to quantum hardware and simulators for quantum computing experiments.
+  capability: Quantum computing
+  docs: https://docs.aws.amazon.com/braket/
+  kind: service
+  tags: [compute, quantum]
+  curated: false
+budgets:
+  name: AWS Budgets
+  description: Tracks costs and usage against budgets and sends alerts when configured thresholds are reached.
+  capability: Budget monitoring
+  docs: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html
+  kind: service
+  tags: [cost, management]
+  curated: false
+certificate-manager:
+  name: AWS Certificate Manager
+  description: Provisions and manages TLS certificates for supported AWS services and applications.
+  capability: TLS certificates
+  docs: https://docs.aws.amazon.com/acm/
+  kind: service
+  tags: [security, certificates]
+  curated: false
+chatbot:
+  name: Amazon Q Developer in chat applications
+  description: Connects supported chat channels to AWS notifications and operational commands.
+  capability: Chat operations
+  docs: https://docs.aws.amazon.com/chatbot/
+  kind: service
+  tags: [management, collaboration]
+  aliases: [AWS Chatbot]
+  curated: false
+chime:
+  name: Amazon Chime
+  description: Retired online meeting service for workplace voice, video and chat; support ended in February 2026.
+  capability: Meetings and chat
+  docs: https://docs.aws.amazon.com/chime/
+  kind: service
+  tags: [communications, legacy]
+  curated: false
+chime-sdk:
+  name: Amazon Chime SDK
+  description: Adds real-time audio, video, messaging and screen sharing to applications.
+  capability: Real-time communications
+  docs: https://docs.aws.amazon.com/chime-sdk/
+  kind: service
+  tags: [communications, development]
+  curated: false
+chime-voice-connector:
+  name: Amazon Chime SDK Voice Connector
+  description: Connects SIP telephony systems to the public telephone network through Amazon Chime SDK.
+  capability: SIP telephony
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/ChimeSDKVoice.html
+  kind: service
+  tags: [communications, networking]
+  curated: false
+client-vpn:
+  name: AWS Client VPN
+  description: Provides encrypted remote access from client devices to AWS and connected networks.
+  capability: Remote network access
+  docs: https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/what-is.html
+  kind: service
+  tags: [networking, security]
+  curated: false
+cloud-development-kit:
+  name: AWS Cloud Development Kit (AWS CDK)
+  description: Defines cloud infrastructure in programming languages and deploys it through CloudFormation.
+  capability: Infrastructure as code
+  docs: https://docs.aws.amazon.com/cdk/
+  kind: service
+  tags: [development, infrastructure]
+  curated: false
+cloud-directory:
+  name: Amazon Cloud Directory
+  description: Stores hierarchical application data in directories with flexible schemas.
+  capability: Hierarchical directory
+  docs: https://docs.aws.amazon.com/clouddirectory/
+  kind: datastore
+  tags: [database, directory]
+  curated: false
+cloud-directory-security-identity-compliance:
+  name: Amazon Cloud Directory
+  description: Stores hierarchical application data in directories with flexible schemas.
+  capability: Hierarchical directory
+  docs: https://docs.aws.amazon.com/clouddirectory/
+  kind: datastore
+  tags: [database, directory]
+  curated: false
+cloud-map:
+  name: AWS Cloud Map
+  description: Registers application resources and discovers their current network locations.
+  capability: Service discovery
+  docs: https://docs.aws.amazon.com/cloud-map/
+  kind: service
+  tags: [networking, discovery]
+  curated: false
+cloud9:
+  name: AWS Cloud9
+  description: Provides a browser-based development environment with an editor, debugger and terminal.
+  capability: Cloud development environment
+  docs: https://docs.aws.amazon.com/cloud9/
+  kind: service
+  tags: [development, tools]
+  curated: false
+cloudformation:
+  name: AWS CloudFormation
+  description: Provisions and updates AWS resources from declarative infrastructure templates.
+  capability: Infrastructure provisioning
+  docs: https://docs.aws.amazon.com/cloudformation/
+  kind: service
+  tags: [infrastructure, automation]
+  curated: false
+cloudfront:
+  name: Amazon CloudFront
+  description: Caches and delivers web content through a distributed network of edge locations.
+  capability: Content delivery
+  docs: https://docs.aws.amazon.com/cloudfront/
+  kind: service
+  tags: [networking, delivery]
+  curated: false
+cloudhsm:
+  name: AWS CloudHSM
+  description: Stores and uses cryptographic keys in dedicated hardware security modules.
+  capability: Hardware key protection
+  docs: https://docs.aws.amazon.com/cloudhsm/
+  kind: service
+  tags: [security, encryption]
+  curated: false
+cloudsearch:
+  name: Amazon CloudSearch
+  description: Creates managed search domains for indexing and searching application data.
+  capability: Application search
+  docs: https://docs.aws.amazon.com/cloudsearch/
+  kind: service
+  tags: [search, data]
+  curated: false
+cloudshell:
+  name: AWS CloudShell
+  description: Provides an authenticated browser shell with AWS command-line tools.
+  capability: Browser shell
+  docs: https://docs.aws.amazon.com/cloudshell/
+  kind: service
+  tags: [development, management]
+  curated: false
+cloudtrail:
+  name: AWS CloudTrail
+  description: Records AWS account activity and API events for investigation and auditing.
+  capability: Activity auditing
+  docs: https://docs.aws.amazon.com/cloudtrail/
+  kind: service
+  tags: [security, audit]
+  curated: false
+cloudwatch:
+  name: Amazon CloudWatch
+  description: Collects metrics, logs and events to monitor applications and AWS resources.
+  capability: Monitoring and observability
+  docs: https://docs.aws.amazon.com/cloudwatch/
+  kind: service
+  tags: [monitoring, operations]
+  curated: false
+codeartifact:
+  name: AWS CodeArtifact
+  description: Stores and distributes software packages through managed repositories.
+  capability: Package repositories
+  docs: https://docs.aws.amazon.com/codeartifact/
+  kind: datastore
+  tags: [development, artifacts]
+  curated: false
+codebuild:
+  name: AWS CodeBuild
+  description: Compiles source code, runs tests and produces software build artifacts.
+  capability: Build automation
+  docs: https://docs.aws.amazon.com/codebuild/
+  kind: service
+  tags: [development, automation]
+  curated: false
+codecommit:
+  name: AWS CodeCommit
+  description: Hosts private Git repositories for source code and related project files.
+  capability: Source control
+  docs: https://docs.aws.amazon.com/codecommit/latest/userguide/welcome.html
+  kind: datastore
+  tags: [development, git]
+  curated: false
+codedeploy:
+  name: AWS CodeDeploy
+  description: Automates application deployments to supported compute environments.
+  capability: Deployment automation
+  docs: https://docs.aws.amazon.com/codedeploy/
+  kind: service
+  tags: [development, deployment]
+  curated: false
+codeguru:
+  name: Amazon CodeGuru
+  description: Analyzes application code and runtime behavior to help identify issues and performance costs.
+  capability: Code analysis
+  docs: https://docs.aws.amazon.com/codeguru/
+  kind: service
+  tags: [development, analysis]
+  curated: false
+codepipeline:
+  name: AWS CodePipeline
+  description: Coordinates build, test and deployment stages in software delivery pipelines.
+  capability: Continuous delivery
+  docs: https://docs.aws.amazon.com/codepipeline/
+  kind: service
+  tags: [development, automation]
+  curated: false
+cognito:
+  name: Amazon Cognito
+  description: Manages application user identities, sign-in and access to AWS resources.
+  capability: Application identity
+  docs: https://docs.aws.amazon.com/cognito/
+  kind: service
+  tags: [security, identity]
+  curated: false
+command-line-interface:
+  name: AWS Command Line Interface
+  description: Manages AWS services from a command line and supports scripted operations.
+  capability: Command-line management
+  docs: https://docs.aws.amazon.com/cli/
+  kind: service
+  tags: [development, management]
+  curated: false
+comprehend:
+  name: Amazon Comprehend
+  description: Extracts entities, sentiment and other language signals from text.
+  capability: Text analysis
+  docs: https://docs.aws.amazon.com/comprehend/
+  kind: service
+  tags: [machine-learning, language]
+  curated: false
+compute-optimizer:
+  name: AWS Compute Optimizer
+  description: Recommends resource configurations using workload utilization data.
+  capability: Resource optimization
+  docs: https://docs.aws.amazon.com/compute-optimizer/
+  kind: service
+  tags: [compute, cost]
+  curated: false
+config:
+  name: AWS Config
+  description: Records resource configurations and evaluates them against configuration rules.
+  capability: Configuration compliance
+  docs: https://docs.aws.amazon.com/config/
+  kind: service
+  tags: [governance, compliance]
+  curated: false
+connect:
+  name: Amazon Connect Customer
+  description: Provides a cloud contact center for customer communications and agent workflows.
+  capability: Contact center
+  docs: https://docs.aws.amazon.com/connect/
+  kind: service
+  tags: [communications, customer-service]
+  curated: false
+console-mobile-application:
+  name: AWS Console Mobile Application
+  description: Lets operators view and manage supported AWS resources from mobile devices.
+  capability: Mobile operations
+  docs: https://docs.aws.amazon.com/consolemobileapp/
+  kind: service
+  tags: [management, mobile]
+  curated: false
+control-tower:
+  name: AWS Control Tower
+  description: Sets up and governs multi-account AWS environments with managed controls.
+  capability: Account governance
+  docs: https://docs.aws.amazon.com/controltower/
+  kind: service
+  tags: [governance, management]
+  curated: false
+corretto:
+  name: Amazon Corretto
+  description: Provides an AWS-maintained distribution of OpenJDK for running Java applications.
+  capability: Java runtime
+  docs: https://docs.aws.amazon.com/corretto/
+  kind: service
+  tags: [development, java]
+  curated: false
+cost-and-usage-report:
+  name: AWS Cost and Usage Reports
+  description: Exports detailed AWS cost and usage line items for billing analysis.
+  capability: Cost and usage reporting
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/CUR.html
+  kind: service
+  tags: [cost, analytics]
+  curated: false
+cost-explorer:
+  name: AWS Cost Explorer
+  description: Explores AWS spending and usage trends with filtering, reporting and forecasts.
+  capability: Cost analysis
+  docs: https://docs.aws.amazon.com/cost-management/latest/userguide/ce-what-is.html
+  kind: service
+  tags: [cost, analytics]
+  curated: false
+data-exchange:
+  name: AWS Data Exchange
+  description: Helps users subscribe to and exchange third-party datasets through AWS.
+  capability: Data exchange
+  docs: https://docs.aws.amazon.com/data-exchange/
+  kind: service
+  tags: [data, integration]
+  curated: false
+data-pipeline:
+  name: AWS Data Pipeline
+  description: Schedules and coordinates data movement and processing across supported sources.
+  capability: Data workflow orchestration
+  docs: https://docs.aws.amazon.com/data-pipeline/
+  kind: service
+  tags: [data, orchestration]
+  curated: false
+database-migration-service:
+  name: AWS Database Migration Service
+  description: Migrates and replicates data between supported databases and data stores.
+  capability: Database migration
+  docs: https://docs.aws.amazon.com/dms/
+  kind: service
+  tags: [database, migration]
+  curated: false
+datasync:
+  name: AWS DataSync
+  description: Automates data transfers between supported on-premises storage and AWS storage services.
+  capability: Storage transfer
+  docs: https://docs.aws.amazon.com/datasync/
+  kind: service
+  tags: [storage, migration]
+  curated: false
+deep-learning-amis:
+  name: AWS Deep Learning AMIs
+  description: Provides EC2 machine images preconfigured with deep learning frameworks and tools.
+  capability: Machine learning environments
+  docs: https://docs.aws.amazon.com/dlami/
+  kind: service
+  tags: [machine-learning, compute]
+  curated: false
+deep-learning-containers:
+  name: AWS Deep Learning Containers
+  description: Provides container images with deep learning frameworks and supporting libraries.
+  capability: Machine learning containers
+  docs: https://docs.aws.amazon.com/deep-learning-containers/
+  kind: service
+  tags: [machine-learning, containers]
+  curated: false
+deepracer:
+  name: DeepRacer on AWS
+  description: Uses a racing simulator and autonomous car platform to teach reinforcement learning.
+  capability: Reinforcement learning education
+  docs: https://docs.aws.amazon.com/solutions/latest/deepracer-on-aws/solution-overview.html
+  kind: service
+  tags: [machine-learning, education]
+  curated: false
+  aliases: [AWS DeepRacer]
+detective:
+  name: Amazon Detective
+  description: Analyzes security data to help investigate suspicious activity and security findings.
+  capability: Security investigation
+  docs: https://docs.aws.amazon.com/detective/
+  kind: service
+  tags: [security, analytics]
+  curated: false
+device-farm:
+  name: AWS Device Farm
+  description: Tests web and mobile applications on hosted devices and browsers.
+  capability: Application testing
+  docs: https://docs.aws.amazon.com/devicefarm/
+  kind: service
+  tags: [development, testing]
+  curated: false
+devops-guru:
+  name: Amazon DevOps Guru
+  description: Analyzes operational data to identify anomalies that may affect application availability.
+  capability: Operational anomaly detection
+  docs: https://docs.aws.amazon.com/devops-guru/
+  kind: service
+  tags: [monitoring, machine-learning]
+  curated: false
+direct-connect:
+  name: AWS Direct Connect
+  description: Connects customer networks to AWS through dedicated network connections.
+  capability: Dedicated connectivity
+  docs: https://docs.aws.amazon.com/directconnect/
+  kind: service
+  tags: [networking, hybrid]
+  curated: false
+directory-service:
+  name: AWS Directory Service
+  description: Provides managed directory options for connecting AWS workloads to Microsoft Active Directory.
+  capability: Directory integration
+  docs: https://docs.aws.amazon.com/directory-service/
+  kind: service
+  tags: [identity, directory]
+  curated: false
+distro-for-opentelemetry:
+  name: AWS Distro for OpenTelemetry
+  description: Provides an AWS-supported OpenTelemetry distribution for collecting application telemetry.
+  capability: Telemetry collection
+  docs: https://aws-otel.github.io/docs/
+  kind: service
+  tags: [monitoring, observability]
+  curated: false
+documentdb:
+  name: Amazon DocumentDB (with MongoDB compatibility)
+  description: Runs a managed document database with MongoDB-compatible APIs.
+  capability: Document database
+  docs: https://docs.aws.amazon.com/documentdb/
+  kind: datastore
+  tags: [database, documents]
+  curated: false
+dynamodb:
+  name: Amazon DynamoDB
+  description: Stores key-value and document data in a managed NoSQL database.
+  capability: Key-value database
+  docs: https://docs.aws.amazon.com/dynamodb/
+  kind: datastore
+  tags: [database, nosql]
+  curated: false
+ec2:
+  name: Amazon Elastic Compute Cloud
+  description: Provides configurable virtual servers for running cloud workloads.
+  capability: Virtual machines
+  docs: https://docs.aws.amazon.com/ec2/
+  kind: service
+  tags: [compute, infrastructure]
+  curated: false
+ec2-auto-scaling:
+  name: Amazon EC2 Auto Scaling
+  description: Launches or terminates EC2 instances according to demand, schedules and health checks.
+  capability: Instance scaling
+  docs: https://docs.aws.amazon.com/autoscaling/
+  kind: service
+  tags: [compute, automation]
+  curated: false
+ec2-image-builder:
+  name: EC2 Image Builder
+  description: Builds, tests and maintains operating system images for virtual machines and containers.
+  capability: Machine image creation
+  docs: https://docs.aws.amazon.com/imagebuilder/
+  kind: service
+  tags: [compute, automation]
+  curated: false
+eks-anywhere:
+  name: Amazon EKS Anywhere
+  description: Runs and manages Kubernetes clusters on customer-controlled infrastructure outside the AWS cloud.
+  capability: On-premises Kubernetes
+  docs: https://anywhere.eks.amazonaws.com/docs/overview/
+  kind: service
+  tags: [containers, hybrid]
+  curated: false
+eks-cloud:
+  name: Amazon Elastic Kubernetes Service
+  description: Runs Kubernetes clusters with an AWS-managed control plane.
+  capability: Managed Kubernetes
+  docs: https://docs.aws.amazon.com/eks/
+  kind: service
+  tags: [containers, kubernetes]
+  curated: false
+eks-distro:
+  name: Amazon EKS Distro
+  description: Distributes the Kubernetes components and dependencies used by Amazon EKS.
+  capability: Kubernetes distribution
+  docs: https://aws.amazon.com/documentation-overview/eks-distro//
+  kind: service
+  tags: [containers, kubernetes]
+  curated: false
+elastic-beanstalk:
+  name: AWS Elastic Beanstalk
+  description: Deploys and manages web applications while handling supporting infrastructure and scaling.
+  capability: Application hosting
+  docs: https://docs.aws.amazon.com/elastic-beanstalk/
+  kind: service
+  tags: [compute, development]
+  curated: false
+elastic-block-store:
+  name: Amazon Elastic Block Store
+  description: Provides persistent block storage volumes for EC2 instances.
+  capability: Block storage
+  docs: https://docs.aws.amazon.com/ebs/
+  kind: datastore
+  tags: [storage, compute]
+  curated: false
+elastic-container-registry:
+  name: Amazon Elastic Container Registry
+  description: Stores, versions and distributes container images in managed registries.
+  capability: Container image registry
+  docs: https://docs.aws.amazon.com/ecr/
+  kind: datastore
+  tags: [containers, storage]
+  curated: false
+elastic-container-service:
+  name: Amazon Elastic Container Service
+  description: Schedules and runs containerized applications on AWS compute capacity.
+  capability: Container orchestration
+  docs: https://docs.aws.amazon.com/ecs/
+  kind: service
+  tags: [containers, compute]
+  curated: false
+elastic-fabric-adapter:
+  name: Elastic Fabric Adapter
+  description: Provides low-latency instance networking for tightly coupled HPC and machine learning workloads.
+  capability: High-performance networking
+  docs: https://docs.aws.amazon.com/us_en/AWSEC2/latest/UserGuide/efa.html
+  kind: service
+  tags: [networking, compute]
+  curated: false
+elastic-file-system:
+  name: Amazon Elastic File System
+  description: Provides shared elastic NFS file storage for AWS and connected workloads.
+  capability: Shared file storage
+  docs: https://docs.aws.amazon.com/efs/
+  kind: datastore
+  tags: [storage, files]
+  curated: false
+elastic-inference:
+  name: Amazon Elastic Inference
+  description: Legacy service that attached inference accelerators to supported machine learning compute workloads.
+  capability: Inference acceleration
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/ElasticInference.html
+  kind: service
+  tags: [machine-learning, legacy]
+  curated: false
+elastic-kubernetes-service:
+  name: Amazon Elastic Kubernetes Service
+  description: Runs Kubernetes clusters with an AWS-managed control plane.
+  capability: Managed Kubernetes
+  docs: https://docs.aws.amazon.com/eks/
+  kind: service
+  tags: [containers, kubernetes]
+  curated: false
+elastic-load-balancing:
+  name: Elastic Load Balancing
+  description: Distributes incoming application traffic across multiple healthy targets.
+  capability: Load balancing
+  docs: https://docs.aws.amazon.com/elasticloadbalancing/
+  kind: service
+  tags: [networking, availability]
+  curated: false
+elastic-transcoder:
+  name: Amazon Elastic Transcoder
+  description: Legacy service that converted media files into formats for playback on different devices.
+  capability: Media transcoding
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/ElasticTranscoder.html
+  kind: service
+  tags: [media, legacy]
+  curated: false
+elasticache:
+  name: Amazon ElastiCache
+  description: Provides managed in-memory data stores for application caching and low-latency access.
+  capability: In-memory caching
+  docs: https://docs.aws.amazon.com/elasticache/
+  kind: datastore
+  tags: [database, caching]
+  curated: false
+elasticsearch-service:
+  name: Amazon OpenSearch Service
+  description: Runs managed OpenSearch clusters for searching, analyzing and visualizing data.
+  capability: Search and log analytics
+  docs: https://docs.aws.amazon.com/opensearch-service/
+  kind: service
+  tags: [search, analytics]
+  aliases: [Amazon Elasticsearch Service]
+  curated: false
+elemental-appliances-software:
+  name: AWS Elemental On-Premises
+  description: Provides on-premises appliances and software for processing video workflows.
+  capability: On-premises video processing
+  docs: https://docs.aws.amazon.com/elemental-on-premises/
+  kind: service
+  tags: [media, hybrid]
+  curated: false
+elemental-conductor:
+  name: AWS Elemental Conductor File
+  description: Coordinates file-based video processing across AWS Elemental Server nodes.
+  capability: Video processing orchestration
+  docs: https://docs.aws.amazon.com/elemental-cf2/latest/configguide/about-cf-cg.html
+  kind: service
+  tags: [media, orchestration]
+  curated: false
+elemental-link:
+  name: AWS Elemental Link
+  description: Sends live video from a compact hardware encoder to AWS Elemental MediaLive.
+  capability: Live video contribution
+  docs: https://d1.awsstatic.com/AWS_Elemental_docs/AWS_Elemental_Link_Quick_Start_Guide.pdf
+  kind: actor
+  tags: [media, hardware]
+  curated: false
+elemental-live:
+  name: AWS Elemental Live
+  description: Encodes live video into streams for broadcast and internet delivery.
+  capability: Live video encoding
+  docs: https://docs.aws.amazon.com/elemental-live/latest/configguide/about-lv-cg.html
+  kind: service
+  tags: [media, streaming]
+  curated: false
+elemental-mediaconnect:
+  name: AWS Elemental MediaConnect
+  description: Transports live video between production systems, partners and AWS services.
+  capability: Live video transport
+  docs: https://docs.aws.amazon.com/mediaconnect/
+  kind: service
+  tags: [media, networking]
+  curated: false
+elemental-mediaconvert:
+  name: AWS Elemental MediaConvert
+  description: Converts file-based video into delivery formats using managed transcoding jobs.
+  capability: Video transcoding
+  docs: https://docs.aws.amazon.com/mediaconvert/
+  kind: service
+  tags: [media, processing]
+  curated: false
+elemental-medialive:
+  name: AWS Elemental MediaLive
+  description: Encodes live video channels for broadcast and streaming distribution.
+  capability: Live channel encoding
+  docs: https://docs.aws.amazon.com/medialive/
+  kind: service
+  tags: [media, streaming]
+  curated: false
+elemental-mediapackage:
+  name: AWS Elemental MediaPackage
+  description: Packages and prepares video streams for delivery to different playback devices.
+  capability: Video packaging
+  docs: https://docs.aws.amazon.com/mediapackage/
+  kind: service
+  tags: [media, streaming]
+  curated: false
+elemental-mediastore:
+  name: AWS Elemental MediaStore
+  description: Legacy video storage service designed to serve media objects to streaming workflows.
+  capability: Media object storage
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/MediaStore.html
+  kind: datastore
+  tags: [media, legacy]
+  curated: false
+elemental-mediatailor:
+  name: AWS Elemental MediaTailor
+  description: Personalizes video streams with advertisement insertion and channel assembly.
+  capability: Video personalization
+  docs: https://docs.aws.amazon.com/mediatailor/
+  kind: service
+  tags: [media, advertising]
+  curated: false
+elemental-server:
+  name: AWS Elemental Server
+  description: Converts file-based video on AWS Elemental appliances or software deployments.
+  capability: File video processing
+  docs: https://docs.aws.amazon.com/elemental-server/latest/configguide/about-srvr-cg.html
+  kind: service
+  tags: [media, processing]
+  curated: false
+emr:
+  name: Amazon EMR
+  description: Runs distributed data processing frameworks such as Apache Spark on managed infrastructure.
+  capability: Distributed data processing
+  docs: https://docs.aws.amazon.com/emr/
+  kind: service
+  tags: [analytics, compute]
+  curated: false
+eventbridge:
+  name: Amazon EventBridge
+  description: Routes events between applications and services using rules, buses and integration tools.
+  capability: Event routing
+  docs: https://docs.aws.amazon.com/eventbridge/
+  kind: queue
+  tags: [events, integration]
+  curated: false
+express-workflows:
+  name: AWS Step Functions Express Workflows
+  description: Runs short-duration Step Functions workflows for high-volume event processing.
+  capability: Short workflow orchestration
+  docs: https://docs.aws.amazon.com/step-functions/latest/dg/choosing-workflow-type.html
+  kind: service
+  tags: [orchestration, events]
+  curated: false
+fargate:
+  name: AWS Fargate
+  description: Runs containers without requiring users to provision or manage worker servers.
+  capability: Serverless containers
+  docs: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html
+  kind: service
+  tags: [containers, serverless]
+  curated: false
+fargate-containers:
+  name: AWS Fargate
+  description: Runs containers without requiring users to provision or manage worker servers.
+  capability: Serverless containers
+  docs: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html
+  kind: service
+  tags: [containers, serverless]
+  curated: false
+fault-injection-simulator:
+  name: AWS Fault Injection Service
+  description: Runs controlled fault experiments to test workload resilience.
+  capability: Resilience testing
+  docs: https://docs.aws.amazon.com/fis/
+  kind: service
+  tags: [testing, operations]
+  aliases: [AWS Fault Injection Simulator]
+  curated: false
+finspace:
+  name: Amazon FinSpace
+  description: Managed financial data and analytics environments; support ends October 7, 2026.
+  capability: Financial data analytics
+  docs: https://docs.aws.amazon.com/finspace/latest/userguide/amazon-finspace-end-of-support.html
+  kind: service
+  tags: [analytics, finance]
+  curated: false
+firewall-manager:
+  name: AWS Firewall Manager
+  description: Centrally manages supported security policies across AWS accounts and resources.
+  capability: Security policy management
+  docs: https://docs.aws.amazon.com/firewall-manager/
+  kind: service
+  tags: [security, governance]
+  curated: false
+forecast:
+  name: Amazon Forecast
+  description: Builds forecasts from time-series data using managed machine learning models.
+  capability: Time-series forecasting
+  docs: https://docs.aws.amazon.com/forecast/
+  kind: service
+  tags: [analytics, machine-learning]
+  curated: false
+fraud-detector:
+  name: Amazon Fraud Detector
+  description: Machine learning predictions and rules for fraud assessment; support ends October 7, 2026.
+  capability: Fraud detection
+  docs: https://docs.aws.amazon.com/general/latest/gr/sunset_services.html
+  kind: service
+  tags: [security, machine-learning]
+  curated: false
+freertos:
+  name: FreeRTOS
+  description: Provides a real-time operating system and libraries for microcontroller-based devices.
+  capability: Embedded operating system
+  docs: https://docs.aws.amazon.com/freertos/
+  kind: service
+  tags: [iot, development]
+  curated: false
+fsx:
+  name: Amazon FSx
+  description: Provides managed file systems with several specialized storage engines.
+  capability: Managed file systems
+  docs: https://docs.aws.amazon.com/fsx/
+  kind: datastore
+  tags: [storage, files]
+  curated: false
+fsx-for-lustre:
+  name: Amazon FSx for Lustre
+  description: Provides managed Lustre file systems for compute-intensive workloads.
+  capability: Parallel file storage
+  docs: https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html
+  kind: datastore
+  tags: [storage, compute]
+  curated: false
+fsx-for-windows-file-server:
+  name: Amazon FSx for Windows File Server
+  description: Provides managed Windows file shares with SMB access and Active Directory integration.
+  capability: Windows file storage
+  docs: https://docs.aws.amazon.com/fsx/latest/WindowsGuide/what-is.html
+  kind: datastore
+  tags: [storage, windows]
+  curated: false
+gamelift:
+  name: Amazon GameLift Servers
+  description: Hosts and scales dedicated multiplayer game servers.
+  capability: Game server hosting
+  docs: https://docs.aws.amazon.com/gameliftservers/
+  kind: service
+  tags: [gaming, compute]
+  aliases: [Amazon GameLift]
+  curated: false
+global-accelerator:
+  name: AWS Global Accelerator
+  description: Routes application traffic through the AWS network to improve global reachability and performance.
+  capability: Global traffic acceleration
+  docs: https://docs.aws.amazon.com/global-accelerator/
+  kind: service
+  tags: [networking, availability]
+  curated: false
+glue-databrew:
+  name: AWS Glue DataBrew
+  description: Cleans and transforms datasets through a visual data preparation interface.
+  capability: Visual data preparation
+  docs: https://docs.aws.amazon.com/databrew/latest/dg/what-is.html
+  kind: service
+  tags: [analytics, data]
+  curated: false
+ground-station:
+  name: AWS Ground Station
+  description: Schedules satellite communications through managed ground station antennas.
+  capability: Satellite communications
+  docs: https://docs.aws.amazon.com/ground-station/
+  kind: service
+  tags: [networking, satellite]
+  curated: false
+guardduty:
+  name: Amazon GuardDuty
+  description: Detects potential threats by analyzing supported AWS account, workload and network activity.
+  capability: Threat detection
+  docs: https://docs.aws.amazon.com/guardduty/
+  kind: service
+  tags: [security, monitoring]
+  curated: false
+healthlake:
+  name: AWS HealthLake
+  description: Stores and queries healthcare records using FHIR-compatible data storage.
+  capability: Healthcare data store
+  docs: https://docs.aws.amazon.com/healthlake/
+  kind: datastore
+  tags: [healthcare, data]
+  curated: false
+identity-and-access-management:
+  name: AWS Identity and Access Management
+  description: Controls access to AWS resources through identities, roles and permission policies.
+  capability: Access management
+  docs: https://docs.aws.amazon.com/iam/
+  kind: service
+  tags: [security, identity]
+  curated: false
+inspector:
+  name: Amazon Inspector
+  description: Scans supported workloads for software vulnerabilities and unintended network exposure.
+  capability: Vulnerability assessment
+  docs: https://docs.aws.amazon.com/inspector/
+  kind: service
+  tags: [security, scanning]
+  curated: false
+interactive-video-service:
+  name: Amazon Interactive Video Service
+  description: Provides managed low-latency live video streaming and real-time video experiences.
+  capability: Interactive live video
+  docs: https://docs.aws.amazon.com/ivs/
+  kind: service
+  tags: [media, streaming]
+  curated: false
+iot-1-click:
+  name: AWS IoT 1-Click
+  description: Legacy service that connected supported simple devices to Lambda-triggered actions.
+  capability: Device-triggered actions
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/IoT1ClickProjects.html
+  kind: service
+  tags: [iot, legacy]
+  curated: false
+iot-analytics:
+  name: AWS IoT Analytics
+  description: Legacy service for collecting, processing, storing and analyzing connected-device data.
+  capability: Device data analytics
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/IoTAnalytics.html
+  kind: service
+  tags: [iot, legacy]
+  curated: false
+iot-core:
+  name: AWS IoT Core
+  description: Connects devices to cloud applications through managed messaging and device identity services.
+  capability: Device connectivity
+  docs: https://docs.aws.amazon.com/iot/
+  kind: queue
+  tags: [iot, messaging]
+  curated: false
+iot-device-defender:
+  name: AWS IoT Device Defender
+  description: Audits device configurations and monitors IoT behavior for security risks.
+  capability: Device security
+  docs: https://docs.aws.amazon.com/iot-device-defender/
+  kind: service
+  tags: [iot, security]
+  curated: false
+iot-device-management:
+  name: AWS IoT Device Management
+  description: Registers, organizes, monitors and remotely manages fleets of connected devices.
+  capability: Device fleet management
+  docs: https://docs.aws.amazon.com/iot-device-management/
+  kind: service
+  tags: [iot, management]
+  curated: false
+iot-events:
+  name: AWS IoT Events
+  description: Legacy service that detected equipment states from device data and triggered configured actions.
+  capability: Device event detection
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/IoTEvents.html
+  kind: service
+  tags: [iot, legacy]
+  curated: false
+iot-greengrass:
+  name: AWS IoT Greengrass
+  description: Runs local application components on edge devices and connects them to AWS services.
+  capability: Edge application runtime
+  docs: https://docs.aws.amazon.com/greengrass/
+  kind: service
+  tags: [iot, edge]
+  curated: false
+iot-sitewise:
+  name: AWS IoT SiteWise
+  description: Collects, models and analyzes data from industrial equipment.
+  capability: Industrial data monitoring
+  docs: https://docs.aws.amazon.com/iot-sitewise/
+  kind: service
+  tags: [iot, industrial]
+  curated: false
+iot-things-graph:
+  name: AWS IoT Things Graph
+  description: Discontinued visual tool for connecting devices and services into IoT workflows.
+  capability: IoT workflow modeling
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/IoTThingsGraph.html
+  kind: service
+  tags: [iot, legacy]
+  curated: false
+kendra:
+  name: Amazon Kendra
+  description: Searches enterprise content using managed indexing and natural-language query capabilities.
+  capability: Enterprise search
+  docs: https://docs.aws.amazon.com/kendra/
+  kind: service
+  tags: [search, machine-learning]
+  curated: false
+key-management-service:
+  name: AWS Key Management Service
+  description: Creates and controls encryption keys used by applications and AWS services.
+  capability: Encryption key management
+  docs: https://docs.aws.amazon.com/kms/
+  kind: service
+  tags: [security, encryption]
+  curated: false
+keyspaces:
+  name: Amazon Keyspaces (for Apache Cassandra)
+  description: Provides a managed Cassandra-compatible database for wide-column data.
+  capability: Wide-column database
+  docs: https://docs.aws.amazon.com/keyspaces/
+  kind: datastore
+  tags: [database, nosql]
+  curated: false
+kinesis:
+  name: Amazon Kinesis
+  description: Provides AWS services for ingesting and processing real-time data and video streams.
+  capability: Real-time streaming
+  docs: https://docs.aws.amazon.com/kinesis/
+  kind: queue
+  tags: [streaming, data]
+  curated: false
+kinesis-data-analytics:
+  name: Amazon Managed Service for Apache Flink
+  description: Processes streaming data with managed Apache Flink applications.
+  capability: Stream processing
+  docs: https://docs.aws.amazon.com/managed-flink/
+  kind: service
+  tags: [streaming, analytics]
+  aliases: [Amazon Kinesis Data Analytics]
+  curated: false
+kinesis-data-streams:
+  name: Amazon Kinesis Data Streams
+  description: Collects and retains ordered data streams for real-time processing applications.
+  capability: Data streaming
+  docs: https://docs.aws.amazon.com/streams/latest/dev/introduction.html
+  kind: queue
+  tags: [streaming, data]
+  curated: false
+kinesis-firehose:
+  name: Amazon Data Firehose
+  description: Delivers streaming data to supported storage, analytics and external destinations.
+  capability: Streaming data delivery
+  docs: https://docs.aws.amazon.com/firehose/
+  kind: service
+  tags: [streaming, integration]
+  aliases: [Amazon Kinesis Data Firehose]
+  curated: false
+kinesis-video-streams:
+  name: Amazon Kinesis Video Streams
+  description: Ingests, stores and processes video streams from cameras and connected devices.
+  capability: Video stream ingestion
+  docs: https://docs.aws.amazon.com/kinesisvideostreams/latest/dg/what-is-kinesis-video.html
+  kind: queue
+  tags: [video, streaming]
+  curated: false
+kinesis-video-streams-media-services:
+  name: Amazon Kinesis Video Streams
+  description: Ingests, stores and processes video streams from cameras and connected devices.
+  capability: Video stream ingestion
+  docs: https://docs.aws.amazon.com/kinesisvideostreams/latest/dg/what-is-kinesis-video.html
+  kind: queue
+  tags: [video, streaming]
+  curated: false
+lake-formation:
+  name: AWS Lake Formation
+  description: Manages permissions and governance for data lakes built on AWS storage and catalog services.
+  capability: Data lake governance
+  docs: https://docs.aws.amazon.com/lake-formation/
+  kind: service
+  tags: [data, governance]
+  curated: false
+lambda:
+  name: AWS Lambda
+  description: Executes application code in response to events without requiring users to manage servers.
+  capability: Serverless functions
+  docs: https://docs.aws.amazon.com/lambda/
+  kind: service
+  tags: [compute, serverless]
+  curated: false
+launch-wizard:
+  name: AWS Launch Wizard
+  description: Guides sizing, configuration and deployment of supported application workloads on AWS.
+  capability: Application deployment
+  docs: https://docs.aws.amazon.com/launchwizard/
+  kind: service
+  tags: [deployment, automation]
+  curated: false
+lex:
+  name: Amazon Lex
+  description: Builds conversational interfaces that understand text and spoken input.
+  capability: Conversational interfaces
+  docs: https://docs.aws.amazon.com/lex/
+  kind: service
+  tags: [machine-learning, language]
+  curated: false
+license-manager:
+  name: AWS License Manager
+  description: Tracks and manages software license usage across supported AWS and on-premises environments.
+  capability: Software license management
+  docs: https://docs.aws.amazon.com/license-manager/
+  kind: service
+  tags: [management, licensing]
+  curated: false
+lightsail:
+  name: Amazon Lightsail
+  description: Bundles virtual servers, storage and networking for straightforward application hosting.
+  capability: Virtual private servers
+  docs: https://docs.aws.amazon.com/lightsail/
+  kind: service
+  tags: [compute, hosting]
+  curated: false
+local-zones:
+  name: AWS Local Zones
+  description: Places selected AWS infrastructure near population centers for latency-sensitive workloads.
+  capability: Local edge infrastructure
+  docs: https://docs.aws.amazon.com/local-zones/
+  kind: service
+  tags: [compute, edge]
+  curated: false
+location-service:
+  name: Amazon Location Service
+  description: Adds maps, place search, routes, tracking and geofencing to applications.
+  capability: Location services
+  docs: https://docs.aws.amazon.com/location/
+  kind: service
+  tags: [location, development]
+  curated: false
+lookout-for-equipment:
+  name: Amazon Lookout for Equipment
+  description: Detects abnormal equipment behavior from sensor data; support ends October 7, 2026.
+  capability: Equipment anomaly detection
+  docs: https://docs.aws.amazon.com/lookout-for-equipment/latest/ug/what-is.html
+  kind: service
+  tags: [industrial, machine-learning]
+  curated: false
+lookout-for-metrics:
+  name: Amazon Lookout for Metrics
+  description: Legacy service for finding and explaining unusual changes in business and operational metrics.
+  capability: Metric anomaly detection
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/LookoutMetrics.html
+  kind: service
+  tags: [analytics, legacy]
+  curated: false
+lookout-for-vision:
+  name: Amazon Lookout for Vision
+  description: Legacy computer vision service for detecting defects in industrial product images.
+  capability: Visual defect detection
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/LookoutVision.html
+  kind: service
+  tags: [machine-learning, legacy]
+  curated: false
+lumberyard:
+  name: Amazon Lumberyard
+  description: Legacy cross-platform game engine for creating 3D games; AWS no longer distributes its binaries.
+  capability: Game development engine
+  docs: https://docs.aws.amazon.com/lumberyard/
+  kind: service
+  tags: [gaming, legacy]
+  curated: false
+macie:
+  name: Amazon Macie
+  description: Discovers and classifies sensitive data in S3 to support data security investigations.
+  capability: Sensitive data discovery
+  docs: https://docs.aws.amazon.com/macie/
+  kind: service
+  tags: [security, data]
+  curated: false
+managed-blockchain:
+  name: Amazon Managed Blockchain
+  description: Provides managed infrastructure and access for supported blockchain networks.
+  capability: Blockchain infrastructure
+  docs: https://docs.aws.amazon.com/managed-blockchain/
+  kind: service
+  tags: [blockchain, compute]
+  curated: false
+managed-service-for-grafana:
+  name: Amazon Managed Grafana
+  description: Hosts Grafana workspaces for visualizing metrics, logs and other operational data.
+  capability: Observability dashboards
+  docs: https://docs.aws.amazon.com/grafana/
+  kind: service
+  tags: [monitoring, analytics]
+  curated: false
+managed-service-for-prometheus:
+  name: Amazon Managed Service for Prometheus
+  description: Ingests and queries Prometheus-compatible metrics using a managed monitoring service.
+  capability: Metrics monitoring
+  docs: https://docs.aws.amazon.com/prometheus/
+  kind: service
+  tags: [monitoring, containers]
+  curated: false
+managed-services:
+  name: AWS Managed Services
+  description: Provides operational management services for supported AWS infrastructure environments.
+  capability: Infrastructure operations
+  docs: https://docs.aws.amazon.com/managedservices/
+  kind: service
+  tags: [management, operations]
+  curated: false
+managed-streaming-for-apache-kafka:
+  name: Amazon Managed Streaming for Apache Kafka
+  description: Runs managed Apache Kafka infrastructure for streaming applications.
+  capability: Kafka streaming
+  docs: https://docs.aws.amazon.com/msk/
+  kind: queue
+  tags: [streaming, messaging]
+  curated: false
+managed-workflows-for-apache-airflow:
+  name: Amazon MWAA
+  description: Runs Apache Airflow environments for scheduling and monitoring data workflows.
+  capability: Workflow scheduling
+  docs: https://docs.aws.amazon.com/mwaa/
+  kind: service
+  tags: [orchestration, data]
+  curated: false
+management-console:
+  name: AWS Management Console
+  description: Provides browser-based interfaces for managing AWS services and account resources.
+  capability: Cloud management interface
+  docs: https://docs.aws.amazon.com/awsconsolehelpdocs/latest/gsg/what-is.html
+  kind: service
+  tags: [management, tools]
+  curated: false
+marketplace-dark:
+  name: AWS Marketplace
+  description: Lists third-party software, data and services that customers can procure through AWS.
+  capability: Software marketplace
+  docs: https://docs.aws.amazon.com/marketplace/
+  kind: external
+  tags: [software, procurement]
+  curated: false
+marketplace-light:
+  name: AWS Marketplace
+  description: Lists third-party software, data and services that customers can procure through AWS.
+  capability: Software marketplace
+  docs: https://docs.aws.amazon.com/marketplace/
+  kind: external
+  tags: [software, procurement]
+  curated: false
+migration-hub:
+  name: AWS Migration Hub
+  description: Tracks application migration progress across supported AWS and partner migration tools.
+  capability: Migration tracking
+  docs: https://docs.aws.amazon.com/migrationhub/
+  kind: service
+  tags: [migration, management]
+  curated: false
+monitron:
+  name: Amazon Monitron
+  description: Uses sensors and machine learning to monitor industrial equipment condition.
+  capability: Equipment condition monitoring
+  docs: https://docs.aws.amazon.com/Monitron/
+  kind: service
+  tags: [industrial, iot]
+  curated: false
+mq:
+  name: Amazon MQ
+  description: Runs managed message brokers compatible with supported open-source messaging protocols.
+  capability: Message brokering
+  docs: https://docs.aws.amazon.com/amazon-mq/
+  kind: queue
+  tags: [messaging, integration]
+  curated: false
+neptune:
+  name: Amazon Neptune
+  description: Stores and queries connected data in a managed graph database.
+  capability: Graph database
+  docs: https://docs.aws.amazon.com/neptune/
+  kind: datastore
+  tags: [database, graph]
+  curated: false
+network-firewall:
+  name: AWS Network Firewall
+  description: Filters and inspects network traffic at managed firewall endpoints in VPCs.
+  capability: Network firewall
+  docs: https://docs.aws.amazon.com/network-firewall/
+  kind: service
+  tags: [networking, security]
+  curated: false
+neuron:
+  name: AWS Neuron
+  description: Provides compilers, runtimes and tools for machine learning on AWS Trainium and Inferentia accelerators.
+  capability: Machine learning acceleration
+  docs: https://awsdocs-neuron.readthedocs-hosted.com/en/latest/about-neuron/what-is-neuron.html
+  kind: service
+  tags: [machine-learning, compute]
+  curated: false
+nice-dcv:
+  name: Amazon DCV
+  description: Streams remote desktop graphics, audio and input between servers and client devices.
+  capability: Remote desktop streaming
+  docs: https://docs.aws.amazon.com/dcv/latest/adminguide/what-is-dcv.html
+  kind: service
+  tags: [desktop, streaming]
+  aliases: [NICE DCV]
+  curated: false
+nimble-studio:
+  name: Amazon Nimble Studio
+  description: Legacy managed virtual studio for visual effects, animation and interactive content teams.
+  capability: Virtual production studio
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/Nimble.html
+  kind: service
+  tags: [media, legacy]
+  curated: false
+nitro-enclaves:
+  name: AWS Nitro Enclaves
+  description: Creates isolated compute environments within EC2 instances for processing sensitive data.
+  capability: Isolated sensitive processing
+  docs: https://docs.aws.amazon.com/enclaves/latest/user/nitro-enclave.html
+  kind: service
+  tags: [security, compute]
+  curated: false
+opsworks:
+  name: AWS OpsWorks
+  description: Legacy configuration management service for deploying and operating application stacks.
+  capability: Configuration automation
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/OpsWorks.html
+  kind: service
+  tags: [management, legacy]
+  curated: false
+organizations:
+  name: AWS Organizations
+  description: Groups AWS accounts and applies centralized policies and account management.
+  capability: Multi-account management
+  docs: https://docs.aws.amazon.com/organizations/
+  kind: service
+  tags: [governance, management]
+  curated: false
+outposts:
+  name: AWS Outposts
+  description: Extends selected AWS infrastructure and services to customer premises.
+  capability: Hybrid cloud infrastructure
+  docs: https://docs.aws.amazon.com/outposts/
+  kind: service
+  tags: [compute, hybrid]
+  curated: false
+outposts-1u-and-2u-servers:
+  name: AWS Outposts
+  description: Extends selected AWS infrastructure and services to customer premises using Outposts servers.
+  capability: On-premises cloud compute
+  docs: https://docs.aws.amazon.com/outposts/
+  kind: service
+  tags: [compute, hybrid]
+  curated: false
+panorama:
+  name: AWS Panorama
+  description: Retired service that ran computer vision applications on video streams at the edge.
+  capability: Edge computer vision
+  docs: https://docs.aws.amazon.com/panorama/
+  kind: service
+  tags: [machine-learning, legacy]
+  curated: false
+parallelcluster:
+  name: AWS ParallelCluster
+  description: Creates and manages high-performance computing clusters on AWS.
+  capability: HPC cluster management
+  docs: https://docs.aws.amazon.com/parallelcluster/
+  kind: service
+  tags: [compute, automation]
+  curated: false
+personal-health-dashboard:
+  name: AWS Health
+  description: Reports AWS events that may affect account resources and provides operational guidance.
+  capability: Service health events
+  docs: https://docs.aws.amazon.com/health/
+  kind: service
+  tags: [monitoring, operations]
+  aliases: [AWS Personal Health Dashboard]
+  curated: false
+personalize:
+  name: Amazon Personalize
+  description: Builds personalized recommendations from user behavior and item data.
+  capability: Recommendations
+  docs: https://docs.aws.amazon.com/personalize/
+  kind: service
+  tags: [machine-learning, personalization]
+  curated: false
+pinpoint:
+  name: Amazon Pinpoint
+  description: Audience segmentation and customer engagement campaigns; support ends October 30, 2026.
+  capability: Customer engagement
+  docs: https://docs.aws.amazon.com/pinpoint/latest/userguide/migrate.html
+  kind: service
+  tags: [messaging, marketing]
+  curated: false
+pinpoint-apis:
+  name: Amazon Pinpoint
+  description: Pinpoint audience and campaign APIs retire October 30, 2026; messaging channel APIs continue as AWS End User Messaging.
+  capability: Customer messaging APIs
+  docs: https://docs.aws.amazon.com/pinpoint/latest/userguide/migrate.html
+  kind: service
+  tags: [messaging, development]
+  curated: false
+polly:
+  name: Amazon Polly
+  description: Converts written text into synthesized speech in supported languages and voices.
+  capability: Speech synthesis
+  docs: https://docs.aws.amazon.com/polly/
+  kind: service
+  tags: [machine-learning, language]
+  curated: false
+privatelink:
+  name: AWS PrivateLink
+  description: Connects VPCs privately to supported services without exposing traffic to the public internet.
+  capability: Private service connectivity
+  docs: https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html
+  kind: service
+  tags: [networking, security]
+  curated: false
+professional-services:
+  name: AWS Professional Services
+  description: Provides AWS consulting expertise to help plan and implement cloud adoption projects.
+  capability: Cloud consulting
+  docs: https://aws.amazon.com/professional-services/
+  kind: external
+  tags: [consulting, migration]
+  curated: false
+proton:
+  name: AWS Proton
+  description: Infrastructure and delivery templates for container and serverless apps; support ends October 7, 2026.
+  capability: Application infrastructure templates
+  docs: https://docs.aws.amazon.com/general/latest/gr/sunset_services.html
+  kind: service
+  tags: [infrastructure, automation]
+  curated: false
+quantum-ledger-database:
+  name: Amazon Quantum Ledger Database (Amazon QLDB)
+  description: Legacy ledger database that maintained a cryptographically verifiable history of data changes.
+  capability: Verifiable ledger storage
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/QLDB.html
+  kind: datastore
+  tags: [database, legacy]
+  curated: false
+quantum-ledger-database-database:
+  name: Amazon Quantum Ledger Database (Amazon QLDB)
+  description: Legacy ledger database that maintained a cryptographically verifiable history of data changes.
+  capability: Verifiable ledger storage
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/QLDB.html
+  kind: datastore
+  tags: [database, legacy]
+  curated: false
+quicksight:
+  name: Amazon Quick
+  description: Provides business intelligence dashboards and analysis within the Amazon Quick platform.
+  capability: Business intelligence
+  docs: https://docs.aws.amazon.com/quick/
+  kind: service
+  tags: [analytics, dashboards]
+  aliases: [Amazon QuickSight]
+  curated: false
+rds:
+  name: Amazon Relational Database Service
+  description: Operates managed relational databases with automated infrastructure administration.
+  capability: Managed relational database
+  docs: https://docs.aws.amazon.com/rds/
+  kind: datastore
+  tags: [database, relational]
+  curated: false
+red-hat-openshift:
+  name: Red Hat OpenShift Service on AWS
+  description: Runs managed Red Hat OpenShift clusters on AWS infrastructure.
+  capability: Managed OpenShift
+  docs: https://docs.aws.amazon.com/rosa/
+  kind: service
+  tags: [containers, kubernetes]
+  curated: false
+redshift:
+  name: Amazon Redshift
+  description: Stores and analyzes large datasets in a managed SQL data warehouse.
+  capability: Data warehouse
+  docs: https://docs.aws.amazon.com/redshift/
+  kind: datastore
+  tags: [database, analytics]
+  curated: false
+rekognition:
+  name: Amazon Rekognition
+  description: Analyzes images and video to detect objects, faces, text and other visual features.
+  capability: Image and video analysis
+  docs: https://docs.aws.amazon.com/rekognition/
+  kind: service
+  tags: [machine-learning, vision]
+  curated: false
+reserved-instance-reporting:
+  name: AWS Cost Explorer Reserved Instance Reports
+  description: Reports reservation coverage and utilization to help assess committed compute spending.
+  capability: Reservation cost analysis
+  docs: https://docs.aws.amazon.com/cost-management/latest/userguide/ce-ris.html
+  kind: service
+  tags: [cost, analytics]
+  curated: false
+resource-access-manager:
+  name: AWS Resource Access Manager
+  description: Shares supported AWS resources between accounts and organizational units.
+  capability: Resource sharing
+  docs: https://docs.aws.amazon.com/ram/latest/userguide/what-is.html
+  kind: service
+  tags: [governance, management]
+  curated: false
+robomaker:
+  name: AWS RoboMaker
+  description: Legacy service for developing and running robotics simulation workloads in the cloud.
+  capability: Robotics simulation
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/RoboMaker.html
+  kind: service
+  tags: [robotics, legacy]
+  curated: false
+route-53:
+  name: Amazon Route 53
+  description: Provides DNS routing, domain registration and health-check capabilities.
+  capability: DNS and domain routing
+  docs: https://docs.aws.amazon.com/route53/
+  kind: service
+  tags: [networking, dns]
+  curated: false
+s3-on-outposts-storage:
+  name: Amazon S3 on Outposts
+  description: Stores S3 objects on Outposts infrastructure within customer premises.
+  capability: On-premises object storage
+  docs: https://docs.aws.amazon.com/AmazonS3/latest/s3-outposts/S3onOutposts.html
+  kind: datastore
+  tags: [storage, hybrid]
+  curated: false
+sagemaker:
+  name: Amazon SageMaker AI
+  description: Provides managed tools for preparing data and building, training and deploying machine learning models.
+  capability: Machine learning development
+  docs: https://docs.aws.amazon.com/sagemaker/
+  kind: service
+  tags: [machine-learning, development]
+  aliases: [Amazon SageMaker]
+  curated: false
+sagemaker-ground-truth:
+  name: Amazon SageMaker Ground Truth
+  description: Combines human review and automation to label machine learning datasets; closed to new customers.
+  capability: Training data labeling
+  docs: https://docs.aws.amazon.com/sagemaker/latest/dg/sms.html
+  kind: service
+  tags: [machine-learning, data]
+  curated: false
+savings-plans:
+  name: Savings Plans
+  description: Applies discounted pricing to eligible usage in exchange for a spending commitment.
+  capability: Compute savings commitments
+  docs: https://docs.aws.amazon.com/savingsplans/
+  kind: service
+  tags: [cost, compute]
+  curated: false
+secrets-manager:
+  name: AWS Secrets Manager
+  description: Stores application secrets and supports controlled retrieval and automated rotation.
+  capability: Secret management
+  docs: https://docs.aws.amazon.com/secretsmanager/
+  kind: service
+  tags: [security, secrets]
+  curated: false
+security-hub:
+  name: AWS Security Hub
+  description: Aggregates security findings and evaluates supported AWS resources against security standards.
+  capability: Security posture management
+  docs: https://docs.aws.amazon.com/securityhub/
+  kind: service
+  tags: [security, compliance]
+  curated: false
+server-migration-service:
+  name: AWS Server Migration Service
+  description: Retired service that replicated on-premises server volumes to support migration into AWS.
+  capability: Server migration
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/SMS.html
+  kind: service
+  tags: [migration, legacy]
+  curated: false
+serverless-application-repository:
+  name: AWS Serverless Application Repository
+  description: Publishes and deploys packaged serverless applications through a managed repository.
+  capability: Serverless application catalog
+  docs: https://docs.aws.amazon.com/serverlessrepo/
+  kind: service
+  tags: [serverless, development]
+  curated: false
+service-catalog:
+  name: AWS Service Catalog
+  description: Publishes approved infrastructure products for controlled provisioning by users.
+  capability: Approved resource provisioning
+  docs: https://docs.aws.amazon.com/servicecatalog/
+  kind: service
+  tags: [governance, infrastructure]
+  curated: false
+shield:
+  name: AWS Shield
+  description: Protects applications against distributed denial-of-service attacks.
+  capability: DDoS protection
+  docs: https://docs.aws.amazon.com/shield/
+  kind: service
+  tags: [security, networking]
+  curated: false
+signer:
+  name: AWS Signer
+  description: Digitally signs supported code artifacts so their source and integrity can be verified.
+  capability: Code signing
+  docs: https://docs.aws.amazon.com/signer/
+  kind: service
+  tags: [security, development]
+  curated: false
+simple-email-service:
+  name: Amazon Simple Email Service
+  description: Sends and receives application email through a managed email service.
+  capability: Email delivery
+  docs: https://docs.aws.amazon.com/ses/
+  kind: service
+  tags: [messaging, email]
+  curated: false
+simple-notification-service:
+  name: Amazon Simple Notification Service
+  description: Publishes messages to subscribed applications and supported user notification channels.
+  capability: Publish-subscribe messaging
+  docs: https://docs.aws.amazon.com/sns/
+  kind: queue
+  tags: [messaging, events]
+  curated: false
+simple-queue-service:
+  name: Amazon Simple Queue Service
+  description: Stores messages in managed queues to decouple application components.
+  capability: Message queuing
+  docs: https://docs.aws.amazon.com/sqs/
+  kind: queue
+  tags: [messaging, integration]
+  curated: false
+simple-storage-service:
+  name: Amazon Simple Storage Service
+  description: Stores and retrieves objects in buckets with configurable access and lifecycle policies.
+  capability: Object storage
+  docs: https://docs.aws.amazon.com/s3/
+  kind: datastore
+  tags: [storage, objects]
+  aliases: [S3]
+  curated: false
+simple-storage-service-glacier:
+  name: Amazon S3 Glacier
+  description: Archives infrequently accessed data using Glacier storage and retrieval capabilities.
+  capability: Archive storage
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/Glacier.html
+  kind: datastore
+  tags: [storage, archive]
+  curated: false
+single-sign-on:
+  name: AWS IAM Identity Center
+  description: Manages workforce access to AWS accounts and supported business applications.
+  capability: Workforce identity
+  docs: https://docs.aws.amazon.com/singlesignon/
+  kind: service
+  tags: [security, identity]
+  aliases: [AWS Single Sign-On]
+  curated: false
+site-to-site-vpn:
+  name: AWS Site-to-Site VPN
+  description: Connects customer networks to AWS through encrypted IPsec tunnels.
+  capability: Site-to-site connectivity
+  docs: https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html
+  kind: service
+  tags: [networking, security]
+  curated: false
+snowball:
+  name: AWS Snowball Edge
+  description: Physical Snowball Edge devices for transferring large datasets and processing data locally.
+  capability: Offline data transfer
+  docs: https://docs.aws.amazon.com/snowball/
+  kind: actor
+  tags: [storage, edge]
+  curated: false
+snowball-edge:
+  name: AWS Snowball Edge
+  description: Physical Snowball Edge devices for transferring large datasets and processing data locally.
+  capability: Offline data transfer
+  docs: https://docs.aws.amazon.com/snowball/
+  kind: actor
+  tags: [storage, edge]
+  curated: false
+step-functions:
+  name: AWS Step Functions
+  description: Coordinates application tasks and service calls through managed state-machine workflows.
+  capability: Workflow orchestration
+  docs: https://docs.aws.amazon.com/step-functions/
+  kind: service
+  tags: [orchestration, integration]
+  curated: false
+storage-gateway:
+  name: AWS Storage Gateway
+  description: Connects on-premises applications to cloud-backed file, volume and tape storage.
+  capability: Hybrid storage access
+  docs: https://docs.aws.amazon.com/storagegateway/
+  kind: datastore
+  tags: [storage, hybrid]
+  curated: false
+support:
+  name: AWS Support
+  description: Provides AWS technical support resources and account assistance through available support plans.
+  capability: Technical support
+  docs: https://docs.aws.amazon.com/aws-support/
+  kind: external
+  tags: [support, operations]
+  curated: false
+systems-manager:
+  name: AWS Systems Manager
+  description: Manages supported infrastructure using inventory, automation, patching and operational tools.
+  capability: Infrastructure management
+  docs: https://docs.aws.amazon.com/systems-manager/
+  kind: service
+  tags: [management, operations]
+  curated: false
+systems-manager-incident-manager:
+  name: AWS Systems Manager Incident Manager
+  description: Coordinates incident response with response plans, contacts and operational runbooks.
+  capability: Incident response
+  docs: https://docs.aws.amazon.com/incident-manager/latest/userguide/what-is-incident-manager.html
+  kind: service
+  tags: [operations, management]
+  curated: false
+tensorflow-on-aws:
+  name: TensorFlow on AWS
+  description: Provides AWS guidance and integrations for training and deploying TensorFlow models.
+  capability: TensorFlow workloads
+  docs: https://docs.aws.amazon.com/sagemaker/latest/dg/tf.html
+  kind: service
+  tags: [machine-learning, development]
+  curated: false
+textract:
+  name: Amazon Textract
+  description: Extracts text and structured information such as forms and tables from documents.
+  capability: Document extraction
+  docs: https://docs.aws.amazon.com/textract/
+  kind: service
+  tags: [machine-learning, documents]
+  curated: false
+timestream:
+  name: Amazon Timestream
+  description: Stores and queries time-series data for supported monitoring and analytics workloads.
+  capability: Time-series database
+  docs: https://docs.aws.amazon.com/timestream/
+  kind: datastore
+  tags: [database, analytics]
+  curated: false
+tools-and-sdks:
+  name: SDKs and Tools Reference Guide
+  description: Provides programming-language SDKs and developer tools for interacting with AWS services.
+  capability: AWS development tools
+  docs: https://docs.aws.amazon.com/sdkref/latest/guide/overview.html
+  kind: service
+  tags: [development, tools]
+  curated: false
+training-certification:
+  name: AWS Training and Certification
+  description: Provides AWS training resources and certification programs for cloud skills.
+  capability: Cloud skills training
+  docs: https://aws.amazon.com/training/
+  kind: external
+  tags: [education, training]
+  curated: false
+transcribe:
+  name: Amazon Transcribe
+  description: Converts speech recordings or streams into text using automatic speech recognition.
+  capability: Speech transcription
+  docs: https://docs.aws.amazon.com/transcribe/
+  kind: service
+  tags: [machine-learning, language]
+  curated: false
+transfer-family:
+  name: AWS Transfer Family
+  description: Transfers files into and out of AWS storage using managed file transfer protocols.
+  capability: Managed file transfer
+  docs: https://docs.aws.amazon.com/transfer/
+  kind: service
+  tags: [storage, integration]
+  curated: false
+transit-gateway:
+  name: AWS Transit Gateway
+  description: Connects VPCs and on-premises networks through a shared network transit hub.
+  capability: Network transit hub
+  docs: https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html
+  kind: service
+  tags: [networking, hybrid]
+  curated: false
+translate:
+  name: Amazon Translate
+  description: Translates text between supported languages through a managed service.
+  capability: Text translation
+  docs: https://docs.aws.amazon.com/translate/
+  kind: service
+  tags: [machine-learning, language]
+  curated: false
+trusted-advisor:
+  name: AWS Trusted Advisor
+  description: Checks AWS usage and recommends improvements in areas such as cost, security and reliability.
+  capability: Cloud optimization guidance
+  docs: https://docs.aws.amazon.com/aws-support/
+  kind: service
+  tags: [management, cost]
+  curated: false
+virtual-private-cloud:
+  name: Amazon Virtual Private Cloud
+  description: Defines logically isolated networks for AWS resources with configurable routing and access controls.
+  capability: Private cloud networking
+  docs: https://docs.aws.amazon.com/vpc/
+  kind: service
+  tags: [networking, infrastructure]
+  curated: false
+waf:
+  name: AWS WAF
+  description: Filters web requests using managed or custom rules to protect applications.
+  capability: Web request filtering
+  docs: https://docs.aws.amazon.com/waf/
+  kind: service
+  tags: [security, networking]
+  curated: false
+wavelength:
+  name: AWS Wavelength
+  description: Deploys supported AWS compute and storage near telecommunications network edges.
+  capability: Telecom edge computing
+  docs: https://docs.aws.amazon.com/wavelength/
+  kind: service
+  tags: [compute, edge]
+  curated: false
+well-architected-tool:
+  name: AWS Well-Architected Tool
+  description: Reviews workloads against architectural best practices and tracks improvement plans.
+  capability: Architecture assessment
+  docs: https://docs.aws.amazon.com/wellarchitected/
+  kind: service
+  tags: [governance, architecture]
+  curated: false
+workdocs:
+  name: Amazon WorkDocs
+  description: Retired document storage and collaboration service for sharing and managing workplace files.
+  capability: Document collaboration
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/WorkDocs.html
+  kind: datastore
+  tags: [collaboration, legacy]
+  curated: false
+workdocs-sdk:
+  name: Amazon WorkDocs SDK
+  description: Legacy APIs for integrating file management and collaboration with Amazon WorkDocs.
+  capability: Document collaboration APIs
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/WorkDocs.html
+  kind: service
+  tags: [collaboration, legacy]
+  curated: false
+worklink:
+  name: Amazon WorkLink
+  description: Legacy service that securely rendered internal websites for access from mobile browsers.
+  capability: Mobile internal web access
+  docs: https://docs.aws.amazon.com/AWSJavaScriptSDK/latest/AWS/WorkLink.html
+  kind: service
+  tags: [security, legacy]
+  curated: false
+workmail:
+  name: Amazon WorkMail
+  description: Provides managed business email and calendaring with support for existing client applications.
+  capability: Business email
+  docs: https://docs.aws.amazon.com/workmail/
+  kind: service
+  tags: [communications, email]
+  curated: false
+workspaces:
+  name: Amazon WorkSpaces
+  description: Delivers managed virtual desktops to supported client devices.
+  capability: Virtual desktops
+  docs: https://docs.aws.amazon.com/workspaces/
+  kind: service
+  tags: [desktop, compute]
+  curated: false
+x-ray:
+  name: AWS X-Ray
+  description: Traces application requests across services to investigate errors and performance issues.
+  capability: Distributed tracing
+  docs: https://docs.aws.amazon.com/xray/
+  kind: service
+  tags: [monitoring, development]
+  curated: false

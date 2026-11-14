@@ -1,0 +1,5 @@
+# A v2 draft that does not parse is retained as-is.
+diagram: "2"
+kind: sequence
+messages: [
+  - a -> b: oops

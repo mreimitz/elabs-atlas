@@ -1,0 +1,165 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 9,
+    "scenes": [
+      {
+        "id": "s-cover",
+        "type": "slide",
+        "title": "Two ways through",
+        "line": 52,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-end",
+        "type": "slide",
+        "title": "Thank you",
+        "line": 56,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-arch",
+        "type": "diagram",
+        "title": "The architecture",
+        "line": 11,
+        "explanation": null,
+        "notes": null,
+        "fallback": "The AI stack diagram",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "atlas:diagrams/ai-stack"
+        },
+        "beats": [
+          {
+            "id": null,
+            "label": "Sources",
+            "step": 1,
+            "focus": [
+              "src-1",
+              "src-2"
+            ],
+            "line": 17
+          },
+          {
+            "id": null,
+            "label": "Engine",
+            "step": 2,
+            "focus": [
+              "engine"
+            ],
+            "line": 19
+          }
+        ]
+      },
+      {
+        "id": "sc-demo",
+        "type": "demo",
+        "title": "Live app",
+        "line": 21,
+        "explanation": null,
+        "notes": null,
+        "fallback": "A sales app screenshot",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "https://example.invalid/app"
+        },
+        "beats": []
+      },
+      {
+        "id": "sc-lineage",
+        "type": "image",
+        "title": "Detail: lineage",
+        "line": 26,
+        "explanation": null,
+        "notes": null,
+        "fallback": "Lineage picture",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "atlas:images/lineage"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [],
+    "connections": [
+      {
+        "id": null,
+        "from": "s-cover",
+        "to": "sc-arch",
+        "exit": null,
+        "meaning": "continue",
+        "label": "Technical path",
+        "estimate": null,
+        "line": 32
+      },
+      {
+        "id": null,
+        "from": "sc-arch",
+        "to": "sc-lineage",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See lineage",
+        "estimate": null,
+        "line": 36
+      },
+      {
+        "id": null,
+        "from": "s-cover",
+        "to": "s-end",
+        "exit": null,
+        "meaning": "goto",
+        "label": "Short path",
+        "estimate": null,
+        "line": 40
+      }
+    ],
+    "routes": [
+      {
+        "id": null,
+        "title": "Technical",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-cover",
+          "sc-arch",
+          "sc-demo",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 45
+      },
+      {
+        "id": null,
+        "title": "Executive",
+        "audience": null,
+        "default": false,
+        "implicit": false,
+        "stops": [
+          "s-cover",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 48
+      }
+    ],
+    "defaultRoute": null,
+    "layout": {}
+  },
+  "diagnostics": []
+}

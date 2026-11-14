@@ -1,0 +1,42 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A draft, a review and a publication",
+  "family": "archetype",
+  "projection": "flat",
+  "camera": {
+    "kind": "flat",
+    "grid": 8
+  },
+  "size": {
+    "width": 290,
+    "height": 234
+  },
+  "viewBox": [-17, -17, 290, 234],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/stacked-cards.mjs",
+  "slots": {
+    "accent": ["card-3"]
+  },
+  "hover": {
+    "tint": ["card-1", "card-2", "card-3"]
+  },
+  "parts": [
+    {
+      "id": "card-1",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "card-2",
+      "role": "prop",
+      "hover": "tint"
+    },
+    {
+      "id": "card-3",
+      "role": "prop",
+      "hover": "tint",
+      "slot": "accent"
+    }
+  ]
+}

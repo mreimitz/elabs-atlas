@@ -1,0 +1,18 @@
+{
+  "valid": false,
+  "diagnostics": [
+    {
+      "code": "missing-field",
+      "path": "name"
+    },
+    {
+      "code": "missing-field",
+      "path": "slug"
+    },
+    {
+      "code": "missing-field",
+      "path": "people.specialist[0].subject"
+    }
+  ],
+  "references": []
+}

@@ -1,0 +1,50 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "An accent cube on a slab",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 242,
+    "height": 138
+  },
+  "viewBox": [-101, -25, 242, 138],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/cube.mjs",
+  "slots": {
+    "accent": ["engine"],
+    "label": ["engine-label"]
+  },
+  "hover": {
+    "lift": ["base", "engine"]
+  },
+  "parts": [
+    {
+      "id": "base",
+      "role": "slab",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 0, 96, 96, 8]
+    },
+    {
+      "id": "engine",
+      "role": "prop",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [32, 32, 8, 64, 64, 40]
+    },
+    {
+      "id": "engine-label",
+      "role": "label",
+      "slot": "label",
+      "for": "engine"
+    }
+  ]
+}

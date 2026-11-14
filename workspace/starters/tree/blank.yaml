@@ -1,0 +1,11 @@
+# starter-label: Blank
+# starter-summary: One root with two children, ready to grow.
+diagram: "2"
+kind: tree
+title: "Untitled tree"
+description: A hierarchy, one level under the next. Add children under any node.
+nodes:
+  - title: Root
+    children:
+      - First branch
+      - Second branch

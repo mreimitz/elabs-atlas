@@ -1,0 +1,1340 @@
+import { randomUUID } from "node:crypto";
+import { row, requireRow, precondition } from "./common.mjs";
+import { StoreError } from "../store-errors.mjs";
+import { requireUuid } from "../facts.mjs";
+import {
+  validateSuccessBinding,
+  REVIEW_RESULT_MAX_BYTES,
+} from "../review-preparation.mjs";
+import { canonicalMetadata } from "../content-compatibility.mjs";
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * The stored result of an image promote (DG-145 step 2): exactly
+ * `{ version: 1, documentId }`, the id a canonical lowercase UUID (keys
+ * compared sorted: PostgreSQL jsonb returns them in its own order). Anything
+ * else is `unavailable`, as a bad approval binding is.
+ */
+export function validatePromoteBinding(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    JSON.stringify(Object.keys(value).sort()) !==
+      JSON.stringify(["documentId", "version"]) ||
+    value.version !== 1 ||
+    typeof value.documentId !== "string" ||
+    !CANONICAL_UUID.test(value.documentId)
+  )
+    throw new StoreError("unavailable");
+  return value;
+}
+/**
+ * The stored result of a folder publication approval (DG-181): exactly
+ * `{ version: 1, folderPublicationId, folderPublicationVersion }`, the id a
+ * canonical lowercase UUID and the version a decimal string. Anything else
+ * is `unavailable`.
+ */
+export function validateFolderPublicationBinding(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    JSON.stringify(Object.keys(value).sort()) !==
+      JSON.stringify([
+        "folderPublicationId",
+        "folderPublicationVersion",
+        "version",
+      ]) ||
+    value.version !== 1 ||
+    typeof value.folderPublicationId !== "string" ||
+    !CANONICAL_UUID.test(value.folderPublicationId) ||
+    typeof value.folderPublicationVersion !== "string" ||
+    !/^[1-9][0-9]{0,18}$/.test(value.folderPublicationVersion)
+  )
+    throw new StoreError("unavailable");
+  return value;
+}
+/** The operations with a bounded idempotent result, and each one's validator. */
+const IDEMPOTENT_RESULTS = Object.freeze({
+  "publication.approve": validateSuccessBinding,
+  "image.promote": validatePromoteBinding,
+  // DG-313: an MCP picture add stores the same `{ version: 1, documentId }`.
+  "image.add": validatePromoteBinding,
+  "folder-publication.approve": validateFolderPublicationBinding,
+});
+function idempotencyIdentity({ tenantId, actorId, operation, key }) {
+  [tenantId, actorId, key].forEach(requireUuid);
+  if (
+    typeof operation !== "string" ||
+    !Object.hasOwn(IDEMPOTENT_RESULTS, operation)
+  )
+    throw new StoreError("invalid-input");
+  return [tenantId, actorId, operation, key];
+}
+function metadataAllowance(maxBytes) {
+  if (
+    typeof maxBytes !== "string" ||
+    !/^(0|[1-9][0-9]{0,18})$/.test(maxBytes) ||
+    BigInt(maxBytes) > 16000000n
+  )
+    throw new StoreError("invalid-input");
+  return BigInt(maxBytes);
+}
+function validateMetadata(value, chars, bytes, nonempty = false) {
+  if (
+    typeof value !== "string" ||
+    !value.isWellFormed() ||
+    value.includes("\0") ||
+    [...value].length > chars ||
+    Buffer.byteLength(value) > bytes ||
+    (nonempty && !value.length)
+  )
+    throw new StoreError("invalid-input");
+}
+export function platformRepositories(tx) {
+  async function auditedFolder(value, audit) {
+    if (!audit?.actorId || !audit?.action || !audit?.requestId)
+      throw new StoreError("invalid-input");
+    await tx.audit.append({
+      ...audit,
+      resourceId: value.id,
+      resourceVersion: value.version,
+    });
+    tx.outbox.enqueue({
+      type: "folder.policy.changed",
+      resourceId: value.id,
+      requestId: audit.requestId,
+    });
+    return value;
+  }
+  /**
+   * `provisioned` (DG-320, migration 081) is the directory object ID whose
+   * new user grant is marked as the Design area's provisioning grant, the
+   * folder's owner of record that names no design owner; null marks none.
+   * A kept grant keeps its row and so its mark (the upsert below changes
+   * only the role); a grant removed and added again is unmarked.
+   */
+  async function replaceGrants(
+    id,
+    ownerIds,
+    grants,
+    tenantId,
+    provisioned = null,
+  ) {
+    if (
+      !Array.isArray(ownerIds) ||
+      !ownerIds.length ||
+      new Set(ownerIds).size !== ownerIds.length ||
+      !Array.isArray(grants) ||
+      grants.length > 1000
+    )
+      throw new StoreError("invalid-input");
+    const seen = new Set();
+    for (const g of grants) {
+      const p = g.principal,
+        key = JSON.stringify([p.tenantId, p.type, p.objectId]);
+      if (p.tenantId !== tenantId || seen.has(key))
+        throw new StoreError("invalid-input");
+      seen.add(key);
+    }
+    const owners = [];
+    for (const subjectId of ownerIds) {
+      const subject = await tx.subjects.get(subjectId);
+      if (
+        subject.tenantId !== tenantId ||
+        !grants.some(
+          (g) =>
+            g.principal.type === "user" &&
+            g.principal.objectId === subject.objectId &&
+            g.role === "folder-owner",
+        )
+      )
+        throw new StoreError("invalid-input");
+      owners.push(subject.objectId);
+    }
+    if (
+      grants.some(
+        (g) =>
+          g.principal.type === "user" &&
+          g.role === "folder-owner" &&
+          !owners.includes(g.principal.objectId),
+      )
+    )
+      throw new StoreError("invalid-input");
+    const prior = await tx.grants.list(id);
+    for (const g of prior)
+      if (!seen.has(JSON.stringify([g.tenantId, g.principalType, g.objectId])))
+        await tx.query("DELETE FROM folder_grants WHERE id=$1", [g.id]);
+    // DG-342: the grants are written as one set, in their order (each
+    // principal once, checked above).
+    const set = grants.map((g) => ({
+      id: randomUUID(),
+      type: g.principal.type,
+      objectId: g.principal.objectId,
+      role: g.role,
+      // Only a marking insert names the column, so every other write runs
+      // unchanged against a schema before migration 081 (the upgrade suites).
+      mark:
+        provisioned !== null &&
+        g.principal.type === "user" &&
+        g.role === "folder-owner" &&
+        g.principal.objectId === provisioned,
+    }));
+    if (set.length) {
+      const mark = set.some((g) => g.mark);
+      // The marking column, named only when a grant is marked.
+      const column = mark ? ",provisioned" : "",
+        value = mark ? ",g.provisioned" : "",
+        list = mark ? ",$7::boolean[]" : "";
+      await tx.query(
+        `INSERT INTO folder_grants(id,folder_id,tenant_id,principal_type,object_id,role${column}) SELECT g.id,$2::uuid,$3::uuid,g.principal_type,g.object_id,g.role${value} FROM unnest($1::uuid[],$4::text[],$5::uuid[],$6::text[]${list}) WITH ORDINALITY AS g(id,principal_type,object_id,role${column},n) ORDER BY g.n ON CONFLICT(folder_id,tenant_id,principal_type,object_id) DO UPDATE SET role=EXCLUDED.role`,
+        [
+          set.map((g) => g.id),
+          id,
+          tenantId,
+          set.map((g) => g.type),
+          set.map((g) => g.objectId),
+          set.map((g) => g.role),
+          ...(mark ? [set.map((g) => g.mark)] : []),
+        ],
+      );
+    }
+    await tx.query("DELETE FROM folder_owners WHERE folder_id=$1", [id]);
+    if (ownerIds.length)
+      await tx.query(
+        "INSERT INTO folder_owners(folder_id,subject_id) SELECT $1::uuid,o.subject_id FROM unnest($2::uuid[]) WITH ORDINALITY AS o(subject_id,n) ORDER BY o.n",
+        [id, [...ownerIds]],
+      );
+  }
+  return {
+    folders: {
+      async get(id, { lock = false } = {}) {
+        if (lock) tx.write();
+        const folder = requireRow(
+          (
+            await tx.query(
+              `SELECT * FROM folders WHERE id=$1${lock ? " FOR UPDATE" : ""}`,
+              [id],
+            )
+          ).rows[0],
+        );
+        const owners = (
+          await tx.query(
+            "SELECT o.subject_id,s.display_name FROM folder_owners o JOIN subjects s ON s.id=o.subject_id WHERE o.folder_id=$1 ORDER BY o.subject_id",
+            [id],
+          )
+        ).rows;
+        folder.ownerIds = owners.map((v) => v.subject_id);
+        // The first owner's display, for the Folder response's `owner`.
+        folder.owner = owners.length
+          ? { id: owners[0].subject_id, displayName: owners[0].display_name }
+          : null;
+        return folder;
+      },
+      async list() {
+        return (await tx.query("SELECT * FROM folders ORDER BY id")).rows.map(
+          row,
+        );
+      },
+      async create({
+        id: givenId,
+        parentId = null,
+        name,
+        accessMode = "inherited",
+        ownerIds,
+        grants,
+        tenantId,
+        audit,
+      }) {
+        tx.policyWrite();
+        // A folder publication (DG-181) allocates its Public folder ids up
+        // front, so its snapshot rows can name them before they exist.
+        if (givenId !== undefined) requireUuid(givenId);
+        const id = givenId ?? randomUUID();
+        if (!Array.isArray(ownerIds) || !ownerIds.length)
+          throw new StoreError("invalid-input");
+        // No `slot` here: fixed area folders are created only by
+        // createPublicRoot and createSlotChild below (migration 019), and this
+        // statement must keep working on a schema before that migration.
+        await tx.query(
+          "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision) VALUES($1,$2,$3,$4,$5)",
+          [id, parentId, name, accessMode, randomUUID()],
+        );
+        for (const owner of new Set(ownerIds))
+          await tx.query(
+            "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+            [id, owner],
+          );
+        if (grants !== undefined)
+          await replaceGrants(id, ownerIds, grants, tenantId);
+        return auditedFolder(await tx.folders.get(id), audit);
+      },
+      /** The subject's Personal root, or null before provisioning. */
+      async personalRoot(subjectId) {
+        requireUuid(subjectId);
+        const found = (
+          await tx.query("SELECT id FROM folders WHERE personal_owner_id=$1", [
+            subjectId,
+          ])
+        ).rows[0];
+        return found ? tx.folders.get(found.id) : null;
+      },
+      /**
+       * Idempotent Personal root provisioning in the caller's exclusive policy
+       * transaction. The unique owner column decides a concurrent race: the
+       * loser inserts nothing, writes no audit and returns the winner's row.
+       */
+      async createPersonalRoot({ ownerId, grants, tenantId, audit }) {
+        tx.policyWrite();
+        requireUuid(ownerId);
+        const id = randomUUID();
+        const inserted = (
+          await tx.query(
+            "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision,personal_owner_id) VALUES($1,NULL,'Personal','restricted',$2,$3) ON CONFLICT (personal_owner_id) DO NOTHING RETURNING id",
+            [id, randomUUID(), ownerId],
+          )
+        ).rows[0];
+        if (!inserted)
+          return {
+            value: await tx.folders.personalRoot(ownerId),
+            created: false,
+          };
+        await tx.query(
+          "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+          [id, ownerId],
+        );
+        await replaceGrants(id, [ownerId], grants, tenantId);
+        return {
+          value: await auditedFolder(await tx.folders.get(id), audit),
+          created: true,
+        };
+      },
+      /** The Public root (slot `public-root`, migration 019), or null. */
+      async publicRoot() {
+        const found = (
+          await tx.query("SELECT id FROM folders WHERE slot='public-root'")
+        ).rows[0];
+        return found ? tx.folders.get(found.id) : null;
+      },
+      /**
+       * The Catalog root (slot `catalog-root`, DG-299, migration 064: the
+       * former Public › Catalog with its id kept), or null.
+       */
+      async catalogRoot() {
+        const found = (
+          await tx.query("SELECT id FROM folders WHERE slot='catalog-root'")
+        ).rows[0];
+        return found ? tx.folders.get(found.id) : null;
+      },
+      /** The Design root (slot `design-root`, DG-320, migration 080), or null. */
+      async designRoot() {
+        const found = (
+          await tx.query("SELECT id FROM folders WHERE slot='design-root'")
+        ).rows[0];
+        return found ? tx.folders.get(found.id) : null;
+      },
+      /** The fixed children of `parentId` by slot: `{[slot]: folder}`. */
+      async slotChildren(parentId) {
+        requireUuid(parentId);
+        const rows = (
+          await tx.query(
+            "SELECT id,slot FROM folders WHERE parent_id=$1 AND slot IS NOT NULL ORDER BY slot",
+            [parentId],
+          )
+        ).rows;
+        const out = {};
+        for (const r of rows) out[r.slot] = await tx.folders.get(r.id);
+        return out;
+      },
+      /**
+       * Idempotent Public root provisioning (DG-126) in the caller's
+       * exclusive policy transaction, after the policy allowed
+       * `folder.create` on `{kind:'public-root'}`. The partial unique index
+       * on the slot decides a concurrent race: the loser inserts nothing,
+       * writes no audit and returns the winner's row.
+       */
+      async createPublicRoot({ ownerId, grants, tenantId, audit }) {
+        tx.policyWrite();
+        requireUuid(ownerId);
+        const id = randomUUID();
+        const inserted = (
+          await tx.query(
+            "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision,slot) VALUES($1,NULL,'Public','restricted',$2,'public-root') ON CONFLICT (slot) WHERE slot='public-root' DO NOTHING RETURNING id",
+            [id, randomUUID()],
+          )
+        ).rows[0];
+        if (!inserted)
+          return { value: await tx.folders.publicRoot(), created: false };
+        await tx.query(
+          "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+          [id, ownerId],
+        );
+        await replaceGrants(id, [ownerId], grants, tenantId);
+        return {
+          value: await auditedFolder(await tx.folders.get(id), audit),
+          created: true,
+        };
+      },
+      /**
+       * Idempotent Catalog root provisioning (DG-299), as `createPublicRoot`:
+       * after the policy allowed `folder.create` on `{kind:'catalog-root'}`,
+       * for a database that never had a Public › Catalog for migration 064
+       * to promote. The partial unique index on the slot decides a race.
+       */
+      async createCatalogRoot({ ownerId, grants, tenantId, audit }) {
+        tx.policyWrite();
+        requireUuid(ownerId);
+        const id = randomUUID();
+        const inserted = (
+          await tx.query(
+            "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision,slot) VALUES($1,NULL,'Catalog','restricted',$2,'catalog-root') ON CONFLICT (slot) WHERE slot='catalog-root' DO NOTHING RETURNING id",
+            [id, randomUUID()],
+          )
+        ).rows[0];
+        if (!inserted)
+          return { value: await tx.folders.catalogRoot(), created: false };
+        await tx.query(
+          "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+          [id, ownerId],
+        );
+        await replaceGrants(id, [ownerId], grants, tenantId);
+        return {
+          value: await auditedFolder(await tx.folders.get(id), audit),
+          created: true,
+        };
+      },
+      /**
+       * Idempotent Design root provisioning (DG-320), as `createPublicRoot`:
+       * after the policy allowed `folder.create` on `{kind:'design-root'}`.
+       * The partial unique index on the slot (migration 080) decides a
+       * race: the loser inserts nothing, writes no audit and returns the
+       * winner's row.
+       */
+      async createDesignRoot({ ownerId, grants, tenantId, audit }) {
+        tx.policyWrite();
+        requireUuid(ownerId);
+        const id = randomUUID();
+        const inserted = (
+          await tx.query(
+            "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision,slot) VALUES($1,NULL,'Design','restricted',$2,'design-root') ON CONFLICT (slot) WHERE slot='design-root' DO NOTHING RETURNING id",
+            [id, randomUUID()],
+          )
+        ).rows[0];
+        if (!inserted)
+          return { value: await tx.folders.designRoot(), created: false };
+        await tx.query(
+          "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+          [id, ownerId],
+        );
+        // The provisioning administrator's owner grant is marked: the
+        // root's owner of record, not a design owner (migration 081).
+        const owner = await tx.subjects.get(ownerId);
+        await replaceGrants(id, [ownerId], grants, tenantId, owner.objectId);
+        return {
+          value: await auditedFolder(await tx.folders.get(id), audit),
+          created: true,
+        };
+      },
+      /**
+       * Idempotent fixed child provisioning (an inherited folder carrying
+       * `slot` under `parentId`, named by the slot; migration 019 holds the
+       * names), after the policy allowed `folder.create` with that slot.
+       * The partial unique index on (parent, slot) decides a race the same
+       * way as `createPublicRoot`. `provisioned` (DG-320, a Design section)
+       * marks the owner's grant as the provisioning grant, as
+       * `createDesignRoot` does.
+       */
+      async createSlotChild({
+        parentId,
+        slot,
+        name,
+        ownerId,
+        grants,
+        tenantId,
+        audit,
+        provisioned = false,
+      }) {
+        tx.policyWrite();
+        requireUuid(parentId);
+        requireUuid(ownerId);
+        if (
+          typeof slot !== "string" ||
+          !slot.length ||
+          typeof name !== "string"
+        )
+          throw new StoreError("invalid-input");
+        const id = randomUUID();
+        const inserted = (
+          await tx.query(
+            "INSERT INTO folders(id,parent_id,name,access_mode,policy_revision,slot) VALUES($1,$2,$3,'inherited',$4,$5) ON CONFLICT (parent_id,slot) WHERE slot IS NOT NULL DO NOTHING RETURNING id",
+            [id, parentId, name, randomUUID(), slot],
+          )
+        ).rows[0];
+        if (!inserted) {
+          const existing = (await tx.folders.slotChildren(parentId))[slot];
+          if (!existing) throw new StoreError("unavailable");
+          return { value: existing, created: false };
+        }
+        await tx.query(
+          "INSERT INTO folder_owners(folder_id,subject_id) VALUES($1,$2)",
+          [id, ownerId],
+        );
+        if (typeof provisioned !== "boolean")
+          throw new StoreError("invalid-input");
+        await replaceGrants(
+          id,
+          [ownerId],
+          grants,
+          tenantId,
+          provisioned ? (await tx.subjects.get(ownerId)).objectId : null,
+        );
+        return {
+          value: await auditedFolder(await tx.folders.get(id), audit),
+          created: true,
+        };
+      },
+      /**
+       * Adopts an existing top-level team folder as a fixed child of
+       * `parentId` (DG-126: a deployment's starter roots become the Public
+       * children). One statement sets parent, slot and inherited access, as
+       * migration 019's guard requires; the row keeps its id, owners, grants
+       * and documents. The caller has checked the shape on the locked row.
+       */
+      async adoptSlotChild({ id, expectedVersion, parentId, slot, audit }) {
+        tx.policyWrite();
+        requireUuid(parentId);
+        if (typeof slot !== "string" || !slot.length)
+          throw new StoreError("invalid-input");
+        const current = await tx.folders.get(id, { lock: true });
+        precondition(current, expectedVersion);
+        if (
+          current.parentId !== null ||
+          current.slot !== null ||
+          current.personalOwnerId !== null
+        )
+          throw new StoreError("conflict");
+        await tx.query(
+          "UPDATE folders SET parent_id=$2,slot=$3,access_mode='inherited',version=version+1 WHERE id=$1",
+          [id, parentId, slot],
+        );
+        return auditedFolder(await tx.folders.get(id), audit);
+      },
+      async replacePolicy({
+        id,
+        expectedVersion,
+        accessMode,
+        ownerIds,
+        grants,
+        tenantId,
+        audit,
+      }) {
+        tx.policyWrite();
+        const current = await tx.folders.get(id, { lock: true });
+        precondition(current, expectedVersion);
+        await replaceGrants(id, ownerIds, grants, tenantId);
+        // An owner change counts as an edit of the folder, a grant change
+        // does not; migration 031's trigger reads this before the update.
+        const ownersChanged =
+          [...new Set(ownerIds)].sort().join() !== current.ownerIds.join();
+        await tx.query(
+          "SELECT set_config('atlas.folder_owners_changed',$1,true)",
+          [ownersChanged ? id : ""],
+        );
+        await tx.query(
+          "UPDATE folders SET access_mode=$2,policy_revision=$3,version=version+1 WHERE id=$1",
+          [id, accessMode, randomUUID()],
+        );
+        return auditedFolder(await tx.folders.get(id), audit);
+      },
+      /**
+       * GitHub #16: the live folders of the tree below `id` (itself first,
+       * then by depth) and the live documents in them, read in the caller's
+       * policy transaction to move them to the Trash together. Null past
+       * `maxFolders` folders, `maxDocuments` documents or the folder depth.
+       */
+      async liveSubtree({ id, maxFolders, maxDocuments, maxDepth }) {
+        requireUuid(id);
+        for (const n of [maxFolders, maxDocuments, maxDepth])
+          if (!Number.isSafeInteger(n) || n < 1 || n > 100000)
+            throw new StoreError("invalid-input");
+        const folders = (
+          await tx.query(
+            "WITH RECURSIVE t(id,parent_id,depth) AS (SELECT id,parent_id,0 FROM folders WHERE id=$1 AND deleted_at IS NULL UNION ALL SELECT f.id,f.parent_id,t.depth+1 FROM folders f JOIN t ON f.parent_id=t.id WHERE f.deleted_at IS NULL AND t.depth<$2) SELECT id,parent_id,depth FROM t ORDER BY depth,id LIMIT $3",
+            [id, maxDepth + 1, maxFolders + 1],
+          )
+        ).rows;
+        if (!folders.length) throw new StoreError("not-found");
+        if (
+          folders.length > maxFolders ||
+          folders.some((f) => f.depth > maxDepth)
+        )
+          return null;
+        const documents = (
+          await tx.query(
+            "SELECT id,folder_id FROM documents WHERE deleted_at IS NULL AND folder_id=ANY($1::uuid[]) ORDER BY id LIMIT $2",
+            [folders.map((f) => f.id), maxDocuments + 1],
+          )
+        ).rows;
+        if (documents.length > maxDocuments) return null;
+        return {
+          folders: folders.map((f) => ({ id: f.id, parentId: f.parent_id })),
+          documents: documents.map((d) => ({
+            id: d.id,
+            folderId: d.folder_id,
+          })),
+        };
+      },
+      /**
+       * GitHub #16: moves the folders `ids` (the tree below `rootId`, the
+       * root among them) to the Trash in the caller's exclusive policy
+       * transaction, after the service decided every item inside. Each
+       * folder gets `deleted_at`, `deleted_by` and its Trash entry, a
+       * version advance, a `folder.delete` audit row and a
+       * `folder.policy.changed` event. Live move previews that name any of
+       * them, or any of `documentIds` (the documents going with them), go
+       * too: they could never commit. The root's If-Match is the caller's;
+       * a folder that changed state since the read is a `conflict`.
+       */
+      async trash({ rootId, ids, documentIds = [], actorId, audit }) {
+        tx.policyWrite();
+        if (!audit?.actorId || !audit?.action || !audit?.requestId)
+          throw new StoreError("invalid-input");
+        requireUuid(rootId);
+        requireUuid(actorId);
+        if (!Array.isArray(ids) || ids[0] !== rootId)
+          throw new StoreError("invalid-input");
+        await tx.query(
+          "DELETE FROM move_previews WHERE destination_folder_id=ANY($1::uuid[]) OR (resource_kind='folder' AND resource_id=ANY($1::uuid[])) OR (resource_kind='document' AND resource_id=ANY($2::uuid[]))",
+          [ids, documentIds],
+        );
+        const changed = (
+          await tx.query(
+            "UPDATE folders SET deleted_at=clock_timestamp(),deleted_by=$2,deleted_root_id=$3,version=version+1 WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL RETURNING id,version",
+            [ids, actorId, rootId],
+          )
+        ).rows;
+        if (changed.length !== new Set(ids).size)
+          throw new StoreError("conflict");
+        for (const f of changed)
+          await auditedFolder(
+            { id: f.id, version: String(f.version) },
+            f.id === rootId
+              ? audit
+              : { ...audit, details: { trashEntryId: rootId } },
+          );
+      },
+      /**
+       * GitHub #16: the folders of the Trash entry `rootId` (the root
+       * first, then by id), or an empty list when it is no Trash entry.
+       */
+      async trashEntry(rootId) {
+        requireUuid(rootId);
+        return (
+          await tx.query(
+            "SELECT id FROM folders WHERE deleted_root_id=$1 ORDER BY id=$1 DESC,id",
+            [rootId],
+          )
+        ).rows.map((r) => r.id);
+      },
+      /** GitHub #16: the documents deleted with the Trash entry `rootId`. */
+      async trashDocuments(rootId) {
+        requireUuid(rootId);
+        return (
+          await tx.query(
+            "SELECT id FROM documents WHERE deleted_with_folder_id=$1 ORDER BY id",
+            [rootId],
+          )
+        ).rows.map((r) => r.id);
+      },
+      /**
+       * GitHub #16: takes every folder of the Trash entry `rootId` out of the
+       * Trash, each with a version advance, a `folder.restore` audit row
+       * and a `folder.policy.changed` event (the caller restores the
+       * documents). A folder that changed state since the read is a
+       * `conflict`.
+       */
+      async untrash({ rootId, ids, audit }) {
+        tx.policyWrite();
+        if (!audit?.actorId || !audit?.action || !audit?.requestId)
+          throw new StoreError("invalid-input");
+        requireUuid(rootId);
+        const changed = (
+          await tx.query(
+            "UPDATE folders SET deleted_at=NULL,deleted_by=NULL,deleted_root_id=NULL,version=version+1 WHERE deleted_root_id=$1 AND id=ANY($2::uuid[]) RETURNING id,version",
+            [rootId, ids],
+          )
+        ).rows;
+        if (changed.length !== new Set(ids).size)
+          throw new StoreError("conflict");
+        for (const f of changed)
+          await auditedFolder(
+            { id: f.id, version: String(f.version) },
+            f.id === rootId
+              ? audit
+              : { ...audit, details: { trashEntryId: rootId } },
+          );
+      },
+      /**
+       * Renames a folder (never a Personal root) on the locked row: the
+       * version precondition, the new name and an audit row. Not a policy
+       * change: no policy epoch advance and no event.
+       */
+      async rename({ id, expectedVersion, name, audit }) {
+        tx.write();
+        if (!audit?.actorId || !audit?.action || !audit?.requestId)
+          throw new StoreError("invalid-input");
+        const current = await tx.folders.get(id, { lock: true });
+        precondition(current, expectedVersion);
+        if (current.personalOwnerId != null)
+          throw new StoreError("personal-root");
+        await tx.query(
+          "UPDATE folders SET name=$2,version=version+1 WHERE id=$1",
+          [id, name],
+        );
+        const value = await tx.folders.get(id);
+        await tx.audit.append({
+          ...audit,
+          resourceId: id,
+          resourceVersion: value.version,
+        });
+        return value;
+      },
+      async move({ id, expectedVersion, parentId, audit }) {
+        tx.policyWrite();
+        const current = await tx.folders.get(id, { lock: true });
+        precondition(current, expectedVersion);
+        await tx.query(
+          "UPDATE folders SET parent_id=$2,version=version+1 WHERE id=$1",
+          [id, parentId],
+        );
+        return auditedFolder(await tx.folders.get(id), audit);
+      },
+    },
+    grants: {
+      async list(folderId) {
+        return (
+          await tx.query(
+            "SELECT * FROM folder_grants WHERE folder_id=$1 ORDER BY id",
+            [folderId],
+          )
+        ).rows.map(row);
+      },
+      async add({ folderId, tenantId, principalType, objectId, role }) {
+        tx.policyWrite();
+        return row(
+          (
+            await tx.query(
+              "INSERT INTO folder_grants(id,folder_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+              [randomUUID(), folderId, tenantId, principalType, objectId, role],
+            )
+          ).rows[0],
+        );
+      },
+    },
+    audit: {
+      async append({
+        actorId,
+        action,
+        resourceId,
+        resourceVersion = null,
+        requestId,
+        details = {},
+      }) {
+        tx.write();
+        return row(
+          (
+            await tx.query(
+              "INSERT INTO audit(id,actor_id,action,resource_id,resource_version,request_id,details) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *",
+              [
+                randomUUID(),
+                actorId,
+                action,
+                resourceId,
+                resourceVersion,
+                requestId,
+                JSON.stringify(details),
+              ],
+            )
+          ).rows[0],
+        );
+      },
+      /**
+       * DG-323: whether `resourceId` has an audit row of `action` (a once-per-resource marker,
+       * such as the starter story design move's, design-story-move.mjs). One indexed lookup.
+       */
+      async recorded({ resourceId, action }) {
+        return (
+          (
+            await tx.query(
+              "SELECT EXISTS(SELECT 1 FROM audit WHERE resource_id=$1 AND action=$2) AS found",
+              [resourceId, action],
+            )
+          ).rows[0]?.found === true
+        );
+      },
+      async list(resourceId) {
+        return (
+          await tx.query(
+            "SELECT * FROM audit WHERE resource_id=$1 ORDER BY created_at,id",
+            [resourceId],
+          )
+        ).rows.map(row);
+      },
+    },
+    outbox: {
+      enqueue(event) {
+        tx.write();
+        tx.enqueue(event);
+      },
+      async list({ after = "0", limit = 50 } = {}) {
+        if (
+          !/^\d+$/.test(after) ||
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > 100
+        )
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query(
+            "SELECT * FROM event_outbox WHERE sequence>$1 ORDER BY sequence LIMIT $2",
+            [after, limit],
+          )
+        ).rows.map(row);
+      },
+      /**
+       * DG-339 (event time): the newest access mark at or above `from` that
+       * concerns `subjectId` (a tenant-wide mark or that person's own), as a
+       * decimal string, or null when there is none. The change stream
+       * withholds from that person every event at or below it (migration
+       * 087). One statement over the two partial indexes.
+       */
+      async accessFence({ from, subjectId }) {
+        if (typeof from !== "string" || !/^\d+$/.test(from))
+          throw new StoreError("invalid-input");
+        const value = (
+          await tx.query(
+            "SELECT GREATEST((SELECT max(clock_sequence) FROM access_marks WHERE subject_id IS NULL AND clock_sequence>=$1),(SELECT max(clock_sequence) FROM access_marks WHERE subject_id=$2 AND clock_sequence>=$1))::text AS fence",
+            [from, subjectId],
+          )
+        ).rows[0]?.fence;
+        if (value == null) return null;
+        if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value))
+          throw new StoreError("store-unavailable");
+        return value;
+      },
+      /**
+       * DG-339 (event-time refinements): deletes up to `limit` access marks
+       * recorded before `before` that are not the newest of their group (the
+       * tenant-wide marks, or one person's), oldest first, and returns how
+       * many. `accessFence` reads only each group's newest mark at or above
+       * a position, so no reader's result changes at any position; the
+       * database refuses to delete the newest of a group (migration 090).
+       * One statement.
+       */
+      async pruneAccessMarks({ before, limit }) {
+        tx.write();
+        if (
+          !(before instanceof Date) ||
+          !Number.isFinite(+before) ||
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > 1000
+        )
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query(
+            "DELETE FROM access_marks WHERE id IN(SELECT id FROM (SELECT id,clock_sequence,recorded_at,row_number() OVER (PARTITION BY subject_id ORDER BY clock_sequence DESC,id DESC) AS place FROM access_marks) r WHERE r.place>1 AND r.recorded_at<$1 ORDER BY r.clock_sequence,r.id LIMIT $2)",
+            [before, limit],
+          )
+        ).rowCount;
+      },
+      /**
+       * DG-339 (owner decision 2026-11-12): records release `version` as
+       * announced and, only when this call added the record, writes one
+       * payload-free `release.available` event (no resource; it reaches every
+       * signed-in reader). Returns whether it announced. A replica starting
+       * the same version at the same time waits on the primary key and then
+       * adds nothing; a restart of an announced version adds nothing
+       * (migration 091).
+       */
+      async announceRelease({ version }) {
+        tx.write();
+        if (
+          typeof version !== "string" ||
+          !/^[a-zA-Z0-9._+-]{1,128}$/.test(version)
+        )
+          throw new StoreError("invalid-input");
+        const added = (
+          await tx.query(
+            "INSERT INTO release_announcements(version) VALUES($1) ON CONFLICT (version) DO NOTHING",
+            [version],
+          )
+        ).rowCount;
+        if (added !== 1) return false;
+        tx.enqueue({
+          type: "release.available",
+          resourceId: null,
+          requestId: `release-${randomUUID()}`,
+        });
+        return true;
+      },
+      /**
+       * DG-338: the last sequence the event clock handed out, as a decimal
+       * string. Every event at or below it is committed: the clock row is
+       * locked from its update to the commit of the events it numbered, so
+       * sequences commit in order.
+       */
+      async head() {
+        const value = (
+          await tx.query(
+            "SELECT sequence::text AS sequence FROM event_clock WHERE singleton=true",
+          )
+        ).rows[0]?.sequence;
+        if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value))
+          throw new StoreError("store-unavailable");
+        return value;
+      },
+    },
+    assets: {
+      async createValidated({
+        objectKey,
+        contentHash,
+        byteLength,
+        contentType,
+      }) {
+        tx.write();
+        return row(
+          (
+            await tx.query(
+              "INSERT INTO asset_objects(id,object_key,content_hash,byte_length,content_type,status) VALUES($1,$2,$3,$4,$5,'validated') RETURNING *",
+              [randomUUID(), objectKey, contentHash, byteLength, contentType],
+            )
+          ).rows[0],
+        );
+      },
+      async get(id) {
+        return requireRow(
+          (await tx.query("SELECT * FROM asset_objects WHERE id=$1", [id]))
+            .rows[0],
+        );
+      },
+      async linkRevision(revisionId, assetId) {
+        tx.write();
+        await tx.query(
+          "INSERT INTO revision_assets(revision_id,asset_id) VALUES($1,$2)",
+          [revisionId, assetId],
+        );
+      },
+    },
+    idempotency: {
+      async lockOnly(identity) {
+        const values = idempotencyIdentity(identity);
+        tx.write();
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          JSON.stringify(values),
+        ]);
+      },
+      async getBounded({ ...identity }) {
+        const cap = metadataAllowance(identity.maxBytes),
+          values = idempotencyIdentity(identity);
+        const size = (
+          await tx.query(
+            "SELECT octet_length(canonical_catalog_json(result))::bigint AS result_bytes,octet_length(canonical_catalog_json(jsonb_build_object('fingerprint',fingerprint,'result',result)))::bigint AS bytes FROM idempotency_results WHERE tenant_id=$1 AND actor_id=$2 AND operation=$3 AND key=$4",
+            values,
+          )
+        ).rows[0];
+        if (!size) return { record: null, metadataBytes: "0" };
+        if (
+          BigInt(size.result_bytes) > BigInt(REVIEW_RESULT_MAX_BYTES) ||
+          BigInt(size.bytes) > cap
+        )
+          throw new StoreError("capacity-exceeded");
+        const record = (
+          await tx.query(
+            "SELECT fingerprint,result FROM idempotency_results WHERE tenant_id=$1 AND actor_id=$2 AND operation=$3 AND key=$4 AND octet_length(canonical_catalog_json(result))<=$5 AND octet_length(canonical_catalog_json(jsonb_build_object('fingerprint',fingerprint,'result',result)))<=$6",
+            [...values, REVIEW_RESULT_MAX_BYTES, cap.toString()],
+          )
+        ).rows[0];
+        if (!record || !/^sha256:[a-f0-9]{64}$/.test(record.fingerprint))
+          throw new StoreError("unavailable");
+        try {
+          IDEMPOTENT_RESULTS[identity.operation](record.result);
+        } catch (cause) {
+          throw new StoreError("unavailable", { cause });
+        }
+        return { record, metadataBytes: String(size.bytes) };
+      },
+      async putBounded({ ...input }) {
+        idempotencyIdentity(input);
+        IDEMPOTENT_RESULTS[input.operation](input.result);
+        const bytes = Buffer.byteLength(
+          canonicalMetadata({
+            fingerprint: input.fingerprint,
+            result: input.result,
+          }),
+        );
+        if (
+          !/^sha256:[a-f0-9]{64}$/.test(input.fingerprint) ||
+          BigInt(bytes) > metadataAllowance(input.maxBytes)
+        )
+          throw new StoreError("capacity-exceeded");
+        await tx.idempotency.put(input);
+        return { metadataBytes: String(bytes) };
+      },
+      async lock({ tenantId, actorId, operation, key }) {
+        tx.write();
+        await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          JSON.stringify([tenantId, actorId, operation, key]),
+        ]);
+        return tx.idempotency.get({ tenantId, actorId, operation, key });
+      },
+      async get({ tenantId, actorId, operation, key }) {
+        return row(
+          (
+            await tx.query(
+              "SELECT * FROM idempotency_results WHERE tenant_id=$1 AND actor_id=$2 AND operation=$3 AND key=$4",
+              [tenantId, actorId, operation, key],
+            )
+          ).rows[0],
+        );
+      },
+      async put({ tenantId, actorId, operation, key, fingerprint, result }) {
+        tx.write();
+        await tx.query(
+          "INSERT INTO idempotency_results(tenant_id,actor_id,operation,key,fingerprint,result) VALUES($1,$2,$3,$4,$5,$6::jsonb)",
+          [
+            tenantId,
+            actorId,
+            operation,
+            key,
+            fingerprint,
+            JSON.stringify(result),
+          ],
+        );
+      },
+    },
+    proposals: {
+      /**
+       * Whether approving proposal `id` may register a catalog slot
+       * (DG-129): a proposal into a folder of a catalog entry. It picks the
+       * approval's policy lock only; false for an unknown proposal.
+       */
+      async registersCatalog(id) {
+        requireUuid(id);
+        return (
+          (
+            await tx.query(
+              "SELECT 1 FROM proposals p JOIN documents d ON d.id=p.submitted_document_id WHERE p.id=$1 AND p.target_document_id IS NULL AND d.kind='catalog-entry'",
+              [id],
+            )
+          ).rows.length === 1
+        );
+      },
+      async lockId(id) {
+        requireUuid(id);
+        tx.write();
+        requireRow(
+          (
+            await tx.query("SELECT id FROM proposals WHERE id=$1 FOR UPDATE", [
+              id,
+            ])
+          ).rows[0],
+        );
+      },
+      async decide({
+        id,
+        expectedVersion,
+        decision,
+        actorId,
+        decisionAt,
+        comment,
+        createdDocumentId = null,
+        createdRevisionId = null,
+        approvedRevisionId = null,
+        audit,
+      }) {
+        requireUuid(id);
+        requireUuid(actorId);
+        // DG-181 (decision 4): a document approval may publish a revision of
+        // the target the approval appended, naming the Public copies of the
+        // parts a folder publication made, instead of the submitted one.
+        if (approvedRevisionId !== null) requireUuid(approvedRevisionId);
+        // A folder proposal's approval records the document it created.
+        if ((createdDocumentId === null) !== (createdRevisionId === null))
+          throw new StoreError("invalid-input");
+        if (createdDocumentId !== null)
+          [createdDocumentId, createdRevisionId].forEach(requireUuid);
+        validateMetadata(comment, 4000, 16000);
+        const status = {
+          "request-changes": "changes-requested",
+          reject: "rejected",
+          withdraw: "withdrawn",
+          approve: "approved",
+        }[decision];
+        if (
+          !status ||
+          !Number.isFinite(decisionAt) ||
+          audit?.actorId !== actorId ||
+          (createdDocumentId !== null && status !== "approved") ||
+          (approvedRevisionId !== null &&
+            (status !== "approved" || createdDocumentId !== null))
+        )
+          throw new StoreError("invalid-input");
+        tx.write();
+        // Only a folder approval names the created columns, so any other
+        // decision is the statement of schemas before migration 021 (the
+        // upgrade suites decide legacy proposals on such a schema).
+        const created =
+          createdDocumentId === null
+            ? []
+            : [createdDocumentId, createdRevisionId];
+        const approved =
+          approvedRevisionId === null ? [] : [approvedRevisionId];
+        const updated = (
+          await tx.query(
+            `UPDATE proposals SET status=$3,decision_actor_id=$4,decision_at=$5,decision_comment=$6${created.length ? ",created_document_id=$7,created_revision_id=$8" : ""}${approved.length ? ",approved_revision_id=$7" : ""},version=version+1 WHERE id=$1 AND version=$2 AND status='submitted' RETURNING id,version`,
+            [
+              id,
+              expectedVersion,
+              status,
+              actorId,
+              new Date(decisionAt),
+              comment,
+              ...created,
+              ...approved,
+            ],
+          )
+        ).rows[0];
+        if (!updated) throw new StoreError("precondition-failed");
+        const value = row(updated);
+        await tx.audit.append({
+          ...audit,
+          resourceId: id,
+          resourceVersion: value.version,
+        });
+        return value;
+      },
+      async get(id, { lock = false } = {}) {
+        if (lock) tx.write();
+        const value = requireRow(
+          (
+            await tx.query(
+              `SELECT * FROM proposals WHERE id=$1${lock ? " FOR UPDATE" : ""}`,
+              [id],
+            )
+          ).rows[0],
+        );
+        const metadata = requireRow(
+          (
+            await tx.query(
+              "SELECT * FROM proposal_display_metadata WHERE proposal_id=$1",
+              [id],
+            )
+          ).rows[0],
+        );
+        value.displayMetadata = {
+          status: metadata.status,
+          title: metadata.submittedTitle,
+          kind: metadata.submittedKind,
+          summary: metadata.submissionSummary,
+        };
+        return value;
+      },
+      /**
+       * DG-315: the revision of `sourceDocumentId` that the latest
+       * publication of `publicDocumentId` approved from it (a proposal from
+       * the one to the other, or the folder proposal that created it), or
+       * null when none did.
+       */
+      async lastReceived(sourceDocumentId, publicDocumentId) {
+        requireUuid(sourceDocumentId);
+        requireUuid(publicDocumentId);
+        return (
+          (
+            await tx.query(
+              "SELECT p.submitted_revision_id FROM publications pub JOIN proposals p ON p.id=pub.proposal_id WHERE pub.document_id=$2 AND p.submitted_document_id=$1 ORDER BY pub.number DESC LIMIT 1",
+              [sourceDocumentId, publicDocumentId],
+            )
+          ).rows[0]?.submitted_revision_id ?? null
+        );
+      },
+      /**
+       * DG-315: whether `basePublicationId` is a publication of
+       * `publicDocumentId` and every later publication of it was made by a
+       * proposal submitted from `sourceDocumentId` (so that document's head,
+       * written on top of everything it delivered, carries all of them).
+       */
+      async deliveredSince(
+        sourceDocumentId,
+        publicDocumentId,
+        basePublicationId,
+      ) {
+        requireUuid(sourceDocumentId);
+        requireUuid(publicDocumentId);
+        requireUuid(basePublicationId);
+        return (
+          (
+            await tx.query(
+              "SELECT EXISTS(SELECT 1 FROM publications WHERE id=$3 AND document_id=$2) AND NOT EXISTS(SELECT 1 FROM publications later JOIN publications b ON b.id=$3 LEFT JOIN proposals p ON p.id=later.proposal_id WHERE later.document_id=$2 AND later.number>b.number AND p.submitted_document_id IS DISTINCT FROM $1) AS ok",
+              [sourceDocumentId, publicDocumentId, basePublicationId],
+            )
+          ).rows[0]?.ok === true
+        );
+      },
+      async insert({
+        targetDocumentId = null,
+        targetFolderId = null,
+        submittedDocumentId,
+        submittedRevisionId,
+        expectedPublicationId = null,
+        authorId,
+        tenantId,
+        submittedTitle,
+        submittedKind,
+        submissionSummary,
+        audit,
+      }) {
+        // Exactly one target: a shared document, or a folder (DG-128).
+        if ((targetDocumentId === null) === (targetFolderId === null))
+          throw new StoreError("invalid-input");
+        tx.write();
+        const id = randomUUID();
+        // Only the target that is set is named; the other stays NULL. A
+        // document proposal is thus the statement of schemas before migration
+        // 021 (the upgrade suites seed legacy proposals on such a schema).
+        const targetColumn =
+          targetFolderId === null ? "target_document_id" : "target_folder_id";
+        const value = row(
+          (
+            await tx.query(
+              `INSERT INTO proposals(id,${targetColumn},submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment) VALUES($1,$2,$3,$4,$5,$6,'submitted',$7) RETURNING *`,
+              [
+                id,
+                targetDocumentId ?? targetFolderId,
+                submittedDocumentId,
+                submittedRevisionId,
+                expectedPublicationId,
+                authorId,
+                "",
+              ],
+            )
+          ).rows[0],
+        );
+        validateMetadata(submittedTitle, 512, 2048, true);
+        validateMetadata(submissionSummary, 4000, 16000);
+        await tx.query(
+          "INSERT INTO proposal_display_metadata(proposal_id,tenant_id,status,submitted_title,submitted_kind,submission_summary) VALUES($1,$2,'recorded',$3,$4,$5)",
+          [id, tenantId, submittedTitle, submittedKind, submissionSummary],
+        );
+        await tx.audit.append({
+          ...audit,
+          resourceId: id,
+          resourceVersion: value.version,
+        });
+        tx.outbox.enqueue({
+          type: "document.changed",
+          resourceId: targetDocumentId ?? submittedDocumentId,
+          requestId: audit.requestId,
+        });
+        value.displayMetadata = {
+          status: "recorded",
+          title: submittedTitle,
+          kind: submittedKind,
+          summary: submissionSummary,
+        };
+        return value;
+      },
+    },
+    publications: {
+      async nextNumber({ documentId }) {
+        requireUuid(documentId);
+        const result = (
+          await tx.query(
+            "SELECT number FROM publications WHERE document_id=$1 ORDER BY number DESC LIMIT 1",
+            [documentId],
+          )
+        ).rows[0];
+        const next = BigInt(result?.number ?? 0) + 1n;
+        if (next > BigInt(Number.MAX_SAFE_INTEGER))
+          throw new StoreError("capacity-exceeded");
+        return next.toString();
+      },
+      async get(id) {
+        const value = requireRow(
+          (await tx.query("SELECT * FROM publications WHERE id=$1", [id]))
+            .rows[0],
+        );
+        const metadata = requireRow(
+          (
+            await tx.query(
+              "SELECT m.*,r.submission_summary FROM publication_display_metadata m JOIN proposal_display_metadata r ON r.proposal_id=m.source_reviewed_proposal_id WHERE publication_id=$1",
+              [id],
+            )
+          ).rows[0],
+        );
+        value.displayMetadata = {
+          status: metadata.status,
+          title: metadata.title,
+          kind: metadata.kind,
+          summary: metadata.submissionSummary,
+        };
+        value.manifest = await tx.catalogs.manifest(value.revisionId);
+        value.dependencies = await tx.dependencies.list(value.revisionId);
+        return value;
+      },
+      async insert({
+        tenantId,
+        documentId,
+        number,
+        revisionDocumentId,
+        revisionId,
+        proposalId,
+        authorId,
+        approverId,
+        rendererVersion,
+        artifactAssetId = null,
+        boundedReturn = false,
+        audit,
+      }) {
+        tx.write();
+        // DG-339: a folder reader reads a head only once it is published,
+        // so a publication can widen access outside the policy epoch; the
+        // change stream withholds every earlier event from every reader.
+        tx.markAccess();
+        const id = randomUUID();
+        await tx.query(
+          "INSERT INTO publications(id,document_id,number,revision_document_id,revision_id,proposal_id,author_id,approver_id,renderer_version,artifact_asset_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
+          [
+            id,
+            documentId,
+            number,
+            revisionDocumentId,
+            revisionId,
+            proposalId,
+            authorId,
+            approverId,
+            rendererVersion,
+            artifactAssetId,
+          ],
+        );
+        await tx.query(
+          "INSERT INTO publication_dependencies(publication_id,reference,kind,document_id,revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id) SELECT $1,reference,kind,document_id,dependency_revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id FROM revision_dependencies WHERE revision_id=$2",
+          [id, revisionId],
+        );
+        const captured = await tx.query(
+          "INSERT INTO publication_display_metadata(publication_id,tenant_id,source_reviewed_proposal_id,status,title,kind) SELECT $1,$2,proposal_id,'recorded',submitted_title,submitted_kind FROM proposal_display_metadata WHERE proposal_id=$3 AND tenant_id=$2 AND status='recorded' RETURNING publication_id",
+          [id, tenantId, proposalId],
+        );
+        if (captured.rowCount !== 1) throw new StoreError("invalid-input");
+        await tx.audit.append({ ...audit, resourceId: id });
+        tx.outbox.enqueue({
+          type: "publication.created",
+          resourceId: documentId,
+          requestId: audit.requestId,
+        });
+        return boundedReturn ? { id } : tx.publications.get(id);
+      },
+    },
+  };
+}

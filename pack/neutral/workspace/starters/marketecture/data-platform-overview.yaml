@@ -1,0 +1,64 @@
+# starter-label: Data platform overview
+# starter-summary: Analytics, AI and foundational services as stacked bands, with a connectivity strip of sources and targets.
+diagram: "2"
+kind: marketecture
+title: Data platform overview
+description: Three layers of capabilities, with the sources it reads and the targets it delivers to.
+regions:
+  - id: analytics
+    type: grid
+    title: Analytics
+    columns: 5
+    children:
+      - { label: Dashboards, icon: lucide/layout-dashboard }
+      - { label: Visual discovery, icon: lucide/search }
+      - { label: Advanced analytics, icon: lucide/flask-conical }
+      - { label: Reporting, icon: lucide/file-text }
+      - { label: Embedded analytics, icon: lucide/app-window }
+      - { label: AI assistants, icon: lucide/bot }
+      - { label: Natural language query, icon: lucide/message-square }
+      - { label: Alerting, icon: lucide/bell }
+      - { label: Automation, icon: lucide/zap }
+      - { label: Mobile, icon: lucide/smartphone }
+  - id: foundational
+    type: grid
+    title: Foundational services
+    columns: 5
+    children:
+      - { label: Query engine, icon: lucide/cpu }
+      - { label: AI services, icon: lucide/sparkles }
+      - { label: Catalog and lineage, icon: lucide/book-open }
+      - { label: Governance and security, icon: lucide/shield }
+      - { label: Orchestration, icon: lucide/workflow }
+  - id: connectivity
+    type: panel
+    title: Universal connectivity
+    children:
+      - id: endpoints
+        type: stack
+        gap: 12
+        children:
+          - id: sources
+            type: band
+            title: Sources
+            justify: between
+            children:
+              - { ref: catalog/connectivity/sources/rdbms, size: chip }
+              - { ref: catalog/connectivity/sources/data-warehouse, size: chip }
+              - { ref: catalog/connectivity/sources/data-lake, size: chip }
+              - { ref: catalog/connectivity/sources/sap, size: chip }
+              - { ref: catalog/connectivity/sources/saas, size: chip }
+              - { ref: catalog/connectivity/sources/mainframe, size: chip }
+              - { ref: catalog/connectivity/sources/stream, size: chip }
+              - { ref: catalog/connectivity/sources/files, size: chip }
+          - id: targets
+            type: band
+            title: Targets
+            justify: between
+            children:
+              - { ref: catalog/connectivity/targets/database, size: chip }
+              - { ref: catalog/connectivity/targets/warehouse, size: chip }
+              - { ref: catalog/connectivity/targets/lakehouse, size: chip }
+              - { ref: catalog/connectivity/targets/iceberg, size: chip }
+              - { ref: catalog/connectivity/targets/streaming, size: chip }
+              - { ref: catalog/connectivity/targets/vector, size: chip }

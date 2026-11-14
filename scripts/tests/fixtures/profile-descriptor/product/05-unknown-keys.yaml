@@ -1,0 +1,10 @@
+name: Unknown Keys
+slug: unknown-keys
+owner: someone
+defaults:
+  icon: ws/00000001-0000-4000-8000-000000000000
+  logo: ws/00000002-0000-4000-8000-000000000000
+people:
+  specialist:
+    - subject: 12bc0000-0000-4000-8000-000000000002
+      role: lead

@@ -1,0 +1,448 @@
+import { randomUUID } from "node:crypto";
+import { defineRoutes } from "./table.mjs";
+import { logSafely } from "../http.mjs";
+import {
+  TransportError,
+  clearedSessionCookies,
+  managedCookies,
+  publicError,
+  singleHeader,
+} from "./transport.mjs";
+import { UUID, invalid, parseQuery } from "./domain.mjs";
+import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { RenderJobError } from "../render-jobs.mjs";
+import { exportRecordError } from "./export-records.mjs";
+import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
+import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
+
+/**
+ * DG-226 milestones 3 and 5 (server/managed/story-exports.mjs):
+ *
+ * - `POST /api/v1/stories/{documentId}/pdf` (createStoryPdf) with exactly
+ *   `{acknowledgeUngoverned: true}` → 200 `application/pdf`, the default
+ *   route of the story's current publication, sent only after its export
+ *   record is written (`X-Atlas-Export-Record` names it). Browser session
+ *   only: the session cookie (401), exact Origin plus the session-bound
+ *   `X-CSRF-Token` (403), identity recheck, canonical UUID path parameter
+ *   and an empty query (400), JSON body (400/413).
+ * - `GET /api/v1/stories/{documentId}/thumbnail?scene=<key>&width=<px>[&revision=<id>]`
+ *   (getStoryThumbnail) → 200 `image/png`, one scene's page, the placeholder
+ *   page for a scene the caller may not read. Session cookie only. Without
+ *   `revision` the story's current publication; with it (a revision id of the
+ *   story, lowercase canonical UUID, the head draft by its own id as the
+ *   history lists it) that revision, for a caller who may read it through
+ *   the revision read, else the same 404 as an unknown story.
+ *
+ * - `GET /api/v1/stories/{documentId}/render-image?token=<link token>`
+ *   (getStoryRenderImage, DG-227 story_render) → 200 `image/png`, one slide
+ *   of the kept render a story_render call drew, for the person it was drawn
+ *   for (story-render-images.mjs `serve`). Exactly one credential: the
+ *   session cookie, or (owner decision 2026-11-07, the one /api route that
+ *   takes it) one `Authorization: Bearer <personal API key>` checked by the
+ *   same authentication as /mcp (`dependencies.renderImageKeys`: the MCP
+ *   adapter's authenticate, actor check, Origin rule and per-key, per-person
+ *   and process limiter, each key request one token). Both together are 400;
+ *   a missing, malformed, unknown, expired or revoked key is 401 with
+ *   `WWW-Authenticate: Bearer realm="atlas"`, like /mcp; a key request with
+ *   an Origin header is 403 (no CORS, so no web page can send a key). The
+ *   token is bound to the person, not the credential, so a link an MCP call
+ *   minted opens with that person's key or browser session alike. Any
+ *   refusal of the token, the read or the kept render is the same 404
+ *   `not-found`.
+ *
+ * All three answer `Cache-Control: no-store`. Without the render service
+ * (`dependencies.storyExports` absent or unconfigured, so no
+ * `dependencies.storyRenderImages` either) all three are 503
+ * `render-unavailable`; web readiness never waits for it. A retryable
+ * render failure carries `Retry-After`.
+ */
+const RETRY_AFTER_SECONDS = 5;
+const MAX_BODY_BYTES = 1024;
+const SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
+
+const anonymous = () =>
+  new TransportError(
+    401,
+    "authentication-required",
+    "Authentication is required.",
+  );
+const serviceUnavailable = () =>
+  new TransportError(
+    503,
+    "service-unavailable",
+    "Managed services are unavailable.",
+  );
+const renderUnavailable = () =>
+  new TransportError(
+    503,
+    "render-unavailable",
+    "The render service is unavailable.",
+  );
+
+/** Public text of each render job code; nothing from the service is echoed. */
+const RENDER_MESSAGES = Object.freeze({
+  "not-found": [404, "not-found", "Not found."],
+  "invalid-request": [400, "invalid-request", "Invalid request."],
+  "validation-failed": [422, "validation-failed", "Content failed validation."],
+  "capacity-exceeded": [
+    429,
+    "capacity-exceeded",
+    "Request limit was exceeded.",
+  ],
+  "render-scope-too-large": [
+    413,
+    "render-scope-too-large",
+    "The story reads too many parts to render in one job.",
+  ],
+  "too-many-pages": [
+    422,
+    "too-many-pages",
+    "The story has too many pages to draw.",
+  ],
+  "render-too-many-pages": [
+    422,
+    "too-many-pages",
+    "The story has too many pages to draw.",
+  ],
+  "render-no-pages": [422, "render-no-pages", "The story drew no pages."],
+  "render-too-large": [
+    422,
+    "render-too-large",
+    "The rendered file is too large.",
+  ],
+  "render-unavailable": [
+    503,
+    "render-unavailable",
+    "The render service is unavailable.",
+  ],
+  "render-timeout": [503, "render-timeout", "The render took too long."],
+  "render-cancelled": [
+    503,
+    "render-unavailable",
+    "The render service is unavailable.",
+  ],
+});
+
+/** A render job error as the public error; a retryable one sets Retry-After. */
+export function storyExportError(error, res) {
+  if (error instanceof RenderJobError) {
+    const known = RENDER_MESSAGES[error.code];
+    const [status, code, message] = known ?? [
+      error.status === 422 ? 422 : 500,
+      "render-failed",
+      "The story could not be rendered.",
+    ];
+    if (error.retryable && res && !res.headersSent)
+      res.setHeader("Retry-After", String(RETRY_AFTER_SECONDS));
+    return new TransportError(status, code, message, { cause: error });
+  }
+  return exportRecordError(error);
+}
+
+const usable = (exports) =>
+  exports?.configured === true &&
+  typeof exports.pdf === "function" &&
+  typeof exports.thumbnail === "function";
+
+/** POST /api/v1/stories/{documentId}/pdf (createStoryPdf) → application/pdf. */
+async function createStoryPdf({
+  req,
+  res,
+  params = {},
+  dependencies,
+  requestId,
+  bodyLimit,
+  logger,
+}) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity;
+  if (
+    typeof identity?.authenticate !== "function" ||
+    typeof identity?.authenticateUnsafe !== "function" ||
+    !Number.isSafeInteger(bodyLimit)
+  )
+    throw serviceUnavailable();
+  try {
+    const actor = await identity.authenticateUnsafe({
+      origin: singleHeader(req, "origin"),
+      sessionToken: cookies.session,
+      csrfToken: singleHeader(req, "x-csrf-token"),
+    });
+    if (!UUID.test(params.documentId ?? "")) throw invalid();
+    parseQuery(req.url);
+    if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+    if (singleHeader(req, "if-match") !== undefined) throw invalid();
+    requireJsonContentType(req);
+    const input = await readJsonBody(req, bodyLimit);
+    if (
+      input === null ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.keys(input).length !== 1 ||
+      input.acknowledgeUngoverned !== true
+    )
+      throw invalid();
+    const exports = dependencies.storyExports;
+    if (!usable(exports)) throw renderUnavailable();
+    const auditRequestId = randomUUID();
+    const result = await exports.pdf({
+      actor,
+      storyId: params.documentId.toLowerCase(),
+      requestId: auditRequestId,
+    });
+    if (logger)
+      logSafely(logger, {
+        event: "command-audited",
+        requestId,
+        auditRequestId,
+      });
+    res.writeHead(200, {
+      "Content-Type": "application/pdf",
+      "Content-Length": String(result.pdf.length),
+      "Content-Disposition": `attachment; filename="${result.filename}"`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+      "X-Atlas-Export-Record": result.record.id,
+    });
+    res.end(result.pdf);
+  } catch (error) {
+    const mapped = storyExportError(error, res);
+    // As everywhere: clear cookies only after a definitive 401.
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
+const width = (value) => {
+  if (!/^[1-9][0-9]{2,3}$/.test(value)) throw invalid();
+  const number = Number(value);
+  if (number < 320 || number > 960) throw invalid();
+  return number;
+};
+const scene = (value) => {
+  if (!SCENE_KEY.test(value)) throw invalid();
+  return value;
+};
+const revision = (value) => {
+  if (!UUID.test(value)) throw invalid();
+  return value;
+};
+
+/** GET /api/v1/stories/{documentId}/thumbnail (getStoryThumbnail) → image/png. */
+async function getStoryThumbnail({ req, res, params = {}, dependencies }) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity;
+  if (typeof identity?.authenticate !== "function") throw serviceUnavailable();
+  try {
+    const actor = await identity.authenticate({
+      sessionToken: cookies.session,
+    });
+    if (!UUID.test(params.documentId ?? "")) throw invalid();
+    const query = parseQuery(req.url, { scene, width, revision }, ["scene"]);
+    const exports = dependencies.storyExports;
+    if (!usable(exports)) throw renderUnavailable();
+    const page = await exports.thumbnail({
+      actor,
+      storyId: params.documentId.toLowerCase(),
+      scene: query.scene,
+      ...(query.width === undefined ? {} : { width: query.width }),
+      ...(query.revision === undefined ? {} : { revisionId: query.revision }),
+    });
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Content-Length": String(page.png.length),
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Disposition": 'inline; filename="scene.png"',
+      "Cache-Control": "no-store",
+    });
+    res.end(req.method === "HEAD" ? undefined : page.png);
+  } catch (error) {
+    const mapped = storyExportError(error, res);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
+/** The link token as given; the service refuses a bad one with the uniform 404. */
+const linkToken = (value) => value;
+
+const KEY_CHALLENGE = 'Bearer realm="atlas"';
+const combinedCredentials = () =>
+  new TransportError(
+    400,
+    "invalid-request",
+    "Send either a session or one API key, not both.",
+  );
+const keyOriginRefused = () =>
+  new TransportError(403, "csrf-invalid", "Request verification failed.");
+const keyLimited = (res, refusal) => {
+  res.setHeader("Retry-After", String(refusal.retryAfterSeconds));
+  return new TransportError(
+    429,
+    "capacity-exceeded",
+    "Request limit was exceeded.",
+  );
+};
+
+const keysUsable = (keys) =>
+  typeof keys?.authenticate === "function" &&
+  typeof keys.actorShaped === "function" &&
+  typeof keys.originAllowed === "function" &&
+  typeof keys.limiter?.check === "function";
+
+/**
+ * The person behind a render-image request's one credential (see the module
+ * comment). `held` collects every limiter slot a key request took; the
+ * caller releases them once the response is written.
+ */
+async function renderImageActor({ req, res, dependencies, requestId, held }) {
+  const cookies = managedCookies(req);
+  if (req.headersDistinct?.authorization === undefined) {
+    if (!cookies.session) throw anonymous();
+    const identity = dependencies?.identity;
+    if (typeof identity?.authenticate !== "function")
+      throw serviceUnavailable();
+    try {
+      return await identity.authenticate({ sessionToken: cookies.session });
+    } catch (error) {
+      const mapped = storyExportError(error, res);
+      if (publicError(mapped).status === 401)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      throw mapped;
+    }
+  }
+  if (
+    cookies.session !== undefined ||
+    cookies.csrf !== undefined ||
+    cookies.login !== undefined
+  )
+    throw combinedCredentials();
+  const challenge = () => {
+    res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+    return anonymous();
+  };
+  const secret = bearerSecret(req);
+  const keys = dependencies?.renderImageKeys;
+  // Without hosted MCP no key is accepted anywhere: the same 401.
+  if (secret === null || !keysUsable(keys)) throw challenge();
+  if (!keys.originAllowed(req)) throw keyOriginRefused();
+  const limiter = keys.limiter;
+  const key = credentialKey(secret);
+  const before = limiter.check(key);
+  if (!before.allowed) throw keyLimited(res, before);
+  if (before.release) held.push(before.release);
+  // A key without a bucket needs one of the few authentication slots first.
+  const authenticating = before.known ? null : limiter.authentication();
+  if (!before.known && !authenticating) {
+    res.setHeader("Retry-After", String(SLOT_RETRY_SECONDS));
+    throw serviceUnavailable();
+  }
+  let actor;
+  try {
+    actor = await keys.authenticate(secret, { requestId });
+  } catch (error) {
+    if (publicError(error).status === 401) throw challenge();
+    throw serviceUnavailable();
+  } finally {
+    authenticating?.();
+  }
+  if (!keys.actorShaped(actor)) throw serviceUnavailable();
+  if (!before.known) {
+    const after = limiter.admit(key);
+    if (!after.allowed) throw keyLimited(res, after);
+    held.push(after.release);
+  }
+  for (const take of [
+    () => limiter.person(actor.id),
+    () => limiter.process(),
+  ]) {
+    const slot = take();
+    if (!slot.allowed) throw keyLimited(res, slot);
+    held.push(slot.release);
+  }
+  return actor;
+}
+
+/** GET /api/v1/stories/{documentId}/render-image (getStoryRenderImage) → image/png. */
+async function getStoryRenderImage(context) {
+  const held = [];
+  try {
+    return await serveStoryRenderImage(context, held);
+  } finally {
+    for (const release of held) release();
+  }
+}
+
+async function serveStoryRenderImage(
+  { req, res, params = {}, dependencies, requestId },
+  held,
+) {
+  const actor = await renderImageActor({
+    req,
+    res,
+    dependencies,
+    requestId,
+    held,
+  });
+  try {
+    if (!UUID.test(params.documentId ?? "")) throw invalid();
+    const query = parseQuery(req.url, { token: linkToken }, ["token"]);
+    const images = dependencies.storyRenderImages;
+    if (typeof images?.serve !== "function") throw renderUnavailable();
+    const page = await images.serve({
+      actor,
+      storyId: params.documentId.toLowerCase(),
+      token: query.token,
+    });
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Content-Length": String(page.png.length),
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Disposition": 'inline; filename="slide.png"',
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    });
+    res.end(req.method === "HEAD" ? undefined : page.png);
+  } catch (error) {
+    // A credential that ended during the read is answered like admission's
+    // 401: cleared session cookies for a session, the /mcp challenge for a key.
+    const mapped = storyExportError(error, res);
+    if (publicError(mapped).status === 401 && !res.headersSent) {
+      if (req.headersDistinct?.authorization === undefined)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      else res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+    }
+    throw mapped;
+  }
+}
+
+/** DG-226 fragment; mounted through `routes/index.mjs`. */
+export const storyExportRoutes = defineRoutes([
+  {
+    name: "stories-pdf",
+    method: "POST",
+    path: "/api/v1/stories/{documentId}/pdf",
+    maxBodyBytes: MAX_BODY_BYTES,
+    handler: createStoryPdf,
+  },
+  {
+    name: "stories-thumbnail",
+    method: "GET",
+    path: "/api/v1/stories/{documentId}/thumbnail",
+    handler: getStoryThumbnail,
+  },
+  {
+    name: "stories-render-image",
+    method: "GET",
+    path: "/api/v1/stories/{documentId}/render-image",
+    handler: getStoryRenderImage,
+  },
+]);

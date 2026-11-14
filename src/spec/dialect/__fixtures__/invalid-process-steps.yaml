@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+diagram: "2"
+kind: process
+steps:
+  - { id: a, type: decison, title: Typo in the type }
+  - { id: b, title: A task, gateway: parallel }
+  - { id: c, title: A task, expand: true }
+  - { id: d, title: A task, at: b }
+  - { id: e, type: subprocess, title: No diagram, expand: true }
+  - { id: f, title: A task, ref: ws/starters/process/approval }
+  - { id: g, type: annotation, title: Note, at: [b, ghost] }
+  - { id: h, type: annotation, title: Note on a note, at: g }
+  - { id: i, title: Bad icon, icon: lucide/sever }
+  - { id: j, title: Lanes undeclared, lane: sales }
+next:
+  - b -> c
+  - c -> f
+# expect: not-in-enum @ 5:20
+# expect: bad-step @ 6:29
+# expect: bad-step @ 7:29
+# expect: bad-step @ 8:29
+# expect: bad-step @ 9:51
+# expect: bad-step @ 10:29
+# expect: unknown-endpoint @ 11:53
+# expect: bad-annotation @ 12:59
+# expect: unknown-icon @ 13:37
+# expect: unknown-lane @ 14:45
+# expect-suggestion: not-in-enum @ 5:20 = decision
+# expect-suggestion: unknown-icon @ 13:37 = lucide/server

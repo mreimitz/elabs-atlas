@@ -1,0 +1,236 @@
+/**
+ * DG-293 S5: the connection panel, shown in the studio's scene tab while an edge is selected.
+ * Edits a connection's kind (Continue, Explore, Go to) and its label. An Explore connection needs
+ * a label: choosing Explore on a connection without one keeps the choice as a draft, says why in
+ * plain words, and writes the kind and the label together once the label is there. A line that
+ * only shows the route's order (a route-only transition) is explained, not edited.
+ *
+ * `connectionPanel` is the panel on its own; `withConnectionPanel(base)` is the scene tab that
+ * shows this editor for an edge and the base panel (the scene panel) for anything else.
+ */
+import {
+  Button,
+  cn,
+  Input,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+} from "@elabs-ai/components-ui";
+import { useId, useState, type FormEvent } from "react";
+import type { StudioContext, StudioPanel } from "./extensions";
+import {
+  CONNECTION_LABELS,
+  connectionPlan,
+  connectionView,
+  isRouteTransition,
+  labelProblem,
+  MEANINGS,
+  meaningName,
+  type ConnectionView,
+} from "./route-model";
+import { lockProps } from "./studio-model";
+import type { StoryMeaning } from "../../server/managed/story-envelope.mjs";
+
+const HINTS: Record<StoryMeaning, string> = {
+  continue: CONNECTION_LABELS.continueHint,
+  explore: CONNECTION_LABELS.exploreHint,
+  goto: CONNECTION_LABELS.gotoHint,
+};
+
+export function ConnectionPanel({ context }: { context: StudioContext }) {
+  const view = connectionView(context.model, context.selection);
+  if (view)
+    return (
+      <ConnectionEditor
+        key={view.connection.id}
+        context={context}
+        view={view}
+      />
+    );
+  return (
+    <p className="text-meta text-muted-foreground" data-slot="connection-none">
+      {isRouteTransition(context.selection)
+        ? CONNECTION_LABELS.routeTransition
+        : CONNECTION_LABELS.none}
+    </p>
+  );
+}
+
+function ConnectionEditor({
+  context,
+  view,
+}: {
+  context: StudioContext;
+  view: ConnectionView;
+}) {
+  const { connection } = view;
+  const editable = context.editable;
+  // The kind and label being edited; they differ from the story only while a draft is open.
+  const [meaning, setMeaning] = useState<StoryMeaning>(connection.meaning);
+  const [label, setLabel] = useState(connection.label ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const group = useId();
+  const field = useId();
+  const error = useId();
+
+  // The story moved on (Undo, another edit): follow it unless the author is mid-draft.
+  const [seen, setSeen] = useState(`${connection.meaning}|${connection.label}`);
+  const now = `${connection.meaning}|${connection.label}`;
+  if (seen !== now) {
+    setSeen(now);
+    setMeaning(connection.meaning);
+    setLabel(connection.label ?? "");
+    setProblem(null);
+  }
+
+  const commit = (next: { meaning: StoryMeaning; label: string }): boolean => {
+    const plan = connectionPlan(view, next);
+    if (typeof plan === "string") {
+      setProblem(plan);
+      return false;
+    }
+    setProblem(null);
+    if (!plan) return true;
+    const ok = context.apply(plan.operations, "Edit connection");
+    if (ok) context.announce(plan.done);
+    return ok;
+  };
+
+  // Choosing a kind only changes the draft; Save writes kind and label as one undo step.
+  const choose = (next: StoryMeaning) => {
+    setMeaning(next);
+    setProblem(labelProblem(next, label));
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (editable) commit({ meaning, label });
+  };
+  const changed =
+    label.trim() !== (connection.label ?? "") || meaning !== connection.meaning;
+  const lock = lockProps(!editable);
+
+  return (
+    <div
+      className="flex flex-col gap-3"
+      data-slot="connection-panel"
+      role="region"
+      aria-label={CONNECTION_LABELS.region}
+    >
+      <h3 className="text-body font-medium">{CONNECTION_LABELS.region}</h3>
+      <p className="text-meta text-muted-foreground">{view.sentence}</p>
+      {!editable ? (
+        <p className="text-meta text-muted-foreground">
+          {CONNECTION_LABELS.readOnly}
+        </p>
+      ) : null}
+      <form className="flex flex-col gap-3" onSubmit={submit}>
+        <RadioGroup
+          value={meaning}
+          onValueChange={(next) => {
+            if (editable) choose(next as StoryMeaning);
+          }}
+          aria-label={CONNECTION_LABELS.kind}
+          className="gap-1.5"
+          data-slot="connection-kind"
+        >
+          {MEANINGS.map((kind) => {
+            const optionId = `${group}-${kind}`;
+            return (
+              <div
+                key={kind}
+                className="flex items-start gap-2 rounded-md border px-2 py-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
+              >
+                <RadioGroupItem
+                  id={optionId}
+                  value={kind}
+                  className={cn("mt-1", "className" in lock && lock.className)}
+                  {...omitClass(lock)}
+                />
+                <Label
+                  htmlFor={optionId}
+                  className="min-w-0 flex-col items-start gap-0 font-normal"
+                >
+                  <span className="block text-body font-medium">
+                    {meaningName(kind)}
+                  </span>
+                  <span className="block text-meta text-muted-foreground">
+                    {HINTS[kind]}
+                  </span>
+                </Label>
+              </div>
+            );
+          })}
+        </RadioGroup>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={field}>{CONNECTION_LABELS.label}</Label>
+          <Input
+            id={field}
+            value={label}
+            readOnly={!editable}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? error : undefined}
+            {...omitClass(lock)}
+            className={cn("className" in lock && lock.className)}
+            onChange={(event) => {
+              setLabel(event.target.value);
+              if (problem)
+                setProblem(labelProblem(meaning, event.target.value));
+            }}
+          />
+          {problem ? (
+            <p
+              id={error}
+              role="alert"
+              className="text-meta text-destructive-text"
+              data-slot="connection-problem"
+            >
+              {problem}
+            </p>
+          ) : null}
+        </div>
+        {editable ? (
+          <div>
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              data-slot="connection-save"
+              disabled={!changed}
+            >
+              {CONNECTION_LABELS.save}
+            </Button>
+          </div>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
+/** The lock props without their class: the caller merges it with its own. */
+function omitClass(lock: ReturnType<typeof lockProps>) {
+  if (!("className" in lock)) return lock;
+  const { className: _className, ...rest } = lock;
+  return rest;
+}
+
+/** The panel on its own: the connection editor for an edge, a hint for anything else. */
+export const connectionPanel: StudioPanel = {
+  id: "scene",
+  label: "Stop",
+  render: (context) => <ConnectionPanel context={context} />,
+};
+
+/** The scene tab: this editor while an edge is selected, otherwise `base` (the scene panel). */
+export function withConnectionPanel(base: StudioPanel): StudioPanel {
+  return {
+    id: base.id,
+    label: base.label,
+    render(context) {
+      return connectionView(context.model, context.selection) ? (
+        <ConnectionPanel context={context} />
+      ) : (
+        base.render(context)
+      );
+    },
+  };
+}

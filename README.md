@@ -1,0 +1,82 @@
+# Atlas
+
+An architecture diagram workspace. Draw systems, data movement, ownership, and security flows from YAML; browse reusable components and a product catalog; switch between technical and visual views; and publish self-contained HTML views. Atlas runs as one hosted web server: people sign in, keep private work, propose changes and publish reviewed diagrams with their full history. AI assistants work through the hosted MCP endpoint, acting as the person whose API key they use.
+
+Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and the [icon notice](THIRD_PARTY_ICONS.md) for third-party material.
+
+## Status
+
+This repository is the neutral core: it names no organization and runs with the neutral organization pack in [`pack/neutral/`](pack/neutral/). Sign-in in this version is Microsoft Entra ID only, for your own tenant, on Azure or on your own servers with Docker. Other sign-in systems are not supported yet.
+
+## Requirements
+
+Node.js 20 or newer, pnpm 9.15.4 (through Corepack) and Docker (for PostgreSQL and the container images).
+
+## Run it on a developer machine
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+node scripts/build-managed-engine.mjs   # once per fresh checkout: builds the content engine the tests load
+pnpm dev                                # hosted Atlas with test sign-in at http://localhost:5181
+```
+
+`pnpm dev` starts PostgreSQL in Docker, the hosted API server and the Vite frontend, and seeds example content. Choose **Sign in** and pick one of the test users (Alex Admin, Bea Author, Chris Colleague, Dana Reviewer); they exist only on your machine. Development secrets are kept in `~/.atlas-dev/`, outside the repository. Use current Chrome or Edge: sign-in relies on secure cookies over `http://localhost`, which Safari drops. Do not expose the development server to the internet. Details: [hosted mode on a developer machine](docs/managed-server.md#hosted-mode-on-a-developer-machine).
+
+```sh
+pnpm dev --no-seed               # start without the example content
+pnpm dev:managed:reset --yes     # delete the development database
+pnpm gate                        # changed-file checks and the unit tests they reach
+pnpm check                       # typecheck, lint, all unit tests, production build
+```
+
+How the checks are organized: [testing](docs/testing.md).
+
+## Run it in Docker without sign-in
+
+`docker compose up -d --build` runs the production image locally against PostgreSQL 16 over TLS, with a thin local layer that signs everyone in as one local administrator. Open http://localhost:8080 in Chrome or Edge. The port is published on 127.0.0.1 only; anyone who can reach that address can read and change everything.
+
+```sh
+docker compose up -d --build   # start or update
+docker compose down            # stop; your diagrams stay
+docker compose down -v         # stop and delete the database and its secrets
+```
+
+Details: [local Docker stack](docs/managed-server.md#local-docker-stack-dg-102) and [local operations](docs/local-operations.md).
+
+## Run it with Microsoft sign-in
+
+A second stack runs the unchanged production image with Entra ID sign-in at https://localhost:8443. You need an app registration in your own tenant; copy `infra/local-entra/entra.env.example` to `.env.entra.local` (ignored by Git) and fill in its values, then:
+
+```sh
+pnpm local:entra                                    # start or update
+pnpm local:entra:admin -- --object-id <object ID>   # make a signed-in person administrator
+pnpm local:entra:stop                               # stop; the data stays
+```
+
+Details: [local Docker stack with Entra sign-in](docs/managed-server.md#local-docker-stack-with-entra-sign-in) and [identity](docs/managed-identity.md).
+
+## Deploy
+
+- Azure: [Deploy Atlas to Azure](docs/deploy-to-azure.md), with the full reference in [managed deployment](docs/managed-deployment.md). Deployment values (tenant, groups, registry, resource names) come from the active organization pack's deploy settings, never from code.
+- Your own servers: build the images with `pnpm image:managed` and `pnpm image:ops` and run them as in [the managed server guide](docs/managed-server.md); operations are in [runbooks](docs/managed-runbooks.md).
+
+The GitHub Actions workflows in `.github/workflows/` are switched off for this repository.
+
+## Make it yours
+
+An organization changes its **theme** and **seed content** and nothing else. Both live in one folder, `pack/<id>/`: name and product wording, theme, fonts, logo, catalog, icon sets, starters, document decorations and deploy settings. A pack holds data and styling only, never code. The contract, the layering rule and what a fork does are in [organization pack](docs/organization-pack.md).
+
+## Documentation
+
+- [Product description](PRODUCT.md) and [design system](DESIGN.md)
+- File format: [YAML dialect v1](docs/dialect-v1.md) (and [v0](docs/dialect-v0.md), [v2](docs/dialect-v2.md))
+- Hosted server: [managed server](docs/managed-server.md), [platform contract](docs/managed-platform-contract.md), [storage](docs/managed-storage.md), [policy](docs/managed-policy.md)
+- AI clients: [hosted MCP](docs/managed-mcp.md) and [personal API keys](docs/managed-api-keys.md)
+- Catalog: [managed catalog](docs/managed-catalog.md)
+
+The UI is built on the published `@elabs-ai/components-*` 6.0.0 packages; `src/compat/` and `patches/` bridge gaps in published dependencies until a release replaces them.
+
+## Contributing
+
+Work is planned in the [planning bundle](planning/index.md), an Open Knowledge Format folder managed by the tool in `.claude/okf/`. Agent instructions for Claude Code, Codex and other assistants are in [`.claude/CLAUDE.md`](.claude/CLAUDE.md) and [AGENTS.md](AGENTS.md).

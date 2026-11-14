@@ -1,0 +1,19 @@
+{
+  "description": "Retarget an explore connection.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "retargetConnection",
+      "id": "cn-detail",
+      "to": "sc-demo"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/connection-retarget.after.md",
+  "previews": [
+    "Explore and return connection cn-detail from \"The architecture\" (sc-arch) to \"Detail: lineage\" (sc-detail) will lead to \"The live app\" (sc-demo) instead."
+  ],
+  "newStoryDiagnostics": [
+    "L-405"
+  ],
+  "repeat": "no-op"
+}

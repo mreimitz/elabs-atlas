@@ -1,0 +1,6 @@
+# Probe: a v1 file with kind and direction.
+diagram: "1"
+kind: sequence
+direction: TB
+nodes:
+  - id: client

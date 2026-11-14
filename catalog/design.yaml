@@ -1,0 +1,112 @@
+# Atlas catalog — design. Brand artwork for documents (DG-168): streaks, data lines, swooshes and
+# backgrounds. The key is the piece's slug: its file is
+# public/icons/design/<slug>.svg and a document places it with ::decoration{ref="design/<slug>"}.
+# Not a vendor: these pieces are never diagram nodes. An organization pack adds pieces of its own
+# (docs/organization-pack.md, Decorations); its file's leading comment then replaces this one.
+# Fields:
+#   family  streak | data-lines | swoosh | background | logo
+#   format  svg (default) | png | jpeg: the file is public/icons/design/<slug>.svg, .png or .jpg
+#   anchor  default placement: top-left | top-right | bottom-left | bottom-right | left-middle |
+#           right-middle | top | bottom | behind-next
+#   size    default width as a share of the page width (0.05 to 1)
+#   bleed   true when the piece runs off the page edge it is anchored to
+#   tone    light (for light pages) | dark (light strokes for navy or dark pages)
+streak-light:
+  name: Streak
+  description: Gradient streaks that fade in from the left and run off the right page edge; the cover artwork of the whitepaper look.
+  family: streak
+  anchor: right-middle
+  bleed: true
+  size: 0.75
+  tone: light
+  tags: [cover, gradient]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+streak-left:
+  name: Streak, left
+  description: The streak mirrored, fading in from the right and running off the left page edge.
+  family: streak
+  anchor: left-middle
+  bleed: true
+  size: 0.6
+  tone: light
+  tags: [cover, gradient]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+streak-on-dark:
+  name: Streak on dark
+  description: The streak in the theme's pale limes for a dark page, running off the right page edge.
+  family: streak
+  anchor: right-middle
+  bleed: true
+  size: 0.75
+  tone: dark
+  tags: [cover, gradient, dark]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+data-lines:
+  name: Data lines
+  description: Square-capped horizontal lines with staggered starts that run off the right edge of a page corner.
+  family: data-lines
+  anchor: bottom-right
+  bleed: true
+  size: 0.45
+  tone: light
+  tags: [corner, section]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+data-lines-left:
+  name: Data lines, left
+  description: The data lines mirrored, running off the left edge from the top-left page corner.
+  family: data-lines
+  anchor: top-left
+  bleed: true
+  size: 0.4
+  tone: light
+  tags: [corner, section]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+data-lines-on-dark:
+  name: Data lines on dark
+  description: The data lines in the theme's pale limes for a dark page, from the top-right page corner.
+  family: data-lines
+  anchor: top-right
+  bleed: true
+  size: 0.45
+  tone: dark
+  tags: [corner, section, dark]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+swoosh:
+  name: Swoosh
+  description: Four thin crossing curves that run across the page behind the next figure or card.
+  family: swoosh
+  anchor: behind-next
+  bleed: true
+  size: 1
+  tone: light
+  tags: [card, curve]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+swoosh-wide:
+  name: Swoosh, wide
+  description: Five long, gentle curves for a closing band along the bottom of a page.
+  family: swoosh
+  anchor: bottom
+  bleed: true
+  size: 1
+  tone: light
+  tags: [band, curve, closing]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true
+wash-corner:
+  name: Corner wash
+  description: A soft lime radial wash in the top-right page corner, a quiet background for a title or chapter opener.
+  family: background
+  anchor: top-right
+  bleed: true
+  size: 0.6
+  tone: light
+  tags: [background, chapter]
+  source: "Atlas, drawn for RS-14 (2026-10-18)"
+  curated: true

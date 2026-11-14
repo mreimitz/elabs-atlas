@@ -1,0 +1,33 @@
+diagram: "1"
+title: Two sites with shared persistence
+direction: LR
+zones:
+  - id: estate
+    title: Customer estate
+    owner: customer
+    children:
+      - id: site-a
+        title: Site A
+        kind: cluster
+        layoutRole: process
+        children:
+          - { id: app-a, title: Analytics A, icon: lucide/server }
+      - id: site-b
+        title: Site B
+        kind: cluster
+        layoutRole: process
+        children:
+          - { id: app-b, title: Analytics B, icon: lucide/server }
+      - id: shared
+        title: Shared persistence
+        layoutRole: support
+        supports: [site-a, site-b]
+        children:
+          - { id: db, title: Repository, type: datastore, icon: lucide/database }
+nodes:
+  - { id: source, title: Data source, layoutRole: source, type: datastore }
+flows:
+  - source -> app-a: { label: Input A, protocol: HTTPS 443, secure: tls }
+  - source -> app-b: { label: Input B, protocol: HTTPS 443, secure: tls }
+  - app-a -> db: { label: Shared repository, protocol: PostgreSQL 5432 }
+  - app-b -> db: { label: Shared repository, protocol: PostgreSQL 5432 }

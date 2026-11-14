@@ -1,0 +1,41 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A dotted slab",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "iso",
+    "cell": 32,
+    "level": 16,
+    "angle": 30
+  },
+  "size": {
+    "width": 315,
+    "height": 154
+  },
+  "viewBox": [-101, -25, 315, 154],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/slab.mjs",
+  "slots": {
+    "label": ["platform-label"]
+  },
+  "hover": {
+    "lift": ["platform"]
+  },
+  "parts": [
+    {
+      "id": "platform",
+      "role": "slab",
+      "hover": "lift",
+      "axis": "z",
+      "box": [0, 0, 0, 128, 96, 8]
+    },
+    {
+      "id": "platform-label",
+      "role": "label",
+      "slot": "label",
+      "for": "platform"
+    }
+  ]
+}

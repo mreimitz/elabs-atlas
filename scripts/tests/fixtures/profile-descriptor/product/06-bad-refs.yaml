@@ -1,0 +1,11 @@
+name: Bad Refs
+slug: bad-refs
+catalog: catalog/lucide/box
+defaults:
+  icon: acme/cloud
+  documentation: ws/00000003-0000-4000-8000-000000000000/section
+gallery:
+  - ws/00000005-0000-4000-8000-000000000000
+  - asset:12345678-0000-4000-8000-000000000000
+children:
+  - ws/not-a-uuid

@@ -1,0 +1,660 @@
+/**
+ * DG-215 — the Decision block under a review's threads: the choices the server offers this
+ * person (Approve and publish, Request changes, Reject, or the author's Withdraw), a note to
+ * the author, and one button named by the choice. The button opens the confirmation the review
+ * pages had (`CommentDecisionDialog`), which records it: a proposal's approval publishes
+ * (`If-Match` from the review, a fresh `Idempotency-Key` per click), the other choices record
+ * a decision; a folder publication's approval publishes its first batch, and (DG-341) the
+ * review page keeps the rest going (`onPublishing`).
+ *
+ * Approving with open threads is allowed (supervisor 2026-10-27): the confirmation says how many
+ * stay open on the published document.
+ */
+import { useCallback, useEffect, useId, useState } from "react";
+import {
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+  Text,
+  Textarea,
+  Button,
+  toast,
+} from "@elabs-ai/components-ui";
+import { navigate } from "../routes/use-hash";
+import {
+  explainedConflict,
+  isManagedApiError,
+  managedErrorMessage,
+} from "../managed/client";
+import {
+  FOLDER_REVIEW_LABELS,
+  folderReviewActions,
+  type FolderPublication,
+} from "../managed/folder-publications";
+import type { Publication, Review, ReviewProposal } from "../managed/guards";
+import {
+  CommentDecisionDialog,
+  REVIEW_LABELS,
+  type DecisionText,
+} from "../managed/reviews-view";
+import { managedClient, managedNavActions } from "../managed/store";
+import { newUuid } from "../managed/uuid";
+import { DESIGN_IMPACT_LABELS, type ApprovalGate } from "./design-impact-model";
+import { folderTrail, REVIEWS_MODAL_LABELS } from "./reviews-model";
+import { OVER_THE_DIALOG } from "./reviews-store";
+
+export type ProposalDecision =
+  "approve" | "request-changes" | "reject" | "withdraw";
+export type FolderDecision = "approve" | "reject" | "withdraw";
+
+export interface DecisionChoice<D extends string> {
+  value: D;
+  /** The radio's words. */
+  label: string;
+  /** The button's words ("Approve and publish…"). */
+  action: string;
+  /** Offered but not possible now (an out-of-date proposal's approval). */
+  disabled?: boolean;
+  /**
+   * DG-326: chosen as usual, but its button waits, and says why (a design's approval until its
+   * impact report is read).
+   */
+  waiting?: string | null;
+}
+
+/**
+ * The choices on a proposal, in the order the review page offered them: only while it waits,
+ * Approve unless the server refuses it (and disabled while out of date), Request changes and
+ * Reject unless decide is refused, Withdraw for its author.
+ */
+export function proposalChoices(
+  review: Pick<Review, "proposal" | "access">,
+  subjectId: string | null,
+  openThreads: number | null,
+): DecisionChoice<ProposalDecision>[] {
+  const { proposal, access } = review;
+  if (proposal.status !== "submitted") return [];
+  // Offered unless the server's resource access explicitly refuses it; the server decides.
+  const allowed = (name: "publication.approve" | "proposal.decide") =>
+    access.capabilities[name]?.allowed !== false;
+  const choices: DecisionChoice<ProposalDecision>[] = [];
+  if (allowed("publication.approve"))
+    choices.push({
+      value: "approve",
+      label: REVIEW_LABELS.confirmApprove,
+      action: REVIEW_LABELS.approve,
+      disabled: proposal.baseStatus === "stale",
+    });
+  if (allowed("proposal.decide")) {
+    choices.push({
+      value: "request-changes",
+      label:
+        openThreads && openThreads > 0
+          ? `${REVIEW_LABELS.confirmRequestChanges} (${REVIEWS_MODAL_LABELS.sendsBack(openThreads)})`
+          : REVIEW_LABELS.confirmRequestChanges,
+      action: REVIEW_LABELS.requestChanges,
+    });
+    choices.push({
+      value: "reject",
+      label: REVIEW_LABELS.confirmReject,
+      action: REVIEW_LABELS.reject,
+    });
+  }
+  if (subjectId !== null && proposal.author.id === subjectId)
+    choices.push({
+      value: "withdraw",
+      label: REVIEW_LABELS.confirmWithdraw,
+      action: REVIEW_LABELS.withdraw,
+    });
+  return choices;
+}
+
+/**
+ * DG-326: what the impact report's gate does to a design proposal's choices: Approve is gone for
+ * someone the server's hint refuses, and otherwise waits as long as the gate says, under the
+ * words that name what it publishes. The server decides again whatever this shows.
+ */
+export function applyApprovalGate(
+  choices: readonly DecisionChoice<ProposalDecision>[],
+  gate: ApprovalGate | null | undefined,
+): DecisionChoice<ProposalDecision>[] {
+  if (!gate) return [...choices];
+  if (gate.hidden) return choices.filter((c) => c.value !== "approve");
+  return choices.map((choice) =>
+    choice.value === "approve"
+      ? {
+          ...choice,
+          action: gate.action ?? choice.action,
+          waiting: gate.reason,
+        }
+      : choice,
+  );
+}
+
+/** The choices on a folder publication (`folderReviewActions`). */
+export function folderChoices(
+  publication: Pick<FolderPublication, "status" | "requesterId">,
+  subjectId: string | null,
+): DecisionChoice<FolderDecision>[] {
+  const may = folderReviewActions(publication, subjectId);
+  const choices: DecisionChoice<FolderDecision>[] = [];
+  if (may.approve)
+    choices.push({
+      value: "approve",
+      label: FOLDER_REVIEW_LABELS.confirmApprove,
+      action: FOLDER_REVIEW_LABELS.approve,
+    });
+  if (may.reject)
+    choices.push({
+      value: "reject",
+      label: FOLDER_REVIEW_LABELS.confirmReject,
+      action: FOLDER_REVIEW_LABELS.reject,
+    });
+  if (may.withdraw)
+    choices.push({
+      value: "withdraw",
+      label: FOLDER_REVIEW_LABELS.confirmWithdraw,
+      action: FOLDER_REVIEW_LABELS.withdraw,
+    });
+  return choices;
+}
+
+// Built on first use, not at load: the review labels' module sits on an import cycle with the
+// shell that mounts this modal, so its exports are not yet initialised while this one loads.
+const proposalText = (): Record<ProposalDecision, DecisionText> => ({
+  approve: {
+    title: REVIEW_LABELS.approveTitle,
+    description: REVIEW_LABELS.approveDescription,
+    confirm: REVIEW_LABELS.confirmApprove,
+  },
+  "request-changes": {
+    title: REVIEW_LABELS.requestChangesTitle,
+    description: REVIEW_LABELS.requestChangesDescription,
+    confirm: REVIEW_LABELS.confirmRequestChanges,
+  },
+  reject: {
+    title: REVIEW_LABELS.rejectTitle,
+    description: REVIEW_LABELS.rejectDescription,
+    confirm: REVIEW_LABELS.confirmReject,
+  },
+  withdraw: {
+    title: REVIEW_LABELS.withdrawTitle,
+    description: REVIEW_LABELS.withdrawDescription,
+    confirm: REVIEW_LABELS.confirmWithdraw,
+  },
+});
+
+const folderText = (): Record<FolderDecision, DecisionText> => ({
+  approve: {
+    title: FOLDER_REVIEW_LABELS.approveTitle,
+    description: FOLDER_REVIEW_LABELS.approveDescription,
+    confirm: FOLDER_REVIEW_LABELS.confirmApprove,
+  },
+  reject: {
+    title: FOLDER_REVIEW_LABELS.rejectTitle,
+    description: FOLDER_REVIEW_LABELS.rejectDescription,
+    confirm: FOLDER_REVIEW_LABELS.confirmReject,
+  },
+  withdraw: {
+    title: FOLDER_REVIEW_LABELS.withdrawTitle,
+    description: FOLDER_REVIEW_LABELS.withdrawDescription,
+    confirm: FOLDER_REVIEW_LABELS.confirmWithdraw,
+  },
+});
+
+/** The content itself is refused (an unfinished slide, an empty section input): trying again cannot help. */
+const isBlockedContent = (caught: unknown) =>
+  isManagedApiError(caught) && caught.code === "validation-failed";
+
+/** The confirmation's words for a proposal decision; an approval names its open threads. */
+export function proposalDecisionText(
+  decision: ProposalDecision,
+  proposal: Pick<ReviewProposal, "targetFolderPath">,
+  openThreads: number | null,
+  approval?: ApprovalGate | null,
+): DecisionText {
+  const text = proposalText()[decision];
+  if (decision !== "approve") return text;
+  const base =
+    approval?.outcome ??
+    (proposal.targetFolderPath
+      ? REVIEW_LABELS.approveNewDescription(
+          folderTrail(proposal.targetFolderPath),
+        )
+      : text.description);
+  return {
+    ...text,
+    confirm: approval?.confirm ?? text.confirm,
+    description:
+      openThreads && openThreads > 0
+        ? `${base} ${REVIEWS_MODAL_LABELS.threadsStayOpen(openThreads)}`
+        : base,
+  };
+}
+
+/**
+ * The picked choice: `preferred` when it is offered and open (Request changes on an unfinished
+ * story, N8), else the first open one. A reload keeps the pick while it is still offered; another
+ * item (`item`) starts from the default again.
+ */
+function useDecisionPick<D extends string>(
+  choices: DecisionChoice<D>[],
+  item: string,
+  preferred?: D,
+) {
+  const open = choices.filter((choice) => !choice.disabled);
+  const first =
+    (preferred && open.find((choice) => choice.value === preferred)) ||
+    open[0] ||
+    choices[0];
+  const [picked, setPicked] = useState<{ item: string; value: D | undefined }>({
+    item,
+    value: first?.value,
+  });
+  const value = picked.item === item ? picked.value : first?.value;
+  useEffect(() => {
+    if (picked.item !== item || !choices.some((c) => c.value === value))
+      // Unchanged keeps the same state: no choice at all would otherwise set it on every run.
+      setPicked((prev) =>
+        prev.item === item && prev.value === first?.value
+          ? prev
+          : { item, value: first?.value },
+      );
+  }, [choices, value, first?.value, item, picked.item]);
+  const pick = useCallback(
+    (next: D) => setPicked({ item, value: next }),
+    [item],
+  );
+  return [value, pick] as const;
+}
+
+/** The radios, the note and the button; `onDecide` opens the confirmation. */
+function DecisionForm<D extends string>({
+  choices,
+  value,
+  onValue,
+  note,
+  onNote,
+  onDecide,
+  hint,
+  onOpenReport,
+  openThreads = null,
+}: {
+  choices: DecisionChoice<D>[];
+  value: D | undefined;
+  onValue: (value: D) => void;
+  note: string;
+  onNote: (note: string) => void;
+  onDecide: (decision: D) => void;
+  /** DG-326: a sentence about who may approve; shown under the block. */
+  hint?: string | null;
+  /** DG-326: opens the report a waiting choice is waiting for; null when nothing can cure it. */
+  onOpenReport?: (() => void) | null;
+  /** How many threads are open on what is being decided, when it has threads. */
+  openThreads?: number | null;
+}) {
+  const setValue = onValue;
+  const id = useId();
+  const chosen = choices.find((choice) => choice.value === value);
+  const waiting = chosen?.waiting ?? null;
+  // A choice that can wait has a place for why, present before the reason so it is announced.
+  const gated = choices.some((choice) => "waiting" in choice);
+  return (
+    <section
+      data-slot="reviews-decision"
+      aria-labelledby={`${id}-title`}
+      className="flex flex-col gap-2 border-t border-border pt-3"
+    >
+      <h3
+        id={`${id}-title`}
+        className="text-meta font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {REVIEWS_MODAL_LABELS.decision}
+      </h3>
+      <RadioGroup
+        value={value}
+        onValueChange={(next) => setValue(next as D)}
+        aria-labelledby={`${id}-title`}
+        className="flex flex-col gap-2"
+      >
+        {choices.map((choice) => (
+          <div key={choice.value} className="flex items-center gap-2">
+            <RadioGroupItem
+              id={`${id}-${choice.value}`}
+              value={choice.value}
+              disabled={choice.disabled}
+            />
+            <Label
+              htmlFor={`${id}-${choice.value}`}
+              className={
+                choice.disabled
+                  ? "font-normal text-muted-foreground"
+                  : "font-normal"
+              }
+            >
+              {choice.label}
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+      <Label htmlFor="managed-decision-comment" className="sr-only">
+        {REVIEWS_MODAL_LABELS.note}
+      </Label>
+      <Textarea
+        id="managed-decision-comment"
+        rows={3}
+        value={note}
+        placeholder={REVIEWS_MODAL_LABELS.notePlaceholder}
+        onChange={(event) => onNote(event.target.value)}
+      />
+      {gated ? (
+        <Text
+          variant="meta"
+          tone="muted"
+          aria-live="polite"
+          data-slot="reviews-approve-waiting"
+          className={waiting ? undefined : "sr-only"}
+        >
+          {waiting ??
+            (value === "approve" ? DESIGN_IMPACT_LABELS.nowAvailable : "")}
+        </Text>
+      ) : null}
+      {waiting && onOpenReport ? (
+        <Button
+          className="self-start"
+          variant="outline"
+          size="sm"
+          data-slot="reviews-open-report"
+          onClick={onOpenReport}
+        >
+          {DESIGN_IMPACT_LABELS.openReport}
+        </Button>
+      ) : null}
+      <Button
+        className="self-start"
+        variant={value === "approve" ? "default" : "outline"}
+        disabled={!chosen || chosen.disabled || waiting !== null}
+        onClick={() => chosen && onDecide(chosen.value)}
+      >
+        {chosen?.action ?? REVIEW_LABELS.approve}
+      </Button>
+      {chosen?.value === "approve" &&
+      !chosen.disabled &&
+      (openThreads ?? 0) > 0 ? (
+        <Text variant="meta" tone="muted" data-slot="reviews-threads-allowed">
+          {REVIEWS_MODAL_LABELS.openThreadsAllowed}
+        </Text>
+      ) : null}
+      {hint ? (
+        <Text variant="meta" tone="muted" data-slot="reviews-approve-hint">
+          {hint}
+        </Text>
+      ) : null}
+    </section>
+  );
+}
+
+/** A proposal's Decision block. Renders nothing when the person has nothing to decide. */
+export function ProposalDecisionBlock({
+  review,
+  etag,
+  subjectId,
+  openThreads,
+  onDone,
+  onStale,
+  approval = null,
+  onOpenReport = null,
+  onApproved,
+}: {
+  review: Review;
+  etag: string;
+  subjectId: string | null;
+  /** The open threads on this proposal, once read. */
+  openThreads: number | null;
+  onDone: () => void;
+  onStale: () => void;
+  /** DG-326: the impact report's gate on a design proposal's Approve. */
+  approval?: ApprovalGate | null;
+  onOpenReport?: (() => void) | null;
+  /** DG-326: what the approval answered, for a design's published notice. */
+  onApproved?: (publication: Publication) => void;
+}) {
+  const { proposal } = review;
+  const choices = applyApprovalGate(
+    proposalChoices(review, subjectId, openThreads),
+    approval,
+  );
+  // An unfinished story cannot be approved: Request changes is the likely decision (N8).
+  const [value, setValue] = useDecisionPick(
+    choices,
+    proposal.id,
+    review.unfinished?.length ? "request-changes" : undefined,
+  );
+  const [note, setNote] = useState("");
+  const [deciding, setDeciding] = useState<ProposalDecision | null>(null);
+  // Taken the way on from a refused approval: the note is shown and editable in the dialog, so
+  // nothing hidden is sent with the change request (N7).
+  const [wayOnTaken, setWayOnTaken] = useState(false);
+  useEffect(() => setNote(""), [proposal.id]);
+  if (choices.length === 0)
+    return approval?.note ? (
+      <Text variant="meta" tone="muted" data-slot="reviews-approve-hint">
+        {approval.note}
+      </Text>
+    ) : null;
+  return (
+    <>
+      <DecisionForm
+        choices={choices}
+        value={value}
+        onValue={setValue}
+        note={note}
+        onNote={setNote}
+        onDecide={setDeciding}
+        openThreads={openThreads}
+        hint={approval?.note}
+        onOpenReport={approval?.needsOpening ? onOpenReport : null}
+      />
+      <CommentDecisionDialog
+        text={
+          deciding
+            ? proposalDecisionText(deciding, proposal, openThreads, approval)
+            : null
+        }
+        destructive={deciding !== "approve"}
+        note={note}
+        {...(wayOnTaken ? { onNote: setNote } : {})}
+        onOpenChange={(next) => {
+          if (!next) {
+            setDeciding(null);
+            setWayOnTaken(false);
+          }
+        }}
+        onDone={() => {
+          setDeciding(null);
+          setWayOnTaken(false);
+          setNote("");
+          onDone();
+        }}
+        onStale={onStale}
+        wayOn={
+          choices.some((choice) => choice.value === "request-changes")
+            ? {
+                label: REVIEW_LABELS.requestChanges,
+                run: () => {
+                  setValue("request-changes");
+                  setWayOnTaken(true);
+                  setDeciding("request-changes");
+                },
+              }
+            : undefined
+        }
+        run={async (comment) => {
+          if (deciding === "approve") {
+            // A fresh key for every click: the server replays only an exact retry of one attempt.
+            const { value } = await managedClient().approveProposal(
+              proposal.id,
+              {
+                expectedPublicationId: proposal.expectedPublicationId,
+                submittedRevisionId: proposal.submittedRevisionId,
+                comment,
+              },
+              etag,
+              newUuid(),
+            );
+            if (proposal.targetFolderId !== null) {
+              // Approval created a new Public document (DG-128): open it (the modal closes).
+              toast.success(REVIEW_LABELS.publishedNew);
+              navigate({
+                kind: "managed",
+                view: "document",
+                id: value.documentId,
+              });
+              return false;
+            }
+            toast.success(
+              approval?.published ?? REVIEW_LABELS.approved(value.number),
+              OVER_THE_DIALOG,
+            );
+            onApproved?.(value);
+          } else if (deciding) {
+            await managedClient().decideProposal(
+              proposal.id,
+              { decision: deciding, comment },
+              etag,
+            );
+            toast.success(REVIEW_LABELS.decided, OVER_THE_DIALOG);
+          }
+          return true;
+        }}
+        refusal={(caught) => {
+          // The report's hint can be out of date; the server decides, and says only no.
+          if (
+            approval &&
+            deciding === "approve" &&
+            isManagedApiError(caught) &&
+            (caught.status === 403 || caught.status === 404)
+          )
+            return {
+              stale: false,
+              message: DESIGN_IMPACT_LABELS.approveRefused,
+            };
+          const conflict =
+            isManagedApiError(caught) && caught.code === "conflict";
+          const changed =
+            isManagedApiError(caught) &&
+            ["precondition-failed", "precondition-required"].includes(
+              caught.code,
+            );
+          // Approving after another publication landed is a 409: say so in plain words, unless
+          // the server says why it refused (DG-129: another entry provides that catalog file).
+          return {
+            stale: changed || conflict,
+            blocked: isBlockedContent(caught),
+            message:
+              explainedConflict(caught) ??
+              (conflict && deciding === "approve"
+                ? REVIEW_LABELS.staleApproval
+                : changed || conflict
+                  ? REVIEW_LABELS.changed
+                  : managedErrorMessage(caught)),
+          };
+        }}
+      />
+    </>
+  );
+}
+
+/** A folder publication's Decision block. */
+export function FolderDecisionBlock({
+  publication,
+  etag,
+  subjectId,
+  onDone,
+  onStale,
+  onPublishing,
+}: {
+  publication: FolderPublication;
+  etag: string;
+  subjectId: string | null;
+  onDone: () => void;
+  onStale: () => void;
+  /** DG-341: the approval answered `publishing`; the caller runs the remaining batches. */
+  onPublishing?: (next: { value: FolderPublication; etag: string }) => void;
+}) {
+  const choices = folderChoices(publication, subjectId);
+  const [value, setValue] = useDecisionPick(choices, publication.id);
+  const [note, setNote] = useState("");
+  const [deciding, setDeciding] = useState<FolderDecision | null>(null);
+  useEffect(() => setNote(""), [publication.id]);
+  if (choices.length === 0) return null;
+  return (
+    <>
+      <DecisionForm
+        choices={choices}
+        value={value}
+        onValue={setValue}
+        note={note}
+        onNote={setNote}
+        onDecide={setDeciding}
+      />
+      <CommentDecisionDialog
+        text={deciding ? folderText()[deciding] : null}
+        destructive={deciding !== "approve"}
+        note={note}
+        onOpenChange={(next) => {
+          if (!next) setDeciding(null);
+        }}
+        onDone={() => {
+          setDeciding(null);
+          setNote("");
+          onDone();
+        }}
+        onStale={onStale}
+        run={async (comment) => {
+          if (deciding === "approve") {
+            // A fresh key for every click: the server replays only an exact retry of one attempt.
+            const approved = await managedClient().approveFolderPublication(
+              publication.id,
+              { comment },
+              etag,
+              newUuid(),
+            );
+            if (approved.value.status === "publishing")
+              onPublishing?.(approved);
+            else {
+              toast.success(FOLDER_REVIEW_LABELS.published, OVER_THE_DIALOG);
+              void managedNavActions.refreshAll();
+            }
+          } else if (deciding) {
+            await managedClient().decideFolderPublication(
+              publication.id,
+              { decision: deciding, ...(comment ? { comment } : {}) },
+              etag,
+            );
+            toast.success(FOLDER_REVIEW_LABELS.recorded, OVER_THE_DIALOG);
+          }
+          return true;
+        }}
+        refusal={(caught) => {
+          const stale =
+            isManagedApiError(caught) &&
+            [
+              "conflict",
+              "precondition-failed",
+              "precondition-required",
+            ].includes(caught.code);
+          return {
+            stale,
+            blocked: isBlockedContent(caught),
+            message:
+              explainedConflict(caught) ??
+              (stale
+                ? FOLDER_REVIEW_LABELS.changed
+                : managedErrorMessage(caught)),
+          };
+        }}
+      />
+    </>
+  );
+}

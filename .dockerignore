@@ -1,0 +1,105 @@
+# Deny by default; local documents and credentials never enter the build context.
+**
+!Dockerfile
+!package.json
+!pnpm-lock.yaml
+!index.html
+!tsconfig.json
+!schema/
+!schema/arch-diagram.v1.schema.json
+!schema/managed-api.v1.json
+!schema/organization-pack.v1.json
+!patches/
+!patches/*.patch
+!scripts/
+!scripts/build-managed.mjs
+!scripts/build-managed-engine.mjs
+!scripts/build-viewer.mjs
+!scripts/managed-release-sources.mjs
+# Operator CLIs of the ops target (OPS_SCRIPTS in scripts/build-managed.mjs)
+# and the database grant files.
+!scripts/admin-managed.mjs
+!scripts/backup-managed.mjs
+!scripts/backup-nightly.mjs
+!scripts/db-roles-managed.mjs
+!scripts/export-managed.mjs
+!scripts/import-managed.mjs
+!scripts/managed-output.mjs
+!scripts/migrate-managed.mjs
+!infra/
+!infra/azure/
+!infra/azure/sql/
+!infra/azure/sql/*.sql
+!server/
+!server/authoring-guidance.mjs
+!server/catalog-core.mjs
+!server/catalog-hierarchy.mjs
+!server/compose-edits.mjs
+!server/organization-pack.mjs
+!server/organization-pack-plugin.mjs
+!server/pack-catalog-files.mjs
+!server/organization-pack-starters.mjs
+!server/organization-pack-decorations.mjs
+!server/tables-and-keys-erd.mjs
+!server/managed/
+!server/managed/**
+!src/
+!src/**
+!public/
+!public/icons/
+!public/icons/**
+# Organization packs (docs/organization-pack.md): build input of the frontend build;
+# each pack's working folder (split/) stays out, see the exclusions below.
+!pack/
+!pack/**
+# DG-103 release content: catalog sources and starters only.
+!catalog/
+!catalog/*.yaml
+!catalog/.folders.yaml
+!catalog/parts/
+!catalog/parts/*.yaml
+# Workspace files are allowed one YAML pattern at a time: an exception for a
+# directory (such as !workspace/) would bring back every file below it.
+!workspace/starters/*/*.yaml
+# DG-109 release content: the starter Examples, Templates and Components, YAML only,
+# plus the Markdown document templates (DG-140).
+!workspace/examples/**/*.yaml
+!workspace/templates/**/*.yaml
+!workspace/templates/**/*.md
+!workspace/components/**/*.yaml
+# Explicit exclusions apply even below allowed directories.
+**/.env*
+**/.git/**
+**/.evidence/**
+**/.agents/**
+**/.codex/**
+**/.skills/**
+**/AGENTS.md
+**/SKILL.md
+**/node_modules/**
+**/__fixtures__/**
+**/__fixtures__
+**/__tests__/**
+**/__tests__
+**/tests
+**/tests/**
+**/*.test.*
+**/*.spec.*
+src/dev/**
+src/dev
+server/mcp
+server/mcp/**
+**/*credentials*
+**/*.pem
+**/*.key
+# A pack's working folder and the pointer README never enter the build.
+pack/*/split
+pack/*/split/**
+# A pack's checks are test files (docs/organization-pack.md, "Checks"); the curation data
+# stays in: the build serves it as virtual:atlas-pack/curation.
+pack/*/checks
+pack/*/checks/**
+pack/README.md
+# The local Entra stack's certificate folder (compose.entra.yaml).
+infra/local-entra/certs
+infra/local-entra/certs/**

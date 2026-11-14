@@ -1,0 +1,83 @@
+diagram: "1"
+title: Order platform
+description: One request path from the customer through the public edge to the order services, then async fulfilment in the warehouse and the distribution center (the RS-09 1.2 shape).
+direction: LR
+nodes:
+  - id: customer
+    type: actor
+    title: Customer
+zones:
+  - id: edge
+    kind: trust-boundary
+    owner: customer
+    title: Public edge
+    children:
+      - { id: cdn, title: CDN }
+      - { id: gateway, title: API gateway }
+  - id: cloud
+    kind: cloud-account
+    owner: customer
+    title: Cloud
+    flow: along
+    children:
+      - id: services
+        title: Order services
+        children:
+          - { id: orders, title: Order API }
+          - { id: payments, title: Payments }
+      - id: data
+        title: Order data
+        flow: across
+        children:
+          - { id: order-db, type: datastore, title: Order database }
+          - { id: events, type: queue, title: Order events }
+  - id: warehouse
+    kind: on-prem
+    owner: partner
+    title: Warehouse
+    children:
+      - { id: picking, title: Picking }
+      - { id: packing, title: Packing }
+  - id: distribution
+    kind: on-prem
+    owner: partner
+    title: Distribution center
+    children:
+      - { id: dispatch, title: Dispatch }
+      - { id: delivery, title: Last mile }
+flows:
+  - customer -> cdn: Browse
+  - cdn -> gateway: Order request
+  - gateway -> orders: Place order
+  - orders -> payments: Authorise
+  - orders -> order-db: Store
+  - orders -> events: Order placed
+  - from: events
+    to: picking
+    label: Pick request
+    style: dashed
+  - picking -> packing
+  - from: events
+    to: dispatch
+    label: Shipment notice
+    style: dashed
+  - from: packing
+    to: dispatch
+    label: Parcel
+    style: dashed
+  - dispatch -> delivery
+story:
+  steps:
+    - title: The request
+      targets:
+        - edge
+      text: The customer's order enters through the public edge.
+    - title: The order
+      targets:
+        - cloud
+      text: The order services take payment, store the order and publish an event.
+    - title: Async fulfilment
+      targets:
+        - warehouse
+        - distribution
+      text: The warehouse picks and packs, the distribution center ships, both driven by order events.

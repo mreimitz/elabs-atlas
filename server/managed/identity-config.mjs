@@ -1,0 +1,230 @@
+import { IdentityError } from "./identity-errors.mjs";
+
+export const objectIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const validated = new WeakSet();
+// G-REVOCATION (decided 2026-10-03): eligibility is re-checked at least every
+// 15 minutes; a directory outage after that gives at most one further hour of
+// read-only access. These are both the defaults and the hard maxima; a
+// deployment may only configure stricter (smaller) values.
+export const REVOCATION_LIMITS = Object.freeze({
+  recheckWindowMs: 900000,
+  outageGraceMs: 3600000,
+});
+// Owner decision 2026-10-11: a browser session works on its last successful
+// directory check for up to 10 minutes before asking again (`reuseMs`, the
+// default and maximum; 0 asks on every request). The reused evidence lasts
+// `marginMs` longer, so a request that starts just inside it keeps valid
+// evidence until it commits, and never beyond the re-check window.
+export const SESSION_EVIDENCE_REUSE = Object.freeze({
+  reuseMs: 600000,
+  marginMs: 60000,
+});
+const integer = (value, max) =>
+  Number.isSafeInteger(value) && value > 0 && value <= max;
+// Hosts a development origin may name (URL.hostname spelling).
+const LOOPBACK_ORIGIN_HOSTS = Object.freeze([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+]);
+
+// This module reads no ambient environment (docs/managed-identity.md) and has no
+// generic tenant, test issuer, or simulated identity switch.
+export function validateIdentityConfig(input) {
+  return validate(input, false);
+}
+
+/**
+ * The development identity provider's validation (server/managed/dev-identity.mjs,
+ * loaded only by scripts/dev-managed.mjs and never staged into the runtime image).
+ * The rules are identical except for the public origin: it must be a loopback host
+ * (localhost, 127.0.0.1 or [::1]) and may use plain http, so the harness can serve
+ * http://localhost:5181. Like the rest of this module it reads no environment: the
+ * provider, its only caller, refuses NODE_ENV=production itself (when it loads, when
+ * it is created and when the composition creates its identity). Nothing in the
+ * production composition calls it; scripts/tests/managed-dev-identity.test.mjs checks
+ * that only the development provider references it.
+ */
+export function validateDevelopmentIdentityConfig(input) {
+  return validate(input, true);
+}
+
+function validate(input, development) {
+  try {
+    if (
+      !input ||
+      !objectIdPattern.test(input.tenantId) ||
+      !objectIdPattern.test(input.clientId)
+    )
+      throw 0;
+    const origin = new URL(input.origin);
+    const callback = new URL(input.callbackUrl);
+    const schemeAllowed = development
+      ? ["http:", "https:"].includes(origin.protocol) &&
+        LOOPBACK_ORIGIN_HOSTS.includes(origin.hostname)
+      : origin.protocol === "https:";
+    if (
+      !schemeAllowed ||
+      origin.origin !== input.origin ||
+      origin.username ||
+      origin.password ||
+      callback.origin !== origin.origin ||
+      callback.username ||
+      callback.password ||
+      callback.search ||
+      callback.hash ||
+      callback.pathname !== "/api/auth/callback"
+    )
+      throw 0;
+    if (
+      typeof input.clientSecret !== "string" ||
+      !input.clientSecret.trim() ||
+      input.clientSecret.length > 8192
+    )
+      throw 0;
+    if (
+      !Array.isArray(input.eligibilityGroupIds) ||
+      !input.eligibilityGroupIds.length ||
+      input.eligibilityGroupIds.length > 100 ||
+      input.eligibilityGroupIds.some(
+        (id) => typeof id !== "string" || !objectIdPattern.test(id),
+      )
+    )
+      throw 0;
+    if (
+      !["direct", "transitive"].includes(input.membershipMode) ||
+      !objectIdPattern.test(input.readinessObjectId)
+    )
+      throw 0;
+    // How Atlas reads Microsoft Graph (owner decision 2026-10-11, see
+    // docs/managed-identity.md): `application` with its own application
+    // permission (User.Read.All), or `delegated` with each signed-in person's
+    // own User.Read (plus User.ReadBasic.All for search). Absent means
+    // `application`; any explicit value is checked.
+    const directoryAccess = input.directoryAccess ?? "application";
+    if (!["application", "delegated"].includes(directoryAccess)) throw 0;
+    for (const [name, max] of Object.entries({
+      absoluteSessionMs: 604800000,
+      idleSessionMs: 604800000,
+      evidenceMaxAgeMs: 300000,
+      attemptTtlMs: 900000,
+      networkTimeoutMs: 30000,
+      maxGraphPages: 100,
+      maxGraphResults: 100000,
+      maxGraphResponseBytes: 10485760,
+    }))
+      if (!integer(input[name], max)) throw 0;
+    if (input.idleSessionMs > input.absoluteSessionMs) throw 0;
+    // Absent means the decided value; any explicit value (even null) is checked.
+    const recheckWindowMs =
+      input.recheckWindowMs === undefined
+        ? REVOCATION_LIMITS.recheckWindowMs
+        : input.recheckWindowMs;
+    const outageGraceMs =
+      input.outageGraceMs === undefined
+        ? REVOCATION_LIMITS.outageGraceMs
+        : input.outageGraceMs;
+    const sessionEvidenceReuseMs =
+      input.sessionEvidenceReuseMs === undefined
+        ? SESSION_EVIDENCE_REUSE.reuseMs
+        : input.sessionEvidenceReuseMs;
+    if (
+      !Number.isSafeInteger(sessionEvidenceReuseMs) ||
+      sessionEvidenceReuseMs < 0 ||
+      sessionEvidenceReuseMs > SESSION_EVIDENCE_REUSE.reuseMs ||
+      !integer(recheckWindowMs, REVOCATION_LIMITS.recheckWindowMs) ||
+      !Number.isSafeInteger(outageGraceMs) ||
+      outageGraceMs < 0 ||
+      outageGraceMs > REVOCATION_LIMITS.outageGraceMs ||
+      // A live check's evidence must never outlive the re-check window.
+      input.evidenceMaxAgeMs > recheckWindowMs
+    )
+      throw 0;
+    // Principal search (people pickers). `enabled` turns on people search;
+    // a declared `groupReadPermission` additionally turns on group search
+    // and group inspection (only together with `enabled`). Configuration
+    // declares a capability; it never proves corporate consent.
+    const search = input.search ?? {
+      enabled: false,
+      groupReadPermission: null,
+    };
+    if (
+      !search ||
+      Object.getPrototypeOf(search) !== Object.prototype ||
+      Object.keys(search).some(
+        (k) =>
+          ![
+            "enabled",
+            "groupReadPermission",
+            "queryCodepoints",
+            "queryBytes",
+            "defaultLimit",
+            "maxLimit",
+            "maxCandidatePages",
+            "maxCandidates",
+            "maxUserInspections",
+            "concurrency",
+            "maxAggregateBytes",
+          ].includes(k),
+      ) ||
+      typeof search.enabled !== "boolean" ||
+      ![null, "Group.ReadBasic.All", "GroupMember.Read.All"].includes(
+        search.groupReadPermission ?? null,
+      )
+    )
+      throw 0;
+    const searchConfig = {
+      enabled: search.enabled,
+      groupReadPermission: search.groupReadPermission ?? null,
+    };
+    for (const [k, max] of Object.entries({
+      queryCodepoints: 128,
+      queryBytes: 512,
+      defaultLimit: 20,
+      maxLimit: 100,
+      maxCandidatePages: 2,
+      maxCandidates: 100,
+      maxUserInspections: 100,
+      concurrency: 4,
+      maxAggregateBytes: 16777216,
+    })) {
+      const value = search[k] ?? max;
+      if (!integer(value, max)) throw 0;
+      searchConfig[k] = value;
+    }
+    if (searchConfig.defaultLimit > searchConfig.maxLimit) throw 0;
+    // Delegated access reads only basic profiles of other people: it cannot
+    // read groups, so group search and group inspection stay off.
+    if (
+      directoryAccess === "delegated" &&
+      searchConfig.groupReadPermission !== null
+    )
+      throw 0;
+    const config = Object.freeze({
+      ...input,
+      directoryAccess,
+      recheckWindowMs,
+      outageGraceMs,
+      sessionEvidenceReuseMs,
+      search: Object.freeze(searchConfig),
+      tenantId: input.tenantId.toLowerCase(),
+      clientId: input.clientId.toLowerCase(),
+      readinessObjectId: input.readinessObjectId.toLowerCase(),
+      eligibilityGroupIds: Object.freeze(
+        [
+          ...new Set(input.eligibilityGroupIds.map((id) => id.toLowerCase())),
+        ].sort(),
+      ),
+      issuer: `https://login.microsoftonline.com/${input.tenantId.toLowerCase()}/v2.0`,
+    });
+    validated.add(config);
+    return config;
+  } catch {
+    throw new IdentityError("identity-unavailable");
+  }
+}
+export function requireIdentityConfig(config) {
+  if (!validated.has(config)) throw new IdentityError("identity-unavailable");
+  return config;
+}

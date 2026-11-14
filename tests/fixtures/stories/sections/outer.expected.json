@@ -1,0 +1,29 @@
+{
+  "instances": [
+    {
+      "path": "in-nested",
+      "id": "in-nested",
+      "link": "brief#se-brief",
+      "parent": null,
+      "depth": 1,
+      "title": "Partner brief",
+      "scenes": [
+        "in-nested/s-intro",
+        "in-nested/s-ask"
+      ],
+      "details": [
+        "in-nested/sc-estate"
+      ],
+      "exits": {},
+      "inputs": {
+        "customer": "Nested Partner"
+      }
+    }
+  ],
+  "scenes": [
+    "in-nested/s-intro",
+    "in-nested/s-ask",
+    "in-nested/sc-estate"
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,49 @@
+# Updating brand-ui in Atlas
+
+Atlas pins its brand-ui packages to one exact version. Keep `src/compat/` and `patches/` until a reviewed package release replaces the specific APIs and fixes they provide.
+
+The editor patch (`patches/@elabs-ai__components-editor@6.0.0.patch`, DG-157) keeps the Markdown editor's slash menu inside the window: without room below the caret line it opens above the line, and if it fits on neither side it takes the roomier side and scrolls. Remove it once a package release places the menu inside the window itself.
+
+## 6.0.0 adoption (2026-10-01)
+
+Atlas pins its five component packages and CLI to 6.0.0. The [flow release notes](https://github.com/mreimitz/elabs-components/releases/tag/%40elabs-ai%2Fcomponents-flow%406.0.0) add the node card, port, tone, type, and edge primitives used by Atlas, so `src/compat/flow/index.ts` now forwards the published package. The local flow source remains for comparison, while the definition module, Monaco worker setup, and dependency patches remain active pending separate reviews.
+
+The [UI release notes](https://github.com/mreimitz/elabs-components/releases/tag/%40elabs-ai%2Fcomponents-ui%406.0.0) add `@elabs-ai/components-ui/definition`, improve theme transition handling, and expand chart locale and zoom behavior. The [tokens release notes](https://github.com/mreimitz/elabs-components/releases/tag/%40elabs-ai%2Fcomponents-tokens%406.0.0) make saved motion preferences effective on first render. Atlas does not use the chart package, and its diagram dialect still uses the local definition implementation.
+
+The full `pnpm check` passes. An example diagram was inspected in Bright and Dark, with Dark retained after reload.
+
+## Refresh the agent tools
+
+The official Claude Code plugin is `brand-ui@brand-ui` at project scope. Its skills include `brand-ui`, `brand-ui-migrate`, `brand-ui-audit`, and `brand-ui-update-theme`. The last skill updates a brand theme from new brand material; it does not upgrade npm packages.
+
+The project `.mcp.json` connects the hosted `info`, `search`, `docs`, and `tokens` tools. The plugin's bundled stdio MCP expects the library source checkout, and its Storybook MCP needs a running Storybook; Atlas uses the hosted MCP and the installed CLI. Codex has the same official plugin and a `brand-ui-hosted` MCP connection in the local user configuration. Restart an already open agent session after refreshing plugins.
+
+```sh
+claude plugin marketplace update brand-ui
+claude plugin update brand-ui@brand-ui --scope project
+codex plugin marketplace upgrade brand-ui
+codex plugin add brand-ui@brand-ui
+```
+
+## Adopt a published package release
+
+Choose one published version and confirm that all six Atlas packages exist at that version before updating. The CLI must match the component version so its `search`, `docs`, and `audit` use the corresponding manifest. Because Atlas pins exact versions, an ordinary `pnpm update` within the existing range will not move them.
+
+```sh
+pnpm up @elabs-ai/components-cli@X.Y.Z \
+  @elabs-ai/components-editor@X.Y.Z \
+  @elabs-ai/components-flow@X.Y.Z \
+  @elabs-ai/components-icons@X.Y.Z \
+  @elabs-ai/components-tokens@X.Y.Z \
+  @elabs-ai/components-ui@X.Y.Z
+pnpm exec brand-ui info
+pnpm check
+```
+
+Replace `X.Y.Z` with the selected published version. Review the release notes and real props through MCP `docs` or `pnpm exec brand-ui docs <Component>` before changing call sites. Compare each compatibility module and patch with the new package, remove only code made redundant by verified package behavior, then repeat the checks and inspect affected screens in light and dark. Stop at a reviewable diff if a package API, patch, or visual behavior needs adaptation. The existing browser scripts that set `brand-ui-theme` need alignment with the app's theme storage key (`<theme.storagePrefix>-theme`) before they can serve as two-theme release evidence.
+
+## Charts and data packages (DG-162, 2026-10-18)
+
+Atlas adds `@elabs-ai/components-charts` and `@elabs-ai/components-data` at exactly 6.0.0, the same version as the other component packages, with no patch or override; include both when adopting a later release. The document data table block draws the published `DataTable` from the data package on screen (sorting, paging, compact density), and Tailwind scans its distribution through an `@source` line in `src/index.css`. On paper the block is a plain table with every row, because the print view has no controls.
+
+The chart block does not draw the published chart components. They measure their container and animate their marks (visx and motion), so the same data does not give the same drawing in the editor, the paged view and the PDF. Atlas draws one deterministic SVG in-house (`src/document-editor/blocks/chart-svg.tsx`) with the brand chart tokens (`--chart-1` to `--chart-12`, `--chart-foreground`, `--chart-grid`), so a theme change still follows the brand. The charts package stays installed at the pinned version for a later screen-only use; revisit this choice if a release offers a static, unanimated render.

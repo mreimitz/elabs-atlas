@@ -1,5 +1,6 @@
 import { sampleInput } from "../../src/illustration/authoring/samples.mjs";
 import {
+  dialectFixtureDirs,
   dialectFixturePath,
   testFixturePath,
 } from "./helpers/dialect-fixtures.mjs";
@@ -344,7 +345,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * another failed.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants, loadavg } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -49738,10 +49739,18 @@ async function solidIllustrationWalk(origin, { admin, adminName }) {
  * palette in Light and the page's own colours in Dark, and its story holds exactly the
  * step's parts.
  */
+// The active pack's flat figure carries the pack's own icons; without one (the neutral pack),
+// the base's plain copy, with the same parts and story and no icons, stands in, so the step
+// runs under every pack.
+const RAG_FIGURE = dialectFixtureDirs("illustration").some((dir) =>
+  existsSync(join(dir, "rag.yaml")),
+)
+  ? dialectFixturePath("illustration/rag.yaml")
+  : dialectFixturePath("illustration/rag-plain.yaml");
 const ILLUSTRATION_FIGURES = [
   {
     projection: "flat",
-    file: dialectFixturePath("illustration/rag.yaml"),
+    file: RAG_FIGURE,
     parts: ["user", "retriever", "llm", "vectors", "answer", "ask"],
     // The fixture's story has four steps; the first two are checked.
     total: 4,

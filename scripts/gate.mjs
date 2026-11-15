@@ -192,6 +192,14 @@ function fastSteps(plan) {
     cmd: process.execPath,
     args: ["scripts/check-organization-words.mjs"],
   });
+  // Always on too: a fork (pack/<id>/fork.json) differs from upstream only in pack/ and the
+  // paths it owns; without a declaration it passes as "not a fork" (scripts/fork-check.mjs).
+  steps.push({
+    key: "fork",
+    label: "fork difference",
+    cmd: process.execPath,
+    args: ["scripts/fork-check.mjs"],
+  });
   if (plan.format.length)
     steps.push({
       key: "format",
@@ -328,6 +336,7 @@ function status() {
 
 const FULL = [
   "words:check",
+  "fork:check",
   "format:check",
   "lint:claude",
   "planning:check",

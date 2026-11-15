@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas fork declaration",
+  "description": "pack/<id>/fork.json: the upstream commit a fork last merged and the paths it owns outright beyond pack/ (docs/organization-pack.md, Forking). Data only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["upstream"],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "upstream": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The full SHA of the last merged upstream commit; scripts/fork-merge-upstream.mjs updates it."
+    },
+    "own": {
+      "type": "array",
+      "description": "Paths the fork owns outright: a file, a folder ending in '/', or a glob with '*' (one path segment) and '**' (any depth). pack/ is always fork-owned.",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$"
+      }
+    }
+  }
+}

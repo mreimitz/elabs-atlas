@@ -32,6 +32,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "words:check": "node scripts/check-organization-words.mjs",
+    "fork:check": "node scripts/fork-check.mjs",
     "build:managed": "node scripts/build-managed.mjs",
     "start:managed": "node scripts/start-managed-local.mjs",
     "image:managed": "node scripts/local-image.mjs managed",

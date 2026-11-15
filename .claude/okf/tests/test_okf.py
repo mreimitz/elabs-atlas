@@ -15,6 +15,7 @@ import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Optional
 
 
 CONTROLS = Path(__file__).resolve().parents[1]
@@ -389,17 +390,22 @@ class OkfValidationTests(unittest.TestCase):
 
     def test_a_second_bundle_numbers_its_items_in_its_own_range(self) -> None:
         """A fork's bundle with its own range never issues upstream's numbers."""
+        def own_counter(root: Path, low: int, high: Optional[int]) -> None:
+            # A bundle's own counter: none of the host bundle's history, its own range, so
+            # the test holds whatever range the host repository's bundle carries (a fork's too).
+            registry = json.loads((root / "tag-registry.json").read_text(encoding="utf-8"))
+            for key in ("rm", "rs", "dc"):
+                registry[f"next_{key}"] = low
+                registry[f"allocated_{key}"] = []
+                registry[f"range_{key}"] = [low, high]
+            (root / "tag-registry.json").write_text(json.dumps(registry), encoding="utf-8")
+
         with bundle_copy() as upstream:
+            own_counter(upstream, 1, 4999)
             upstream_tag = okf.item_tag(new_open_item(upstream, "Upstream item").name)
             upstream_range = okf.registry_range(okf.load_registry(upstream), "rm")
         with bundle_copy() as fork:
-            registry = json.loads((fork / "tag-registry.json").read_text(encoding="utf-8"))
-            # The fork's own counter: none of upstream's history, its own range.
-            for key in ("rm", "rs", "dc"):
-                registry[f"next_{key}"] = 1
-                registry[f"allocated_{key}"] = []
-                registry[f"range_{key}"] = [5000, None]
-            (fork / "tag-registry.json").write_text(json.dumps(registry), encoding="utf-8")
+            own_counter(fork, 5000, None)
             first = okf.item_tag(new_open_item(fork, "Fork item one").name)
             second = okf.item_tag(new_open_item(fork, "Fork item two").name)
         self.assertEqual(["DG-5000", "DG-5001"], [first, second])

@@ -326,6 +326,10 @@ Core sentences insert the names (`Sign in with your {organization} account`). A 
 4. Start Atlas (`pnpm dev`). With one pack besides `neutral`, it is active; otherwise set `ATLAS_PACK=<id>`. A refusal names the field to fix.
 5. Edit nothing outside `pack/<id>/`. Anything that needs such an edit is a change for the core.
 
+## Forking
+
+A fork declares itself in `pack/<id>/fork.json` (schema `schema/fork-declaration.v1.json`, data only): `upstream`, the full SHA of the last upstream commit it merged, and `own`, the paths it owns outright beyond `pack/` (a file, a folder ending in `/`, or a glob with `*` for one path segment and `**` for any depth; for example its own `planning/` bundle). The gate's `fork difference` step (`pnpm fork:check`, `scripts/fork-check.mjs`; always on, like the organization-words step) then fails for every file that differs between that commit and the working tree outside `pack/` and `own`, listed by path, and when the declared commit is missing or not an ancestor of `HEAD`; it reads git only. Without a `fork.json` the step passes as "not a fork", so upstream is unaffected. `node scripts/fork-merge-upstream.mjs <ref>` merges an upstream ref: in the fork's own paths (`pack/<id>/` and `own`) a conflict keeps the fork's side and an upstream addition is removed (the fork keeps its own planning bundle, never upstream's items); `pack/neutral/` and every other path merge as git merges them. With no conflict left it writes the ref's commit to `fork.json` as `upstream` and commits; otherwise it stops, lists the conflicts and leaves the merge for a person to finish. A fork numbers its planning items in its own range (`planning/tag-registry.json`, `range_rm` and the others; `planning/okf-profile.md`) and sets its local ports and Docker names in the pack's `local` section (Local ports and Docker names).
+
 ## Guard
 
 Core files name no organization. `node scripts/check-organization-words.mjs` (a step of `pnpm gate`) fails when a file outside `pack/` carries one of the words a pack declares, in its file name or its text, whatever the letter case. It reads tracked files and untracked files git does not ignore.

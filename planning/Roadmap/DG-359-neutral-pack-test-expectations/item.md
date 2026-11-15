@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-15T01:30:00Z"
+timestamp: "2026-11-15T03:00:00Z"
 status: "active"
 mcp: "n/a: test expectations only; adds or changes no hosted capability"
 ---
@@ -56,3 +56,14 @@ Walk steps that now pass under the neutral pack, each run alone with `pnpm gate 
 ## Fixed: a click on a picker row's detail text (2026-11-15)
 
 `productFromCatalogWalk` failed because a mouse click on the searched catalog entry did nothing. The tree's accessory slot stops clicks (it is made for buttons, `@elabs-ai/components-ui` `TreeNode.accessory`), and the reference picker puts each row's plain detail text there (the entry path, `aws/ai/apache-mxnet-on-aws`), which with a long path covered the middle of the row where a click lands. Evidence from probes: the click reached the row, the row's own handler and the Enter key selected it, and `pickRow` was never called for the mouse click. Fix: the detail text is marked `data-row-detail`, and `src/index.css` lets clicks through an accessory slot that holds that text alone; slots with an owner's avatar stay interactive. The step fails with the fix reverted and passes with it; `productBindingWalk`, `elementEditProductIdentityWalk` and `profileRowsAndProjectLinksWalk` pass too. The same click was lost for real users clicking the grey path text on any pack.
+
+## Owner decision 2026-11-15: the move gate
+
+The source repository may move onto this repository once this repository fails nothing the source does not: every check still failing here fails the same way on the source's main (13 walk steps, 22 database suites), and the two light-theme contrast checks are accepted (owner decision 2026-11-15, above). The shared failures are fixed once, here, after the move, as the next work item. A full green run is no longer the condition for the move.
+
+Shared failures, by likely cause (from the first error of each; not yet investigated further):
+
+- Test harness, not product: `virtual:atlas-pack` cannot load under Node (`managed-areas`); a pack log line on stdout breaks JSON parsing (`managed-db-roles`); the schema-10 runtime copy misses a module (`managed-backup`); `documents_kind_check` expectations of older schemas (`managed-presentation-kinds-migration`, `managed-products-migration`, `managed-projects-migration`); `themedDiagramWalk` reads a fixture path DG-351 moved.
+- Likely stale walk checks after UI changes: `customerStoryWalk` (kind radio), `designPickerWalk`, `documentTemplateWalk` (card count), `notificationsWalk` (text found twice), `referencePickerInsertWalk` (dialog description), `createDialogWalk` (kind column scrolls), `workspaceCompositionWalk`.
+- Possibly real product behaviour, to check first: `pictureClickWalk` (gallery arrows not drawn), `iconBrowserWalk` (icons filter cannot be clicked), `imageAssetWalk` (an expected request never answers), `storyNavigationWalk` (opens another stop), `storyStudioWireWalk` (phone layout picker and document workspace not reached).
+- Unknown until run alone: `store-unavailable` or `identity-unavailable` in seven suites, and assertion differences in `managed-auth-routes`, `managed-catalog-conversion-race`, `managed-components`, `managed-copy-routes`, `managed-document-owner`, `managed-history-routes`, `managed-template-versions-migration`, `managed-workflow-read-models`.

@@ -14,7 +14,8 @@ the same files; nothing here is duplicated for Codex.
 4. Specialist roles are defined in `.claude/agents/<name>.md`; `.codex/agents/` only points there.
 5. Guard hooks live in `.claude/hooks/`; `.codex/hooks.json` runs the same scripts.
 6. Atlas has one runtime (DG-113): `pnpm dev` starts hosted Atlas with test sign-in. An agent
-   that authors diagrams connects to its MCP endpoint `http://localhost:6181/mcp` with a personal
+   that authors diagrams connects to its MCP endpoint `http://localhost:<devPort>/mcp` (the pack's local `devPort`,
+   6181 by default) with a personal
    API key (`Authorization: Bearer $ATLAS_API_KEY`); setup in `docs/managed-mcp.md`.
 
 Never create agent folders, copies of these instructions, or tool output in the repository root.

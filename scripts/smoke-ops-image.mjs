@@ -13,6 +13,7 @@ import {
   opsImportAllowed,
   runtimeImportGraph,
 } from "./build-managed.mjs";
+import { testImageTags } from "../server/local-settings.mjs";
 
 /**
  * Local smoke of the atlas-ops image (the Dockerfile's `ops` target, built by
@@ -22,7 +23,7 @@ import {
  * containers and network it created on every path, including failure and
  * interrupt. Every docker step has a watchdog.
  *
- *   node scripts/smoke-ops-image.mjs [image tag, default elabs-ops-test]
+ *   node scripts/smoke-ops-image.mjs [image tag, default `pnpm image:ops`'s: <imagePrefix>-ops-test]
  *
  * It checks the image (non-root user, contents allowlist, git and OpenSSH
  * client), each operator CLI's refusal without configuration, and then,
@@ -36,9 +37,9 @@ import {
  * PostgreSQL backup suite does).
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "elabs-ops-test";
+const tag = process.argv[2] ?? testImageTags().ops;
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
-const name = `elabs-ops-test-${run}`;
+const name = `${testImageTags().ops}-${run}`;
 const label = `atlas.smoke=${run}`;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 // Expectations derive from the sources the image is staged from: the ops

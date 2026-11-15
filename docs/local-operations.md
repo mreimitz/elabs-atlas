@@ -10,15 +10,15 @@ existing release workflow and SSH backup job.
 After upgrading the checkout, build the images sequentially, then start the services:
 
 ```sh
-docker compose build runtime-image
-docker compose build ops-image
-docker compose build secrets
-docker compose build atlas
-docker compose build operations
-docker compose up -d
+node scripts/local-stack.mjs local build runtime-image
+node scripts/local-stack.mjs local build ops-image
+node scripts/local-stack.mjs local build secrets
+node scripts/local-stack.mjs local build atlas
+node scripts/local-stack.mjs local build operations
+pnpm local
 ```
 
-Open `http://localhost:9080`, reload, and open Settings. The initial bootstrap adds
+Open `http://localhost:<dockerPort>`, reload, and open Settings. The initial bootstrap adds
 an operations service, two generated secrets and an encrypted configuration volume.
 Existing PostgreSQL data and secrets are retained. Never use `down -v` to update.
 
@@ -127,7 +127,7 @@ The in-app updater refuses a release whose supported schema version differs from
 the running app ([above](#runtime-and-security-boundary)). Such a release, for
 example the DG-126 release (schema 19, `server/managed/migrations/019-areas.sql`),
 is an operator upgrade from the checkout: back up, rehearse on a scratch stack,
-then upgrade in place. The stack is the Compose project `elabs-local` on
+then upgrade in place. The stack is the Compose project `<dockerProject>` on
 `127.0.0.1:8080`; its `db` service is PostgreSQL 16 with the database `atlas`
 (tables owned by `atlas_migrator`; `atlas_runtime` and `atlas_backup` are the
 other roles), and the superuser `postgres` connects from inside the container
@@ -150,17 +150,17 @@ and documents instead of creating empty fixed children next to them. A group
 whose folder is missing, or ambiguous (two top-level folders of that name), is
 left alone and gets a fresh fixed child.
 
-1. **Confirm the state.** `docker compose -p elabs-local ps` lists `db`, `atlas`
+1. **Confirm the state.** `node scripts/local-stack.mjs local ps` lists `db`, `atlas`
    and `operations` as running, and `curl -s http://127.0.0.1:8080/health/ready`
    answers `{"status":"ready",...}` (readiness passes only when the database is at
    exactly the schema version the running image supports; the payload carries no
    version). Record the version, the root folders and the document count:
 
    ```sh
-   docker compose -p elabs-local exec -T db psql -U postgres -d atlas -Atc 'select max(version) from schema_migrations'
-   docker compose -p elabs-local exec -T db psql -U postgres -d atlas -Atc 'select id, name from folders where parent_id is null order by name'
-   docker compose -p elabs-local exec -T db psql -U postgres -d atlas -Atc 'select count(*) from documents'
-   docker compose -p elabs-local exec -T db psql -U postgres -d atlas -Atc 'select state, folder_ids from starter_content'
+   node scripts/local-stack.mjs local exec -T db psql -U postgres -d atlas -Atc 'select max(version) from schema_migrations'
+   node scripts/local-stack.mjs local exec -T db psql -U postgres -d atlas -Atc 'select id, name from folders where parent_id is null order by name'
+   node scripts/local-stack.mjs local exec -T db psql -U postgres -d atlas -Atc 'select count(*) from documents'
+   node scripts/local-stack.mjs local exec -T db psql -U postgres -d atlas -Atc 'select state, folder_ids from starter_content'
    ```
 
    The last query answers one row for a stack seeded on DG-109 or later, and
@@ -171,8 +171,8 @@ left alone and gets a fresh fixed child.
 
    ```sh
    mkdir -p ~/atlas-backups
-   docker compose -p elabs-local exec -T db pg_dump -U postgres -Fc atlas > ~/atlas-backups/atlas-before-019-$(date +%Y%m%d-%H%M).dump
-   docker compose -p elabs-local exec -T db pg_restore --list < ~/atlas-backups/<file>.dump | grep -E 'TABLE public (folders|documents|starter_content|schema_migrations) '
+   node scripts/local-stack.mjs local exec -T db pg_dump -U postgres -Fc atlas > ~/atlas-backups/atlas-before-019-$(date +%Y%m%d-%H%M).dump
+   node scripts/local-stack.mjs local exec -T db pg_restore --list < ~/atlas-backups/<file>.dump | grep -E 'TABLE public (folders|documents|starter_content|schema_migrations) '
    ```
 
    The file is not empty and the listing names those four tables.
@@ -180,14 +180,15 @@ left alone and gets a fresh fixed child.
 3. **Build the new release's images** from the upgraded checkout, one at a time
    as in [Setup and normal use](#setup-and-normal-use). Building replaces the
    `latest` tags; the running containers keep their images until `up -d`, so do
-   not run `docker compose up -d` for the live project yet.
+   not run `pnpm local` for the live project yet.
 
 4. **Rehearse on a scratch stack.** A second Compose project with its own
-   volumes and port, from the same checkout and images; set the project name as
-   a variable so the operations service sees the right project:
+   volumes and port, from the same checkout and images; set the project name, the
+   images' name prefix (the live project's, `dockerProject` in the pack's local
+   settings) and the port as variables so the operations service sees the right project:
 
    ```sh
-   export COMPOSE_PROJECT_NAME=atlas-rehearsal ATLAS_LOCAL_PORT=8081
+   export ATLAS_LOCAL_PROJECT=atlas-rehearsal ATLAS_LOCAL_IMAGES="$(node server/local-settings.mjs --get dockerProject)" ATLAS_LOCAL_PORT=8081
    docker compose up -d db-roles-init
    docker compose exec -T db pg_restore -U postgres -d atlas < ~/atlas-backups/<file>.dump
    docker compose up -d
@@ -216,25 +217,25 @@ left alone and gets a fresh fixed child.
    unset COMPOSE_PROJECT_NAME ATLAS_LOCAL_PORT
    ```
 
-5. **Upgrade in place.** `docker compose -p elabs-local up -d`. The jobs
+5. **Upgrade in place.** `node scripts/local-stack.mjs local up -d`. The jobs
    `db-roles-init`, `migrate` (applies 019 under its advisory lock) and
    `db-grants` run again, then `atlas` and `operations` restart on the new
    images. The database, secrets and state volumes are untouched.
 
-6. **Verify** as in step 4 against `-p elabs-local` and port 8080; the ids and
-   the document count match step 1. The live stack's seed marker is already
-   complete, so the log shows `starter-seed-skipped` next to `public-area-ready`.
-   Reload `http://localhost:9080` and open a document.
+6. **Verify** as in step 4 against ``node scripts/local-stack.mjs local`and the pack's`dockerPort`; the ids and
+the document count match step 1. The live stack's seed marker is already
+complete, so the log shows `starter-seed-skipped`next to`public-area-ready`.
+Reload `http://localhost:<dockerPort>` and open a document.
 
 7. **Rollback**, only if step 6 fails. Record the failure first. Stop the app,
    recreate the database from the step 2 dump inside the running `db` container
    (never `down -v`), check out the previous release, build its images as in
-   step 3 and `docker compose -p elabs-local up -d`:
+   step 3 and `node scripts/local-stack.mjs local up -d`:
 
    ```sh
-   docker compose -p elabs-local stop atlas operations
-   docker compose -p elabs-local exec -T db psql -U postgres -d postgres -c 'drop database atlas with (force)' -c 'create database atlas owner atlas_migrator'
-   docker compose -p elabs-local exec -T db pg_restore -U postgres -d atlas < ~/atlas-backups/<file>.dump
+   node scripts/local-stack.mjs local stop atlas operations
+   node scripts/local-stack.mjs local exec -T db psql -U postgres -d postgres -c 'drop database atlas with (force)' -c 'create database atlas owner atlas_migrator'
+   node scripts/local-stack.mjs local exec -T db pg_restore -U postgres -d atlas < ~/atlas-backups/<file>.dump
    ```
 
 ## Verification boundaries

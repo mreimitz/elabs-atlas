@@ -5,20 +5,23 @@
  *
  * Needs an existing managed diagram that writes `emphasis: focal` on one node and has flows both
  * touching and not touching it. It changes nothing (no write request is allowed):
- *   ATLAS_TEST_ORIGIN   hosted dev server (default http://localhost:9080)
+ *   ATLAS_TEST_ORIGIN   hosted dev server (default http://localhost:<dockerPort>, the pack's local settings)
  *   ATLAS_TEST_DOCUMENT id of that diagram
  *   ATLAS_FOCAL_NODE    the focal node's id
  */
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { localSettings } from "../../server/local-settings.mjs";
 
 // The active pack's app theme names and the key the app keeps the theme preference under.
 const APP_THEME = loadOrganizationPack({ log: null }).manifest.theme;
 const APP_THEMES = [APP_THEME.schemes.light, APP_THEME.schemes.dark];
 const THEME_PREFERENCE_KEY = `${APP_THEME.storagePrefix}-theme-preference`;
 
-const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:9080";
+const origin =
+  process.env.ATLAS_TEST_ORIGIN ??
+  `http://localhost:${localSettings().dockerPort}`;
 const documentId = process.env.ATLAS_TEST_DOCUMENT;
 const focalNode = process.env.ATLAS_FOCAL_NODE;
 assert.ok(

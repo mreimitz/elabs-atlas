@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { THEMES, THEME_PREFERENCE_KEY } from "./pack-values.mjs";
-const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
+import { localSettings } from "../server/local-settings.mjs";
+const base =
+  process.env.DIAGRAM_URL ?? `http://localhost:${localSettings().dockerPort}`;
 const out = process.env.UI_EVIDENCE;
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();

@@ -3,7 +3,7 @@
  * (tests/story-player/media-harness/: the adapters hosted by the real DG-289 controller and scene
  * runtime) served by a throwaway Vite server on 127.0.0.1:5320 that sends the hosted server's
  * real response headers (`initializeResponse`, so the hosted CSP applies). The outside pages live
- * on a local https server on port 6321 with a throwaway self-signed certificate, under two host
+ * on a local https server on port 5321 + the local testPortOffset with a throwaway self-signed certificate, under two host
  * names: `localhost` is the demo site, `127.0.0.1` the video host (two origins). link-info and the
  * image's content route are answered by the test (the server's guarded fetch refuses loopback
  * addresses, RS-26 study 7). Needs no database, no `pnpm dev`; writes only its evidence folder
@@ -44,10 +44,13 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { IDS } from "../../tests/fixtures/story-player/media-scenes.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_MEDIA_PORT ?? 6320);
-const outsidePort = Number(process.env.ATLAS_MEDIA_OUTSIDE_PORT ?? 6321);
+const port = Number(process.env.ATLAS_MEDIA_PORT ?? testPort(5320));
+const outsidePort = Number(
+  process.env.ATLAS_MEDIA_OUTSIDE_PORT ?? testPort(5321),
+);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-290b/", import.meta.url));

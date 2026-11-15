@@ -16,13 +16,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { THEMES, THEME_PREFERENCE_KEY } from "./pack-values.mjs";
+import { testPort } from "../server/local-settings.mjs";
 
 const root = process.cwd();
 const sandbox = await mkdtemp(path.join(tmpdir(), "atlas-layout-review-"));
 const evidence = path.resolve(
   process.env.UI_EVIDENCE ?? ".evidence/layout-review",
 );
-const port = Number(process.env.REVIEW_PORT ?? 6198);
+const port = Number(process.env.REVIEW_PORT ?? testPort(5198));
 const base = `http://localhost:${port}`;
 
 const input = process.env.REVIEW_INPUT_DIR ?? "/tmp/atlas-review-input";

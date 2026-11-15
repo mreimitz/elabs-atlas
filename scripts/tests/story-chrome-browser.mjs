@@ -31,9 +31,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_CHROME_PORT ?? 6299);
+const port = Number(process.env.ATLAS_STORY_CHROME_PORT ?? testPort(5299));
 // DG-289: `ATLAS_STORY_HARNESS=page` runs the same checks on the story page itself
 // (tests/story-player/page-harness/), with its own baselines and evidence folder.
 const page = process.env.ATLAS_STORY_HARNESS === "page";

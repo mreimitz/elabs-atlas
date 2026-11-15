@@ -426,6 +426,91 @@
         }
       }
     },
+    "local": {
+      "type": "object",
+      "description": "Local ports and Docker names of this checkout (docs/organization-pack.md, Local ports and Docker names): development server, local Docker stacks, test images and browser-test servers. Every field is optional; a missing one takes Atlas's default. Production never reads it.",
+      "additionalProperties": false,
+      "properties": {
+        "devPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "pnpm dev: the app's port on localhost."
+        },
+        "devDatabasePort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "pnpm dev: the development PostgreSQL's port on 127.0.0.1."
+        },
+        "devContainer": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,62}$",
+          "description": "pnpm dev: the development PostgreSQL's Docker container."
+        },
+        "devVolume": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,62}$",
+          "description": "pnpm dev: its Docker volume."
+        },
+        "devStateDir": {
+          "type": "string",
+          "pattern": "^\\.[A-Za-z0-9_-]+$",
+          "description": "pnpm dev: its secrets directory, a dot-folder name under the home folder."
+        },
+        "localModePort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "pnpm dev:local, the retiring file-based local mode."
+        },
+        "previewPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "pnpm preview."
+        },
+        "serverPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "pnpm start:managed when PORT is unset."
+        },
+        "dockerProject": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,62}$",
+          "description": "The local Docker stack's Compose project; its images are named after it."
+        },
+        "dockerPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "The local Docker stack's app port on 127.0.0.1."
+        },
+        "entraProject": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,62}$",
+          "description": "The local Entra stack's Compose project; its images are named after it."
+        },
+        "entraPort": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "The local Entra stack's HTTPS port on 127.0.0.1 (the Entra redirect URI names it)."
+        },
+        "imagePrefix": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,62}$",
+          "description": "Prefix of the test image tags (<prefix>-internal-v1-test, -ops-test, -render-test)."
+        },
+        "testPortOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50000,
+          "description": "Added to each throwaway browser-test server's base port."
+        }
+      }
+    },
     "dialect": {
       "type": "object",
       "description": "The file-format spellings the organization's stored documents use (docs/organization-pack.md, Dialect aliases). The core dialect uses neutral canonical names; these tables let the pack's spellings read, validate and report as before.",

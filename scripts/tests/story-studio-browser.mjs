@@ -1,5 +1,5 @@
 // DG-293 S1: the story studio in a real browser, on the harness tests/story-player/studio-harness/
-// served by a throwaway Vite server (port 6302, ATLAS_STORY_STUDIO_PORT).
+// served by a throwaway Vite server (port 5302 + the local testPortOffset, ATLAS_STORY_STUDIO_PORT).
 //
 // - Gate 5 in the browser: dragging a card writes a layout move only (the slides are unchanged).
 // - Criterion 14: at 360 x 740 the outline is the surface, the map is read-only with "Open on a
@@ -26,9 +26,10 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_STUDIO_PORT ?? 6302);
+const port = Number(process.env.ATLAS_STORY_STUDIO_PORT ?? testPort(5302));
 const shots = process.env.ATLAS_STORY_STUDIO_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const pilot = await readFile(

@@ -1,5 +1,5 @@
 // DG-294 reusable sections in the studio, in a real browser, on the harness
-// tests/story-player/studio-harness/sections.html served by a throwaway Vite server (port 6341,
+// tests/story-player/studio-harness/sections.html served by a throwaway Vite server (port 5341 + the local testPortOffset,
 // ATLAS_STORY_SECTIONS_PORT). The library is the harness's fixture `SectionLibrary`.
 //
 // - Criterion 1 (boundary): in the pilot, a connected set with one internal branch and two exits
@@ -33,9 +33,10 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { readTestFixture } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_SECTIONS_PORT ?? 6341);
+const port = Number(process.env.ATLAS_STORY_SECTIONS_PORT ?? testPort(5341));
 const shots = process.env.ATLAS_STORY_SECTIONS_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 // Base story fixtures, and the organization's sectioned pilot from the active pack's checks.

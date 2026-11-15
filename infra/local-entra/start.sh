@@ -9,14 +9,17 @@
 # certificate for localhost with mkcert once (no administrator rights needed; it says
 # how to stop the browser warning when this Mac does not trust it), builds the Azure images
 # one at a time (Docker Desktop has crashed building them in parallel), starts the
-# stack and reports liveness and readiness of https://localhost:9443.
+# stack and reports liveness and readiness of https://localhost:<entraPort>.
 # ATLAS_ENTRA_ENV_FILE names another settings file (as in compose.entra.yaml).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# The stack's Compose project and HTTPS port: the active pack's local settings
+# (server/local-settings.mjs; docs/organization-pack.md, "Local ports and Docker names").
+while IFS= read -r setting; do export "${setting?}"; done < <(node server/local-settings.mjs --env)
 
 env_file="${ATLAS_ENTRA_ENV_FILE:-.env.entra.local}"
 certs=infra/local-entra/certs
-origin=https://localhost:9443
+origin="https://localhost:${ATLAS_ENTRA_PORT}"
 compose=(docker compose -f compose.entra.yaml)
 
 fail() {
@@ -85,7 +88,7 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 [[ "$(status /health/live)" == 200 ]] || fail \
-  "Atlas did not come up at ${origin}. See: docker compose -f compose.entra.yaml logs atlas proxy"
+  "Atlas did not come up at ${origin}. See: node scripts/local-stack.mjs entra logs atlas proxy"
 for _ in $(seq 1 6); do
   ready="$(status /health/ready)"
   [[ "${ready}" == 200 ]] && break
@@ -94,7 +97,7 @@ done
 if [[ "${ready}" != 200 ]]; then
   fail "Atlas is running at ${origin}, but not ready (HTTP ${ready}), so sign-in will not work yet." \
     "The app log names what is not ready (its managed-services-composed line):" \
-    "  docker compose -f compose.entra.yaml logs atlas | tail -40" \
+    "  node scripts/local-stack.mjs entra logs atlas | tail -40" \
     "The usual causes are in docs/managed-server.md, \"Local Docker stack with Entra sign-in\"."
 fi
 account="$(node scripts/pack-value.mjs signIn.accountLabel --allow-placeholder 2>/dev/null || true)"

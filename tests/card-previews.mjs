@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { THEMES, THEME_PREFERENCE_KEY } from "./pack-values.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 const manifest = JSON.parse(
   await readFile(process.env.REVIEW_MANIFEST, "utf8"),
 );
 const out = process.env.UI_EVIDENCE;
-const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
+const base =
+  process.env.DIAGRAM_URL ?? `http://localhost:${localSettings().dockerPort}`;
 const featuredId = process.env.FEATURED_DOCUMENT_ID;
 assert.ok(
   featuredId,

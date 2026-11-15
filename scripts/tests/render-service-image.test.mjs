@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { imageBuildArgs } from "../local-image.mjs";
 
 /**
  * DG-226 render service image: its build context is its own deny-by-default list, it copies
@@ -70,10 +71,19 @@ test("the render image copies only the service, playwright-core and Inter, and r
   );
   assert.ok(!lines.some((line) => /ARG|SECRET|TOKEN/.test(line.split(" ")[0])));
   const manifest = JSON.parse(await text("package.json"));
+  // The tag is the active pack's local settings (`imagePrefix`; scripts/local-image.mjs).
   assert.equal(
     manifest.scripts["image:render"],
-    "docker build --file render-service/Dockerfile --tag elabs-render-test .",
+    "node scripts/local-image.mjs render",
   );
+  assert.deepEqual(imageBuildArgs("render", { render: "x-render-test" }), [
+    "build",
+    "--file",
+    "render-service/Dockerfile",
+    "--tag",
+    "x-render-test",
+    ".",
+  ]);
   assert.equal(
     manifest.scripts["smoke:render"],
     "node scripts/smoke-render-image.mjs",

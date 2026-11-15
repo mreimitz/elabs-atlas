@@ -819,7 +819,8 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   // DG-113 (owner decision 2026-10-10): one runtime. `pnpm dev` starts hosted Atlas; the
   // file-based local mode stays reachable as `pnpm dev:local` until its code is removed.
   assert.equal(manifest.scripts.dev, "node scripts/dev-managed.mjs");
-  assert.equal(manifest.scripts["dev:local"], "vite --port 6180 --strictPort");
+  // Its port is the active pack's local `localModePort` (vite.config.ts; server/local-settings.mjs).
+  assert.equal(manifest.scripts["dev:local"], "vite");
   assert.equal(manifest.scripts["dev:managed"], "node scripts/dev-managed.mjs");
   assert.equal(
     manifest.scripts["dev:managed:reset"],

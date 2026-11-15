@@ -15,17 +15,19 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 
 /**
  * `pnpm dev` (also `pnpm dev:managed`): the hosted (managed) Atlas on a developer machine, with
  * test sign-in (DG-113: the one runtime). The retiring file-based local mode (`pnpm dev:local`)
  * is not involved and does not change.
  *
- * - PostgreSQL 16 runs in the Docker container `elabs-dev-postgres` with the named
- *   volume `elabs-dev-pgdata`, published only on 127.0.0.1:55329. It is started or
+ * - PostgreSQL 16 runs in the Docker container `devContainer` with the named volume
+ *   `devVolume`, published only on 127.0.0.1:`devDatabasePort` (the active pack's local
+ *   settings, server/local-settings.mjs). It is started or
  *   reused, migrated with scripts/migrate-managed.mjs, and keeps running on Ctrl+C.
  * - Development secrets (database password, cursor keyring, API key pepper) live in
- *   `~/.elabs-dev/`, outside the repository: every Vite dev server (this one and
+ *   `~/<devStateDir>/`, outside the repository: every Vite dev server (this one and
  *   `pnpm dev:local`) serves the files below its root to anyone who can reach its port.
  * - The real managed server (server/managed app and composition) listens on a random
  *   127.0.0.1 port with the development identity provider (server/managed/dev-identity.mjs),
@@ -34,12 +36,12 @@ import { loadOrganizationPack } from "../server/organization-pack.mjs";
  *   tried locally with a personal API key.
  * - Vite serves the same frontend as `pnpm dev:local` (with hot reload), built like the managed
  *   image (`managedBuildBoundary`, no local workspace/catalog middleware or local MCP), on
- *   http://localhost:6181, and proxies /api, /health, /mcp and the uploaded catalog images
+ *   http://localhost:<devPort> (local settings), and proxies /api, /health, /mcp and the uploaded catalog images
  *   (/icons/custom/<file>, database content) to the managed server. The
  *   browser origin is therefore the Vite origin, which is the configured public origin.
  * - Seed content is created through the real services (never SQL) and is idempotent.
  *
- *   pnpm dev:managed [--port 6181] [--db-port 55329] [--no-seed] [--verbose]
+ *   pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--verbose]
  *   pnpm dev:managed:reset --yes      # delete the development database volume
  *
  * `--ephemeral` (used by scripts/dev-managed-check.mjs) uses a throwaway container with
@@ -54,20 +56,21 @@ import { loadOrganizationPack } from "../server/organization-pack.mjs";
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
+// The app port, database container, volume and port and secrets directory come from the
+// active pack's local settings (server/local-settings.mjs), so two checkouts on one machine
+// never share them (owner decisions 2026-11-15).
+const LOCAL = localSettings();
 export const DEV_DEFAULTS = Object.freeze({
-  // Its own app port, database container, volume and port and secrets directory (owner
-  // decision 2026-11-15): a debug session never shares the database or the secrets of
-  // another Atlas checkout on this machine, and both can run at once.
-  port: 6181,
-  dbPort: 55329,
-  container: "elabs-dev-postgres",
-  volume: "elabs-dev-pgdata",
+  port: LOCAL.devPort,
+  dbPort: LOCAL.devDatabasePort,
+  container: LOCAL.devContainer,
+  volume: LOCAL.devVolume,
   image: "postgres:16",
   database: "atlas_dev",
   user: "atlas_dev",
   // Never below the repository root, which Vite serves (see VITE_FS_DENY). One per
   // user, like the database container and volume it unlocks.
-  stateDir: join(homedir(), ".elabs-dev"),
+  stateDir: join(homedir(), LOCAL.devStateDir),
   viteCacheDir: resolve(root, "node_modules/.vite-atlas-managed"),
 });
 // Prefix of the per-run temporary directory (API placeholder; with --ephemeral also the
@@ -83,7 +86,7 @@ export const VITE_FS_DENY = Object.freeze([
   "*.{crt,pem}",
   "**/.git/**",
   "**/.atlas-dev*/**",
-  "**/.elabs-dev*/**",
+  `**/${LOCAL.devStateDir}*/**`,
 ]);
 const LABEL = "atlas.dev";
 // /api, /health and /mcp (and nothing that merely starts with those letters), and an uploaded

@@ -2,7 +2,7 @@
  * DG-147 check 3, in a real browser: the hosted section action reads nothing before its dialog
  * opens, opens from the keyboard, shows the section, closes on Esc with focus back on the
  * action, and shows byte-identical dialogs for an unknown (404) and an unreadable (403)
- * document. It starts its own Vite server on port 6196 (ATLAS_TEST_PORT) over a harness page,
+ * document. It starts its own Vite server on port 5196 + the local testPortOffset (ATLAS_TEST_PORT) over a harness page,
  * answers the document reads with page routes, and writes no workspace or catalog file.
  */
 import assert from "node:assert/strict";
@@ -21,11 +21,12 @@ import {
 } from "./helpers/managed-ui-fixtures.mjs";
 import { publishedBody } from "./helpers/managed-ui-collab-fixtures.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // The active pack's app theme names.
 const APP_THEMES = loadOrganizationPack({ root }).manifest.theme.schemes;
-const port = Number(process.env.ATLAS_TEST_PORT ?? 6196);
+const port = Number(process.env.ATLAS_TEST_PORT ?? testPort(5196));
 const out =
   process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/document-section-link";
 await mkdir(out, { recursive: true });

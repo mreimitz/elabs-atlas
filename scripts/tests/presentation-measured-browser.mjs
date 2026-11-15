@@ -2,7 +2,7 @@
  * DG-223c browser runner of the measured lint stage (RS-18 template contract §8, L-201..L-203):
  * every fixture of `MEASURED_RUNNER_FIXTURES` (helpers/presentation-measured.mjs) is compiled
  * under the corporate template and drawn by `SlideView` in Chromium, on its static harness
- * (tests/story-player/slide-harness/measure.html) served by a throwaway Vite server on port 6297
+ * (tests/story-player/slide-harness/measure.html) served by a throwaway Vite server on port 5297 + the local testPortOffset
  * (override with ATLAS_MEASURE_PORT). Needs no database and no `pnpm dev`; writes nothing.
  *
  * Determinism: a 1920 × 1080 viewport at device scale 1 (the canvas at scale 1), render mode
@@ -28,9 +28,10 @@ import {
 } from "./helpers/presentation-fixtures.mjs";
 import { MEASURED_RUNNER_FIXTURES } from "./helpers/presentation-measured.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_MEASURE_PORT ?? 6297);
+const port = Number(process.env.ATLAS_MEASURE_PORT ?? testPort(5297));
 
 const server = await testViteServer({
   root,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { testImageTags } from "../server/local-settings.mjs";
 import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
@@ -16,7 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
  * unprivileged user, and that Inter is installed as a system font.
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "elabs-render-test";
+const tag = process.argv[2] ?? testImageTags().render;
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
 const label = `atlas.smoke=${run}`;
 const network = `atlas-render-smoke-${run}`;

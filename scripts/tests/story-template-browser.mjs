@@ -1,5 +1,5 @@
 // DG-228 D4: the template UI in a real browser, on the harness tests/story-template-harness/
-// served by a throwaway Vite server (port 6307). Every server answer the harness gives is first
+// served by a throwaway Vite server (port 5307 + the local testPortOffset). Every server answer the harness gives is first
 // checked against the contract (managedValidator).
 // - A2: a story whose own slides pin 1.0.0 and whose shared section's story pins 1.1.0 lists
 //   both in Properties › Template; Compare draws each source's slides under its own version
@@ -22,6 +22,7 @@ import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import * as F from "../../tests/story-template-harness/fixtures.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -35,7 +36,7 @@ const titleOf = (story, id) => slideOf(story, id).match(/^# (.*)$/m)?.[1] ?? "";
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_TEMPLATE_PORT ?? 6307);
+const port = Number(process.env.ATLAS_STORY_TEMPLATE_PORT ?? testPort(5307));
 const shots = process.env.ATLAS_STORY_TEMPLATE_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const note = (line) => console.log(`ok - ${line}`);

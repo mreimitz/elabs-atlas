@@ -1,6 +1,6 @@
 /**
  * DG-226 browser proof of the story's print page (`src/story-player/print/`), on its static
- * harness (tests/story-player/print-harness/) served by a throwaway Vite server on port 6306
+ * harness (tests/story-player/print-harness/) served by a throwaway Vite server on port 5306 + the local testPortOffset
  * (override with ATLAS_PRINT_PORT). Writes nothing outside its evidence folder (default
  * `.review/story/DG-226`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
@@ -43,12 +43,13 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_PRINT_PORT ?? 6306);
+const port = Number(process.env.ATLAS_PRINT_PORT ?? testPort(5306));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-226/", import.meta.url));

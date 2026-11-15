@@ -1,6 +1,6 @@
 // DG-293 grouping scenes on the story map (owner decision 2026-11-07, "a group is a section"), in
 // a real browser, on the harness tests/story-player/studio-harness/groups.html served by a
-// throwaway Vite server (port 6343, ATLAS_STORY_GROUPS_PORT). The text store is a page variable;
+// throwaway Vite server (port 5343 + the local testPortOffset, ATLAS_STORY_GROUPS_PORT). The text store is a page variable;
 // nothing is written to workspace/ or catalog/.
 //
 // - Group: two cards picked (click, Shift click) show the floating Group button; Group writes the
@@ -31,13 +31,14 @@ import {
 } from "./helpers/painted-frames.mjs";
 import { watchMessageGo } from "./helpers/story-message-watch.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
 const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_GROUPS_PORT ?? 6343);
+const port = Number(process.env.ATLAS_STORY_GROUPS_PORT ?? testPort(5343));
 const shots = process.env.ATLAS_STORY_GROUPS_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const MIXED = await readFile(

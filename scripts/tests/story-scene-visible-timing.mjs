@@ -47,12 +47,13 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_TIMING_PORT ?? 6331);
+const port = Number(process.env.ATLAS_TIMING_PORT ?? testPort(5331));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-290-close/", import.meta.url));

@@ -1,5 +1,5 @@
 // DG-326: the screens of a design's review in a real browser, on the harness tests/design-area/
-// served by a throwaway Vite server (port 6311, ATLAS_DESIGN_REVIEW_PORT; never 6180-6182). No
+// served by a throwaway Vite server (port 5311 + the local testPortOffset, ATLAS_DESIGN_REVIEW_PORT; never a dev server's port). No
 // Docker, no Atlas server: the pages are the hosted `DesignAreaPage` and `ReviewsModal` with the
 // real managed client, and the test answers every `/api/` request (request interception) with
 // bodies the managed API contract accepts (each validated against schema/managed-api.v1.json).
@@ -45,6 +45,13 @@ import {
 } from "../../src/spec/theme-resolution.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort, localSettings } from "../../server/local-settings.mjs";
+const DEV_SERVER_PORTS = (({
+  devPort,
+  localModePort,
+  previewPort,
+  serverPort,
+}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
 // The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
 const { CORPORATE_1_1_2 } = await import(
   pathToFileURL(
@@ -69,9 +76,11 @@ async function corporateStoryText() {
 /** A server's own sentence, long enough to take three lines or more in a phone's toast. */
 const LONG_REFUSAL =
   "This draft cannot be published now because the design it follows moved to a new major version while it was waiting. Open the draft and check it against that version first.";
-const port = Number(process.env.ATLAS_DESIGN_REVIEW_PORT ?? 6311);
-if (port >= 6180 && port <= 6182)
-  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_DESIGN_REVIEW_PORT ?? testPort(5311));
+if (DEV_SERVER_PORTS.includes(port))
+  throw new Error(
+    "That port belongs to a dev server (the pack's local settings); choose another.",
+  );
 const shots = process.env.ATLAS_DESIGN_REVIEW_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_REVIEW_ONLY

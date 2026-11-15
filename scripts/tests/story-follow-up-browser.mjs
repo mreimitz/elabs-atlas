@@ -1,7 +1,7 @@
 /**
  * DG-296 browser test: "Review follow-up" on the Present presenter view and on the Explore route
  * ending, on the harness tests/story-player/follow-up-harness/ served by a throwaway Vite server
- * on port 6196. The harness mounts Present and Explore through their public mount APIs over the
+ * on port 5196 + the local testPortOffset. The harness mounts Present and Explore through their public mount APIs over the
  * pilot shape (eleven route stops, a shared section from another story, a three-scene detour)
  * and replaces the hosted `POST /documents` with a recorder (`refuse=1`: a 403 until allowed; `refuse=busy`: a 503 until allowed).
  *
@@ -24,9 +24,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_FOLLOW_UP_PORT ?? 6196);
+const port = Number(process.env.ATLAS_STORY_FOLLOW_UP_PORT ?? testPort(5196));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-296/", import.meta.url))

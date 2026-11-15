@@ -4,7 +4,7 @@
 #
 #   pnpm local:entra:admin -- --object-id <Entra object ID>
 #
-# Before: sign in at https://localhost:9443 yourself, and the person to grant (often
+# Before: sign in at https://localhost:<entraPort> yourself, and the person to grant (often
 # you) must have signed in once. Your session attributes the audit row. The command
 # reads your session cookie value (__Host-atlas_session) from a hidden prompt, or from
 # standard input when that is not a terminal, never from the arguments, and hands it
@@ -13,6 +13,10 @@
 # session token the command used.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# The stack's Compose project and HTTPS port: the active pack's local settings
+# (server/local-settings.mjs; docs/organization-pack.md, "Local ports and Docker names").
+while IFS= read -r setting; do export "${setting?}"; done < <(node server/local-settings.mjs --env)
+origin="https://localhost:${ATLAS_ENTRA_PORT}"
 
 compose=(docker compose -f compose.entra.yaml)
 fail() {
@@ -40,10 +44,10 @@ object_id="$(printf '%s' "${object_id}" | tr 'A-F' 'a-f')"
 [[ "${object_id}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || usage
 
 "${compose[@]}" ps --status running --services 2>/dev/null | grep -qx atlas ||
-  fail "The local Entra stack is not running. Start it with pnpm local:entra, then sign in at https://localhost:9443."
+  fail "The local Entra stack is not running. Start it with pnpm local:entra, then sign in at ${origin}."
 
 if [[ -t 0 ]]; then
-  read -rsp "Your session cookie value (__Host-atlas_session for https://localhost:9443, from the browser's developer tools): " token
+  read -rsp "Your session cookie value (__Host-atlas_session for ${origin}, from the browser's developer tools): " token
   echo
 else
   IFS= read -r token || true
@@ -69,4 +73,4 @@ digest="$(sed -n 's/^Plan digest: //p' <<<"${preview}")"
 read -rp "Apply exactly this plan? [y/N] " answer </dev/tty
 [[ "${answer}" =~ ^[yY]$ ]] || fail "Nothing was written."
 run_admin --object-id "${object_id}" --expect-plan "${digest}"
-echo "Done. Sign out of Atlas at https://localhost:9443 now: that revokes the session token this command used."
+echo "Done. Sign out of Atlas at ${origin} now: that revokes the session token this command used."

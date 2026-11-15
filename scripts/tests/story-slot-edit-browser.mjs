@@ -1,6 +1,6 @@
 /**
  * DG-225 D2 browser proof of slot editing and embed controls, on its static harness
- * (tests/story-player/slot-harness/) served by a throwaway Vite server on port 6302 (override
+ * (tests/story-player/slot-harness/) served by a throwaway Vite server on port 5302 + the local testPortOffset (override
  * with ATLAS_SLOT_PORT). Writes nothing outside its evidence folder (default
  * `.review/story/DG-225-slot`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
@@ -26,6 +26,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 /** The pilot story the harness edits (another builder's fixture): expected lines are read from it. */
 const PILOT = readFileSync(
   testFixturePath("tests/fixtures/presentations/pilot-ai-analysis.md"),
@@ -42,7 +43,7 @@ const COVER_NOTES_END =
   slideOf(PILOT, "s-cover").match(/::notes\n(?:.*\n)*?(.*)\n::\n/)?.[1] ?? "";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_SLOT_PORT ?? 6302);
+const port = Number(process.env.ATLAS_SLOT_PORT ?? testPort(5302));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-225-slot/", import.meta.url));

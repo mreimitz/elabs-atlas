@@ -1,5 +1,5 @@
 // DG-293 chooser and scene panel in a real browser, on the harness
-// tests/story-player/studio-harness/chooser.html served by a throwaway Vite server (port 6313,
+// tests/story-player/studio-harness/chooser.html served by a throwaway Vite server (port 5313 + the local testPortOffset,
 // ATLAS_STORY_CHOOSER_PORT).
 //
 // - Review gate 1: start empty, add a slide, insert a diagram scene after it, insert a slide
@@ -23,9 +23,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_CHOOSER_PORT ?? 6313);
+const port = Number(process.env.ATLAS_STORY_CHOOSER_PORT ?? testPort(5313));
 const shots = process.env.ATLAS_STORY_CHOOSER_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const fixture = (name) =>

@@ -32,6 +32,7 @@ import {
   stageManagedRuntime,
 } from "../build-managed.mjs";
 import { loadAssets } from "../../server/managed/assets.mjs";
+import { imageBuildArgs } from "../local-image.mjs";
 
 const root = new URL("../../", import.meta.url);
 test("managed build ships the release catalog and starters and still refuses other private documents", () => {
@@ -1000,14 +1001,34 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
   assert.match(ignore, /^!infra\/azure\/sql\/\*\.sql$/m);
   assert.match(ignore, /^\*\*$/m, "deny by default");
   const manifest = JSON.parse(await readFile(pathOf("package.json"), "utf8"));
+  // The tags are the active pack's local settings (`imagePrefix`; scripts/local-image.mjs).
   assert.equal(
     manifest.scripts["image:ops"],
-    "docker build --target ops --tag elabs-ops-test .",
+    "node scripts/local-image.mjs ops",
   );
   assert.equal(
     manifest.scripts["image:managed"],
-    "docker build --tag elabs-internal-v1-test .",
+    "node scripts/local-image.mjs managed",
   );
+  const tags = {
+    managed: "x-internal-v1-test",
+    ops: "x-ops-test",
+    render: "x-render-test",
+  };
+  assert.deepEqual(imageBuildArgs("ops", tags), [
+    "build",
+    "--target",
+    "ops",
+    "--tag",
+    "x-ops-test",
+    ".",
+  ]);
+  assert.deepEqual(imageBuildArgs("managed", tags), [
+    "build",
+    "--tag",
+    "x-internal-v1-test",
+    ".",
+  ]);
 });
 
 test("staged ops tree holds only the CLIs, their imports, the data files and the package closure", async () => {

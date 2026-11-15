@@ -37,7 +37,7 @@
  * a running server). `localPreview` opens `#dev/settings-preview`, which a development
  * server (`vite`, `pnpm dev`) serves; a production build has no such page:
  *
- *   pnpm exec vite --port 6261 --strictPort &
+ *   pnpm exec vite --port <any free port> --strictPort &
  *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.evidence/settings node scripts/tests/settings-browser.mjs
  *
  * ONLY=localMode,managedEmployee,… runs a subset; report.json lands beside the screenshots.
@@ -69,6 +69,7 @@ import {
   recovery,
   shapeValidator,
 } from "./helpers/settings-ui-shapes.mjs";
+import { localSettings } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -83,7 +84,8 @@ const ACCOUNT_ROW = new RegExp(
   `Dana Example ${escapeRegExp(ORGANIZATION_PACK.manifest.organization.name)} workspace`,
 );
 
-const base = process.env.ATLAS_URL ?? "http://localhost:6180";
+const base =
+  process.env.ATLAS_URL ?? `http://localhost:${localSettings().localModePort}`;
 const out = process.env.ATLAS_EVIDENCE ?? ".evidence/settings";
 mkdirSync(out, { recursive: true });
 const report = { measurements: [], checks: [], screenshots: [], requests: {} };

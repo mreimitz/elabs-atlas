@@ -40,9 +40,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_TIMING_PORT ?? 6332);
+const port = Number(process.env.ATLAS_TIMING_PORT ?? testPort(5332));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-291-timing/", import.meta.url))

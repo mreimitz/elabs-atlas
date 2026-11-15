@@ -1,6 +1,6 @@
 /**
  * DG-223a browser proof of the slide scene, on its static harness
- * (tests/story-player/slide-harness/) served by a throwaway Vite server on port 6295 (override
+ * (tests/story-player/slide-harness/) served by a throwaway Vite server on port 5295 + the local testPortOffset (override
  * with ATLAS_SLIDE_PORT). Writes nothing outside its evidence folder (default
  * `.review/story/DG-223a`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
@@ -34,9 +34,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_SLIDE_PORT ?? 6295);
+const port = Number(process.env.ATLAS_SLIDE_PORT ?? testPort(5295));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-223a/", import.meta.url));

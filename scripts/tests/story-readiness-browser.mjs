@@ -1,5 +1,5 @@
 // DG-295: the readiness list in a real browser, on the harness
-// tests/story-player/studio-harness/readiness.html served by a throwaway Vite server (port 6347,
+// tests/story-player/studio-harness/readiness.html served by a throwaway Vite server (port 5347 + the local testPortOffset,
 // ATLAS_STORY_READINESS_PORT), with the readiness endpoint stubbed by the harness.
 //
 // - Criterion 1 (UI): one row per problem class on the route that holds it, each naming its
@@ -23,9 +23,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_READINESS_PORT ?? 6347);
+const port = Number(process.env.ATLAS_STORY_READINESS_PORT ?? testPort(5347));
 const shots = process.env.ATLAS_STORY_READINESS_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 

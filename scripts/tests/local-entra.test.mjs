@@ -15,7 +15,8 @@ test("compose.entra.yaml: the runtime image unchanged, production identity, HTTP
   const source = await text("compose.entra.yaml");
   const compose = parse(source, { merge: true });
   const s = compose.services;
-  assert.equal(compose.name, "elabs-local-entra");
+  // The project, images and port are the pack's local settings (scripts/local-stack.mjs).
+  assert.match(compose.name, /^\$\{ATLAS_ENTRA_PROJECT:\?/);
   // No development identity anywhere, and the app is not the local layer.
   assert.doesNotMatch(
     source,
@@ -43,7 +44,7 @@ test("compose.entra.yaml: the runtime image unchanged, production identity, HTTP
   assert.equal(s.atlas.environment.NODE_ENV, undefined);
   assert.equal(
     s.atlas.environment.ATLAS_PUBLIC_ORIGIN,
-    "https://localhost:9443",
+    "https://localhost:${ATLAS_ENTRA_PORT:?start this stack with pnpm local:entra}",
   );
   assert.equal(s.atlas.environment.ATLAS_ENTRA_MEMBERSHIP_MODE, "transitive");
   assert.equal(s.atlas.environment.ATLAS_ENTRA_PRINCIPAL_SEARCH, "true");
@@ -54,7 +55,9 @@ test("compose.entra.yaml: the runtime image unchanged, production identity, HTTP
   // Only the proxy publishes a port, on loopback.
   for (const [name, service] of Object.entries(s))
     if (name !== "proxy") assert.equal(service.ports, undefined, name);
-  assert.deepEqual(s.proxy.ports, ["127.0.0.1:9443:9443"]);
+  assert.deepEqual(s.proxy.ports, [
+    "127.0.0.1:${ATLAS_ENTRA_PORT:?start this stack with pnpm local:entra}:8443",
+  ]);
   assert.match(s.proxy.image, /^caddy:[0-9.]+-alpine@sha256:[0-9a-f]{64}$/);
   for (const name of ["atlas", "proxy"]) {
     assert.equal(s[name].read_only, true, name);
@@ -62,7 +65,7 @@ test("compose.entra.yaml: the runtime image unchanged, production identity, HTTP
   }
   assert.deepEqual(s.admin.profiles, ["admin"]);
   const caddy = await text("infra/local-entra/Caddyfile");
-  assert.match(caddy, /^https:\/\/localhost:9443 \{$/m);
+  assert.match(caddy, /^https:\/\/localhost:8443 \{$/m);
   assert.match(caddy, /reverse_proxy atlas:8080/);
 });
 
@@ -92,6 +95,6 @@ test("the tenant settings and the certificate stay out of Git and every image", 
   assert.equal(scripts["local:entra:admin"], "bash infra/local-entra/admin.sh");
   assert.equal(
     scripts["local:entra:stop"],
-    "docker compose -f compose.entra.yaml down",
+    "node scripts/local-stack.mjs entra down",
   );
 });

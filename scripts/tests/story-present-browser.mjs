@@ -1,7 +1,7 @@
 /**
  * DG-291 browser test: Present over two pages of one browser, the presenter tab and the audience
  * window, on the two-page harness (tests/story-player/present-harness/) served by a throwaway
- * Vite server on port 6192. The pages mount Present through its public API
+ * Vite server on port 5192 + the local testPortOffset. The pages mount Present through its public API
  * (src/story-player/present/index.ts) with test stand-in adapters that expose the DG-290 state
  * (camera, step, playing) the assertions read.
  *
@@ -29,9 +29,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_PRESENT_PORT ?? 6192);
+const port = Number(process.env.ATLAS_STORY_PRESENT_PORT ?? testPort(5192));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-291/", import.meta.url))

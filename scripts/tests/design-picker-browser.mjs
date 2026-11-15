@@ -1,6 +1,6 @@
 // DG-329: the Design choice in the Create dialog and Properties › Design and Theme in a real
-// browser, on the harness tests/design-picker/ served by a throwaway Vite server (port 6431,
-// ATLAS_DESIGN_PICKER_PORT; never 6180-6182). No Docker, no Atlas server: the real dialogs on the
+// browser, on the harness tests/design-picker/ served by a throwaway Vite server (port 5431 + the local testPortOffset,
+// ATLAS_DESIGN_PICKER_PORT; never a dev server's port). No Docker, no Atlas server: the real dialogs on the
 // design fixtures; what is created or written is read back from `window.__created`, `__edits`.
 //
 // - Create: the tenant's default is preselected; each starter and a document write the chosen
@@ -30,11 +30,20 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort, localSettings } from "../../server/local-settings.mjs";
+const DEV_SERVER_PORTS = (({
+  devPort,
+  localModePort,
+  previewPort,
+  serverPort,
+}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_DESIGN_PICKER_PORT ?? 6431);
-if (port >= 6180 && port <= 6182)
-  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_DESIGN_PICKER_PORT ?? testPort(5431));
+if (DEV_SERVER_PORTS.includes(port))
+  throw new Error(
+    "That port belongs to a dev server (the pack's local settings); choose another.",
+  );
 const shots = process.env.ATLAS_DESIGN_PICKER_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_PICKER_ONLY ?? null;

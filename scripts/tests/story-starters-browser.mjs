@@ -1,7 +1,7 @@
 /**
  * DG-228 D2 browser test (acceptance A1): the Create dialog's Story step, one case per starter,
  * in a real browser on the harness tests/story-create/create-harness/ (a throwaway Vite server,
- * port 6193; the starters are read from workspace/templates/ and Create records what it would
+ * port 5193 + the local testPortOffset; the starters are read from workspace/templates/ and Create records what it would
  * send). For each of Linear deck, Walkthrough with detours and Demo story: choose it on the
  * Story step, name it, check the placeholders are listed as information (the story's own and the
  * slides'), press Create, and validate the recorded text as a story (DG-287) in Node: no error,
@@ -28,6 +28,7 @@ import {
   validateStory,
 } from "../../server/managed/story-validation.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -35,7 +36,7 @@ const ORGANIZATION_PACK = loadOrganizationPack();
 const CORPORATE_TEMPLATE = `${ORGANIZATION_PACK.files["starters.folder"]}/templates/corporate.story-template.yaml`;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_STARTERS_PORT ?? 6193);
+const port = Number(process.env.ATLAS_STORY_STARTERS_PORT ?? testPort(5193));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-228-create/", import.meta.url))

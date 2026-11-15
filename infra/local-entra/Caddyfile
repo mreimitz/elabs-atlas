@@ -8,7 +8,8 @@
 	persist_config off
 }
 
-https://localhost:9443 {
+# Listens on 8443 in the container; the host port is the pack's local entraPort.
+https://localhost:8443 {
 	tls /certs/localhost.pem /certs/localhost-key.pem
 	reverse_proxy atlas:8080
 }

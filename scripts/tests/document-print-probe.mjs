@@ -1,7 +1,7 @@
 /**
  * DG-141 steps 5 and 6: browser probe of the branded PDF export (run by hand; not part of
  * `pnpm check`). It serves `helpers/document-print-probe-entry.tsx` from a Vite dev server on
- * 127.0.0.1 (port ATLAS_PROBE_PORT, default 6194) under the hosted server's own
+ * 127.0.0.1 (port ATLAS_PROBE_PORT, default 5194 + the local testPortOffset) under the hosted server's own
  * Content-Security-Policy, lays out a fixture document in Playwright Chromium through
  * `layoutPrintDocument` (the code `printDocument` runs) and checks:
  * - more than one page; the cover is page 1 with no header or footer, numbering starts after it;
@@ -40,13 +40,14 @@ import { createServer } from "vite";
 import { SECURITY_HEADERS_FOR_PROBE } from "./helpers/document-print-csp.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { organizationWebsite } from "../../server/managed/organization.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // The active pack's app theme names and its web address as the cover writes it (no "www.").
 const APP_THEMES = loadOrganizationPack({ root }).manifest.theme.schemes;
 const WEBSITE = organizationWebsite();
 const SITE = WEBSITE ? new URL(WEBSITE).hostname.replace(/^www\./, "") : null;
-const port = Number(process.env.ATLAS_PROBE_PORT ?? 6194);
+const port = Number(process.env.ATLAS_PROBE_PORT ?? testPort(5194));
 const out = process.env.ATLAS_PROBE_OUT ?? join(tmpdir(), "atlas-print-probe");
 await mkdir(out, { recursive: true });
 

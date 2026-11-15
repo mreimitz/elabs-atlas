@@ -22,7 +22,6 @@ import {
 } from "../../scripts/admin-managed.mjs";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const origin = "https://localhost:9443";
 function fail(message) {
   console.error(message);
   process.exit(1);
@@ -43,6 +42,8 @@ if (
     "Usage: admin-bootstrap.mjs --object-id <lowercase uuid> [--expect-plan <digest>]",
   );
 const env = process.env;
+// The stack's public origin (its HTTPS port is the pack's local entraPort).
+const origin = env.ATLAS_PUBLIC_ORIGIN ?? "the local Entra stack";
 const sessionToken = env.ATLAS_ADMIN_SESSION_TOKEN ?? "";
 if (!/^[A-Za-z0-9_-]{43}$/.test(sessionToken))
   fail("No valid session cookie value was passed.");

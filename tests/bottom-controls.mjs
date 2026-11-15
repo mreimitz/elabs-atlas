@@ -4,12 +4,14 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { PACK_INIT_SCRIPT, THEMES } from "./pack-values.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 
 const manifest = JSON.parse(
   await readFile(process.env.REVIEW_MANIFEST, "utf8"),
 );
 const out = process.env.UI_EVIDENCE ?? "/tmp/atlas-bottom-controls";
-const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
+const base =
+  process.env.DIAGRAM_URL ?? `http://localhost:${localSettings().dockerPort}`;
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 const errors = [],

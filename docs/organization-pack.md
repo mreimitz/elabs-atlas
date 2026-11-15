@@ -66,6 +66,7 @@ Schema: `schema/organization-pack.v1.json` (JSON Schema 2020-12). Unknown fields
 | `catalog.entryUpgrade`                                   | no       | `{ vendor, entry }`: the release vendor entry that hosted catalogs seeded before it shipped receive once. See "Catalog".                                                                                                                                                                |
 | `icons.sets`                                             | no       | The pack's icon sets, each a folder `icons/<name>/` inside the pack, with `name`, `label`, `darkVariants`, `darkFallback`, `preserveColors`, `picker`, `illustration`. See "Icons".                                                                                                     |
 | `deploy.settings`, `deploy.expectations`                 | no       | The organization's deploy values (JSON file) and, optionally, the values it is expected to resolve to. See Deploy settings.                                                                                                                                                             |
+| `local.<key>`                                            | no       | This checkout's local ports and Docker names (development server, local Docker stacks, test images, browser-test servers). See Local ports and Docker names.                                                                                                                            |
 | `guard.words`, `guard.allow`, `guard.pinned`             | no       | The organization-words guard: the words no file outside `pack/` may carry, the history it leaves alone, and single pinned files. See Guard.                                                                                                                                             |
 | `dialect.aliases.<table>`, `dialect.schemas.<file name>` | no       | The file-format spellings the organization's stored documents use, and the diagram schema in that spelling. See Dialect aliases.                                                                                                                                                        |
 | `dialect.profiles.<id>`, `dialect.themeFamily`           | no       | The organization's built-in style profiles (YAML files) by canonical id, and its theme family. See Dialect aliases.                                                                                                                                                                     |
@@ -150,6 +151,37 @@ Two derived values are also available: `repository.cloneUrl` and `repository.tas
 Scripts and the `/release` command read a value with `node scripts/pack-value.mjs <section.key>` (a list prints one item per line; `ATLAS_PACK` chooses the pack). The core module is `server/pack-deploy.mjs`. The neutral pack ships clearly marked placeholders such as `<your-subscription>`; the helper refuses a pack that still holds one (exit 2 and a message naming the pack and the keys), except with `--allow-placeholder` (used only for display text such as the sign-in label). The local operations service reads `repository.slug` as its default update repository (`infra/local/operations/pack-default.mjs`); a placeholder gives an empty default.
 
 `deploy.expectations` is an optional JSON object mapping a dotted path to the value it must resolve to. `scripts/tests/pack-deploy.test.mjs` checks that every pack that records expectations resolves exactly those values, so a change of a deploy value is a visible, reviewed edit. The browser build never receives the `deploy` section.
+
+## Local ports and Docker names
+
+The optional `local` section of `pack.json` holds every port and Docker name a checkout uses on a developer machine, so a fork running on the same machine as Atlas sets its own here and edits no Compose file, script, doc or test. Every key is optional; a missing one takes Atlas's default. Production never reads it: the image sets `PORT=8080` and names nothing local.
+
+| Key                           | Default                                  | Used by                                                                                                                 |
+| ----------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `devPort`                     | 6181                                     | `pnpm dev`: the app on `http://localhost:<devPort>`                                                                     |
+| `devDatabasePort`             | 55329                                    | `pnpm dev`: the development PostgreSQL on 127.0.0.1                                                                     |
+| `devContainer`, `devVolume`   | `elabs-dev-postgres`, `elabs-dev-pgdata` | `pnpm dev`: its Docker container and volume                                                                             |
+| `devStateDir`                 | `.elabs-dev`                             | `pnpm dev`: its secrets folder under the home folder                                                                    |
+| `localModePort`               | 6180                                     | `pnpm dev:local`                                                                                                        |
+| `previewPort`                 | 6181                                     | `pnpm preview`                                                                                                          |
+| `serverPort`                  | 6181                                     | `pnpm start:managed` when `PORT` is unset                                                                               |
+| `dockerProject`, `dockerPort` | `elabs-local`, 9080                      | the local Docker stack (`pnpm local`): Compose project, image name prefix, app port                                     |
+| `entraProject`, `entraPort`   | `elabs-local-entra`, 9443                | the local Entra stack (`pnpm local:entra`); the Entra redirect URI is `https://localhost:<entraPort>/api/auth/callback` |
+| `imagePrefix`                 | `elabs`                                  | the test image tags `<imagePrefix>-internal-v1-test`, `-ops-test`, `-render-test`                                       |
+| `testPortOffset`              | 1000                                     | added to each throwaway browser-test server's base port (`scripts/tests/*-browser.mjs`)                                 |
+
+The values come from `server/local-settings.mjs` (`node server/local-settings.mjs --get <key>`, `--json`, `--env`). `compose.yaml` and `compose.entra.yaml` name no project, image or port of their own: start them with `pnpm local`, `pnpm local:stop`, `pnpm local:entra` and `pnpm local:entra:stop`, or any other Compose command with `node scripts/local-stack.mjs local|entra <command>`; plain `docker compose` refuses with a message. The `.mcp.json` entry reads `ATLAS_MCP_URL` and falls back to the default `devPort`. Docs write these values as `<devPort>`, `<dockerProject>` and so on.
+
+A fork that keeps the ports and names Atlas used before 2026-11-15 writes:
+
+```json
+"local": {
+  "devPort": 5181, "devDatabasePort": 54329, "devContainer": "atlas-dev-postgres",
+  "devVolume": "atlas-dev-pgdata", "devStateDir": ".atlas-dev", "localModePort": 5180,
+  "previewPort": 5181, "serverPort": 5181, "dockerProject": "atlas-local", "dockerPort": 8080,
+  "entraProject": "atlas-local-entra", "entraPort": 8443, "imagePrefix": "atlas", "testPortOffset": 0
+}
+```
 
 ## Starters
 

@@ -1,5 +1,5 @@
 // DG-293 S5: the route editor and the connection panel in a real browser, on the harness
-// tests/story-player/studio-harness/routes.html served by a throwaway Vite server (port 6314,
+// tests/story-player/studio-harness/routes.html served by a throwaway Vite server (port 5314 + the local testPortOffset,
 // ATLAS_STORY_ROUTES_PORT).
 //
 // - Criterion 11 in the browser: a second route made from the main path, a stop added and marked
@@ -15,9 +15,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_ROUTES_PORT ?? 6314);
+const port = Number(process.env.ATLAS_STORY_ROUTES_PORT ?? testPort(5314));
 const shots = process.env.ATLAS_STORY_ROUTES_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 

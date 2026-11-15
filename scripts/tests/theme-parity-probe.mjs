@@ -33,6 +33,7 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { buildViewer } from "../build-viewer.mjs";
 import { readTestFixtureSync } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -87,7 +88,7 @@ async function settled(page, label) {
 
 async function capture(folder) {
   await mkdir(folder, { recursive: true });
-  const port = Number(process.env.ATLAS_PARITY_PORT ?? 6472);
+  const port = Number(process.env.ATLAS_PARITY_PORT ?? testPort(5472));
   const server = await testViteServer({
     root,
     configFile: false,

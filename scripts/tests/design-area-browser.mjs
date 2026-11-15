@@ -1,6 +1,6 @@
 // DG-325: hosted Atlas's Design area (overview, Themes, Artwork, Story designs, Document designs
 // and the read screens of their entries) in a real browser, on the harness tests/design-area/
-// served by a throwaway Vite server (port 6310, ATLAS_DESIGN_AREA_PORT; never 6180-6182). No
+// served by a throwaway Vite server (port 5310 + the local testPortOffset, ATLAS_DESIGN_AREA_PORT; never a dev server's port). No
 // Docker, no Atlas server: the page is the hosted `DesignAreaPage` with the real managed client,
 // and the test answers every `/api/` request (request interception) with bodies the managed API
 // contract accepts (each is validated against schema/managed-api.v1.json before it is served).
@@ -54,6 +54,13 @@ import {
 } from "./helpers/release-design.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort, localSettings } from "../../server/local-settings.mjs";
+const DEV_SERVER_PORTS = (({
+  devPort,
+  localModePort,
+  previewPort,
+  serverPort,
+}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
 // The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
 const { CORPORATE_1_1_2 } = await import(
   pathToFileURL(
@@ -62,9 +69,11 @@ const { CORPORATE_1_1_2 } = await import(
 );
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? 6310);
-if (port >= 6180 && port <= 6182)
-  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? testPort(5310));
+if (DEV_SERVER_PORTS.includes(port))
+  throw new Error(
+    "That port belongs to a dev server (the pack's local settings); choose another.",
+  );
 const shots = process.env.ATLAS_DESIGN_AREA_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_AREA_ONLY ?? null;

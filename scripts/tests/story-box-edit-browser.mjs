@@ -1,7 +1,7 @@
 /**
  * DG-225 D3 browser proof of the slide editor's box layer (milestone: "Box drag/resize with
  * snapping → exactly one line of the source changes per drop (byte-diff test)"), on its static
- * harness (tests/story-player/box-harness/) served by a throwaway Vite server on port 6303
+ * harness (tests/story-player/box-harness/) served by a throwaway Vite server on port 5303 + the local testPortOffset
  * (override with ATLAS_BOX_PORT). It writes nothing outside its evidence folder (default
  * `.review/story/DG-225-box`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
@@ -29,9 +29,10 @@ import { chromium } from "@playwright/test";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_BOX_PORT ?? 6303);
+const port = Number(process.env.ATLAS_BOX_PORT ?? testPort(5303));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-225-box/", import.meta.url));

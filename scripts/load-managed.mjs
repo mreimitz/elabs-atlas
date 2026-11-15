@@ -30,7 +30,7 @@
  * problem. Refuses any origin that is not this
  * machine: the development sign-in exists only there, and this never touches a deployment.
  *
- * Options: --origin (http://localhost:6181) --sessions (10) --minutes (3) --users
+ * Options: --origin (http://localhost:<devPort>) --sessions (10) --minutes (3) --users
  * (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
  * --stream-seconds (2) --json <file> --keep.
  */
@@ -50,15 +50,19 @@ import {
   summarizeRoutes,
   verdict,
 } from "./load-managed-checks.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs [--origin http://localhost:6181] [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
+  "usage: node scripts/load-managed.mjs [--origin http://localhost:<devPort>] [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
 
 function options(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
-      origin: { type: "string", default: "http://localhost:6181" },
+      origin: {
+        type: "string",
+        default: `http://localhost:${localSettings().devPort}`,
+      },
       sessions: { type: "string", default: "10" },
       minutes: { type: "string", default: "3" },
       users: { type: "string", default: "bea,chris,dana" },

@@ -9,8 +9,10 @@ import {
   packFixture,
   textPattern,
 } from "./pack-values.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 const packSample = packFixture("starters.json");
-const base = process.env.DIAGRAM_URL ?? "http://localhost:6181";
+const base =
+  process.env.DIAGRAM_URL ?? `http://localhost:${localSettings().devPort}`;
 const evidence = process.env.UI_EVIDENCE ?? ".evidence/ui-refinement-round2";
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();

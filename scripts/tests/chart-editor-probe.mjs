@@ -1,7 +1,7 @@
 /**
  * DG-176, DG-196: browser probe of the chart editor (run by hand; not part of `pnpm check`). It
  * serves `helpers/chart-editor-probe-entry.tsx` from a Vite dev server on 127.0.0.1 (port
- * ATLAS_PROBE_PORT, default 6195), opens the editor in Playwright Chromium and checks:
+ * ATLAS_PROBE_PORT, default 5195 + the local testPortOffset), opens the editor in Playwright Chromium and checks:
  * - the block draws through brand-ui (an SVG with marks) before and after the edit;
  * - the editor opens on Type with the block's chart selected; every tab opens without choosing
  *   a type and shows the preview, which draws the chart live;
@@ -31,9 +31,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { createServer } from "vite";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_PROBE_PORT ?? 6195);
+const port = Number(process.env.ATLAS_PROBE_PORT ?? testPort(5195));
 const out = process.env.ATLAS_PROBE_OUT ?? join(tmpdir(), "atlas-chart-probe");
 await mkdir(out, { recursive: true });
 

@@ -6,11 +6,14 @@ import process from "node:process";
 import console from "node:console";
 import { URL } from "node:url";
 import { PACK_INIT_SCRIPT, packFixture } from "./pack-values.mjs";
+import { localSettings } from "../server/local-settings.mjs";
 const packSample = packFixture("starters.json");
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE ?? "@playwright/test"
 );
-const base = process.env.DIAGRAM_URL ?? "http://localhost:6180";
+const base =
+  process.env.DIAGRAM_URL ??
+  `http://localhost:${localSettings().localModePort}`;
 const evidence = process.env.LENS_EVIDENCE_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();

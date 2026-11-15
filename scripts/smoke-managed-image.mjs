@@ -1,5 +1,6 @@
 import { assertIllustrationRuntimeTree } from "./managed-illustration-runtime-allowlist.mjs";
 import assert from "node:assert/strict";
+import { testImageTags } from "../server/local-settings.mjs";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -21,9 +22,10 @@ import {
  * containers and network it created on every path.
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "elabs-internal-v1-test";
+// The default tag is `pnpm image:managed`'s (the pack's local settings).
+const tag = process.argv[2] ?? testImageTags().managed;
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
-const name = `elabs-internal-v1-test-${run}`;
+const name = `${testImageTags().managed}-${run}`;
 const label = `atlas.smoke=${run}`;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const owned = { containers: [], networks: [] };

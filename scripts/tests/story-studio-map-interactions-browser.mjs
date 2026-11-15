@@ -1,6 +1,6 @@
 // DG-293, the owner's map review of 2026-11-07, in a real browser on the studio harnesses
 // (tests/story-player/studio-harness/map.html and chooser.html) served by a throwaway Vite
-// server (port 6314, ATLAS_STORY_MAP_IX_PORT).
+// server (port 5314 + the local testPortOffset, ATLAS_STORY_MAP_IX_PORT).
 //
 // - No toolbar Add scene. A + shows when the pointer is on the line between two stops, clear of
 //   every pill, and adds a scene there; the cards after it glide to their new places.
@@ -26,9 +26,10 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { watchMessageGo } from "./helpers/story-message-watch.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_MAP_IX_PORT ?? 6314);
+const port = Number(process.env.ATLAS_STORY_MAP_IX_PORT ?? testPort(5314));
 const shots = process.env.ATLAS_STORY_STUDIO_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const mixed = await readFile(

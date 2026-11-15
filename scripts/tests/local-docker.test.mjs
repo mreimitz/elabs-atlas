@@ -293,7 +293,8 @@ test("compose: Azure's images and steps, in order, the app on loopback only", as
   // `merge: true`: the job services share settings through a `<<: *job` merge key.
   const compose = parse(await text("compose.yaml"), { merge: true });
   const s = compose.services;
-  assert.equal(compose.name, "elabs-local");
+  // The project, images and port are the pack's local settings (scripts/local-stack.mjs).
+  assert.match(compose.name, /^\$\{ATLAS_LOCAL_PROJECT:\?/);
   assert.deepEqual(Object.keys(s).sort(), [
     "atlas",
     "db",
@@ -353,10 +354,12 @@ test("compose: Azure's images and steps, in order, the app on loopback only", as
   // Only the app publishes a port, on the host's loopback, with the origin's port.
   for (const [name, service] of Object.entries(s))
     if (name !== "atlas") assert.equal(service.ports, undefined, name);
-  assert.deepEqual(s.atlas.ports, ["127.0.0.1:${ATLAS_LOCAL_PORT:-9080}:8080"]);
+  assert.deepEqual(s.atlas.ports, [
+    "127.0.0.1:${ATLAS_LOCAL_PORT:?start this stack with pnpm local}:8080",
+  ]);
   assert.equal(
     s.atlas.environment.ATLAS_LOCAL_ORIGIN,
-    "http://localhost:${ATLAS_LOCAL_PORT:-9080}",
+    "http://localhost:${ATLAS_LOCAL_PORT:?start this stack with pnpm local}",
   );
   // Verified TLS to a TLS-only database.
   assert.equal(s.atlas.environment.ATLAS_DATABASE_TLS, "verify");

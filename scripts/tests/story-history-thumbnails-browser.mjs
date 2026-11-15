@@ -1,6 +1,6 @@
 // DG-226 milestone 5 (history and compare): story scene thumbnails in a real browser, on the
 // harness tests/story-player/history-harness/index.html served by a throwaway Vite server (port
-// 6353, ATLAS_STORY_HISTORY_PORT). The thumbnail route is answered here (`page.route`).
+// 5353 + the local testPortOffset, ATLAS_STORY_HISTORY_PORT). The thumbnail route is answered here (`page.route`).
 //
 // - The Versions tab: an expanded story entry shows its four route scenes as pictures, in route
 //   order, each asked for exactly its revision, its scene and no-store; never more than two at
@@ -26,9 +26,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_HISTORY_PORT ?? 6353);
+const port = Number(process.env.ATLAS_STORY_HISTORY_PORT ?? testPort(5353));
 const shots = process.env.ATLAS_STORY_HISTORY_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 

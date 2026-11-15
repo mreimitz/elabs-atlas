@@ -16,7 +16,7 @@
  *
  * In no package script or gate: run by hand when a theme's reach changes (docs/testing.md).
  * Run: node scripts/tests/themed-diagram-browser.mjs
- * Port: ATLAS_THEMED_PORT, default 6471. ATLAS_THEMED_ONLY=viewer runs the published file alone.
+ * Port: ATLAS_THEMED_PORT, default 5471 + the local testPortOffset. ATLAS_THEMED_ONLY=viewer runs the published file alone.
  * ATLAS_THEMED_EVIDENCE=<folder> keeps a picture of the edited slide per scheme.
  */
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
@@ -34,13 +34,14 @@ import { parse } from "yaml";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { buildViewer } from "../build-viewer.mjs";
 import { readTestFixtureSync } from "./helpers/dialect-fixtures.mjs";
+import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
 const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_THEMED_PORT ?? 6471);
+const port = Number(process.env.ATLAS_THEMED_PORT ?? testPort(5471));
 const event = parse(
   readFileSync(`${root}tests/fixtures/design/event.theme.yaml`, "utf8"),
 );

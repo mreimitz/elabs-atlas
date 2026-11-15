@@ -1,6 +1,6 @@
 // DG-340: the corporate story design's slides against its contract, in a real browser, on the
-// harness tests/slide-contract/ served by a throwaway Vite server (port 6491,
-// ATLAS_SLIDE_CONTRACT_PORT; never 6180-6182). No Docker, no Atlas server, nothing written to
+// harness tests/slide-contract/ served by a throwaway Vite server (port 5491 + the local testPortOffset,
+// ATLAS_SLIDE_CONTRACT_PORT; never a dev server's port). No Docker, no Atlas server, nothing written to
 // workspace/ or catalog/. Every layout, surface and artwork variant is drawn twice: by the slide
 // engine, and by the Design area's canvas in the app's light and dark schemes.
 //
@@ -70,6 +70,13 @@ import {
   surfaceRoles,
 } from "../../server/managed/story-look.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { testPort, localSettings } from "../../server/local-settings.mjs";
+const DEV_SERVER_PORTS = (({
+  devPort,
+  localModePort,
+  previewPort,
+  serverPort,
+}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
 // The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
 const { CORPORATE_1_1_2 } = await import(
   pathToFileURL(
@@ -83,9 +90,11 @@ const ORGANIZATION_PACK = loadOrganizationPack();
 const CORPORATE_TEMPLATE = `${ORGANIZATION_PACK.files["starters.folder"]}/templates/corporate.story-template.yaml`;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_SLIDE_CONTRACT_PORT ?? 6491);
-if (port >= 6180 && port <= 6182)
-  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_SLIDE_CONTRACT_PORT ?? testPort(5491));
+if (DEV_SERVER_PORTS.includes(port))
+  throw new Error(
+    "That port belongs to a dev server (the pack's local settings); choose another.",
+  );
 const only = process.env.ATLAS_SLIDE_CONTRACT_ONLY ?? null;
 const origin = `http://127.0.0.1:${port}`;
 

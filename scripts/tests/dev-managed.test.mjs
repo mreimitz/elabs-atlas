@@ -24,6 +24,9 @@ import {
   requireLoopback,
   resetDevManaged,
 } from "../dev-managed.mjs";
+// The expected defaults are the active pack's local settings, so the test holds in a fork too.
+import { localSettings } from "../../server/local-settings.mjs";
+const LOCAL = localSettings();
 
 // The pnpm dev:managed harness (scripts/dev-managed.mjs). The database steps run
 // against a fake Docker here; Docker, PostgreSQL, the managed server, Vite and the
@@ -177,8 +180,8 @@ const hasPair = (args, flag, value) =>
 
 test("command line: defaults, ports, flags and refusals", () => {
   assert.deepEqual(parseDevArgs([]), {
-    port: 6181,
-    dbPort: 55329,
+    port: LOCAL.devPort,
+    dbPort: LOCAL.devDatabasePort,
     seed: true,
     reset: false,
     yes: false,
@@ -218,9 +221,9 @@ test("database target: Docker names that cannot be flags, secrets outside the re
   assert.deepEqual(
     { ...requireDevTarget(DEV_DEFAULTS) },
     {
-      container: "elabs-dev-postgres",
-      volume: "elabs-dev-pgdata",
-      stateDir: join(homedir(), ".elabs-dev"),
+      container: LOCAL.devContainer,
+      volume: LOCAL.devVolume,
+      stateDir: join(homedir(), LOCAL.devStateDir),
     },
   );
   assert.deepEqual({ ...requireDevTarget(target) }, target);
@@ -831,10 +834,10 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
     "node scripts/dev-managed-check.mjs",
   );
   const ignored = readFileSync(new URL(".gitignore", root), "utf8").split("\n");
-  assert.ok(ignored.includes(".elabs-dev/"));
+  assert.ok(ignored.includes(`${LOCAL.devStateDir}/`));
   // The secrets live outside the repository, whose files every Vite dev server
   // (pnpm dev:local included) serves to anyone who reaches its port.
-  assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), ".elabs-dev"));
+  assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), LOCAL.devStateDir));
   assert.ok(!`${DEV_DEFAULTS.stateDir}/`.startsWith(fileURLToPath(root)));
   // The local Vite config is not the harness's: it keeps the local plugins.
   const viteConfig = readFileSync(new URL("vite.config.ts", root), "utf8");

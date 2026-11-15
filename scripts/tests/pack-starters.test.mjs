@@ -276,7 +276,14 @@ test("DG-348: with the neutral pack the seeded starter content is the base's and
     paths.filter((p) => /^(components|examples|templates)\//.test(p));
   const base = content(neutral);
   assert.ok(base.length > 0);
-  for (const path of base) assert.ok(organization.includes(path), path);
+  // The base workspace's content (not the neutral pack's own additions) is in every pack's.
+  const neutralOwn = join(repoRoot, "pack", NEUTRAL_PACK, "workspace");
+  for (const path of base.filter(
+    (p) =>
+      existsSync(join(repoRoot, "workspace", p)) ||
+      !existsSync(join(neutralOwn, p)),
+  ))
+    assert.ok(organization.includes(path), path);
   // That the default pack adds content of its own is that pack's check (pack/<id>/checks/);
   // when the neutral pack is the default, the default seeds exactly the base.
   if (DEFAULT_PACK === NEUTRAL_PACK) assert.deepEqual(organization, neutral);

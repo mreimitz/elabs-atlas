@@ -68,5 +68,5 @@ That must report no stale references before the work is finished.
 
 The individual steps are atomic but the sequence is not, so a hard kill mid-run can leave a
 partial state. Recover with `git checkout -- planning/` followed by `sync-indexes`. A crashed run
-may also leave `.Codex/okf/.tag-allocation.lock` behind; remove it only after confirming no other
+may also leave `planning/.tag-allocation.lock` behind; remove it only after confirming no other
 run is in progress.

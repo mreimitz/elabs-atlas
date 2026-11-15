@@ -364,6 +364,69 @@ class OkfValidationTests(unittest.TestCase):
         self.assertEqual([], registry["allocated_dc"])
         self.assertEqual(3, registry["next_rs"])
 
+    def test_registry_lives_in_the_bundle(self) -> None:
+        """Allocating writes the bundle's own registry and nothing under the controls."""
+        with bundle_copy() as root:
+            controls_before = {
+                path.relative_to(okf.CONTROLS): path.read_bytes()
+                for path in okf.CONTROLS.rglob("*")
+                if path.is_file()
+            }
+            before = json.loads((root / "tag-registry.json").read_text(encoding="utf-8"))
+            folder = new_open_item(root, "Registry in the bundle")
+            after = json.loads((root / "tag-registry.json").read_text(encoding="utf-8"))
+            controls_after = {
+                path.relative_to(okf.CONTROLS): path.read_bytes()
+                for path in okf.CONTROLS.rglob("*")
+                if path.is_file()
+            }
+        tag = okf.item_tag(folder.name)
+        self.assertEqual(f"DG-{before['next_rm']:02d}", tag)
+        self.assertIn(tag, after["allocated_rm"])
+        self.assertEqual(before["next_rm"] + 1, after["next_rm"])
+        self.assertEqual(controls_before, controls_after)
+        self.assertFalse((okf.CONTROLS / "tag-registry.json").exists())
+
+    def test_a_second_bundle_numbers_its_items_in_its_own_range(self) -> None:
+        """A fork's bundle with its own range never issues upstream's numbers."""
+        with bundle_copy() as upstream:
+            upstream_tag = okf.item_tag(new_open_item(upstream, "Upstream item").name)
+            upstream_range = okf.registry_range(okf.load_registry(upstream), "rm")
+        with bundle_copy() as fork:
+            registry = json.loads((fork / "tag-registry.json").read_text(encoding="utf-8"))
+            # The fork's own counter: none of upstream's history, its own range.
+            for key in ("rm", "rs", "dc"):
+                registry[f"next_{key}"] = 1
+                registry[f"allocated_{key}"] = []
+                registry[f"range_{key}"] = [5000, None]
+            (fork / "tag-registry.json").write_text(json.dumps(registry), encoding="utf-8")
+            first = okf.item_tag(new_open_item(fork, "Fork item one").name)
+            second = okf.item_tag(new_open_item(fork, "Fork item two").name)
+        self.assertEqual(["DG-5000", "DG-5001"], [first, second])
+        number = int(upstream_tag.split("-")[1])
+        self.assertLessEqual(number, upstream_range[1])
+        self.assertNotIn(upstream_tag, {first, second})
+
+    def test_a_used_up_or_malformed_range_refuses_to_allocate(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "tag-registry.json").write_text(
+                json.dumps({"next_rm": 7, "allocated_rm": [], "range_rm": [5, 7]}),
+                encoding="utf-8",
+            )
+            tag, registry = okf.allocate_tag(root, "DG")
+            self.assertEqual("DG-07", tag)
+            okf.save_registry(root, registry)
+            with self.assertRaisesRegex(RuntimeError, "run from 5 to 7"):
+                okf.allocate_tag(root, "DG")
+            for bad in ([0, 3], [9, 2], [1], "1-9", [True, 9]):
+                (root / "tag-registry.json").write_text(
+                    json.dumps({"next_rm": 1, "allocated_rm": [], "range_rm": bad}),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "range_rm", msg=str(bad)):
+                    okf.allocate_tag(root, "DG")
+
     def test_hook_blocks_in_place_done_flip(self) -> None:
         """An agent must not be able to hand-complete a roadmap item."""
         # The test makes its own open item, so it holds for an empty bundle too.

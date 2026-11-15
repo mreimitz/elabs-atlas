@@ -3,7 +3,7 @@ type: "Standard Profile"
 title: "Atlas Planning OKF Profile"
 description: "The metadata, lifecycle, evidence and validation rules for the Atlas planning bundle."
 tags: ["okf", "standard", "validation"]
-timestamp: "2026-11-14T14:05:10Z"
+timestamp: "2026-11-15T04:00:00Z"
 status: "active"
 ---
 
@@ -23,8 +23,13 @@ Scaffold profile 1.1.0, adapted for Atlas).
 
 ## Atlas adaptations
 
-- The roadmap domain uses the `DG` prefix. Numbers continue from the tag registry in
-  `.claude/okf/tag-registry.json`, so a number is never issued twice.
+- The roadmap domain uses the `DG` prefix. Numbers continue from the bundle's own tag
+  registry, [`tag-registry.json`](tag-registry.json), so a number is never issued twice. It
+  lives in the bundle, not under `.claude/`, so a fork's bundle numbers its own items
+  without touching the controls. Each domain has a number range (`range_rm`, `range_rs`,
+  `range_dc` as `[low, high]`, `high` may be null): this bundle issues 1 to 4999, and a fork
+  sets a disjoint range in its own registry (for example `[5000, null]`), so its tags never
+  collide with upstream's. A used-up range refuses to allocate.
 - `Roadmap/plans/` holds program-level `Roadmap` concepts that span many items.
 - `runs/` holds one `Run Log` concept per `next-wp` batch (`runs/YYYY-MM-DD.md`, status
   `draft` while the batch runs, `final` after). Run logs are append-only history.

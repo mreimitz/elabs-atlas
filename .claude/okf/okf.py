@@ -1184,23 +1184,53 @@ def registry_defaults() -> dict[str, Any]:
     return defaults
 
 
+def registry_path(root: Path) -> Path:
+    """The bundle's own tag registry (``<bundle>/tag-registry.json``).
+
+    It lives inside the bundle, not under the controls, so a fork's bundle numbers its
+    items without touching ``.claude/`` and never shares a counter with upstream's.
+    """
+    return root / "tag-registry.json"
+
+
 def load_registry(root: Path) -> dict[str, Any]:
     """Load the tag registry, filling in any domain the stored file predates."""
     registry = registry_defaults()
-    path = CONTROLS / "tag-registry.json"
+    path = registry_path(root)
     if path.exists():
         registry.update(json.loads(read_text(path)))
     return registry
 
 
 def save_registry(root: Path, registry: dict[str, Any]) -> None:
-    path = CONTROLS / "tag-registry.json"
+    path = registry_path(root)
     write_text_if_changed(path, json.dumps(registry, indent=2, sort_keys=True))
+
+
+def registry_range(registry: dict[str, Any], key: str) -> tuple[int, Optional[int]]:
+    """The bundle's number range of a domain: ``range_<key>`` as ``[low, high]``.
+
+    ``high`` may be null (no upper end). Without a range the domain starts at 1 and has
+    no upper end. Upstream and a fork keep disjoint ranges, so their tags never collide.
+    """
+    value = registry.get(f"range_{key}")
+    if value is None:
+        return 1, None
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not isinstance(value[0], int)
+        or isinstance(value[0], bool)
+        or value[0] < 1
+        or not (value[1] is None or (isinstance(value[1], int) and value[1] >= value[0]))
+    ):
+        raise ValueError(f"tag registry range_{key} must be [low, high|null] with 1 <= low <= high")
+    return value[0], value[1]
 
 
 class AllocationLock:
     def __init__(self, root: Path):
-        self.path = CONTROLS / ".tag-allocation.lock"
+        self.path = root / ".tag-allocation.lock"
         self.fd: Optional[int] = None
 
     def __enter__(self) -> "AllocationLock":
@@ -1223,7 +1253,8 @@ def allocate_tag(root: Path, prefix: str) -> tuple[str, dict[str, Any]]:
     registry = load_registry(root)
     domain = DOMAIN_BY_PREFIX[prefix]
     key = domain.key
-    number = int(registry[f"next_{key}"])
+    low, high = registry_range(registry, key)
+    number = max(int(registry[f"next_{key}"]), low)
     # Scans every root of the domain, so a completed roadmap item still reserves
     # its number and can never be reissued to new work.
     used = {
@@ -1234,6 +1265,11 @@ def allocate_tag(root: Path, prefix: str) -> tuple[str, dict[str, Any]]:
     allocated = {int(value.split("-")[1]) for value in registry[f"allocated_{key}"]}
     while number in used or number in allocated:
         number += 1
+    if high is not None and number > high:
+        raise RuntimeError(
+            f"{prefix} numbers of this bundle run from {low} to {high} (tag-registry.json "
+            f"range_{key}) and are used up"
+        )
     tag = f"{prefix}-{number:02d}"
     registry[f"next_{key}"] = number + 1
     registry[f"allocated_{key}"].append(tag)

@@ -322,5 +322,17 @@
   ],
   "next_dc": 10,
   "next_rm": 360,
-  "next_rs": 31
+  "next_rs": 31,
+  "range_dc": [
+    1,
+    4999
+  ],
+  "range_rm": [
+    1,
+    4999
+  ],
+  "range_rs": [
+    1,
+    4999
+  ]
 }

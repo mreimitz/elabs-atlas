@@ -1,3 +1,265 @@
 # Completed Roadmap Items
 
-No concepts have been added yet.
+## Sections
+
+* [Vite app skeleton @elabs-ai/diagram, off-CI scripts, tokens + brand-theme wiring](DG-01-app-skeleton/) - Browse vite app skeleton @elabs-ai/diagram, off-ci scripts, tokens + brand-theme wiring.
+* [Dashboard app shell frame with editor/canvas split](DG-02-dashboard-shell-and-split/) - Browse dashboard app shell frame with editor/canvas split.
+* [One hard-coded diagram on FlowNode/FlowGroupNode/FlowEdge laid out by layoutFlowElk](DG-03-hardcoded-diagram-elk/) - Browse one hard-coded diagram on flownode/flowgroupnode/flowedge laid out by layoutflowelk.
+* [Icon-name scheme vendor/name, ServiceLogo wiring, vendored packs + index](DG-04-icon-scheme-and-packs/) - Browse icon-name scheme vendor/name, servicelogo wiring, vendored packs + index.
+* [ServiceNode (icon + card), ActorNode, DatastoreNode, QueueNode, ExternalNode, NoteNode](DG-05-service-and-actor-nodes/) - Browse servicenode (icon + card), actornode, datastorenode, queuenode, externalnode, notenode.
+* [ZoneNode: kind × owner × provider boundary styles, header, collapse, auto-fit to children](DG-06-zone-node/) - Browse zonenode: kind × owner × provider boundary styles, header, collapse, auto-fit to children.
+* [DataFlowEdge: kind/style/animated/secure/direction/step/protocol/schedule; floating variant for zone endpoints](DG-07-data-flow-edge/) - Browse dataflowedge: kind/style/animated/secure/direction/step/protocol/schedule; floating variant for zone endpoints.
+* [Spec-driven legend (owners / providers / edge kinds) and title block](DG-08-legend-and-title-block/) - Browse spec-driven legend (owners / providers / edge kinds) and title block.
+* [Dialect v0 parser (yaml, positions kept), validator with line/col issues, JSON Schema](DG-09-dialect-parser-validator-schema/) - Browse dialect v0 parser (yaml, positions kept), validator with line/col issues, json schema.
+* [Compiler: dialect → FlowSpec v1 (minimal in-app core) → React Flow nodes/edges](DG-10-compiler-to-flowspec/) - Browse compiler: dialect → flowspec v1 (minimal in-app core) → react flow nodes/edges.
+* [Browser editing of managed diagrams](DG-100-browser-editing-of-managed/) - Browse browser editing of managed diagrams.
+* [Local Docker Desktop deployment of hosted Atlas without sign-in](DG-102-local-docker-desktop-deployment/) - Browse local docker desktop deployment of hosted atlas without sign-in.
+* [Catalog, starters, templates and components in hosted Atlas](DG-103-catalog-starters-templates-and/) - Browse catalog, starters, templates and components in hosted atlas.
+* [Seed catalog and workspace content into a fresh local stack](DG-104-seed-catalog-and-workspace/) - Browse seed catalog and workspace content into a fresh local stack.
+* [Check for updates and approve updating the local stack from Settings](DG-105-check-for-updates-and/) - Browse check for updates and approve updating the local stack from settings.
+* [Git backup configured in Settings with a GitHub token](DG-106-git-backup-configured-in/) - Browse git backup configured in settings with a github token.
+* [Hosted UI parity with local mode](DG-107-hosted-ui-parity-with/) - Browse hosted ui parity with local mode.
+* [Editable database catalog in hosted Atlas](DG-108-editable-database-catalog-in/) - Browse editable database catalog in hosted atlas.
+* [Hosted copies and starter content on every server](DG-109-hosted-copies-and-starter-content/) - Browse hosted copies and starter content on every server.
+* [Layout from spec: nested ELK, per-diagram and per-zone direction, notes placement, manual positions](DG-11-layout-from-spec/) - Browse layout from spec: nested elk, per-diagram and per-zone direction, notes placement, manual positions.
+* [Component lifecycle in hosted Atlas](DG-110-hosted-component-lifecycle/) - Browse component lifecycle in hosted atlas.
+* [Hosted UI features that only local mode had](DG-111-hosted-ui-feature-parity/) - Browse hosted ui features that only local mode had.
+* [Hosted MCP parity with local MCP](DG-112-hosted-mcp-parity/) - Browse hosted mcp parity with local mcp.
+* [Reference parity for connections and hover cards](DG-114-reference-parity-connections-cards/) - Browse reference parity for connections and hover cards.
+* [References on every element and in published pages](DG-115-references-every-element-published/) - Browse references on every element and in published pages.
+* [Layout plan and report](DG-117-layout-plan-and-report/) - Browse layout plan and report.
+* [Zone size floors](DG-118-zone-size-floors/) - Browse zone size floors.
+* [Label budget](DG-119-label-budget/) - Browse label budget.
+* [Editor integration: store, debounced parse → diff → patch, issues panel, Monaco line markers](DG-12-editor-integration/) - Browse editor integration: store, debounced parse → diff → patch, issues panel, monaco line markers.
+* [Peers and stages](DG-120-peers-and-stages/) - Browse peers and stages.
+* [Marketecture roles and sheet](DG-121-marketecture-roles-and-sheet/) - Browse marketecture roles and sheet.
+* [Relative flow and acts](DG-122-relative-flow-and-acts/) - Browse relative flow and acts.
+* [Public area, fixed Personal folders and the in-place deployment upgrade](DG-126-public-area-personal-folders/) - Browse public area, fixed personal folders and the in-place deployment upgrade.
+* [Sidebar and Home organised by Personal, Shared and Public](DG-127-sidebar-personal-shared-public/) - Browse sidebar and home organised by personal, shared and public.
+* [Propose a new document into a Public folder through Review](DG-128-publish-into-public-folders/) - Browse propose a new document into a public folder through review.
+* [Public and Personal catalog as governed catalog-entry documents](DG-129-catalog-as-governed-documents/) - Browse public and personal catalog as governed catalog-entry documents.
+* [Examples: lakehouse on AWS, on-prem Analytics Server with DMZ, ClickHouse Cloud stack, Analytics Cloud with Data Gateway; sidebar switcher](DG-13-examples/) - Browse examples: lakehouse on aws, on-prem analytics server with dmz, clickhouse cloud stack, analytics cloud with data gateway; sidebar switcher.
+* [Administrator invitations and user administration](DG-130-admin-invitations/) - Browse administrator invitations and user administration.
+* [Reference review when importing YAML](DG-131-import-reference-review/) - Browse reference review when importing yaml.
+* [Warn before a move locks people out of diagrams](DG-132-warn-before-move-locks-out/) - Browse warn before a move locks people out of diagrams.
+* [Sharing email and branded Atlas emails](DG-133-sharing-email/) - Browse sharing email and branded atlas emails.
+* [One access dialog and folder co-owners inside Public](DG-134-access-dialog-public-co-owners/) - Browse one access dialog and folder co-owners inside public.
+* [Cross-axis compaction of the architecture layout](DG-135-cross-axis-compaction-of/) - Browse cross-axis compaction of the architecture layout.
+* [Asset-kind spine and the Document kind](DG-136-asset-kind-spine-document/) - Browse asset-kind spine and the document kind.
+* [Document references and follow-publication resolution](DG-137-document-references-resolution/) - Browse document references and follow-publication resolution.
+* [Document figures, story figures and cards](DG-138-document-figures-and-cards/) - Browse document figures, story figures and cards.
+* [Document authoring aids and attached images](DG-139-document-authoring-aids/) - Browse document authoring aids and attached images.
+* [Inspector via SchemaForm from the node/edge/zone definitions; edits write back to YAML preserving comments and order](DG-14-inspector-and-write-back/) - Browse inspector via schemaform from the node/edge/zone definitions; edits write back to yaml preserving comments and order.
+* [Document kinds, front matter and templates](DG-140-document-kinds-and-templates/) - Browse document kinds, front matter and templates.
+* [Branded PDF and flattened Markdown export](DG-141-document-pdf-and-markdown-export/) - Browse branded pdf and flattened markdown export.
+* [Seamless document and section includes](DG-142-document-section-includes/) - Browse seamless document and section includes.
+* [Used in, owner notifications and reader change marks](DG-143-document-change-awareness/) - Browse used in, owner notifications and reader change marks.
+* [Document MCP tools and drafting guidance](DG-144-document-mcp/) - Browse document mcp tools and drafting guidance.
+* [Image asset](DG-145-image-asset/) - Browse image asset.
+* [OKF research bundles](DG-146-okf-research-bundles/) - Browse okf research bundles.
+* [Diagram node docs linking to document sections](DG-147-node-docs-to-document-sections/) - Browse diagram node docs linking to document sections.
+* [Canvas undo joins save-time ids to the edit](DG-149-canvas-undo-save-ids/) - Browse canvas undo joins save-time ids to the edit.
+* [layout: manual — first-drag prompt, positions written back, drag re-parenting between zones](DG-15-manual-layout-and-reparenting/) - Browse layout: manual — first-drag prompt, positions written back, drag re-parenting between zones.
+* [Attached image housekeeping: backup export, unused uploads and read limits](DG-151-attached-image-housekeeping/) - Browse attached image housekeeping: backup export, unused uploads and read limits.
+* [Resizable sidebar and the file explorer](DG-153-sidebar-sash-and-explorer/) - Browse resizable sidebar and the file explorer.
+* [Image assets in document exports](DG-155-image-asset-exports/) - Browse image assets in document exports.
+* [Document Media folder and picture upload dialog](DG-157-document-media-and-upload-dialog/) - Browse document media folder and picture upload dialog.
+* [Visual document editor engine and shared toolbar shell](DG-158-visual-document-editor-engine/) - Browse visual document editor engine and shared toolbar shell.
+* [Block structure: drag and move, page break, column grid](DG-159-block-structure-drag-and/) - Browse block structure: drag and move, page break, column grid.
+* [Undo/redo, share URL (compressed YAML in the hash), load/save .yaml](DG-16-undo-share-files/) - Browse undo/redo, share url (compressed yaml in the hash), load/save .yaml.
+* [Reference picker dialog with hierarchy, search and preview](DG-160-reference-picker-dialog-with/) - Browse reference picker dialog with hierarchy, search and preview.
+* [Media editor for pictures and embedded diagrams](DG-161-media-editor-for-pictures/) - Browse media editor for pictures and embedded diagrams.
+* [brand-ui blocks: hero, charts, data table](DG-162-brand-ui-blocks-hero/) - Browse brand-ui blocks: hero, charts, data table.
+* [Paged view with zoom in viewer and preview](DG-163-paged-view-with-zoom/) - Browse paged view with zoom in viewer and preview.
+* [Document designs and print styles](DG-166-document-designs-print-styles/) - Browse document designs and print styles.
+* [Whitepaper blocks](DG-167-whitepaper-blocks/) - Browse whitepaper blocks.
+* [Design elements in the catalog and artwork placement](DG-168-design-elements-catalog-artwork/) - Browse design elements in the catalog and artwork placement.
+* [Whitepaper template and footnotes](DG-169-whitepaper-template-footnotes/) - Browse whitepaper template and footnotes.
+* [Export: PNG, SVG, vector clipboard — slide-ready framing with legend and title](DG-17-export/) - Browse export: png, svg, vector clipboard — slide-ready framing with legend and title.
+* [Illustration asset contract, validator and inline drawing](DG-170-illustration-asset-contract/) - Browse illustration asset contract, validator and inline drawing.
+* [Illustration authoring skill and parametric kit](DG-171-illustration-authoring-skill-kit/) - Browse illustration authoring skill and parametric kit.
+* [Illustration reuse references: image slots and art on tiles and nodes](DG-172-illustration-reuse-references/) - Browse illustration reuse references: image slots and art on tiles and nodes.
+* [Illustration hover and story runtime](DG-173-illustration-hover-story-runtime/) - Browse illustration hover and story runtime.
+* [Illustration diagram kind, flat projection](DG-174-illustration-kind-flat/) - Browse illustration diagram kind, flat projection.
+* [Illustration diagram kind, isometric projection](DG-175-illustration-kind-isometric/) - Browse illustration diagram kind, isometric projection.
+* [Chart editor: brand-ui charts from a spec, edited in a modal](DG-176-chart-editor-modal/) - Browse chart editor: brand-ui charts from a spec, edited in a modal.
+* [One settings window for every document reference](DG-177-reference-settings-window/) - Browse one settings window for every document reference.
+* [Interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode](DG-18-interactive-layer/) - Browse interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode.
+* [Documents sections in Public and Personal](DG-180-documents-sections/) - Browse documents sections in public and personal.
+* [Publish a whole folder to Public](DG-181-publish-folder-to-public/) - Browse publish a whole folder to public.
+* [Solid isometric illustrations (liniqo look)](DG-182-solid-isometric-illustrations/) - Browse solid isometric illustrations (liniqo look).
+* [Free-drawn animated SVG illustrations](DG-183-free-drawn-animated-svg/) - Browse free-drawn animated svg illustrations.
+* [Document contents panel for reading and pages view](DG-184-document-contents-panel/) - Browse document contents panel for reading and pages view.
+* [Referenced documents read as part of the host](DG-185-referenced-documents-read-as/) - Browse referenced documents read as part of the host.
+* [Overlay layer manager and Escape contract](DG-186-overlay-layers-escape-contract/) - Browse overlay layer manager and escape contract.
+* [Shared item and folder action menus](DG-187-shared-item-folder-menus/) - Browse shared item and folder action menus.
+* [Dialog shell and workspace dialog migration](DG-188-dialog-shell-workspace-dialogs/) - Browse dialog shell and workspace dialog migration.
+* [Dialog migration: editors, catalog and Explorer](DG-189-dialog-migration-editors-catalog/) - Browse dialog migration: editors, catalog and explorer.
+* [Harvest inventory: every library gap from DG-01…18 with evidence — the input for the P4 track](DG-19-harvest-inventory/) - Browse harvest inventory: every library gap from dg-01…18 with evidence — the input for the p4 track.
+* [Details panel, loader timeouts and admin tab states](DG-190-details-panel-loader-timeouts/) - Browse details panel, loader timeouts and admin tab states.
+* [Editor suggestion menu for slash, mention and Insert](DG-191-editor-suggestion-menu/) - Browse editor suggestion menu for slash, mention and insert.
+* [Workspace command palette](DG-192-workspace-command-palette/) - Browse workspace command palette.
+* [Block handle menu and Block side panel](DG-193-block-handle-block-panel/) - Browse block handle menu and block side panel.
+* [Bubble toolbar and node toolbars](DG-194-bubble-and-node-toolbars/) - Browse bubble toolbar and node toolbars.
+* [Block-editor shell and Figure editor](DG-195-block-editor-shell-figure/) - Browse block-editor shell and figure editor.
+* [Chart editor rebuilt as tabs](DG-196-chart-editor-stepper/) - Browse chart editor rebuilt as tabs.
+* [One Access dialog with Publish and Submit steps](DG-197-access-dialog-unification/) - Browse one access dialog with publish and submit steps.
+* [Users table and invite flow](DG-198-users-table-invite/) - Browse users table and invite flow.
+* [Copy table and label fixes](DG-199-copy-table/) - Browse copy table and label fixes.
+* [Visual pass to the Atlas bar (zones, nodes, edges, title block, states, motion)](DG-20-visual-pass/) - Browse visual pass to the atlas bar (zones, nodes, edges, title block, states, motion).
+* [Page grid, Catalog columns and Create dialog sizing](DG-200-page-grid-consistency/) - Browse page grid, catalog columns and create dialog sizing.
+* [Markdown file and folder import](DG-201-markdown-folder-import/) - Browse markdown file and folder import.
+* [Icon browser in the reference picker and the Catalog](DG-202-icon-browser/) - Browse icon browser in the reference picker and the catalog.
+* [Comments core: threads, entries, participants and routes](DG-203-comments-core/) - Browse comments core: threads, entries, participants and routes.
+* [Draft lock and presence](DG-204-draft-lock-presence/) - Browse draft lock and presence.
+* [Asset views event with user and MCP channels](DG-205-asset-views-channels/) - Browse asset views event with user and mcp channels.
+* [Shared right-click context menu for canvas and text](DG-206-canvas-text-context-menu/) - Browse shared right-click context menu for canvas and text.
+* [Comments on diagrams: pins, panel and composer](DG-207-diagram-comments/) - Browse comments on diagrams: pins, panel and composer.
+* [Comments on documents: text, block, chart and embed anchors](DG-208-document-comments/) - Browse comments on documents: text, block, chart and embed anchors.
+* [Suggest a change: comment patches with Accept and Reject](DG-209-comment-suggestions/) - Browse suggest a change: comment patches with accept and reject.
+* [Workspace service: Vite dev middleware, workspace/ folder, autosave, versions, live reload](DG-21-workspace-service/) - Browse workspace service: vite dev middleware, workspace/ folder, autosave, versions, live reload.
+* [Comment and collaboration notifications](DG-210-comment-notifications/) - Browse comment and collaboration notifications.
+* [MCP comment tools](DG-211-mcp-comment-tools/) - Browse mcp comment tools.
+* [History server: revision kind, digest and compare endpoints](DG-212-history-digest-compare-server/) - Browse history server: revision kind, digest and compare endpoints.
+* [History panel as a release timeline](DG-213-history-release-timeline/) - Browse history panel as a release timeline.
+* [Compare review: tiles, Visual, Structured and Text](DG-214-compare-review/) - Browse compare review: tiles, visual, structured and text.
+* [Reviews modal](DG-215-reviews-modal/) - Browse reviews modal.
+* [Comment search](DG-216-comment-search/) - Browse comment search.
+* [Collaboration statistics](DG-217-collaboration-statistics/) - Browse collaboration statistics.
+* [Untangle core-to-UI imports so a change reaches fewer unit tests](DG-219-untangle-core-ui-imports/) - Browse untangle core-to-ui imports so a change reaches fewer unit tests.
+* [App shell v2: Atlas rail (Home / Workspace / Catalog / Settings), diagram tabs, view ⇄ edit, keyboard map](DG-22-shell-v2/) - Browse app shell v2: atlas rail (home / workspace / catalog / settings), diagram tabs, view ⇄ edit, keyboard map.
+* [MCP public_get test timeout](DG-220-mcp-public-get-test-timeout/) - Browse mcp public_get test timeout.
+* [Registry entry, source grammar, compiler and validator](DG-221-registry-entry-source-grammar/) - Browse registry entry, source grammar, compiler and validator.
+* [Brand template asset, manifest, class vocabulary and `.potx` importer](DG-222-brand-template-asset-manifest/) - Browse brand template asset, manifest, class vocabulary and `.potx` importer.
+* [Home: recents with thumbnails, folder tree + components, health tiles, start-from, search](DG-23-home/) - Browse home: recents with thumbnails, folder tree + components, health tiles, start-from, search.
+* [Focal emphasis for architecture diagrams](DG-231-focal-emphasis/) - Browse focal emphasis for architecture diagrams.
+* [Cross-cutting bars](DG-232-cross-cutting-bars/) - Browse cross-cutting bars.
+* [Stages banner for architecture diagrams](DG-233-stages-banner/) - Browse stages banner for architecture diagrams.
+* [Detail level on the technical lens](DG-234-detail-level-technical-lens/) - Browse detail level on the technical lens.
+* [Complexity budget advisories and port geometry metrics](DG-235-budget-advisories-geometry-metrics/) - Browse complexity budget advisories and port geometry metrics.
+* [Deployment artifacts and replica badges](DG-236-deployment-artifacts-replicas/) - Browse deployment artifacts and replica badges.
+* [Illustration archetype references and motion contract](DG-237-illustration-archetypes-motion/) - Browse illustration archetype references and motion contract.
+* [Comment reader anchors follow publication](DG-238-comment-reader-anchors-follow-publication/) - Browse comment reader anchors follow publication.
+* [Catalog service + metadata: catalog/<vendor>.yaml (MCP-filled, hand-curated), parts, merge with icon index, read-only pages](DG-24-catalog-service/) - Browse catalog service + metadata: catalog/<vendor>.yaml (mcp-filled, hand-curated), parts, merge with icon index, read-only pages.
+* [Deployment catalog defaults and completion test](DG-240-deployment-catalog-defaults/) - Browse deployment catalog defaults and completion test.
+* [Calm flow lines for architecture](DG-242-calm-flow-lines/) - Browse calm flow lines for architecture.
+* [Flow animation styles](DG-243-flow-animation-styles/) - Browse flow animation styles.
+* [Calm organization look for the other diagram kinds](DG-244-calm-other-kinds/) - Browse calm organization look for the other diagram kinds.
+* [Search and navigation stay fast at any size](DG-245-search-and-navigation-speed/) - Browse search and navigation stay fast at any size.
+* [Browser walk reports every failing step and runs selected steps alone](DG-246-browser-walk-reports-every/) - Browse browser walk reports every failing step and runs selected steps alone.
+* [Web presentation and grid for documents](DG-247-web-presentation-grid/) - Browse web presentation and grid for documents.
+* [Section menu inside the document](DG-248-document-section-menu/) - Browse section menu inside the document.
+* [Main and sub heroes with picture backgrounds](DG-249-document-heroes-picture-backgrounds/) - Browse main and sub heroes with picture backgrounds.
+* [Details card v2: name, description, docs ↗, status/metrics, composite peek; catalog pages wired](DG-25-details-card-v2/) - Browse details card v2: name, description, docs ↗, status/metrics, composite peek; catalog pages wired.
+* [Metrics and FAQ blocks for documents](DG-250-document-metrics-faq/) - Browse metrics and faq blocks for documents.
+* [Expand and lightbox for every document figure](DG-251-figure-expand-lightbox/) - Browse expand and lightbox for every document figure.
+* [Galleries in documents and their print sequences](DG-252-document-galleries/) - Browse galleries in documents and their print sequences.
+* [Side notes inline: asides, footnotes and margin callouts](DG-253-document-margin-track/) - Browse side notes inline: asides, footnotes and margin callouts.
+* [Section-scoped editing of documents](DG-254-section-scoped-editing/) - Browse section-scoped editing of documents.
+* [Customer-story document kind and pilot](DG-255-customer-story-kind-pilot/) - Browse customer-story document kind and pilot.
+* [Products area foundation: slot, product kind, hierarchy rules, MCP read](DG-256-products-foundation/) - Browse products area foundation: slot, product kind, hierarchy rules, mcp read.
+* [Product page: one reading page, then editing in place](DG-257-product-page/) - Browse product page: one reading page, then editing in place.
+* [Product catalog binding, the ::product directive and Used in](DG-258-product-catalog-binding/) - Browse product catalog binding, the ::product directive and used in.
+* [Create product from catalog entry and organization starter products](DG-259-product-seeding/) - Browse create product from catalog entry and organization starter products.
+* [Dialect v1 + composition core: reference-first nodes (ref: catalog/… and ws/…), expand, dotted ids, component:, description/docs/status, resolver, propagation, v0→v1 and reference-first migration (R1 cut)](DG-26-dialect-v1-composition/) - Browse dialect v1 + composition core: reference-first nodes (ref: catalog/… and ws/…), expand, dotted ids, component:, description/docs/status, resolver, propagation, v0→v1 and reference-first migration (r1 cut).
+* [Profile-kind foundation and the Projects slot](DG-260-profile-kind-foundation-projects/) - Browse profile-kind foundation and the projects slot.
+* [Projects board: Kanban, cards, filters, stage moves](DG-261-projects-board/) - Browse projects board: kanban, cards, filters, stage moves.
+* [Project page flows: apply to contribute, owner transfer, follow, releases](DG-262-project-page-people-follow-releases/) - Browse project page flows: apply to contribute, owner transfer, follow, releases.
+* [Projects seeding and pilot: Atlas as the first project](DG-263-projects-seeding-pilot/) - Browse projects seeding and pilot: atlas as the first project.
+* [Unit tests start Vite without sharing its cache](DG-264-unit-test-vite-cache/) - Browse unit tests start vite without sharing its cache.
+* [DB suites run in the full run's order when selected](DG-265-db-suites-run-in/) - Browse db suites run in the full run's order when selected.
+* [Crosscut bar spans all content beside a support zone](DG-266-crosscut-bar-beside-support/) - Browse crosscut bar spans all content beside a support zone.
+* [History paging survives unrelated tenant changes](DG-267-history-paging-per-document-epoch/) - Browse history paging survives unrelated tenant changes.
+* [Composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, Open component](DG-27-composite-rendering/) - Browse composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, open component.
+* [Operator export overall time limit](DG-270-operator-export-time-limit/) - Browse operator export overall time limit.
+* [Document comment marks in every view](DG-271-document-comment-marks-every-view/) - Browse document comment marks in every view.
+* [Document comments: right-click on a word, one panel, button by Edit](DG-272-document-comments-owner-fixes/) - Browse document comments: right-click on a word, one panel, button by edit.
+* [Comment panel redesign: one shared panel of cards with inline replies](DG-273-comment-panel-redesign/) - Browse comment panel redesign: one shared panel of cards with inline replies.
+* [One avatar colour from identity everywhere](DG-274-avatar-colour-identity/) - Browse one avatar colour from identity everywhere.
+* [User actions survive an in-progress catalog conversion](DG-275-catalog-conversion-race/) - Browse user actions survive an in-progress catalog conversion.
+* [Asset owner hands over ownership](DG-276-asset-owner-handover/) - Browse asset owner hands over ownership.
+* [Walk steps own their state](DG-277-walk-steps-own-their-state/) - Browse walk steps own their state.
+* [Session end brings the person back](DG-278-session-end-sign-in/) - Browse session end brings the person back.
+* [Open pages follow design changes](DG-279-design-live-refresh/) - Browse open pages follow design changes.
+* [Language service: schema completions/hover, id completions, icon + component completions with previews, snippets, quick-fixes](DG-28-language-service/) - Browse language service: schema completions/hover, id completions, icon + component completions with previews, snippets, quick-fixes.
+* [Catalog edits keep diagram creation working](DG-280-catalog-edit-keeps-create-working/) - Browse catalog edits keep diagram creation working.
+* [Proposal lists survive a deleted document](DG-281-proposal-list-skips-deleted-documents/) - Browse proposal lists survive a deleted document.
+* [Gallery walk waits for its pictures](DG-282-gallery-walk-waits-for-pictures/) - Browse gallery walk waits for its pictures.
+* [Atlas links open in Atlas tabs, with link icons, hover preview and Preview/Open](DG-283-atlas-links-stay-in-atlas/) - Browse atlas links open in atlas tabs, with link icons, hover preview and preview/open.
+* [Premium workspace composition, navigation and identity](DG-284-premium-workspace-composition/) - Browse premium workspace composition, navigation and identity.
+* [Premium authoring surfaces, visual craft and motion](DG-285-premium-workspace-craft/) - Browse premium authoring surfaces, visual craft and motion.
+* [Edit diagram elements in a modal](DG-286-element-edit-modal/) - Browse edit diagram elements in a modal.
+* [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
+* [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.
+* [Catalog as its own top-level area](DG-299-catalog-top-level-area/) - Browse catalog as its own top-level area.
+* [Flow particles: canvas overlay, cadence/sprite/density from schedule/kind/volume, reduced motion, export-excluded](DG-30-flow-particles/) - Browse flow particles: canvas overlay, cadence/sprite/density from schedule/kind/volume, reduced motion, export-excluded.
+* [Shared with me as each person's own tree](DG-300-shared-with-me-own-tree/) - Browse shared with me as each person's own tree.
+* [Share a single asset](DG-301-share-single-asset/) - Browse share a single asset.
+* [User feedback: marked-up screenshots filed as GitHub issues](DG-308-user-feedback-to-github/) - Browse user feedback: marked-up screenshots filed as github issues.
+* [Feedback fixes announced: release notes, inbox and email](DG-309-feedback-fixes-announced/) - Browse feedback fixes announced: release notes, inbox and email.
+* [Story engine v2: story: in YAML, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay](DG-31-story-engine-v2/) - Browse story engine v2: story: in yaml, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay.
+* [Instant tab switch for hosted documents](DG-310-instant-tab-switch/) - Browse instant tab switch for hosted documents.
+* [Product page fits the shared layout; icon and asset pickers fixed](DG-311-product-page-fits-the/) - Browse product page fits the shared layout; icon and asset pickers fixed.
+* [MCP product facts and catalog tools](DG-314-mcp-product-facts-and/) - Browse mcp product facts and catalog tools.
+* [Public edit workflow: copy, suggest, approve, no publish step](DG-315-public-edit-workflow/) - Browse public edit workflow: copy, suggest, approve, no publish step.
+* [Link previews for Atlas pages and a card for sites that refuse framing](DG-318-link-previews-atlas-pages-cards/) - Browse link previews for atlas pages and a card for sites that refuse framing.
+* [Tags on every asset](DG-319-tags-on-every-asset/) - Browse tags on every asset.
+* [Theme resolution, light and dark, versions across content](DG-321-theme-resolution-versions/) - Browse theme resolution, light and dark, versions across content.
+* [Design area high-fidelity prototype](DG-322-design-area-prototype/) - Browse design area high-fidelity prototype.
+* [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
+* [MCP parity workflow](DG-330-mcp-parity-workflow/) - Browse mcp parity workflow.
+* [MCP finding and reference resolution](DG-331-mcp-find-and-references/) - Browse mcp finding and reference resolution.
+* [MCP call cost and refusal codes](DG-332-mcp-call-cost-and-refusals/) - Browse mcp call cost and refusal codes.
+* [MCP surface shape: tool groups and facades](DG-334-mcp-surface-groups-facades/) - Browse mcp surface shape: tool groups and facades.
+* [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
+* [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.
+* [Hosted writes send fewer database statements](DG-342-hosted-write-statement-budget/) - Browse hosted writes send fewer database statements.
+* [Publish approval and grant add at their write targets](DG-344-hosted-approve-write-cost/) - Browse publish approval and grant add at their write targets.
+* [Open-source split 1: inventory of organization-specific files](DG-345-split-inventory/) - Browse open-source split 1: inventory of organization-specific files.
+* [Open-source split 2a: pack manifest, loader, theme and product wording](DG-346-pack-manifest-theme-wording/) - Browse open-source split 2a: pack manifest, loader, theme and product wording.
+* [Open-source split 2b: catalog seed and icon packs through the pack](DG-347-pack-catalog-icons/) - Browse open-source split 2b: catalog seed and icon packs through the pack.
+* [Open-source split 2c: starter content and decorations through the pack](DG-348-pack-starters-decorations/) - Browse open-source split 2c: starter content and decorations through the pack.
+* [Open-source split 2d: deploy parameters through the pack](DG-349-pack-deploy-parameters/) - Browse open-source split 2d: deploy parameters through the pack.
+* [Atlas MCP server: /mcp on the dev server — workspace, spec, compose, catalog, render tools; resources; prompts; skill](DG-35-mcp-server/) - Browse atlas mcp server: /mcp on the dev server — workspace, spec, compose, catalog, render tools; resources; prompts; skill.
+* [Open-source split 3: neutral Generic seed on Lucide icons](DG-350-neutral-generic-seed/) - Browse open-source split 3: neutral generic seed on lucide icons.
+* [Open-source split 4: neutral tests and fixtures](DG-351-neutral-tests/) - Browse open-source split 4: neutral tests and fixtures.
+* [Open-source split 5: forbidden-word guard in the gate](DG-352-forbidden-word-guard/) - Browse open-source split 5: forbidden-word guard in the gate.
+* [Open-source split 6 rehearsal: neutral snapshot export](DG-353-cut-rehearsal/) - Browse open-source split 6 rehearsal: neutral snapshot export.
+* [Open-source split 2e: file-format vocabulary through the pack](DG-354-pack-dialect-vocabulary/) - Browse open-source split 2e: file-format vocabulary through the pack.
+* [Open-source split: callout icons and source pins without an organization](DG-356-open-source-split-callout/) - Browse open-source split: callout icons and source pins without an organization.
+* [Open-source split: neutral story design, document template and starters](DG-357-open-source-split-neutral-content/) - Browse open-source split: neutral story design, document template and starters.
+* [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
+* [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
+* [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
+* [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
+* [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
+* [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
+* [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.
+* [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
+* [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
+* [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.
+* [catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it](DG-69-catalog-update-new-entries/) - Browse catalog_update creates entries that have no icon (and new vendors) — the mcp can extend the catalog, not only fill it.
+* [Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool](DG-70-live-view-url/) - Browse live view url: a chrome-less, read-only `#v/<path>` that redraws as the mcp session writes — returned by every writing tool.
+* [Managed platform decisions, permission matrix, and API contracts](DG-71-platform-decisions-contracts/) - Browse managed platform decisions, permission matrix, and api contracts.
+* [organization Entra sign-in, employee eligibility, and session lifecycle](DG-72-entra-identity/) - Browse organization entra sign-in, employee eligibility, and session lifecycle.
+* [Folder authorization, restricted subfolders, and revocation](DG-73-folder-policy-revocation/) - Browse folder authorization, restricted subfolders, and revocation.
+* [PostgreSQL document revisions, assets, and migration tooling](DG-74-managed-revisions-store/) - Browse postgresql document revisions, assets, and migration tooling.
+* [Private diagram copies, provenance, and source restrictions](DG-75-personal-diagram-copies/) - Browse private diagram copies, provenance, and source restrictions.
+* [Change proposals, owner self-approval, and atomic publication](DG-76-proposal-approval-publication/) - Browse change proposals, owner self-approval, and atomic publication.
+* [Full saved history, YAML comparison, and restore as a new revision](DG-77-version-history-compare-restore/) - Browse full saved history, yaml comparison, and restore as a new revision.
+* [Optional authenticated hosted MCP using shared policy](DG-82-hosted-mcp-authorization/) - Browse optional authenticated hosted mcp using shared policy.
+* [Card family and catalog shelves](DG-84-ui-card-family-catalog-shelves/) - Browse card family and catalog shelves.
+* [Live home hero and fingerprint covers](DG-85-ui-live-hero-fingerprints/) - Browse live home hero and fingerprint covers.
+* [Canvas entry, lens control and navigation](DG-86-ui-canvas-entry-lens-navigation/) - Browse canvas entry, lens control and navigation.
+* [Shell: labeled rail, pinned Home tab, theme switch, settings sheet](DG-88-ui-shell-rail-tabs-settings/) - Browse shell: labeled rail, pinned home tab, theme switch, settings sheet.
+* [Drafting texture layer](DG-89-ui-drafting-texture-layer/) - Browse drafting texture layer.
+* [Catalog entry editing and blank components](DG-90-catalog-entry-editing/) - Browse catalog entry editing and blank components.
+* [Diagram kind spine: kind key, layout family registry, Create dialog](DG-91-diagram-kind-spine/) - Browse diagram kind spine: kind key, layout family registry, create dialog.
+* [Sequence diagram kind](DG-92-sequence-kind/) - Browse sequence diagram kind.
+* [Marketecture kind and lane-grid layout family](DG-93-marketecture-kind/) - Browse marketecture kind and lane-grid layout family.
+* [Process diagram kind with swimlanes](DG-94-process-kind/) - Browse process diagram kind with swimlanes.
+* [Entity-relationship kind with organization data-model import](DG-95-erd-kind/) - Browse entity-relationship kind with organization data-model import.
+* [Tree kind: tidy tree and radial variants](DG-96-tree-kind/) - Browse tree kind: tidy tree and radial variants.
+* [Catalog entry images and uploaded icons](DG-97-catalog-entry-images/) - Browse catalog entry images and uploaded icons.
+* [Bounded YAML reader for every caller](DG-98-bounded-yaml-reader-for/) - Browse bounded yaml reader for every caller.
+* [MCP guidance for diagram kinds](DG-99-mcp-kind-guidance/) - Browse mcp guidance for diagram kinds.

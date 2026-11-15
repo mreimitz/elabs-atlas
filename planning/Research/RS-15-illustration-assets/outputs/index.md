@@ -1,0 +1,10 @@
+# Research Outputs
+
+## Concepts
+
+* [Illustration assets — concept and proposed items](2026-10-18-illustration-assets-concept.md) - Research output of RS-15: the illustration asset contract (tokens, hairline strokes, named parts, declared hover, no scripts), how it fits the existing SVG upload rules, the design standard, the storage tiers and reuse references, the authoring skill and its parametric kit with 2D and isometric cameras and audits, the hover and story runtime, the free-layout illustration kind, the fixtures, the options compared, and the proposed roadmap items in order.
+* [Analytical engine: detailed animated mockup](2026-11-01-analytical-engine-study.md) - Standalone analytical-engine study with orientation shading, detailed components and deterministic query playback; browser verification blocked.
+* [Technical illustration examples: AI, analytics, dashboards and databases](2026-11-01-technical-illustration-examples.md) - Four interactive standalone visual studies using richer surface detail, semantic components and embedded Atlas theme tokens; research prototypes, not native production assets.
+* [Atlas illustration skill redesign: technical meaning before archetypes](2026-11-01-technical-illustration-skill-redesign.md) - Proposed capability-aware authoring workflow for richer standalone technical illustrations with theme roles, semantic assemblies and verifiable output.
+* [Technical illustration skills — executable trials and comparison gallery](2026-11-01-technical-illustration-skill-trial.md) - Bounded hands-on comparison of six external skills against Atlas's native illustration kit for technical wireframes, layered architectures, spatial illustrations and explanatory motion; preserves failures, standalone ownership and evidence boundaries.
+* [Technical illustrations: primitives, assemblies, themes and standalone behavior](2026-11-01-technical-illustration-system-concept.md) - Revised standalone-first illustration concept and bounded research plan, with verified current coverage, brand-ui token mapping and proposed skill contract.

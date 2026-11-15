@@ -1,0 +1,19 @@
+# Premium authoring surfaces, visual craft and motion Update Log
+
+## 2026-11-01
+
+* **M6 acceptance pass**: Reviewed A01 to A20, N01 to N07 and the 18 findings against main `e8043ba3` from the batch walk on `5a9d14bf`, with no new run. M2 and M3 ticked with their walk proof pending (`referencePopupWalk`, `elementEditCraftWalk` and `publishedDrillInWalk` failed on the stack and are being fixed separately). M4, M5 and M6 stay open: canvas craft, type scale, figure return, presentation continuity and performance traces are not built or measured.
+* **M2 decisions**: The supervisor accepted M2 and decided: the element modal keeps DG-286's owner-approved tabs instead of RS-24's collapsible groups; the shared dialog shell keeps its header and footer heights (62 px header, 49 px button row) instead of RS-24's 56/64 px. Accepted gaps: focus does not move to the first invalid field on submit because Save stays disabled while a value is wrong (the tab mark points to it); on a phone the shell stacks Delete, Cancel and Save (165 of 844 px); the closed preview strip at 390 px draws the element small, readable once opened.
+* **M2 modal frame**: The element edit modal is at most 960 by 760 px, puts a 320 px preview beside the form from an 800 px dialog and folds it above below that, becomes a full sheet with 44 px targets below 640 px, keeps a long title clear of the close, and marks a tab that holds an unusable value. DG-286's tabs stay as the grouping. Walk step `elementEditCraftWalk`.
+* **M3 popup**: The referenced-diagram popup landed on the shared card: meaningful name and folder, no file name, preview before a one-line purpose, Open diagram and View usages, the reference in Technical details, 16 px viewport margin and a full-width card under the node on a phone; the same popup in the published page without hosted parts. Walk step `referencePopupWalk`.
+* **M2 partial, M3 picker**: Reference dialog steps below 800 px, phone sheet below 640 px, 760 px height and preview Fit/100%/Expand landed with walk checks; the element modal's nested icon picker proof (one layer per Escape, focus return, staged values and canvas kept) landed as walk step `elementModalLayersWalk`. Modal geometry and copy wait for DG-286 on main; the referenced-diagram popup is not started.
+* **M5 built**: Honest loading phases (quiet 150 ms, opening, taking longer with Try again at 10 s) and motion fallbacks at 120/160 ms; walk step `honestLoadingWalk`.
+* **M4 built**: Contrast pairs fixed in both themes, RS-24 surface ladder in neutral grey (light canvas stays #FAFAFA), 8 px popup radius through the shared mapping, brand-ui durations 120/160/200 ms.
+* **M3 gallery**: Insert gallery with previews; a tile selects and Insert block commits once, Enter keeps inserting at once (supervisor decision). The 38 px selection toolbar is an accepted deviation.
+* **M3 in progress**: Link form (named field, inline address check, Cancel and Apply link, Escape keeps the selection), editor-local find with a Replace toggle, selection toolbar bounded to the editor, and the artwork bar's Finish artwork, Reset position and wrapping guidance landed with unit tests and walk steps; the walk steps are not yet run (Docker down). Insert gallery, reference dialog steps and the referenced-diagram popup remain; the gallery's select-then-insert conflicts with the DG-191 palette's Enter-inserts contract and waits for a decision.
+* **M1 met**: Recorded the anatomy, ownership and role-to-token map with the rendered-pixel contrast baseline; seven pairs fall below threshold and go to M4. Surfaces, motion durations and dialog widths decided by supervisor default. Item set to active.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04, DC-02. 3 milestone(s) ticked. (task board waived)
+
+## 2026-10-31
+
+* **Initialization**: Created roadmap item [item.md](item.md).

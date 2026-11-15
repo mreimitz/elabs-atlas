@@ -1,0 +1,204 @@
+# DC-08 log
+
+## 2026-11-12
+
+* **Increment**: Recorded DG-342 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-344 delivery in [doc.md](doc.md).
+
+## 2026-11-11
+
+* **Increment**: Recorded DG-321 delivery in [doc.md](doc.md).
+
+## 2026-11-10
+
+* **Increment**: Recorded DG-341 delivery in [doc.md](doc.md).
+
+## 2026-11-09
+
+* **Increment**: Recorded DG-336 delivery in [doc.md](doc.md).
+
+## 2026-11-07
+
+* **Increment**: Recorded DG-319 delivery in [doc.md](doc.md).
+
+## 2026-11-05
+
+* **Increment**: Recorded DG-315 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-314 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-151 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-271 delivery in [doc.md](doc.md).
+
+## 2026-11-02
+
+* **Increment**: Recorded DG-267 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-270 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-297 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-298 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-300 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-301 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-308 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-309 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-311 delivery in [doc.md](doc.md).
+
+## 2026-11-01
+
+* **Increment**: Recorded DG-256 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-258 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-257 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-259 delivery in [doc.md](doc.md).
+
+## 2026-10-31
+
+* **Increment**: Recorded DG-255 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-281 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-280 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-282 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-155 delivery in [doc.md](doc.md).
+
+## 2026-10-29
+
+* **Increment**: Recorded DG-274 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-252 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-275 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-276 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-278 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-279 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-253 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-277 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-254 delivery in [doc.md](doc.md).
+
+## 2026-10-28
+
+* **Increment**: Recorded DG-249 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-250 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-219 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-251 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-248 delivery in [doc.md](doc.md).
+* **Addendum**: Noted under DG-273 in [doc.md](doc.md) that 949bdcad replaced the comment panel's visual design after the owner rejected the first version.
+
+## 2026-10-27
+
+* **Increment**: Recorded DG-265 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-261 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-213 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-263 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-238 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-217 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-58 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-215 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-132 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-74 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-208 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-201 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-272 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-209 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-262 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-273 delivery in [doc.md](doc.md).
+
+## 2026-10-26
+
+* **Increment**: Recorded DG-214 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-207 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-246 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-247 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-245 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-204 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-264 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-198 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-220 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-72 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-129 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-56 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-153 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-216 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-210 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-260 delivery in [doc.md](doc.md).
+
+## 2026-10-25
+
+* **Increment**: Recorded DG-222 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-197 delivery in [doc.md](doc.md).
+
+## 2026-10-24
+
+* **Increment**: Recorded DG-77 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-221 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-203 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-212 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-205 delivery in [doc.md](doc.md).
+
+## 2026-10-20
+
+* **Increment**: Recorded DG-180 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-181 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-183 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-185 delivery in [doc.md](doc.md).
+
+## 2026-10-18
+
+* **Increment**: Recorded DG-157 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-170 delivery in [doc.md](doc.md).
+
+## 2026-10-17
+
+* **Increment**: Recorded DG-147 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-141 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-145 delivery in [doc.md](doc.md).
+
+## 2026-10-16
+
+* **Increment**: Recorded DG-140 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-137 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-138 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-143 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-139 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-142 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-144 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-146 delivery in [doc.md](doc.md).
+
+## 2026-10-15
+
+* **Increment**: Recorded DG-136 delivery in [doc.md](doc.md).
+
+## 2026-10-14
+
+* **Increment**: Recorded DG-133 delivery in [doc.md](doc.md).
+
+## 2026-10-12
+
+* **Increment**: Recorded DG-134 delivery in [doc.md](doc.md).
+
+## 2026-10-11
+
+* **Increment**: Recorded DG-126 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-127 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-128 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-130 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-100 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-131 delivery in [doc.md](doc.md).
+
+## 2026-10-10
+
+* **Increment**: Recorded DG-102 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-103 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-104 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-105 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-106 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-107 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-108 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-57 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-71 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-82 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-65 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-73 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-75 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-60 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-76 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-109 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-111 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-110 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-112 delivery in [doc.md](doc.md).
+
+## 2026-10-03
+
+* **Migration**: Created from `docs/2026-10-03-managed-foundation-implementation.md`, the managed foundation implementation record.

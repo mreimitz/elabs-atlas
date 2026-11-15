@@ -1,0 +1,9 @@
+# Open-source split 6 rehearsal: neutral snapshot export Update Log
+
+## 2026-11-14
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+* **Built**: `scripts/export-neutral-snapshot.mjs` exports the tracked files without the organization pack, the pack's `guard.allow` history folders and the tests that read those folders (`scripts/history-checks/<folder>/`), and checks the export for organization words, source-inventory file hashes and secrets. A first rehearsal export failed its gate (4 steps; 116 of 10226 unit tests) because tests and gate steps read `pack/<org>/`, `planning/` and `mcp/evaluation/` from disk. Fixed on the branch: organization facts moved into `pack/<org>/checks/`, core tests own neutral fixtures, history-folder tests travel with their folder, `planning:check` and `lint:claude` say so and pass when a history folder is absent.
+* **Rehearsal result**: export of 5619 files in the session scratchpad (`neutral-export-2026-11-14-b`, throwaway local git, no remote). Words 0 hits, 13 pinned files carried as recorded exemptions; hashes 0 matches; secrets 0 findings (21 recorded sample values). `pnpm install --frozen-lockfile` exit 0. `pnpm gate` there: first run red, three unit files could not load `.managed/content-engine.mjs`; after `node scripts/build-managed-engine.mjs` exit 0 in 363 s (10 steps, 946 unit files, 10269 tests, 0 failed). Not run on the export: build, DB suites, walk, image, a browser start.
+* **Landed**: one squash commit on main. Branch gate `pnpm gate` exit 0 in 431 s (1099 unit files). Reviewer PASS, no blocking finding; non-blocking findings carried to DG-356. Handoff prompts for phases 6 and 7: [cut handoff](/Research/RS-30-open-source-split/outputs/2026-11-14-cut-handoff.md). Nothing pushed, no other repository touched.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-09. 0 milestone(s) ticked. (task board waived)

@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web document concept board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --primary: oklch(0.545 0.149 150.2);
+  --primary-ink: oklch(0.465 0.126 150.7);
+  --teal: oklch(0.62 0.10 200);
+  --navy: oklch(0.27 0.045 264);
+  --ink: oklch(0.22 0.02 264);
+  --ink-2: oklch(0.42 0.02 264);
+  --ink-3: oklch(0.58 0.015 264);
+  --line: oklch(0.90 0.006 264);
+  --line-2: oklch(0.84 0.008 264);
+  --surface: oklch(0.985 0.002 264);
+  --surface-2: oklch(0.965 0.004 264);
+  --bg: #fff;
+  --radius: 10px;
+  --gutter: clamp(1rem, 4cqw, 2.5rem);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--surface-2);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif;font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;line-height:1.15;font-weight:600;letter-spacing:-0.01em}
+p{margin:0}
+a{color:var(--primary-ink);text-decoration:none}
+.board{max-width:1280px;margin:0 auto;padding:40px 24px 80px}
+.board-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-bottom:1px solid var(--line-2);padding-bottom:20px;margin-bottom:36px}
+.board-head h1{font-size:30px}
+.board-head .meta{color:var(--ink-3);font-size:14px;text-align:right}
+.chapter{margin:56px 0 0}
+.chapter > header{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.chapter > header .n{font-variant-numeric:tabular-nums;color:var(--primary-ink);font-weight:600;font-size:14px;letter-spacing:.08em}
+.chapter > header h2{font-size:22px}
+.chapter > header p{color:var(--ink-2);font-size:15px;margin-left:auto;max-width:52ch;text-align:right}
+.options{display:grid;gap:22px}
+.option{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;container-type:inline-size}
+.option > .tag{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.option > .tag b{color:var(--ink);font-weight:600;white-space:nowrap}
+.option > .tag code{margin-left:auto;font:12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-3);background:var(--surface);padding:5px 8px;border-radius:6px;border:1px solid var(--line)}
+.option > .tag .rec{color:var(--primary-ink);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;border:1px solid color-mix(in oklab,var(--primary) 35%,transparent);padding:3px 7px;border-radius:999px}
+.stage{padding:0}
+/* ---------- doc grid (the real engine, used by the board itself) ---------- */
+.doc{display:grid;grid-template-columns:
+  [full-start] minmax(var(--gutter),1fr)
+  [wide-start] minmax(0,12cqw)
+  [body-start] min(68ch,100% - 2*var(--gutter)) [body-end]
+  minmax(0,12cqw) [wide-end]
+  minmax(var(--gutter),1fr) [full-end];
+  row-gap:18px;padding:32px 0}
+.doc > *{grid-column:body}
+.doc > .wide{grid-column:wide}
+.doc > .full{grid-column:full}
+/* eyebrow / text */
+.eyebrow{font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--primary-ink);font-weight:600}
+.eyebrow.navy{color:var(--navy)}
+.dek{font-size:19px;color:var(--ink-2);max-width:60ch}
+.meta-line{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-3)}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--surface-2);border:1px solid var(--line-2);display:inline-grid;place-items:center;font-size:11px;font-weight:600;color:var(--ink-2)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:9px 16px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--primary);color:var(--primary-ink);background:#fff}
+.btn.solid{background:var(--primary);color:#fff}
+.btn.ghost{border-color:var(--line-2);color:var(--ink)}
+/* pictures: hairline placeholders */
+.pic{position:relative;border-radius:var(--radius);overflow:hidden;background:linear-gradient(135deg,oklch(0.93 0.01 200),oklch(0.88 0.02 150));border:1px solid var(--line)}
+.pic svg{position:absolute;inset:0;width:100%;height:100%}
+.pic.dark{background:linear-gradient(135deg,oklch(0.30 0.05 264),oklch(0.22 0.03 264))}
+.pic.photo{background:radial-gradient(120% 90% at 20% 20%,oklch(0.96 0.03 150),transparent 60%),radial-gradient(90% 90% at 90% 80%,oklch(0.86 0.05 200),transparent 55%),linear-gradient(160deg,oklch(0.90 0.02 230),oklch(0.80 0.04 150))}
+.cap{font-size:13.5px;color:var(--ink-3);margin-top:8px}
+/* ---------- section menu ---------- */
+.topbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;height:52px;padding:0 18px;border-bottom:1px solid var(--line);background:#fff;position:relative}
+.topbar .left,.topbar .right{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink-2)}
+.topbar .right{justify-content:flex-end}
+.topbar .crumb b{color:var(--ink);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.seg span{padding:5px 10px;font-size:13px;color:var(--ink-2)}
+.seg span.on{background:var(--surface-2);color:var(--ink);font-weight:600}
+.menu{display:flex;align-items:center;gap:2px;font-size:15px}
+.menu > a{padding:8px 12px;border-radius:8px;color:var(--ink-2);position:relative;white-space:nowrap}
+.menu > a.doc-entry{color:var(--ink);font-weight:600;padding-right:14px;margin-right:6px;border-right:1px solid var(--line)}
+.menu > a.on{color:var(--ink);font-weight:600}
+.menu > a.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-11px;height:2px;background:var(--primary)}
+.menu > a .chev{display:inline-block;width:8px;height:8px;border-right:1.5px solid var(--ink-3);border-bottom:1.5px solid var(--ink-3);transform:rotate(45deg) translate(-2px,-2px);margin-left:7px}
+.progress{position:absolute;left:0;bottom:-1px;height:2px;width:38%;background:var(--primary)}
+.dropdown{position:absolute;top:52px;left:50%;transform:translateX(-50%);margin-top:6px;background:#fff;border:1px solid var(--line-2);border-radius:12px;box-shadow:0 12px 36px -12px oklch(0 0 0/.25);padding:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px;min-width:620px;z-index:2}
+.dropdown .col{padding:6px 4px}
+.dropdown .col h4{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin:4px 8px 8px;font-weight:600}
+.dropdown .col a{display:block;padding:6px 8px;border-radius:7px;color:var(--ink-2);font-size:14.5px}
+.dropdown .col a.on{background:var(--surface-2);color:var(--ink);font-weight:600}
+.dropdown .col a small{display:block;color:var(--ink-3);font-size:12.5px}
+.stage.menu-stage{padding-bottom:236px;background:var(--surface)}
+.menu-note{padding:16px 18px;font-size:14px;color:var(--ink-2);border-top:1px dashed var(--line-2);display:flex;gap:28px;flex-wrap:wrap}
+.menu-note b{color:var(--ink)}
+.phone{width:220px;border:1px solid var(--line-2);border-radius:14px;background:#fff;padding:10px;font-size:13px;margin:16px 18px 0}
+.phone .bar{display:flex;justify-content:space-between;align-items:center;padding:4px 6px 10px;border-bottom:1px solid var(--line)}
+.phone .bar b{font-weight:600}
+.phone .tree a{display:block;padding:5px 6px;color:var(--ink-2)}
+.phone .tree a.lvl2{padding-left:18px;font-size:12.5px}
+.phone .tree a.on{color:var(--ink);font-weight:600}
+/* ---------- heroes ---------- */
+.hero-editorial{display:grid;gap:14px}
+.hero-editorial h1{font-size:clamp(28px,4cqw,44px);max-width:22ch}
+.hero-editorial .share{display:flex;gap:10px;margin-left:auto;font-size:13.5px;color:var(--ink-3)}
+.media{aspect-ratio:21/9}
+.hero-split{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;min-height:380px}
+.hero-split .text{padding:48px var(--gutter) 48px calc(var(--gutter) + 4cqw);display:grid;gap:16px;align-content:center}
+.hero-split .text h1{font-size:clamp(28px,3.6cqw,42px);max-width:18ch;color:var(--navy)}
+.hero-split .pic{border-radius:0;border:0;height:100%;min-height:380px}
+.hero-split .btns{display:flex;gap:10px;margin-top:4px}
+.hero-cover{position:relative;min-height:440px;border-radius:0;border:0}
+.hero-cover .pic{position:absolute;inset:0;border-radius:0;border:0}
+.hero-cover .overlay{position:absolute;inset:0;background:linear-gradient(90deg,oklch(0.18 0.03 264/.88) 0%,oklch(0.18 0.03 264/.55) 55%,transparent 100%)}
+.hero-cover .text{position:relative;color:#fff;padding:64px calc(var(--gutter) + 4cqw);display:grid;gap:14px;max-width:62ch;min-height:440px;align-content:end}
+.hero-cover .text h1{font-size:clamp(30px,4cqw,46px)}
+.hero-cover .text .eyebrow{color:oklch(0.85 0.12 150)}
+.hero-cover .text .dek{color:oklch(0.9 0.01 264)}
+.hero-cover .kicker{display:flex;gap:16px;font-size:14px;color:oklch(0.8 0.01 264)}
+/* sub heroes */
+.sub-band{background:var(--navy);color:#fff;padding:40px var(--gutter);display:grid;gap:8px;grid-template-columns:min(68ch,100%);justify-content:center}
+.sub-band .eyebrow{color:oklch(0.85 0.12 150)}
+.sub-band h2{font-size:30px}
+.sub-band p{color:oklch(0.86 0.01 264);font-size:17px}
+.sub-band.img{position:relative;overflow:hidden}
+.sub-band.img .pic{position:absolute;inset:0;border-radius:0;border:0}
+.sub-band.img .pic::after{content:"";position:absolute;inset:0;background:oklch(0.2 0.03 264/.72)}
+.sub-band.img > *:not(.pic){position:relative}
+.sub-split{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center}
+.sub-split.right .pic{order:2}
+.sub-split .pic{aspect-ratio:4/3}
+.sub-split .text{display:grid;gap:10px}
+.sub-split h2{font-size:28px;color:var(--navy)}
+.sub-plain{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:baseline}
+.sub-plain .num{font-variant-numeric:tabular-nums;color:var(--primary-ink);font-weight:600;font-size:14px;letter-spacing:.08em}
+.sub-plain h2{font-size:26px}
+.sub-plain .text{display:grid;gap:8px}
+/* metrics */
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.metric{border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px;background:#fff;display:grid;gap:4px}
+.metric .label{font-size:14px;color:var(--ink-2)}
+.metric .value{font-size:34px;font-weight:600;color:var(--primary-ink);line-height:1}
+.metric .value small{display:block;font-size:13px;color:var(--ink-3);font-weight:500;margin-top:6px;line-height:1.2}
+.metric .note{font-size:13px;color:var(--ink-3)}
+.metrics.rule{gap:0;border-top:1px solid var(--line-2)}
+.metrics.rule .metric{border:0;border-left:1px solid var(--line);border-radius:0;padding:22px 20px 0}
+.metrics.rule .metric:first-child{border-left:0;padding-left:0}
+.metrics.rule .value{color:var(--navy)}
+/* galleries */
+.g-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.g-grid .pic{aspect-ratio:4/3}
+.g-grid figure{margin:0}
+.g-feature{display:grid;gap:14px}
+.g-feature .lead .pic{aspect-ratio:16/8}
+.g-feature .rest{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.g-feature .rest .pic{aspect-ratio:16/10}
+.g-feature figure{margin:0}
+.g-strip{display:flex;gap:10px;height:360px}
+.g-strip .panel{position:relative;flex:1;min-width:64px;border-radius:var(--radius);overflow:hidden;transition:flex .5s cubic-bezier(.2,.7,.2,1);cursor:pointer}
+.g-strip .panel .pic{position:absolute;inset:0;border-radius:0;border:0}
+.g-strip .panel .pic::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,oklch(0.15 0.03 264/.75))}
+.g-strip .panel .vlabel{position:absolute;left:14px;bottom:16px;writing-mode:vertical-rl;transform:rotate(180deg);color:#fff;font-size:14px;font-weight:600;letter-spacing:.04em;opacity:1;transition:opacity .25s}
+.g-strip .panel .detail{position:absolute;left:22px;right:22px;bottom:20px;color:#fff;opacity:0;transform:translateY(8px);transition:opacity .35s .15s,transform .35s .15s;display:grid;gap:4px}
+.g-strip .panel .detail .eyebrow{color:oklch(0.85 0.12 150)}
+.g-strip .panel .detail h3{font-size:22px}
+.g-strip .panel .detail p{font-size:14px;color:oklch(0.88 0.01 264)}
+.g-strip .panel.open,.g-strip:hover .panel:hover{flex:4.2}
+.g-strip:hover .panel.open:not(:hover){flex:1}
+.g-strip .panel.open .vlabel,.g-strip .panel:hover .vlabel{opacity:0}
+.g-strip .panel.open .detail,.g-strip .panel:hover .detail{opacity:1;transform:none}
+.g-strip:hover .panel.open:not(:hover) .detail{opacity:0}
+.g-strip:hover .panel.open:not(:hover) .vlabel{opacity:1}
+/* print thumbnails */
+.print-row{display:flex;gap:10px;align-items:flex-start;padding:14px 18px 18px;border-top:1px dashed var(--line-2);background:var(--surface);font-size:13px;color:var(--ink-2)}
+.print-row .lbl{width:150px;flex:none;color:var(--ink);font-weight:600;padding-top:4px}
+.page{width:72px;height:102px;border:1px solid var(--line-2);background:#fff;border-radius:3px;padding:7px 6px;display:grid;gap:3px;align-content:start;position:relative;flex:none}
+.page i{display:block;height:2px;background:var(--line-2);border-radius:1px}
+.page i.w{width:60%}
+.page b{display:block;background:oklch(0.9 0.02 150);border:1px solid oklch(0.8 0.04 150);border-radius:2px}
+.page .two{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.page .two b{height:22px}
+.page b.lead{height:30px}
+.page b.one{height:64px}
+.page b.band{height:28px;background:var(--navy);border-color:var(--navy);margin:-7px -6px 4px;border-radius:3px 3px 0 0}
+.page .q{display:grid;gap:2px;margin-top:2px}
+.page .q i.b{background:var(--ink-3)}
+.page .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.page .tiles b{height:14px}
+.print-row .arrow{align-self:center;color:var(--ink-3);padding:0 2px}
+.print-row .txt{padding-top:4px;max-width:44ch}
+/* faq */
+.faq{border-top:1px solid var(--line-2)}
+.faq .q{border-bottom:1px solid var(--line);padding:16px 0;display:grid;gap:8px}
+.faq .q .head{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:17px;cursor:pointer}
+.faq .q .head .x{width:22px;height:22px;border-radius:50%;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--ink-3);font-weight:400;font-size:16px}
+.faq .q p{color:var(--ink-2);font-size:16px}
+.faq .q.closed p{display:none}
+.faq .q.open .head .x{background:var(--primary);color:#fff;border-color:var(--primary)}
+.qa{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px}
+.qa .item{display:grid;grid-template-columns:28px 1fr;gap:6px 10px}
+.qa .item .k{font-weight:700;color:var(--primary-ink);font-variant:small-caps}
+.qa .item .a{color:var(--ink-2);font-size:16px}
+/* margin demo */
+.doc.with-margin{grid-template-columns:
+  [full-start] minmax(var(--gutter),1fr)
+  [wide-start] minmax(0,8cqw)
+  [body-start] min(62ch,100% - 2*var(--gutter) - 18cqw) [body-end]
+  1.5rem [margin-start] 16cqw [margin-end wide-end]
+  minmax(var(--gutter),1fr) [full-end]}
+.doc.with-margin > .margin{grid-column:margin;font-size:13.5px;color:var(--ink-2);border-left:2px solid var(--primary);padding-left:10px;align-self:start}
+.track-key{display:flex;gap:16px;flex-wrap:wrap;padding:12px 18px;border-top:1px dashed var(--line-2);font-size:13px;color:var(--ink-2);background:var(--surface)}
+.track-key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.track-key .k-body::before{background:oklch(0.85 0.05 150)}
+.track-key .k-wide::before{background:oklch(0.85 0.06 200)}
+.track-key .k-full::before{background:var(--navy)}
+.track-key .k-margin::before{background:oklch(0.88 0.08 60)}
+.track{outline:1px dashed oklch(0.7 0.1 150);outline-offset:-1px;padding:10px 12px;border-radius:6px;font-size:14px;color:var(--ink-2);background:oklch(0.97 0.02 150)}
+.track.wide{background:oklch(0.97 0.02 200);outline-color:oklch(0.7 0.1 200)}
+.track.full{background:oklch(0.93 0.01 264);outline-color:var(--navy)}
+.track.margin{background:oklch(0.97 0.03 60);outline-color:oklch(0.75 0.12 60)}
+/* markdown */
+pre{margin:0;padding:18px 20px;background:var(--navy);color:oklch(0.92 0.01 264);font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;border-radius:0 0 12px 12px;overflow:auto}
+pre .c{color:oklch(0.7 0.02 264)}
+pre .d{color:oklch(0.85 0.12 150)}
+pre .h{color:#fff;font-weight:600}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media (max-width:900px){.two-col,.options.two{grid-template-columns:1fr}.hero-split{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.g-grid{grid-template-columns:1fr 1fr}.qa{grid-template-columns:1fr}.dropdown{min-width:0;grid-template-columns:1fr}}
+@media (max-width:900px){.menu-stage{display:none}.chapter>header{flex-direction:column;align-items:flex-start;gap:6px}.chapter>header p{text-align:left;margin-left:0}.option>.tag{flex-wrap:wrap}.option>.tag code{margin-left:0}.board-head{flex-direction:column;align-items:flex-start}.board-head .meta{text-align:left}.phone{margin-top:18px}.g-strip{flex-direction:column;height:auto}.g-strip .panel{min-height:120px;flex:none!important}.g-strip .panel .vlabel{display:none}.g-strip .panel .detail{opacity:1;transform:none;position:relative;left:0;right:0;bottom:0;padding:18px}}
+.options.two{grid-template-columns:1fr 1fr}
+.options.three{grid-template-columns:repeat(3,1fr)}
+@media (max-width:1000px){.options.three{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="board-head">
+    <div>
+      <div class="eyebrow">RS-20 · Web document presentation</div>
+      <h1>Concept board: menu, heroes, metrics, galleries, FAQ, margin</h1>
+    </div>
+    <div class="meta">Illustrative, not an Atlas render · brand tokens of the org-light theme · pictures are placeholders<br>Hover the strip gallery and the menu; everything is one Markdown document underneath.</div>
+  </div>
+
+  <!-- 1 MENU -->
+  <section class="chapter">
+    <header><span class="n">01</span><h2>Section menu</h2><p>Same component in view and edit. Document entry, chapters, sections; h4 never shows. More than seven chapters overflow into “More”.</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>Top bar with the chapter menu</b> <span>chapter dropdown open · reading progress under the bar</span><code>h2 → bar · h3 → dropdown · ::menu{title} renames</code></div>
+        <div class="stage menu-stage">
+          <div class="topbar">
+            <div class="left"><span class="crumb">Customer stories › <b>Acme Cinemas</b></span></div>
+            <nav class="menu">
+              <a class="doc-entry">Acme Cinemas</a>
+              <a>Summary</a>
+              <a>Challenge</a>
+              <a class="on">Approach <span class="chev"></span></a>
+              <a>Results</a>
+              <a>What this means</a>
+              <a>FAQ</a>
+              <a>More <span class="chev"></span></a>
+            </nav>
+            <div class="right"><span class="seg"><span class="on">Web</span><span>Pages</span></span><span class="btn ghost" style="padding:5px 12px;font-size:13px">Edit</span></div>
+            <div class="progress"></div>
+            <div class="dropdown">
+              <div class="col"><h4>Approach</h4><a class="on">Flexibility and simplicity<small>Edit this section ›</small></a><a>50 data sources, one model</a><a>Predict and Answers</a></div>
+              <div class="col"><h4>In this chapter</h4><a>Target architecture <small>diagram · published v4</small></a><a>Data flows <small>story · 4 steps</small></a><a>Governance <small>included document</small></a></div>
+              <div class="col"><h4>Chapter</h4><a>Open chapter</a><a>Edit chapter</a><a>Copy link</a></div>
+            </div>
+          </div>
+        </div>
+        <div class="menu-note"><span><b>Levels:</b> document › chapter (h2) › section (h3)</span><span><b>Scroll spy</b> marks the chapter and section being read</span><span><b>Includes</b> contribute their chapters under the heading they sit in</span><span><b>Hidden:</b> FAQ questions, figure titles, hero titles</span></div>
+        <div class="two-col" style="padding:0 0 18px">
+          <div class="phone">
+            <div class="bar"><b>Acme Cinemas</b><span>☰</span></div>
+            <div class="tree"><a>Summary</a><a>Challenge</a><a class="on">Approach</a><a class="lvl2 on">Flexibility and simplicity</a><a class="lvl2">50 data sources, one model</a><a class="lvl2">Predict and Answers</a><a>Results</a><a>What this means</a><a>FAQ</a></div>
+          </div>
+          <div style="padding:18px 18px 0;font-size:14px;color:var(--ink-2)">
+            <b style="color:var(--ink)">Phone:</b> the same tree as a dropdown from the title.<br><br>
+            <b style="color:var(--ink)">Edit this section</b> opens the editor on that heading only (heading through the line before the next sibling heading), writes back into the whole text on every settled change, and shows a breadcrumb <i>Document › Approach › Flexibility and simplicity</i> with <i>Edit whole document</i> one click away.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 MAIN HERO -->
+  <section class="chapter">
+    <header><span class="n">02</span><h2>Main hero (document top)</h2><p>Position decides it is the main hero; the document title is its title, the kind and customer field its eyebrow. Variant from the kind’s default or front matter.</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>A · Editorial</b> <span class="rec">proposed default</span> <span>solution design, reference architecture, research</span><code>:::hero{variant=editorial image=asset:…}</code></div>
+        <div class="stage doc">
+          <div class="hero-editorial">
+            <div class="eyebrow">Customer story · Acme Cinemas Group</div>
+            <h1>From reactive responses to proactive actions</h1>
+            <p class="dek">VRG powers proactive, AI-driven operations with Prediction Service and Answers Assistant — forecast accuracy rose from around 70% to over 90%.</p>
+            <div class="meta-line"><span class="avatar">AA</span><span>Alex Admin · Solutions · 25 Oct 2026 · 6 min read</span><span class="share">Share ⋅ Link ⋅ PDF</span></div>
+          </div>
+          <div class="wide"><div class="pic photo media">
+            <svg viewBox="0 0 800 340" fill="none" stroke="oklch(0.35 0.03 264)" stroke-width="1"><path d="M60 280 C 200 120, 320 120, 420 220 S 640 300, 760 160"/><circle cx="420" cy="220" r="40" stroke="oklch(0.545 0.149 150)" stroke-width="1.5"/><circle cx="420" cy="220" r="3" fill="oklch(0.545 0.149 150)"/><path d="M80 60h120M80 80h80" stroke-opacity=".4"/></svg>
+          </div><div class="cap">Lead picture as wide media; a `::diagram` or `::story{step}` can stand here too.</div></div>
+        </div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>B · Split</b> <span>product description, customer story (the organization.com pattern)</span><code>:::hero{variant=split image=asset:… align=right}</code></div>
+        <div class="stage">
+          <div class="hero-split">
+            <div class="text">
+              <div class="eyebrow">Customer story // Acme Cinemas Group (VRG)</div>
+              <h1>From reactive responses to proactive actions</h1>
+              <p class="dek">VRG powers proactive, AI-driven operations with Prediction Service and Answers Assistant.</p>
+              <div class="btns"><span class="btn solid">Watch video</span><span class="btn">Read the story</span></div>
+            </div>
+            <div class="pic photo"><svg viewBox="0 0 600 400" fill="none" stroke="oklch(0.35 0.03 264)"><path d="M40 320 Q 180 90 300 220 T 560 120" stroke-width="1.2"/><path d="M40 360 Q 220 160 340 280 T 560 200" stroke-opacity=".5"/><rect x="420" y="60" width="120" height="80" rx="6" stroke="oklch(0.545 0.149 150)"/></svg></div>
+          </div>
+        </div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>C · Cover</b> <span>product and launch documents; picture fills a full-bleed band</span><code>:::hero{variant=cover image=asset:… tone=dark}</code></div>
+        <div class="stage">
+          <div class="hero-cover">
+            <div class="pic dark"><svg viewBox="0 0 1200 440" fill="none" stroke="oklch(0.7 0.03 264)" stroke-opacity=".45"><path d="M0 380 C 300 200, 500 420, 800 240 S 1100 120, 1200 200"/><path d="M0 300 C 250 160, 600 380, 900 180 S 1150 60, 1200 120"/><circle cx="900" cy="180" r="60" stroke="oklch(0.736 0.158 151)" stroke-opacity=".9"/><circle cx="900" cy="180" r="110" stroke-opacity=".3"/></svg></div>
+            <div class="overlay"></div>
+            <div class="text">
+              <div class="eyebrow">Product description · Prediction Service</div>
+              <h1>Forecasts that plan the day before it starts</h1>
+              <p class="dek">Attendance, staffing and stock, predicted per site every morning and explained in plain language.</p>
+              <div class="kicker"><span>v3.2</span><span>Reference architecture inside</span><span>Updated 25 Oct 2026</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 SUB HERO -->
+  <section class="chapter">
+    <header><span class="n">03</span><h2>Sub hero (chapter opener)</h2><p>A hero directly under an h2 takes that heading as its title — no duplicate title, the menu stays heading-driven. Split alternates sides by itself.</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>A · Band</b> <span>tinted or with a picture; the whitepaper band with a title</span><code>## Approach ⏎ :::hero{variant=band tone=navy image=asset:…}</code></div>
+        <div class="stage" style="display:grid;gap:14px;padding:0">
+          <div class="sub-band"><div class="eyebrow">Chapter 02 · Approach</div><h2>Flexibility and simplicity</h2><p>the organization let VRG collect and process nearly 50 data sources, 30 internal and 20 external, into one model its 150 users share.</p></div>
+          <div class="sub-band img"><div class="pic dark"><svg viewBox="0 0 1200 240" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><path d="M0 200 C 300 60, 600 260, 900 100 S 1150 40, 1200 90"/><path d="M0 140 C 350 20, 650 200, 1200 30" stroke-opacity=".4"/></svg></div><div class="eyebrow">Chapter 03 · Results</div><h2>A powerful combination of capabilities</h2><p>Same band, picture as background with the overlay from `tone`.</p></div>
+        </div>
+      </div>
+      <div class="options two">
+        <div class="option">
+          <div class="tag"><b>B · Split</b> <span>picture beside title and lead; alternates left/right</span><code>:::hero{variant=split image=asset:…}</code></div>
+          <div class="stage doc">
+            <div class="wide sub-split">
+              <div class="pic photo"><svg viewBox="0 0 400 300" fill="none" stroke="oklch(0.35 0.03 264)"><path d="M30 240 Q 140 80 220 180 T 370 90"/><circle cx="220" cy="180" r="26" stroke="oklch(0.545 0.149 150)"/></svg></div>
+              <div class="text"><div class="eyebrow">Challenge</div><h2>An opportunity to create magic</h2><p class="dek" style="font-size:17px">As Australia’s largest theme park operator, understanding what customers want next is vital — and the reporting was manual, siloed and static.</p></div>
+            </div>
+            <div class="wide sub-split right">
+              <div class="pic photo"><svg viewBox="0 0 400 300" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="60" y="60" width="280" height="180" rx="8"/><path d="M60 150h280M200 60v180" stroke-opacity=".5"/></svg></div>
+              <div class="text"><div class="eyebrow">Approach</div><h2>Flexibility and simplicity</h2><p class="dek" style="font-size:17px">Second split hero in a row flips to the right by itself.</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="option">
+          <div class="tag"><b>C · Plain</b> <span>numbered eyebrow, no picture; the brand-ui customer story pattern</span><code>:::hero{variant=plain}</code></div>
+          <div class="stage doc">
+            <div class="sub-plain"><span class="num">01</span><div class="text"><h2>The challenge</h2><p class="dek" style="font-size:17px">Northwind imports about 1,900 containers a month through four ports. Every one of them passed through a broker, a port community system and at least one spreadsheet.</p></div></div>
+            <div class="sub-plain"><span class="num">02</span><div class="text"><h2>The approach</h2><p class="dek" style="font-size:17px">The number comes from the heading’s order in the document; the author writes none.</p></div></div>
+            <div class="sub-plain"><span class="num">03</span><div class="text"><h2>The result</h2><p class="dek" style="font-size:17px">Clearance fell from 31 hours to 19 in the first month.</p></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 METRICS -->
+  <section class="chapter">
+    <header><span class="n">04</span><h2>Metrics strip</h2><p>CSV body like a chart: <code>value,label,note</code>. Wide track; four tiles go full on a wide container. Prints as a row of stat tiles.</p></header>
+    <div class="options two">
+      <div class="option">
+        <div class="tag"><b>A · Tiles</b> <span class="rec">proposed default</span><code>:::metrics</code></div>
+        <div class="stage doc"><div class="wide metrics">
+          <div class="metric"><div class="label">Forecast accuracy</div><div class="value">90%+ <small>from ~70%</small></div><div class="note">Daily attendance per site</div></div>
+          <div class="metric"><div class="label">Users on the organization</div><div class="value">150 <small>all levels</small></div><div class="note">HR, operations, finance</div></div>
+          <div class="metric"><div class="label">Data sources</div><div class="value">50 <small>30 int · 20 ext</small></div><div class="note">One model</div></div>
+          <div class="metric"><div class="label">Most used app</div><div class="value">3rd</div><div class="note">After browser and e-mail</div></div>
+        </div></div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>B · Rule</b> <span>hairline, navy values; the organization.com pattern</span><code>:::metrics{tone=navy}</code></div>
+        <div class="stage doc"><div class="wide metrics rule">
+          <div class="metric"><div class="value">150</div><div class="label">users</div><div class="note">Staff at all levels of VRG see the organization as a primary tool.</div></div>
+          <div class="metric"><div class="value">90%</div><div class="label">forecast accuracy</div><div class="note">Attendance forecast to allocate key resources.</div></div>
+          <div class="metric"><div class="value">Third</div><div class="label">most popular application</div><div class="note">Only browser and e-mail see more daily use.</div></div>
+          <div class="metric"><div class="value">50</div><div class="label">data sources</div><div class="note">30 internal, 20 external.</div></div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 GALLERIES -->
+  <section class="chapter">
+    <header><span class="n">05</span><h2>Galleries, and how each one prints</h2><p>Items are the embeds the reference concept already has: <code>::image</code>, <code>::diagram</code>, <code>::story{step}</code>, <code>::element</code>. A whole <code>::story</code> contributes one item per step.</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>A · Grid</b> <span>uniform tiles, 2–4 columns, lightbox on click</span><code>:::gallery{style=grid columns=3}</code></div>
+        <div class="stage doc"><div class="wide g-grid">
+          <figure><div class="pic"><svg viewBox="0 0 400 300" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="40" y="50" width="320" height="200" rx="8"/><path d="M40 110h320" stroke-opacity=".5"/><rect x="60" y="130" width="90" height="100" rx="4" stroke="oklch(0.545 0.149 150)"/><rect x="170" y="130" width="170" height="40" rx="4" stroke-opacity=".6"/><rect x="170" y="190" width="170" height="40" rx="4" stroke-opacity=".6"/></svg></div><div class="cap">Operations desk — the queue, ordered by cost of delay</div></figure>
+          <figure><div class="pic"><svg viewBox="0 0 400 300" fill="none" stroke="oklch(0.35 0.03 264)"><path d="M60 240 L120 170 L180 200 L240 110 L300 150 L350 80" stroke="oklch(0.545 0.149 150)" stroke-width="1.5"/><path d="M60 250h300M60 60v190" stroke-opacity=".5"/></svg></div><div class="cap">Clearance time by port, weekly</div></figure>
+          <figure><div class="pic"><svg viewBox="0 0 400 300" fill="none" stroke="oklch(0.35 0.03 264)"><circle cx="120" cy="150" r="40"/><circle cx="280" cy="90" r="30"/><circle cx="280" cy="210" r="30"/><path d="M160 150H240M250 110L160 150M250 190L160 150" stroke-opacity=".6"/></svg></div><div class="cap">Target architecture · <i>diagram, technical lens</i></div></figure>
+        </div></div>
+        <div class="print-row"><span class="lbl">Pages →</span><div class="page"><i></i><i class="w"></i><div class="two"><b></b><b></b></div><i class="w"></i><div class="two"><b></b><b></b></div><i class="w"></i></div><span class="arrow">→</span><div class="page"><div class="two"><b></b><b></b></div><i class="w"></i><i></i><i></i><i class="w"></i></div><span class="txt">Contact sheet: 2-up figures in the print area, caption under each, rows break across pages as needed.</span></div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>B · Feature</b> <span>one lead picture, the rest in two columns — the brand-ui customer story “screens” pattern</span><code>:::gallery{style=feature}</code></div>
+        <div class="stage doc"><div class="wide g-feature">
+          <figure class="lead"><div class="pic"><svg viewBox="0 0 800 400" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="40" y="40" width="720" height="320" rx="10"/><path d="M40 100h720M200 100v260" stroke-opacity=".5"/><rect x="230" y="130" width="500" height="36" rx="5" stroke-opacity=".6"/><rect x="230" y="186" width="500" height="36" rx="5" stroke="oklch(0.545 0.149 150)"/><rect x="230" y="242" width="500" height="36" rx="5" stroke-opacity=".6"/></svg></div><div class="cap">The queue the desk opens every morning</div></figure>
+          <div class="rest">
+            <figure><div class="pic"><svg viewBox="0 0 400 250" fill="none" stroke="oklch(0.35 0.03 264)"><path d="M50 200 L100 140 L150 170 L200 90 L250 120 L300 60 L350 100" stroke="oklch(0.545 0.149 150)" stroke-width="1.5"/><path d="M50 210h300" stroke-opacity=".5"/></svg></div><div class="cap">Open holds and demurrage at risk, by port</div></figure>
+            <figure><div class="pic"><svg viewBox="0 0 400 250" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="60" y="60" width="100" height="60" rx="6"/><rect x="240" y="60" width="100" height="60" rx="6"/><rect x="150" y="150" width="100" height="60" rx="6" stroke="oklch(0.545 0.149 150)"/><path d="M110 120 L200 150M290 120 L200 150" stroke-opacity=".6"/></svg></div><div class="cap">Data flows · <i>story step 2 of 4</i></div></figure>
+          </div>
+        </div></div>
+        <div class="print-row"><span class="lbl">Pages →</span><div class="page"><i></i><i class="w"></i><b class="lead"></b><i class="w"></i><div class="two"><b></b><b></b></div><i class="w"></i></div><span class="txt">Lead item as a wide figure, then the rest 2-up.</span></div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>C · Strip</b> <span>expanding panels, the focused one widens and shows its caption; cards on a phone (shadcnblocks gallery1)</span><code>:::gallery{style=strip}</code></div>
+        <div class="stage doc"><div class="full g-strip" style="margin:0 var(--gutter)">
+          <div class="panel open"><div class="pic dark"><svg viewBox="0 0 800 400" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><path d="M0 320 C 200 120, 400 380, 800 160"/><path d="M0 240 C 250 60, 500 300, 800 80" stroke-opacity=".5"/></svg></div><span class="vlabel">Acme Cinemas</span><div class="detail"><div class="eyebrow">Theme parks · Australia</div><h3>Forecast accuracy 70% → 90%+</h3><p>Prediction Service plans attendance and staffing per site; Answers handles HR questions.</p></div></div>
+          <div class="panel"><div class="pic dark"><svg viewBox="0 0 800 400" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><circle cx="400" cy="200" r="120"/><circle cx="400" cy="200" r="60"/></svg></div><span class="vlabel">Northwind Retail</span><div class="detail"><div class="eyebrow">Retail logistics</div><h3>Customs clearance 31 h → 19 h</h3><p>Four ports, nine brokers, one operating view.</p></div></div>
+          <div class="panel"><div class="pic dark"><svg viewBox="0 0 800 400" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><path d="M100 300 L300 100 L500 300 L700 100"/></svg></div><span class="vlabel">Halden Pharma</span><div class="detail"><div class="eyebrow">Pharma · DACH</div><h3>0 cold-chain breaches in 12 months</h3><p>Temperature-sensitive lanes re-planned around closures.</p></div></div>
+          <div class="panel"><div class="pic dark"><svg viewBox="0 0 800 400" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><rect x="150" y="100" width="500" height="200" rx="12"/><path d="M150 200h500" stroke-opacity=".5"/></svg></div><span class="vlabel">Kestrel Foods</span><div class="detail"><div class="eyebrow">Food &amp; beverage</div><h3>Knowing a vessel slipped before the customer did</h3><p>ETA model on AIS and port dwell.</p></div></div>
+        </div></div>
+        <div class="print-row"><span class="lbl">Pages →</span><div class="page"><i class="w"></i><b class="one"></b><i></i><i class="w"></i></div><span class="arrow">→</span><div class="page"><i class="w"></i><b class="one"></b><i></i><i class="w"></i></div><span class="arrow">→</span><div class="page"><i class="w"></i><b class="one"></b><i></i><i class="w"></i></div><span class="txt">Decision 2026-10-25: lead panel wide + rest 2-up by default, adaptive to page fit (tall panels fall to one per page); `pages=sheet|sequence|feature` forces a layout.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5b EXPAND / LIGHTBOX -->
+  <section class="chapter">
+    <header><span class="n">05b</span><h2>Expand and lightbox, on every picture</h2><p>Images, diagrams, illustrations, story steps, elements, gallery items: one corner button, one dialog. A sequence (gallery, story chapter) opens as a centred carousel.</p></header>
+    <div class="options two">
+      <div class="option">
+        <div class="tag"><b>Affordance</b> <span>faint until hover or focus; always visible on touch; Enter expands</span><code>framed-picture.tsx · IconButton</code></div>
+        <div class="stage doc">
+          <figure class="wide" style="margin:0;position:relative">
+            <div class="pic" style="aspect-ratio:16/9"><svg viewBox="0 0 800 450" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="80" y="120" width="160" height="90" rx="8"/><rect x="560" y="120" width="160" height="90" rx="8"/><rect x="320" y="270" width="160" height="90" rx="8" stroke="oklch(0.545 0.149 150)"/><path d="M240 165H560M160 210L400 270M640 210L400 270" stroke-opacity=".6"/></svg>
+              <span style="position:absolute;top:12px;right:12px;width:32px;height:32px;border-radius:8px;background:#fff;border:1px solid var(--line-2);display:grid;place-items:center;box-shadow:0 2px 8px -2px oklch(0 0 0/.2)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="oklch(0.3 0.02 264)" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span>
+            </div>
+            <div class="cap">Target architecture · <i>diagram, visual lens · published v4</i> — the corner button is the hovered state.</div>
+          </figure>
+        </div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>Lightbox</b> <span>picture at the largest size, caption below, carousel when the figure sits in a sequence (shadcnblocks gallery17)</span><code>ExpandDialog + Carousel · useCarouselPosition</code></div>
+        <div class="stage" style="background:oklch(0.2 0.02 264/.85);padding:28px 0 22px;display:grid;gap:14px;justify-items:center">
+          <div style="display:flex;align-items:center;gap:14px;width:100%;justify-content:center;overflow:hidden">
+            <div class="pic" style="width:14%;aspect-ratio:16/10;opacity:.45;transform:scale(.88);flex:none"><svg viewBox="0 0 400 250" fill="none" stroke="oklch(0.35 0.03 264)"><path d="M50 200 L120 120 L200 160 L350 60"/></svg></div>
+            <div class="pic" style="width:58%;aspect-ratio:16/10;flex:none;box-shadow:0 24px 60px -20px oklch(0 0 0/.6)"><svg viewBox="0 0 800 500" fill="none" stroke="oklch(0.35 0.03 264)"><rect x="80" y="140" width="160" height="90" rx="8"/><rect x="560" y="140" width="160" height="90" rx="8"/><rect x="320" y="300" width="160" height="90" rx="8" stroke="oklch(0.545 0.149 150)"/><path d="M240 185H560M160 230L400 300M640 230L400 300" stroke-opacity=".6"/></svg>
+              <span style="position:absolute;top:12px;right:12px;font:12px/1 ui-monospace,monospace;color:#fff;background:oklch(0.2 0.02 264/.6);padding:6px 8px;border-radius:6px">2 / 5</span></div>
+            <div class="pic" style="width:14%;aspect-ratio:16/10;opacity:.45;transform:scale(.88);flex:none"><svg viewBox="0 0 400 250" fill="none" stroke="oklch(0.35 0.03 264)"><circle cx="200" cy="125" r="60"/></svg></div>
+          </div>
+          <div style="color:#fff;text-align:center;display:grid;gap:4px;max-width:60ch;padding:0 16px"><b style="font-size:17px">Target architecture</b><span style="font-size:14px;color:oklch(0.8 0.01 264)">Analytics Cloud with the customer landscape · diagram, visual lens · published v4 by A. Admin</span></div>
+          <div style="display:flex;align-items:center;gap:18px;margin-top:4px">
+            <span style="width:36px;height:36px;border-radius:50%;border:1px solid oklch(0.7 0.01 264);display:grid;place-items:center;color:#fff">‹</span>
+            <span style="display:flex;gap:6px;align-items:center"><i style="width:6px;height:6px;border-radius:3px;background:oklch(0.6 0.01 264);display:block"></i><i style="width:22px;height:6px;border-radius:3px;background:#fff;display:block"></i><i style="width:6px;height:6px;border-radius:3px;background:oklch(0.6 0.01 264);display:block"></i><i style="width:6px;height:6px;border-radius:3px;background:oklch(0.6 0.01 264);display:block"></i><i style="width:6px;height:6px;border-radius:3px;background:oklch(0.6 0.01 264);display:block"></i></span>
+            <span style="width:36px;height:36px;border-radius:50%;border:1px solid oklch(0.7 0.01 264);display:grid;place-items:center;color:#fff">›</span>
+            <span class="btn" style="margin-left:14px;border-color:oklch(0.7 0.01 264);color:#fff;background:transparent;font-size:13px;padding:6px 12px">Open in Atlas</span>
+          </div>
+        </div>
+        <div class="menu-note"><span><b>Sequence:</b> the gallery's items, or the story chapter's steps; a standalone figure opens alone</span><span><b>Diagrams</b> re-render in vector at full size, lens kept</span><span><b>Link:</b> <code style="font-size:12px">&amp;figure=&lt;id&gt;</code></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 FAQ -->
+  <section class="chapter">
+    <header><span class="n">06</span><h2>FAQ and Q&amp;A</h2><p>Plain Markdown inside: every heading is a question, what follows is the answer. Questions are anchors but not menu entries.</p></header>
+    <div class="options two">
+      <div class="option">
+        <div class="tag"><b>A · Accordion</b> <span class="rec">proposed default</span><code>:::faq</code></div>
+        <div class="stage doc"><div class="faq">
+          <div class="q open"><div class="head">Does the forecast need a data scientist to maintain it?<span class="x">–</span></div><p>No. Prediction Service retrains on the schedule the app owner sets and reports drift in the same dashboard the planners read; the model is explained per prediction.</p></div>
+          <div class="q closed"><div class="head">Which data sources feed the attendance model?<span class="x">+</span></div><p>Ticketing, weather, school holidays and the last 90 days of the same site.</p></div>
+          <div class="q closed"><div class="head">Can Answers be restricted to HR documents only?<span class="x">+</span></div><p>Yes, per knowledge base and per user group.</p></div>
+          <div class="q closed"><div class="head">How is this priced?<span class="x">+</span></div><p>By capacity, with Predict and Answers as add-ons.</p></div>
+        </div></div>
+        <div class="print-row"><span class="lbl">Pages →</span><div class="page"><div class="q"><i class="b w"></i><i></i><i></i></div><div class="q"><i class="b w"></i><i></i></div><div class="q"><i class="b w"></i><i></i><i></i></div></div><span class="txt">A list, question bold, answer under it.</span></div>
+      </div>
+      <div class="option">
+        <div class="tag"><b>B · Q&amp;A list</b> <span>everything in view, two columns when answers are short</span><code>:::faq{style=list columns=2}</code></div>
+        <div class="stage doc"><div class="qa">
+          <div class="item"><span class="k">Q</span><b>Does the forecast need a data scientist?</b><span class="k">A</span><span class="a">No; retraining and drift reporting are part of the app.</span></div>
+          <div class="item"><span class="k">Q</span><b>Which sources feed the model?</b><span class="k">A</span><span class="a">Ticketing, weather, school holidays, site history.</span></div>
+          <div class="item"><span class="k">Q</span><b>Can Answers be restricted?</b><span class="k">A</span><span class="a">Per knowledge base and user group.</span></div>
+          <div class="item"><span class="k">Q</span><b>How is it priced?</b><span class="k">A</span><span class="a">By capacity; Predict and Answers are add-ons.</span></div>
+        </div></div>
+        <div class="print-row"><span class="lbl">Pages →</span><div class="page"><div class="two"><div class="q"><i class="b"></i><i></i></div><div class="q"><i class="b"></i><i></i></div></div><div class="two"><div class="q"><i class="b"></i><i></i></div><div class="q"><i class="b"></i><i></i></div></div></div><span class="txt">Two columns in print as well.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 ENGINE -->
+  <section class="chapter">
+    <header><span class="n">07</span><h2>The engine underneath: four tracks, one table</h2><p>Authors never see this. The design maps every role to a track; the tracks collapse on a narrow container (resize the window).</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>Tracks</b> <span>body 68ch · wide · full · margin (only above ~1100px)</span><code>container queries · no media queries · same engine in the editor pane</code></div>
+        <div class="stage doc with-margin">
+          <div class="track">body — paragraphs, lists, callouts, steps, quotes, lead, cta, charts and tables up to 5 columns</div>
+          <div class="margin">margin — asides, footnotes, margin callouts, captions of wide figures. Falls inline when the track is absent.</div>
+          <div class="wide track wide">wide — diagrams, story steps, figures, galleries, features, columns, metrics, editorial and plain heroes</div>
+          <div class="full track full">full — bands, dark quotes, cover and split main heroes, band sub heroes, strip galleries on a wide container</div>
+          <div class="track">Rhythm rules: a gap step between two breakouts; at most two consecutive wide/full blocks without body text; margin content capped, then inline. Every decision goes to a layout report.</div>
+        </div>
+        <div class="track-key"><span class="k-body">body</span><span class="k-wide">wide</span><span class="k-full">full</span><span class="k-margin">margin</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 MARKDOWN -->
+  <section class="chapter">
+    <header><span class="n">08</span><h2>What the author actually writes</h2><p>The Acme Cinemas story, in full, as a customer-story document. Five new names, no widths.</p></header>
+    <div class="options">
+      <div class="option">
+        <div class="tag"><b>Markdown</b> <span>everything above comes from this</span><code>kind: customer-story</code></div>
+<pre><span class="c">---
+kind: customer-story
+title: "From reactive responses to proactive actions"
+customer: "Acme Cinemas Group"
+menu-title: "Acme Cinemas"
+---</span>
+<span class="d">:::hero{variant=split image=asset:3f2a…}</span>
+VRG powers proactive, AI-driven operations with Prediction Service and Answers Assistant.
+[Watch video](https://…) [Read the story](#challenge)
+<span class="d">:::</span>
+
+<span class="d">:::metrics</span>
+value,label,note
+150,users,Staff at all levels of VRG see the organization as a primary tool
+90%,forecast accuracy,Attendance forecast to allocate key resources
+Third,most popular application,Only browser and e-mail see more daily use
+<span class="d">:::</span>
+
+<span class="h">## An opportunity to create magic {#challenge}</span>
+<span class="d">:::hero{variant=split image=asset:9c1e…}</span>
+As Australia’s largest theme park operator, understanding what customers want next is vital.
+<span class="d">:::</span>
+Before the organization, VRG was drowning in manual reporting …
+
+<span class="h">## Flexibility and simplicity {#approach}</span>
+<span class="d">::menu{title="Approach"}</span>
+<span class="d">::diagram{ref=ws/target-architecture lens=visual caption="Target architecture"}</span>
+The organization allowed VRG to access, collect and process nearly 50 data sources …
+<span class="d">:::aside</span>
+30 internal and 20 external sources, one model.
+<span class="d">:::</span>
+
+<span class="h">## A powerful combination of capabilities {#results}</span>
+<span class="d">:::gallery{style=feature}</span>
+<span class="d">::image{src=asset:71aa… caption="Daily attendance forecast per site"}</span>
+<span class="d">::story{ref=ws/data-flows}</span>   <span class="c">← one item per step</span>
+<span class="d">:::</span>
+
+<span class="h">## Questions we get asked {#faq}</span>
+<span class="d">:::faq</span>
+<span class="h">### Does the forecast need a data scientist to maintain it?</span>
+No. Prediction Service retrains on the schedule the app owner sets …
+<span class="h">### Which data sources feed the attendance model?</span>
+Ticketing, weather, school holidays and the last 90 days of the same site.
+<span class="d">:::</span>
+</pre>
+      </div>
+    </div>
+  </section>
+</div>
+<script>
+document.querySelectorAll('.faq .q .head').forEach(h=>h.addEventListener('click',()=>{const q=h.parentElement;const o=q.classList.contains('open');q.parentElement.querySelectorAll('.q').forEach(x=>{x.classList.remove('open');x.classList.add('closed');x.querySelector('.x').textContent='+'});if(!o){q.classList.add('open');q.classList.remove('closed');q.querySelector('.x').textContent='–'}}));
+document.querySelectorAll('.g-strip .panel').forEach(p=>p.addEventListener('click',()=>{p.parentElement.querySelectorAll('.panel').forEach(x=>x.classList.remove('open'));p.classList.add('open')}));
+</script>
+</body>
+</html>

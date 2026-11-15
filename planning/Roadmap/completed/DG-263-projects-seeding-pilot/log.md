@@ -1,0 +1,18 @@
+# Projects seeding and pilot: Atlas as the first project Update Log
+
+## 2026-10-27
+
+* **Delivery (2026-10-27)**: the starter content gains the group `projects`, which fills Public › Projects with one project folder, Atlas: the project file (type software, stage released, tags platform and presales, links to the GitHub repository and the hosted instance, both already named in the repository's docs), the about document, the releases document and the logo as an Image document, all published through the seeding administrator's own approval like the other starters. A server seeded before this change receives Atlas once, on an administrator's Public read. Pictures placed in `src/settings/atlas-project/gallery/` are staged and seeded as the gallery with no code change.
+* **Deviation, releases source (supervisor decision 2026-10-27 07:35, overnight rule)**: the item says "releases from CHANGELOG.md"; the only one is `docs/releases/CHANGELOG.md`, the R0/R1 engineering log with no versions and no `## version — date` headings. The source is `RELEASE_NOTES` (`src/settings/release-notes.ts`, the notes Settings › About Atlas shows), written into the contract §6 grammar at build time with no rewording; a note without a version yet would be headed "Next release". Owner to confirm at the fidelity review.
+* **Deviation, about text**: the supervisor named PRODUCT.md's first paragraph; it says the managed platform is "not yet implemented or deployed", which is no longer true, so the about document is PRODUCT.md §1's outcome paragraph, verbatim. The card summary is README's first two sentences. The logo is `public/icons/design/slide-logo.svg`.
+* **Deviation, migration**: the `starter_deliveries` item-key check (migration 034) refused `projects/` keys, so one migration widens that check and nothing else.
+* **Screenshots (supervisor fallback)**: no gallery is seeded. Clean captures of a project page and a diagram canvas would need new walk steps; the board capture from this branch's walk (`09-projects-board-starter-atlas.png`, walk step `starterWalk`, 2026-10-27, branch commit 0ad90b89) is clean but shows only the board. "Screenshots" moves to the owner's review in DG-123 together with the fidelity review.
+* **Side effect**: the uploaded logo also lists under the About Atlas document's Media, as every upload through the real service does.
+* **Evidence (2026-10-27)**: unit tests for the generator (every `RELEASE_NOTES` entry renders through `releasesFromDocument` with its version, date and changes in order) and the seed; `pnpm gate` green; `pnpm gate --db` green on the 42 suites the change touches directly (including managed-starter-content, managed-projects, managed-image-asset, local-seed); walk `--only starterWalk,projectsWalk,projectsBoardWalk,projectsPeopleWalk` 126/126, including the new checks that the administrator and a colleague each see one released Atlas card with logo and newest release and that the board draws it under Released.
+* **Not run**: `pnpm image:managed` and `pnpm smoke:managed` (the smoke list names the new files).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04, DC-08. 3 milestone(s) ticked. (task board waived)
+
+## 2026-10-26
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+* **Owner decision (2026-10-26)**: Projects ships with the held release. The item leaves the V2 backlog for the Projects track of the current plan; its `milestone` and `release` fields are removed like the other tracks' items. Only Atlas is seeded (owner decision 11:05); the backlog line that said two more projects was corrected. The owner's fidelity review, a step only the owner can do, moves to DG-123 (pilot acceptance) when the rest is met, so the item can retire.

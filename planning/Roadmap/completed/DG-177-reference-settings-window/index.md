@@ -1,0 +1,5 @@
+# One settings window for every document reference
+
+## Concepts
+
+* [One settings window for every document reference](item.md) - Every reference in a document (diagram, picture, catalog entry, story, element) opens one settings window from its Edit button, a double-click or Insert, with a live preview. Each kind shows only its own settings: TEXT (title, description, footer, each switched on with a field; title and description filled from the referenced item and editable, the footer always the author's own text), LOOK (background coloured or none, decorative dots, title card, legend, frame none or card), SIZE (width, align, crop), a Shows row naming the referenced item with Change, and for a story its step. Defaults are clean, just the drawing: every look option off and no text, and this applies to references already written. A catalog entry is drawn like a picture (its icon), with an optional title and caption off by default and its details on hover, and shows no catalog path, no description and no View in catalog link.

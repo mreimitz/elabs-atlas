@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product page concept board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --primary: oklch(0.545 0.149 150.2);
+  --primary-ink: oklch(0.465 0.126 150.7);
+  --primary-soft: oklch(0.95 0.04 150);
+  --teal: oklch(0.62 0.10 200);
+  --navy: oklch(0.27 0.045 264);
+  --ink: oklch(0.22 0.02 264);
+  --ink-2: oklch(0.42 0.02 264);
+  --ink-3: oklch(0.58 0.015 264);
+  --line: oklch(0.90 0.006 264);
+  --line-2: oklch(0.84 0.008 264);
+  --surface: oklch(0.985 0.002 264);
+  --surface-2: oklch(0.965 0.004 264);
+  --sidebar: oklch(0.975 0.003 264);
+  --warn: oklch(0.72 0.14 70);
+  --bg: #fff;
+  --radius: 10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--surface-2);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;line-height:1.15;font-weight:600;letter-spacing:-0.01em}
+p{margin:0}
+a{color:var(--primary-ink);text-decoration:none}
+code,.mono{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.board{max-width:1320px;margin:0 auto;padding:40px 24px 80px}
+.board-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-bottom:1px solid var(--line-2);padding-bottom:20px;margin-bottom:36px}
+.board-head h1{font-size:30px}
+.board-head .meta{color:var(--ink-3);font-size:14px;text-align:right;max-width:46ch}
+.chapter{margin:56px 0 0}
+.chapter > header{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.chapter > header .n{font-variant-numeric:tabular-nums;color:var(--primary-ink);font-weight:600;font-size:14px;letter-spacing:.08em}
+.chapter > header h2{font-size:22px}
+.chapter > header p{color:var(--ink-2);font-size:15px;margin-left:auto;max-width:56ch;text-align:right}
+.option{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:22px}
+.option > .tag{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.option > .tag b{color:var(--ink);font-weight:600;white-space:nowrap}
+.option > .tag code{margin-left:auto;color:var(--ink-3);background:var(--surface);padding:5px 8px;border-radius:6px;border:1px solid var(--line)}
+.option > .tag .rec{color:var(--primary-ink);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;border:1px solid color-mix(in oklab,var(--primary) 35%,transparent);padding:3px 7px;border-radius:999px}
+.note{padding:14px 18px;font-size:14px;color:var(--ink-2);border-top:1px dashed var(--line-2);display:flex;gap:28px;flex-wrap:wrap}
+.note b{color:var(--ink)}
+.note span{max-width:40ch}
+
+/* ---------- app frame ---------- */
+.app{display:grid;grid-template-columns:52px 236px 1fr;min-height:620px;background:var(--bg)}
+.rail{background:var(--navy);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0}
+.rail i{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:oklch(0.85 0.02 264)}
+.rail i svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail i.on{background:oklch(0.36 0.05 264);color:#fff}
+.rail i.logo{background:var(--primary);color:#fff;margin-bottom:10px;border-radius:50%}
+.rail .sp{flex:1}
+.tree{background:var(--sidebar);border-right:1px solid var(--line);padding:12px 8px;font-size:13.5px;color:var(--ink-2)}
+.tree .area{display:flex;align-items:center;gap:8px;padding:6px 8px;font-weight:600;color:var(--ink);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase}
+.tree .area svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.tree .row{display:flex;align-items:center;gap:7px;padding:4.5px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree .row.l1{padding-left:18px}.tree .row.l2{padding-left:32px}.tree .row.l3{padding-left:46px}.tree .row.l4{padding-left:60px}
+.tree .row.on{background:oklch(0.93 0.03 150);color:var(--ink);font-weight:600}
+.tree .row.sec{font-weight:600;color:var(--ink)}
+.tree .row.sec.hl{background:var(--primary-soft);outline:1px dashed var(--primary);outline-offset:-1px}
+.tree .chev{width:7px;height:7px;border-right:1.4px solid var(--ink-3);border-bottom:1.4px solid var(--ink-3);transform:rotate(45deg);margin:0 3px 3px 0;flex:none}
+.tree .chev.closed{transform:rotate(-45deg);margin:0 3px 0 0}
+.tree svg.ic{width:15px;height:15px;stroke:var(--ink-3);fill:none;stroke-width:1.7;flex:none}
+.tree .pic{width:16px;height:16px;border-radius:4px;flex:none;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff}
+.main{display:flex;flex-direction:column;min-width:0}
+.toolbar{height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--ink-2)}
+.toolbar .crumb span::after{content:"›";margin:0 7px;color:var(--ink-3)}
+.toolbar .crumb span:last-child::after{content:""}
+.toolbar .crumb b{color:var(--ink);font-weight:600}
+.toolbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line-2);color:var(--ink-2);background:#fff}
+.chip.pub{border-color:color-mix(in oklab,var(--primary) 40%,transparent);color:var(--primary-ink);background:var(--primary-soft)}
+.chip.draft{border-color:color-mix(in oklab,var(--warn) 60%,transparent);color:oklch(0.5 0.12 70);background:oklch(0.97 0.04 80)}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:8px;font-weight:600;font-size:13.5px;border:1px solid var(--line-2);color:var(--ink);background:#fff;white-space:nowrap}
+.btn.solid{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{padding:4px 10px;font-size:12.5px}
+.btn.ghost{border-color:transparent;color:var(--ink-2)}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.kebab{width:30px;height:30px;border-radius:8px;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--ink-2);font-weight:700;letter-spacing:1px}
+.content{padding:26px 32px 32px;overflow:hidden}
+/* product header */
+.phead{display:grid;grid-template-columns:72px 1fr auto;gap:18px;align-items:start;margin-bottom:22px}
+.picon{width:72px;height:72px;border-radius:16px;background:var(--primary-soft);border:1px solid var(--line);display:grid;place-items:center}
+.picon svg{width:40px;height:40px}
+.phead h1{font-size:26px}
+.phead .sub{color:var(--ink-2);font-size:15px;margin-top:4px;max-width:70ch}
+.phead .metas{display:flex;gap:14px;margin-top:10px;font-size:13px;color:var(--ink-3);flex-wrap:wrap;align-items:center}
+.phead .metas .avs{display:inline-flex}
+.av{width:22px;height:22px;border-radius:50%;background:var(--surface-2);border:1.5px solid #fff;display:inline-grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--ink-2);margin-left:-6px}
+.av:first-child{margin-left:0}
+.av.c1{background:oklch(0.85 0.06 150)}.av.c2{background:oklch(0.85 0.06 200)}.av.c3{background:oklch(0.88 0.05 70)}.av.c4{background:oklch(0.85 0.04 300)}
+/* tabs */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:22px;font-size:14px}
+.tabs a{padding:8px 12px;color:var(--ink-2);position:relative;white-space:nowrap}
+.tabs a.on{color:var(--ink);font-weight:600}
+.tabs a.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--primary)}
+.tabs a .cnt{color:var(--ink-3);font-size:12px;margin-left:5px}
+.tabs .src{margin-left:auto;display:inline-flex;border:1px solid var(--line-2);border-radius:7px;overflow:hidden;align-self:center}
+.tabs .src span{padding:4px 10px;font-size:12.5px;color:var(--ink-2)}
+.tabs .src span.on{background:var(--surface-2);color:var(--ink);font-weight:600}
+/* cards */
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.card{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;min-width:0}
+.card .ch{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.card .ch svg{width:14px;height:14px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
+.card .ch .act{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:600;font-size:12.5px;color:var(--primary-ink)}
+.card .cb{padding:12px}
+.thumb{aspect-ratio:16/10;border-radius:8px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;position:relative;overflow:hidden}
+.thumb svg{width:100%;height:100%}
+.thumb.empty{border-style:dashed;color:var(--ink-3);font-size:13px;text-align:center;padding:12px}
+.thumb.empty b{display:block;color:var(--ink-2);margin-bottom:3px}
+.thumb .exp{position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:6px;background:#fff;border:1px solid var(--line-2);display:grid;place-items:center;font-size:11px;color:var(--ink-2)}
+.ttl{font-weight:600;font-size:14px;margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub2{font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.pill{display:inline-block;font-size:11.5px;color:var(--ink-3);border:1px solid var(--line);padding:1px 7px;border-radius:999px;margin-top:6px}
+/* lists */
+.plist{display:grid;gap:8px}
+.person{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px}
+.person .av{width:30px;height:30px;font-size:11px;margin:0}
+.person .nm{font-weight:600;font-size:14px}
+.person .rl{font-size:12.5px;color:var(--ink-3)}
+.person .x{margin-left:auto;color:var(--ink-3);font-size:14px}
+.subp{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:9px}
+.subp .pic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px;flex:none}
+.subp .nm{font-weight:600;font-size:14px}
+.subp .sm{font-size:12.5px;color:var(--ink-3)}
+.subp .go{margin-left:auto;color:var(--ink-3)}
+table.attrs{width:100%;border-collapse:collapse;font-size:13.5px}
+table.attrs td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.attrs tr:first-child td{border-top:0}
+table.attrs td:first-child{color:var(--ink-2);width:36%;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+table.attrs .ch2{display:inline-block;background:var(--surface-2);border-radius:5px;padding:1px 7px;margin:0 4px 2px 0;font-size:12.5px}
+.cat{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:9px;font-size:13.5px}
+.cat .ref{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--ink-2);background:#fff;border:1px solid var(--line);padding:2px 7px;border-radius:5px}
+.cat .ok{margin-left:auto;color:var(--primary-ink);font-size:12.5px;font-weight:600}
+.qlk{width:26px;height:26px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+/* edit specifics */
+.card.edit .thumb{outline:1.5px solid color-mix(in oklab,var(--primary) 45%,transparent);outline-offset:2px}
+.hovbar{position:absolute;inset:auto 0 0 0;display:flex;gap:6px;padding:7px;background:linear-gradient(transparent,oklch(1 0 0/.92) 40%);justify-content:center}
+.pcat{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.pcat .act{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--primary-ink)}
+.input{display:flex;align-items:center;gap:8px;border:1px solid var(--line-2);border-radius:8px;padding:7px 10px;font-size:13.5px;color:var(--ink-3);background:#fff}
+.input svg{width:14px;height:14px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+/* dialog */
+.dim{position:absolute;inset:0;background:oklch(0.2 0.02 264/.28)}
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:640px;background:#fff;border-radius:14px;box-shadow:0 30px 80px -20px oklch(0 0 0/.4);overflow:hidden;border:1px solid var(--line)}
+.dlg .dh{padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.dlg .dh h3{font-size:17px}
+.dlg .dh p{font-size:13.5px;color:var(--ink-2);margin-top:3px}
+.dlg .db{display:grid;grid-template-columns:170px 1fr;min-height:300px}
+.dlg .dnav{background:var(--surface);border-right:1px solid var(--line);padding:10px}
+.dlg .dnav a{display:flex;justify-content:space-between;padding:7px 10px;border-radius:7px;font-size:13.5px;color:var(--ink-2)}
+.dlg .dnav a.on{background:#fff;color:var(--ink);font-weight:600;border:1px solid var(--line)}
+.dlg .dnav a small{color:var(--ink-3)}
+.dlg .dlist{padding:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-content:start}
+.dlg .dlist .it{border:1px solid var(--line);border-radius:9px;padding:8px}
+.dlg .dlist .it.on{border-color:var(--primary);box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 25%,transparent)}
+.dlg .dlist .it .thumb{aspect-ratio:16/10}
+.dlg .dlist .it .ttl{font-size:13px;margin-top:6px}
+.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line);align-items:center}
+.dlg .df .ctx{margin-right:auto;font-size:12.5px;color:var(--ink-3)}
+/* source */
+.split{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:420px}
+.src-pane{background:oklch(0.985 0.003 264);border-right:1px solid var(--line);padding:14px 16px;font:12.5px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);white-space:pre;overflow:hidden}
+.src-pane .k{color:var(--navy);font-weight:600}.src-pane .v{color:var(--ink)}.src-pane .c{color:var(--ink-3)}.src-pane .s{color:var(--primary-ink)}
+.src-pane .err{background:oklch(0.96 0.05 25);outline:1px solid oklch(0.75 0.14 25);border-radius:3px}
+.diag{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font:12.5px/1.5 "Source Sans 3",system-ui;color:oklch(0.5 0.14 25);white-space:normal}
+.prev-pane{padding:16px}
+/* phone */
+.phones{display:flex;gap:22px;padding:22px;flex-wrap:wrap;align-items:flex-start;background:var(--surface)}
+.phone{width:300px;border:1px solid var(--line-2);border-radius:22px;background:#fff;padding:10px;font-size:13px;overflow:hidden}
+.phone .bar{display:flex;align-items:center;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.phone .bar b{color:var(--ink)}
+.phone .ptabs{display:flex;gap:4px;overflow:hidden;padding:10px 4px 0;font-size:12.5px;color:var(--ink-2)}
+.phone .ptabs span{padding:5px 8px;white-space:nowrap;border-radius:999px;border:1px solid var(--line)}
+.phone .ptabs span.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.phone .pbody{padding:12px 6px 6px;display:grid;gap:10px}
+.phone .card .cb{padding:10px}
+.phone .phead{grid-template-columns:48px 1fr;gap:12px;margin-bottom:12px}
+.phone .picon{width:48px;height:48px;border-radius:12px}.phone .picon svg{width:26px;height:26px}
+.phone .phead h1{font-size:19px}
+.phone .phead .sub{font-size:13px}
+/* catalog chip */
+.catrow{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:14px}
+.catrow .ic{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;background:var(--surface-2)}
+.catrow .nm{font-weight:600}
+.catrow .mono{color:var(--ink-3)}
+.catrow .link{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--primary-ink);font-weight:600;border:1px solid color-mix(in oklab,var(--primary) 35%,transparent);padding:4px 10px;border-radius:999px;background:var(--primary-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:12px 16px;font-size:13px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="board-head">
+    <div>
+      <div style="font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--primary-ink);font-weight:600">RS-22 · Products area</div>
+      <h1>Product page — concept board</h1>
+    </div>
+    <div class="meta">Illustrations, not Atlas screenshots. Tokens and shell follow the hosted app (icon rail, area tree, toolbar). Chapter 02 is the DG-256 minimum, 03–04 the DG-257 editor, 05 the phone and the catalog back-link.</div>
+  </div>
+
+  <!-- 01 -->
+  <section class="chapter">
+    <header><span class="n">01</span><h2>Where it lives</h2><p>Products is the seventh fixed Public section with the Package icon. Groups are plain folders; a product folder draws its default icon; a sub-product sits inside its parent. Clicking a product folder opens its page, not a listing.</p></header>
+    <div class="option">
+      <div class="tag"><b>Sidebar and Explorer</b> Public › Products expanded · product folders carry their icon · groups keep the folder glyph <code>#m/doc/&lt;product file id&gt;</code></div>
+      <div class="app" style="min-height:460px">
+        <div class="rail">
+          <i class="logo">A</i>
+          <i><svg viewBox="0 0 24 24"><path d="M3 10.5 12 4l9 6.5V20H3z"/></svg></i>
+          <i><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></i>
+          <i class="on"><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5"/><path d="M12 12v9"/></svg></i>
+          <span class="sp"></span>
+          <i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i>
+        </div>
+        <div class="tree">
+          <div class="area"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Public</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Diagrams</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Documents</div>
+          <div class="row sec hl"><span class="chev"></span><svg class="ic" viewBox="0 0 24 24" style="stroke:var(--primary-ink)"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5"/><path d="M12 12v9"/></svg>Products</div>
+          <div class="row l1"><span class="chev"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Analytics</div>
+          <div class="row l2 on"><span class="chev"></span><span class="pic" style="background:var(--primary)">Q</span>Analytics Cloud</div>
+          <div class="row l3"><span class="chev closed"></span><span class="pic" style="background:var(--teal)">A</span>Answers Assistant</div>
+          <div class="row l3"><span class="chev closed"></span><span class="pic" style="background:oklch(0.6 0.12 264)">Q</span>Analytics</div>
+          <div class="row l3"><span class="chev closed"></span><span class="pic" style="background:oklch(0.65 0.14 40)">⚡</span>Automation Service</div>
+          <div class="row l3"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Illustrations</div>
+          <div class="row l3"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="12" rx="2"/><path d="M8 21h8"/></svg>Analytics Cloud overview</div>
+          <div class="row l3"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>Analytics Cloud — product description</div>
+          <div class="row l1"><span class="chev"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Data Integration</div>
+          <div class="row l2"><span class="chev closed"></span><span class="pic" style="background:oklch(0.55 0.12 300)">T</span>Data Integration Cloud</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Components</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Templates</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Examples</div>
+          <div class="row"><span class="chev closed"></span><svg class="ic" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg>Catalog</div>
+        </div>
+        <div class="main">
+          <div class="toolbar"><div class="crumb"><span>Public</span><span>Products</span><span>Analytics</span><b>Analytics Cloud</b></div>
+            <div class="right"><span class="chip pub"><span class="dot"></span>Published · v4</span><span class="btn sm">Edit</span><span class="kebab">···</span></div></div>
+          <div class="content" style="display:grid;place-items:center;color:var(--ink-3);font-size:14px;text-align:center;padding:60px">The product folder opens the Product page (chapter 02).<br>Its files are the Assets tab; there is no bare folder listing for a product.</div>
+        </div>
+      </div>
+      <div class="note"><b>Explorer</b><span>Same rule in the Explorer grid: a product folder is a tile with the icon, name and summary; opening it shows the page. Groups stay folder tiles.</span><b>Create</b><span>Inside Products the Create menu offers <em>Group</em> (a folder) and <em>Product</em> (folder + product file in one step, name and slug asked in the dialog).</span><b>Rail</b><span>The Package glyph also marks products in search hits and the Explorer breadcrumb.</span></div>
+    </div>
+  </section>
+
+  <!-- 02 -->
+  <section class="chapter">
+    <header><span class="n">02</span><h2>Product page — read view (DG-256 minimum)</h2><p>What everyone sees on click. Header, then the Overview: four default cards, sub-products, people, attributes and the catalog binding. Nothing here is editable; Edit opens the source (chapter 04) in DG-256 and the tabbed editor (chapter 03) once DG-257 lands.</p></header>
+    <div class="option">
+      <div class="tag"><b>Overview · view mode</b> defaults as cards with previews · people grouped by category · attributes as a table <span class="rec">DG-256</span><code>status: published</code></div>
+      <div class="app" style="grid-template-columns:1fr">
+        <div class="main">
+          <div class="toolbar"><div class="crumb"><span>Public</span><span>Products</span><span>Analytics</span><b>Analytics Cloud</b></div>
+            <div class="right"><span class="chip pub"><span class="dot"></span>Published · v4</span><span class="btn sm">Edit</span><span class="btn sm ghost">History</span><span class="btn sm ghost">Comments</span><span class="kebab">···</span></div></div>
+          <div class="content">
+            <div class="phead">
+              <div class="picon"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16" stroke="var(--primary)" stroke-width="2.5"/><circle cx="20" cy="20" r="7" fill="var(--primary)"/></svg></div>
+              <div>
+                <h1>Analytics Cloud</h1>
+                <div class="sub">One platform for data integration, analytics, automation and AI.</div>
+                <div class="metas"><span class="avs"><span class="av c1">AA</span><span class="av c2">JS</span><span class="av c3">AK</span><span class="av c4">+3</span></span><span>6 people</span><span>·</span><span>3 sub-products</span><span>·</span><span>14 assets</span><span>·</span><span>used in 27 diagrams</span><span>·</span><span>updated 2 days ago by Jana S.</span></div>
+              </div>
+              <div><span class="chip">catalog/<org>/analytics-cloud</span></div>
+            </div>
+            <div class="tabs"><a class="on">Overview</a><a>People <span class="cnt">6</span></a><a>Attributes <span class="cnt">5</span></a><a>Assets <span class="cnt">14</span></a><a>Used in <span class="cnt">27</span></a></div>
+            <div class="grid4">
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Icon</div><div class="cb">
+                <div class="thumb"><svg viewBox="0 0 160 100" fill="none"><circle cx="80" cy="50" r="30" stroke="var(--primary)" stroke-width="4"/><circle cx="80" cy="50" r="13" fill="var(--primary)"/></svg><span class="exp">⤢</span></div>
+                <div class="ttl">analytics-cloud-icon</div><div class="sub2">Image asset · SVG · 2 KB</div><span class="pill">drawn in 27 diagrams</span></div></div>
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><path d="M4 18 10 9l4 6 3-3 3 6z"/><circle cx="17" cy="7" r="2"/></svg>Illustration</div><div class="cb">
+                <div class="thumb"><svg viewBox="0 0 160 100" fill="none" stroke="oklch(0.5 0.02 264)" stroke-width="1"><path d="M30 70 80 45l50 25-50 25z"/><path d="M30 55 80 30l50 25"/><path d="M30 40 80 15l50 25"/><path d="M30 40v30M130 40v30M80 15v60"/><circle cx="80" cy="15" r="3" fill="var(--primary)" stroke="none"/></svg><span class="exp">⤢</span></div>
+                <div class="ttl">Analytics Cloud — platform layers</div><div class="sub2">Illustration · isometric</div><span class="pill">v3</span></div></div>
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></svg>Documentation</div><div class="cb">
+                <div class="thumb" style="background:#fff;padding:10px 12px;display:block"><div style="font-size:9px;letter-spacing:.1em;color:var(--primary-ink);font-weight:600">PRODUCT DESCRIPTION</div><div style="font-size:12px;font-weight:600;margin-top:4px;line-height:1.25">Analytics Cloud: the governed analytics platform</div><div style="margin-top:8px;height:3px;background:var(--line);border-radius:2px;width:80%"></div><div style="margin-top:4px;height:3px;background:var(--line);border-radius:2px;width:70%"></div><div style="margin-top:4px;height:3px;background:var(--line);border-radius:2px;width:75%"></div><span class="exp">⤢</span></div>
+                <div class="ttl">Analytics Cloud — product description</div><div class="sub2">Document · product description</div><span class="pill">published v7</span></div></div>
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></svg>Presentation</div><div class="cb">
+                <div class="thumb" style="background:var(--navy);display:block;padding:10px 12px"><div style="color:#fff;font-size:11px;font-weight:600;line-height:1.3;margin-top:22px">Analytics Cloud<br><span style="font-weight:400;opacity:.7;font-size:9.5px">Platform overview · Q4 2026</span></div><span class="exp">⤢</span></div>
+                <div class="ttl">Analytics Cloud overview</div><div class="sub2">Presentation · 18 slides</div><span class="pill">brand template v2</span></div></div>
+            </div>
+            <div class="card" style="margin-top:14px"><div class="ch"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>Pictures <span class="act">5 · open as carousel ⤢</span></div>
+              <div class="cb" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
+                <div><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.93 0.01 200),oklch(0.86 0.03 150))"><svg viewBox="0 0 160 120" fill="none" stroke="oklch(0.45 0.03 264)" stroke-width="1"><rect x="20" y="20" width="120" height="80" rx="4"/><rect x="28" y="30" width="40" height="24" rx="2"/><rect x="74" y="30" width="58" height="24" rx="2"/><rect x="28" y="60" width="104" height="30" rx="2"/></svg></div><div class="ttl" style="font-size:13px">Hub overview</div><div class="sub2">The Analytics Cloud hub with spaces and apps</div></div>
+                <div><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.9 0.02 264),oklch(0.84 0.04 200))"><svg viewBox="0 0 160 120" fill="none" stroke="oklch(0.45 0.03 264)" stroke-width="1"><rect x="20" y="20" width="120" height="80" rx="4"/><path d="M30 80 60 50l20 15 20-25 20 20"/></svg></div><div class="ttl" style="font-size:13px">Analytics sheet</div><div class="sub2">Associative selections on a sales app</div></div>
+                <div><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.95 0.03 150),oklch(0.88 0.02 230))"><svg viewBox="0 0 160 120" fill="none" stroke="oklch(0.45 0.03 264)" stroke-width="1"><rect x="20" y="20" width="120" height="80" rx="4"/><rect x="30" y="30" width="100" height="14" rx="7"/><rect x="30" y="52" width="70" height="10" rx="2"/><rect x="30" y="68" width="90" height="10" rx="2"/></svg></div><div class="ttl" style="font-size:13px">Answers Assistant</div><div class="sub2">A question answered from PDFs with citations</div></div>
+                <div><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.92 0.02 70),oklch(0.86 0.03 40))"><svg viewBox="0 0 160 120" fill="none" stroke="oklch(0.45 0.03 264)" stroke-width="1"><rect x="20" y="20" width="120" height="80" rx="4"/><rect x="30" y="35" width="28" height="18" rx="3"/><rect x="66" y="35" width="28" height="18" rx="3"/><rect x="102" y="35" width="28" height="18" rx="3"/><path d="M58 44h8M94 44h8M80 53v14M44 53v14M116 53v14"/></svg></div><div class="ttl" style="font-size:13px">Automation canvas</div><div class="sub2">A no-code flow in Automation Service</div></div>
+                <div><div class="thumb" style="aspect-ratio:4/3;background:var(--navy)"><svg viewBox="0 0 160 120" fill="none" stroke="oklch(0.8 0.03 264)" stroke-width="1"><rect x="20" y="20" width="120" height="80" rx="4"/><path d="M30 90 V40 M30 90 H130"/><path d="M40 80v-20h10v20M60 80V50h10v30M80 80V60h10v20M100 80V35h10v45"/></svg></div><div class="ttl" style="font-size:13px">Capacity dashboard</div><div class="sub2">Tenant consumption by month</div></div>
+              </div></div>
+            <div class="grid3" style="margin-top:14px">
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5"/></svg>Sub-products <span class="act">3</span></div><div class="cb plist">
+                <div class="subp"><span class="pic" style="background:var(--teal)">A</span><div><div class="nm">Answers Assistant</div><div class="sm">Conversational analytics on unstructured data</div></div><span class="go">›</span></div>
+                <div class="subp"><span class="pic" style="background:oklch(0.6 0.12 264)">Q</span><div><div class="nm">Analytics</div><div class="sm">Associative analytics, apps and dashboards</div></div><span class="go">›</span></div>
+                <div class="subp"><span class="pic" style="background:oklch(0.65 0.14 40)">⚡</span><div><div class="nm">Automation Service</div><div class="sm">No-code automation across the platform</div></div><span class="go">›</span></div>
+              </div></div>
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="3"/><path d="M15.5 14.5a5 5 0 0 1 6 5"/></svg>People <span class="act">6</span></div><div class="cb">
+                <div class="pcat" style="margin-top:0">Product manager</div>
+                <div class="person"><span class="av c1">JS</span><div><div class="nm">Jana Sørensen</div><div class="rl">Product Management · Lund</div></div></div>
+                <div class="pcat">Specialists</div>
+                <div class="person"><span class="av c2">AA</span><div><div class="nm">Alex Admin</div><div class="rl">Strategic Presales EMEA</div></div></div>
+                <div class="person"><span class="av c3">AK</span><div><div class="nm">Aisha Khan</div><div class="rl">Solution Architecture · UK</div></div></div>
+                <div class="person"><span class="av c4">+3</span><div><div class="nm" style="color:var(--ink-3);font-weight:500">3 more</div></div></div>
+              </div></div>
+              <div class="card"><div class="ch"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Attributes <span class="act">5</span></div><div class="cb" style="padding:0 12px">
+                <table class="attrs">
+                  <tr><td>lifecycle</td><td>GA</td></tr>
+                  <tr><td>pricing-unit</td><td>capacity</td></tr>
+                  <tr><td>regions</td><td><span class="ch2">EU</span><span class="ch2">US</span><span class="ch2">APAC</span><span class="ch2">Gov</span></td></tr>
+                  <tr><td>help</td><td><a>help.example.com/…/cloud-services</a></td></tr>
+                  <tr><td>release-cadence</td><td>continuous</td></tr>
+                </table>
+                <div class="cat" style="margin:12px 0"><span class="qlk">Q</span><span>Bound to</span><span class="ref">catalog/<org>/analytics-cloud</span><span class="ok">icon in sync ✓</span></div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Cards</b><span>Each default card shows the asset's own preview (SVG, illustration thumbnail, document cover, first slide). The corner button opens it large; the title opens the asset.</span><b>Empty default</b><span>An unset default shows a dashed card: "No icon yet — Set default · Create" (chapter 03).</span><b>Binding</b><span>The catalog row names the bound entry and whether the entry's icon equals the default icon; DG-258 fills it, DG-256 shows the reference only.</span><b>Header</b><span>Breadcrumb through groups and parent products; the status chip and actions are the ones every asset has.</span></div>
+    </div>
+  </section>
+
+  <!-- 03 -->
+  <section class="chapter">
+    <header><span class="n">03</span><h2>Edit mode — tabs and pickers (DG-257)</h2><p>Edit turns the same page into the editor: cards get Set default and Create, People gets the picker, Attributes becomes a table you type in. Every control writes the YAML; Source stays one toggle away.</p></header>
+    <div class="option">
+      <div class="tag"><b>Overview · edit mode</b> Set default opens the picker limited to assets below the product folder · Create starts the asset in the folder <span class="rec">DG-257</span><code>draft lock · presence</code></div>
+      <div class="app" style="grid-template-columns:1fr;position:relative;min-height:560px">
+        <div class="main">
+          <div class="toolbar"><div class="crumb"><span>Public</span><span>Products</span><span>Analytics</span><b>Analytics Cloud</b></div>
+            <div class="right"><span class="chip draft"><span class="dot"></span>Editing · unsaved</span><span class="btn sm ghost">Discard</span><span class="btn sm solid">Save</span><span class="kebab">···</span></div></div>
+          <div class="content">
+            <div class="phead">
+              <div class="picon"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16" stroke="var(--primary)" stroke-width="2.5"/><circle cx="20" cy="20" r="7" fill="var(--primary)"/></svg></div>
+              <div><div><h1 style="border-bottom:1.5px dashed var(--line-2);display:inline-block">Analytics Cloud</h1></div><div><div class="sub" style="border-bottom:1.5px dashed var(--line-2);display:inline-block">One platform for data integration, analytics, automation and AI.</div></div>
+                <div class="metas"><span class="mono" style="color:var(--ink-3)">slug: analytics-cloud</span><span>·</span><span>Jana S. is viewing</span></div></div>
+              <div><span class="chip">catalog/<org>/analytics-cloud ▾</span></div>
+            </div>
+            <div class="tabs"><a class="on">Overview</a><a>People <span class="cnt">6</span></a><a>Attributes <span class="cnt">5</span></a><a>Assets <span class="cnt">14</span></a><a>Used in <span class="cnt">27</span></a><span class="src"><span class="on">Form</span><span>Source</span></span></div>
+            <div class="grid4">
+              <div class="card edit"><div class="ch">Icon</div><div class="cb"><div class="thumb"><svg viewBox="0 0 160 100" fill="none"><circle cx="80" cy="50" r="30" stroke="var(--primary)" stroke-width="4"/><circle cx="80" cy="50" r="13" fill="var(--primary)"/></svg><div class="hovbar"><span class="btn sm">Change</span><span class="btn sm ghost">Clear</span></div></div><div class="ttl">analytics-cloud-icon</div><div class="sub2">Image asset · SVG</div></div></div>
+              <div class="card edit"><div class="ch">Illustration</div><div class="cb"><div class="thumb empty"><div><b>No illustration yet</b>Pick one below this product or draw one.</div></div><div style="display:flex;gap:6px;margin-top:9px"><span class="btn sm">Set default</span><span class="btn sm ghost">Create</span></div></div></div>
+              <div class="card edit"><div class="ch">Documentation</div><div class="cb"><div class="thumb" style="background:#fff;padding:10px 12px;display:block"><div style="font-size:9px;letter-spacing:.1em;color:var(--primary-ink);font-weight:600">PRODUCT DESCRIPTION</div><div style="font-size:12px;font-weight:600;margin-top:4px;line-height:1.25">Analytics Cloud: the governed analytics platform</div><div class="hovbar"><span class="btn sm">Change</span><span class="btn sm ghost">Clear</span></div></div><div class="ttl">Analytics Cloud — product description</div><div class="sub2">Document</div></div></div>
+              <div class="card edit"><div class="ch">Presentation</div><div class="cb"><div class="thumb" style="background:var(--navy);display:block;padding:10px 12px"><div style="color:#fff;font-size:11px;font-weight:600;margin-top:22px">Analytics Cloud</div><div class="hovbar"><span class="btn sm">Change</span><span class="btn sm ghost">Clear</span></div></div><div class="ttl">Analytics Cloud overview</div><div class="sub2">Presentation · 18 slides</div></div></div>
+            </div>
+            <div class="card edit" style="margin-top:14px"><div class="ch">Pictures <span class="act">+ Add picture ▾ <span style="color:var(--ink-3);font-weight:400">pick below this product · upload</span></span></div>
+              <div class="cb" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
+                <div style="position:relative"><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.93 0.01 200),oklch(0.86 0.03 150))"><span class="exp" style="left:6px;right:auto;cursor:grab">⋮⋮</span><div class="hovbar"><span class="btn sm">Edit caption</span><span class="btn sm ghost">Remove</span></div></div><div class="ttl" style="font-size:13px">Hub overview</div><div class="sub2">The Analytics Cloud hub with spaces and apps</div></div>
+                <div style="position:relative"><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.9 0.02 264),oklch(0.84 0.04 200))"><span class="exp" style="left:6px;right:auto;cursor:grab">⋮⋮</span></div><div class="ttl" style="font-size:13px">Analytics sheet</div><div class="sub2">Associative selections on a sales app</div></div>
+                <div style="position:relative;outline:2px dashed var(--primary);outline-offset:3px;border-radius:8px"><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.95 0.03 150),oklch(0.88 0.02 230))"><span class="exp" style="left:6px;right:auto;cursor:grabbing">⋮⋮</span></div><div class="ttl" style="font-size:13px">Answers Assistant</div><div class="sub2">dragging · drop to reorder</div></div>
+                <div style="position:relative"><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.92 0.02 70),oklch(0.86 0.03 40))"><span class="exp" style="left:6px;right:auto;cursor:grab">⋮⋮</span></div><div class="ttl" style="font-size:13px">Automation canvas</div><div class="sub2">A no-code flow in Automation Service</div></div>
+                <div><div class="thumb empty" style="aspect-ratio:4/3"><div><b>Add picture</b>Image asset with title and caption</div></div></div>
+              </div>
+              <div class="hint" style="padding:0 12px 10px">Writes <code>gallery: [ws/…, ws/…]</code> in order. Title and caption live on the Image asset (its own fields); "Edit caption" opens them. Upload creates the Image asset in the product folder and asks for both.</div></div>
+          </div>
+        </div>
+        <div class="dim"></div>
+        <div class="dlg">
+          <div class="dh"><h3>Set the default illustration</h3><p>Only assets below <b>Public › Products › Analytics › Analytics Cloud</b> can be a default, so the product moves and publishes as one unit.</p></div>
+          <div class="db">
+            <div class="dnav"><a class="on">Illustrations <small>3</small></a><a>Image assets <small>5</small></a><a style="color:var(--ink-3)">In sub-products <small>4</small></a><div style="border-top:1px solid var(--line);margin:8px 4px"></div><a style="color:var(--primary-ink);font-weight:600">+ Draw new…</a><a style="color:var(--primary-ink);font-weight:600">+ Upload SVG…</a></div>
+            <div class="dlist">
+              <div class="it on"><div class="thumb"><svg viewBox="0 0 160 100" fill="none" stroke="oklch(0.5 0.02 264)"><path d="M30 70 80 45l50 25-50 25z"/><path d="M30 55 80 30l50 25"/><path d="M30 40 80 15l50 25"/><path d="M30 40v30M130 40v30M80 15v60"/></svg></div><div class="ttl">Platform layers</div><div class="sub2">Illustration · v3</div></div>
+              <div class="it"><div class="thumb"><svg viewBox="0 0 160 100" fill="none" stroke="oklch(0.5 0.02 264)"><circle cx="80" cy="50" r="28"/><circle cx="80" cy="50" r="10"/><path d="M80 22V8M80 92V78M52 50H38M122 50h-14"/></svg></div><div class="ttl">Hub and spokes</div><div class="sub2">Illustration · v1</div></div>
+              <div class="it"><div class="thumb"><svg viewBox="0 0 160 100" fill="none" stroke="oklch(0.5 0.02 264)"><rect x="25" y="25" width="40" height="50" rx="4"/><rect x="60" y="20" width="40" height="50" rx="4" fill="#fff"/><rect x="95" y="15" width="40" height="50" rx="4" fill="#fff"/></svg></div><div class="ttl">Stacked cards</div><div class="sub2">Illustration · draft</div></div>
+            </div>
+          </div>
+          <div class="df"><span class="ctx">Writes <code>defaults.illustration: ws/7a21…</code></span><span class="btn sm ghost">Cancel</span><span class="btn sm solid">Set as default</span></div>
+        </div>
+      </div>
+      <div class="note"><b>Picker</b><span>Grouped by kind, filtered to the folder tree; sub-product assets are shown but greyed (a parent cannot borrow a child's asset). Draw new / Upload SVG create the asset in the product folder, then select it.</span><b>Create on an empty card</b><span>Icon → upload SVG; Illustration → new illustration diagram; Documentation → product description from Public/Templates; Presentation → the default brand template.</span><b>Header fields</b><span>Name and summary edit inline; slug and catalog binding behind their chips (binding is DG-258).</span></div>
+    </div>
+
+    <div class="option">
+      <div class="tag"><b>People tab (Attributes tab shown beside it for comparison)</b> categories as sections · the comments' people picker · Make co-owner bridges to folder grants · attributes as a typed table <span class="rec">DG-257</span></div>
+      <div class="app" style="grid-template-columns:1fr">
+        <div class="main"><div class="content" style="padding-top:18px">
+          <div class="tabs" style="margin-top:0"><a>Overview</a><a class="on">People <span class="cnt">6</span></a><a>Attributes <span class="cnt">5</span></a><a>Assets <span class="cnt">14</span></a><a>Used in <span class="cnt">27</span></a><span class="src"><span class="on">Form</span><span>Source</span></span></div>
+          <div class="grid2">
+            <div>
+              <div class="pcat" style="margin-top:0">Product manager <span class="act">Add person</span></div>
+              <div class="person"><span class="av c1">JS</span><div><div class="nm">Jana Sørensen</div><div class="rl">Product Management · Lund · co-owner ✓</div></div><span class="x">✕</span></div>
+              <div class="pcat">Specialists <span class="act">Add person</span></div>
+              <div class="person"><span class="av c2">AA</span><div><div class="nm">Alex Admin</div><div class="rl">Strategic Presales EMEA · co-owner ✓</div></div><span class="x">✕</span></div>
+              <div class="person"><span class="av c3">AK</span><div><div class="nm">Aisha Khan</div><div class="rl">Solution Architecture · UK</div></div><span class="btn sm ghost" style="margin-left:auto">Make co-owner</span><span class="x" style="margin-left:8px">✕</span></div>
+              <div class="person"><span class="av c4">PL</span><div><div class="nm">Pierre Lambert</div><div class="rl">Presales · France</div></div><span class="btn sm ghost" style="margin-left:auto">Make co-owner</span><span class="x" style="margin-left:8px">✕</span></div>
+              <div class="input" style="margin:6px 8px 0;max-width:360px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Type a name… <span style="margin-left:auto;font-size:11.5px">known, active people only</span></div>
+              <div class="pcat" style="color:var(--primary-ink)">+ Add category <span class="act" style="color:var(--ink-3);font-weight:400">e.g. partner-manager, support-lead</span></div>
+              <div class="hint" style="padding:0 8px">Lists are informational. Access stays with the folder's co-owners; "Make co-owner" writes the grant through the Access dialog's service.</div>
+            </div>
+            <div class="card"><div class="ch">Attributes <span class="act">+ Add row</span></div><div class="cb" style="padding:0 12px 8px">
+              <table class="attrs">
+                <tr><td>lifecycle</td><td>GA</td></tr>
+                <tr><td>pricing-unit</td><td>capacity</td></tr>
+                <tr><td>regions</td><td><span class="ch2">EU</span><span class="ch2">US</span><span class="ch2">APAC</span><span class="ch2">Gov</span><span class="ch2" style="color:var(--ink-3)">+</span></td></tr>
+                <tr><td>help</td><td>https://help.example.com/en-US/cloud-services/</td></tr>
+                <tr><td>release-cadence</td><td>continuous</td></tr>
+                <tr><td style="color:var(--ink-3)">new-key</td><td style="color:var(--ink-3)">value or list…</td></tr>
+              </table>
+              <div class="hint">Free keys, ≤ 64. Values: text, number, true/false, or a list of those. Unknown keys outside <code>attributes</code> are refused by the inspector.</div>
+            </div></div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 -->
+  <section class="chapter">
+    <header><span class="n">04</span><h2>Source view — YAML beside the live preview</h2><p>The product file stays the truth. Source is the editing surface in DG-256 and the toggle in DG-257; diagnostics from the descriptor inspector show inline and below, the preview on the right is the read view of chapter 02.</p></header>
+    <div class="option">
+      <div class="tag"><b>Source · edit mode</b> Monaco with the product-descriptor schema · diagnostics inline · comments and key order preserved on every form edit <span class="rec">DG-256</span><code>format: product-descriptor</code></div>
+      <div style="padding:16px">
+      <div class="split">
+        <div class="src-pane"><span class="c"># Analytics Cloud — product file. Defaults must live below this folder.</span>
+<span class="k">name:</span> <span class="v">Analytics Cloud</span>
+<span class="k">slug:</span> <span class="v">analytics-cloud</span>
+<span class="k">summary:</span> <span class="v">One platform for data integration, analytics, automation and AI.</span>
+<span class="k">catalog:</span> <span class="s">catalog/<org>/analytics-cloud</span>
+<span class="k">defaults:</span>
+  <span class="k">icon:</span> <span class="s">ws/0d4c9a1e-…</span>            <span class="c"># analytics-cloud-icon (Image asset)</span>
+  <span class="k">illustration:</span> <span class="err"><span class="s">ws/7a21f0b3-…</span></span>    <span class="c"># Platform layers</span>
+  <span class="k">documentation:</span> <span class="s">ws/c9e05d7f-…</span>   <span class="c"># product description</span>
+  <span class="k">presentation:</span> <span class="s">ws/5b7f2c44-…</span>    <span class="c"># Analytics Cloud overview</span>
+<span class="k">gallery:</span>                            <span class="c"># ordered Image assets; title and caption on the asset</span>
+  - <span class="s">ws/3e1a77c0-…</span>                 <span class="c"># Hub overview</span>
+  - <span class="s">ws/9c02d5e1-…</span>                 <span class="c"># Analytics sheet</span>
+<span class="k">people:</span>
+  <span class="k">product-manager:</span>
+    - <span class="k">subject:</span> <span class="v">8f3a…</span>                  <span class="c"># Jana Sørensen</span>
+  <span class="k">specialist:</span>
+    - <span class="k">subject:</span> <span class="v">12bc…</span>                 <span class="c"># Alex Admin</span>
+    - <span class="k">subject:</span> <span class="v">77de…</span>                 <span class="c"># Aisha Khan</span>
+<span class="k">attributes:</span>
+  <span class="k">lifecycle:</span> <span class="v">GA</span>
+  <span class="k">pricing-unit:</span> <span class="v">capacity</span>
+  <span class="k">regions:</span> [<span class="v">EU, US, APAC, Gov</span>]
+  <span class="k">help:</span> <span class="v">https://help.example.com/en-US/cloud-services/</span>
+<div class="diag">✕ defaults.illustration — "Platform layers" is in Public › Products › Analytics › Analytics Cloud › Answers Assistant, a sub-product. A default must be below this product, not below a child. <a>Move it up</a> · <a>Pick another</a></div></div>
+        <div class="prev-pane">
+          <div class="phead" style="grid-template-columns:48px 1fr;margin-bottom:14px"><div class="picon" style="width:48px;height:48px;border-radius:12px"><svg viewBox="0 0 40 40" fill="none" style="width:26px;height:26px"><circle cx="20" cy="20" r="16" stroke="var(--primary)" stroke-width="2.5"/><circle cx="20" cy="20" r="7" fill="var(--primary)"/></svg></div><div><h1 style="font-size:20px">Analytics Cloud</h1><div class="sub" style="font-size:13.5px">One platform for data integration, analytics, automation and AI.</div></div></div>
+          <div class="grid4" style="grid-template-columns:repeat(2,1fr);gap:10px">
+            <div class="card"><div class="ch">Icon</div><div class="cb" style="padding:8px"><div class="thumb"><svg viewBox="0 0 160 100" fill="none"><circle cx="80" cy="50" r="30" stroke="var(--primary)" stroke-width="4"/><circle cx="80" cy="50" r="13" fill="var(--primary)"/></svg></div><div class="ttl" style="font-size:13px">analytics-cloud-icon</div></div></div>
+            <div class="card" style="border-color:oklch(0.75 0.14 25)"><div class="ch">Illustration</div><div class="cb" style="padding:8px"><div class="thumb empty" style="border-color:oklch(0.75 0.14 25);color:oklch(0.5 0.14 25)">Not below this product</div><div class="ttl" style="font-size:13px">Platform layers</div></div></div>
+            <div class="card"><div class="ch">Documentation</div><div class="cb" style="padding:8px"><div class="thumb" style="background:#fff;padding:8px 10px;display:block"><div style="font-size:8px;letter-spacing:.1em;color:var(--primary-ink);font-weight:600">PRODUCT DESCRIPTION</div><div style="font-size:11px;font-weight:600;margin-top:3px">Analytics Cloud: the governed analytics platform</div></div><div class="ttl" style="font-size:13px">Analytics Cloud — product description</div></div></div>
+            <div class="card"><div class="ch">Presentation</div><div class="cb" style="padding:8px"><div class="thumb" style="background:var(--navy);display:block;padding:8px 10px"><div style="color:#fff;font-size:10px;font-weight:600;margin-top:18px">Analytics Cloud</div></div><div class="ttl" style="font-size:13px">Analytics Cloud overview</div></div></div>
+          </div>
+          <div class="hint" style="margin-top:12px">Preview re-renders on every keystroke from the parsed text; references resolve to titles through the same read the page uses.</div>
+        </div>
+      </div></div>
+      <div class="note"><b>Diagnostics</b><span>From <code>product-descriptor.mjs</code>: unknown key, wrong kind, asset outside the folder, unknown person, duplicate slug. Each names the path and offers the fix the form would make.</span><b>Comments</b><span>Form edits go through the preserving YAML path, so the maintainer's comments (the asset names beside the ids) survive.</span><b>Ids</b><span>Monaco completion offers assets below the folder by title and inserts the <code>ws/</code> id with the title as a trailing comment.</span></div>
+    </div>
+  </section>
+
+  <!-- 04b -->
+  <section class="chapter">
+    <header><span class="n">04b</span><h2>Organizing sub-products</h2><p>Order is authored (<code>children:</code> in the parent's product file); re-parenting is the ordinary folder move with its preview and lock-out warning; a new sub-product is the Create menu's Product action inside the folder. Same organizer component as the gallery.</p></header>
+    <div class="option">
+      <div class="tag"><b>Sub-products card · edit mode</b> drag to reorder · row menu Open / Move out… / Rename · New sub-product · Move here… <span class="rec">DG-257</span><code>children: [ws/…, ws/…]</code></div>
+      <div class="app" style="grid-template-columns:1fr;min-height:0">
+        <div class="main"><div class="content" style="padding-top:18px">
+          <div class="grid2" style="grid-template-columns:1.1fr 1fr">
+            <div class="card edit"><div class="ch">Sub-products <span class="act">+ New sub-product · Move here…</span></div><div class="cb plist">
+              <div class="subp"><span class="exp" style="position:static;cursor:grab;margin-right:2px">⋮⋮</span><span class="pic" style="background:var(--teal)">A</span><div><div class="nm">Answers Assistant</div><div class="sm">Conversational analytics on unstructured data · 6 assets</div></div><span class="kebab" style="margin-left:auto;width:26px;height:26px">···</span></div>
+              <div class="subp" style="outline:2px dashed var(--primary);outline-offset:2px"><span class="exp" style="position:static;cursor:grabbing;margin-right:2px">⋮⋮</span><span class="pic" style="background:oklch(0.65 0.14 40)">⚡</span><div><div class="nm">Automation Service</div><div class="sm">dragging · drop to reorder</div></div><span class="kebab" style="margin-left:auto;width:26px;height:26px">···</span></div>
+              <div class="subp"><span class="exp" style="position:static;cursor:grab;margin-right:2px">⋮⋮</span><span class="pic" style="background:oklch(0.6 0.12 264)">Q</span><div><div class="nm">Analytics</div><div class="sm">Associative analytics, apps and dashboards · 9 assets</div></div>
+                <div style="margin-left:auto;position:relative"><span class="kebab" style="width:26px;height:26px">···</span>
+                  <div style="position:absolute;right:0;top:30px;background:#fff;border:1px solid var(--line-2);border-radius:10px;box-shadow:0 12px 30px -12px oklch(0 0 0/.3);padding:6px;width:190px;z-index:2;font-size:13.5px">
+                    <div style="padding:6px 10px">Open</div><div style="padding:6px 10px">Rename…</div><div style="padding:6px 10px">Move out… <span style="color:var(--ink-3);font-size:12px;display:block">to a group or another product</span></div><div style="border-top:1px solid var(--line);margin:4px 0"></div><div style="padding:6px 10px;color:var(--ink-3)">Trash (folder menu)</div>
+                  </div></div></div>
+              <div class="subp" style="border-style:dashed;color:var(--ink-3)"><span class="pic" style="background:var(--surface-2);color:var(--ink-3);border:1px dashed var(--line-2)">+</span><div class="nm" style="color:var(--ink-2)">New sub-product</div><div class="sm">folder + product file, name and slug asked</div></div>
+              <div class="hint">Writes <code>children:</code> in order. Unlisted children append by name; a child moved away is dropped on save with a notice. Re-parenting never happens here by drag: it is the Move dialog, with its preview and the DG-132 warning.</div>
+            </div></div>
+            <div style="display:grid;gap:12px;align-content:start">
+              <div class="card"><div class="ch">Move here…</div><div class="cb" style="font-size:13.5px;color:var(--ink-2)">The DG-160 picker scoped to Public › Products, kind <b>product</b>. Picking <b>Data Integration Cloud</b> runs the ordinary folder move of its folder into this product (move-preview, lock-out warning, co-owner rules), then appends it to <code>children:</code>.</div></div>
+              <div class="card"><div class="ch">Move out…</div><div class="cb" style="font-size:13.5px;color:var(--ink-2)">The Move dialog on the sub-product's folder with Products as the tree: a group makes it a top-level product, another product makes it that product's child. The old parent drops it from <code>children:</code>, the new parent appends it.</div></div>
+              <div class="card"><div class="ch">Rename…</div><div class="cb" style="font-size:13.5px;color:var(--ink-2)">The product's <code>name</code> is the truth; saving a changed name renames the folder in the same step. The folder's own Rename is refused for a product folder ("Rename the product instead").</div></div>
+              <div class="card"><div class="ch">Explorer and sidebar</div><div class="cb" style="font-size:13.5px;color:var(--ink-2)">Dragging a product folder in the Explorer (DG-154) is the same move; the parents' <code>children:</code> lists follow. The sidebar shows children in authored order.</div></div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 -->
+  <section class="chapter">
+    <header><span class="n">05</span><h2>Phone, and the catalog back-link</h2><p>On a phone the tabs become a scrollable pill row and the cards stack; editing stays desktop-first (Set default works, the source view is read-only). The catalog never hosts the editor: a bound entry shows one link to the product.</p></header>
+    <div class="option">
+      <div class="tag"><b>Phone · read view</b> pill tabs · stacked default cards · sub-products as rows <code>≤ 480px</code></div>
+      <div class="phones">
+        <div class="phone">
+          <div class="bar">‹ <span>Analytics</span><b style="margin-left:auto">Analytics Cloud</b><span style="margin-left:auto">···</span></div>
+          <div class="pbody">
+            <div class="phead"><div class="picon"><svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="16" stroke="var(--primary)" stroke-width="2.5"/><circle cx="20" cy="20" r="7" fill="var(--primary)"/></svg></div><div><h1>Analytics Cloud</h1><div class="sub">One platform for data integration, analytics, automation and AI.</div><div class="metas" style="margin-top:6px"><span class="chip pub" style="font-size:11px"><span class="dot"></span>Published</span><span>3 sub-products</span></div></div></div>
+            <div class="ptabs"><span class="on">Overview</span><span>People 6</span><span>Attributes 5</span><span>Assets 14</span><span>Used in</span></div>
+            <div class="card"><div class="ch">Icon</div><div class="cb" style="display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center"><div class="thumb" style="aspect-ratio:1"><svg viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="30" stroke="var(--primary)" stroke-width="4"/><circle cx="50" cy="50" r="13" fill="var(--primary)"/></svg></div><div><div class="ttl" style="margin:0">analytics-cloud-icon</div><div class="sub2">Image asset · SVG</div></div></div></div>
+            <div class="card"><div class="ch">Illustration</div><div class="cb" style="display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center"><div class="thumb" style="aspect-ratio:1"><svg viewBox="0 0 100 100" fill="none" stroke="oklch(0.5 0.02 264)"><path d="M20 65 50 50l30 15-30 15z"/><path d="M20 50 50 35l30 15"/><path d="M20 50v15M80 50v15M50 35v45"/></svg></div><div><div class="ttl" style="margin:0">Platform layers</div><div class="sub2">Illustration · v3</div></div></div></div>
+            <div class="card"><div class="ch">Documentation</div><div class="cb" style="display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center"><div class="thumb" style="aspect-ratio:1;background:#fff;padding:6px;display:block"><div style="font-size:6px;letter-spacing:.1em;color:var(--primary-ink);font-weight:600">PRODUCT</div><div style="font-size:8px;font-weight:600;margin-top:2px">Analytics Cloud: the governed…</div></div><div><div class="ttl" style="margin:0">Product description</div><div class="sub2">Document · v7</div></div></div></div>
+            <div class="card"><div class="ch">Sub-products</div><div class="cb plist" style="gap:6px"><div class="subp" style="padding:6px"><span class="pic" style="background:var(--teal)">A</span><div class="nm">Answers Assistant</div><span class="go">›</span></div><div class="subp" style="padding:6px"><span class="pic" style="background:oklch(0.6 0.12 264)">Q</span><div class="nm">Analytics</div><span class="go">›</span></div><div class="subp" style="padding:6px"><span class="pic" style="background:oklch(0.65 0.14 40)">⚡</span><div class="nm">Automation Service</div><span class="go">›</span></div></div></div>
+          </div>
+        </div>
+        <div style="flex:1;min-width:360px;display:grid;gap:14px;align-content:start">
+          <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--ink-2)">Catalog page · the bound entry (DG-258)</div>
+          <div class="catrow"><span class="ic"><svg viewBox="0 0 40 40" fill="none" style="width:24px;height:24px"><circle cx="20" cy="20" r="16" stroke="var(--primary)" stroke-width="2.5"/><circle cx="20" cy="20" r="7" fill="var(--primary)"/></svg></span><div><div class="nm">Analytics Cloud</div><div class="mono">catalog/<org>/analytics-cloud · icon from product</div></div><span class="link">Product: Analytics Cloud ›</span></div>
+          <div class="catrow" style="opacity:.75"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" style="width:22px;height:22px"><path d="M4 16a4 4 0 0 1 1-7.9A6 6 0 0 1 17 7a4.5 4.5 0 0 1 2 8.6"/></svg></span><div><div class="nm">the organization Web Connectors</div><div class="mono">catalog/<org>/web-connectors · not bound</div></div><span class="btn sm ghost" style="margin-left:auto">Create product…</span></div>
+          <div class="hint">The catalog context panel shows nothing more about products than this row: the editor lives on the Product page. "Create product…" is the DG-259 action: folder, product file bound to the entry, Image asset from the entry's icon, in one step.</div>
+          <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--ink-2);margin-top:10px">Why a page and not the panel</div>
+          <div class="hint" style="font-size:13.5px;color:var(--ink-2)">A product is an asset in Public › Products, so it gets what every asset gets through <code>#m/doc/&lt;id&gt;</code>: draft lock and presence, history and compare, comments, access, trash. Product Managers reach it from the sidebar without ever opening the catalog. The context panel is the element RS-16 is thinning out, not the one to grow.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

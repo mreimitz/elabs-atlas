@@ -1,0 +1,577 @@
+<title>Atlas Illustration Samples</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a quiet grey page, one figure per card, flat figures first, isometric after.
+     Tokens are the illustration contract's own (ink, ink-faint, paper, wash, accent, accent-2). */
+  :root {
+    --bg: #f5f6f7;
+    --fg: #1f2a30;
+    --muted: #6b7780;
+    --ink: #5c6770;
+    --ink-faint: #c6cdd3;
+    --paper: #ffffff;
+    --shade: #eef1f3;
+    --shade-2: #dfe4e8;
+    --shadow: #1f2a30;
+    --wash: #e2f3ea;
+    --accent: #009845;
+    --accent-2: #00928f;
+    --navy: #0e2340;
+    --navy-ink: #ffffff;
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1518; --fg: #e6ebee; --muted: #93a0a9; --ink: #aab5bd; --ink-faint: #3b474f;
+      --paper: #182026; --shade: #1f292f; --shade-2: #141b20; --shadow: #000000; --wash: #113b2a; --accent: #2fc26e; --accent-2: #2ab5b1;
+      --navy: #0b1b31; --navy-ink: #ffffff; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1518; --fg: #e6ebee; --muted: #93a0a9; --ink: #aab5bd; --ink-faint: #3b474f;
+    --paper: #182026; --shade: #1f292f; --wash: #113b2a; --accent: #2fc26e; --accent-2: #2ab5b1;
+    --navy: #0b1b31; --navy-ink: #ffffff; color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-block: 40px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header { display: grid; gap: 8px; margin-bottom: 32px; max-width: 62ch; }
+  .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); font-weight: 600;
+    border-left: 2px solid var(--accent); padding-left: 10px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0; font-weight: 600; text-wrap: balance; }
+  header p { margin: 0; color: var(--muted); }
+  .grid { display: grid; gap: 24px; }
+  .fig { background: var(--paper); border: 1px solid var(--ink-faint); border-radius: 8px; overflow: hidden; }
+  .fig.dark { background: var(--navy); border-color: transparent; color: var(--navy-ink); }
+  .fig .head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
+    padding: 14px 18px 0; font-size: 13px; }
+  .fig .head b { font-weight: 600; }
+  .fig .head span { color: var(--muted); }
+  .fig.dark .head span { color: #9fb0c3; }
+  .fig .body { padding: 8px 18px 18px; display: grid; gap: 16px; }
+  .fig svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .fig.flat .body { max-width: 720px; margin: 0 auto; }
+  .split { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 20px; align-items: center; }
+  @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
+  .list { display: grid; gap: 0; font-size: 13px; }
+  .list button { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px;
+    padding: 10px 2px; border-bottom: 1px solid var(--ink-faint); color: var(--muted); transition: color .2s; }
+  .list button:first-child { border-top: 1px solid var(--ink-faint); }
+  .list button:hover, .list button.lit, .list button:focus-visible { color: var(--fg); outline: none; }
+  .list button.lit { color: var(--accent); font-weight: 600; }
+  .list button::after { content: "+"; color: var(--ink-faint); }
+  .list button.lit::after { color: var(--accent); }
+  .note { font-size: 12px; color: var(--muted); margin: 0; }
+  .fig.dark .note { color: #9fb0c3; }
+  /* The contract's drawing rules. */
+  .ink { stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  .fig.dark .ink { stroke: var(--navy-ink); }
+  .paper { fill: var(--paper); }
+  .fig.dark .paper { fill: var(--navy); }
+  .shade { fill: var(--shade); }
+  .shade2 { fill: var(--shade-2); }
+  .fig.dark .shade2 { fill: rgba(0,0,0,0.25); }
+  .crease { stroke: var(--ink-faint); }
+
+
+  .fig.dark .shade { fill: rgba(255,255,255,0.08); }
+  .faint { stroke: var(--ink-faint); }
+  .fig.dark .faint { stroke: rgba(255,255,255,0.35); }
+  .accent { stroke: var(--accent); stroke-width: 1.5; }
+  .dot { fill: var(--ink); }
+  .fig.dark .dot { fill: var(--navy-ink); }
+  .lbl { font-family: var(--font); font-size: 11px; fill: var(--fg); }
+  .lbl.muted { fill: var(--muted); }
+  .fig.dark .lbl, .fig.dark .lbl.muted { fill: var(--navy-ink); }
+  .fig.dark .cap { fill: #9fb0c3; }
+  .lbl.b { font-weight: 600; }
+  .part { transition: transform .25s ease; }
+  .part .top, .part .side { transition: fill .2s, stroke .2s; }
+  .part.lit .top, .part:hover .top { fill: color-mix(in srgb, var(--wash) 45%, var(--paper)); }
+  .part.lit .sil, .part:hover .sil { stroke: var(--accent); stroke-width: 1.5; }
+  .part.lit .lbl, .part:hover .lbl { fill: var(--accent); }
+  .ghost { fill: none; stroke-dasharray: 2 3; }
+  .guide { stroke: var(--ink-faint); stroke-dasharray: 1.5 3.5; fill: none; }
+  .fig.dark .guide { stroke: rgba(255,255,255,0.3); }
+  .see { fill-opacity: 0.82; }
+  .cap { font-family: var(--font); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; fill: var(--muted); font-weight: 600; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 9px; fill: var(--accent); letter-spacing: 0.06em; }
+  .lift.lit, .lift:hover { transform: translateY(-10px); }
+  .lines line { transition: stroke .2s, stroke-width .2s; }
+  .lines.lit line { stroke: var(--accent); stroke-width: 1.5; }
+  .leader { transition: stroke .2s; }
+  .lit .leader, .part:hover .leader { stroke: var(--accent); stroke-dasharray: none; }
+  .lit .mark, .part:hover .mark { opacity: 1; }
+  .mark { opacity: 0; transition: opacity .2s; fill: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .part, .lines line, .leader { transition: none; } .lift.lit, .lift:hover { transform: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Atlas · illustration assets</div>
+    <h1>What the illustration track will draw</h1>
+    <p>Five sample figures in the intended look: hairline grey ink, organization green and teal as the only accents, flat and isometric from the same primitives, and hover motion declared on parts. Hover any figure.</p>
+  </header>
+
+  <div class="grid">
+
+    <section class="fig flat">
+      <div class="head"><b>Fragmented data access</b><span>flat · fan-out connectors, circled badges</span></div>
+      <div class="body"><svg id="f1" viewBox="0 0 640 300" role="img" aria-label="Three consumers above three data sources connected many to many"></svg>
+        <p class="note">Hover a source to follow its three lines. Primitives: icon tile, cylinder, connector, badge.</p></div>
+    </section>
+
+    <section class="fig dark flat">
+      <div class="head"><b>Data product anatomy</b><span>flat · hexagon hub, dotted leaders, double arrows</span></div>
+      <div class="body"><svg id="f2" viewBox="0 0 640 300" role="img" aria-label="A hexagon hub with inputs, outputs and labelled facets"></svg>
+        <p class="note">Hover a label to light its leader. Same tokens on a navy band: nothing redrawn.</p></div>
+    </section>
+
+    <section class="fig">
+      <div class="head"><b>Five layers of a trusted answer</b><span>isometric · exploded stack, lift on hover</span></div>
+      <div class="body split">
+        <div class="list" id="f3list"></div>
+        <svg id="f3" viewBox="0 0 440 330" role="img" aria-label="Five stacked slabs, one lifted and tinted"></svg>
+      </div>
+    </section>
+
+    <section class="fig">
+      <div class="head"><b>From sources to consumers</b><span>isometric · slabs with props, connectors in the iso plane</span></div>
+      <div class="body"><svg id="f4" viewBox="0 0 720 300" role="img" aria-label="Three isometric slabs connected left to right"></svg>
+        <p class="note">Hover a slab to tint it. Props: cylinders, a hexagon prism, screen cards.</p></div>
+    </section>
+
+    <section class="fig">
+      <div class="head"><b>Data Integration Cloud, exploded</b><span>isometric · board, module layers, leaders to dots</span></div>
+      <div class="body"><svg id="f5" viewBox="0 0 640 340" role="img" aria-label="An exploded stack of a board and module layers"></svg>
+        <p class="note">Hover the stack to spread the layers.</p></div>
+    </section>
+
+    <section class="fig">
+      <div class="head"><b>Documentation that writes itself</b><span>isometric · a stack of sheets, the top one filled</span></div>
+      <div class="body"><svg id="f6" viewBox="0 0 640 320" role="img" aria-label="A stack of paper sheets with a filled top sheet"></svg>
+        <p class="note">Hover to lift the top sheet. Primitives: sheet stack, sheet content (rules, sparkline, avatar, checks), ground footprint, loose rings.</p></div>
+    </section>
+
+    <section class="fig">
+      <div class="body split">
+        <div class="list" id="f7list"></div>
+        <svg id="f7" viewBox="0 0 440 330" role="img" aria-label="A stack of sheets with ghosted sheets above and a dimension line reading 40% less"></svg>
+      </div>
+      <div class="body"><p class="note">Hover an item: the ghost sheets show what is removed; the dimension states it. Primitives: sheet stack, ghost sheets, bounding box, dimension line, mono label.</p></div>
+    </section>
+
+  </div>
+</div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const text = (parent, x, y, s, cls = "lbl", anchor = "middle") => {
+    const t = el("text", { x, y, class: cls, "text-anchor": anchor }, parent);
+    t.textContent = s;
+    return t;
+  };
+  const pts = (list) => list.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+
+  /* ---------- flat primitives ---------- */
+  const cylinder = (g, cx, cy, w = 26, h = 30) => {
+    const rx = w / 2, ry = w / 5;
+    el("path", { class: "ink paper top", d: `M${cx - rx} ${cy} v${h} a${rx} ${ry} 0 0 0 ${w} 0 v-${h}` }, g);
+    el("ellipse", { class: "ink paper top", cx, cy, rx, ry }, g);
+    el("path", { class: "ink faint", d: `M${cx - rx} ${cy + h / 3} a${rx} ${ry} 0 0 0 ${w} 0 M${cx - rx} ${cy + (2 * h) / 3} a${rx} ${ry} 0 0 0 ${w} 0` }, g);
+  };
+  const badge = (g, cx, cy, letter) => {
+    el("circle", { class: "ink paper top", cx, cy, r: 8 }, g);
+    text(g, cx, cy + 3.5, letter, "lbl b").setAttribute("style", "font-size:9px");
+  };
+  const arrowDef = (svg, id, cls = "ink") => {
+    const d = el("defs", {}, svg);
+    const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, d);
+    el("path", { d: "M1 1 L9 5 L1 9", class: cls, style: "fill:none" }, m);
+  };
+  const screenIcon = (g, x, y) => {
+    el("rect", { class: "ink paper top", x, y, width: 44, height: 30, rx: 2 }, g);
+    for (let i = 0; i < 3; i++) el("rect", { class: "accent", x: x + 6 + i * 12, y: y + 8, width: 8, height: 14, rx: 1, style: "fill:none" }, g);
+  };
+  const lensIcon = (g, x, y) => {
+    el("circle", { class: "ink paper top", cx: x + 16, cy: y + 14, r: 13 }, g);
+    el("line", { class: "ink", x1: x + 26, y1: y + 24, x2: x + 38, y2: y + 36 }, g);
+    el("polyline", { class: "accent", points: `${x + 8},${y + 18} ${x + 14},${y + 12} ${x + 18},${y + 16} ${x + 24},${y + 8}` }, g);
+  };
+  const bitsIcon = (g, x, y) => {
+    const rows = ["0 1 0 1 1 0", "1 0 ⚙ 1 0 1", "0 1 1 0 ⚙ 0"];
+    rows.forEach((r, i) => {
+      const t = text(g, x + 22, y + 10 + i * 12, r, "lbl", "middle");
+      t.setAttribute("style", "font-size:10px;letter-spacing:1px");
+    });
+  };
+
+  /* ---------- f1: fragmented ---------- */
+  {
+    const svg = document.getElementById("f1");
+    arrowDef(svg, "a1");
+    text(svg, 320, 22, "Consumption layer", "cap");
+    const cons = [[150, 40], [298, 34], [446, 36]];
+    const icons = [screenIcon, lensIcon, bitsIcon];
+    cons.forEach(([x, y], i) => icons[i](el("g", { class: "part" }, svg), x, y));
+    const srcs = [[180, 200], [320, 200], [460, 200]];
+    const targets = [[172, 80], [314, 78], [468, 80]];
+    srcs.forEach(([x, y], i) => {
+      const lines = el("g", { class: "lines" }, svg);
+      targets.forEach(([tx, ty]) => el("line", { class: "ink", x1: x, y1: y - 2, x2: tx, y2: ty, "marker-end": "url(#a1)" }, lines));
+      const g = el("g", { class: "part", "data-part": `source-${i}`, "data-role": "prop", tabindex: 0 }, svg);
+      cylinder(g, x, y, 28, 32);
+      badge(g, x, y + 40, "ABC"[i]);
+      const on = (v) => lines.classList.toggle("lit", v);
+      g.addEventListener("pointerenter", () => on(true)); g.addEventListener("pointerleave", () => on(false));
+      g.addEventListener("focus", () => on(true)); g.addEventListener("blur", () => on(false));
+    });
+    text(svg, 320, 282, "Data sources, databases, object stores", "cap");
+  }
+
+  /* ---------- f2: hexagon hub on navy ---------- */
+  {
+    const svg = document.getElementById("f2");
+    arrowDef(svg, "a2");
+    const cx = 320, cy = 150, R = 86;
+    const hex = Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i - Math.PI / 2;
+      return [cx + R * Math.cos(a), cy + R * Math.sin(a)];
+    });
+    const hub = el("g", { class: "part", "data-part": "hub", "data-role": "group" }, svg);
+    el("polygon", { class: "ink paper top", points: pts(hex) }, hub);
+    // icon grid: a table in the middle, six small glyphs around
+    el("rect", { class: "ink", x: cx - 16, y: cy - 20, width: 32, height: 24, rx: 1 }, hub);
+    [8, 16].forEach((d) => el("line", { class: "ink", x1: cx - 16, y1: cy - 20 + d, x2: cx + 16, y2: cy - 20 + d }, hub));
+    [10, 21].forEach((d) => el("line", { class: "ink", x1: cx - 16 + d, y1: cy - 20, x2: cx - 16 + d, y2: cy + 4 }, hub));
+    const glyphs = [[-44, -38], [0, -52], [44, -38], [-44, 30], [0, 44], [44, 30]];
+    glyphs.forEach(([dx, dy], i) => {
+      const g = el("g", {}, hub);
+      if (i % 3 === 0) el("circle", { class: "ink", cx: cx + dx, cy: cy + dy, r: 7 }, g);
+      else if (i % 3 === 1) el("path", { class: "ink", d: `M${cx + dx - 7} ${cy + dy - 6} h14 v12 h-14 z M${cx + dx - 7} ${cy + dy} h14` }, g);
+      else el("path", { class: "ink", d: `M${cx + dx} ${cy + dy - 8} l7 3 v6 c0 4 -3 7 -7 9 c-4 -2 -7 -5 -7 -9 v-6 z` }, g);
+    });
+    text(hub, cx, cy + 22, "Data product", "lbl b");
+    // inputs / outputs
+    const box = (x, title, sub) => {
+      const g = el("g", { class: "part" }, svg);
+      el("rect", { class: "ink paper top", x, y: 104, width: 120, height: 92, rx: 2 }, g);
+      text(g, x + 60, 124, title, "lbl b");
+      el("path", { class: "ink", d: `M${x + 48} ${cy + 2} h12 l8 -10 h10 l-6 8 M${x + 50} ${cy + 2} l-6 10 h28` }, g);
+      text(g, x + 60, 184, sub, "lbl");
+    };
+    box(40, "Inputs", "receiving ports");
+    box(480, "Outputs", "delivery ports");
+    [[164, 238], [396, 476]].forEach(([x1, x2]) => [144, 158].forEach((y) =>
+      el("line", { class: "ink", x1, y1: y, x2, y2: y, "marker-end": "url(#a2)" }, svg)));
+    // labels with dotted leaders
+    const labels = [["Transformation logic", 0, 150, 30], ["Metadata and semantics", 1, 320, 24], ["Quality rules", 2, 490, 30],
+      ["Data contracts and SLOs", 3, 150, 284], ["Analytic functions", 4, 320, 290], ["Usage metrics", 5, 490, 284]];
+    labels.forEach(([s, i, lx, ly]) => {
+      const g = el("g", { class: "part", "data-part": `facet-${i}`, "data-role": "label", tabindex: 0 }, svg);
+      const [hx, hy] = hex[[5, 0, 1, 3, 3, 2][i]];
+      const [vx, vy] = i === 1 ? [cx, cy - R] : i === 4 ? [cx, cy + R] : [hx, hy];
+      el("line", { class: "ink leader", x1: vx, y1: vy, x2: lx, y2: ly + (ly < cy ? 8 : -12), "stroke-dasharray": "2 4" }, g);
+      text(g, lx, ly, s, "lbl b");
+    });
+  }
+
+  /* ---------- isometric kit ---------- */
+  const C = Math.cos(Math.PI / 6), S = Math.sin(Math.PI / 6);
+  const iso = (x, y, z, o) => [o.x + (x - y) * C * o.s, o.y + (x + y) * S * o.s - z * o.s];
+  // A rounded plan ring: the corners are arcs sampled in plan space, then projected.
+  const ring = (p, z, o, r = Math.min(6, p.w / 4, p.d / 4), steps = 5) => {
+    const out = [];
+    const corners = [[p.x + p.w - r, p.y + r, 0], [p.x + p.w - r, p.y + p.d - r, 1], [p.x + r, p.y + p.d - r, 2], [p.x + r, p.y + r, 3]];
+    for (const [cx, cy, k] of corners)
+      for (let i = 0; i <= steps; i++) {
+        const a = -Math.PI / 2 + (Math.PI / 2) * (k + i / steps);
+        out.push(iso(cx + r * Math.cos(a), cy + r * Math.sin(a), z, o));
+      }
+    return out;
+  };
+  // Construction guides: dotted verticals at the plan's corners up to a height, and the footprint.
+  const guides = (g, p, zTop, o, below = 10) => {
+    const corners = [[p.x, p.y], [p.x + p.w, p.y], [p.x + p.w, p.y + p.d], [p.x, p.y + p.d]];
+    corners.forEach(([x, y]) => {
+      const a = iso(x, y, -below, o), b = iso(x, y, zTop, o);
+      el("line", { class: "guide", x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, g);
+    });
+    el("polygon", { class: "guide", points: pts(corners.map(([x, y]) => iso(x, y, -below, o))) }, g);
+  };
+  // Soft ground shadow: a radial gradient ellipse under the plan, drawn before the solid.
+  const groundShadow = (g, p, o, spread = 1.15) => {
+    const [cx, cy] = iso(p.x + p.w / 2, p.y + p.d / 2, 0, o);
+    const rx = ((p.w + p.d) / 2) * C * o.s * spread, ry = rx * 0.5;
+    el("ellipse", { class: "ground", cx, cy: cy + 4, rx, ry, fill: `url(#ground-${g.id || g.ownerSVGElement.id})` }, g);
+  };
+  // prism: a rounded slab (hairline rule: two rounded rings, a silhouette, one crease),
+  // with two grey face shades for depth. plan {x,y,w,d}, bottom z, thickness t.
+  const slab = (g, p, z, t, o, cls = "", rad) => {
+    const top = ring(p, z + t, o, rad), bot = ring(p, z, o, rad);
+    // the front-facing run of the ring: from the leftmost to the rightmost point through the front
+    let L = 0, R = 0, F = 0;
+    top.forEach(([x, y], i) => { if (x < top[L][0]) L = i; if (x > top[R][0]) R = i; if (y > top[F][1]) F = i; });
+    const run = (from, to) => { const out = []; for (let i = from; ; i = (i + 1) % top.length) { out.push(i); if (i === to) break; } return out; };
+    const leftRun = run(L, F), rightRun = run(F, R);
+    const face = (idx, cls2) => el("polygon", { class: `ink ${cls2} side ${cls}`, points: pts([...idx.map((i) => top[i]), ...idx.slice().reverse().map((i) => bot[i])]) }, g);
+    face(leftRun, "shade2 see");
+    face(rightRun, "shade see");
+    // hidden back edges of the ring, dashed, so what is behind stays readable
+    const backRun = run(R, L);
+    el("polyline", { class: "ink ghost", points: pts(backRun.map((i) => bot[i])) }, g);
+    el("polygon", { class: "ink paper top sil see " + cls, points: pts(top) }, g);
+    // the crease: the top ring inset by a hair, as a dim line
+    const inset = ring({ x: p.x + 1.2, y: p.y + 1.2, w: p.w - 2.4, d: p.d - 2.4 }, z + t, o, rad);
+    el("polygon", { class: "ink crease", points: pts(inset), style: "fill:none" }, g);
+    return top;
+  };
+  const dotsOn = (g, p, z, o, step = 6) => {
+    for (let x = p.x + step / 2; x < p.x + p.w; x += step)
+      for (let y = p.y + step / 2; y < p.y + p.d; y += step) {
+        const [px, py] = iso(x, y, z, o);
+        el("circle", { class: "dot", cx: px, cy: py, r: 0.7, opacity: 0.5 }, g);
+      }
+  };
+  const isoCylinder = (g, x, y, z, r, h, o) => {
+    const [cx, cy] = iso(x, y, z, o), [tx, ty] = iso(x, y, z + h, o);
+    const rx = r * o.s * 1.22, ry = r * o.s * 0.7;
+    el("path", { class: "ink paper top", d: `M${cx - rx} ${cy} A${rx} ${ry} 0 0 0 ${cx + rx} ${cy} L${tx + rx} ${ty} L${tx - rx} ${ty} Z` }, g);
+    el("ellipse", { class: "ink paper top", cx: tx, cy: ty, rx, ry }, g);
+    el("path", { class: "ink faint", d: `M${cx - rx} ${cy - (cy - ty) / 2} A${rx} ${ry} 0 0 0 ${cx + rx} ${cy - (cy - ty) / 2}` }, g);
+  };
+  const isoHexPrism = (g, x, y, z, r, h, o) => {
+    const ring = (zz) => Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i + Math.PI / 6;
+      return iso(x + r * Math.cos(a), y + r * Math.sin(a), zz, o);
+    });
+    const top = ring(z + h), bot = ring(z);
+    // hidden edges first, dashed
+    el("polyline", { class: "ink ghost", points: pts([bot[2], bot[3], bot[4], bot[5]]) }, g);
+    [[2, 3], [3, 4], [4, 5]].forEach(([a, b]) => el("line", { class: "ink ghost", x1: top[a][0], y1: top[a][1], x2: bot[a][0], y2: bot[a][1] }, g));
+    [[5, 0], [1, 2]].forEach(([a, b]) => el("polygon", { class: "ink shade2 side see", points: pts([top[a], top[b], bot[b], bot[a]]) }, g));
+    el("polygon", { class: "ink shade side see", points: pts([top[0], top[1], bot[1], bot[0]]) }, g);
+    el("polygon", { class: "ink paper top see sil", points: pts(top) }, g);
+  };
+  const isoCard = (g, x, y, z, w, h, o) => {
+    // a thin standing screen along the x axis
+    const q = [[x, y, z], [x + w, y, z], [x + w, y, z + h], [x, y, z + h]].map((p) => iso(...p, o));
+    el("polygon", { class: "ink paper top", points: pts(q) }, g);
+    for (let i = 1; i <= 3; i++) {
+      const a = iso(x + 2, y, z + h - i * (h / 4), o), b = iso(x + w - 2 - (i === 3 ? w / 3 : 0), y, z + h - i * (h / 4), o);
+      el("line", { class: i === 1 ? "accent" : "ink faint", x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, g);
+    }
+  };
+  const groundDef = (svg) => {
+    const d = el("defs", {}, svg);
+    const r = el("radialGradient", { id: `ground-${svg.id}`, cx: "50%", cy: "50%", r: "50%" }, d);
+    el("stop", { offset: "0%", "stop-color": "var(--shadow)", "stop-opacity": "0.22" }, r);
+    el("stop", { offset: "55%", "stop-color": "var(--shadow)", "stop-opacity": "0.08" }, r);
+    el("stop", { offset: "100%", "stop-color": "var(--shadow)", "stop-opacity": "0" }, r);
+  };
+  const isoArrow = (svg, g, path, id) => el("polyline", { class: "ink", points: pts(path), "marker-end": `url(#${id})`, style: "fill:none" }, g);
+
+  /* ---------- f3: layer pile ---------- */
+  {
+    const svg = document.getElementById("f3");
+    groundDef(svg);
+    const o = { x: 200, y: 190, s: 1.6 };
+    groundShadow(svg, { x: -6, y: -6, w: 72, d: 72 }, o, 1.25);
+    guides(svg, { x: 0, y: 0, w: 60, d: 60 }, 4 * 22 + 5 + 6, o, 8);
+    const names = ["Every message, every channel", "Intent, not just keywords", "Your knowledge, instantly", "A real answer, in your voice", "Accurate or escalated"];
+    const list = document.getElementById("f3list");
+    const parts = [];
+    const plan = { x: 0, y: 0, w: 60, d: 60 };
+    for (let i = 4; i >= 0; i--) {
+      const z = (4 - i) * 22;
+      const g = el("g", { class: "part lift", "data-part": `layer-${i}`, "data-role": "slab", "data-hover": "lift", "data-axis": "z", tabindex: 0 }, svg);
+      slab(g, plan, z, 5, o);
+      if (i === 2) {
+        // the subject: three small cylinders on the lit layer
+        [[22, 22], [36, 22], [29, 36]].forEach(([x, y]) => isoCylinder(g, x, y, z + 5, 5, 8, o));
+      } else if (i === 0) {
+        // top layer: a little screen card
+        isoCard(g, 18, 30, z + 5, 28, 16, o);
+      } else {
+        dotsOn(g, { x: 12, y: 12, w: 36, d: 36 }, z + 5, o, 8);
+      }
+      // leader + caption to the right
+      const [lx, ly] = iso(60, 0, z + 2.5, o);
+      el("line", { class: "ink faint leader", x1: lx + 6, y1: ly, x2: lx + 46, y2: ly, "stroke-dasharray": "2 4" }, g);
+      el("circle", { class: "dot", cx: lx + 46, cy: ly, r: 1.5 }, g);
+      text(g, lx + 52, ly + 4, `0${i + 1}`, "lbl muted", "start");
+      // a small accent mark at the front corner when lit, instead of colouring the layer
+      const [mx, my] = iso(60, 60, z + 5, o);
+      el("circle", { class: "mark", cx: mx, cy: my, r: 2.5 }, g);
+      parts[i] = g;
+    }
+    names.forEach((n, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = n; list.appendChild(b);
+      const on = (v) => { b.classList.toggle("lit", v); parts[i].classList.toggle("lit", v); };
+      for (const [a, v] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) b.addEventListener(a, () => on(v));
+      for (const [a, v] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) parts[i].addEventListener(a, () => on(v));
+    });
+    // layer 2 lit at rest, as in the reference
+    parts[2].classList.add("lit"); list.children[2].classList.add("lit");
+  }
+
+  /* ---------- f4: sources → platform → consumers ---------- */
+  {
+    const svg = document.getElementById("f4");
+    arrowDef(svg, "a4");
+    groundDef(svg);
+    const o = { x: 360, y: 120, s: 1.5 };
+    const slabs = [
+      { p: { x: -120, y: -30, w: 56, d: 56 }, title: "Source systems", lx: 110 },
+      { p: { x: -28, y: -30, w: 56, d: 56 }, title: "Data Integration Cloud", lx: 360 },
+      { p: { x: 64, y: -30, w: 56, d: 56 }, title: "Consumers", lx: 610 },
+    ];
+    const made = slabs.map((s, i) => {
+      groundShadow(svg, s.p, o);
+      const g = el("g", { class: "part", "data-part": `slab-${i}`, "data-role": "slab", "data-hover": "tint", tabindex: 0 }, svg);
+      slab(g, s.p, 0, 5, o);
+      dotsOn(g, { x: s.p.x + 4, y: s.p.y + 4, w: s.p.w - 8, d: s.p.d - 8 }, 5, o, 7);
+      return g;
+    });
+    // props
+    [[-104, -16], [-84, -4], [-104, 8]].forEach(([x, y]) => isoCylinder(made[0], x, y, 5, 6, 12, o));
+    isoHexPrism(made[1], 0, -2, 5, 18, 14, o);
+    [[72, -18], [72, 2]].forEach(([x, y]) => isoCard(made[2], x, y, 5, 36, 18, o));
+    // connectors in the iso plane
+    isoArrow(svg, svg, [iso(-62, -2, 2.5, o), iso(-32, -2, 2.5, o)], "a4");
+    isoArrow(svg, svg, [iso(30, -2, 2.5, o), iso(60, -2, 2.5, o)], "a4");
+    slabs.forEach((s) => { const [lx, ly] = iso(s.p.x, s.p.y + s.p.d, 0, o); text(svg, lx - 10, ly + 14, s.title, "cap", "end"); });
+    text(svg, 20, 24, "[ ingest · transform · govern ]", "mono", "start");
+    guides(svg.insertBefore(el("g"), svg.firstChild), slabs[1].p, 24, o, 8);
+  }
+
+  /* ---------- f5: exploded stack ---------- */
+  {
+    const svg = document.getElementById("f5");
+    groundDef(svg);
+    const o = { x: 320, y: 110, s: 2.0 };
+    groundShadow(svg, { x: -4, y: -4, w: 78, d: 78 }, o, 1.2);
+    guides(svg, { x: 0, y: 0, w: 70, d: 70 }, 96, o, 8);
+    const stack = el("g", { class: "part", "data-part": "stack", "data-role": "group", tabindex: 0 }, svg);
+    const layers = [];
+    const spec = [
+      { p: { x: 0, y: 0, w: 70, d: 70 }, t: 4, name: "Board", props: (g, z) => dotsOn(g, { x: 6, y: 6, w: 58, d: 58 }, z, o, 6) },
+      { p: { x: 8, y: 8, w: 54, d: 54 }, t: 5, name: "Connectors", props: (g, z) => [[16, 16], [16, 48], [48, 16], [48, 48]].forEach(([x, y]) => isoCylinder(g, x, y, z, 4, 5, o)) },
+      { p: { x: 14, y: 14, w: 42, d: 42 }, t: 5, name: "Modules", props: (g, z) => [[20, 20], [38, 20], [20, 38]].forEach(([x, y]) => { const q = [[x, y, z], [x + 12, y, z], [x + 12, y + 12, z], [x, y + 12, z]].map((p) => iso(...p, o)); el("polygon", { class: "ink paper top", points: pts(q) }, g); }) },
+      { p: { x: 22, y: 22, w: 26, d: 26 }, t: 4, name: "Cloud", props: (g, z) => { const [cx, cy] = iso(35, 35, z + 14, o); el("path", { class: "accent paper", d: `M${cx - 22} ${cy + 8} a9 9 0 0 1 4 -17 a12 12 0 0 1 23 -4 a9 9 0 0 1 10 14 a7 7 0 0 1 -3 7 z` }, g); } },
+    ];
+    spec.forEach((s, i) => {
+      const g = el("g", { class: "part layer" }, stack);
+      g.style.transition = "transform .35s ease";
+      slab(g, s.p, 0, s.t, o);
+      s.props(g, s.t);
+      const [lx, ly] = iso(s.p.x + s.p.w, s.p.y + s.p.d / 2, s.t / 2, o);
+      el("line", { class: "ink faint leader", x1: lx + 4, y1: ly, x2: lx + 60 - i * 8, y2: ly, "stroke-dasharray": "2 4" }, g);
+      el("circle", { class: "dot", cx: lx + 60 - i * 8, cy: ly, r: 1.5 }, g);
+      text(g, lx + 66 - i * 8, ly + 4, s.name, "cap", "start");
+      layers.push(g);
+    });
+    const spread = (v) => layers.forEach((g, i) => { g.style.transform = `translateY(${-(i * (v ? 46 : 30))}px)`; });
+    spread(false);
+    for (const [a, v] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) stack.addEventListener(a, () => spread(v));
+    const [bx, by] = iso(35, 35, -8, o);
+    text(svg, bx, by + 70, "Hover to explode", "lbl muted");
+  }
+
+  /* ---------- sheet primitives ---------- */
+  // A thin sheet: a rounded top ring with a 1-unit edge; stacked by z.
+  const sheet = (g, p, z, o, cls = "") => slab(g, p, z, 0.9, o, cls, 2.5);
+  const ghostSheet = (g, p, z, o) => el("polygon", { class: "ink ghost", points: pts(ring(p, z, o, 2.5)) }, g);
+  // Content on a sheet: rules, a sparkline, an avatar, checkboxes, one accent mark.
+  const sheetContent = (g, p, z, o) => {
+    const line = (x1, y1, x2, y2, cls = "ink faint") => { const a = iso(x1, y1, z, o), b = iso(x2, y2, z, o); el("line", { class: cls, x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, g); };
+    const L = p.x + 6, R = p.x + p.w - 6, T = p.y + 6;
+    // header row: three dots and a title rule
+    [0, 4, 8].forEach((d) => { const [cx, cy] = iso(L + d, T + 1, z, o); el("circle", { class: "dot", cx, cy, r: 0.8 }, g); });
+    line(L + 16, T + 1, R - 14, T + 1, "ink");
+    // sparkline
+    const sx = L, sy = T + 10, pointsSpark = [[0, 6], [5, 6], [8, 2], [11, 9], [14, 1], [17, 7], [21, 5], [26, 6], [32, 6]];
+    el("polyline", { class: "accent", points: pts(pointsSpark.map(([dx, dy]) => iso(sx + dx, sy + dy, z, o))), style: "fill:none" }, g);
+    // avatar + two short rules
+    const [ax, ay] = iso(R - 10, T + 14, z, o);
+    el("ellipse", { class: "ink", cx: ax, cy: ay, rx: 6.2, ry: 3.6 }, g);
+    el("ellipse", { class: "ink", cx: ax, cy: ay - 1, rx: 2, ry: 1.2 }, g);
+    for (let i = 0; i < 3; i++) line(L, T + 21 + i * 4, R - 24 + (i % 2 ? -8 : 0), T + 21 + i * 4);
+    // checkboxes with one accent mark
+    [0, 1].forEach((i) => {
+      const y0 = T + 33 + i * 4.5;
+      const q = [[L, y0], [L + 2.6, y0], [L + 2.6, y0 + 2.6], [L, y0 + 2.6]].map(([x, y]) => iso(x, y, z, o));
+      el("polygon", { class: i === 0 ? "accent" : "ink", points: pts(q), style: "fill:none" }, g);
+      line(L + 5, y0 + 1.3, L + 20, y0 + 1.3);
+    });
+    const [mx, my] = iso(R - 3, p.y + p.d - 4, z, o);
+    el("path", { class: "accent", d: `M${mx - 3} ${my - 2} l6 4 M${mx + 3} ${my - 2} l-6 4` }, g);
+  };
+  // A dimension: a vertical line with arrowheads between two heights, labelled in mono.
+  const dimension = (g, x, y, z0, z1, o, label) => {
+    const a = iso(x, y, z0, o), b = iso(x, y, z1, o);
+    el("line", { class: "accent", x1: a[0], y1: a[1], x2: b[0], y2: b[1], style: "stroke-width:1" }, g);
+    [[a, 1], [b, -1]].forEach(([q, d]) => el("path", { class: "accent", d: `M${q[0] - 3} ${q[1] - 4 * d} L${q[0]} ${q[1]} L${q[0] + 3} ${q[1] - 4 * d}`, style: "fill:none;stroke-width:1" }, g));
+    text(g, b[0] + 8, (a[1] + b[1]) / 2 + 3, label, "mono", "start");
+  };
+  const looseRing = (g, cx, cy, r) => {
+    el("ellipse", { class: "ink faint", cx, cy, rx: r, ry: r * 0.8, transform: `rotate(-20 ${cx} ${cy})`, style: "fill:none" }, g);
+    el("ellipse", { class: "ink faint", cx: cx + 1.5, cy: cy + 1, rx: r * 0.9, ry: r * 0.75, transform: `rotate(-35 ${cx} ${cy})`, style: "fill:none" }, g);
+  };
+
+  /* ---------- f6: the filled sheet stack ---------- */
+  {
+    const svg = document.getElementById("f6");
+    groundDef(svg);
+    const o = { x: 320, y: 150, s: 2.1 };
+    const p = { x: 0, y: 0, w: 62, d: 46 };
+    groundShadow(svg, { x: -8, y: -6, w: 78, d: 58 }, o, 1.2);
+    el("polygon", { class: "guide", points: pts([[-12, -10], [74, -10], [74, 56], [-12, 56]].map(([x, y]) => iso(x, y, -4, o))) }, svg);
+    [[120, 80, 11], [540, 60, 9], [560, 250, 12], [110, 240, 8]].forEach(([x, y, r]) => looseRing(svg, x, y, r));
+    const stack = el("g", { class: "part", "data-part": "sheets", "data-role": "group", tabindex: 0 }, svg);
+    for (let i = 0; i < 14; i++) sheet(stack, { x: p.x + (i % 3) * 0.4, y: p.y + (i % 2) * 0.5, w: p.w, d: p.d }, i * 1.1, o);
+    const top = el("g", { class: "part lift", "data-part": "top-sheet", "data-role": "prop", "data-hover": "lift", "data-axis": "z" }, stack);
+    sheet(top, p, 14 * 1.1, o);
+    sheetContent(top, p, 14 * 1.1 + 0.9, o);
+    for (const [a, v] of [["pointerenter", true], ["pointerleave", false], ["focus", true], ["blur", false]]) stack.addEventListener(a, () => top.classList.toggle("lit", v));
+  }
+
+  /* ---------- f7: what is removed, with a dimension ---------- */
+  {
+    const svg = document.getElementById("f7");
+    groundDef(svg);
+    const o = { x: 200, y: 180, s: 2.0 };
+    const p = { x: 0, y: 0, w: 60, d: 44 };
+    groundShadow(svg, { x: -8, y: -6, w: 76, d: 56 }, o, 1.2);
+    // bounding box of the full height, dashed
+    guides(svg, p, 44, o, 6);
+    el("polygon", { class: "guide", points: pts(ring(p, 44, o, 2.5)) }, svg);
+    const stack = el("g", { class: "part", tabindex: 0 }, svg);
+    for (let i = 0; i < 12; i++) sheet(stack, { x: p.x + (i % 3) * 0.4, y: p.y + (i % 2) * 0.4, w: p.w, d: p.d }, i * 1.2, o);
+    sheetContent(stack, p, 12 * 1.2, o);
+    const ghosts = el("g", { class: "part" }, svg);
+    ghosts.style.transition = "transform .35s ease, opacity .3s";
+    [22, 30, 38].forEach((z) => ghostSheet(ghosts, p, z, o));
+    dimension(svg, p.x + p.w + 14, p.y - 2, 14.4, 44, o, "40% less");
+    const list = document.getElementById("f7list");
+    const items = [["Reduce admin time", "Cut documentation workload by up to 40%", 1], ["Improve accuracy", "Fewer errors with assisted notes", 0.55], ["Keep the focus on the customer", "Stay in the conversation", 0.3]];
+    items.forEach(([t, d, k], i) => {
+      const b = document.createElement("button"); b.type = "button";
+      b.innerHTML = `<span><b style="display:block;font-weight:600">${t}</b><span style="font-size:12px">${d}</span></span>`;
+      list.appendChild(b);
+      const on = () => { [...list.children].forEach((c) => c.classList.toggle("lit", c === b)); ghosts.style.opacity = String(k); ghosts.style.transform = `translateY(${-(1 - k) * 18}px)`; };
+      b.addEventListener("pointerenter", on); b.addEventListener("focus", on);
+    });
+    list.children[0].classList.add("lit");
+  }
+})();
+</script>

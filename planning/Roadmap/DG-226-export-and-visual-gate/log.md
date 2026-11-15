@@ -1,0 +1,28 @@
+# Export and visual gate: server-side PDF and thumbnails, measured rules Update Log
+
+## 2026-11-07
+
+* **Map pictures** (merged into `wp/story` as 6ff7cb658, branch `wp/DG-226-map-thumbs` at 20d06471c). This is the third thumbnail consumer: the studio map is the slide sorter of the DG-225 amendment.
+  * A map card draws its scene's picture of the head revision from the thumbnail service. Requests go through the page's one render queue, and only for cards near the viewport.
+  * A card keeps its last settled picture or sketch while a new revision's picture loads or fails. The skeleton shows only for a card that has never settled. The provider stays on while references reload (`useKnownHead`).
+  * The map's private sketch drawing was deduplicated into the shared card schematic (ddeb4aca8). History tiles are unchanged.
+  * Reviews:
+    * Reviewer: FIX in round 1 (the autosave flash), PASS in rounds 2 and 3; gate exit 0 in 378 s.
+    * Design critic: FIX in round 1 (the flash) and round 2 (sketch cards going blank), PASS in round 3. Round 3 used a requestAnimationFrame sampler across hang, slow and 503 renders.
+  * Lead rulings: the card keeps its last picture through a revision change and through a failed render; the provider stays on while references reload.
+  * Carried over:
+    * the real render service and hosted page (walk check);
+    * the same-batch object-URL race, reasoned and traced by the reviewer but without a deterministic test;
+    * a picture swaps about 3 s after a 1.5 s render because of the queue's pacing (correct, not from this branch).
+* **History pictures** (`wp/DG-226-history`, merged into `wp/story`): the Versions tab shows a story revision's main-route scenes as pictures (six, then Show all (N) / Show fewer), and the compare pairs scenes by key, older left and newer right, with changed scenes marked and runs of two or more unchanged scenes folded behind one toggle. A 503 draws each scene's sketch card; a restricted scene shows the server's placeholder. Reviewer PASS (round 2), design critic PASS (round 3, 767bf7e5); units 25/25, history browser test 9/9 at head.
+* **Owner decision** (compare colours): in every version compare, diagrams and stories alike, added is green, changed is amber and removed is red; one shared definition (`src/history/compare/compare-marks.ts`) on brand tokens. Changed was the theme's primary before, the same green as added.
+* **Carry-over**: restricted scene titles still show in the history fallback until scene access reaches the client; the map card sketch is a copy of the studio map's, to be deduplicated after this merge.
+* **Owner decision** (thumbnails): scene pictures are drawn for the draft and any older revision too, not only the current publication, so the slide sorter, history and compare show pictures of exactly the version they list; sketch cards stay the fallback until a picture is drawn. Server part (revision parameter, revision read as the caller, grant sealed to the revision, cache keyed by revision) built first on `wp/DG-226-drafts`, the three consumers after it.
+
+## 2026-11-06
+
+* **Owner decision**: the renderer runs as a separate private service (own always-on container, no public ingress, one warm replica) with a job-scoped render grant that needs a security review; recorded in [item.md](item.md).
+
+## 2026-10-24
+
+* **Initialization**: Created roadmap item [item.md](item.md).

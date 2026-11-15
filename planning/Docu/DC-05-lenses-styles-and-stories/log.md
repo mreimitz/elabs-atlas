@@ -1,0 +1,56 @@
+# DC-05 log
+
+## 2026-11-11
+
+* **Increment**: Recorded DG-327 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-321 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-322 delivery in [doc.md](doc.md).
+
+## 2026-10-26
+
+* **Increment**: Recorded DG-243 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-242 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-244 delivery in [doc.md](doc.md).
+
+## 2026-10-25
+
+* **Increment**: Recorded DG-237 delivery in [doc.md](doc.md).
+
+## 2026-10-20
+
+* **Increment**: Recorded DG-182 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-183 delivery in [doc.md](doc.md).
+
+## 2026-10-18
+
+* **Increment**: Recorded DG-173 delivery in [doc.md](doc.md).
+
+## 2026-10-16
+
+* **Increment**: Recorded DG-138 delivery in [doc.md](doc.md).
+
+## 2026-10-14
+
+* **Increment**: Recorded DG-114 delivery in [doc.md](doc.md).
+
+## 2026-10-10
+
+* **Increment**: Recorded DG-86 delivery in [doc.md](doc.md).
+
+## 2026-10-06
+
+* **Increment**: Recorded DG-96 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-95 delivery in [doc.md](doc.md).
+
+## 2026-10-05
+
+* **Increment**: Recorded DG-93 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-94 delivery in [doc.md](doc.md).
+
+## 2026-10-04
+
+* **Increment**: Recorded DG-92 delivery in [doc.md](doc.md).
+
+## 2026-10-03
+
+* **Migration**: Created from the 2026-10-02 completion archive. Each increment restates the archive's recorded scope and links the item's findings; no completion was re-tested.

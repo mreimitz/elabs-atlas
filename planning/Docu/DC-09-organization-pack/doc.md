@@ -1,0 +1,216 @@
+---
+type: "Documentation"
+title: "Organization pack and open-source split"
+description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
+tags: ["documentation", "DC-09"]
+timestamp: "2026-11-14T13:47:04Z"
+status: "current"
+---
+
+# Organization pack and open-source split
+
+## Subject
+
+How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal.
+
+## Scope
+
+**In:** The pack folder and its contract, the split inventory, the neutral seed, the forbidden-word guard and the export rehearsal.
+
+**Out:** The new repository itself, sign-in systems other than Microsoft, and releases to production.
+
+## Where the code lives
+
+- `pack/`
+- `scripts/pack-inventory.mjs`
+
+## Delivered increments
+
+### DG-345 — Open-source split 1: inventory of organization-specific files
+
+Completed 2026-11-14. Roadmap item: [DG-345](/Roadmap/completed/DG-345-split-inventory/item.md).
+
+**Shipped:** A checked-in inventory classifies every tracked file that mentions the organization (2894 files, 0 unclassified) as neutralize, move to pack or history; a generic script regenerates it and fails on an unclassified or stale list; the file-format audit found three real dependencies, recorded in RS-30 and taken up by DG-354.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/pack-inventory.mjs`
+- `pack/<org>/split/`
+
+### DG-346 — Open-source split 2a: pack manifest, loader, theme and product wording
+
+Completed 2026-11-14. Roadmap item: [DG-346](/Roadmap/completed/DG-346-pack-manifest-theme-wording/item.md).
+
+**Shipped:** Organization pack contract (pack/<id>/pack.json, schema, loader, build plugin, layering rule, ATLAS_PACK selection); theme, fonts, token table, scheme names, product wording, logo, favicon and email images read from the active pack; a neutral pack beside the organization pack; commit 65e9cee1a
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Hosted walk with the organization pack, full gate, DB suites and Docker image were not run (supervisor proof outstanding); a live start with each pack was not exercised, only both managed builds; Core still names the organization in MCP texts, release notes, the corporate theme palette and a few literals: removed by DG-351, enforced by DG-352; stored names by DG-354
+
+**Where the code lives:**
+
+- `server/organization-pack.mjs`
+- `server/organization-pack-plugin.mjs`
+- `schema/organization-pack.v1.json`
+- `docs/organization-pack.md`
+- `pack`
+
+### DG-347 — Open-source split 2b: catalog seed and icon packs through the pack
+
+Completed 2026-11-14. Roadmap item: [DG-347](/Roadmap/completed/DG-347-pack-catalog-icons/item.md).
+
+**Shipped:** Catalog seed, vendors, curation, entry upgrade and icon sets layer from the active pack over a neutral base; base Generic entries use Lucide icons, the organization pack overrides their artwork and adds the qds entries and the product catalog; catalog and icon baselines unchanged with the organization pack. Commit 8dd1043b4.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Full gate, whole walk, all database suites, Docker image build and smoke were not run (no test supervisor reachable in this session); landed on the builder-level changed-file gate.; The changed-file gate was not repeated after a comment-only pin fix; the affected test file was rerun green.
+
+**Where the code lives:**
+
+- `server/pack-catalog-files.mjs`
+- `src/spec/pack-layering.mjs`
+- `pack/<org>/catalog`
+
+### DG-348 — Open-source split 2c: starter content and decorations through the pack
+
+Completed 2026-11-14. Roadmap item: [DG-348](/Roadmap/completed/DG-348-pack-starters-decorations/item.md).
+
+**Shipped:** Starter content, example diagrams, product starters and the 16 organization decorations come from the active pack layered over the base; seeded content with the organization pack is unchanged; the local hosted start works with either pack. Commits 03c5a9377 and 70e075d8a.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Full gate, whole walk, all database suites, Docker image build and smoke were not run (no test supervisor reachable in this session); landed on the builder-level changed-file gate.; The final changed-file gate had one failing test in a file the item does not touch (story-markdown, passes alone).
+
+**Where the code lives:**
+
+- `server/organization-pack-starters.mjs`
+- `server/organization-pack-decorations.mjs`
+- `pack/<org>/workspace`
+
+### DG-349 — Open-source split 2d: deploy parameters through the pack
+
+Completed 2026-11-14. Roadmap item: [DG-349](/Roadmap/completed/DG-349-pack-deploy-parameters/item.md).
+
+**Shipped:** Deploy parameters (tenant, subscription, resource names, release notes sender) are read from the active pack's deploy section; resolved values with the organization pack equal a recorded table. Commit bdf68a8bd.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Full gate, whole walk, all database suites, Docker image build and smoke were not run (no test supervisor reachable in this session); landed on the builder-level changed-file gate.
+
+**Where the code lives:**
+
+- `pack/<org>/deploy`
+- `scripts/tests/pack-deploy.test.mjs`
+
+### DG-350 — Open-source split 3: neutral Generic seed on Lucide icons
+
+Completed 2026-11-14. Roadmap item: [DG-350](/Roadmap/completed/DG-350-neutral-generic-seed/item.md).
+
+**Shipped:** The base seed (catalog, starter diagrams, icon notice) names no organization: 132 plain-named Generic entries on Lucide icons, neutral starters, and a notice listing source, version and licence per icon set. The organization pack overrides the artwork, adds its 439 entries, product catalog, 16 decorations, analytics target, design header, starters and icon records; its layered texts equal the previous ones byte for byte.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** No browser view was checked (ERD starters, illustration starter); the full gate, the whole walk and all DB suites were not run (no test supervisor reachable).; The retiring local mode with the organization pack shows the neutral starters, because a workspace file shadows a pack starter there; this ends with DG-113.; Several icon sets have no licence recorded in the repository; the notice says so and a legal review before publication is still needed.
+
+**Where the code lives:**
+
+- `catalog`
+- `src/catalog/pack-catalog.mjs`
+- `server/organization-pack-decorations.mjs`
+- `scripts/tests/neutral-seed.test.mjs`
+- `THIRD_PARTY_ICONS.md`
+
+### DG-351 — Open-source split 4: neutral tests and fixtures
+
+Completed 2026-11-14. Roadmap item: [DG-351](/Roadmap/completed/DG-351-neutral-tests/item.md).
+
+**Shipped:** Fixtures and tests outside pack/ use base ids and neutral sample text; organization-only checks and their fixtures live in pack/<org>/checks/ and run with that pack; the changed unit tests pass under the default pack and under the neutral pack alone.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Under a pack without an illustration icon set a callout cannot be valid; the tests tolerate that refusal and a contract decision is owed. Edited browser scripts and DB suites were not run; the full gate and the walk belong to the test supervisor.
+
+**Where the code lives:**
+
+- `scripts/tests`
+- `pack/<org>/checks`
+
+### DG-352 — Open-source split 5: forbidden-word guard in the gate
+
+Completed 2026-11-14. Roadmap item: [DG-352](/Roadmap/completed/DG-352-forbidden-word-guard/item.md).
+
+**Shipped:** A gate step fails when a file outside pack/ and the history folders carries a word an organization pack declares, in its name or text; words, allowed folders, hash-pinned exceptions and ignored strings live in the pack manifest.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Binary files are not read. Thirteen pinned files (ran migrations, illustration kit and provenance files) still carry the words.
+
+**Where the code lives:**
+
+- `scripts/check-organization-words.mjs`
+- `scripts/gate.mjs`
+
+### DG-353 — Open-source split 6 rehearsal: neutral snapshot export
+
+Completed 2026-11-14. Roadmap item: [DG-353](/Roadmap/completed/DG-353-cut-rehearsal/item.md).
+
+**Shipped:** A script (scripts/export-neutral-snapshot.mjs) exports the neutral snapshot without the organization pack, the history folders and the tests that read them, and checks the export for organization words, source-inventory file hashes and secrets. The rehearsal export of 2026-11-14 (5619 files) showed words 0 with 13 pinned exemptions, hashes 0, secrets 0, install ok and pnpm gate green after the content engine build. Handoff prompts for the cut and the re-rooting are in RS-30's outputs.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Not run on the export: production build, DB suites, hosted walk, image, a browser start; they belong to the real cut (phase 6). Thirteen pinned files keep organization words in the snapshot and the neutral base has no story design, whitepaper template or showcase starters: owner decisions at the cut, follow-ups in DG-356.
+
+**Where the code lives:**
+
+- `scripts/export-neutral-snapshot.mjs`
+- `scripts/pack-checks.mjs`
+- `scripts/planning-check.mjs`
+
+### DG-354 — Open-source split 2e: file-format vocabulary through the pack
+
+Completed 2026-11-14. Roadmap item: [DG-354](/Roadmap/completed/DG-354-pack-dialect-vocabulary/item.md).
+
+**Shipped:** The diagram file format and the hosted API contract name no organization. Canonical names (hints, bad-hint, marketecture) with the pack declaring its stored spellings, schemas, profile file and theme family; contract 1.8.0 resolves scheme names and style profile ids from the pack; theme.reservedNames; migration 093 adds and mirrors neutral receipt columns. With the organization pack the resolved contract enumerations and both diagram schemas are identical to before (commit 710e90d99).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Not run: full gate, walk, all DB suites, browser check of data-model drawing; the proof runs belong to the test supervisor; The organization-named receipt columns and the mirror trigger stay until DG-355
+
+**Where the code lives:**
+
+- `server/organization-pack-plugin.mjs`
+- `src/spec/dialect/aliases.ts`
+- `server/managed/managed-contract.mjs`
+- `server/managed/migrations/093-neutral-catalog-receipts.sql`
+
+### DG-356 — Open-source split: callout icons and source pins without an organization
+
+Completed 2026-11-14. Roadmap item: [DG-356](/Roadmap/completed/DG-356-open-source-split-callout/item.md).
+
+**Shipped:** Under a pack without an illustration icon set, a callout or feature icon is a base line icon (lucide/<name>, still required), across grammar, editor, whitepaper drawing, MCP guide and skill text; the organization theme-file pins moved from core into a organization pack check; the illustration files are worded neutrally; the neutral export leaves out the authoring evaluation scripts. Landed as 736e0ea95 (pnpm gate 380 s green under the organization; reviewer gates green under both packs).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Supervisor proof owed on merged main: --db all (eight of ten reached suites run, managed-mcp fixed in 3a121c1ec), the walk steps whitepaperWalk and documentNotesWalk, and the cost suites managed-listing-cost and managed-mcp-call-cost.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-357 — Open-source split: neutral story design, document template and starters
+
+Completed 2026-11-14. Roadmap item: [DG-357](/Roadmap/completed/DG-357-open-source-split-neutral-content/item.md).
+
+**Shipped:** An installation without an organization pack gets a neutral story design (12 layouts, seven original artwork pieces), a neutral whitepaper, the three story starters and two showcase starters, all in the default component theme's colours; the seeded corporate theme and document designs read their colours from the active pack; slide line icons draw under every pack; design layering splices per piece and pack artwork wins over base pieces in dev, Vite build and managed build, with the organization byte-identical; pnpm dev stages starter content per pack. Landed as c8bf774bc (pnpm gate 385 s, neutral 323 s, eight reached DB suites green; lead design review PASS).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Supervisor proof owed on merged main: --db all (28 suites reached), the story and document walk steps under the neutral pack (storyManifestWalk and storyEditorWalk need a neutral pilot deck first), and build:managed, image:managed, smoke:managed because release design artwork now comes from the pack. The drawing kit's standalone-file fallback colours are DG-358.
+
+**Where the code lives:**
+
+- Not recorded.

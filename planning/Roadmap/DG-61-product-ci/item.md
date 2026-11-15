@@ -1,0 +1,85 @@
+---
+type: "Roadmap Item"
+title: "Managed contract, corpus, browser, and migration CI gates"
+description: "Managed contract, corpus, browser, and migration CI gates"
+tags: ["roadmap","DG-61","internal-v1","azure-internal","M1","P0"]
+timestamp: "2026-11-11T08:56:59Z"
+status: "active"
+priority: "P0"
+release: "internal-v1"
+milestone: "M1"
+track: "azure-internal"
+effort: "M (estimate; revalidate before implementation)"
+depends_on: ["DG-57","DG-60"]
+source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
+mcp: "n/a: CI gates, no hosted capability"
+---
+
+
+# DG-61 — Managed contract, corpus, browser, and migration CI gates
+
+**Internal V1 priority: professional organization employee platform.** No deferred V2 item is a release prerequisite.
+
+Planning only. Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. This item is not implementation or deployment authorization.
+
+## Finding and scope
+
+Standalone CI already runs pnpm check on pushes and pull requests. Do not recreate old off-CI monorepo exclusions; remaining work is managed integration, compatibility, browser, and release quality gates.
+
+## Steps and checks
+
+1. Extend .github/workflows/ci.yml and reusable checks while preserving the existing frozen-lockfile gate and production-build memory setting.
+2. Add database/storage integration fixtures, adapter contracts, YAML corpus, and forward/current-previous migration compatibility tests. Keep the previous release's engine bundle as a release artifact and replay the frozen compatibility corpus against it (`pnpm compat:corpus --engine`), so a rollback is proven to read what the current release saved (moved from DG-60 by owner decision 2026-10-10).
+3. Add focused local-mode browser smoke and managed multi-user authorization/publication suites as their implementation items land. Mocks are labeled and cannot substitute for live tenant acceptance.
+4. Run checks on the exact release commit/image used by DG-79. Upload actionable reports, sanitized diagnostics, and scoped browser evidence.
+5. Pin workflow dependencies appropriately, limit permissions, and demonstrate deliberate failures prevent promotion.
+
+## Acceptance
+
+- Existing standalone checks still execute; local-mode smoke remains credential-free after dependencies are installed.
+- A deliberately broken contract, migration, or authorization fixture fails CI and blocks its release.
+- Results identify tested commit/image and distinguish pending, skipped, failed, and passed checks.
+- Browser fixtures do not modify real user workspace data or production documents.
+
+## Validation and evidence
+
+Workflow syntax validation, one successful and one intentionally failing isolated run, report inspection, and coverage of current/previous application migrations. Remote CI must be observed before calling it green.
+
+Record the tested commit/image/environment and actual outcomes. Do not label pending CI, mocked corporate integration, or unexercised recovery as verified. UI changes need browser evidence; data/security changes need direct negative and transaction tests. Preserve the current local-mode workflow.
+
+## Prerequisites and stop conditions
+
+None beyond the dependencies and the common planning boundaries in CURRENT.md.
+
+Stop the affected implementation slice if a required policy, API compatibility decision, or external authorization is missing; continue independent authorized work. The common constraints in CURRENT.md apply.
+
+## Original roadmap metadata
+
+Preserved verbatim from `roadmap/DG-61-product-ci.md` when the roadmap moved into this bundle on 2026-10-03. Paths inside it are historical.
+
+```yaml
+id: DG-61
+title: "Managed contract, corpus, browser, and migration CI gates"
+status: planned
+priority: P0
+track: azure-internal
+milestone: M1
+effort: M (estimate; revalidate before implementation)
+depends_on: [DG-57, DG-60]
+source: docs/2026-10-02-azure-deployment-concept.md
+updated: 2026-10-02
+release: internal-v1
+```
+
+## Open gaps (audit 2026-10-26)
+
+Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
+
+- Nothing keeps the previous release's engine to replay the compatibility corpus against it, so no check proves a rollback can read what the new version saved (`--engine` exists, nothing feeds it).
+- The live release path (the registry task) runs no tests on the exact commit and image it ships, and a hand-started run records `acr-run-<id>` instead of the commit.
+- `release.yml` still pins its actions by tag, not by commit SHA.
+- No failing check has ever been seen to stop a release (GitHub Actions is blocked by billing).
+
+## Release scope (2026-10-26)
+
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live step moved to DG-123: a deliberately failing check is seen to stop a release on the live release path. The other open gaps above (previous-engine corpus replay, tests on the exact released commit and image, actions pinned by commit) stay open as later work.

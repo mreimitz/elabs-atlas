@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects board concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --primary: oklch(0.545 0.149 150.2);
+  --primary-ink: oklch(0.465 0.126 150.7);
+  --primary-soft: oklch(0.95 0.04 150);
+  --teal: oklch(0.62 0.10 200);
+  --navy: oklch(0.27 0.045 264);
+  --ink: oklch(0.22 0.02 264);
+  --ink-2: oklch(0.42 0.02 264);
+  --ink-3: oklch(0.58 0.015 264);
+  --line: oklch(0.90 0.006 264);
+  --line-2: oklch(0.84 0.008 264);
+  --surface: oklch(0.985 0.002 264);
+  --surface-2: oklch(0.965 0.004 264);
+  --sidebar: oklch(0.975 0.003 264);
+  --warn: oklch(0.72 0.14 70);
+  --bg: #fff;
+  --radius: 10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--surface-2);color:var(--ink);font-family:"Source Sans 3",system-ui,sans-serif;font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;line-height:1.15;font-weight:600;letter-spacing:-0.01em}
+p{margin:0}
+a{color:var(--primary-ink);text-decoration:none}
+code,.mono{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.board{max-width:1320px;margin:0 auto;padding:40px 24px 80px}
+.board-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;border-bottom:1px solid var(--line-2);padding-bottom:20px;margin-bottom:36px}
+.board-head h1{font-size:30px}
+.board-head .meta{color:var(--ink-3);font-size:14px;text-align:right;max-width:46ch}
+.chapter{margin:56px 0 0}
+.chapter > header{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.chapter > header .n{font-variant-numeric:tabular-nums;color:var(--primary-ink);font-weight:600;font-size:14px;letter-spacing:.08em}
+.chapter > header h2{font-size:22px}
+.chapter > header p{color:var(--ink-2);font-size:15px;margin-left:auto;max-width:56ch;text-align:right}
+.option{background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:22px}
+.option > .tag{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.option > .tag b{color:var(--ink);font-weight:600;white-space:nowrap}
+.option > .tag code{margin-left:auto;color:var(--ink-3);background:var(--surface);padding:5px 8px;border-radius:6px;border:1px solid var(--line)}
+.option > .tag .rec{color:var(--primary-ink);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;border:1px solid color-mix(in oklab,var(--primary) 35%,transparent);padding:3px 7px;border-radius:999px}
+.note{padding:14px 18px;font-size:14px;color:var(--ink-2);border-top:1px dashed var(--line-2);display:flex;gap:28px;flex-wrap:wrap}
+.note b{color:var(--ink)}
+.note span{max-width:40ch}
+
+/* ---------- app frame ---------- */
+.app{display:grid;grid-template-columns:52px 236px 1fr;min-height:620px;background:var(--bg)}
+.rail{background:var(--navy);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0}
+.rail i{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:oklch(0.85 0.02 264)}
+.rail i svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail i.on{background:oklch(0.36 0.05 264);color:#fff}
+.rail i.logo{background:var(--primary);color:#fff;margin-bottom:10px;border-radius:50%}
+.rail .sp{flex:1}
+.tree{background:var(--sidebar);border-right:1px solid var(--line);padding:12px 8px;font-size:13.5px;color:var(--ink-2)}
+.tree .area{display:flex;align-items:center;gap:8px;padding:6px 8px;font-weight:600;color:var(--ink);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase}
+.tree .area svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.tree .row{display:flex;align-items:center;gap:7px;padding:4.5px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree .row.l1{padding-left:18px}.tree .row.l2{padding-left:32px}.tree .row.l3{padding-left:46px}.tree .row.l4{padding-left:60px}
+.tree .row.on{background:oklch(0.93 0.03 150);color:var(--ink);font-weight:600}
+.tree .row.sec{font-weight:600;color:var(--ink)}
+.tree .row.sec.hl{background:var(--primary-soft);outline:1px dashed var(--primary);outline-offset:-1px}
+.tree .chev{width:7px;height:7px;border-right:1.4px solid var(--ink-3);border-bottom:1.4px solid var(--ink-3);transform:rotate(45deg);margin:0 3px 3px 0;flex:none}
+.tree .chev.closed{transform:rotate(-45deg);margin:0 3px 0 0}
+.tree svg.ic{width:15px;height:15px;stroke:var(--ink-3);fill:none;stroke-width:1.7;flex:none}
+.tree .pic{width:16px;height:16px;border-radius:4px;flex:none;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff}
+.main{display:flex;flex-direction:column;min-width:0}
+.toolbar{height:48px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--ink-2)}
+.toolbar .crumb span::after{content:"›";margin:0 7px;color:var(--ink-3)}
+.toolbar .crumb span:last-child::after{content:""}
+.toolbar .crumb b{color:var(--ink);font-weight:600}
+.toolbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line-2);color:var(--ink-2);background:#fff}
+.chip.pub{border-color:color-mix(in oklab,var(--primary) 40%,transparent);color:var(--primary-ink);background:var(--primary-soft)}
+.chip.draft{border-color:color-mix(in oklab,var(--warn) 60%,transparent);color:oklch(0.5 0.12 70);background:oklch(0.97 0.04 80)}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:8px;font-weight:600;font-size:13.5px;border:1px solid var(--line-2);color:var(--ink);background:#fff;white-space:nowrap}
+.btn.solid{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{padding:4px 10px;font-size:12.5px}
+.btn.ghost{border-color:transparent;color:var(--ink-2)}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+.kebab{width:30px;height:30px;border-radius:8px;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--ink-2);font-weight:700;letter-spacing:1px}
+.content{padding:26px 32px 32px;overflow:hidden}
+/* product header */
+.phead{display:grid;grid-template-columns:72px 1fr auto;gap:18px;align-items:start;margin-bottom:22px}
+.picon{width:72px;height:72px;border-radius:16px;background:var(--primary-soft);border:1px solid var(--line);display:grid;place-items:center}
+.picon svg{width:40px;height:40px}
+.phead h1{font-size:26px}
+.phead .sub{color:var(--ink-2);font-size:15px;margin-top:4px;max-width:70ch}
+.phead .metas{display:flex;gap:14px;margin-top:10px;font-size:13px;color:var(--ink-3);flex-wrap:wrap;align-items:center}
+.phead .metas .avs{display:inline-flex}
+.av{width:22px;height:22px;border-radius:50%;background:var(--surface-2);border:1.5px solid #fff;display:inline-grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--ink-2);margin-left:-6px}
+.av:first-child{margin-left:0}
+.av.c1{background:oklch(0.85 0.06 150)}.av.c2{background:oklch(0.85 0.06 200)}.av.c3{background:oklch(0.88 0.05 70)}.av.c4{background:oklch(0.85 0.04 300)}
+/* tabs */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:22px;font-size:14px}
+.tabs a{padding:8px 12px;color:var(--ink-2);position:relative;white-space:nowrap}
+.tabs a.on{color:var(--ink);font-weight:600}
+.tabs a.on::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--primary)}
+.tabs a .cnt{color:var(--ink-3);font-size:12px;margin-left:5px}
+.tabs .src{margin-left:auto;display:inline-flex;border:1px solid var(--line-2);border-radius:7px;overflow:hidden;align-self:center}
+.tabs .src span{padding:4px 10px;font-size:12.5px;color:var(--ink-2)}
+.tabs .src span.on{background:var(--surface-2);color:var(--ink);font-weight:600}
+/* cards */
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.card{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;min-width:0}
+.card .ch{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.card .ch svg{width:14px;height:14px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
+.card .ch .act{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:600;font-size:12.5px;color:var(--primary-ink)}
+.card .cb{padding:12px}
+.thumb{aspect-ratio:16/10;border-radius:8px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;position:relative;overflow:hidden}
+.thumb svg{width:100%;height:100%}
+.thumb.empty{border-style:dashed;color:var(--ink-3);font-size:13px;text-align:center;padding:12px}
+.thumb.empty b{display:block;color:var(--ink-2);margin-bottom:3px}
+.thumb .exp{position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:6px;background:#fff;border:1px solid var(--line-2);display:grid;place-items:center;font-size:11px;color:var(--ink-2)}
+.ttl{font-weight:600;font-size:14px;margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub2{font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.pill{display:inline-block;font-size:11.5px;color:var(--ink-3);border:1px solid var(--line);padding:1px 7px;border-radius:999px;margin-top:6px}
+/* lists */
+.plist{display:grid;gap:8px}
+.person{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px}
+.person .av{width:30px;height:30px;font-size:11px;margin:0}
+.person .nm{font-weight:600;font-size:14px}
+.person .rl{font-size:12.5px;color:var(--ink-3)}
+.person .x{margin-left:auto;color:var(--ink-3);font-size:14px}
+.subp{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:9px}
+.subp .pic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px;flex:none}
+.subp .nm{font-weight:600;font-size:14px}
+.subp .sm{font-size:12.5px;color:var(--ink-3)}
+.subp .go{margin-left:auto;color:var(--ink-3)}
+table.attrs{width:100%;border-collapse:collapse;font-size:13.5px}
+table.attrs td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:top}
+table.attrs tr:first-child td{border-top:0}
+table.attrs td:first-child{color:var(--ink-2);width:36%;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+table.attrs .ch2{display:inline-block;background:var(--surface-2);border-radius:5px;padding:1px 7px;margin:0 4px 2px 0;font-size:12.5px}
+.cat{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:9px;font-size:13.5px}
+.cat .ref{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--ink-2);background:#fff;border:1px solid var(--line);padding:2px 7px;border-radius:5px}
+.cat .ok{margin-left:auto;color:var(--primary-ink);font-size:12.5px;font-weight:600}
+.qlk{width:26px;height:26px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+/* edit specifics */
+.card.edit .thumb{outline:1.5px solid color-mix(in oklab,var(--primary) 45%,transparent);outline-offset:2px}
+.hovbar{position:absolute;inset:auto 0 0 0;display:flex;gap:6px;padding:7px;background:linear-gradient(transparent,oklch(1 0 0/.92) 40%);justify-content:center}
+.pcat{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.pcat .act{margin-left:auto;text-transform:none;letter-spacing:0;color:var(--primary-ink)}
+.input{display:flex;align-items:center;gap:8px;border:1px solid var(--line-2);border-radius:8px;padding:7px 10px;font-size:13.5px;color:var(--ink-3);background:#fff}
+.input svg{width:14px;height:14px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+/* dialog */
+.dim{position:absolute;inset:0;background:oklch(0.2 0.02 264/.28)}
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:640px;background:#fff;border-radius:14px;box-shadow:0 30px 80px -20px oklch(0 0 0/.4);overflow:hidden;border:1px solid var(--line)}
+.dlg .dh{padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.dlg .dh h3{font-size:17px}
+.dlg .dh p{font-size:13.5px;color:var(--ink-2);margin-top:3px}
+.dlg .db{display:grid;grid-template-columns:170px 1fr;min-height:300px}
+.dlg .dnav{background:var(--surface);border-right:1px solid var(--line);padding:10px}
+.dlg .dnav a{display:flex;justify-content:space-between;padding:7px 10px;border-radius:7px;font-size:13.5px;color:var(--ink-2)}
+.dlg .dnav a.on{background:#fff;color:var(--ink);font-weight:600;border:1px solid var(--line)}
+.dlg .dnav a small{color:var(--ink-3)}
+.dlg .dlist{padding:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-content:start}
+.dlg .dlist .it{border:1px solid var(--line);border-radius:9px;padding:8px}
+.dlg .dlist .it.on{border-color:var(--primary);box-shadow:0 0 0 2px color-mix(in oklab,var(--primary) 25%,transparent)}
+.dlg .dlist .it .thumb{aspect-ratio:16/10}
+.dlg .dlist .it .ttl{font-size:13px;margin-top:6px}
+.dlg .df{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line);align-items:center}
+.dlg .df .ctx{margin-right:auto;font-size:12.5px;color:var(--ink-3)}
+/* source */
+.split{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:420px}
+.src-pane{background:oklch(0.985 0.003 264);border-right:1px solid var(--line);padding:14px 16px;font:12.5px/1.6 ui-monospace,Menlo,monospace;color:var(--ink-2);white-space:pre;overflow:hidden}
+.src-pane .k{color:var(--navy);font-weight:600}.src-pane .v{color:var(--ink)}.src-pane .c{color:var(--ink-3)}.src-pane .s{color:var(--primary-ink)}
+.src-pane .err{background:oklch(0.96 0.05 25);outline:1px solid oklch(0.75 0.14 25);border-radius:3px}
+.diag{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font:12.5px/1.5 "Source Sans 3",system-ui;color:oklch(0.5 0.14 25);white-space:normal}
+.prev-pane{padding:16px}
+/* phone */
+.phones{display:flex;gap:22px;padding:22px;flex-wrap:wrap;align-items:flex-start;background:var(--surface)}
+.phone{width:300px;border:1px solid var(--line-2);border-radius:22px;background:#fff;padding:10px;font-size:13px;overflow:hidden}
+.phone .bar{display:flex;align-items:center;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-2)}
+.phone .bar b{color:var(--ink)}
+.phone .ptabs{display:flex;gap:4px;overflow:hidden;padding:10px 4px 0;font-size:12.5px;color:var(--ink-2)}
+.phone .ptabs span{padding:5px 8px;white-space:nowrap;border-radius:999px;border:1px solid var(--line)}
+.phone .ptabs span.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.phone .pbody{padding:12px 6px 6px;display:grid;gap:10px}
+.phone .card .cb{padding:10px}
+.phone .phead{grid-template-columns:48px 1fr;gap:12px;margin-bottom:12px}
+.phone .picon{width:48px;height:48px;border-radius:12px}.phone .picon svg{width:26px;height:26px}
+.phone .phead h1{font-size:19px}
+.phone .phead .sub{font-size:13px}
+/* catalog chip */
+.catrow{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:14px}
+.catrow .ic{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;background:var(--surface-2)}
+.catrow .nm{font-weight:600}
+.catrow .mono{color:var(--ink-3)}
+.catrow .link{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--primary-ink);font-weight:600;border:1px solid color-mix(in oklab,var(--primary) 35%,transparent);padding:4px 10px;border-radius:999px;background:var(--primary-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:12px 16px;font-size:13px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+
+/* ---------- projects board ---------- */
+.filters{display:flex;gap:8px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:13px}
+.fchip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-2);background:#fff}
+.fchip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.fchip.sel{background:var(--primary-soft);border-color:color-mix(in oklab,var(--primary) 40%,transparent);color:var(--primary-ink);font-weight:600}
+.fchip .x{opacity:.6}
+.fsearch{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-2);border-radius:8px;padding:5px 10px;color:var(--ink-3);min-width:220px;background:#fff}
+.fsearch svg{width:14px;height:14px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
+.seg2{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;margin-left:auto}
+.seg2 span{padding:5px 10px;color:var(--ink-2)}
+.seg2 span.on{background:var(--surface-2);color:var(--ink);font-weight:600}
+.board-k{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:16px 18px 22px;background:var(--surface);min-height:520px;align-items:start}
+.col{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;gap:10px;align-content:start;min-height:480px}
+.col > .colh{display:flex;align-items:center;gap:8px;padding:4px 6px 6px;font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.col > .colh .n{margin-left:auto;background:#fff;border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12px;color:var(--ink-3);letter-spacing:0}
+.col > .colh .dot{width:8px;height:8px;border-radius:50%}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 1px 2px oklch(0 0 0/.04);position:relative}
+.pcard .cover{height:74px;background:linear-gradient(135deg,oklch(0.93 0.01 200),oklch(0.86 0.03 150));position:relative;border-bottom:1px solid var(--line)}
+.pcard .cover svg{position:absolute;inset:0;width:100%;height:100%}
+.pcard .cover.dk{background:linear-gradient(135deg,oklch(0.30 0.05 264),oklch(0.22 0.03 264))}
+.pcard .cover.wm{background:linear-gradient(135deg,oklch(0.92 0.03 70),oklch(0.86 0.04 40))}
+.pcard .body{padding:10px 12px 10px}
+.pcard .top{display:flex;gap:10px;align-items:center}
+.plogo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;border:1px solid var(--line);background:var(--surface)}
+.plogo svg{width:20px;height:20px}
+.pcard.cov .plogo{margin-top:-28px;background:#fff;box-shadow:0 2px 6px oklch(0 0 0/.12)}
+.pcard .nm{font-weight:600;font-size:14.5px;line-height:1.2}
+.pcard .ty{font-size:11.5px;color:var(--ink-3);display:flex;align-items:center;gap:4px;margin-top:2px}
+.pcard .ty svg{width:11px;height:11px;stroke:var(--ink-3);fill:none;stroke-width:2}
+.pcard .sum{font-size:12.5px;color:var(--ink-2);margin-top:8px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pcard .tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+.tag{font-size:11px;color:var(--ink-2);background:var(--surface-2);border-radius:5px;padding:1px 6px}
+.pcard .foot{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:11.5px;color:var(--ink-3)}
+.pcard .foot .avs{display:inline-flex}
+.pcard .foot .av{width:20px;height:20px;font-size:8.5px}
+.pcard .foot .prod{display:inline-flex;gap:3px;margin-left:auto}
+.pcard .foot .prod i{width:16px;height:16px;border-radius:4px;display:inline-grid;place-items:center;color:#fff;font-size:8px;font-weight:700;font-style:normal}
+.pcard .rel{display:inline-flex;align-items:center;gap:4px}
+.pcard .rel b{color:var(--ink-2);font-weight:600}
+.pcard.lift{transform:rotate(1.5deg) translateY(-2px);box-shadow:0 14px 30px -10px oklch(0 0 0/.35);outline:2px solid var(--primary)}
+.drop{border:2px dashed color-mix(in oklab,var(--primary) 55%,transparent);border-radius:12px;height:96px;background:var(--primary-soft);display:grid;place-items:center;color:var(--primary-ink);font-size:12.5px;font-weight:600}
+.ribbon{position:absolute;top:10px;right:-26px;transform:rotate(45deg);background:var(--warn);color:#fff;font-size:10px;font-weight:700;letter-spacing:.08em;padding:2px 30px;z-index:2}
+.pcard .hov{position:absolute;right:8px;top:8px;display:flex;gap:4px;z-index:2}
+.pcard .hov span{background:#fff;border:1px solid var(--line-2);border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:var(--ink-2)}
+.stepper{display:flex;align-items:center;gap:0;font-size:12.5px;color:var(--ink-3)}
+.stepper span{padding:5px 12px;border:1px solid var(--line-2);background:#fff;position:relative;margin-right:-1px}
+.stepper span:first-child{border-radius:999px 0 0 999px}.stepper span:last-child{border-radius:0 999px 999px 0}
+.stepper span.done{background:var(--surface-2);color:var(--ink-2)}
+.stepper span.on{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.lnk{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line-2);border-radius:8px;font-size:13px;color:var(--ink);background:#fff}
+.lnk i{width:16px;height:16px;border-radius:4px;display:inline-grid;place-items:center;font-style:normal;font-size:9px;font-weight:700;color:#fff;background:var(--ink-2)}
+.about{font-size:14px;color:var(--ink-2);line-height:1.55}
+.about h3{font-size:15px;color:var(--ink);margin:0 0 6px}
+.follow{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid var(--primary);color:var(--primary-ink);font-weight:600;font-size:13px;background:#fff}
+.follow.on{background:var(--primary);color:#fff}
+/* releases timeline */
+.tl{display:grid;gap:0;position:relative;padding-left:26px}
+.tl::before{content:"";position:absolute;left:9px;top:8px;bottom:8px;width:2px;background:var(--line-2)}
+.tle{position:relative;padding:10px 12px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-bottom:10px}
+.tle::before{content:"";position:absolute;left:-23px;top:16px;width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid var(--primary)}
+.tle.first::before{background:var(--primary)}
+.tle .vh{display:flex;align-items:center;gap:10px}
+.tle .vh b{font-size:15px}
+.tle .vh .d{color:var(--ink-3);font-size:12.5px}
+.tle .vh .chev{margin-left:auto;width:8px;height:8px;border-right:1.5px solid var(--ink-3);border-bottom:1.5px solid var(--ink-3);transform:rotate(45deg)}
+.tle ul{margin:8px 0 0;padding-left:18px;font-size:13.5px;color:var(--ink-2)}
+.tle ul li{margin:2px 0}
+.tle .meta{font-size:12px;color:var(--ink-3);margin-top:8px}
+/* apply */
+.app-row{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid color-mix(in oklab,var(--warn) 50%,transparent);background:oklch(0.98 0.02 80);border-radius:10px}
+.app-row .nm{font-weight:600;font-size:14px}
+.app-row .note{font-size:13px;color:var(--ink-2);margin-top:2px}
+.app-row .acts{margin-left:auto;display:flex;gap:6px}
+.inbox{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;font-size:13.5px}
+.inbox .ih{padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--ink-2)}
+.inbox .ii{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);align-items:flex-start}
+.inbox .ii .t{font-size:11.5px;color:var(--ink-3);margin-left:auto;white-space:nowrap}
+.inbox .ii .b{color:var(--ink-2);font-size:12.5px;margin-top:2px}
+.phone .col{min-height:0}
+</style>
+
+</head>
+<body>
+<div class="board">
+  <div class="board-head">
+    <div><div style="font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--primary-ink);font-weight:600">RS-23 · Projects area</div><h1>Projects board — concept board</h1></div>
+    <div class="meta">Illustrations, not Atlas screenshots. Same shell and tokens as the RS-22 board. 01 the Kanban board, 02 card anatomy, 03 the Project page, 04 People with the apply flow, 05 Releases, 06 phone.</div>
+  </div>
+
+  <!-- 01 -->
+  <section class="chapter">
+    <header><span class="n">01</span><h2>The board</h2><p>Home › Projects and the section root open the board: four columns (Archived behind a filter), cards by last activity, filter chips, a Mine toggle that overlays my drafts, Board/List switch. Owner and co-owners drag; for everyone else the card does not lift.</p></header>
+    <div class="option">
+      <div class="tag"><b>Kanban · owner view</b> dragging “qixDecompositionTree” from Building to Testing · filter “analytics-cloud” active · Mine on <code>GET /api/v1/projects?tag=analytics-cloud&amp;mine=true</code></div>
+      <div class="app" style="grid-template-columns:52px 1fr;min-height:0">
+        <div class="rail"><i class="logo">A</i><i class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 4l9 6.5V20H3z"/></svg></i><i><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></i><i><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5"/></svg></i><span class="sp"></span><i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></i></div>
+        <div class="main">
+          <div class="toolbar"><div class="crumb"><span>Home</span><b>Projects</b></div><div class="right"><span class="btn sm solid">+ New project</span></div></div>
+          <div class="filters">
+            <span class="fsearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search projects…</span>
+            <span class="fchip">Type ▾</span><span class="fchip sel">Tag: analytics-cloud <span class="x">✕</span></span><span class="fchip">Product ▾</span><span class="fchip">Owner ▾</span>
+            <span style="width:1px;height:20px;background:var(--line-2);margin:0 4px"></span>
+            <span class="fchip on">Mine</span><span class="fchip">Contributing</span><span class="fchip">Following</span><span class="fchip">Show archived</span>
+            <span class="seg2"><span class="on">Board</span><span>List</span></span>
+          </div>
+          <div class="board-k">
+            <div class="col"><div class="colh"><span class="dot" style="background:oklch(0.7 0.05 264)"></span>Planning<span class="n">3</span></div>
+              <div class="pcard"><div class="ribbon">DRAFT</div><div class="body"><div class="top"><span class="plogo" style="background:oklch(0.96 0.03 300)"><svg viewBox="0 0 24 24" fill="none" stroke="oklch(0.5 0.12 300)" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8M12 8v8"/></svg></span><div><div class="nm">the vendor's MCP server skills pack</div><div class="ty"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01M12 12h.01M17 12h.01"/></svg>MCP server</div></div></div><div class="sum">A skill bundle teaching Claude the Analytics Cloud MCP tools, with worked analyses.</div><div class="tags"><span class="tag">mcp</span><span class="tag">analytics-cloud</span><span class="tag">presales</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span></span><span>only me</span><span class="prod"><i style="background:var(--primary)">Q</i></span></div></div></div>
+              <div class="pcard cov"><div class="cover wm"><svg viewBox="0 0 300 74" fill="none" stroke="oklch(0.5 0.06 40)" stroke-opacity=".5"><path d="M0 60 C 80 10, 160 70, 300 20"/><path d="M0 40 C 90 0, 200 60, 300 50"/></svg></div><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="oklch(0.55 0.14 40)" stroke-width="1.8"><path d="M4 19V5l8 4 8-4v14l-8 4z"/></svg></span><div><div class="nm">Acme Cinemas story</div><div class="ty">Story</div></div></div><div class="sum">Customer story deck and web document for the theme-park analytics case.</div><div class="tags"><span class="tag">story</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c3">AK</span><span class="av c4">PL</span></span><span>2 people</span><span class="prod"><i style="background:var(--primary)">Q</i><i style="background:oklch(0.6 0.12 264)">Q</i></span></div></div></div>
+              <div class="pcard"><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></span><div><div class="nm">Catalog Sync v2</div><div class="ty">Software</div></div></div><div class="sum">Metadata sync between Analytics Cloud catalog and Data Integration Data Catalog.</div><div class="tags"><span class="tag">catalog</span><span class="tag">data-integration</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c1">JS</span></span><span>1 person</span><span class="prod"><i style="background:oklch(0.55 0.12 300)">T</i></span></div></div></div>
+            </div>
+            <div class="col"><div class="colh"><span class="dot" style="background:var(--primary)"></span>Building<span class="n">2</span></div>
+              <div class="pcard cov"><div class="hov"><span>★ Follow</span><span>Open</span></div><div class="cover dk"><svg viewBox="0 0 300 74" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><rect x="30" y="18" width="60" height="38" rx="4"/><rect x="120" y="10" width="60" height="38" rx="4"/><rect x="210" y="26" width="60" height="38" rx="4"/><path d="M90 37h30M180 29h30"/></svg></div><div class="body"><div class="top"><span class="plogo" style="background:var(--primary-soft)"><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="var(--primary)"/></svg></span><div><div class="nm">Atlas</div><div class="ty">Software</div></div></div><div class="sum">Architecture diagrams, documents and decks from YAML, governed in one place.</div><div class="tags"><span class="tag">platform</span><span class="tag">presales</span><span class="tag">analytics-cloud</span><span class="tag">+2</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span><span class="av c1">JS</span><span class="av c3">AK</span></span><span>3 people · 14 followers</span><span class="rel" style="margin-left:auto"><b>v0.9.2</b> · 2 d</span></div></div></div>
+              <div class="drop">Drop here → Building</div>
+            </div>
+            <div class="col"><div class="colh"><span class="dot" style="background:var(--warn)"></span>Testing<span class="n">1</span></div>
+              <div class="pcard lift"><div class="hov"><span>Open</span></div><div class="body"><div class="top"><span class="plogo" style="background:oklch(0.95 0.04 200)"><svg viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="1.8"><path d="M12 3v6M6 9h12M6 9v4M18 9v4M9 21v-4M15 21v-4M9 17H6v-4M15 17h3v-4"/></svg></span><div><div class="nm">qixDecompositionTree</div><div class="ty">Extension</div></div></div><div class="sum">Decomposition tree extension for Analytics Server with drill paths and measures.</div><div class="tags"><span class="tag">extension</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span><span class="av c4">PL</span></span><span>2 people · 5 followers</span><span class="rel" style="margin-left:auto"><b>v1.3.0</b> · 9 d</span></div></div></div>
+              <div class="pcard"><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="1.8"><path d="M4 18 10 9l4 6 3-3 3 6z"/></svg></span><div><div class="nm">qixHighDScatter</div><div class="ty">Extension</div></div></div><div class="sum">High-density scatter for Analytics Server on the brand-ui density chart.</div><div class="tags"><span class="tag">extension</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span></span><span>1 person · 3 followers</span><span class="rel" style="margin-left:auto"><b>v0.4.1</b> · 30 d</span></div></div></div>
+            </div>
+            <div class="col"><div class="colh"><span class="dot" style="background:oklch(0.6 0.12 150)"></span>Released<span class="n">2</span></div>
+              <div class="pcard cov"><div class="cover"><svg viewBox="0 0 300 74" fill="none" stroke="oklch(0.45 0.04 200)" stroke-opacity=".4"><path d="M20 60 L80 30 L140 50 L200 20 L280 40"/><circle cx="80" cy="30" r="3"/><circle cx="200" cy="20" r="3"/></svg></div><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="oklch(0.5 0.12 264)" stroke-width="1.8"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></svg></span><div><div class="nm">Demo Banking MCP analysis</div><div class="ty">Demo</div></div></div><div class="sum">Recurring Analytics Cloud MCP analysis of the MCP Sales app, as a replayable demo.</div><div class="tags"><span class="tag">demo</span><span class="tag">mcp</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span><span class="av c3">AK</span></span><span>2 people · 21 followers</span><span class="rel" style="margin-left:auto"><b>2026.10</b> · 12 d</span></div></div></div>
+              <div class="pcard"><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M9 13h6M9 17h6"/></svg></span><div><div class="nm">Versioned docs RAG</div><div class="ty">MCP server</div></div></div><div class="sum">Version-scoped help RAG as a remote MCP connector into Enterprise Claude.</div><div class="tags"><span class="tag">rag</span><span class="tag">mcp</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span></span><span>1 person · 8 followers</span><span class="rel" style="margin-left:auto"><b>v1.0</b> · 60 d</span></div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note"><b>Drop</b><span>Dropping writes <code>stage: testing</code> and publishes it in one step (self-approved, audited); the card lands at the top of the column (last activity).</span><b>Mine</b><span>“the vendor's MCP server skills pack” is my Personal draft, overlaid with a ribbon; nobody else sees it until Publish.</span><b>Archived</b><span>Hidden unless “Show archived”; then a fifth, dimmed column.</span><b>List</b><span>The same filters over the Explorer list (name, type, stage, owner, release, updated).</span></div>
+    </div>
+  </section>
+
+  <!-- 02 -->
+  <section class="chapter">
+    <header><span class="n">02</span><h2>Card anatomy</h2><p>Logo (default project icon when unset), name, type, two-line summary, up to three tags, owner and contributor avatars with follower count, product icons, last release. A cover band appears only when the gallery has a screenshot.</p></header>
+    <div class="option">
+      <div class="tag"><b>Three states</b> with cover · without cover · draft (Mine toggle) <code>brand-ui Card · Badge · Avatar</code></div>
+      <div style="display:grid;grid-template-columns:repeat(3,300px);gap:22px;padding:22px;background:var(--surface)">
+        <div class="pcard cov"><div class="cover dk"><svg viewBox="0 0 300 74" fill="none" stroke="oklch(0.75 0.03 264)" stroke-opacity=".5"><rect x="30" y="18" width="60" height="38" rx="4"/><rect x="120" y="10" width="60" height="38" rx="4"/><rect x="210" y="26" width="60" height="38" rx="4"/><path d="M90 37h30M180 29h30"/></svg></div><div class="body"><div class="top"><span class="plogo" style="background:var(--primary-soft)"><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="var(--primary)"/></svg></span><div><div class="nm">Atlas</div><div class="ty">Software</div></div></div><div class="sum">Architecture diagrams, documents and decks from YAML, governed in one place.</div><div class="tags"><span class="tag">platform</span><span class="tag">presales</span><span class="tag">analytics-cloud</span><span class="tag">+2</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span><span class="av c1">JS</span><span class="av c3">AK</span></span><span>3 people · 14 followers</span><span class="rel" style="margin-left:auto"><b>v0.9.2</b> · 2 d</span></div></div></div>
+        <div class="pcard"><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></span><div><div class="nm">Catalog Sync v2</div><div class="ty">Software</div></div></div><div class="sum">Metadata sync between Analytics Cloud catalog and Data Integration Data Catalog.</div><div class="tags"><span class="tag">catalog</span><span class="tag">data-integration</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c1">JS</span></span><span>1 person</span><span class="prod"><i style="background:oklch(0.55 0.12 300)">T</i></span></div></div></div>
+        <div class="pcard"><div class="ribbon">DRAFT</div><div class="body"><div class="top"><span class="plogo" style="background:oklch(0.96 0.03 300)"><svg viewBox="0 0 24 24" fill="none" stroke="oklch(0.5 0.12 300)" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12h8M12 8v8"/></svg></span><div><div class="nm">the vendor's MCP server skills pack</div><div class="ty">MCP server</div></div></div><div class="sum">A skill bundle teaching Claude the Analytics Cloud MCP tools, with worked analyses.</div><div class="tags"><span class="tag">mcp</span><span class="tag">analytics-cloud</span></div><div class="foot"><span class="avs"><span class="av c2">AA</span></span><span>only me · not published</span></div></div></div>
+      </div>
+      <div class="note"><b>Default logo</b><span>No <code>image</code> → the type's icon on a tinted tile, tint from the type (software green, extension teal, MCP violet, demo navy, story amber).</span><b>Cover</b><span>The first gallery picture, cropped to 300×74 at card width; never the logo.</span><b>Release</b><span>From the releases document's first heading; absent when the document has none.</span><b>Followers</b><span>Count from follows; contributors are counted as followers.</span></div>
+    </div>
+  </section>
+
+  <!-- 03 -->
+  <section class="chapter">
+    <header><span class="n">03</span><h2>The Project page — Overview</h2><p>The profile page shell shared with Products: header, tabs, Form/Source. The stage stepper is clickable for owner and co-owners; Follow for everyone else. The about document renders inline below the facts.</p></header>
+    <div class="option">
+      <div class="tag"><b>Overview · view mode · a contributor</b> stepper · links · tags · products · about inline · latest release <code>#m/doc/&lt;project file id&gt;</code></div>
+      <div class="app" style="grid-template-columns:1fr"><div class="main">
+        <div class="toolbar"><div class="crumb"><span>Public</span><span>Projects</span><b>Atlas</b></div><div class="right"><span class="chip pub"><span class="dot"></span>Published · v31</span><span class="follow on">★ Following · 14</span><span class="btn sm">Edit</span><span class="btn sm ghost">History</span><span class="btn sm ghost">Comments</span><span class="kebab">···</span></div></div>
+        <div class="content">
+          <div class="phead" style="grid-template-columns:72px 1fr auto">
+            <div class="picon" style="background:var(--primary-soft)"><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" style="width:40px;height:40px"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="var(--primary)"/></svg></div>
+            <div><h1>Atlas <span class="chip" style="vertical-align:middle;margin-left:6px">Software</span></h1><div class="sub">Architecture diagrams, documents and decks from YAML, governed in one place.</div>
+              <div class="metas"><span class="avs"><span class="av c2">AA</span></span><span>Owner Alex Admin</span><span>·</span><span class="avs"><span class="av c1">JS</span><span class="av c3">AK</span></span><span>2 contributors</span><span>·</span><span>14 followers</span><span>·</span><span>updated 2 days ago</span></div></div>
+            <div class="stepper"><span class="done">Planning</span><span class="on">Building</span><span>Testing</span><span>Released</span></div>
+          </div>
+          <div class="tabs"><a class="on">Overview</a><a>Releases <span class="cnt">12</span></a><a>Gallery <span class="cnt">6</span></a><a>People <span class="cnt">3 · 1 open</span></a><a>Related <span class="cnt">4</span></a><a>Used in <span class="cnt">2</span></a><a>Attributes <span class="cnt">2</span></a></div>
+          <div class="grid2" style="grid-template-columns:1.5fr 1fr">
+            <div style="display:grid;gap:14px;align-content:start">
+              <div class="card"><div class="ch">Links</div><div class="cb links"><span class="lnk"><i style="background:#24292f">GH</i>GitHub · <owner>/<source-repository></span><span class="lnk"><i style="background:#0f6cbd">SP</i>Design review</span><span class="lnk"><i style="background:var(--teal)">↗</i>Hosted Atlas</span><span class="lnk"><i>D</i>Dialect docs</span></div></div>
+              <div class="card"><div class="ch">About <span class="act">open document ›</span></div><div class="cb about"><h3>Why Atlas</h3>Presales draws the same the organization architectures dozens of times a year, in slides nobody can reuse. Atlas keeps every diagram as YAML in governed folders, composes reusable components and catalog parts, and publishes interactive views, documents and decks from one source.<br><br><h3>Where it stands</h3>The hosted platform is live for the pilot group; documents and presentations are in build; the Products and Projects areas are planned.<div style="margin-top:10px;height:3px;background:var(--line);border-radius:2px;width:70%"></div><div style="margin-top:4px;height:3px;background:var(--line);border-radius:2px;width:55%"></div></div></div>
+            </div>
+            <div style="display:grid;gap:14px;align-content:start">
+              <div class="card"><div class="ch">Latest release <span class="act">all releases ›</span></div><div class="cb"><div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:16px">v0.9.2</b><span style="font-size:12.5px;color:var(--ink-3)">2026-10-24</span></div><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2)"><li>Comments on diagrams and documents</li><li>History as a release timeline</li><li>Reviews modal</li></ul></div></div>
+              <div class="card"><div class="ch">Products</div><div class="cb plist"><div class="subp"><span class="pic" style="background:var(--primary)">Q</span><div><div class="nm">Analytics Cloud</div><div class="sm">Product · Analytics</div></div><span class="go">›</span></div></div></div>
+              <div class="card"><div class="ch">Tags</div><div class="cb tags" style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag">platform</span><span class="tag">presales</span><span class="tag">analytics-cloud</span><span class="tag">diagrams</span><span class="tag">yaml</span></div></div>
+              <div class="card"><div class="ch">Gallery <span class="act">6 ⤢</span></div><div class="cb" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px"><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.93 0.01 200),oklch(0.86 0.03 150))"></div><div class="thumb" style="aspect-ratio:4/3;background:var(--navy)"></div><div class="thumb" style="aspect-ratio:4/3;background:linear-gradient(135deg,oklch(0.9 0.02 264),oklch(0.84 0.04 200))"></div></div></div>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <div class="note"><b>Stepper</b><span>Click a stage = the drag on the board; non-members see it read-only. Archived is reached from the kebab (“Archive…”, asks for a reason).</span><b>About</b><span>The about document included live (DG-142); “open document” edits it in the document editor.</span><b>Edit mode</b><span>As the Products page: inline name/summary, type and stage pickers, links table, tag input with autocomplete, products and related through the DG-160 picker, logo through the upload dialog.</span></div>
+    </div>
+  </section>
+
+  <!-- 04 -->
+  <section class="chapter">
+    <header><span class="n">04</span><h2>People and the apply flow</h2><p>Owner, contributors (co-owners), open applications. Anyone applies with a note; owner and co-owners decide on the page or in the inbox; approval adds the folder grant and the contributor entry in one transaction and notifies the applicant.</p></header>
+    <div class="option">
+      <div class="tag"><b>People tab · owner view</b> one open application · transfer ownership · inbox entry on the right <code>POST /api/v1/projects/{id}/applications</code></div>
+      <div class="app" style="grid-template-columns:1fr"><div class="main"><div class="content" style="padding-top:18px">
+        <div class="tabs" style="margin-top:0"><a>Overview</a><a>Releases <span class="cnt">12</span></a><a>Gallery <span class="cnt">6</span></a><a class="on">People <span class="cnt">3 · 1 open</span></a><a>Related</a><a>Used in</a><a>Attributes</a></div>
+        <div class="grid2" style="grid-template-columns:1.4fr 1fr">
+          <div>
+            <div class="pcat" style="margin-top:0">Open applications</div>
+            <div class="app-row"><span class="av c4" style="width:30px;height:30px;font-size:11px;margin:0">PL</span><div><div class="nm">Pierre Lambert <span style="font-weight:400;color:var(--ink-3);font-size:12.5px">· Presales · France · 2 days ago</span></div><div class="note">“I can take the French customer-story template and the Paris demo environment.”</div></div><div class="acts"><span class="btn sm solid">Approve</span><span class="btn sm ghost">Decline…</span></div></div>
+            <div class="pcat">Owner <span class="act">Transfer…</span></div>
+            <div class="person"><span class="av c2">AA</span><div><div class="nm">Alex Admin</div><div class="rl">Strategic Presales EMEA · accountable owner · co-owner of the folder</div></div></div>
+            <div class="pcat">Contributors <span class="act">Add person</span></div>
+            <div class="person"><span class="av c1">JS</span><div><div class="nm">Jana Sørensen</div><div class="rl">Product Management · since 2026-09-12 · co-owner</div></div><span class="x">✕</span></div>
+            <div class="person"><span class="av c3">AK</span><div><div class="nm">Aisha Khan</div><div class="rl">Solution Architecture · since 2026-10-01 · co-owner</div></div><span class="x">✕</span></div>
+            <div class="pcat">Followers <span class="act" style="color:var(--ink-3);font-weight:400">14 · contributors follow automatically</span></div>
+            <div class="hint" style="padding:0 8px">Removing a contributor removes the co-owner grant. Transfer sets a new owner from the co-owners; administrators may set anyone.</div>
+          </div>
+          <div style="display:grid;gap:14px;align-content:start">
+            <div class="inbox"><div class="ih">Inbox · what the owner sees</div>
+              <div class="ii"><span class="av c4" style="width:26px;height:26px;font-size:10px;margin:0">PL</span><div><div><b>Pierre Lambert</b> applied to contribute to <b>Atlas</b></div><div class="b">“I can take the French customer-story template…”</div><div style="display:flex;gap:6px;margin-top:8px"><span class="btn sm solid">Approve</span><span class="btn sm ghost">Decline…</span><span class="btn sm ghost">Open project</span></div></div><span class="t">2 d</span></div>
+              <div class="ii"><span class="av c1" style="width:26px;height:26px;font-size:10px;margin:0">JS</span><div><div><b>Jana Sørensen</b> published release <b>v0.9.2</b> of Atlas</div><div class="b">Comments on diagrams and documents · History as a release timeline</div></div><span class="t">2 d</span></div>
+              <div class="ii"><span class="av c3" style="width:26px;height:26px;font-size:10px;margin:0">AK</span><div><div><b>Aisha Khan</b> moved <b>qixDecompositionTree</b> to Testing</div></div><span class="t">9 d</span></div>
+            </div>
+            <div class="card"><div class="ch">Apply to contribute · what others see</div><div class="cb"><div class="input" style="align-items:flex-start;min-height:64px">Tell the owner what you would work on…</div><div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end"><span class="btn sm ghost">Cancel</span><span class="btn sm solid">Send application</span></div><div class="hint">One open application per person and project; the applicant is notified when it is decided.</div></div></div>
+          </div>
+        </div>
+      </div></div></div>
+    </div>
+  </section>
+
+  <!-- 05 -->
+  <section class="chapter">
+    <header><span class="n">05</span><h2>Releases</h2><p>The releases document (one <code>## &lt;version&gt; — &lt;date&gt;</code> per release) rendered with the About-Atlas release-notes timeline. Add release opens the editor at a new heading; publishing notifies followers.</p></header>
+    <div class="option">
+      <div class="tag"><b>Releases tab</b> timeline from headings · expandable · newest first <code>src/settings/about-tab.tsx, generalised</code></div>
+      <div class="app" style="grid-template-columns:1fr"><div class="main"><div class="content" style="padding-top:18px">
+        <div class="tabs" style="margin-top:0"><a>Overview</a><a class="on">Releases <span class="cnt">12</span></a><a>Gallery</a><a>People</a><a>Related</a><a>Used in</a><a>Attributes</a><span class="btn sm solid" style="margin-left:auto;align-self:center;color:#fff">+ Add release</span></div>
+        <div class="grid2" style="grid-template-columns:1.3fr 1fr">
+          <div class="tl">
+            <div class="tle first"><div class="vh"><b>v0.9.2</b><span class="d">2026-10-24 · Jana Sørensen</span><span class="chev"></span></div><ul><li>Comments on diagrams, documents and parts of them, with a right-side panel and inbox notifications</li><li>History as a release timeline with digests and resolved comments</li><li>Reviews rebuilt as an Explorer-style modal</li></ul><div class="meta">Published 2 days ago · 14 followers notified</div></div>
+            <div class="tle"><div class="vh"><b>v0.9.1</b><span class="d">2026-10-18 · Alex Admin</span><span class="chev" style="transform:rotate(-45deg)"></span></div></div>
+            <div class="tle"><div class="vh"><b>v0.9.0</b><span class="d">2026-10-11 · Alex Admin</span><span class="chev" style="transform:rotate(-45deg)"></span></div></div>
+            <div class="tle"><div class="vh"><b>v0.8.4</b><span class="d">2026-10-04</span><span class="chev" style="transform:rotate(-45deg)"></span></div></div>
+          </div>
+          <div class="card"><div class="ch">The releases document</div><div class="cb src-pane" style="border:0;background:transparent;padding:4px 0 0;white-space:pre"><span class="c">---
+kind: release-notes
+---</span>
+<span class="k">## v0.9.2 — 2026-10-24</span>
+- Comments on diagrams, documents and parts of them…
+- History as a release timeline…
+- Reviews rebuilt as an Explorer-style modal
+
+<span class="k">## v0.9.1 — 2026-10-18</span>
+- Stages banner on architecture diagrams
+- …</div><div class="hint" style="padding:0 12px 10px">An ordinary document (kind doc, front matter <code>kind: release-notes</code>): editable in the document editor, by MCP, with history and comments. The timeline is a view of its headings.</div></div>
+        </div>
+      </div></div></div>
+    </div>
+  </section>
+
+  <!-- 06 -->
+  <section class="chapter">
+    <header><span class="n">06</span><h2>Phone</h2><p>Columns become a stage tab row; filters collapse into one sheet; cards keep logo, name, summary and the footer. The Project page stacks like the Products page.</p></header>
+    <div class="option">
+      <div class="tag"><b>Phone · board</b> stage tabs · one column · filter sheet <code>≤ 480px</code></div>
+      <div class="phones"><div class="phone"><div class="bar"><b>Projects</b><span style="margin-left:auto">Filters (1)</span></div>
+        <div class="ptabs"><span>Planning 3</span><span class="on">Building 2</span><span>Testing 1</span><span>Released 2</span></div>
+        <div class="pbody">
+          <div class="pcard cov"><div class="cover dk"></div><div class="body"><div class="top"><span class="plogo" style="background:var(--primary-soft)"><svg viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="var(--primary)"/></svg></span><div><div class="nm">Atlas</div><div class="ty">Software</div></div></div><div class="sum">Architecture diagrams, documents and decks from YAML, governed in one place.</div><div class="foot"><span class="avs"><span class="av c2">AA</span><span class="av c1">JS</span></span><span>3 people · 14</span><span class="rel" style="margin-left:auto"><b>v0.9.2</b></span></div></div></div>
+          <div class="pcard"><div class="body"><div class="top"><span class="plogo"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink-3)" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></span><div><div class="nm">Catalog Sync v2</div><div class="ty">Software</div></div></div><div class="sum">Metadata sync between Analytics Cloud catalog and Data Integration Data Catalog.</div><div class="foot"><span class="avs"><span class="av c1">JS</span></span><span>1 person</span></div></div></div>
+        </div></div>
+        <div style="flex:1;min-width:320px" class="hint">Stage moves on the phone go through the stepper on the page, not by drag.</div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

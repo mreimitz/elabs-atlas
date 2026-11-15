@@ -1,0 +1,9 @@
+# Open-source split 3: neutral Generic seed on Lucide icons Update Log
+
+## 2026-11-14
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+* **Landed**: The base catalog, starters and icon notice name no organization; the organization pack restores its analytics target (new data-only placement rule `catalog.placement`), its design-file header, its starters and its icon records. With the organization pack the layered connectivity, folders, design text and starters equal the texts of `03c5a9377` byte for byte (`scripts/tests/neutral-seed.test.mjs`, 9 checks, fail-without-change proven). Reviewer round 1 PASS, no blocking finding. `pnpm gate` exit 0 (795 s, 730 unit test files). Both managed builds exit 0 (builder).
+* **Decisions (taken for the owner, who delegated them on 2026-11-14)**: the organization analytics target leaves the base without a neutral replacement; 48 substitute Lucide icons accepted; the vendor tint stays in the pack stylesheet; licences without evidence in the repository are listed as "not recorded in this repository" rather than guessed.
+* **Known, not blocking**: the retiring local mode (`pnpm dev:local`) with the organization pack now shows the neutral starters, because a workspace file shadows a pack starter there (goes away with DG-113); `workspace/atlas.config.yaml` resolves to the same visual profile, only its provenance level changes, and only local mode reads it; placement keeps a trailing comment of the anchor above the placed entry and yields mixed line endings for a CRLF base; no loader test for a malformed placement. Not verified: any browser view (the walk step `tests/erd-activation.mjs` among them), the full gate, the whole walk, all DB suites.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-09. 0 milestone(s) ticked. (task board waived)

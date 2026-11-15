@@ -1,0 +1,7 @@
+# Open-source split 2e: file-format vocabulary through the pack Update Log
+
+## 2026-11-14
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+* **Landed**: the file format and the hosted API contract name no organization. Canonical names `hints`, `bad-hint`, `marketecture` and the base theme alias; the organization pack declares its spellings (`dialect.aliases`), its two spelled diagram schemas (byte-equal to the schemas before), its visual profile file and theme family; contract 1.8.0 resolves scheme names and style profile ids from the pack (`x-atlas-pack-values`); `theme.reservedNames`; migration 093 adds and mirrors neutral receipt columns. Reviewer round 1 on each half: FIX (deliverable A two blocking, deliverable B one blocking, all fixed); round 2 on the integrated branch: PASS, no blocking finding. The reviewer diffed the resolved contract under the organization pack against the contract before: `info.version` and three description texts differ, every enumeration is the same. Kind baseline: 8 regenerated hashes for 4 data-model fixtures, proven rename-only (`org` to `hints` in the internal model, plus the internal `hints.path`). Checks on the final branch: `pnpm gate` exit 0 (444 s), `pnpm build:managed` exit 0 with each pack, DB suites `managed-neutral-receipts-migration` 6 of 6 and `hosted-catalog-store` 8 of 8. Not run: full gate, walk, all DB suites, any browser check of data-model drawing.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-09. 0 milestone(s) ticked. (task board waived)

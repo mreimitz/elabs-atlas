@@ -1,0 +1,328 @@
+<title>the organization Engine Anatomy</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Layout: one wide figure (two isometric stacks) over a layer list; the list and the stacks
+     light each other. Tokens are the Atlas illustration contract's. */
+  :root {
+    --bg: #f5f6f7; --fg: #1f2a30; --muted: #6b7780;
+    --ink: #5c6770; --ink-faint: #c6cdd3; --paper: #ffffff; --shade: #eef1f3; --shade-2: #dfe4e8;
+    --shadow: #1f2a30; --wash: #e2f3ea; --accent: #009845; --accent-2: #00928f;
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --unfocused: 0.22;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #0f1518; --fg: #e6ebee; --muted: #93a0a9; --ink: #aab5bd; --ink-faint: #3b474f; --paper: #182026;
+    --shade: #1f292f; --shade-2: #141b20; --shadow: #000000; --wash: #113b2a; --accent: #2fc26e; --accent-2: #2ab5b1; --unfocused: 0.38; color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --bg: #0f1518; --fg: #e6ebee; --muted: #93a0a9; --ink: #aab5bd; --ink-faint: #3b474f; --paper: #182026;
+    --shade: #1f292f; --shade-2: #141b20; --shadow: #000000; --wash: #113b2a; --accent: #2fc26e; --accent-2: #2ab5b1; --unfocused: 0.38; color-scheme: dark; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header { display: grid; gap: 8px; margin-bottom: 24px; max-width: 64ch; }
+  .eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); font-weight: 600; border-left: 2px solid var(--accent); padding-left: 10px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0; font-weight: 600; text-wrap: balance; }
+  header p { margin: 0; color: var(--muted); }
+  .fig { background: var(--paper); border: 1px solid var(--ink-faint); border-radius: 8px; padding: 12px 18px 18px; overflow-x: auto; }
+  .fig svg { width: 100%; height: auto; display: block; overflow: visible; min-width: 640px; }
+  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 32px; margin-top: 20px; }
+  .layers button { all: unset; cursor: pointer; display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 12px 4px; border-bottom: 1px solid var(--ink-faint); color: var(--muted); transition: color .2s; }
+  .layers button:hover, .layers button.lit, .layers button:focus-visible { color: var(--fg); outline: none; }
+  .layers button .n { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: var(--ink-faint); padding-top: 3px; }
+  .layers button.lit .n { color: var(--accent); }
+  .layers button b { display: block; font-weight: 600; color: inherit; }
+  .layers button.lit b { color: var(--accent); }
+  .layers button span.d { font-size: 13px; display: block; max-width: 56ch; }
+  .layers button span.d code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: var(--accent-2); }
+  .path { margin: 28px 0 0; padding: 16px 18px; border: 1px solid var(--ink-faint); border-radius: 8px; background: var(--paper); font-size: 13.5px; max-width: 72ch; }
+  .path b { color: var(--accent); }
+  .sources { margin-top: 24px; font-size: 12px; color: var(--muted); max-width: 72ch; }
+  .sources a { color: var(--accent-2); }
+  /* drawing rules */
+  .ink { stroke: var(--ink); stroke-width: 0.75; vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  .paper { fill: var(--paper); } .shade { fill: var(--shade); } .shade2 { fill: var(--shade-2); }
+  .faint { stroke: var(--ink-faint); } .accent { stroke: var(--accent); stroke-width: 1.5; } .accent2 { stroke: var(--accent-2); }
+  .dot { fill: var(--ink); } .adot { fill: var(--accent); }
+  .lbl { font-family: var(--font); font-size: 11px; fill: var(--fg); }
+  .cap { font-family: var(--font); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; fill: var(--muted); font-weight: 600; }
+  .tab { font-family: var(--font); font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; fill: var(--fg); font-weight: 600; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 8.5px; fill: var(--muted); letter-spacing: 0.04em; }
+  .mono.key { fill: var(--accent); }
+  .ghost { fill: none; stroke-dasharray: 2 3; }
+  .guide { stroke: var(--ink-faint); stroke-dasharray: 1.5 3.5; fill: none; }
+  .see { fill-opacity: 0.84; }
+  .crease { stroke: var(--ink-faint); }
+  .part { transition: transform .25s ease; }
+  .part .top { transition: fill .2s; }
+  .name { transition: opacity .3s; }
+  .part:not(.lit) .mono { opacity: 0; }
+  .part:not(.lit) .name { opacity: 1; }
+  .layer text { transition: opacity .25s; }
+  /* focus: the base surface stays paper; the elements on it turn green, the sides go darker */
+  .part.lit .see { fill-opacity: 1; }
+  .part.lit .side.shade { fill: var(--shade-2); }
+  .part.lit .side.shade2 { fill: color-mix(in srgb, var(--shade-2) 72%, var(--ink)); }
+  /* accent is reserved for the subject elements of the focused layer: a light wash and a thin accent outline */
+  .subject { fill: var(--wash); stroke: var(--accent); }
+  .part:not(.lit) .subject { fill: var(--shade); stroke: var(--ink); }
+  .cell-s { fill: var(--wash); stroke: var(--accent); }
+  .part:not(.lit) .cell-s { fill: var(--shade); stroke: var(--ink); }
+  .cast { transition: opacity .35s; }
+  /* a dimmed layer keeps its plates opaque (they hide what is behind them); only its lines and content fade */
+  .part.dim .ink, .part.dim text, .part.dim .props, .part.dim .name, .part.dim .subject, .part.dim .cell-s, .part.dim .cell-x { opacity: var(--dim, 0.22); }
+  .part.dim .props .ink { opacity: 1; }
+  .part.lit .sil, .part:hover .sil { stroke: var(--ink); stroke-width: 1.1; }
+  .lift.lit, .lift:hover { transform: translateY(-8px); }
+  .cell-p { fill: var(--paper); } .cell-x { fill: var(--shade-2); }
+  @media (prefers-reduced-motion: reduce) { .part, .mark { transition: none; } .lift.lit, .lift:hover { transform: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Atlas · illustration · the organization</div>
+    <h1>How the organization app works, layer by layer</h1>
+    <p>The associative engine holds one app in memory as a stack: sources are loaded into a compressed data model, selections run through logical inference, the calculation engine aggregates what is still possible, generic objects page the result out as hypercubes, and sheets draw them. Hover a row or a layer: the stack opens there.</p>
+  </header>
+
+  <section class="fig">
+    <svg id="fig" viewBox="0 0 1080 860" role="img" aria-label="The engine's six layers for one app in memory, as an isometric stack that opens at the focused layer"></svg>
+  </section>
+
+  <div class="layers" id="layers"></div>
+
+  <p class="path"><b>One click, top to bottom and back.</b> A user clicks a bar in a chart → the client sends <code>SelectHyperCubeValues</code> over the WebSocket → the engine sets the <b>input state</b> of that field value → <b>logical inference</b> walks the data model table by table and rewrites the output state vectors (possible / excluded) for every field and every record, with no arithmetic → every generic object on the open sheet is invalidated and the client asks for its new layout → the <b>calculation engine</b> re-evaluates each hypercube: it finds the field-value combinations its expressions need, aggregates over the possible records (multi-threaded), consults the cache, applies set analysis where an expression names its own state → the result is paged out as <code>qDataPages</code> → the chart redraws, green, white and grey.</p>
+
+  <p class="sources" id="sources"></p>
+</div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs = {}, parent) => { const n = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (parent) parent.appendChild(n); return n; };
+  const text = (parent, x, y, s, cls = "lbl", anchor = "middle", extra = {}) => { const t = el("text", { x, y, class: cls, "text-anchor": anchor, ...extra }, parent); t.textContent = s; return t; };
+  const pts = (list) => list.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const C = Math.cos(Math.PI / 6), S = Math.sin(Math.PI / 6);
+  const iso = (x, y, z, o) => [o.x + (x - y) * C * o.s, o.y + (x + y) * S * o.s - z * o.s];
+  const ring = (p, z, o, r = Math.min(6, p.w / 4, p.d / 4), steps = 5) => {
+    const out = []; const corners = [[p.x + p.w - r, p.y + r, 0], [p.x + p.w - r, p.y + p.d - r, 1], [p.x + r, p.y + p.d - r, 2], [p.x + r, p.y + r, 3]];
+    for (const [cx, cy, k] of corners) for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * (k + i / steps); out.push(iso(cx + r * Math.cos(a), cy + r * Math.sin(a), z, o)); }
+    return out;
+  };
+  // A rounded slab drawn with ONE line per visible edge: the faces are filled without strokes,
+  // then a single silhouette path (top ring + the two extreme verticals + the front arc of the
+  // base ring). No crease, no vertical corner lines, nothing drawn twice.
+  const slab = (g, p, z, t, o, rad, opts = {}) => {
+    const { hidden = false } = opts;
+    const top = ring(p, z + t, o, rad), bot = ring(p, z, o, rad);
+    let L = 0, R = 0, F = 0; top.forEach(([x, y], i) => { if (x < top[L][0]) L = i; if (x > top[R][0]) R = i; if (y > top[F][1]) F = i; });
+    const run = (from, to) => { const out = []; for (let i = from; ; i = (i + 1) % top.length) { out.push(i); if (i === to) break; } return out; };
+    const face = (idx, cls) => el("polygon", { class: `${cls} side see`, points: pts([...idx.map((i) => top[i]), ...idx.slice().reverse().map((i) => bot[i])]), style: "stroke:none" }, g);
+    if (hidden) el("polyline", { class: "ink ghost", points: pts(run(L, R).map((i) => bot[i])) }, g);
+    face(run(R, F), "shade"); face(run(F, L), "shade2");
+    el("polygon", { class: "paper top see", points: pts(top), style: "stroke:none" }, g);
+    // a sheet-thin solid (under 4 px of edge) shows its top outline only; a base arc would read as a double line
+    if (t * o.s < 4) { el("polygon", { class: "ink sil", points: pts(top), style: "fill:none" }, g); return; }
+    const front = run(R, L).map((i) => bot[i]);
+    el("path", { class: "ink sil", d: `M${top[R][0].toFixed(1)} ${top[R][1].toFixed(1)} L${front.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L")} L${top[L][0].toFixed(1)} ${top[L][1].toFixed(1)} M${top.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" L")} Z`, style: "fill:none" }, g);
+  };
+  const groundDef = (svg, id) => { const d = el("defs", {}, svg); const r = el("radialGradient", { id, cx: "50%", cy: "50%", r: "50%" }, d);
+    el("stop", { offset: "0%", "stop-color": "var(--shadow)", "stop-opacity": "0.2" }, r); el("stop", { offset: "55%", "stop-color": "var(--shadow)", "stop-opacity": "0.07" }, r); el("stop", { offset: "100%", "stop-color": "var(--shadow)", "stop-opacity": "0" }, r); };
+  const groundShadow = (g, p, o, id, spread = 1.15) => { const [cx, cy] = iso(p.x + p.w / 2, p.y + p.d / 2, 0, o); const rx = ((p.w + p.d) / 2) * C * o.s * spread; el("ellipse", { cx, cy: cy + 4, rx, ry: rx * 0.5, fill: `url(#${id})` }, g); };
+  const guides = (g, p, zTop, o, below = 8) => { const c = [[p.x, p.y], [p.x + p.w, p.y], [p.x + p.w, p.y + p.d], [p.x, p.y + p.d]];
+    c.forEach(([x, y]) => { const a = iso(x, y, -below, o), b = iso(x, y, zTop, o); el("line", { class: "guide", x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, g); });
+    el("polygon", { class: "guide", points: pts(c.map(([x, y]) => iso(x, y, -below, o))) }, g); };
+  const dotsOn = (g, p, z, o, step = 6) => { for (let x = p.x + step / 2; x < p.x + p.w; x += step) for (let y = p.y + step / 2; y < p.y + p.d; y += step) { const [px, py] = iso(x, y, z, o); el("circle", { class: "dot", cx: px, cy: py, r: 0.6, opacity: 0.45 }, g); } };
+  const isoCylinder = (g, x, y, z, r, h, o, cls = "ink") => { const [cx, cy] = iso(x, y, z, o), [tx, ty] = iso(x, y, z + h, o); const rx = r * o.s * 1.22, ry = r * o.s * 0.7;
+    el("path", { class: cls + " paper top", d: `M${cx - rx} ${cy} A${rx} ${ry} 0 0 0 ${cx + rx} ${cy} L${tx + rx} ${ty} L${tx - rx} ${ty} Z` }, g); el("ellipse", { class: cls + " paper top", cx: tx, cy: ty, rx, ry }, g);
+    el("path", { class: "ink faint", d: `M${cx - rx} ${cy - (cy - ty) / 2} A${rx} ${ry} 0 0 0 ${cx + rx} ${cy - (cy - ty) / 2}` }, g); };
+  const isoHexPrism = (g, x, y, z, r, h, o) => { const rg = (zz) => Array.from({ length: 6 }, (_, i) => { const a = (Math.PI / 3) * i + Math.PI / 6; return iso(x + r * Math.cos(a), y + r * Math.sin(a), zz, o); });
+    const top = rg(z + h), bot = rg(z);
+    [[5, 0], [1, 2]].forEach(([a, b]) => el("polygon", { class: "shade2 side see", points: pts([top[a], top[b], bot[b], bot[a]]), style: "stroke:none" }, g));
+    el("polygon", { class: "shade side see", points: pts([top[0], top[1], bot[1], bot[0]]), style: "stroke:none" }, g); el("polygon", { class: "paper top see", points: pts(top), style: "stroke:none" }, g);
+    const sil = [top[5], bot[5], bot[0], bot[1], bot[2], top[2]]; el("polyline", { class: "ink", points: pts(sil) }, g); el("polygon", { class: "ink", points: pts(top), style: "fill:none" }, g);
+    [0, 1].forEach((a) => el("line", { class: "ink", x1: top[a][0], y1: top[a][1], x2: bot[a][0], y2: bot[a][1] }, g)); return top; };
+  const isoCard = (g, x, y, z, w, h, o, lines = 3) => { const q = [[x, y, z], [x + w, y, z], [x + w, y, z + h], [x, y, z + h]].map((p) => iso(...p, o)); el("polygon", { class: "ink paper top", points: pts(q) }, g);
+    for (let i = 1; i <= lines; i++) { const a = iso(x + 2, y, z + h - i * (h / (lines + 1)), o), b = iso(x + w - 2 - (i === lines ? w / 3 : 0), y, z + h - i * (h / (lines + 1)), o); el("line", { class: i === 1 ? "accent" : "ink faint", x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, g); } };
+  const isoBox = (g, p, z, h, o) => slab(g, p, z, h, o, 1.5, { crease: false });
+  // a tab on the layer's left face, text reading up-right along the y edge
+  const tab = (g, p, z, t, o, label) => {
+    const q = [[p.x, p.y + p.d, z], [p.x, p.y + p.d, z + t], [p.x, p.y + p.d - 26, z + t], [p.x, p.y + p.d - 26, z]].map((v) => iso(...v, o));
+    el("polygon", { class: "ink paper", points: pts(q) }, g);
+    const [tx, ty] = iso(p.x, p.y + p.d - 2.5, z + t / 2 - 1.2, o);
+    text(g, tx, ty, label, "tab", "start", { transform: `rotate(-30 ${tx} ${ty})` });
+  };
+  const leader = (g, from, dx, label, cls = "cap") => { el("line", { class: "ink faint", x1: from[0], y1: from[1], x2: from[0] + dx, y2: from[1], "stroke-dasharray": "2 4" }, g); el("circle", { class: "dot", cx: from[0] + dx, cy: from[1], r: 1.5 }, g); text(g, from[0] + dx + (dx > 0 ? 6 : -6), from[1] + 3.5, label, cls, dx > 0 ? "start" : "end"); };
+  const arrowDef = (svg, id, cls) => { const d = el("defs", {}, svg); const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, d); el("path", { d: "M1 1 L9 5 L1 9", class: cls, style: "fill:none" }, m); };
+
+  const svg = document.getElementById("fig");
+  groundDef(svg, "gs"); arrowDef(svg, "ar", "ink"); arrowDef(svg, "ar2", "accent2");
+  const o = { x: 400, y: 540, s: 2.6 };
+  const P = { x: 0, y: 0, w: 110, d: 110 };
+  const T = 6, GAP = 14, OPEN = 250; // OPEN clears the focused layer's back corner (110 units × scale) // closed stack; the focused layer opens by OPEN px above it
+
+  const cellRow = (g, x, y, z, cells, size = 7, pitch = 8.5) => cells.forEach((c, i) => { const q = [[x + i * pitch, y], [x + i * pitch + size, y], [x + i * pitch + size, y + size], [x + i * pitch, y + size]].map(([a, b]) => iso(a, b, z, o)); el("polygon", { class: `ink cell-${c}`, points: pts(q) }, g); });
+  const tag = (g, x, y, z, s, anchor = "start") => { const [lx, ly] = iso(x, y, z, o); text(g, lx, ly + 3, s, "mono", anchor); };
+  const link = (g, a, b, z, cls = "ink faint", dash = "2 3") => { const p1 = iso(...a, z, o), p2 = iso(...b, z, o); el("line", { class: cls, x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], "stroke-dasharray": dash }, g); };
+
+  // Bars that lie on a tile's plane: rectangles from a baseline toward the back (-y), in plan space.
+  const flatBars = (g, x, y, z, heights, lit = -1, w = 4, pitch = 6.5) => heights.forEach((h, i) => { const q = [[x + i * pitch, y], [x + i * pitch + w, y], [x + i * pitch + w, y - h], [x + i * pitch, y - h]].map(([a, b]) => iso(a, b, z, o)); el("polygon", { class: `ink ${i === lit ? "subject" : "shade"}`, points: pts(q) }, g); });
+  // Bars that stand on a layer: small prisms, painted back to front.
+  const solidBars = (g, x, y, z, heights, lit = -1, w = 4, pitch = 6.5) => heights.forEach((h, i) => { const gg = el("g", {}, g); isoBox(gg, { x: x + i * pitch, y, w, d: w }, z, h, o); if (i === lit) gg.querySelector(".top").classList.add("subject"); });
+  const layers = [
+    { id: "sources", tab: "Sources & load script", title: "Data sources and the load script",
+      d: "A reload runs the script. Connectors read databases, files, QVDs and APIs; every source table arrives as one flat table with the same number of rows in every field. The script joins, concatenates, cleans and stores (STORE … INTO QVD); what it does not keep is gone after the reload.",
+      props: (g, z) => {
+        [[16, 18], [16, 46], [16, 74]].forEach(([x, y]) => isoCylinder(g, x, y, z, 7, 12, o));
+        isoCard(g, 42, 20, z, 26, 20, o, 3); isoCard(g, 42, 48, z, 26, 20, o, 3);
+        // the script sheet, larger, with LOAD lines in accent
+        isoBox(g, { x: 70, y: 14, w: 32, d: 44 }, z, 1, o);
+        [["LOAD *", 1], ["FROM [lib://…]", 0], ["JOIN (Orders)", 0], ["STORE … (qvd)", 1]].forEach(([t, acc], i) => { const [lx, ly] = iso(73, 18 + i * 9, z + 1, o); text(g, lx, ly + 2, t, acc ? "mono key" : "mono", "start"); });
+        // flow lines from sources into the script, then out as a flat table
+        link(g, [26, 24], [70, 24], z + 1); link(g, [26, 52], [70, 40], z + 1); link(g, [26, 80], [70, 52], z + 1);
+        for (let r = 0; r < 4; r++) cellRow(g, 70, 70 + r * 7.5, z + 0.5, ["p", "p", "p", "p", "p"], 6, 7.5);
+        tag(g, 70, 102, z, "one flat table per source");
+      } },
+    { id: "model", tab: "Data model", title: "Symbol tables and bit-stuffed data tables",
+      d: "Each field gets one symbol table of its distinct dual values (text and number; distinct by the number). Each value gets a pointer as wide as the table needs: four values, two bits. The data tables hold only those pointers, row by row — that is the compression. Tables associate through identically named fields; the association is computed once at load and never joined again.",
+      props: (g, z) => {
+        // three symbol tables: columns of distinct values
+        [["Country", ["AT", "CH", "DE"]], ["Product", ["P1", "P2", "P3", "P4"]], ["Year", ["24", "25", "26"]]].forEach(([f, vals], i) => {
+          const x = 12 + i * 30, y = 12;
+          isoBox(g, { x, y, w: 20, d: 8 + vals.length * 8 }, z, 2, o);
+          tag(g, x + 10, y + 8 + vals.length * 8 + 4, z, f, "middle");
+          vals.forEach((v, k) => { const [lx, ly] = iso(x + 3, y + 8 + k * 8, z + 2, o); text(g, lx, ly + 2, `${("0" + k.toString(2)).slice(-2)} ${v}`, "mono", "start"); });
+        });
+        // the data table: rows of pointer bits
+        isoBox(g, { x: 14, y: 68, w: 84, d: 36 }, z, 2, o);
+        tag(g, 56, 108, z, "Orders — pointers only", "middle");
+        [["01", "10", "11"], ["00", "01", "11"], ["10", "11", "01"]].forEach((row, r) => row.forEach((bits, c) => { const [lx, ly] = iso(18 + c * 28, 74 + r * 9, z + 2, o); text(g, lx, ly + 2, bits, c === 1 ? "mono key" : "mono", "start"); }));
+        // keys: the Product column points back to its symbol table
+        link(g, [52, 36], [52, 72], z + 2, "accent2", "none");
+        link(g, [22, 36], [20, 72], z + 2); link(g, [82, 36], [78, 72], z + 2);
+      } },
+    { id: "inference", tab: "Logical inference", title: "Logical inference: the state space",
+      d: "A selection sets a value's input state. Inference walks the model table by table and rewrites the output state of every field value and every record: possible or excluded; selected-excluded and alternative are the combinations. It is purely logical — no arithmetic — and there is one state space per user and per alternate state. Green, white and grey are these vectors drawn.",
+      props: (g, z) => {
+        const fields = [["Country", ["p", "s", "x"]], ["Product", ["x", "p", "p", "x"]], ["Year", ["p", "x", "p"]], ["Orders", ["p", "x", "p", "x", "x", "p", "p", "x"]]];
+        fields.forEach(([f, cells], i) => { const y = 16 + i * 22; tag(g, 12, y + 3, z + 0.5, f, "start"); cellRow(g, 30, y, z + 0.5, cells, 8, 9.5); });
+        // the click: a pointer on the selected cell, and the propagation lines
+        const [px, py] = iso(43.5, 20, z + 0.6, o); el("path", { class: "accent", d: `M${px} ${py - 14} l0 10 M${px - 4} ${py - 8} l4 4 l4 -4`, style: "fill:none" }, g);
+        link(g, [43, 24], [43, 38], z + 1, "accent2", "none"); link(g, [43, 38], [49, 60], z + 1, "accent2", "none"); link(g, [49, 60], [60, 82], z + 1, "accent2", "none");
+        tag(g, 100, 20, z, "input state", "end"); tag(g, 100, 82, z, "output state", "end");
+        tag(g, 12, 104, z, "selected · possible · excluded");
+      } },
+    { id: "calc", tab: "Calculation engine", title: "The calculation engine",
+      d: "Wherever an expression aggregates — Sum, Count, Avg — the calculation engine runs: once per dimension value, over the records inference left possible. Step one finds the field-value combinations the expression needs (single-threaded; a temporary look-up when fields span tables); step two aggregates (multi-threaded). Set analysis swaps the state an expression reads; results are cached, nothing is pre-calculated.",
+      props: (g, z) => {
+        // Painted back to front (smaller x+y first); every link ends on a silhouette, never inside a solid.
+        const HX = 58, HY = 60, HR = 16;
+        // 1. the possible records, far left-back
+        for (let r = 0; r < 3; r++) cellRow(g, 8, 16 + r * 10, z + 0.5, ["p", "p", "x", "p", "x"], 6, 7.5);
+        tag(g, 8, 48, z, "possible records");
+        // 2. the back dimension group (behind the prism)
+        const bars = (x, y, hs, lit) => solidBars(g, x, y, z, hs, lit);
+        bars(84, 18, [8, 14, 11], -1);
+        // 3. links from the records to the prism's back-left vertex
+        link(g, [46, 24], [HX - HR, HY - 4], z + 1); link(g, [46, 36], [HX - HR, HY + 2], z + 1);
+        // 4. the prism itself
+        isoHexPrism(g, HX, HY, z, HR, 10, o); const [cx, cy] = iso(HX, HY, z + 10, o); text(g, cx, cy + 5, "Σ", "lbl", "middle", { style: "font-size:18px;font-weight:600" });
+        // 5. links from the prism's right vertex to the front groups, then the front groups
+        link(g, [HX + HR, HY - 2], [82, 50], z + 1); link(g, [HX + HR, HY + 4], [82, 82], z + 1);
+        bars(84, 52, [6, 16, 9], 1); bars(84, 84, [12, 7, 10], -1);
+        tag(g, 104, 102, z, "Sum(Sales) per Country", "end");
+        tag(g, 8, 98, z, "{<Year={2026}>}  cache ✓");
+      } },
+    { id: "objects", tab: "Generic objects", title: "Generic objects: hypercubes and list objects",
+      d: "Every chart, filter, sheet and master item is a generic object: a JSON property tree the engine evaluates. A hypercube (qHyperCubeDef with qDimensions and qMeasures) is the contract between a chart and the engine; the engine answers with qDataPages whose qMatrix cells carry qText, qNum, qElemNumber and qState. A list object is the one-field case.",
+      props: (g, z) => {
+        // the property tree as a card with braces, the data page as a grid
+        isoBox(g, { x: 10, y: 14, w: 36, d: 50 }, z, 1, o);
+        [["{ qInfo,", 0], ["  qHyperCubeDef:", 1], ["   qDimensions", 1], ["   qMeasures }", 1]].forEach(([t, acc], i) => { const [lx, ly] = iso(13, 18 + i * 10, z + 1, o); text(g, lx, ly + 2, t, acc ? "mono key" : "mono", "start"); });
+        link(g, [46, 40], [58, 40], z + 1, "accent2", "none");
+        for (let r = 0; r < 5; r++) cellRow(g, 58, 16 + r * 9, z + 0.5, r === 0 ? ["s", "s", "s"] : ["p", "p", "p"], 7.5, 12);
+        tag(g, 58, 66, z, "qDataPages[0].qMatrix");
+        tag(g, 58, 76, z, "{ qText, qNum, qElemNumber, qState }");
+        // the list object: one column
+        for (let r = 0; r < 4; r++) cellRow(g, 96, 16 + r * 9, z + 0.5, [r === 1 ? "s" : "p"], 7.5, 9);
+        tag(g, 100, 56, z, "list", "end");
+      } },
+    { id: "app", tab: "App & sheets", title: "The app: sheets, charts, master items",
+      d: "A sheet is a generic object whose children are the charts; master items are generic objects the charts reference; bookmarks store selection states; variables feed expressions. The client renders each chart from its data pages and sends selections back. All of it is one document the engine keeps in RAM; the QVF on disk is its serialisation.",
+      props: (g, z) => {
+        // a sheet with three tiles: bar chart, line chart, KPI
+        isoBox(g, { x: 10, y: 12, w: 90, d: 86 }, z, 1, o);
+        isoBox(g, { x: 14, y: 16, w: 40, d: 36 }, z + 1, 1, o);
+        flatBars(g, 19, 48, z + 2.2, [10, 18, 14, 24, 17], 3);
+        link(g, [18, 48.5], [52, 48.5], z + 2.2, "ink faint", "none");
+        isoBox(g, { x: 58, y: 16, w: 38, d: 36 }, z + 1, 1, o);
+        el("polyline", { class: "accent", points: pts([[61, 46], [67, 36], [73, 40], [80, 26], [87, 32], [93, 22]].map(([x, y]) => iso(x, y, z + 2.2, o))), style: "fill:none" }, g);
+        isoBox(g, { x: 14, y: 56, w: 82, d: 36 }, z + 1, 1, o);
+        const [kx, ky] = iso(20, 70, z + 2, o); text(g, kx, ky + 6, "4.2 M", "lbl", "start", { style: "font-size:18px;font-weight:600" });
+        tag(g, 20, 84, z + 2, "master measure");
+        tag(g, 92, 84, z + 2, "bookmark ✓", "end");
+      } },
+  ];
+
+  groundShadow(svg, { x: -10, y: -10, w: 130, d: 130 }, o, "gs", 1.25);
+  const parts = [];
+  layers.forEach((L, i) => {
+    const z = i * (T + GAP);
+    const g = el("g", { class: "part layer", "data-part": L.id, "data-role": "slab", "data-hover": "lift", "data-axis": "z", tabindex: 0 }, svg);
+    g.style.transition = "transform .45s cubic-bezier(.32,.72,0,1), opacity .3s";
+    slab(g, P, z, T, o);
+    // the shadow the lifted layer above casts on this surface (only while that layer is lifted)
+    // drawn as the slab's own rounded outline, three nested steps for a soft edge, offset a little toward the viewer
+    const cast = el("g", { class: "cast", style: "opacity:0" }, g);
+    [0, 3, 6].forEach((inset, k) => el("polygon", { points: pts(ring({ x: P.x + inset + 2, y: P.y + inset + 2, w: P.w - 2 * inset - 2, d: P.d - 2 * inset - 2 }, z + T + 0.1, o)), fill: "var(--shadow)", "fill-opacity": [0.035, 0.045, 0.06][k] }, cast));
+    const props = el("g", { class: "props" }, g);
+    L.props(props, z + T);
+    // the name sits off the stack, to the right, on a leader
+    const from = iso(P.w, 0, z + T / 2, o);
+    const lab = el("g", { class: "name" }, g);
+    el("line", { class: "ink faint", x1: from[0] + 4, y1: from[1], x2: from[0] + 70, y2: from[1], "stroke-dasharray": "2 4" }, lab);
+    el("circle", { class: "dot", cx: from[0] + 70, cy: from[1], r: 1.8 }, lab);
+    text(lab, from[0] + 78, from[1] - 3, `0${i + 1}`, "mono", "start");
+    text(lab, from[0] + 78, from[1] + 11, L.tab, "cap", "start", { style: "font-size:12px" });
+    parts.push({ g, from, cast });
+  });
+  const focus = (k) => {
+    parts.forEach(({ g, cast }, i) => {
+      const lift = i > k ? OPEN : 0;
+      g.style.transform = `translateY(${-lift}px)`;
+      // the base of the stack never fades away: the figure keeps its footprint
+      g.classList.toggle("lit", i === k);
+      g.classList.toggle("dim", i !== k);
+      g.style.setProperty("--dim", i === 0 ? "0.6" : "var(--unfocused)");
+      cast.style.opacity = i === k && k < parts.length - 1 ? "1" : "0";
+    });
+    rows.forEach((c, i) => c.classList.toggle("lit", i === k));
+  };
+
+  // --- the list: top layer first, as the stack reads ---
+  const list = document.getElementById("layers");
+  const rows = [];
+  [...layers.keys()].reverse().forEach((i) => {
+    const L = layers[i];
+    const b = document.createElement("button"); b.type = "button";
+    b.innerHTML = `<span class="n">0${i + 1}</span><span><b></b><span class="d"></span></span>`;
+    b.querySelector("b").textContent = L.title; b.querySelector(".d").textContent = L.d;
+    list.appendChild(b); rows[i] = b;
+    for (const a of ["pointerenter", "focus"]) { b.addEventListener(a, () => focus(i)); parts[i].g.addEventListener(a, () => focus(i)); }
+  });
+  focus(layers.length - 1);
+  const sources = [
+    ["How is data stored in Analytics Server and LegacyView (the organization Support)", "https://community.example.com/t5/Support-Knowledge-Base/How-Is-Data-Stored-In-the organization-Sense-And-LegacyView/ta-p/1712436"],
+    ["Symbol tables and bit-stuffed pointers (the organization Design Blog)", "https://community.example.com/t5/Design/Symbol-Tables-and-Bit-Stuffed-Pointers/ba-p/1475369"],
+    ["Colors, states and state vectors (the organization Design Blog)", "https://community.example.com/t5/Design/Colors-States-and-State-vectors/ba-p/1466040"],
+    ["Logical inference and aggregations (the organization Design Blog)", "https://community.example.com/t5/Design/Logical-Inference-and-Aggregations/ba-p/1466049"],
+    ["The calculation engine (the organization Design Blog)", "https://community.example.com/t5/the organization-Design-Blog/The-Calculation-Engine/ba-p/1463265"],
+    ["The associative selection model (Analytics Cloud help)", "https://help.example.com/en-US/cloud-services/Subsystems/Hub/Content/Sense_Hub/Selections/associative-selection-model.htm"],
+    ["Let's dissect the Engine API, part 4: hypercubes (the organization Design Blog)", "https://community.example.com/t5/Design/Let-s-Dissect-the-the organization-Engine-API-Part-4-Hypercubes/ba-p/1778450"],
+    ["Generic objects and visualization extensions (org.dev)", "https://org.dev/extend/build-extension/generic-object-viz-extension.md"],
+  ];
+  const src = document.getElementById("sources");
+  src.append("Sources: ");
+  sources.forEach(([t, u], i) => { const a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener"; a.textContent = t; src.appendChild(a); if (i < sources.length - 1) src.append(" · "); });
+})();
+</script>

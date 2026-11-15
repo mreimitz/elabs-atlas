@@ -1,0 +1,599 @@
+---
+type: "Documentation"
+title: "Workspace, catalog and MCP"
+description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
+tags: ["documentation", "DC-07"]
+timestamp: "2026-11-15T05:00:00Z"
+status: "current"
+---
+
+# Workspace, catalog and MCP
+
+## Subject
+
+Local workspace and catalog services, examples and templates, the MCP server and the live view URL.
+
+## Scope
+
+**In:** Local workspace and catalog services, examples and templates, the MCP server and the live view URL.
+
+**Out:** The managed Internal V1 platform, which is recorded in DC-08.
+
+## Where the code lives
+
+- `server/`
+- `mcp/`
+- `catalog/`
+- `workspace/`
+
+## Delivered increments
+
+### DG-103 — Catalog, starters, templates and components in hosted Atlas
+
+Completed 2026-10-10. Roadmap item: [DG-103](/Roadmap/completed/DG-103-catalog-starters-templates-and/item.md).
+
+**Shipped:** Hosted Atlas ships the release catalog, built-in catalog selections, starters and diagram format 2 in the managed engine (c7be8f1f), and a read-only catalog in the hosted sidebar and entry pages (094333c1); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** The release-only catalog was replaced on 2026-10-07 by DG-108's editable database catalog, which also mounted the catalog API routes; 'Workspace stays out of the Azure image' and 'no seeding on Azure' were overruled by DG-109 (starter content in the runtime image, 98e95428)
+
+**Known gaps:** Catalog ref suggestions in the hosted Monaco editor were never verified in a browser
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/catalog/`
+
+### DG-108 — Editable database catalog in hosted Atlas
+
+Completed 2026-10-10. Roadmap item: [DG-108](/Roadmap/completed/DG-108-editable-database-catalog-in/item.md).
+
+**Shipped:** Hosted Atlas keeps an editable catalog in PostgreSQL (migration 012, server/managed/routes/catalog.mjs, 27a39fbe); the catalog is part of the git backup; pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The sidebar 'Create Templates/Components folder' action sends a root without owners and gets a 400 (logged in DG-109); needs its own fix; schema/managed-api.v1.json still marks the implemented catalog routes as target-only in the local-operation list (contract drift)
+
+**Where the code lives:**
+
+- `server/catalog-core.mjs`
+- `server/managed/routes/catalog.mjs`
+
+### DG-13 — Examples
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-13](../../Roadmap/completed/DG-13-examples/item.md).
+
+**Shipped:** Examples: lakehouse on AWS, on-prem Analytics Server with DMZ, ClickHouse Cloud stack, Analytics Cloud with Data Gateway; sidebar switcher
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-13-examples-review.md (in the source repository)
+
+### DG-136 — Asset-kind spine and the Document kind
+
+Completed 2026-10-15. Roadmap item: [DG-136](/Roadmap/completed/DG-136-asset-kind-spine-document/item.md).
+
+**Shipped:** A fourth asset kind, the Markdown document (kind doc), next to diagrams. The server reads one asset-kind registry for content inspection, size limits, export, backup and folder sorting; migration 024 adds doc to the stored-kind checks (schema 24) and the contract and client guards accept it. Documents live in Personal and Public Diagrams, Public Templates and Examples and any Shared folder, and are refused in Components and Catalog. The document page shows the Markdown source beside a live safe preview, autosaves revisions and gives readers the preview only; its top bar, wording, unsaved-changes warning and proposal review are a document's. The create dialog has a Document step, history previews documents as rendered Markdown and compares them as exact text. MCP lists and reads documents and refuses every change to one until DG-144. The hosted browser proof's document walk (Step 21g) passed in full inside the full walk on main 6ee67653 (2026-10-15): 581 of 583 checks passed with no uncaught page error on any page.
+
+**Planned vs delivered:** MCP's read-only guard fails closed: a tool runs only when the read succeeds or answers not-found, so an approver who cannot read a Public first-publication draft cannot approve it through MCP while the review read reports capacity exceeded (the web app is unaffected; diagrams behave the same way).; Retired by owner decision (2026-10-15) without a fully green full walk: the two failed checks were the end-of-run 5xx sweep in the owner-transfer and invite walks, not the document walk.
+
+**Known gaps:** After typing in a document whose text has mixed line endings, the editor's single line ending is saved.; A refused shared save shows no line position, because the client error drops the server's diagnostics.; The page's use of the listed kind and the Markdown editor binding are checked against source text, not by rendering the page.; Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock, behind slow library listings or a policy change); the full walk's 5xx sweep fails on it even when the walk's retry then succeeds. Seen on POST /api/v1/folders and GET /api/v1/personal on main 6ee67653; not caused by DG-136.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-137 — Document references and follow-publication resolution
+
+Completed 2026-10-16. Roadmap item: [DG-137](/Roadmap/completed/DG-137-document-references-resolution/item.md).
+
+**Shipped:** Documents reference other assets. Directives with ws/ and catalog/ references and step, node, section and part fragments are parsed with positioned diagnostics, headings carry stable ids, and story steps gain an id key in the dialect. Migration 025 lets documents pin (pin kind doc, schema 25): the server derives a document's pins from its references on every create, save, restore and import, treats them as followed references rather than closure, and refuses approval while a part is still a draft. A follow-publication resolver answers, for a revision (live, or exactly its pins) and for a publication (live, or as approved), each embed's status: published, draft (only for someone who may author the part), restricted (identical to unknown), withdrawn, cycle, too deep or over budget; a part whose policy facts fail is a 503. Saves in the hosted diagram and document editors and MCP diagram writes give id-less story steps and headings ids that avoid the ids the head already has; in the text editor those ids join the person's undo step, and a reference to an id-less step gets the fix-it diagnostic. The document preview draws each embed as a status placeholder without showing heading ids, and a published document offers the as-approved view with the number of parts changed since approval. Evidence: full DB run 474 of 474 on e06449e2; walk Step 21i (documentReferencesWalk) passed in slice runs (118 of 118, and inside DG-138's 113 of 113); pnpm check 4243 pass, 0 fail on 7b8ce372; MCP suite 25 of 25. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Owner decision 2026-10-15: ids a save adds join the person's undo step in the text editor, and an id typed past is moved back to the end of its heading, in safe cases only.; Owner decision 2026-10-15: undo on the diagram canvas following the same rule moved to the follow-up DG-149 (canvas undo for save-time ids).; Owner decision 2026-10-15: the slice run's GET /api/v1/personal 503 policy-lock timeouts were accepted as a known gap, with no re-run before the merge to main.; A part whose policy facts fail answers 503 service-unavailable on the references routes (review finding, commit da396cd3); save-time derivation and approval still read such a part as unreadable.; 2026-10-16 fixes on main: a new save-time id never repeats one the head has (commit 623f917f), and MCP saves reserve the replaced revision's step ids (commit 7d4f59c8).; Stored reference diagnostics read back with a generic message per severity, so fix-it texts appear only in a refused save; an operator import always applies the shared-document private-draft rule (assumptions, step 3a).; Retired together with DG-140, DG-138, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; Undo on the diagram canvas still records a save's added step ids as their own step; follow-up DG-149.; A part probe spends the shared read budget, so an author who knows a part's id can tell an existing unreadable part from an unknown one by 429 versus 200 (accepted limit).; A history import locks pinned documents in two sorted batches; a resulting deadlock surfaces as the retryable transaction-retry-required.; Restore and import have no save-time read-budget hook; the shared-save refusal is tested for ref-cycle only; the test that a kept pin survives a concurrent trash may not prove its claim.; MCP refused-save diagnostics can shift by one line per added id, and MCP does not give a lost id back to its step.; A heading whose text after a moved id ends in a closing brace can leave the cursor after the id; after an undo, repeated headings and identical steps get fresh ids; typing right after a save that wrote ids starts a new undo step.; Lists and block quotes hold no directives (a documented departure from remark-directive).
+
+**Where the code lives:**
+
+- `server/managed/migrations/025-document-references.sql`
+- `server/managed/document-references.mjs`
+- `server/managed/document-pins.mjs`
+- `server/managed/document-resolution.mjs`
+- `server/managed/routes/mcp.mjs`
+- `src/spec/dialect/story-step-ids.ts`
+- `src/managed/editing/managed-editing.ts`
+- `src/managed/editing/editor-write-back.ts`
+- `src/managed/document-embeds.ts`
+- `src/managed/document-embeds-extension.tsx`
+- `src/managed/use-document-references.ts`
+- `src/managed/document-heading-ids-extension.ts`
+
+### DG-140 — Document kinds, front matter and templates
+
+Completed 2026-10-16. Roadmap item: [DG-140](/Roadmap/completed/DG-140-document-kinds-and-templates/item.md).
+
+**Shipped:** Documents have kinds. One server registry defines four kinds (solution design, reference architecture, product description, research) with their required front-matter fields, suggested sections with guidance and export style; the document check reports one diagnostic per missing, empty, wrongly typed or out-of-range field and per unknown kind. A solution-design template ships in the image as starter content and is seeded once as a published document in Public/Templates. The Create dialog's Document step shows a Blank card and the four kinds with illustrations; Start from lists the kind's outline and its readable templates, and Create sends the template's published text with the name filled in for {{title}} and no template link. The document page lists unfilled placeholders as fields to fill in (one undo takes back a fill alone) and shows front-matter problems on their lines; the editor preview, reading page and revision preview show a section's guidance only while that section is empty. No migration. Evidence: walk Step 21h (documentTemplateWalk) 27 of 27 in slice runs with no page errors; pnpm check 3977 pass, 0 fail on 1c0f918d; full DB run 434 of 434; image build and smoke test on 42abfd9c with the template in /app/starter-content/templates/. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Templates are offered from their published text only, so a document in Public/Templates that was never published is not listed (lead assumption, step 4a).; A template whose header cannot take the name blocks Create and says why, instead of leaving {{title}} in the text (review fix, step 4a).; The renderer extension seam built here (commit ca21ccf8) is shared with DG-137, which cherry-picked it; guidance follows the editor preview's rule on the reading page and in the revision preview too (lead assumption, step 4b).; An unclosed guidance block, or one spanning a heading, reads as ordinary content instead of hiding later sections (coordinator review fix e2461ca5).; Retired together with DG-137, DG-138, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; An unclosed guidance block in a file whose last line is three or more spaces with no final line break still reads as closed.; A paste right after a field fill staying out of the fill's undo step, and the lazy template load with its cancellation, are covered by code reading and fake-editor tests, not a browser.; Phone width and dark theme were not checked.; The client's code-fence rules duplicate DG-136's body split; parity tests hold them to the server's (accepted).; A server whose starter content is already complete, such as the live server, does not receive the template through the starter seed; the Templates folder owner adds it there. No owner review of the template's wording is recorded.; Seen outside this item: the Create dialog's default folder is the Personal root while create-target names Personal/Diagrams (DG-127).
+
+**Where the code lives:**
+
+- `server/managed/document-kinds.mjs`
+- `server/managed/document-inspection.mjs`
+- `workspace/templates/solution-design.md`
+- `scripts/build-managed.mjs`
+- `src/managed/document-kinds.ts`
+- `src/managed/document-front-matter.ts`
+- `src/managed/document-placeholders.ts`
+- `src/managed/document-guidance.ts`
+- `src/managed/document-guidance-block.tsx`
+- `src/managed/document-fields-panel.tsx`
+- `src/managed/document-create-templates.ts`
+- `src/home/document-create-start.tsx`
+- `src/home/document-kind-illustrations.tsx`
+
+### DG-144 — Document MCP tools and drafting guidance
+
+Completed 2026-10-16. Roadmap item: [DG-144](/Roadmap/completed/DG-144-document-mcp/item.md).
+
+**Shipped:** Hosted MCP document tools, acting as the person with a personal API key: document_read (the stored Markdown, metadata and reference table resolved as the person), document_read_flattened (one Markdown text with embedded parts and includes as the person may read them; every unreadable, unknown or raced part is one neutral note), reference_search, document_create (blank, from text or from a Public/Templates template), document_write and document_validate (the editor's save and heading-id rules; validate is always a dry run) and template_fields. Rename, move, trash, restore (deleted and from history) and submit for publication accept documents through the same services and checks as their HTTP routes (owner decision 2026-10-16); review, approve, reject, request changes and withdraw of a document proposal stay with a person and are refused over MCP. Document drafting guidance in spec_guide (kind doc), the server instructions, the atlas-diagram skill and docs/managed-mcp.md; the managed API schema lists the seven tools (tool contract 1.8.0). The editor's heading-id save rules moved into a shared server module with a linear code-span finder and a 4096-character bound per heading.
+
+**Planned vs delivered:** Scope widened by owner decision 2026-10-16: besides the seven new tools, MCP renames, moves, trashes, restores and submits documents; approval decisions stay human.
+
+**Known gaps:** Browser coverage is the document walks on Chromium only (190/190 checks); the MCP tools themselves are covered by unit and PostgreSQL tests, not by a real external LLM client.; Trashing a document hides its publication; its open proposals stay submitted but cannot be decided until the document is restored. Moving a document changes its publication's audience and reviewers, as the HTTP route does.; The MCP server instructions are at 19,983 of the 20,000-character cap; the next addition needs room made first.; Follow-ups not done: submitted-kind hardening of the proposal guard; a refusal may name a tool not registered for the session; an over-budget part is fetched once before it is cut; no early ETag check before write preparation; component_replace does not check kind (already on main); lostHeadingIds is quadratic in heading count (editor only, the person's own browser).; Recorded notes below review threshold: the root text of a flattened read is not neutralized (an author can fake a part-unavailable note in their own document); included code fences get a backslash before a leading quoted [; document_validate is a read tool that runs a rolled-back write transaction.
+
+**Where the code lives:**
+
+- `server/managed/mcp/document-tools.mjs`
+- `server/managed/mcp/document-write-tools.mjs`
+- `server/managed/mcp/document-flatten-tool.mjs`
+- `server/managed/document-flatten.mjs`
+- `server/managed/document-heading-ids.mjs`
+- `server/managed/mcp/document-guide.mjs`
+- `server/managed/mcp/documents.mjs`
+- `server/managed/mcp/tools.mjs`
+
+### DG-145 — Image asset
+
+Completed 2026-10-17. Roadmap item: [DG-145](/Roadmap/completed/DG-145-image-asset/item.md).
+
+**Shipped:** Image assets (DG-145): a new document kind image (migration 030, schema 30) holds one picture with its title, alt text, caption and credit, edited as text beside the picture. A picture attached to a Markdown document is promoted from the editor side panel's image section into a chosen folder as an Image asset; the document's reference is rewritten to ws/<id>, idempotently, and only from a shared original (a private copy or draft is refused with 409). An Image asset has its own page with preview, history, publication through Review and Used in; documents draw it in the preview and the export record lists it as image parts. Hosted MCP tool contract 1.9.0 reads an Image asset's head and etag for rename, trash and history restore.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The Markdown zip and the PDF do not write an Image asset's picture yet (the export record lists it), and no browser step or PDF test exports a document that holds one: DG-155.; After a proposal with no target document is approved into Public, references stay on the Personal draft (owner decision 2026-10-17): DG-156.; Replacing an Image asset's picture is not built (owner decision 2026-10-16); no item is allocated unless the owner asks.; History previews and a proposal's Markdown preview draw ws/ images as their alt text, and after a promote the sidebar and folder lists show the new Image asset only once they next load.; history_restore of an Image asset through MCP is tested with unit fakes only; a promote refusal that reaches the dialog shows the generic conflict sentence (the button is hidden for a private copy or draft).; Image parts count toward the 2,000-part export limit (documented); a development database that applied an earlier migration 030 from DG-145's branches fails the checksum and needs pnpm dev:managed:reset --yes.; The live check (promote, caption, approval into Public, Used in, no promote on a private copy) moved to DG-123.
+
+**Where the code lives:**
+
+- `server/managed/image-asset-services.mjs`
+- `server/managed/routes/image-assets.mjs`
+- `server/managed/migrations/030-image-asset.sql`
+- `server/managed/export-record-parts.mjs`
+- `src/managed/image-asset-preview.tsx`
+- `src/managed/authoring/image-inspector.ts`
+- `scripts/integration/managed-image-promote.test.mjs`
+
+### DG-168 — Design elements in the catalog and artwork placement
+
+Completed 2026-10-18. Roadmap item: [DG-168](/Roadmap/completed/DG-168-design-elements-catalog-artwork/item.md).
+
+**Shipped:** The catalog has a Design family: nine original SVG pieces (streaks, data lines, swooshes, light and dark variants) under public/icons/design/ with metadata in catalog/design.yaml, served by the catalog API, shown on the hosted Catalog page with a preview and the directive that places each, and found by MCP catalog search. Pieces are referenced as design/<slug> and placed by the design's rules (cover, chapter openers, closing band) and by the ::decoration directive. Verified by unit tests and the hosted walk's decorated cover and Design shelf checks.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The full hosted browser walk on main b699c322 passed 1177 of 1183 checks; the 6 failures were all the end-of-run 5xx sweep answering 503 from the PostgreSQL 55P03 policy-lock timeout under load (five POST /api/v1/folders, one GET /api/v1/personal), the known issue planned as DG-152; the owner chose to retire with this gap on 2026-10-18
+
+**Where the code lives:**
+
+- `public/icons/design/`
+- `catalog/design.yaml`
+- `src/catalog/`
+
+### DG-171 — Illustration authoring skill and parametric kit
+
+Completed 2026-10-18. Roadmap item: [DG-171](/Roadmap/completed/DG-171-illustration-authoring-skill-kit/item.md).
+
+**Shipped:** The atlas-illustration skill kit (flat and isometric cameras, primitives, depth sort, contract outline renderer, audits, light and dark captures, SKILL.md workflow). Its eight ready-made drawings ship as the catalog's own Illustration Primitives folder (root before Vendors), shown on the Catalog page, explorer, sidebar tree and MCP catalog search like any root folder. Existing hosted catalogs gain the folder once at startup (migration 033 receipt, recorded in catalog history, edits kept); new tenants get it from the seed.
+
+**Planned vs delivered:** The drawings go to a new Illustration Primitives catalog folder, not the design family (owner decision 2026-10-18).
+
+**Known gaps:** The hosted walk step for the Illustration Primitives folder (illustrationPrimitivesWalk) was not run: owner decision 2026-10-18 to close out without it.
+
+**Where the code lives:**
+
+- `.claude/skills/atlas-illustration`
+- `public/icons/illustration-primitives`
+- `catalog/illustration-primitives.yaml`
+- `server/managed/illustration-primitives-catalog.mjs`
+- `server/managed/migrations/033-illustration-primitives-catalog.sql`
+
+### DG-172 — Illustration reuse references: image slots and art on tiles and nodes
+
+Completed 2026-10-18. Roadmap item: [DG-172](/Roadmap/completed/DG-172-illustration-reuse-references/item.md).
+
+**Shipped:** ::image takes label, icon, accent and highlight for the asset's declared slots. art: on marketecture tiles, architecture nodes and illustration elements draws design/<slug>, catalog/illustration-primitives/<slug> or ws/<id> inline, with the icon's supply precedence, in canvas and viewer; any other value is unknown-art.
+
+**Planned vs delivered:** Reuse of the kit's drawings goes through the catalog's Illustration Primitives folder, which art: names directly, instead of the RS-14 design family (owner decision 2026-10-18).
+
+**Known gaps:** The hosted walk step for the Illustration Primitives folder (illustrationPrimitivesWalk) was not run: owner decision 2026-10-18 to close out without it.
+
+**Where the code lives:**
+
+- `src/spec/dialect/art.ts`
+- `src/illustration/inline/art-source.ts`
+
+### DG-183 — Free-drawn animated SVG illustrations
+
+Completed 2026-10-20. Roadmap item: [DG-183](/Roadmap/completed/DG-183-free-drawn-animated-svg/item.md).
+
+**Shipped:** An illustration file holds a freely drawn SVG (root svg plus a parts map of titles and documentation per data-part); Atlas draws it on the canvas, in the viewer, the export and documents with hover part cards, its walkthrough story, declared draw-on, flowing-line and pulse motion and the drawing's own SMIL and keyframes, all at rest under reduced motion and in print; hosted saves and MCP writes refuse an unsafe drawing as a bad-svg error at its YAML position; the kit writes motion markers and wraps a build into a file; the MCP kind guide and skill teach it. Evidence: pnpm check 5654/5654, format and planning checks green at 9ec5280d; DB suite green with the MCP subtest 27/27 after the contract fix
+
+**Planned vs delivered:** Hosted diagnostic messages stay generic by contract; the bad-svg and unknown-part codes were added to the hosted contract enum so the code and the YAML line reach MCP clients; The hosted walk ran once (185/186) and stopped at an older step, the starter History panel not closing on Escape, before the new drawing checks; the owner moved that run to DG-123
+
+**Known gaps:** Draw-on is skipped for shapes whose length the browser cannot measure; pulse replaces the scene float on the same part
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/illustration/`
+- `src/nodes/illustration/`
+- `server/managed/svg-contract.mjs`
+- `server/managed/mcp/`
+- `mcp/skills/atlas/`
+
+### DG-189 — Dialog migration: editors, catalog and Explorer
+
+Completed 2026-10-25. Roadmap item: [DG-189](/Roadmap/completed/DG-189-dialog-migration-editors-catalog/item.md).
+
+**Shipped:** The remaining dialogs (catalog Edit entry with the image picker stacked over it, Delete entry, catalog folder tree, the Explorer as a footer-less frame, media, component, editor and workspace-tree dialogs) use the shared dialog shell; Publish component has the standard footer with the replacements review as a second step. Evidence: main gate --full green on 0ef28aa8; catalogScopeWalk and componentPublishWalk passed in the step-isolated full walk of 2026-10-25 20:59 UTC.
+
+**Planned vs delivered:** Owner decision 2026-10-25: the Explorer moved onto the shell through a new frame variant instead of staying an exception.
+
+**Known gaps:** None beyond the plan.
+
+**Where the code lives:**
+
+- `src/catalog/`
+- `src/explorer/`
+- `src/editor/`
+
+### DG-21 — Workspace service
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-21](../../Roadmap/completed/DG-21-workspace-service/item.md).
+
+**Shipped:** Workspace service: Vite dev middleware, workspace/ folder, autosave, versions, live reload
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-211 — MCP comment tools
+
+Completed 2026-10-26. Roadmap item: [DG-211](/Roadmap/completed/DG-211-mcp-comment-tools/item.md).
+
+**Shipped:** An assistant with a person's API key lists, reads, creates, replies to and resolves comments through seven MCP tools, acting as that person with their rights; the thread shows in the browser's Comments panel under the person's own name with no channel badge (features c59ee61e and 6a502bbd; DB suite managed-mcp-comments; walk step keysWalk 26 of 26 on 2026-10-26, its panel check reading the screen).
+
+**Planned vs delivered:** The browser proof first read the comment API from the person's page; on 2026-10-26 a screen check was added that opens the thread link and reads the Comments panel.
+
+**Known gaps:** The inbox line 'resolved by <owner>' after an assistant resolves a thread belongs to DG-210 (comment notifications, its comment-resolved event), which is still planned.
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
+
+### DG-24 — Catalog service + metadata
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-24](../../Roadmap/completed/DG-24-catalog-service/item.md).
+
+**Shipped:** Catalog service + metadata: catalog/<vendor>.yaml (MCP-filled, hand-curated), parts, merge with icon index, read-only pages
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-24-aws-fill.md (in the source repository), DG-24-azure-fill.md (in the source repository), DG-24-org-fill.md (in the source repository)
+
+### DG-240 — Deployment catalog defaults and completion test
+
+Completed 2026-11-05. Roadmap item: [DG-240](/Roadmap/completed/DG-240-deployment-catalog-defaults/item.md).
+
+**Shipped:** A catalog part may supply default artifacts (1-8 {name, version}) and replicas (1-999) that an architecture node referencing it inherits; the node's own key wins and artifacts: [] draws none; invalid part values are reported and ignored; migration 068 accepts both keys in hosted catalog metadata (b580d64b8; gate --full green at 40c2545d and --db all green at 241404a0 on 2026-11-05, walk deploymentWalk passed).
+
+**Planned vs delivered:** The editor completion test is coverage, not a fix proof: both keys were already offered before this item.
+
+**Known gaps:** Migration 068 on live Azure data belongs to DG-123 (pilot acceptance).
+
+**Where the code lives:**
+
+- `src/spec/`
+- `src/catalog/`
+- `server/managed/`
+
+### DG-299 — Catalog as its own top-level area
+
+Completed 2026-11-02. Roadmap item: [DG-299](/Roadmap/completed/DG-299-catalog-top-level-area/item.md).
+
+**Shipped:** The Catalog is its own top-level area beside Public (migration 064): the sidebar and Home open the Catalog page, the Explorer lists its vendors with entry counts, MCP workspace_tree places the Catalog root, only an own owner grant curates it, a Public catalog entry is not editable, a Catalog item stays in the Catalog when moved, and every entry keeps its id and still resolves (compatibility corpus 22/22).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live check on real data after the next release (migration 064 moves the Catalog into its own area; existing diagrams with catalog parts still open): moved to DG-123 pilot acceptance.
+
+**Where the code lives:**
+
+- `server/managed/area-slots.mjs, server/managed/catalog-services.mjs, server/managed/catalog-publisher.mjs, server/managed/catalog-documents.mjs, server/managed/migrations/064-catalog-area.sql`
+- `src/catalog/catalog-access.ts, src/catalog/use-catalog-editable.ts, src/explorer/explorer-catalog.ts, src/explorer/catalog-new-items.tsx`
+
+### DG-330 — MCP parity workflow
+
+Completed 2026-11-12. Roadmap item: [DG-330](/Roadmap/completed/DG-330-mcp-parity-workflow/item.md).
+
+**Shipped:** Every roadmap item declares its MCP disposition (mcp: field, enforced at intake, review and retirement); the contract's x-managed-mcp.exclusions accounts for every implemented operation with no tool (excluded with owner reason and date, or planned under a named item); managed-contract.test.mjs fails on a forgotten, doubled or tool-referenced operation. Contract 3.1.0 records exports, catalog curation and profile as excluded (owner 2026-11-12).
+
+**Planned vs delivered:** Guidance-test leftovers (description contract, served guide names every tool, skill version) moved to DG-333 on 2026-11-12.
+
+**Known gaps:** Proof runs (gate --full, --db all, full walk) not yet run on merged main; supervisor.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-331 — MCP finding and reference resolution
+
+Completed 2026-11-12. Roadmap item: [DG-331](/Roadmap/completed/DG-331-mcp-find-and-references/item.md).
+
+**Shipped:** Hosted MCP find facade (verbs search, parts, catalog) replaces reference_search and catalog_search, tool contract 2.0.0: Markdown body, headings and heading ids indexed as their own fields; the kind filter in the SQL candidate query with no empty page carrying a cursor; a title-only pass before the full search (find 25 statements, cap 34; body-only 27); server instructions start with find. Missing and invalid reference refusals carry the literal ref, the directive index and point to find. Proven by unit and DB tests and the hosted walk's MCP steps (keysWalk, catalogScopeWalk) on main 0de2f0870.
+
+**Planned vs delivered:** Old three-part find cursors answer invalid-cursor; the tool renames break clients that cached the old names (release note). No aliases, by owner decision 2026-11-11 (beta).
+
+**Known gaps:** 14-day live telemetry check (find p50 under 1 s, no empty page with a cursor) moved to DG-123; needs a release.; Non-blocking follow-ups: find's errors lists still name capacity-exceeded instead of read-budget and limit-reached; a second title pass could reuse about 13 statements.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-332 — MCP call cost and refusal codes
+
+Completed 2026-11-12. Roadmap item: [DG-332](/Roadmap/completed/DG-332-mcp-call-cost-and-refusals/item.md).
+
+**Shipped:** MCP calls check the API key and subject once per call and share one read transaction; read-budget, capacity-exceeded and image refusal codes with advice; folderMembers charged once per folder; read calls abort at their deadline; component_list selects by kind; statement caps in managed-mcp-call-cost.test.mjs. Folder role map cache delivered by DG-337.
+
+**Planned vs delivered:** Timed-out DB proof and one-batch component summaries moved to DG-343 (Timeouts proven).
+
+**Known gaps:** 14-day live p50 and image_create error share moved to DG-123. Proof runs on merged main: supervisor.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-334 — MCP surface shape: tool groups and facades
+
+Completed 2026-11-12. Roadmap item: [DG-334](/Roadmap/completed/DG-334-mcp-surface-groups-facades/item.md).
+
+**Shipped:** Tool groups on every registry entry, tools_enable saving the key's groups (migration 086) and the Atlas-Tool-Groups header; budgets and a cold-start test; local $defs schemas; facades with an output schema and the written facade rule checked by the contract test; find and guide offered (contract 3.0.0).
+
+**Planned vs delivered:** No deprecation calendar (owner 2026-11-11): each facade removes its family with a major bump. The story facade is built under DG-227.
+
+**Known gaps:** Live check against Claude Code and Claude Desktop moved to DG-123. Proof runs on merged main: supervisor.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-35 — Atlas MCP server
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-35](../../Roadmap/completed/DG-35-mcp-server/item.md).
+
+**Shipped:** Atlas MCP server: /mcp on the dev server — workspace, spec, compose, catalog, render tools; resources; prompts; skill
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-35-mcp-server.md (in the source repository), DG-35-proof.png (in the source repository)
+
+### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-69](../../Roadmap/completed/DG-69-catalog-update-new-entries/item.md).
+
+**Shipped:** catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-69.md (in the source repository)
+
+### DG-70 — Live view URL
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-70](../../Roadmap/completed/DG-70-live-view-url/item.md).
+
+**Shipped:** Live view URL: a chrome-less, read-only `#v/<path>` that redraws as the MCP session writes — returned by every writing tool
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-90 — Catalog entry editing and blank components
+
+Completed 2026-10-05. Roadmap item: [DG-90](/Roadmap/completed/DG-90-catalog-entry-editing/item.md).
+
+**Shipped:** A catalog entry can be edited (name, capability, description, docs, tags, aliases, checked) and deleted from its entry page and the preview drawer through PUT/DELETE /api/catalog/entry, which rewrite the vendor file with the YAML Document API so comments and order survive; the New menu starts a blank component. Merged in ccf7c0e (commit a4262eb); round-trip evidence in docs/findings/2026-10-03-ui-concept-drafting-table.md (owner round 3, points 5 and 6); pnpm check green on 5b815e9 (2121/2121 Node tests).
+
+**Planned vs delivered:** The New menu's one-step 'New component' was later folded into the shared create dialog with Component preselected (DG-91 D4), so it no longer opens untitled-component.yaml directly.
+
+**Known gaps:** Editing an entry's image, kind or layoutRole and renaming a slug stayed out of scope; the image option is tracked as a separate roadmap item.; The managed runtime has no handler of its own for the two routes; they are inventory targets only.
+
+**Where the code lives:**
+
+- `server/catalog-fs.mjs`
+- `server/workspace-plugin.mjs`
+- `src/catalog/entry-editor.tsx`
+- `src/catalog/catalog-service.ts`
+- `server/components-fs.mjs`
+
+### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
+
+Completed 2026-10-04. Roadmap item: [DG-91](/Roadmap/completed/DG-91-diagram-kind-spine/item.md).
+
+**Shipped:** Diagram kind spine: root kind key (dialect v2, read only under diagram "2"; v0/v1 byte-identical), LayoutFamily registry with the ELK path as layered, kind-aware top bar, title badge and notice, legend and export sheet, one Create dialog with illustrated kind cards, roles and kind-specific starters, and MCP diagram_create(kind, starter), spec_schema(kind), catalog_search(usableIn). Merges 5e119d5, D2, 6ac4beb, 49c3fd8+bfba2ee, da84a9f; evidence docs/findings/2026-10-04-dg91-acceptance.md (pnpm check 1322/1322, upgrade pixel-identical, create-dialog 23/23, kind-chrome 13/13).
+
+**Planned vs delivered:** Owner no-V1-impact rule: DIALECT_VERSION stays "1" and the managed engine's readable versions stay 0/1, so the internal platform reports diagram "2" files as unsupported; the Create dialog and starters write architecture as diagram "1" without kind (the mock previewed "2").; kind is read only under diagram "2"; a root kind key in a v0/v1 file stays an unknown-prop warning (compile and managed equivalence baselines prove v0/v1 unchanged).; Components are written by one exclusive createUniqueFile write instead of the components/create route, which only wrote blank text; New component… is kept as a second entry opening the Create dialog with Component preselected (RS-08 section 6).; LayoutFamily also has relayout (zone-fold relayout); layout-from-spec.ts is unchanged because it is the layered implementation; the MCP listing tool is workspace_tree (the item said diagram_list) and it hides starters/; schema/managed-api.v1.json untouched.
+
+**Known gaps:** No vocabulary, layout engine, lenses, legend or sheet ratio for any kind but architecture (DG-92 to DG-96); catalog_search usableIn is a no-op until DG-93.; Not verified: screen reader; published offline viewer for a non-architecture kind; older tests/*.mjs browser scripts (workspace-recovery, r1-demo-tour and others) resolve Playwright through the stale ../../home/package.json path and cannot run in this checkout.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/layout/families/`
+- `src/chrome/kind-chrome.ts`
+- `src/home/create-dialog.tsx`
+- `src/workspace/starters-core.ts`
+- `server/mcp/tools/`
+
+### DG-92 — Sequence diagram kind
+
+Completed 2026-10-04. Roadmap item: [DG-92](/Roadmap/completed/DG-92-sequence-kind/item.md).
+
+**Shipped:** Sequence diagram kind under diagram "2" + kind: sequence: participants, messages (sync/async/return/self/create/destroy, sugar ->, ->>, -->), nested fragments (alt with else, par with and), notes; deterministic in-house sequence layout family with activation bars, fragment padding, sheets and a geometry check; renderers with UML heads and protocol chips; drawn in canvas, live view and the offline viewer (sequence notes published); stories over messages; Full/Compact lenses, message-kind legend, per-sheet export; participant reorder under layout: manual writing only the order; Create option and four starters (blank, request-response, HTTPS handshake with TLS 1.3 PSK alt, OAuth code with PKCE); catalog protocols as kind: protocol with usableIn. Merges 3cb05e6, 33f92e0, d49f9d4, e889131, d6589ea, eeb0b23; evidence docs/findings/2026-10-04-dg92-acceptance.md (pnpm check 1515/1515; browser suites 38+29+13+4+13+23 all passing).
+
+**Planned vs delivered:** Owner decision: par operands use and (Mermaid convention), alt keeps else; published sequence files include their notes while architecture still omits notes.; Authored message positions are 1-based; notes gained after for vertical placement and participants an icon override; ws/ participant refs are dropped on publish because they supply nothing to the picture yet.; Stories draw the Full lens while a step is selected; exports with more than one sheet offer one PNG/SVG file per sheet (there is no PDF export); the Auto/Manual control shows only for kinds with their own layout family.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, touch or phone-width dragging, Alt+arrow reorder on Windows/Linux, #dev/spec-check page in a browser, drill-down or component preview of a sequence file; any text edit re-lays out the whole sequence.; catalog usableIn is stored but not filtered (DG-93); the internal platform still reports diagram "2" files as unsupported by design.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/spec/compile/compile-sequence.ts`
+- `src/layout/families/sequence.ts`
+- `src/nodes/sequence/`
+- `src/edges/message-edge.tsx`
+- `src/state/sequence-graph.ts`
+- `src/story/sequence-story.ts`
+- `workspace/starters/sequence/`
+
+### DG-93 — Marketecture kind and lane-grid layout family
+
+Completed 2026-10-05. Roadmap item: [DG-93](/Roadmap/completed/DG-93-marketecture-kind/item.md).
+
+**Shipped:** Marketecture kind under diagram "2" + kind: marketecture: nestable regions (panel, band, column, row, grid, stack, hub; direction, gap, padding, align, justify, weight, columns, chevron connector), tiles chip/tile/card/bullet with members and badges, captions, badges and arrows (straight/elbow, a -> b sugar), ids derived when omitted; in-house lane-grid layout family (bottom-up intrinsic sizes, top-down distribution, integer deterministic rects, geometry check, 16:9 sheet with a 1.5x upscale cap); renderers in canvas, live view and offline viewer; Slide/Canvas lenses, 16:9 export, theme: org selects the organization visual profile; reorder tiles and resize region weights under layout: manual (order and weights only, no free xy); nine starters (blank, stack, pillars, hub, capability map, journey and three showcases: AI foundation, platform overview, Answers/MCP ecosystem); the architecture visual lens laid out by lane-grid with lane-layout.ts removed and exact parity; Promote lens to marketecture diagram; drill-in references across kinds (navigation only, read-only &into= route, 16-hop bounded chain, none in published files) and replacement review for tiles, regions and participants; catalog usableIn facet with org-capabilities and connectivity parts, Capabilities and Connectivity roots, Use in row and tile snippets, MCP catalog_search(usableIn) and kind-filtered ref completions. Merges 447084e, 03a2aa3, 5f2b52b, 4cb41ef, d1e4ad9, 0ccb85e, 022c857, 6e22b48; evidence docs/findings/2026-10-05-dg93-acceptance.md (pnpm check 1799/1799; browser suites 63+12+23+8+23+13+38 passing, visual-lens parity 37/37 DOM digests).
+
+**Planned vs delivered:** Owner decision: the three reference pictures are not in the repository, so the showcase starters are good-looking original examples built from the RS-08 §1 descriptions rather than copies.; Owner decision: navigation-only links may point both ways; drill-ins take no part in cycle detection or depth limits, inline expansion keeps both (refines RS-08 §5).; No marketecture legend: tiles draw no categories and the organization profile forbids per-node colour.; In a region with spare room and no weights, the first resize hands that spare room to the resized pair (documented in docs/dialect-v2.md §8.9).; The visual lens keeps today's router on lane-grid rectangles (exact parity); the engine's own arrows serve authored marketecture only.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, touch or phone-width dragging and resizing, story playback or presenting with a drill-in open, drilling inside a published viewer, a 17-hop bounce in a browser (unit-tested), the #dev/spec-check page and Monaco completions for the kind in a browser.; A nested marketecture opens in the Slide lens, so a small file is drawn small; small kind starters sit at the 1.5x cap with generous empty sheet.; Pre-existing browser failures unchanged by DG-93 (lens-navigation, lens-motion, lens-recovery, layout-composition, publish-viewer) and older tests/*.mjs scripts that still resolve Playwright through a stale path are follow-ups.
+
+**Where the code lives:**
+
+- `src/layout/families/`
+- `src/spec/dialect/`
+- `src/spec/compile/compile-marketecture.ts`
+- `src/nodes/marketecture/`
+- `src/edges/mk-arrow-edge.tsx`
+- `src/state/marketecture-graph.ts`
+- `src/visual/lens-lane-grid.ts`
+- `src/visual/promote-lens.ts`
+- `src/interaction/drill-refs.ts`
+- `workspace/starters/marketecture/`
+- `catalog/parts/<org>-capabilities.yaml`
+- `catalog/parts/connectivity.yaml`
+
+### DG-94 — Process diagram kind with swimlanes
+
+Completed 2026-10-05. Roadmap item: [DG-94](/Roadmap/completed/DG-94-process-kind/item.md).
+
+**Shipped:** Process kind under diagram "2" + kind: process: lanes (persona catalog refs supply title and icon), optional phases, ten step types (start, end, task, decision, gateway exclusive/parallel, document, data, event, annotation with at, subprocess), next edges with a -> b: label sugar or map form (label, condition, default, step), direction default TB, strict lanes, positioned diagnostics; in-house swimlane-layered layout family (ELK layered ranking with model order and phase partitions, lane and phase banding with measured headers, an own orthogonal router with branch side rules, labels at the branch origin, default marks, 24 px final segments, deterministic work budget; checkProcessGeometry); renderers for every step shape, lane and phase bands, next and association edges; drawn on canvas, live view, drill-down, preview and the published viewer; lane legend; stories over next edges; export at the layout size; Create offers Process with Blank, With swimlanes, Approval and the Sales hand-off showcase; four personas (developer, data steward, executive, support engineer); drag within a lane under layout: manual writing only the step's cross-axis position; subprocess drill-in (navigation only, any kind) and inline expansion of process subprocesses (prefixed ids, host lane and phase, cycle and depth limits). Merges 3688a78, 5ad1a6d, 8211303, 91eedbc, aa832a4, 196c22e, 613af78, c436da1, 0646e9e; evidence docs/findings/2026-10-05-dg94-acceptance.md (pnpm check 2356/2356; process-activation 50/50, process-render 13/13, process-drag 24/24, process-subprocess 13/13; sales hand-off zero geometry errors and zero edge-node crossings in TB and LR).
+
+**Planned vs delivered:** Owner decision: the owner's sales hand-off picture is not in the repository, so the acceptance starter is an original sales hand-off flowchart built from the item's description.; Drag within a lane ships as dragging across the flow only: a step keeps its row and slides sideways within its lane and phase (position written relative to the cell); free placement inside the cell produced against-flow edges and overlaps in most measured drops.; Layout pass 3 is an in-house orthogonal router instead of ELK INTERACTIVE re-routing (interactive mode moved fixed nodes; the fixed algorithm routed through shapes); the DG-95 ERD family reuses the router with its own defaults.; Inline expansion places the child's steps in the host step's lane and phase with the host kept as the entry and no frame; published files keep expansions (child embedded) and drop drill-ins.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, real touch devices, story playback with motion on.; Narrow lanes give a dragged step only a small sideways range; Re-layout under Manual keeps written positions; a step dropped onto another step can get a line through its label; about 430 unrelated edge-overlap pairs across a 360-layout random sweep are reported as info, not errors.; tests/create-dialog.mjs and tests/kind-chrome.mjs expectations went stale through DG-95/DG-96 (Data model selectable; no undrawn stand-in kind left); owned by those items.
+
+**Where the code lives:**
+
+- `src/spec/dialect/normalize-process.ts`
+- `src/spec/dialect/validate-process.ts`
+- `src/spec/dialect/process-edit.ts`
+- `src/spec/compile/compile-process.ts`
+- `src/spec/compose/expand-process.ts`
+- `src/spec/flow-spec/process.ts`
+- `src/spec/flow-spec/process-layout.ts`
+- `src/layout/families/swimlane-layered.ts`
+- `src/nodes/process/`
+- `src/edges/process-edge.tsx`
+- `src/state/process-graph.ts`
+- `src/story/process-story.ts`
+- `src/layout/use-process-drag.ts`
+- `workspace/starters/process/`
+
+### DG-95 — Entity-relationship kind with organization data-model import
+
+Completed 2026-10-06. Roadmap item: [DG-95](/Roadmap/completed/DG-95-erd-kind/item.md).
+
+**Shipped:** ERD diagrams (kind: erd) draw in Atlas: schemas, entities and typed columns (pk, fk, nullable, pii), relations with crow's-foot cardinality attached to column rows, view modes (all columns, keys, names) that keep relations attached, a star-schema arrangement with the fact centred and dimensions on ring 1, organization hints (synthetic key, link table, data island, fact/dimension), renderers adapted from the brand-ui data-model block, ERD starters, and a From the organization app import that maps organization tables-and-keys into ERD text. Evidence: merges 62db365, 009e769, cb7d955, f429d98, 257184f, 8299566, 5c16576, d2fd925, 43921b1; pnpm check green on main (2497 tests, 2495 pass, 0 fail at 6efaf3f); docs/findings/2026-10-05-dg95-erd-activation/ and docs/findings/2026-10-05-dg95-erd-render/.
+
+**Planned vs delivered:** The published @elabs-ai/components-data has no entity node or relation edge, so the table node and relation edge were copied from the brand-ui copy-own data-model block with a provenance note (owner decision 2026-10-05).; Below zoom 1 crow's-foot end marks are enlarged to at least 9 px on screen, capped by the stub, so they read at fit-to-screen (orchestrator decision).
+
+**Known gaps:** Acceptance bullet 2 (Demo Banking through the vendor's MCP server) is proven on a hand-made banking sample only; the owner waived the real-model check for retirement on 2026-10-06 and it is tracked as DG-101 (created, not scheduled).; Follow-ups recorded in the DG-95 log: starters/ writability and non-atomic exclusive create in the local file service, a shared font wait for every family, one generic keep-layout helper, penalised track reservation in DG-94's router, completions inside map-form entity/column/center, and story playback over an ERD in a browser.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/layout/families/`
+- `src/nodes/erd/`
+- `src/edges/`
+- `src/state/erd-graph.ts`
+- `server/mcp/org-erd.mjs`
+- `workspace/starters/erd/`
+
+### DG-96 — Tree kind: tidy tree and radial variants
+
+Completed 2026-10-06. Roadmap item: [DG-96](/Roadmap/completed/DG-96-tree-kind/item.md).
+
+**Shipped:** Tree diagrams (kind: tree) draw in Atlas: nested nodes with title shorthand, catalog and ws/ refs, dashed labelled cross links; tidy TB/LR (d3-hierarchy) and radial variants with cross links routed clear of cards; a story step frames a whole subtree; ws/ drill-in navigates; export and offline viewer parity; Create starters Blank, Capability tree (60 nodes, LR) and Decomposition (radial); manual sibling reorder by drag or Alt+arrow with atomic, comment-preserving YAML write-back. Evidence: merges f835a08, 1a9a391, 53d1e5d, 3050dd8, acca25a, 9bd52b3, 974d218, fix 6efaf3f; pnpm check 2497 tests, 2495 pass, 0 fail on main; tests/tree-activation.mjs 32/32 in the orchestrator's own run; docs/findings/2026-10-06-dg96-tree-activation/, docs/findings/2026-10-06-dg96-tree-render/, docs/findings/2026-10-05-dg96-tree-parity/.
+
+**Planned vs delivered:** Tidy cross links use a deterministic orthogonal channel router (the layout contract's cross route became a 1+3k cubic spline) after three rounds of single-curve tuning traded card crossings against hugs, labels and speed.; The Capability tree starter opens left to right (owner decision 2026-10-06): top-down it is 6528 px wide and fits at about 12 %.; d3-hierarchy (the one new dependency) draws tidy trees after a parity test against ELK mrtree; radial uses the family's own wedge and ring placement because ELK radial overlapped.; Alt+arrow is claimed on the canvas only in edit mode on cards of the reorder kinds (tree, marketecture, sequence, process), with held repeats tracked until key-up; elsewhere it stays the browser's Back/Forward. direction-ignored is info, and the shape toggle never deletes an authored direction.
+
+**Known gaps:** The pre-existing YAML reader crash on self-referencing or exploding aliases is tracked as DG-98 (created, not scheduled); until then editor completions on valid alias-using tree files may offer ids the compile does not produce.; Not verified: touch dragging, real OS key auto-repeat, Safari and Firefox, presenting and the font-priming late re-layout in a browser.; Latent edge cases recorded in the DG-96 log: touching-card reach caps in radial routing (cards never touch today) and widget-in-card keyboard handling (no widgets live inside cards).
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/spec/compile/compile-tree.ts`
+- `src/layout/families/`
+- `src/nodes/tree/`
+- `src/edges/`
+- `src/state/tree-graph.ts`
+- `src/story/tree-story.ts`
+- `src/interaction/card-keys.ts`
+- `src/layout/use-tree-reorder.ts`
+- `workspace/starters/tree/`
+
+### DG-97 — Catalog entry images and uploaded icons
+
+Completed 2026-10-05. Roadmap item: [DG-97](/Roadmap/completed/DG-97-catalog-entry-images/item.md).
+
+**Shipped:** Any catalog entry's image can be changed from Edit entry: a picker over the whole icon library plus SVG/PNG upload (POST /api/catalog/image, stored in catalog/images/ as custom/<name>, served at /icons/custom/ behind the local guard). A shipped product's own logo can be replaced and restored; the replacement draws wherever the icon name is drawn, in the app, exports and published HTML. Merged in 060d0bd; evidence in docs/findings/2026-10-05-dg97-catalog-images.md; pnpm check green on the merge (2173/2173 Node tests), format:check, planning:check and lint:claude green.
+
+**Planned vs delivered:** An independent review found six issues before merge (original-logo preview, replacement loops, stale uploads after a hand deletion, hyphen typing, two SVG rule gaps, a 500 on a malformed URL); all fixed and retested in the browser before the merge.; The ESLint config now ignores .claude/worktrees/**, because nested agent checkouts made pnpm check fail in the main checkout.
+
+**Known gaps:** Deleting or renaming an uploaded image from the app; for now a file is removed from catalog/images/ by hand.; The managed runtime: its static icon registry and iconIndexHash do not include uploads, and POST /api/catalog/image is an inventory target only.; A static build without the dev server knows neither uploads nor replacements (custom/ names warn unknown-icon, replaced logos draw their original).
+
+**Where the code lives:**
+
+- `server/catalog-fs.mjs`
+- `server/workspace-plugin.mjs`
+- `src/catalog/catalog-merge.ts`
+- `src/catalog/image-picker.tsx`
+- `src/catalog/entry-editor.tsx`
+- `src/icons/icon-library.ts`
+- `src/icons/library-sync.ts`
+
+### DG-99 — MCP guidance for diagram kinds
+
+Completed 2026-10-05. Roadmap item: [DG-99](/Roadmap/completed/DG-99-mcp-kind-guidance/item.md).
+
+**Shipped:** The local MCP server knows the six diagram kinds: a read-only diagram_kinds tool lists each kind with its label, whether Atlas draws it today, its 'best for' line (shared with the Create dialog) and its starters; the initialize instructions and the author-diagram prompt (new optional kind argument) make a client ask first (subject, component or diagram, one or two suggested kinds with a not-drawn warning, starter, path); compose_* refuse non-architecture kinds before writing except top-level compose_set, and compose_add_flows accepts direction back; the shipped skill mcp/skills/atlas is rewritten around intake and kind choice with references/kinds.md, and mcp/README.md lists all 24 tools. Merge 58f86bf; trial merge 7f8df9b pnpm check 2223/2223, format:check and planning:check clean; mcp-guidance.test.mjs 12/12; live JSON-RPC and browser checks and two headless behaviour runs recorded in the item log.
+
+**Planned vs delivered:** The 'best for' lines moved into src/chrome/kind-chrome.ts (KIND_BEST_FOR, beside KIND_LABELS) instead of a new module under src/workspace/; the Create dialog reads them from there.; Also fixed in passing: compose_add_flows could not write direction back (flowItem now writes a <- b); schema/managed-api.v1.json inventories diagram_kinds as not offered by the hosted endpoint, with docs/managed-mcp.md and the tool count in docs/managed-platform-contract.md.
+
+**Known gaps:** Kind-specific edit tools for sequence, marketecture, process and tree (owner decision: whole-file diagram_write for now).; ERD guidance is a placeholder until DG-95 E1 lands the ERD vocabulary; the tree and erd 'not drawn yet' wording must change at their switch-on (mcp-guidance.test.mjs enforces it).; The hosted MCP server (server/managed/mcp) is unchanged and stays architecture-only.
+
+**Where the code lives:**
+
+- `server/mcp/`
+- `mcp/`
+- `src/chrome/kind-chrome.ts`

@@ -1,0 +1,2157 @@
+---
+type: "Documentation"
+title: "Managed platform"
+description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
+tags: ["documentation", "DC-08", "managed-platform"]
+timestamp: "2026-11-12T19:39:52Z"
+status: "current"
+---
+
+# Managed platform foundation — implementation record
+
+> **How to read this file (added 2026-11-07).** The status, delivered scope, evidence, and "Next implementation boundary" sections are the foundation snapshot (verified tree `d8f7593`). Their sentences stay the record of that snapshot, including "No Azure resource was provisioned and no image, release or branch was pushed." Later delivered increments record work the owner treated as live on Azure. The address users were given is in `src/settings/release-notes.ts`, release `1.261103.140001`. The host `<app-host>` is decommissioned (owner, 2026-11-07) and will not return; do not target it. This file does not name the subscription, resource group, registry, or database for the recorded host, and it does not record a checked restore. Live acceptance remains DG-123 (in the source repository).
+
+Status: first foundation tranche implemented and verified; full Internal V1 remains in progress. This is not the complete employee platform or a production deployment.
+
+The owner authorized implementation with subagents. Work is isolated on `feat/internal-v1-foundation` in `.worktrees/internal-v1`; the original shared checkout and its existing documentation edits remain intact. The prior roadmap baseline is committed separately from implementation. No Azure resource was provisioned and no image, release or branch was pushed.
+
+## Delivered scope
+
+- [Managed target contract](../../../docs/managed-platform-contract.md): versioned OpenAPI, permission/action matrix, local REST/MCP operation inventory, exact-YAML revision/concurrency/publication invariants, accepted business scenarios and accountable prerequisite gates. Target domain routes and managed session v2 are explicitly future implementations.
+- [Managed runtime and image](../../../docs/managed-server.md): separate Node HTTP entry, structured errors/request correlation, liveness versus dependency readiness, graceful shutdown and restricted static assets. Protected APIs and hosted MCP remain denied; no local filesystem service or Vite middleware is mounted.
+- Managed build and container: frozen dependencies, pinned base image, nonroot runtime, read-only execution smoke, private-content exclusions and a fresh offline viewer. An empty diagram/catalog replaces filesystem content in the managed bundle. Existing local build behavior is preserved. A managed-build marker is required at startup, emitted only after a successful managed build and invalidated before rebuilding; ordinary local output cannot accidentally be served by the managed entry point.
+- Roadmap status: DG-71 and DG-57 are in progress. Their full work-package acceptance is not claimed by this slice. Deferred V2 work remains deferred.
+
+## Evidence
+
+| Check                                        | Outcome                                                                                                                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Baseline local unit suite                    | 582 passed before implementation                                                                                                                                                          |
+| Contract checks                              | 9 semantic tests; official OpenAPI 3.1 structural validation; 53 embedded schemas and grant/proposal/reconciliation payload fixtures passed                                               |
+| Managed HTTP checks                          | 19 live HTTP/startup tests passed, including ordered request-limit errors and refusal of ordinary local build output                                                                      |
+| Packaging                                    | 5 focused tests; managed build and Docker context audit passed; all 11 final image smoke checks passed                                                                                    |
+| Local browser regression                     | Bright/Dark editing, failed-save recovery, rapid navigation, component/template phone layouts and offline exports passed in disposable data copy; no page errors or remote media requests |
+| Managed browser rendering                    | Final image: Bright/Dark desktop YAML editor and synthetic diagram, plus narrow viewport shell, passed without page exceptions/CSP failures; protected data calls correctly returned 401  |
+| Full repository check and independent review | pnpm check passed: typecheck, lint, 615 tests, production build and strict UI audit; independent task and whole-branch reviews approved                                                   |
+
+Managed browser evidence proves asset delivery only: the existing local-data UI receives expected 401 responses and shows unavailable-workspace messages. It is not a completed employee experience. Do not route employee traffic to this foundation; default readiness remains 503. Real sign-in, managed session/client adaptation and authorized data services are required first.
+
+Verified source tree: `d8f7593` (the later delivery-record commit changes documentation only). Final local image `atlas-internal-v1-test`: `sha256:586ff7b45efbe42cf9106cf2c056dea9baf197f74d35b9163f64d412f15ebf82`. All seven runtime files in the image match the committed source. Smoke containers were removed; the image is retained locally, with no registry push.
+
+Commands: `NODE_OPTIONS=--max-old-space-size=4096 pnpm check`; `pnpm image:managed`; `pnpm smoke:managed`; isolated `node tests/documentation-ui.mjs`; final image Playwright rendering/editor probe. Running `pnpm start:managed` against the actual ordinary output produced by `pnpm check` refused startup with exit 1 as intended. The final image also refused startup when its marker was removed in a disposable container.
+
+Existing build warnings about encoded SVG fragments and large chunks, plus three nonblocking UI-audit advisories, remain. No pending CI run is claimed green. Local evidence is retained in `.superpowers/sdd/2026-10-02-internal-platform-delivery-plan/`; the repeatable browser probe is under `.evidence/managed-foundation/`.
+
+The local Docker build is ARM64 evidence only. The Azure deployment target architecture, image registry/release provenance and actual cloud health remain future validation.
+
+## Next implementation boundary
+
+Continue the compatibility corpus and persistence foundation, then real Entra/session integration and folder authorization in dependency order. The current local session v1 must remain compatible while a managed client adopts session v2 and ID/revision-based APIs. Implement transactional saves and failure recovery before enabling user writes. DG-71 corporate/policy gates remain explicit; a subscription's existence does not resolve tenant/group access, region, retention or release federation.
+
+Follow the [delivery plan](../../Roadmap/plans/2026-10-02-internal-v1-delivery-plan.md) and [current roadmap](../../Roadmap/plans/current.md). PostgreSQL persistence, identity, folder administration, copies/proposals/history, release automation, Azure infrastructure, backup/restore and production acceptance remain outstanding. No claim of verified corporate authorization, recovery targets or automatic deployment is made by this record.
+
+## Where the code lives
+
+- `server/managed/`
+- `schema/managed-api.v1.json`
+- `scripts/build-managed.mjs`, `scripts/migrate-managed.mjs`, `scripts/smoke-managed-image.mjs`
+
+## Delivered increments
+
+The v1 close-out on 2026-10-10 retired DG-57, DG-60, DG-65, DG-71, DG-73, DG-75, DG-76 and DG-82; each is recorded below with its gaps. Their live Azure and organization Entra acceptance is the pilot item DG-123, and permanent purge is DG-125. DG-56, DG-72, DG-74 and DG-77 are still in progress; further completed items are recorded here with the complete-roadmap command.
+
+### DG-100 — Browser editing of managed diagrams
+
+Completed 2026-10-11. Roadmap item: [DG-100](/Roadmap/completed/DG-100-browser-editing-of-managed/item.md).
+
+**Shipped:** Hosted documents can be edited in the browser: Edit opens the YAML editor beside the live picture; each settled change autosaves as a new revision under If-Match; a conflict with another tab or person shows a banner that keeps the text and offers Compare, Keep mine and Use theirs; broken YAML in a shared diagram is not sent; Submit for approval proposes the edit. In main since 2026-10-05 and covered by every hosted browser walk since (step 3a).
+
+**Planned vs delivered:** The final owner-review milestone closed by owner decision 2026-10-11 to retire the item as built; live pilot observations moved to DG-123 (pilot acceptance).
+
+**Known gaps:** Not observed on the live Azure server with Entra sign-in; recorded under DG-123.; As observed on 2026-10-05, the review page's exact diff showed every line replaced (server exactDiff, DG-77), not caused by this item.
+
+**Where the code lives:**
+
+- `src/managed/editing/`
+
+### DG-102 — Local Docker Desktop deployment of hosted Atlas without sign-in
+
+Completed 2026-10-10. Roadmap item: [DG-102](/Roadmap/completed/DG-102-local-docker-desktop-deployment/item.md).
+
+**Shipped:** Hosted Atlas runs on Docker Desktop without sign-in as a local stack (972b94cd, 92ebdefb); a real Docker Desktop run met the acceptance; pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** A parallel 'up --build' crashed Docker Desktop; building the images one at a time is the documented fallback; The 'starts empty' and 'no git backup' decisions were reversed after delivery by DG-104 and DG-106; Since the 2026-10-10 retirement of file mode this stack is one of three hosted entry points, beside the developer run with test sign-in and Azure
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `infra/local/`
+
+### DG-103 — Catalog, starters, templates and components in hosted Atlas
+
+Completed 2026-10-10. Roadmap item: [DG-103](/Roadmap/completed/DG-103-catalog-starters-templates-and/item.md).
+
+**Shipped:** Hosted Atlas ships the release catalog, built-in catalog selections, starters and diagram format 2 in the managed engine (c7be8f1f), and a read-only catalog in the hosted sidebar and entry pages (094333c1); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** The release-only catalog was replaced on 2026-10-07 by DG-108's editable database catalog, which also mounted the catalog API routes; 'Workspace stays out of the Azure image' and 'no seeding on Azure' were overruled by DG-109 (starter content in the runtime image, 98e95428)
+
+**Known gaps:** Catalog ref suggestions in the hosted Monaco editor were never verified in a browser
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/catalog/`
+
+### DG-104 — Seed catalog and workspace content into a fresh local stack
+
+Completed 2026-10-10. Roadmap item: [DG-104](/Roadmap/completed/DG-104-seed-catalog-and-workspace/item.md).
+
+**Shipped:** A fresh local stack is seeded with catalog and workspace content (c7be8f1f); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** The seed script was replaced by the shared server/managed/starter-seed.mjs (98e95428, DG-109), and the local-only scope was overruled by DG-109's starter content on every server
+
+**Known gaps:** 'A copy of a template opens as the owner's draft' moved to DG-109 steps 1 and 3
+
+**Where the code lives:**
+
+- `server/managed/starter-seed.mjs`
+
+### DG-105 — Check for updates and approve updating the local stack from Settings
+
+Completed 2026-10-10. Roadmap item: [DG-105](/Roadmap/completed/DG-105-check-for-updates-and/item.md).
+
+**Shipped:** Settings in the local Docker stack checks GitHub for a newer stable release and updates the stack after approval, with recovery (e8932a21, docs/local-operations.md); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Closed as delivered by owner decision on 2026-10-10: after file mode was retired the owner runs hosted Atlas without Docker, so the Docker-only real run no longer gates anything
+
+**Known gaps:** The real release-to-release update and the failed-update run were never performed: no stable release tag exists (docs/findings/2026-10-08-local-operations.md); the updater refuses releases that change the database schema
+
+**Where the code lives:**
+
+- `infra/local/operations/`
+
+### DG-106 — Git backup configured in Settings with a GitHub token
+
+Completed 2026-10-10. Roadmap item: [DG-106](/Roadmap/completed/DG-106-git-backup-configured-in/item.md).
+
+**Shipped:** Settings in the local Docker stack configures a nightly git backup over HTTPS with a GitHub token, including catalog sources; a live backup commit with 42 YAML files was observed (e8932a21, docs/findings/2026-10-08-local-operations.md); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Closed as delivered by owner decision on 2026-10-10 (Docker stack is no longer the owner's daily run)
+
+**Known gaps:** The 'unchanged night without a commit' and 'changed diagram with a commit' runs were never observed; the developer run does not start the operations gateway
+
+**Where the code lives:**
+
+- `infra/local/operations/backup.mjs`
+
+### DG-107 — Hosted UI parity with local mode
+
+Completed 2026-10-10. Roadmap item: [DG-107](/Roadmap/completed/DG-107-hosted-ui-parity-with/item.md).
+
+**Shipped:** Hosted documents open in the shared document workspace with Edit/Done and the shared Create dialog (f265fe26, merge f47e44c7, 115367ac); the hosted e2e proof passed 117/117 at the time; pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Owner review moved from the Docker Desktop stack to the hosted debug run; the code was merged before that review; Local-only actions it listed as 'not offered' (Import YAML, share link, Promote lens, open component, documentation reader) were later ported by DG-111 and DG-110
+
+**Known gaps:** The remaining parity goal continues in DG-111 and DG-113
+
+**Where the code lives:**
+
+- `src/shell/document-workspace.tsx`
+- `src/state/managed-path.ts`
+
+### DG-108 — Editable database catalog in hosted Atlas
+
+Completed 2026-10-10. Roadmap item: [DG-108](/Roadmap/completed/DG-108-editable-database-catalog-in/item.md).
+
+**Shipped:** Hosted Atlas keeps an editable catalog in PostgreSQL (migration 012, server/managed/routes/catalog.mjs, 27a39fbe); the catalog is part of the git backup; pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The sidebar 'Create Templates/Components folder' action sends a root without owners and gets a 400 (logged in DG-109); needs its own fix; schema/managed-api.v1.json still marks the implemented catalog routes as target-only in the local-operation list (contract drift)
+
+**Where the code lives:**
+
+- `server/catalog-core.mjs`
+- `server/managed/routes/catalog.mjs`
+
+### DG-126 — Public area, fixed Personal folders and the in-place deployment upgrade
+
+Completed 2026-10-11. Roadmap item: [DG-126](/Roadmap/completed/DG-126-public-area-personal-folders/item.md).
+
+**Shipped:** Every tenant has one Public area with five fixed folders (Diagrams, Components, Templates, Examples, Catalog) that nobody can rename, move or delete; administrators act as its folder owners and everyone signed in reads it. Every Personal area has permanent Diagrams and Components folders, and documents left at the Personal root move into them by kind on the next visit. Shared lists only folders a person was invited to. GET /api/v1/public is in the contract. Merged into main 2026-10-11 as f3cec2c9 (schema 19).
+
+**Planned vs delivered:** The move of root-level Personal documents by kind was built with DG-127 inside ensurePersonalArea (owner decision 2026-10-11).; The in-place Docker Desktop upgrade (plan task A7) is dropped by owner decision 2026-10-11 because Atlas is live on Azure; the runbook stays in docs/local-operations.md.
+
+**Known gaps:** The owner's Docker Desktop stack was not upgraded and stays at schema 18.; Review follow-ups not built: adoption keeps a legacy root's restricted descendants unchanged; the first GET /api/v1/personal during read-only grace answers 503; folder.manage on a fixed Personal child reaches the database guard (400) instead of a policy refusal.
+
+**Where the code lives:**
+
+- `server/managed/migrations/019-areas.sql`
+- `server/managed/folder-services.mjs`
+- `server/managed/policy.mjs`
+- `src/managed/areas.ts`
+
+### DG-127 — Sidebar and Home organised by Personal, Shared and Public
+
+Completed 2026-10-11. Roadmap item: [DG-127](/Roadmap/completed/DG-127-sidebar-personal-shared-public/item.md).
+
+**Shipped:** The hosted sidebar reads Home, search, Personal, Shared with me, Public, then Reviews and Trash in a final section above the account; Recent is gone from the sidebar and the collection list. Library rows and Home read the Public and Personal fixed folders by slot, not by folder name. New diagram, Import and Promote default to Personal/Diagrams and New component to Personal/Components; only administrators see create actions inside Public. Merged into main 2026-10-11 (d3f4fe0c, baseline 45fbecb3); hosted browser walk 404 of 404.
+
+**Planned vs delivered:** A reader's create under Public is refused with 404 not-found, not the 403 the plan named, so Public's existence stays hidden for writes.; Make a copy still lands at the Personal root; the next visit moves it by kind.; The root-level move by kind for DG-126 was built here, inside ensurePersonalArea (owner decision 2026-10-11).
+
+**Known gaps:** scripts/tests/settings-browser.mjs mocks the managed API without /api/v1/public and still expects the old move legend; not updated or run.; Home's Add starter content hint still describes the folders as owned by the administrator, while they are adopted under Public; wording follow-up.
+
+**Where the code lives:**
+
+- `src/shell/rail-nav.tsx`
+- `src/managed/navigation.tsx`
+- `src/managed/library-collections.ts`
+- `src/managed/areas.ts`
+- `server/managed/folder-services.mjs`
+
+### DG-128 — Propose a new document into a Public folder through Review
+
+Completed 2026-10-11. Roadmap item: [DG-128](/Roadmap/completed/DG-128-publish-into-public-folders/item.md).
+
+**Shipped:** A person proposes a Personal diagram or component into a Public folder with Publish to Public… (File menu, folders of the matching kind only); Review and To review show the destination; an administrator's approval creates the Public document with revision 1 and publication 1 and links the Personal original to it (published_as) in one transaction, so the original's next Submit for approval goes to the Public document. Hosted MCP proposal_submit takes targetFolderId and workspace_tree reports proposal kinds. Merged into main 2026-10-11 (c6656d8c, migration 021, schema 21); hosted browser walk 472 of 472.
+
+**Planned vs delivered:** No copy origin as the plan named: the Public document is an ordinary shared document and the original carries published_as, written once.; target_folder_id has no foreign key: a proposal whose folder is gone, moved out of Public or into Public/Catalog is refused at approval with 400 and stays withdrawable by its author.; Migration 021 (schema 21), because DG-130 took 020.
+
+**Known gaps:** Catalog entries cannot be proposed into Public/Catalog until DG-129.; Folder proposals have no reconcile; a stale one is withdrawn and submitted again.
+
+**Where the code lives:**
+
+- `server/managed/migrations/021-folder-proposals.sql`
+- `server/managed/review-services.mjs`
+- `server/managed/policy.mjs`
+- `server/managed/mcp/tools.mjs`
+- `src/managed/move-dialog.tsx`
+- `src/managed/document-chrome.tsx`
+
+### DG-129 — Public and Personal catalog as governed catalog-entry documents
+
+Completed 2026-10-26. Roadmap item: [DG-129](/Roadmap/completed/DG-129-catalog-as-governed-documents/item.md).
+
+**Shipped:** Public/Catalog holds the published catalog entries and the hosted catalog tables are their projection; people create and clone catalog files in Personal/Catalog and propose them through Review; administrators write Public/Catalog directly; catalog screens and MCP tools show the Public catalog plus the caller's own entries (migration 022, built 2026-10-12, in main).
+
+**Planned vs delivered:** Accepted as built by owner decision 2026-10-26, without a new test: the last milestone (a test that publishing a diagram which uses an own unapproved catalog entry is refused, and that a reader without access sees the entry as missing) was not written. The refusal is built (review-services.mjs, dependency-unpublished); only its wording is tested.; A catalog entry never moves into or out of the Public area, and the hosted conversion runs over several administrator visits rather than in one step (recorded in the item log, 2026-10-12).
+
+**Known gaps:** No test drives the owner-decision-3 refusal end to end or the missing-entry view for a reader without access; no test reads catalog documentation in the Mine scope.
+
+**Where the code lives:**
+
+- `server/managed/`
+
+### DG-130 — Administrator invitations and user administration
+
+Completed 2026-10-11. Roadmap item: [DG-130](/Roadmap/completed/DG-130-admin-invitations/item.md).
+
+**Shipped:** Settings → Administration → Users gains Invite colleague: an administrator searches the directory, invites a colleague, copies the invitation message or sends it as an email from their own mailbox, and can cancel it. An invitation admits an enabled member of the organization tenant who is outside every eligibility group; cancelling it ends their sessions and API keys at once. Guests, disabled accounts and other tenants cannot be invited or admitted; non-administrators get 404 on every new route. Merged into main 2026-10-11 (2e91dc61, 8948be47, f184e9c3; migration 020); hosted browser walk 416 of 416 including step 23.
+
+**Planned vs delivered:** The invitation email is sent with the delegated Graph permission Mail.Send, asked on first use, superseding the original no-email decision (owner decision 2026-10-11).; Directory reads use delegated access (the requester's own token) and a browser session reuses its last directory check for up to 10 minutes (owner decisions 2026-10-11).
+
+**Known gaps:** Live Entra sign-in with an invitation and the Mail.Send consent are not proven; moved to DG-123 (pilot acceptance).; The orphaned-folders list still judges owners by stored evidence, so it can list a folder whose owner was invited again (owner decision 2026-10-11).
+
+**Where the code lives:**
+
+- `server/managed/admin-services.mjs`
+- `server/managed/routes/admin.mjs`
+- `server/managed/directory.mjs`
+- `server/managed/invitation-email.mjs`
+- `server/managed/migrations/020-invitations.sql`
+
+### DG-131 — Reference review when importing YAML
+
+Completed 2026-10-11. Roadmap item: [DG-131](/Roadmap/completed/DG-131-import-reference-review/item.md).
+
+**Shipped:** Folder menus offer Import YAML… directly under New diagram/component/template… wherever creating is allowed (every Personal folder and the Personal heading, Shared folders that allow creating, Public folders for administrators); several files at once, each its own document (a component inside a Components folder), nothing opens, and toasts give the count and the failures. Before anything is created, the browser checks every ref, protocolRef and component.catalog of every file: published ws/ references that resolve are pinned automatically, and broken ones are listed once for the whole import in one Review references dialog, where the person picks a file of the import, a catalog entry or a published diagram or component (the checker's close match pre-selected) or leaves Remove link. Picks are written at the reference's own position, every other byte unchanged, and sent with their pins. Files imported together link to each other by file name: the linked-to file is created first and the linking file pins its first revision; circular links go to the review; a file linking to a file that was refused or could not be read is not created. The File menu's Import YAML… uses the same review. Branch wp/folder-import (09ce9960, 91fead0c, 3c420724, acdb5fd4, 896c149f, 1ead6561); unit and render tests 34 of 34, pnpm check 3658 tests with 0 failures, hosted browser walk 506 of 506 including step 21f.
+
+**Planned vs delivered:** No product deviation from the item. The hosted browser walk waits for the folder menu to close before it uses the review, because automation picks files instantly and the closing menu can take focus back within about 200 ms; a person choosing files in the system dialog does not reach that.
+
+**Known gaps:** The import on the live Azure server is not proven; moved to DG-123 (pilot acceptance).; Remove link, or a catalog pick, on a missing diagram reference whose inner nodes are used by connections (web.basket -> pay) leaves the file invalid: it is refused after Import with the checker's own reason, and the review does not warn first. What Remove link should do to such connections is open.; A ref whose value sits on the line after a comment fails its file with the wrong reason (shared through a YAML anchor).; A file the browser check passes but the server refuses (catalog drift between browser and server) still shows Content failed validation.; server diagnostics are out of scope.; The review is not mounted on the published view route, which offers no import; that saving a linking document keeps its revision pin is shown by reading the save code, not by a test; the dialog was captured at 390 px and in the light theme, not in the dark theme at full width.
+
+**Where the code lives:**
+
+- `src/managed/import-yaml.ts`
+- `src/managed/import-scan.ts`
+- `src/managed/import-rewrite.ts`
+- `src/managed/import-review-model.ts`
+- `src/managed/import-review-store.ts`
+- `src/managed/import-review.tsx`
+- `src/managed/navigation.tsx`
+
+### DG-132 — Warn before a move locks people out of diagrams
+
+Completed 2026-10-27. Roadmap item: [DG-132](/Roadmap/completed/DG-132-warn-before-move-locks-out/item.md).
+
+**Shipped:** A move or a narrower folder access list that would lock readers out of diagrams using a moved part now warns with one fixed sentence and needs an 'I understand' acknowledgement (5aba652c): the move preview and a new grants preview return only locksOutDiagramUsers; the move commit and setFolderGrants decide again in their transaction and refuse with 409 conflict unless acknowledgeLockout is true; diagram_move and folder_access_set take the same flag. Groups warn when unsure. Evidence: pnpm gate --full green (stamp ef276e6a), DB managed-move-lockout 8/8 with fail proofs, walk slice lockoutWarningWalk, accessDialogWalk, folderAccessWalk, remoteMoveWalk green.
+
+**Planned vs delivered:** Coverage is decided per grant principal; since the server stores no group memberships, a group dropped by the change counts as a lockout (owner decision 2026-10-27, warn when unsure).; The refusal reuses 409 conflict with the warning sentence, no new error code; folder_access_set has no preview step and its refusal is the warning.; The lockout is not in the move preview's proof digest; the commit decides again in its own transaction.
+
+**Known gaps:** Markdown documents and image targets that embed a part are not checked (owner decision 2026-10-27: not now); follow-up DG-269.; Public-area administrators, who read Public without a grant, are not modelled as readers.
+
+**Where the code lives:**
+
+- `server/managed/move-lockout.mjs`
+- `server/managed/`
+- `src/managed/`
+
+### DG-133 — Sharing email and branded Atlas emails
+
+Completed 2026-10-14. Roadmap item: [DG-133](/Roadmap/completed/DG-133-sharing-email/item.md).
+
+**Shipped:** Sharing email: every person a saved folder share adds is emailed from the sharer's own mailbox through delegated Microsoft Graph Mail.Send, with consent asked once; groups, everyone signed in, role changes and removals get none; each person is reported emailed or not emailed; one branded renderer, bright and dark with the organization logo, for invitation and sharing emails; POST /api/v1/folders/{folderId}/grants/email in the contract with audit; hosted browser walk checks the request and notice.
+
+**Planned vs delivered:** AI clients sharing through MCP send no sharing email (owner decision 2026-10-11).
+
+**Known gaps:** Real delivery through Microsoft Graph Mail.Send and its one-time consent in the corporate tenant are live checks moved to DG-123.
+
+**Where the code lives:**
+
+- `server/managed/atlas-email.mjs`
+- `src/managed/share-email.ts`
+
+### DG-134 — One access dialog and folder co-owners inside Public
+
+Completed 2026-10-12. Roadmap item: [DG-134](/Roadmap/completed/DG-134-access-dialog-public-co-owners/item.md).
+
+**Shipped:** One fixed-size Access dialog replaces the Access and Share dialogs for Personal, Shared and Public folders: owners search colleagues by name, add them with a role, change roles and remove them; it stays read-only for people who do not own the folder. Inside Public, a person made co-owner of an ordinary folder manages that folder and everything below it (edit, approve proposals into it, create subfolders, add or remove its people) and nothing else; the Public root and its five fixed folders stay administrator-only, and only the Co-owner role can be granted inside Public.
+
+**Planned vs delivered:** Adding a person by directory ID appears only where name search is unavailable.; The owner chose to finish without a run of the whole hosted browser walk (2026-10-12); the co-owner walk passed with the other Public walks (46 of 46) before main's catalog work (DG-129) was merged in.; The sharing-email database test (DG-133) now grants a co-owner inside Public, since a contributor grant there is refused.
+
+**Known gaps:** Co-owners on the Public root and its fixed folders, contributors and groups inside Public, and owner names shown to readers are out of scope by owner decision.; The settings-browser check of the employee Access dialog cannot run: that section already fails on main with stale mocks.; Database suites after hosted MCP (db-roles, backup, local-seed, starter-content, component-source, components, shutdown) and the full hosted browser walk run once on main after all open branches merge (owner request 2026-10-12). The personal-areas and hosted MCP database suites fail on main itself after DG-129 (the new Personal Catalog folder and Public/Catalog proposal kinds are not expected by those tests).
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
+
+### DG-136 — Asset-kind spine and the Document kind
+
+Completed 2026-10-15. Roadmap item: [DG-136](/Roadmap/completed/DG-136-asset-kind-spine-document/item.md).
+
+**Shipped:** A fourth asset kind, the Markdown document (kind doc), next to diagrams. The server reads one asset-kind registry for content inspection, size limits, export, backup and folder sorting; migration 024 adds doc to the stored-kind checks (schema 24) and the contract and client guards accept it. Documents live in Personal and Public Diagrams, Public Templates and Examples and any Shared folder, and are refused in Components and Catalog. The document page shows the Markdown source beside a live safe preview, autosaves revisions and gives readers the preview only; its top bar, wording, unsaved-changes warning and proposal review are a document's. The create dialog has a Document step, history previews documents as rendered Markdown and compares them as exact text. MCP lists and reads documents and refuses every change to one until DG-144. The hosted browser proof's document walk (Step 21g) passed in full inside the full walk on main 6ee67653 (2026-10-15): 581 of 583 checks passed with no uncaught page error on any page.
+
+**Planned vs delivered:** MCP's read-only guard fails closed: a tool runs only when the read succeeds or answers not-found, so an approver who cannot read a Public first-publication draft cannot approve it through MCP while the review read reports capacity exceeded (the web app is unaffected; diagrams behave the same way).; Retired by owner decision (2026-10-15) without a fully green full walk: the two failed checks were the end-of-run 5xx sweep in the owner-transfer and invite walks, not the document walk.
+
+**Known gaps:** After typing in a document whose text has mixed line endings, the editor's single line ending is saved.; A refused shared save shows no line position, because the client error drops the server's diagnostics.; The page's use of the listed kind and the Markdown editor binding are checked against source text, not by rendering the page.; Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock, behind slow library listings or a policy change); the full walk's 5xx sweep fails on it even when the walk's retry then succeeds. Seen on POST /api/v1/folders and GET /api/v1/personal on main 6ee67653; not caused by DG-136.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-137 — Document references and follow-publication resolution
+
+Completed 2026-10-16. Roadmap item: [DG-137](/Roadmap/completed/DG-137-document-references-resolution/item.md).
+
+**Shipped:** Documents reference other assets. Directives with ws/ and catalog/ references and step, node, section and part fragments are parsed with positioned diagnostics, headings carry stable ids, and story steps gain an id key in the dialect. Migration 025 lets documents pin (pin kind doc, schema 25): the server derives a document's pins from its references on every create, save, restore and import, treats them as followed references rather than closure, and refuses approval while a part is still a draft. A follow-publication resolver answers, for a revision (live, or exactly its pins) and for a publication (live, or as approved), each embed's status: published, draft (only for someone who may author the part), restricted (identical to unknown), withdrawn, cycle, too deep or over budget; a part whose policy facts fail is a 503. Saves in the hosted diagram and document editors and MCP diagram writes give id-less story steps and headings ids that avoid the ids the head already has; in the text editor those ids join the person's undo step, and a reference to an id-less step gets the fix-it diagnostic. The document preview draws each embed as a status placeholder without showing heading ids, and a published document offers the as-approved view with the number of parts changed since approval. Evidence: full DB run 474 of 474 on e06449e2; walk Step 21i (documentReferencesWalk) passed in slice runs (118 of 118, and inside DG-138's 113 of 113); pnpm check 4243 pass, 0 fail on 7b8ce372; MCP suite 25 of 25. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Owner decision 2026-10-15: ids a save adds join the person's undo step in the text editor, and an id typed past is moved back to the end of its heading, in safe cases only.; Owner decision 2026-10-15: undo on the diagram canvas following the same rule moved to the follow-up DG-149 (canvas undo for save-time ids).; Owner decision 2026-10-15: the slice run's GET /api/v1/personal 503 policy-lock timeouts were accepted as a known gap, with no re-run before the merge to main.; A part whose policy facts fail answers 503 service-unavailable on the references routes (review finding, commit da396cd3); save-time derivation and approval still read such a part as unreadable.; 2026-10-16 fixes on main: a new save-time id never repeats one the head has (commit 623f917f), and MCP saves reserve the replaced revision's step ids (commit 7d4f59c8).; Stored reference diagnostics read back with a generic message per severity, so fix-it texts appear only in a refused save; an operator import always applies the shared-document private-draft rule (assumptions, step 3a).; Retired together with DG-140, DG-138, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; Undo on the diagram canvas still records a save's added step ids as their own step; follow-up DG-149.; A part probe spends the shared read budget, so an author who knows a part's id can tell an existing unreadable part from an unknown one by 429 versus 200 (accepted limit).; A history import locks pinned documents in two sorted batches; a resulting deadlock surfaces as the retryable transaction-retry-required.; Restore and import have no save-time read-budget hook; the shared-save refusal is tested for ref-cycle only; the test that a kept pin survives a concurrent trash may not prove its claim.; MCP refused-save diagnostics can shift by one line per added id, and MCP does not give a lost id back to its step.; A heading whose text after a moved id ends in a closing brace can leave the cursor after the id; after an undo, repeated headings and identical steps get fresh ids; typing right after a save that wrote ids starts a new undo step.; Lists and block quotes hold no directives (a documented departure from remark-directive).
+
+**Where the code lives:**
+
+- `server/managed/migrations/025-document-references.sql`
+- `server/managed/document-references.mjs`
+- `server/managed/document-pins.mjs`
+- `server/managed/document-resolution.mjs`
+- `server/managed/routes/mcp.mjs`
+- `src/spec/dialect/story-step-ids.ts`
+- `src/managed/editing/managed-editing.ts`
+- `src/managed/editing/editor-write-back.ts`
+- `src/managed/document-embeds.ts`
+- `src/managed/document-embeds-extension.tsx`
+- `src/managed/use-document-references.ts`
+- `src/managed/document-heading-ids-extension.ts`
+
+### DG-138 — Document figures, story figures and cards
+
+Completed 2026-10-16. Roadmap item: [DG-138](/Roadmap/completed/DG-138-document-figures-and-cards/item.md).
+
+**Shipped:** A document's embeds draw as figures. A diagram embed of a published, draft or withdrawn part becomes an image rendered in the browser, lazily near the viewport, one at a time and cached, with a caption and an Open in Atlas link; lens=visual draws the visual lens through a read-only visual canvas. A story step embed draws a figure cropped to the step's targets with its highlight and callouts and the rest dimmed, then the step's title and text; a story embed without a step draws every step as a chapter. Element and catalog embeds show cards, a documentation include shows the diagram's documentation as safe Markdown under the current heading, and internal blocks and embeds carry an Internal mark. Architecture nodes and zones accept audience internal or customer in the dialect; a customer figure omits internal elements with their flows, notes, callouts, step targets and emptied zones and is laid out again. A container embed overrides one source text of its part: migration 026 (revision_override_bases, schema 26) records each override's body hash, source hash and basis revision, and the references routes report sourceChanged, which the preview shows as the note 'Source changed since your override' with the text then and now. Evidence: walk Step 21j (documentFiguresWalk) 34 of 34 and the integration slice 113 of 113, no page errors; full DB run 475 of 475; pnpm check 4241 pass, 0 fail on 01457a09; a 30-figure document measured first figure median about 1.0 s and all figures median 8.8 s. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Migration renumbered from 027 to 026 on main because DG-138 reached main before DG-143; its content is unchanged.; Owner decision 2026-10-16: text in kept fields (a title, a description, a step's text) that names an internal element stays as the author wrote it in the customer view (omission, not redaction).; Step 9, a pilot presales user confirming figure fidelity and the override note's wording on a real solution design, moved to DG-123 (owner decision 2026-10-11: live-only steps move there).; The figure cost was measured in a scratch run outside the repository and recorded in the log, not asserted by a test.; Retired together with DG-140, DG-137, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; Drawing a figure stalls the main thread for 0.1 to 0.27 s once per figure (recorded, not fixed).; No screen requests customer figures yet; DG-141 applies them to exports. A customer chapter of a story the author did not write is refused once anything is removed, and component.extensionPoints is not read by the omission.; An internal list, table or quote that a closing line follows directly can draw outside its mark; closing lines of guidance and unknown outer containers show as text; inline raw HTML in documentation renders as a separate block.; The open link opens the part's current version at the pinned step number; failed part reads are not retried.; Crops of process, tree and sequence steps and of a step inside a collapsed zone are unit-tested only, not seen in a browser.; Overrides of qualified inner elements and of catalog entries are never flagged as source changed.
+
+**Where the code lives:**
+
+- `server/managed/migrations/026-document-override-bases.sql`
+- `server/managed/document-overrides.mjs`
+- `src/spec/override-source.ts`
+- `src/managed/figures/`
+- `src/visual/visual-live-canvas.tsx`
+- `src/viewer/customer-omission.ts`
+- `src/managed/document-embeds-extension.tsx`
+
+### DG-139 — Document authoring aids and attached images
+
+Completed 2026-10-16. Roadmap item: [DG-139](/Roadmap/completed/DG-139-document-authoring-aids/item.md).
+
+**Shipped:** Authors insert references without typing ids. The document source editor gains Atlas slash commands (diagram, story step, whole story, element, catalog entry, section of a document, diagram documentation, internal block and image) and an @ and [[ picker over the existing search and list reads, with fragment completion for step, section and node, inserting directives with resolved ws/ references; autosave waits while the picker is open. Resolved titles show beside ids in the source, and a restricted reference shows no title. An embed inspector in the document side panel shows the directive at the cursor with its target, lens, a step picker with thumbnails, override state and Open source; choosing a step rewrites only the step attribute and one undo reverts it. Images can be uploaded or pasted: the server sniffs the bytes and accepts PNG, JPEG, WebP and safe SVG up to 16 MiB, stages them for the document, links them to the revision from asset: image references on save, copy and restore, and serves them only to readers of that revision, proposal or publication with nosniff, a restrictive content security policy and private caching. Migration 028 (schema 28) keeps the staging records and the bytes in the database behind a byte-store interface. A sanitisation review of the preview pipeline added a hostile-document corpus test and a nesting depth limit. Evidence: walk Step 21k (documentAuthoringWalk) passed in slice o-2 (138 of 139; only the accepted policy-lock 5xx sweep failed); full DB run 549 of 549 in 54 suites; pnpm check 4467 pass, 0 fail on 87d3dd83. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Owner decisions 2026-10-15: image bytes are stored in the database behind a byte-store interface (no Blob Storage work), and the embed inspector is a section in the document side panel.; Autosave waits while the reference picker is open and saves once when it closes (orchestrator decision, finding C); explicit saves still go.; An upload now holds autosave so it cannot end in a 412 or 409 (review fix d1582eec).; Sanitisation finding F1 (deep nesting made the renderer throw) is fixed with a depth limit of 100; findings F2 to F7 are recorded, not fixed.; Image housekeeping (backup, clean-up of unlinked uploads, read limits, Cmd/Ctrl+S during an upload) moved to the follow-up DG-151.; Retired together with DG-140, DG-137, DG-138 and DG-143 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; Follow-up DG-151 (attached image housekeeping): image bytes are not in the nightly backup; uploads no document links are never cleaned up; the content request buffers the whole image with no per-person limit on concurrent reads; an explicit Cmd/Ctrl+S during an upload can still race it.; Sanitisation findings recorded, not fixed: parse cost grows faster than the text in the Markdown library (F2); HTTPS in capitals gets no new-tab rel (F3); directive attributes and unlabelled text directives never show (F4); a paragraph inside a paragraph and reference-form images draw nothing useful (F5, F6); an entity-encoded asset: address renders an image the server does not record (F7).; No per-person upload quota, no pixel-dimension cap, EXIF and GPS metadata kept; the 15-second request timeout may cut off a 16 MiB upload; SVGs that use style, foreignObject or colons in text attributes are refused.; The image scanner over-matches in indented code and HTML comments and misses an escaped exclamation mark; reference-style images and raw img tags are not linked; images of included documents are not served through the publication or proposal routes.; The autosave hold ends on Escape or blur; a pasted image does not replace a selection; accepting a completion takes two undos to remove (library filterText follow-up); the step picker is not exercised in a browser.; A GET /api/v1/public 500 seen in some slice runs is recorded, not traced.
+
+**Where the code lives:**
+
+- `server/managed/migrations/028-document-asset-uploads.sql`
+- `server/managed/asset-validation.mjs`
+- `server/managed/asset-services.mjs`
+- `server/managed/document-assets.mjs`
+- `server/managed/byte-store.mjs`
+- `server/managed/repositories/asset-uploads.mjs`
+- `server/managed/routes/assets.mjs`
+- `src/managed/authoring/`
+- `src/managed/document-asset-images-extension.tsx`
+- `src/documentation/documentation-markdown.tsx`
+- `scripts/tests/document-sanitisation-corpus.test.mjs`
+
+### DG-140 — Document kinds, front matter and templates
+
+Completed 2026-10-16. Roadmap item: [DG-140](/Roadmap/completed/DG-140-document-kinds-and-templates/item.md).
+
+**Shipped:** Documents have kinds. One server registry defines four kinds (solution design, reference architecture, product description, research) with their required front-matter fields, suggested sections with guidance and export style; the document check reports one diagnostic per missing, empty, wrongly typed or out-of-range field and per unknown kind. A solution-design template ships in the image as starter content and is seeded once as a published document in Public/Templates. The Create dialog's Document step shows a Blank card and the four kinds with illustrations; Start from lists the kind's outline and its readable templates, and Create sends the template's published text with the name filled in for {{title}} and no template link. The document page lists unfilled placeholders as fields to fill in (one undo takes back a fill alone) and shows front-matter problems on their lines; the editor preview, reading page and revision preview show a section's guidance only while that section is empty. No migration. Evidence: walk Step 21h (documentTemplateWalk) 27 of 27 in slice runs with no page errors; pnpm check 3977 pass, 0 fail on 1c0f918d; full DB run 434 of 434; image build and smoke test on 42abfd9c with the template in /app/starter-content/templates/. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Templates are offered from their published text only, so a document in Public/Templates that was never published is not listed (lead assumption, step 4a).; A template whose header cannot take the name blocks Create and says why, instead of leaving {{title}} in the text (review fix, step 4a).; The renderer extension seam built here (commit ca21ccf8) is shared with DG-137, which cherry-picked it; guidance follows the editor preview's rule on the reading page and in the revision preview too (lead assumption, step 4b).; An unclosed guidance block, or one spanning a heading, reads as ordinary content instead of hiding later sections (coordinator review fix e2461ca5).; Retired together with DG-137, DG-138, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; An unclosed guidance block in a file whose last line is three or more spaces with no final line break still reads as closed.; A paste right after a field fill staying out of the fill's undo step, and the lazy template load with its cancellation, are covered by code reading and fake-editor tests, not a browser.; Phone width and dark theme were not checked.; The client's code-fence rules duplicate DG-136's body split; parity tests hold them to the server's (accepted).; A server whose starter content is already complete, such as the live server, does not receive the template through the starter seed; the Templates folder owner adds it there. No owner review of the template's wording is recorded.; Seen outside this item: the Create dialog's default folder is the Personal root while create-target names Personal/Diagrams (DG-127).
+
+**Where the code lives:**
+
+- `server/managed/document-kinds.mjs`
+- `server/managed/document-inspection.mjs`
+- `workspace/templates/solution-design.md`
+- `scripts/build-managed.mjs`
+- `src/managed/document-kinds.ts`
+- `src/managed/document-front-matter.ts`
+- `src/managed/document-placeholders.ts`
+- `src/managed/document-guidance.ts`
+- `src/managed/document-guidance-block.tsx`
+- `src/managed/document-fields-panel.tsx`
+- `src/managed/document-create-templates.ts`
+- `src/home/document-create-start.tsx`
+- `src/home/document-kind-illustrations.tsx`
+
+### DG-141 — Branded PDF and flattened Markdown export
+
+Completed 2026-10-17. Roadmap item: [DG-141](/Roadmap/completed/DG-141-document-pdf-and-markdown-export/item.md).
+
+**Shipped:** A document exports as a branded PDF and as a flattened Markdown zip from the document page's Export menu (PDF, Markdown (zip)). The PDF is laid out in the browser by Paged.js 0.4.3 (exact pin, loaded only on export): a cover with only the fields the document's front matter has, a contents page with page numbers, running header and footer, page numbers after the cover, and 'Internal' in the footer of the internal kinds; one shared branded layout. The zip holds one .md built by DG-144's flattening with includes inlined, figures and story steps as PNG and SVG beside it, attached images, and safe names (stored zip writer with CRC-32, no new dependency). A customer-audience export drops every internal container, internal embed, internal figure element and story step, and a bundle part whose whole body is internal; a customer display always draws for the customer. A research bundle exports its parts in reading order under their titles. Before the file is handed over the browser writes an export record (POST /api/v1/documents/{documentId}/export-records, browser session, Origin and CSRF, 404 for unreadable documents and API keys, 409 when the parts changed): migration 029 extends exports with format, audience, view, publication, customer and creation time and adds export_parts with the server's own resolution of every part, immutable rows, creation-transaction sealing with a durable seal table (export_part_seals, as 002) and composite keys; the runtime gets SELECT and INSERT only and operators alone read records (no list in the app).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** No real customer PDF was saved and reviewed in Chrome or Edge; moved to DG-123 (pilot acceptance); Served notices for Paged.js and its helpers are not built; moved to DG-59 (licences listed in docs/findings/2026-10-17-pagedjs-licences.md); Step 11, image assets (DG-145 ws/ references) in exports, waits for DG-145 on main (owner decision 4: follow-up, not blocking); No front matter field names a customer logo yet; the cover draws one only when passed, and no real logo was tested; In a customer bundle export, a part whose only content is a plain include of an internal section, or only an HTML comment, still prints its title; The restricted-parts warning's focus return and its opening after the menu closes are unit-tested only; No per-person rate limit on the export-record POST (no cookie route has one); references are resolved outside the record's write transaction; The readiness seal-coverage query omits export_part_seals, docs/managed-server.md, docs/managed-storage.md and docs/managed-recovery-seals.md do not name it, and the xid-reuse test forges the xid in one cluster rather than through a real dump and restore; No MCP tool for export records and no idempotency key for the record POST
+
+**Where the code lives:**
+
+- `src/managed/document-export`
+- `src/io/zip.ts`
+- `src/io/export-menu.tsx`
+- `server/managed/export-records.mjs`
+- `server/managed/export-record-parts.mjs`
+- `server/managed/routes/export-records.mjs`
+- `server/managed/migrations/029-document-export-records.sql`
+
+### DG-142 — Seamless document and section includes
+
+Completed 2026-10-16. Roadmap item: [DG-142](/Roadmap/completed/DG-142-document-section-includes/item.md).
+
+**Shipped:** A document includes another document or one of its sections seamlessly: headings re-levelled under the heading the include stands under, the included part's figures, cards and images resolved in place for the reader, and a provenance card (source, owner, publication number or Draft, Open) on hover or keyboard focus, hidden in print. Cycles, depth past 3 and budgets show placeholders, and a missing section shows a note. The expansion module and the section rule are ready for the MCP flattened read, the Markdown export and node docs.
+
+**Planned vs delivered:** Owner decision 2026-10-16: the boundary is a line on hover; the passage reads as the document's own text and the margin line and card appear only on hover or keyboard focus.; Added after the security review: a source budget of 4,000,000 bytes of distinct included document text per resolution, so section includes cannot make one read parse many large documents.; The provenance card uses the shared library's Card, Text and ProseLink revealed by the passage's own CSS, because the library's hover card cannot be reached by Tab; no compatibility bridge was needed.
+
+**Known gaps:** Checked in Chromium only: Firefox, Safari, screen readers and high-contrast mode were not tried.
+
+**Where the code lives:**
+
+- `server/managed/document-includes.mjs`
+- `server/managed/document-resolution.mjs`
+- `src/managed/figures/document-include.tsx`
+- `src/managed/figures/include-provenance.tsx`
+
+### DG-143 — Used in, owner notifications and reader change marks
+
+Completed 2026-10-16. Roadmap item: [DG-143](/Roadmap/completed/DG-143-document-change-awareness/item.md).
+
+**Shipped:** Atlas knows where every asset is used. Migration 027 (schema 27) adds the reverse reference index reference_edges, backfilled from every live head and current publication and kept exact in the same transaction as every head or publication change, plus notification_entries and reader_marks. GET /api/v1/documents/{documentId}/used-in lists the live diagrams, components and documents whose draft, publication or both pin an asset and that the viewer may read, paged; a Used in entry in the File menu opens it for every kind, and the hover card shows it for a ws/ target. Document owners get in-app inbox entries when a part they use gets a new publication, moves to the trash, or changes text one of their overrides recorded; entries are checked again on every read, kept to 500 per person, and shown under a bell with an unread badge in the top bar, with mark read and mark all read. Nothing is emailed. Opening a document records the reader's visit (POST /api/v1/documents/{documentId}/visit); on the next visit a changed part's embed carries an Updated marker and the page lists what changed, with compare or open. Evidence: walk Step 21l passed all 19 change-awareness checks in the integration slice (144 of 147; only the accepted policy-lock 5xx sweep failed); full DB run 535 of 535; pnpm check 4290 pass, 0 fail; independent security review PASS. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Owner decision 2026-10-15: this item builds the in-app inbox only; email per change, the daily digest and their settings (step 8) moved to the follow-up DG-150.; Owner decision 2026-10-15: the inbox is a bell beside the theme switcher with a popover; no left-rail entry, full page or email settings.; Migration renumbered from 026 to 027 because DG-138 took 026 on main; a database that applied the old 026 must be reset.; Technical defaults set by the orchestrator, not owner policy: Used in is ordered by title; the as-approved view shows Updated from the live answer; the backup role has no access to notification_entries or reader_marks; the inbox fan-out cap moved to DG-150.; The live check of the bell, Used in and the Updated marker after the next release, and the reset of databases that applied the old 026, moved to DG-123 (owner decision 2026-10-11: live-only steps move there).; Retired together with DG-140, DG-137, DG-138 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; The inbox fan-out has no recipient cap and runs inside the trash transaction under the policy lock; follow-up DG-150 (change notification email, digest and inbox fan-out limit).; Used in is ordered by the source's current title, so a publication-only reader can infer the relative order of draft titles (never their text).; The as-approved view shows the Updated marker from the live answer.; Reader marks are not backed up, so after a restore every reader's next visit counts as a first visit; two concurrent first visits both answer first; a visit resolved before a concurrent publication reports the change again next time.; The default read budget stops the unread count at about 73, so the badge shows 73+ before it could reach 100.; An override source that changes from B to unreadable and back to B can notify twice; the time approval spends on the override check is not measured.; Untested: catalog-pin exclusion from the index, a possible deadlock in the retention delete under concurrent approvals, and the 503 when the directory is down.; The Updated marker was not checked in dark theme or at phone width; its placement on story, element and documentation embeds is unit-tested only.
+
+**Where the code lives:**
+
+- `server/managed/migrations/027-reference-edges.sql`
+- `server/managed/used-in-services.mjs`
+- `server/managed/notification-services.mjs`
+- `server/managed/reader-marks-services.mjs`
+- `server/managed/routes/used-in.mjs`
+- `server/managed/routes/inbox.mjs`
+- `server/managed/routes/reader-marks.mjs`
+- `src/managed/used-in.ts`
+- `src/managed/used-in-panel.tsx`
+- `src/managed/used-in-card.tsx`
+- `src/managed/inbox.ts`
+- `src/managed/inbox-button.tsx`
+- `src/managed/reader-marks.ts`
+- `src/managed/reader-marks-view.tsx`
+
+### DG-144 — Document MCP tools and drafting guidance
+
+Completed 2026-10-16. Roadmap item: [DG-144](/Roadmap/completed/DG-144-document-mcp/item.md).
+
+**Shipped:** Hosted MCP document tools, acting as the person with a personal API key: document_read (the stored Markdown, metadata and reference table resolved as the person), document_read_flattened (one Markdown text with embedded parts and includes as the person may read them; every unreadable, unknown or raced part is one neutral note), reference_search, document_create (blank, from text or from a Public/Templates template), document_write and document_validate (the editor's save and heading-id rules; validate is always a dry run) and template_fields. Rename, move, trash, restore (deleted and from history) and submit for publication accept documents through the same services and checks as their HTTP routes (owner decision 2026-10-16); review, approve, reject, request changes and withdraw of a document proposal stay with a person and are refused over MCP. Document drafting guidance in spec_guide (kind doc), the server instructions, the atlas-diagram skill and docs/managed-mcp.md; the managed API schema lists the seven tools (tool contract 1.8.0). The editor's heading-id save rules moved into a shared server module with a linear code-span finder and a 4096-character bound per heading.
+
+**Planned vs delivered:** Scope widened by owner decision 2026-10-16: besides the seven new tools, MCP renames, moves, trashes, restores and submits documents; approval decisions stay human.
+
+**Known gaps:** Browser coverage is the document walks on Chromium only (190/190 checks); the MCP tools themselves are covered by unit and PostgreSQL tests, not by a real external LLM client.; Trashing a document hides its publication; its open proposals stay submitted but cannot be decided until the document is restored. Moving a document changes its publication's audience and reviewers, as the HTTP route does.; The MCP server instructions are at 19,983 of the 20,000-character cap; the next addition needs room made first.; Follow-ups not done: submitted-kind hardening of the proposal guard; a refusal may name a tool not registered for the session; an over-budget part is fetched once before it is cut; no early ETag check before write preparation; component_replace does not check kind (already on main); lostHeadingIds is quadratic in heading count (editor only, the person's own browser).; Recorded notes below review threshold: the root text of a flattened read is not neutralized (an author can fake a part-unavailable note in their own document); included code fences get a backslash before a leading quoted [; document_validate is a read tool that runs a rolled-back write transaction.
+
+**Where the code lives:**
+
+- `server/managed/mcp/document-tools.mjs`
+- `server/managed/mcp/document-write-tools.mjs`
+- `server/managed/mcp/document-flatten-tool.mjs`
+- `server/managed/document-flatten.mjs`
+- `server/managed/document-heading-ids.mjs`
+- `server/managed/mcp/document-guide.mjs`
+- `server/managed/mcp/documents.mjs`
+- `server/managed/mcp/tools.mjs`
+
+### DG-145 — Image asset
+
+Completed 2026-10-17. Roadmap item: [DG-145](/Roadmap/completed/DG-145-image-asset/item.md).
+
+**Shipped:** Image assets (DG-145): a new document kind image (migration 030, schema 30) holds one picture with its title, alt text, caption and credit, edited as text beside the picture. A picture attached to a Markdown document is promoted from the editor side panel's image section into a chosen folder as an Image asset; the document's reference is rewritten to ws/<id>, idempotently, and only from a shared original (a private copy or draft is refused with 409). An Image asset has its own page with preview, history, publication through Review and Used in; documents draw it in the preview and the export record lists it as image parts. Hosted MCP tool contract 1.9.0 reads an Image asset's head and etag for rename, trash and history restore.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The Markdown zip and the PDF do not write an Image asset's picture yet (the export record lists it), and no browser step or PDF test exports a document that holds one: DG-155.; After a proposal with no target document is approved into Public, references stay on the Personal draft (owner decision 2026-10-17): DG-156.; Replacing an Image asset's picture is not built (owner decision 2026-10-16); no item is allocated unless the owner asks.; History previews and a proposal's Markdown preview draw ws/ images as their alt text, and after a promote the sidebar and folder lists show the new Image asset only once they next load.; history_restore of an Image asset through MCP is tested with unit fakes only; a promote refusal that reaches the dialog shows the generic conflict sentence (the button is hidden for a private copy or draft).; Image parts count toward the 2,000-part export limit (documented); a development database that applied an earlier migration 030 from DG-145's branches fails the checksum and needs pnpm dev:managed:reset --yes.; The live check (promote, caption, approval into Public, Used in, no promote on a private copy) moved to DG-123.
+
+**Where the code lives:**
+
+- `server/managed/image-asset-services.mjs`
+- `server/managed/routes/image-assets.mjs`
+- `server/managed/migrations/030-image-asset.sql`
+- `server/managed/export-record-parts.mjs`
+- `src/managed/image-asset-preview.tsx`
+- `src/managed/authoring/image-inspector.ts`
+- `scripts/integration/managed-image-promote.test.mjs`
+
+### DG-146 — OKF research bundles
+
+Completed 2026-10-16. Roadmap item: [DG-146](/Roadmap/completed/DG-146-okf-research-bundles/item.md).
+
+**Shipped:** OKF research bundles: a research document (front matter kind: research) is one document revision holding a tree of parts (::part{path=notes/...|outputs/...|sources/...} markers, each with its own front matter). Server and editor check the OKF rules (type and status per folder, title, description, tags, timestamp, Citations as warnings; a topic type or status outside the choices is a warning). The bundle is proposed and published as one unit. The bundle page shows a parts list on the right, grouped like folders, each part opening to its chapters; picking a part or chapter changes the address (#part:<path>, #part:<path>/section:<id>), and ws/ links and includes with part= open or draw one part. History and review compare use the same list, marking parts added, removed or changed, with each part's own diff and the whole-text diff. Parts exist only in research documents; in any other document a ::part line is one warning. Hosted browser walk step 21n researchBundleWalk.
+
+**Planned vs delivered:** Parts are recognised by a front-matter line kind: research (a line rule shared by server and browser), not by the parsed YAML; an unusual YAML form of the kind key does not make a research document.
+
+**Known gaps:** Presentation and canvas-only modes show no parts list, so a presented bundle cannot move between parts (no item allocated).; MCP cannot read or write one part, and the flattened MCP read does not know part markers (DG-144 area; no item allocated).; Not checked in a browser: phone width, light and dark themes, a screen reader; Chromium only.
+
+**Where the code lives:**
+
+- `server/managed/research-bundle.mjs`
+- `server/managed/document-references.mjs`
+- `src/managed/bundle-parts.ts`
+- `src/managed/bundle-parts-list.tsx`
+- `src/managed/part-diff.ts`
+
+### DG-147 — Diagram node docs linking to document sections
+
+Completed 2026-10-17. Roadmap item: [DG-147](/Roadmap/completed/DG-147-node-docs-to-document-sections/item.md).
+
+**Shipped:** A diagram node's own docs may link to a section of a hosted document (ws/<document id>#section:<heading id>, or #part:<part path>/section:<heading id> in a research document); any other ws/ docs value gets one docs-section-link warning, never an error. In the hosted app the node's card shows one Open linked section action in place of Open docs (also on a document figure's card); its dialog reads nothing until opened, then reads the document as the viewer (the head for someone who may author it, else its current publication), cuts the section with DG-146's part and section reader, keeps an internal mark, and offers Open document, which opens the document scrolled to that heading. Any failed read shows one fixed line, byte for byte the same for an unknown and an unreadable document; a section the document does not hold shows another fixed line. A published standalone HTML diagram shows nothing for a section link: the publisher writes every ws/ docs value as an empty value and the viewer build swaps the action for an adapter that draws nothing. The docs field description and generated schemas name both forms. Browser walk Step 21q covers the flow. Main 0897d9b6; orchestrator gates: pnpm check 4807/0, format, planning, build:managed, the section-link browser check, content-workflows database suite 29/29, document slice 108/108.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Edit mode, the phone's Preview tab and presenting at a section were not checked in a browser; the live check moved to DG-123.; The research-part link form is covered by component and unit tests only, not by the browser walk.; Document exports (DG-141, not on main yet) were not checked with a section link.; The viewer build's forbidden-module check was not seen stopping a build on a real leak.; In the published viewer an element node whose own docs was a section link falls back to its catalog's web link; the hosted card shows the section action instead.; The docs-section-link warning is given for zones and nodes only.
+
+**Where the code lives:**
+
+- `src/spec/dialect/docs-link.ts`
+- `src/managed/document-section-link.tsx`
+- `src/managed/section-heading-line.ts`
+- `src/viewer/create-snapshot.ts`
+- `src/viewer/adapters/document-section-link.ts`
+
+### DG-151 — Attached image housekeeping: backup export, unused uploads and read limits
+
+Completed 2026-11-05. Roadmap item: [DG-151](/Roadmap/completed/DG-151-attached-image-housekeeping/item.md).
+
+**Shipped:** The nightly backup writes every image a live document's head revision links (document-images/, manifest documentImages), image reads stream in 1 MiB chunks under a per-person limit of 4 (500 waiting, 60 s, then 429), and an explicit save waits for an image upload in flight (2ac07a602; gate --full green at 40c2545d and --db all green at 241404a0 on 2026-11-05, walk imageAssetWalk passed).
+
+**Planned vs delivered:** The unused-upload cleanup milestone was dropped by owner decision 2026-11-02: every upload is kept and the immutability triggers and runtime grants are unchanged.; Migration 069 adds exactly one column-level grant to the backup role (SELECT revision_id, asset_id ON revision_assets), owner decision 2026-11-02.
+
+**Known gaps:** The read-limit numbers (4 concurrent, 500 waiting, 60 s) are a supervisor decision the owner has not yet confirmed.; Migration 069 and the backup export on live Azure data belong to DG-123 (pilot acceptance).
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/editing/`
+- `infra/azure/sql/`
+
+### DG-153 — Resizable sidebar and the file explorer
+
+Completed 2026-10-26. Roadmap item: [DG-153](/Roadmap/completed/DG-153-sidebar-sash-and-explorer/item.md).
+
+**Shipped:** The explorer's error panel is tested: a jsdom test mounts the real browser with a failing listing and proves the reason and Try again are shown and that Try again reloads the folder; a failed next page keeps the items with a small panel whose Try again continues. Mutation proof: removing the panel's Retry, making Retry a no-op or hiding the small panel each fails the test. pnpm gate green.
+
+**Planned vs delivered:** The explorer was reworked by the owner on 2026-10-17 after the first build (centred full-size dialog, no Explorer button in the sidebar row, Show in Explorer, compact cover cards); the milestones now describe that design, which the code and walk check.
+
+**Known gaps:** The error panel is proven in a Node jsdom test, not by a hosted walk step; making a real listing fail on purpose in the walk was not attempted.
+
+**Where the code lives:**
+
+- `src/explorer/`
+
+### DG-155 — Image assets in document exports
+
+Completed 2026-10-31. Roadmap item: [DG-155](/Roadmap/completed/DG-155-image-asset-exports/item.md).
+
+**Shipped:** A document export now carries its Image asset pictures: the Markdown zip writes each readable ws/ Image asset once under images/ from the version the page draws and links every use to that file, and one the exporter may not read, withdrawn, over budget or unloadable becomes the one-line > [Part not available.] note with no id, title or alt text left; the PDF draws a readable picture and the reading page's restricted box for an unreadable one. Evidence: commit 470cb51d on main; pnpm gate --full green on tree 14d2c353 (374 s); walk --only documentExportWalk 100/100 checks on 470cb51d; DB suites managed-document-exports 16/16 and managed-image-asset 19/19.
+
+**Planned vs delivered:** The PDF already drew Image assets through the reading page's own boxes (DG-145), so no PDF code changed; walk step 21o now proves it by printing both an admin and a reader PDF, which were opened and checked by hand (green and blue pictures for the admin; green picture, 'This image is not available to you.' box for the reader).; Coordinator decision 2026-10-31: a withdrawn Image asset exports as the standard Part not available note in the zip, while the PDF draws the page's withdrawn box; written into the item and docs/managed-platform-contract.md.; Fail-without-fix: with the three export source files reverted, the 4 new unit tests fail (49/0 with the fix) and the walk fails 4 zip checks (no files or links, ws/ left, restricted id/title/alt leaked, no note) while its PDF checks pass, matching the pre-existing PDF drawing.
+
+**Known gaps:** A standalone ::image{src=...} directive outside a gallery (asset: or ws/) stays as written in the Markdown zip; gallery pictures and Markdown images are written as files. Recorded, not built.; Printed pictures fill the text width (320 px on screen); this is the existing print styling, unchanged here.; No full walk on main has run since this change; the end-of-batch walk covers it.
+
+**Where the code lives:**
+
+- `src/managed/document-export/`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-157 — Document Media folder and picture upload dialog
+
+Completed 2026-10-18. Roadmap item: [DG-157](/Roadmap/completed/DG-157-document-media-and-upload-dialog/item.md).
+
+**Shipped:** Every Markdown document has its own Media folder of pictures, with sub-folders, rename, move and delete; it appears when the document is expanded in the sidebar and is browsed in the explorer with a preview. The / Image command opens an upload dialog for several pictures at once with per-file progress and the server's own refusal sentence, a choice of sub-folder, and inserts only the pictures the person ticks at the caret. A pasted picture is still added at once, into the Media folder root, with an Adding picture notice that turns into the error if the upload fails. Pictures already in documents are filed as Picture N, a save that shows a picture deleted from Media files it again, a picture the saved text uses cannot be deleted, a copy's Media holds the pictures its text uses, and readers see only published pictures. The slash menu opens above the line when there is no room below. Server: migration 032 (schema 32) adds document_folders and document_media with routes to list, upload, create, rename, move and delete.
+
+**Planned vs delivered:** Inside a document's Media folder the explorer's column layout (DG-153) shows the list, because the column view browses library folders only (open decision for the owner).; The slash menu fix is a patch of the published editor package (patches/@elabs-ai__components-editor@6.0.0.patch) until the package fixes it at the source; an upstream report is a follow-up for the package owner.
+
+**Known gaps:** The full hosted browser walk (steps 21k, 21p and 21r) has not run on main since DG-153 merged; before that merge 21k passed 27/27, 21p 35/35 and 21r 67/67 on a scratch runner. The owner checked the feature by hand on 2026-10-18 and accepted it. On main 982746df: pnpm check, format check and the full database run (702/702) passed.
+
+**Where the code lives:**
+
+- `server/managed/migrations/032-document-media.sql`
+- `server/managed/repositories/document-media.mjs`
+- `src/explorer/media-actions.tsx`
+- `src/managed/media-store.ts`
+- `patches/@elabs-ai__components-editor@6.0.0.patch`
+
+### DG-170 — Illustration asset contract, validator and inline drawing
+
+Completed 2026-10-18. Roadmap item: [DG-170](/Roadmap/completed/DG-170-illustration-asset-contract/item.md).
+
+**Shipped:** The managed upload validator accepts the illustration contract (data-part, data-role, data-hover, data-axis, data-slot and var(--token[, fallback]) for the six tokens) and still refuses everything it refused before. docs/illustration-standard.md states the contract and design standard. A contract SVG is fetched, sanitised and drawn inline with tokens set on its own root; a plain SVG still draws through an image element; print takes the document design's palette. The hosted walk uploads a contract asset and sees it drawn with the page colours.
+
+**Planned vs delivered:** Screen tokens follow the page theme only: owner decision 2026-10-18 keeps the approved light and dark palette in every diagram style. Resolution from the style profiles was dropped (the Atlas clean profile's accents are border grey).
+
+**Known gaps:** The isolated full walk on 2026-10-18 passed every illustration check (1225 of 1231); the six failures were the known policy-lock 503 flake under load (fix planned in DG-152).
+
+**Where the code lives:**
+
+- `src/illustration/inline`
+- `server/managed/asset-validation.mjs`
+- `docs/illustration-standard.md`
+
+### DG-180 — Documents sections in Public and Personal
+
+Completed 2026-10-20. Roadmap item: [DG-180](/Roadmap/completed/DG-180-documents-sections/item.md).
+
+**Shipped:** Public and every Personal area have a permanent Documents section (migration 036, schema 36; slots public-documents and personal-documents, created for every existing area). It takes documents, pictures and diagrams and refuses components and catalog entries; new documents start in Personal/Documents; Publish to Public offers Public/Documents first for documents and pictures and last for diagrams. Evidence on wp/documents-publish at bf90da27: pnpm check (5596 unit tests pass), format:check clean, PostgreSQL suites 716 pass 0 fail, hosted browser walk 1106 of 1108 with every Documents-section check passing.
+
+**Planned vs delivered:** Documents filed at a Personal root before 036 stay where they are: migration 036 created the Documents folder for every existing area, so the DG-127 root sort never runs for it; the create dialog sends a document started from the Personal root or Personal/Diagrams to Personal/Documents instead.; The reference-index fixture (scripts/integration/managed-reference-edges.test.mjs), which runs today's services at schema 26, widens the two folder slot constraints with migration 036's own statement (bf90da27).
+
+**Known gaps:** Two hosted walk checks fail from DG-178's 2026-10-19 changes, not from this item (Design shelf snippet check, Insert menu past the window height); owner decision 2026-10-20: tracked in DG-178 and fixed before the combined release.; docs/managed-data-handling.md still has one stale 'through 022' line.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
+- `src/home/create-dialog.tsx`
+
+### DG-181 — Publish a whole folder to Public
+
+Completed 2026-10-20. Roadmap item: [DG-181](/Roadmap/completed/DG-181-publish-folder-to-public/item.md).
+
+**Shipped:** A person publishes a whole Personal folder (documents, diagrams, pictures, subfolders) to Public as a copy in one action; the Personal folder stays the draft (migration 037, schema 37). Preview lists every item and every blocker; owners of the destination publish directly, everyone else files one folder request that an administrator or destination owner approves or rejects as a whole; republishing publishes changed items as new versions. In-folder ws/ references point at the Public copies; a single document from a published folder may still be submitted alone and its approval switches references to Public copies. Routes, API schema, 7 MCP tools (contract 1.10.0), Publish folder to Public in the Home tile and sidebar folder menus, folder requests in Reviews with a review page. Evidence on wp/documents-publish: PostgreSQL suites 731 pass 0 fail at 8e533057, then the components, MCP and reference-edges suites pass again after d20ce2c1 (the only later server change); pnpm check at d20ce2c1 (5614 pass, 0 fail); hosted browser walk at 6f8eec73 1125 of 1127 with every folder publication check (step 17f) passing.
+
+**Planned vs delivered:** The component replacement review (DG-110) timed out in the walk under machine load (pages 8 to 11 s); d20ce2c1 rules out documents without an occurrence in one read before the per-document write check, pages now about 4 s; results unchanged (owner chose this quick fix 2026-10-20; the per-document policy facts load, about 27 queries each, is recorded in DG-62).; The walk's folder check first read the Public figure's draft as a non-owner, which is a 404 by contract; it now reads it through /published (127aea59).
+
+**Known gaps:** Two hosted walk checks still fail from DG-178's 2026-10-19 changes (Design shelf snippet, Insert menu past the window height); tracked in DG-178 and fixed before the combined release. The Insert menu failure ends the walk, so the steps after it did not run.; Review lists show no requester names; the reviewer list reads the newest 200 open requests before filtering, so a reviewer may miss one beyond that; lists hold at most 50 with no cursor.; No standalone test of the approve permission check on its own; pnpm image:managed and smoke:managed not run; the folder dialog and review page not inspected in both themes at phone width.
+
+**Where the code lives:**
+
+- `server/managed/folder-publication-services.mjs`
+- `server/managed/routes/folder-publications.mjs`
+- `server/managed/migrations/`
+- `src/managed/`
+- `src/spec/dialect/ws-refs.ts`
+
+### DG-183 — Free-drawn animated SVG illustrations
+
+Completed 2026-10-20. Roadmap item: [DG-183](/Roadmap/completed/DG-183-free-drawn-animated-svg/item.md).
+
+**Shipped:** An illustration file holds a freely drawn SVG (root svg plus a parts map of titles and documentation per data-part); Atlas draws it on the canvas, in the viewer, the export and documents with hover part cards, its walkthrough story, declared draw-on, flowing-line and pulse motion and the drawing's own SMIL and keyframes, all at rest under reduced motion and in print; hosted saves and MCP writes refuse an unsafe drawing as a bad-svg error at its YAML position; the kit writes motion markers and wraps a build into a file; the MCP kind guide and skill teach it. Evidence: pnpm check 5654/5654, format and planning checks green at 9ec5280d; DB suite green with the MCP subtest 27/27 after the contract fix
+
+**Planned vs delivered:** Hosted diagnostic messages stay generic by contract; the bad-svg and unknown-part codes were added to the hosted contract enum so the code and the YAML line reach MCP clients; The hosted walk ran once (185/186) and stopped at an older step, the starter History panel not closing on Escape, before the new drawing checks; the owner moved that run to DG-123
+
+**Known gaps:** Draw-on is skipped for shapes whose length the browser cannot measure; pulse replaces the scene float on the same part
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/illustration/`
+- `src/nodes/illustration/`
+- `server/managed/svg-contract.mjs`
+- `server/managed/mcp/`
+- `mcp/skills/atlas/`
+
+### DG-185 — Referenced documents read as part of the host
+
+Completed 2026-10-20. Roadmap item: [DG-185](/Roadmap/completed/DG-185-referenced-documents-read-as/item.md).
+
+**Shipped:** A whole referenced document reads as a chapter of the host: its title becomes a heading one level below where it sits (renamable or hidden with title= / heading=false, also from the reference's Edit window), its headings shift under it, it starts on a new page in the pages view and the PDF, its own page breaks still break, and its cover, contents page and a closing full-page band are left out; preview, published copy, PDF, Markdown export and the MCP flattened read agree (commits 4faa8641, 7bc64e44; pnpm check 5703 pass, 0 fail).
+
+**Planned vs delivered:** Reverses DG-142's no-title rule (owner decision 2026-10-20). The full hosted walk ran once (1138/1141): every DG-185 step passed except the Edit-window step, whose expectation of the editor card was wrong; corrected and re-run alone on a dev server at the owner's request (2026-10-20: test only the fixed parts, no full walk). The same walk exposed two unrelated failures, fixed with it: the Insert menu ran past the window bottom (now scrolls), and the Design shelf check read placement text that had moved to a hover hint.
+
+**Known gaps:** Section and part includes have no settings window. A band not marked as a full page is kept. A heading equal to the title is not repeated (an assumption, not an owner decision). The PDF and contents panel were not reviewed by eye.
+
+**Where the code lives:**
+
+- `server/managed/document-includes.mjs`
+- `src/managed/figures/`
+- `src/managed/document-export/paged-layout.ts`
+- `src/document-editor/`
+
+### DG-197 — One Access dialog with Publish and Submit steps
+
+Completed 2026-10-25. Roadmap item: [DG-197](/Roadmap/completed/DG-197-access-dialog-unification/item.md).
+
+**Shipped:** Folders, diagrams, documents and components share one Access dialog: add people with a role, a role select per row, inherited rows locked with their source and a Manage link, owner change inside the dialog, a change summary on Done with nothing written before; Publish to Public and Submit for approval are steps of it with a searchable folder picker and named reviewers. Evidence: main gate --full green on 0ef28aa8; accessDialogWalk and publishStepWalk passed in the step-isolated full walk of 2026-10-25 20:59 UTC.
+
+**Planned vs delivered:** Delivered in two branches (wp/DG-197-a dialog body, wp/DG-197-b Publish and Submit steps) merged through wp/ui-track-2.
+
+**Known gaps:** The generic reviewer line for private and Public copies has no walk check; Escape while the owner search shows results closes the whole dialog (no separate layer).
+
+**Where the code lives:**
+
+- `src/managed/`
+
+### DG-198 — Users table and invite flow
+
+Completed 2026-10-26. Roadmap item: [DG-198](/Roadmap/completed/DG-198-users-table-invite/item.md).
+
+**Shipped:** Settings › Users is a table with search, Status, Role and Directory filters, row actions (View folders owned, Change role, Suspend, Sign out and revoke keys, Hand over folders), Resend and Revoke invitation, a bulk bar, and an Invite that takes several people with a role and a preview (ca93d49e); the dev directory gains Fay Newcomer and inviteWalk invites two people and revokes both (3bfb54e6). Proof: wp/ui-walk-gaps on 46d07b4e, two fresh-database walk runs of eight steps (adminWalk, handoverWalk, folderPublishWalk, surfaceMenusWalk, detailsPanelWalk, adminTabStatesWalk, dialogShellWalk, inviteWalk), 355/355 each.
+
+**Planned vs delivered:** The browser proof landed after the table, in the walk-gaps branch.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/admin/`
+
+### DG-201 — Markdown file and folder import
+
+Completed 2026-10-27. Roadmap item: [DG-201](/Roadmap/completed/DG-201-markdown-folder-import/item.md).
+
+**Shipped:** Documents folders offer Import folder…: a dropped folder or a .zip of Markdown files (up to 1,000 files, 50 MB) is previewed as New/Updated/Unchanged/Skipped/Links to fix tiles and applied exactly as previewed (plan digest); sub-folders become Atlas folders, each content .md a document titled from front matter, first heading or file name; relative links become ws/<id> references that open in the reader; re-import updates changed documents as new revisions with receipts in the audit table; broken front matter lands as a private draft marked needs fixing; a document's title menu offers Replace from Markdown… in place of Import YAML (commit c92735dc; gate --full green, managed-markdown-import DB suite and walk step 21f2 green)
+
+**Planned vs delivered:** Owner decisions 2026-10-27: a drop area plus Choose .zip file…, no folder-picker button; on a conflict the file wins and the Atlas edit stays in history with a review flag; a trashed document is not recreated, a published one gets a new draft, a moved or renamed one is found through its receipt; no migration, no MCP tool, no new dependency
+
+**Known gaps:** The receipt lookup on the audit table has no index; adding one needs a migration (owner to decide); An update whose text is invalid fails at apply instead of becoming a draft; Links to documents that failed to import stay unresolved until the next import; Indented code blocks and multi-line links are not rewritten; No DB test for a contributor without access to a sub-folder of the target; Dragging a real folder in a browser is untested; the walk uses the .zip chooser; The import dialog is not checked at phone width or in dark mode
+
+**Where the code lives:**
+
+- `server/managed/markdown-import-services.mjs`
+- `server/managed/markdown-import-plan.mjs`
+- `server/managed/routes/markdown-imports.mjs`
+- `src/managed/import-folder-dialog.tsx`
+- `src/managed/markdown-import.ts`
+- `src/managed/replace-markdown.ts`
+
+### DG-203 — Comments core: threads, entries, participants and routes
+
+Completed 2026-10-24. Roadmap item: [DG-203](/Roadmap/completed/DG-203-comments-core/item.md).
+
+**Shipped:** Comment threads, entries and participants (migration 040), comment policy and routes, revision hook registry with element re-anchoring, limits and picture upload; DB suites green on wp/collab-1 f82db7ba.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Hosted browser proof (managed-e2e walk) not re-run on this batch: the owner skipped the walk on 2026-10-25; carried into the wave-2 handoff.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-204 — Draft lock and presence
+
+Completed 2026-10-26. Roadmap item: [DG-204](/Roadmap/completed/DG-204-draft-lock-presence/item.md).
+
+**Shipped:** One person edits a hosted diagram or document at a time: entering edit mode takes a 120-second lock kept alive every 10 seconds, other editors see who is editing and who has it open in the tab bar, can ask to take over, and the holder hands over keeping unsaved text as a draft; a save, an approval or a folder publish into a held document is refused with 409 locked naming the holder, for the browser and MCP alike. Proven by DB suite managed-locks and walk step draftLockWalk (21/21).
+
+**Planned vs delivered:** Only people who may edit see the holder and presence; a Reader of the published version sees no draft activity (owner decision 2026-10-25).; Approving a proposal or publishing a folder into a held document is also refused with 409 locked (owner decision 2026-10-25).
+
+**Known gaps:** Rename, move, trash and Media writes are not locked; only new revisions are.; The 2-minute expiry is proven by the DB suite, not in the browser; the banner in dark theme, at phone width and keyboard-only was not seen.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-205 — Asset views event with user and MCP channels
+
+Completed 2026-10-24. Roadmap item: [DG-205](/Roadmap/completed/DG-205-asset-views-channels/item.md).
+
+**Shipped:** Asset views and channels (migration 041), views and stats routes, reader-marks visit writes, embed and presentation sources, MCP read hook and asset_stats; DB suites green on wp/collab-1 f82db7ba.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Browser proof step (open, reload within a minute, views route shows one view) not run: the owner skipped the walk on 2026-10-25; carried into the wave-2 handoff.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-207 — Comments on diagrams: pins, panel and composer
+
+Completed 2026-10-26. Roadmap item: [DG-207](/Roadmap/completed/DG-207-diagram-comments/item.md).
+
+**Shipped:** Hosted diagrams carry comments: hand-drawn marks and chips on nodes, flows, zones, areas and story steps in both lenses, clusters that open the panel on their threads, a docked Comments panel (filters, Orphaned with Re-attach, on-vN pill), thread view and composer (Comment and Question, mentions, a picture), Add comment on right-click, a drag in comment mode, C and Shift+C, and a persisted toggle. Proven by walk steps diagramCommentsWalk and diagramCommentMarksWalk (commit 75bc4fd3).
+
+**Planned vs delivered:** Numbered pins were replaced by hand-drawn marks in author inks (owner decision 2026-10-24), so the amber token question no longer applies.; Comment mode also opens the composer from a drag on the sheet; an area can still be marked through the right-click menu.
+
+**Known gaps:** Comment surfaces in presentation mode, catalog and image views stay with DG-218; the panel is not drawn while presenting.
+
+**Where the code lives:**
+
+- `src/comments/`
+- `src/managed/document-view.tsx`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-208 — Comments on documents: text, block, chart and embed anchors
+
+Completed 2026-10-27. Roadmap item: [DG-208](/Roadmap/completed/DG-208-document-comments/item.md).
+
+**Shipped:** Markdown documents take comments on text ranges, blocks and sections, chart parts and embedded figures, with marks and margin chips in the editor and the read view, server re-anchoring on every write (block fallback with old quote, orphaned with Re-attach, restore re-anchors), byte-identical saved Markdown, on-vN pills and MCP document anchors (5d6adff7; gate --full and gate --db green, walk documentCommentsWalk + documentCommentsReaderWalk 125/125 both themes)
+
+**Planned vs delivered:** Owner round-3 decisions 10-15: Cmd/Ctrl+Alt+M kept with its three clashes documented in docs/keyboard.md; split view shows chips in the result; the read view offers Comment on right-click and shows figure threads in View mode; placement comments mark the whole section; marks in the remaining views moved to DG-271
+
+**Known gaps:** Two charts with the same name in one document share comment identity: DG-268; Comment marks in the remaining views (history, compare, published pages): DG-271; An inline include with no selection gets no right-click comment menu; Decorations and page breaks have no comment target; Menu key and Shift+F10 do not open the comment menu in the read view; An embed inside an included text gets a block target only; At 1100 px with the comments panel open no margin chips are drawn, only marks, which still open their threads
+
+**Where the code lives:**
+
+- `src/comments/`
+- `server/managed/comment-anchors-document.mjs`
+- `src/document-editor/engine/comment-marks.ts`
+
+### DG-209 — Suggest a change: comment patches with Accept and Reject
+
+Completed 2026-10-27. Roadmap item: [DG-209](/Roadmap/completed/DG-209-comment-suggestions/item.md).
+
+**Shipped:** Documents take suggested changes: a reader picks Suggest a change in the composer or the right-click menu on plain words, the text shows the old words struck with the new ones written above, and the owner accepts (a new revision 'Accepted suggestion by <name>', 409 suggestion-stale or locked when it cannot apply) or anyone who may resolve rejects with a note. Commits 7e91dc4d and 454e0a54; pnpm gate --full green on 454e0a54; walk step documentSuggestionsWalk 48/48 light and dark; DB suite managed-comment-suggestions green with the first commit.
+
+**Planned vs delivered:** Accept and reject live in the existing comment services and routes, not new suggestion files; the in-text marks reuse the shared hand-drawn mark layer (mark kind strike) rather than a new suggestion-marks.ts; Suggest is offered only on plain words (owner decision 2026-10-27), and the author may withdraw a suggestion with Reject.
+
+**Known gaps:** Diagrams have no Suggest mode (owner decision 2026-10-24, later item); MCP comment tools stay Comment and Question.; Found while building the DG-218 proof (walk step 38, parked on wp/DG-218-proof fd9aa301): a reader who opens an inbox link to a resolved thread does not see the Comments panel open with the reply; not fixed here.
+
+**Where the code lives:**
+
+- `src/comments/`
+- `server/managed/`
+
+### DG-210 — Comment and collaboration notifications
+
+Completed 2026-10-26. Roadmap item: [DG-210](/Roadmap/completed/DG-210-comment-notifications/item.md).
+
+**Shipped:** Comment, reply, mention, resolve and reopen, take-over and review notifications reach the inbox after commit, grouped by document and linking to the thread or review; Watch and Mute in the File menu and in the tree's and explorer's item menus; Settings, Personal, Notifications switches per event kind (migration 045; DB suite managed-comment-notifications 16/16; walk notificationsWalk 38/38 light and dark).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Email (immediate mention emails and the daily digest) waits for DG-150 by owner decision 2026-10-26; that milestone stays open.; A library entry's tree row still has no menu, so Watch for it is in the File menu and the explorer.
+
+**Where the code lives:**
+
+- `server/managed/notification-services.mjs`
+- `src/managed/document-watch.ts`
+- `src/managed/inbox.ts`
+- `src/settings/notifications-section.tsx`
+
+### DG-212 — History server: revision kind, digest and compare endpoints
+
+Completed 2026-10-24. Roadmap item: [DG-212](/Roadmap/completed/DG-212-history-digest-compare-server/item.md).
+
+**Shipped:** Revision kind and digest (migration 042) with backfill, history paging, filters, search, summary edit and compare routes; works on older schemas; DB suites green on wp/collab-1 f82db7ba.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Hosted browser proof (managed-e2e walk) not re-run on this batch: the owner skipped the walk on 2026-10-25; carried into the wave-2 handoff.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-213 — History panel as a release timeline
+
+Completed 2026-10-27. Roadmap item: [DG-213](/Roadmap/completed/DG-213-history-release-timeline/item.md).
+
+**Shipped:** The hosted History panel is a release timeline (commit 49ecd40b): day headers, autosaves collapsed into sessions with author and time span, status dots, digest chips, Published-as markers, resolved and orphaned thread counts, inline summary editing for the revision's author, the document owner or a folder owner (additive author and canEditSummary on history entries, one rule shared with the edit route), server-side filters and search, Load older 50 per page with Retry when the list changed, Copy link (#history=<id>), a compare bar opening the DG-214 compare review, Compare with previous, arrow-key and Enter navigation, &section= heading links and reader version links. Evidence: pnpm gate --full green on 49ecd40b (stamped); gate --db green (13 touched suites) on 37bb3fba; walk slice historyWalk, historyTimelineWalk, researchBundleWalk, detailsPanelWalk 131/131 on f940ac32; span check fail proof (mutated label fails historyWalk).
+
+**Planned vs delivered:** Server addition approved by the supervisor under the owner's overnight rule (2026-10-27 01:25, owner reviews): optional author and canEditSummary on history entries; no existing field or route changed.; historyWalk now waits for each page's history response before checking Retry (no assertion loosened) and its group-header check requires the shown span to equal the span computed from the group's own rows.
+
+**Known gaps:** Part compare dropped from History per owner decision 2026-10-26; part-by-part compare stays in proposal review and source update.; OPEN owner question, not decided: the tenant-wide policy epoch refuses every open history cursor on any document create or sign-in, so the panel shows The list changed and Retry recovers; whether a new item narrows the epoch and whether it holds the release is the owner's call (item Known limits).; The final full walk on merged main still has to cover historyWalk and historyTimelineWalk after DG-218's picture-comments wrapper around the document view.
+
+**Where the code lives:**
+
+- `src/history/`
+- `src/managed/history-panel.tsx`
+- `server/managed/history-services.mjs`
+
+### DG-214 — Compare review: tiles, Visual, Structured and Text
+
+Completed 2026-10-26. Roadmap item: [DG-214](/Roadmap/completed/DG-214-compare-review/item.md).
+
+**Shipped:** A compare review dialog on the xl shell compares two revisions with summary tiles and Visual, Structured and Text tabs (hunks, word highlights, folded context), J and K stepping, a shareable compare link, swap and Restore; documents open on Text (fec093f2 merged-main walk incl. compareReviewWalk green; 999eba7d)
+
+**Planned vs delivered:** Squashed with DG-205 and DG-212 as one commit (999eba7d) at the orchestrating session's request instead of one commit per item.
+
+**Known gaps:** The Versions tab's Compare selected still opens the old inline compare, which says 'no structural comparison' for Markdown; DG-213 replaces it with this review from its compare bar (its acceptance: Compare opens the compare review).; Keyboard-only use beyond J, K and Escape was not walked.
+
+**Where the code lives:**
+
+- `src/managed/`
+
+### DG-215 — Reviews modal
+
+Completed 2026-10-27. Roadmap item: [DG-215](/Roadmap/completed/DG-215-reviews-modal/item.md).
+
+**Shipped:** Reviews is one modal over the current page (c6218cb5): filters To review, Mine and Done with search, a proposal as a release entry with digest tiles, open-thread count, the publication's audience line and one compare review per document, a Decision block over the existing routes and confirmations, folder publications in the same list; the old Reviews, proposal and folder-publication addresses open the modal and their page bodies are deleted. A nested confirmation (decision, compare Restore) takes its own Escape. Evidence: pnpm gate --full green (stamp 1123e393), walk slice green, decision-escape 5/5 with fail proof.
+
+**Planned vs delivered:** The old addresses #m/reviews, #m/review/<id> and #m/folder-review/<id> are kept and open the modal; no new address. The decision is a choice of radios plus the existing confirmation dialogs.; Nested-dialog Escape handled by a window-capture listener (useNestedDialogEscape) because of a Radix DismissableLayer race; a walk wait was not accepted as the fix.
+
+**Known gaps:** The open-thread count is shown but not stored with the decision (no new server field).; Done lists proposals only; decided folder publications have no list. Folder publications have no threads column and one decision for the whole folder.; Search reads every page of the current filter only. No 2nd-submission line (server does not link resubmissions).; Add comment needs named changed elements: Markdown block anchors wait for DG-208; a copied document offers none.; List and entry retry and error states are covered by unit and render tests only, not by a walk step.
+
+**Where the code lives:**
+
+- `src/reviews/`
+- `src/managed/`
+- `src/history/compare/`
+- `src/shell/layer-stack.ts`
+
+### DG-216 — Comment search
+
+Completed 2026-10-26. Roadmap item: [DG-216](/Roadmap/completed/DG-216-comment-search/item.md).
+
+**Shipped:** Workspace search and the command palette find comment text: the first page of a search with words returns up to 20 readable comment threads (newest first, every word contained), shown as Comment results that open the thread; migration 046 adds the trigram index (commit 003d4c69; gate --full green, gate --db 83 of 84 suites with managed-store passing 22/22 on rerun, walk steps paletteWalk and commentSearchWalk green).
+
+**Planned vs delivered:** The comment side runs on its own read connection in parallel with the document search (2 of 10 pool connections per first-page search), with a 2 s statement and 1 s lock timeout and a 250 ms cap past the document results, degrading to no comment hits with a logged comment-search-degraded line (owner decision 2026-10-26, option A).; The 10% response-time criterion is not met: +~9 ms (~40%) on first pages with words, accepted by the owner on 2026-10-26 (median of 20 at load 15.4: 21.9 ms without comments, 31.1 ms with them; p95 24.9 and 35.3 ms).; Matching is a substring match on lower-cased text through a trigram index, without accent folding.
+
+**Known gaps:** Comment hits come with the first page only; later pages carry documents alone.; MCP search does not return comments.; No idle timing: the machine stayed at a load of about 15 throughout, so only loaded numbers exist.
+
+**Where the code lives:**
+
+- `server/managed/comment-search.mjs`
+- `server/managed/read-services.mjs`
+- `src/shell/command-palette.tsx`
+- `src/managed/full-text-search.ts`
+
+### DG-217 — Collaboration statistics
+
+Completed 2026-10-27. Roadmap item: [DG-217](/Roadmap/completed/DG-217-collaboration-statistics/item.md).
+
+**Shipped:** Collaboration statistics (9badf517): migration 053 (schema 53) adds daily per-channel rollups filled by a nightly and on-demand job (server/managed/daily-jobs.mjs, stats-rollup.mjs); routes documents/{id}/activity, me/activity, admin/statistics (administrators only) with format=csv and a batched stats/views; the Details panel Activity tab (stacked sparkline, All/Users/MCP, readers list for owners only), Settings > Activity, Administration > Statistics, and 30-day view counts on Home cards and Explorer items fetched in one request per screen. Owner views on their own drafts are never counted. Evidence: pnpm gate and pnpm gate --full green on the final tree; DB suites managed-store, managed-stats-rollup, managed-asset-views, managed-projects-migration, managed-projects, managed-administration, managed-db-roles, managed-backup green; walk step statsWalk 34/34 (light and dark) against dev-managed --ephemeral.
+
+**Planned vs delivered:** The Home view count sits on the managed Home cards (src/managed/managed-home.tsx), not in src/home/recent-card.tsx as the item listed.; The screens' Download CSV buttons build the file in the browser from the same rows they draw; the routes' format=csv answer exists as well for API clients.; The Azure grants for the four new tables (infra/azure/sql/20-runtime-grants.sql, 30-backup-role.sql) take effect at the next deploy; no Azure change was made.; Built while the owner was away under the owner's overnight rule of 2026-10-27; the supervising session decided open design questions and logged them.
+
+**Known gaps:** Statistics retention or deletion screens, as the item scoped out.
+
+**Where the code lives:**
+
+- `src/stats/`
+- `server/managed/stats-rollup.mjs`
+- `server/managed/routes/stats.mjs`
+- `server/managed/daily-jobs.mjs`
+
+### DG-219 — Untangle core-to-UI imports so a change reaches fewer unit tests
+
+Completed 2026-10-28. Roadmap item: [DG-219](/Roadmap/completed/DG-219-untangle-core-ui-imports/item.md).
+
+**Shipped:** Core modules (undo history, layout bridge, catalog and style services, compile registry) no longer import shell, pane, workspace or edge UI modules; a ratchet test lists the 29 remaining core-to-UI imports and bounds the largest import cycle at 36 files (commit 3a5b6e1f).
+
+**Planned vs delivered:** Milestone 2 shipped as the owner's ratchet (exact list of today's 29 other imports, cycle bound 36 with no margin) instead of a clean sweep (owner decisions 2026-10-27).; Re-measured 2026-10-27 on 570 unit tests after the gate selection fix 1d5666ac: 144.1 to 122.0 tests per change, 9.1% to 8.5% of changes past 60%, largest cycle 171 to 36 files.; Final proof on merged main eb44ce23: gate --full stamped (also on f1aa281e and c62debd3), DB all green, isolated full hosted walk 3247/3256 with all 9 sequence-failing steps passing alone.
+
+**Known gaps:** The 29 listed core-to-UI imports remain; the ratchet only stops new ones.
+
+**Where the code lives:**
+
+- `src/state/`
+- `src/layout/`
+- `src/interaction/`
+- `src/spec/compile/`
+
+### DG-220 — MCP public_get test timeout
+
+Completed 2026-10-26. Roadmap item: [DG-220](/Roadmap/completed/DG-220-mcp-public-get-test-timeout/item.md).
+
+**Shipped:** An administrator's first Public read converts catalog files for at most 4 seconds; later visits convert the rest, so public_get stays well inside the 11-second MCP call budget (b0931633; DB suites on fec093f2: managed-mcp 27/27).
+
+**Planned vs delivered:** The three solo timing runs are recorded only in the item; in the full DB run listing-cost and navigation-cost failed on a stale engine and passed when run alone.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/catalog-publisher.mjs`
+- `server/managed/composition.mjs`
+- `scripts/integration/hosted-catalog-routes.test.mjs`
+
+### DG-221 — Registry entry, source grammar, compiler and validator
+
+Completed 2026-10-24. Roadmap item: [DG-221](/Roadmap/completed/DG-221-registry-entry-source-grammar/item.md).
+
+**Shipped:** Presentation source grammar and pure compiler shared by server and client: slide splitter and header parser, ::slot, :::box, ::notes, ==key phrase==, reveal/only/{.fragment}, visibility flags, generated ids on save (idempotent); typed primitive vocabulary with parent rules and budgets; custom-HTML sanitizer with every removal a diagnostic; brand rules L-106, L-108..L-110 and reference rules L-301..L-303 through an injected resolver; the expected.json fixture runner is part of pnpm gate and every fixture in tests/fixtures/presentations/ passes. Asset kinds presentation and presentation-template in the server and client registries, migration 039 widening the stored-kind checks, the stored-kind enums in schema/managed-api.v1.json, MCP tool contract 1.11.0: every diagram and Markdown tool refuses a presentation naming presentation_write and a template as changed in Atlas; a person decides their proposals; operator import refuses presentations/ and presentation-templates/ as not-a-document. Inspection keeps both kinds unvalidated until DG-222 supplies the template contract.
+
+**Planned vs delivered:** Owner decision 2026-10-24: the measured fixtures L-201, L-202, L-203 (and the measured L-107) need the rendered DOM; the runner checks their static stage and lists them as pending; DG-223 owns the measured stage (milestone added there).; Owner decision 2026-10-24: the pilot deck's real text wins over the template contract's budgets (card title 48, comparison sides 32, highlight 72), with role-named tones and two contrast pairs adjusted; the template contract carries the amendment.; The fixtures settle two contract wordings: the template is named corporate (not org-corporate) and an unknown slot is L-003. The kind id is presentation-template (hyphen, as the item, concept and every kind id); the MCP contract's presentation_template underscore is for DG-222/DG-227 to correct.
+
+**Known gaps:** Not run on the merged result: pnpm gate --db all and the hosted browser walk (machine load average 120-210 from parallel sessions). The implementer's --db run passed 28 suites including migration 039; managed-mcp timed out on public_get on base code too, so its new proposal-kind assertions have not run on PostgreSQL. DG-222's end-of-item walk covers both.
+
+**Where the code lives:**
+
+- `server/managed/presentation-source.mjs`
+- `server/managed/presentation-html.mjs`
+- `server/managed/presentation-compile.mjs`
+- `server/managed/asset-kinds.mjs`
+- `server/managed/migrations/039-presentation-kinds.sql`
+- `scripts/tests/presentation-fixtures.test.mjs`
+
+### DG-222 — Brand template asset, manifest, class vocabulary and `.potx` importer
+
+Completed 2026-10-25. Roadmap item: [DG-222](/Roadmap/completed/DG-222-brand-template-asset-manifest/item.md).
+
+**Shipped:** Brand templates are a document kind (presentation-template): one YAML document whose versioned manifest derives the compiler contract (deep-equal to the test contract), a layered stylesheet stack with a fixed class vocabulary, recolourable inlined icons, and the corporate 1.0.0 template seeded as starter content. Approval enforces semver rules under a lock on the template name and returns a migration report for a major step. Administrators import a .potx master into the catalog design section within fixed bounds. The template's page shows every layout, surface and primitive in a sandboxed frame; a contract route serves the derived contract.
+
+**Planned vs delivered:** The template write tool over MCP stays with DG-227; MCP refuses template writes.
+
+**Known gaps:** Owner screenshot review of the corporate template's preview page moved to DG-123.
+
+**Where the code lives:**
+
+- `server/managed/presentation-templates.mjs`
+- `server/managed/presentation-render.mjs`
+- `src/managed/template-preview.tsx`
+
+### DG-238 — Comment reader anchors follow publication
+
+Completed 2026-10-27. Roadmap item: [DG-238](/Roadmap/completed/DG-238-comment-reader-anchors-follow-publication/item.md).
+
+**Shipped:** Each approved publication moves a comment thread's reader copy to the thread's current anchor when the published revision contains it, in the same transaction as the publication insert (both insert sites through insertPublication and followPublicationAnchors); readers never see a draft-only anchor, and a reader copy already at the current anchor is untouched (commit 00dbf3da; managed-comments 1/1, fail-without-fix 0/1; gate --db 45 suites green; walk slice 108/108; gate --full green).
+
+**Planned vs delivered:** Supervisor decision 2026-10-27 06:55 under the owner's overnight rule: the moved reader copy gets an empty label, not the editor's label as milestone 2 first said, because the contract guarantees no draft-only label reaches a reader; a rect reader copy never moves on publish, matching the draft-access re-attach rule. Both logged for owner review.
+
+**Known gaps:** A rect anchor's reader copy does not follow publication (by decision), so readers keep such a thread at its last published rect; a reader copy that does move shows no anchor label.
+
+**Where the code lives:**
+
+- `server/managed/comment-anchors.mjs`
+- `server/managed/repositories/comments.mjs`
+- `server/managed/review-services.mjs`
+
+### DG-245 — Search and navigation stay fast at any size
+
+Completed 2026-10-26. Roadmap item: [DG-245](/Roadmap/completed/DG-245-search-and-navigation-speed/item.md).
+
+**Shipped:** Full-text search, the reference search, catalog search, the navigation tree and folder expansion answer in a fixed number of database queries whatever the number of documents (a search page costs 34 queries for 140 or 1,400 documents and 100 or 1,000 hidden ones; the old scan took about 3,000 to 6,000), backed by a trigram-indexed search table (migration 044, pg_trgm) written in the save, publish and rename transactions and backfilled at startup; commits 6836ca40, 32b9293e, abf9537f, 8c64ef49, b0931633
+
+**Planned vs delivered:** Proof on main fec093f2 (contains b0931633), run by the coordinating session: pnpm gate --full green in 505 s; hosted walk 80 of 81 steps with detailsPanelWalk green alone; pnpm gate --db all failed only managed-listing-cost and managed-navigation-cost on a stale .managed/content-engine.mjs, both green alone on the same tree with a fresh engine (11 of 11, 8 of 8), the latter holding the equivalence test 'index search shows exactly what the old scan shows' (see planning/runs/2026-10-26-2.md); Release milestone: production azure.extensions already allows PG_TRGM (set 2026-10-25 with the owner's approval, re-read 2026-10-26); the live release and the comparison of production durations with the baseline moved to DG-123 (pilot acceptance) under the owner's 2026-10-11 rule, so this item retires now
+
+**Known gaps:** Search with words shorter than three characters gives the same answers but uses no trigram index; Search still skips the Public-area administrator binding that the listings apply (pre-existing, kept for equivalence)
+
+**Where the code lives:**
+
+- `server/managed/`
+
+### DG-246 — Browser walk reports every failing step and runs selected steps alone
+
+Completed 2026-10-26. Roadmap item: [DG-246](/Roadmap/completed/DG-246-browser-walk-reports-every/item.md).
+
+**Shipped:** One hosted browser walk run reports every failing step with a screenshot and continues; --only and --from rerun selected steps through pnpm gate --walk or against a running dev:managed, and the gate prints the failed steps and their rerun command. The fourteen steps the first full run exposed are fixed (two product fixes, Escape past a fading menu and the Details panel's double mount; the reference picker reads every page; stale checks updated, none dropped). Evidence: full pnpm gate --walk on main 15d4acd8 passed 80 of 81 steps (1841/1842 checks); its one failure, escapeLayersWalk's stale click below a scrolling folder list, fixed in e7cf3448 and rerun alone on main (pnpm gate --walk -- --only escapeLayersWalk) green in both themes, 53/53 checks; pnpm gate --full green on fb0cb1c6.
+
+**Planned vs delivered:** Closed on 80 of 81 full-walk steps plus a single-step rerun of the 81st on main, not a further full walk (owner decision 2026-10-26).; escapeLayersWalk's deliberately routed save 500s are marked as expected rather than tripping the end-of-run 5xx check.
+
+**Known gaps:** The full walk still shows load-dependent flakes outside this item: the policy-lock 55P03 timeout (DG-152) and detailsPanelWalk in one supervisor run.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
+- `scripts/tests/helpers/walk-steps.mjs`
+- `scripts/gate-plan.mjs`
+
+### DG-247 — Web presentation and grid for documents
+
+Completed 2026-10-26. Roadmap item: [DG-247](/Roadmap/completed/DG-247-web-presentation-grid/item.md).
+
+**Shipped:** Documents open in a new Web view, now the default in the view controls and the editor's result pane: a container-query grid with the named lines full, wide, body and margin (contract §6), each top-level block placed on a track by its role from one role table, rhythm rules R1-R4, and a layout report entry {block, role, track, rule} per block; a wide diagram sits on the wide track, a band spans the full width, and below 40rem every block stacks on the body track. Pages is unchanged, Continuous stays selectable. Proof: contract adapter test over all seven fixtures (this item's keys pass, the rest run as todo naming their item); hosted walk step webPresentationWalk (light, dark, phone) plus documentWalk, createDialogWalk, brandBlocksWalk, structureBlocksWalk, referenceDrawingWalk, suggestionMenuWalk and whitepaperWalk green on the merged tree; brand-ui audit --strict clean
+
+**Planned vs delivered:** Contract clarifications written into RS-20's contract: avgCell is the mean of each content column's longest cell; a measured table's rule reads table[<facts>]; R2 exempts galleries and measured tables; block ids are name#n (a heading with an id is 'heading <id>'); children of full blocks are placed but rhythm runs only over top-level blocks; a stored 'continuous' without the web flag reads as Web; A diagram narrower than the wide track keeps its natural width inside it (contract §5: author width and align apply inside the assigned track); The walk caught the phone grid widening past the pane (body at 48px, sideways scroll at 390px); the phone container now uses its own one-column template
+
+**Known gaps:** Margin blocks take their own row until DG-253 flows them beside the body; The hero's subgrid is DG-249's; brand-ui audit scans the TSX only; web-grid.css uses lengths and no colours
+
+**Where the code lives:**
+
+- `src/managed/document-web/`
+- `src/managed/markdown-document-workspace.tsx`
+- `src/managed/preview-view-store.ts`
+
+### DG-248 — Section menu inside the document
+
+Completed 2026-10-28. Roadmap item: [DG-248](/Roadmap/completed/DG-248-document-section-menu/item.md).
+
+**Shipped:** The Web presentation, in the reader and at the top of the editor's result pane, draws a sticky section menu derived from the document's own headings (RS-20 contract §4): the document entry (menu-title, else title, else a lone opening heading), chapters at the relative chapter level with section dropdowns, includes as groups, ::menu rename and hide with stray-menu and bad-value diagnostics, overflow under More, scroll spy, a reading-progress line and a compact tree menu at phone width; the contents panel is hidden in Web and stays in Continuous and Pages. Code 5b5f4150. Proof: contract adapter test over all seven fixtures (04-menu-levels and the ::menu entries of 02-roles-diagnostics pass, 35 pass, 11 todo each naming a later item); hosted walk menu checks in documentExportWalk (menu reach, More, phone compact tree); final proof on main eb44ce23: isolated full walk 3247/3256 with all 9 sequence-failing steps passing alone, DB all suites green, gate --full stamped on f1aa281e, c62debd3 and eb44ce23; brand-ui audit --strict clean on web-section-menu.tsx
+
+**Planned vs delivered:** Menu title rule (decision 2026-10-28, written into RS-20's contract §3 and §4): a lone opening heading is the menu's title and chapters start one level below it; includes keep their literal levels; Contents and Comments tabs (decision 2026-10-27): the DG-184 contents-panel walk checks moved to the Continuous view unchanged; Web adds menu-reach, comment-thread and reply checks
+
+**Known gaps:** Band and FAQ headings (DG-253) and gallery and story entries (DG-252) run as todo in the contract test until those items land; brand-ui audit scans the TSX only; the rendered cross-theme review is the walk's light and dark captures
+
+**Where the code lives:**
+
+- `src/managed/document-web/`
+- `src/managed/markdown-document-workspace.tsx`
+- `server/managed/document-references.mjs`
+
+### DG-249 — Main and sub heroes with picture backgrounds
+
+Completed 2026-10-28. Roadmap item: [DG-249](/Roadmap/completed/DG-249-document-heroes-picture-backgrounds/item.md).
+
+**Shipped:** Every document opens in the Web view with a main hero (authored :::hero or synthesised from front matter with the kind's default variant); a hero under an h2 is a sub hero taking that heading (split alternates sides, plain numbers itself); band, dark quote and ::image background=true draw a picture background. Commits 68c502b6 and 169ef552. Final proof on main eb44ce23: isolated full walk 3247/3256 with all 9 sequence-failing steps passing alone; DB all green; gate --full stamped on f1aa281e, c62debd3 and eb44ce23.
+
+**Planned vs delivered:** An opening band merges into the hero's dek and lends its tone and picture; a first heading that repeats the title is drawn once as the hero title, keeping its contents entry and comment anchors. Print keeps the paper's existing hero block.; Regression fix 169ef552: the band's new image key fell into a Content tab of the Block panel (blockPanelWalk red); it now sits under Appearance, with a unit test shown to fail without the fix and blockPanelWalk 47/47 alone.
+
+**Known gaps:** None beyond the deviations; hosted walk checks live in webPresentationWalk (light and dark).
+
+**Where the code lives:**
+
+- `src/managed/document-web/`
+- `src/document-editor/block-panel.tsx`
+- `server/managed/document-references.mjs`
+
+### DG-250 — Metrics and FAQ blocks for documents
+
+Completed 2026-10-28. Roadmap item: [DG-250](/Roadmap/completed/DG-250-document-metrics-faq/item.md).
+
+**Shipped:** A :::metrics block (CSV value,label,note, at most 8 records) draws MetricCards in the card tone and plain tiles between hairlines in the rule tone and on paper; four tiles take the full track. A :::faq block turns each heading into a question: an accordion by default (the section address opens that answer), a list in one or two columns with style=list, always the list on paper. Commit 32241dcb. Final proof on main eb44ce23: isolated full walk 3247/3256 with all 9 sequence-failing steps passing alone; DB all green; gate --full stamped on f1aa281e, c62debd3 and eb44ce23.
+
+**Planned vs delivered:** Each CSV problem carries its own code (ragged, empty, no-data, empty-name); the data table keeps wrong-type. An faq with no question shows its text as written. inFaq marking comes from DG-248's bindMenus rather than a second pass.
+
+**Known gaps:** None; hosted walk checks live in webPresentationWalk (light and dark).
+
+**Where the code lives:**
+
+- `src/managed/document-web/`
+- `server/managed/document-references.mjs`
+
+### DG-251 — Expand and lightbox for every document figure
+
+Completed 2026-10-28. Roadmap item: [DG-251](/Roadmap/completed/DG-251-figure-expand-lightbox/item.md).
+
+**Shipped:** Every figure the Web presentation draws (diagram, story step, include, framed picture, Markdown image) has a decimal data-figure-id, is focusable and carries a faint Expand corner control; Expand opens a fitted vector lightbox with title, Open in Atlas, caption and provenance, a carousel for sequences, and an &figure=<id> deep link (commit ae932a2d).
+
+**Planned vs delivered:** The lightbox also zooms like a photo viewer (supervisor decision 2026-10-27): pinch, double tap or click, wheel, + / - / 0 and buttons, drag to pan; zoom stays in the lightbox and resets on close and on the next figure.; Figure ids are decimal (f-0..f-N in document order); RS-20 contract section 8 was updated to say so.; Walk steps webPresentationWalk and figureLightboxWalk cover ids, Expand, fitted vector picture, deep link, carousel, zoom reset and phone double tap. Final proof on merged main eb44ce23: gate --full stamped (also on f1aa281e and c62debd3), DB all green, isolated full hosted walk 3247/3256 with all 9 sequence-failing steps passing alone.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/figures/`
+- `src/routes/use-hash.ts`
+
+### DG-252 — Galleries in documents and their print sequences
+
+Completed 2026-10-29. Roadmap item: [DG-252](/Roadmap/completed/DG-252-document-galleries/item.md).
+
+**Shipped:** A :::gallery{style columns caption pages} block holds image, diagram, story and element figures; a story without a step expands to one tile per step (P7). The Web view draws grid tiles, a feature (lead plus BentoGrid) or a strip of expanding panels that stack as cards on a phone, and every item opens the lightbox as one carousel sequence. Print forms: sheet (2-up), feature (lead full width, the rest 2-up), sequence (one figure per page); a strip is adaptive, measured in the Paged.js afterPageLayout pass, so tall panels print one per page, and pages= overrides the form. The flattened Markdown export writes a gallery as a list of its figures. The Continuous preview view is retired: the switch offers Web and Pages, and a stored Continuous choice opens in Web. Commit 0f3dadb9 (fixture 06 and the gallery rows of 01 and 02 pass in the contract adapter test; gate --full stamped on its tree; documentGalleriesWalk and webPresentationWalk pass alone in light and dark).
+
+**Planned vs delivered:** Every gallery and its caption stand on the one shared Web column (owner rule 2026-10-28): the strip keeps its full role track for the contract but its gallery is placed on wide; grid pictures start on their labels' left edge; feature card media runs edge to edge from the card's top. documentGalleriesWalk asserts these as fatal geometry checks. Walk correction: webPresentationWalk's diagram check now asserts the one-column rule (diagram edges equal paragraph edges) instead of a wider diagram track.
+
+**Known gaps:** The metrics block still spans the full track minus the gutter, outside the one shared column; webPresentationWalk asserts that layout today, so changing it needs its own item.
+
+**Where the code lives:**
+
+- `src/managed/blocks/gallery-block.tsx`
+- `src/managed/document-web/`
+- `src/managed/document-export/`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-253 — Side notes inline: asides, footnotes and margin callouts
+
+Completed 2026-10-29. Roadmap item: [DG-253](/Roadmap/completed/DG-253-document-margin-track/item.md).
+
+**Shipped:** Owner decision 2026-10-29 (notes inline): asides, callout placement=margin, footnotes and wide-figure captions stay inside the one shared Web column, styled as notes with existing components and tokens; there is no margin strip beside the text at any width, and every Web block shares one left and right edge (only full-bleed band fills run past it). The grammar gains :::aside (long-aside warning above its word limit, message names no margin) and callout placement inline|margin; the Web layout keeps ROLE_TRACKS' margin keys as data but always places a margin block on body with the fallback rule, so R3 never fires and its number stays reserved; web-grid.css loses its margin column at 1100px and up. A margin callout reads as a note (caption type, 1.5rem icon, tone kept). Print keeps footnotes at the page foot; asides and margin callouts print in the text column. The RS-20 contract (§1, §5 table and R3, §6, §7) and the 07-rhythm fixture changed in the same commit; the editors insert the aside. Tests: grammar, contract and render tests, each shown failing without its fix; documentNotesWalk proves the aside, the margin callout, the footnote list and the wide figure's caption stand on a body paragraph's edges at panes 800, 1200, 1600 and 2200 in light and dark, and the print preview puts the note at the foot of its call's page (20/20).
+
+**Planned vs delivered:** The item was rewritten from a margin track to inline notes by the owner's 2026-10-29 decision; its title, goal, milestones and acceptance changed with it. Only footnotes use the print footnote area; the contract's heading shape gains inBand, which fixture 01 needs.
+
+**Known gaps:** The MCP document guide (server/managed/mcp/document-guide.mjs) does not list aside or the other new RS-20 document blocks.; The full walk and the full DB run are owed to merged main.
+
+**Where the code lives:**
+
+- `server/managed/document-references.mjs`
+- `src/managed/document-web/web-layout.ts`
+- `src/managed/document-web/web-grid.css`
+- `src/managed/blocks/whitepaper-blocks.tsx`
+- `src/managed/blocks/whitepaper-blocks.css`
+- `scripts/tests/web-document-contract.test.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
+- `docs/managed-platform-contract.md`
+
+### DG-254 — Section-scoped editing of documents
+
+Completed 2026-10-29. Roadmap item: [DG-254](/Roadmap/completed/DG-254-section-scoped-editing/item.md).
+
+**Shipped:** Section-scoped editing of Markdown documents per RS-20 contract §9 (commit a8918aaf). On wide screens every chapter's dropdown in the Web view's section menu ends with Edit this section, in View and Edit mode (from View it switches to Edit, from the result-only layout to split); the source editor then shows that chapter alone. Opening writes every heading id into the draft first; the section is kept as two heading ids and its span is recomputed from them after every change, never cached. The editor keeps its one Monaco model: the lines outside are hidden, cursor, selection and Backspace/Delete stay inside, a typed change that reaches outside (front matter included) is taken back in the same undo step, and undo, redo, an id write-back or a store sync that leaves the slice ends section mode. The editor header row shows the breadcrumb Document › Chapter › Section; Document returns to the whole text with the caret on the section's heading. Unit tests section-edit (11) and section-editing (7) with 21 of 22 mutations killed (the survivor removes a redundant prefix/suffix fast path); walk step documentSectionEditWalk green alone, light and dark (22 checks); pnpm gate --full green on a8918aaf (367 s); docs/managed-server.md describes the behaviour.
+
+**Planned vs delivered:** Supervisor defaults, not owner-visible design: a section that can no longer be found is written first, then editing falls back to the whole document; an included group gets no Edit this section entry (its sections belong to another document), nor does a chapter shown under More or one without sections (no dropdown); the breadcrumb's first crumb shows the document's title.; Owner answers 2026-10-29 narrowed the item: the entry is the last item of a chapter's dropdown, not a heading control; the source editor only (the visual editor keeps editing the whole document); not offered in the phone layout.
+
+**Known gaps:** A typed change outside the section that had started its own undo step is taken back but leaves one empty undo step behind; one more undo then continues with the person's own steps.; Hiding the lines outside the section uses Monaco's internal setHiddenAreas (not public API); a Monaco upgrade can break it, and section-editing.ts returns null (no section edit) when the method is missing.; The RS-17 edit lock was not changed and stays document-wide (entering goes through Edit mode as any edit); no test proves the lock behaviour of a section edit directly.; pnpm gate --db ran the one suite the change touches directly (managed-backup, green); the change reaches 86 DB suites, which the full DB run on merged main still has to cover.
+
+**Where the code lives:**
+
+- `src/managed/section-edit.ts`
+- `src/managed/section-editing.ts`
+- `src/comments/section-ids.ts`
+- `src/managed/editing/editor-write-back.ts`
+- `src/managed/markdown-document-workspace.tsx`
+- `src/managed/document-web/web-section-menu.tsx`
+- `scripts/tests/section-edit.test.mjs`
+- `scripts/tests/section-editing.test.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-255 — Customer-story document kind and pilot
+
+Completed 2026-10-31. Roadmap item: [DG-255](/Roadmap/completed/DG-255-customer-story-kind-pilot/item.md).
+
+**Shipped:** The customer-story document kind (commit 4bb15e27): fields title, customer, industry and audience; sections Summary, Challenge, Approach, Results, What this means and Questions; a split main hero with the eyebrow "Customer story · <customer>" and the export style customer-cover. It is offered in the Create dialog with its own illustration, as an outline for document_create and as the seeded template workspace/templates/customer-story.md. spec_guide kind doc gains a web section (the Web view's front matter and the blocks of DG-247 to DG-253) with a customer-story example its test validates with no diagnostics. Fixes in the same commit: a hero on the full track no longer falls into the first gutter (its text was 0px wide); the Pages view and the PDF no longer lose the lines of a paragraph that runs over a page's foot (Paged.js 0.4.3 compared a line's raw left with the rounded page edge; a handler now starts the next page at the first line past the foot); the print contents leave out the "Q" an FAQ question is drawn with ("QHow many..." became "How many..."). Pilot: the Acme Cinemas customer story recreated on an isolated hosted dev instance; document_validate reports no diagnostics; Web and Pages checked in organization Light and organization Dark (the metrics row at 187..1301 px, the body paragraph's edges, at 1440 px); the print PDF's text holds all 11 paragraphs and its contents list every heading without the Q. Evidence: walk steps customerStoryWalk, documentTemplateWalk and webPresentationWalk alone, 94 of 94 checks; fail-without-fix shown for the page break, the metrics edges and the contents entries (unit and walk); pnpm gate, pnpm gate --db and pnpm gate --full (365 s) green on 4bb15e27.
+
+**Planned vs delivered:** Owner decision 2026-10-30 ("Line up with text"): a row of four metrics stays on the one column every Web block shares, at every width, like the strip gallery exception of DG-252. The RS-20 contract's role-table row metrics[columns=4]@wide: full is removed; the expected rows moved with it in the contract test (wide container: full to wide), the render test (data-wide-track="full" to none) and walk step 21t3 (the metrics edges equal a paragraph's, not the grid's). No contract fixture file changed.; The Paged.js overflow fix changes page breaking for every document, not only customer stories: a paragraph that ran over a page's foot, and lost lines there, now continues on the next page, so an existing document may print one page longer.; The pilot was recreated on an ephemeral hosted dev instance and is not kept in the repository or in a shared folder; its text and evidence stay with the delivery run.
+
+**Known gaps:** The pilot holds placeholders where the research has no material: the pictures (a grey hero picture and two grey gallery pictures standing in for the attendance forecast and Answers Assistant screens), the customer's own words about the situation before the organization, the architecture diagram of the model, a quote from a named VRG person and what VRG plans next; the FAQ questions and answers are worded from the research, not confirmed by the customer.; pnpm gate --db ran the 5 DB suites the change touches directly (local-seed, managed-facts-reads, managed-listing-cost, managed-mcp, managed-starter-content); the change reaches 93. The full walk and the full DB run (pnpm gate --db all) on merged main are still to come.
+
+**Where the code lives:**
+
+- `server/managed/document-kinds.mjs`
+- `server/managed/mcp/document-guide.mjs`
+- `workspace/templates/customer-story.md`
+- `src/home/document-kind-illustrations.tsx`
+- `src/managed/document-export/paged-layout.ts`
+- `src/managed/document-export/print-view.tsx`
+- `src/managed/document-web/role-tracks.ts`
+- `src/managed/document-web/web-grid.css`
+- `scripts/tests/managed-document-kinds.test.mjs`
+- `scripts/tests/managed-mcp-document-guide.test.mjs`
+- `scripts/tests/document-designs.test.mjs`
+- `scripts/tests/web-document-contract.test.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
+- `docs/managed-platform-contract.md`
+- `docs/managed-mcp.md`
+
+### DG-256 — Products area foundation: slot, product kind, hierarchy rules, MCP read
+
+Completed 2026-11-01. Roadmap item: [DG-256](/Roadmap/completed/DG-256-products-foundation/item.md).
+
+**Shipped:** Products area foundation: the fixed Public slot Products (migration 056), the product kind and its bounded descriptor (migration 057), the server rules for one product file per folder, nested sub-products at any depth, defaults, people and slugs, the products API (GET and POST /api/v1/products, GET /api/v1/products/{id}), Products in the sidebar and Home, New product… in the New menus, product search hits, outward reference pins with Used in on pinned assets, the MCP tools product_list and product_get with the diagram-tool refusals, and products in the MCP skill's reuse order. Evidence: everything landed on main; the last landing is 94d23ce3. gate --full on 47633d0f found 10 unit failures. Eight were stale menu pins, fixed by 94d23ce3. Two MCP pins were already fixed by later main commits. gate --full on 94d23ce3 was still running at retirement time. gate --db all on 47633d0f failed 4 suites: managed-document-kind, managed-template-import, managed-mcp-document-write and managed-free-personal. All four are in the folder-rules area (Components/Catalog refusals, free-form Personal) owned by the free-folders work DG-297 to DG-301. They are not in these items' files. The full browser walk on 47633d0f was still running. Product walk steps (productPageWalk, productEditWalk, productUsedInWalk) passed 90/0 on 6ab33a16.
+
+**Planned vs delivered:** The cards-and-tabs product page planned here was rejected by the owner on 2026-10-31 and removed before landing; the one-page reading page is DG-257's (8188b416), and a product folder now opens it.
+
+**Known gaps:** The sidebar draws the Package glyph for a product folder rather than the product's default icon. The trail falls back to the parent product alone while the folder index has not loaded. The results of gate --full on 94d23ce3 and of the full browser walk on 47633d0f (which includes productTreeWalk) are not claimed here.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/product/`
+- `mcp/skills/atlas/`
+
+### DG-257 — Product page: one reading page, then editing in place
+
+Completed 2026-11-01. Roadmap item: [DG-257](/Roadmap/completed/DG-257-product-page/item.md).
+
+**Shipped:** Product page: a product file opens on one reading page built from the owner's editorial concept of 2026-10-31: its own trail, a header with the icon once, name, summary, Edit product, Copy reference (the ::product directive) and the update date; the illustration, the documentation as page content, the presentation header with Present, and the gallery (three tiles, View all, the ordered lightbox); a facts column with people by category with avatars, attributes, the catalog link, sub-products with Show all and Used in; container-query geometry down to a phone layout with 44 px targets; a bare product shows its header alone; loading, failed (with Retry) and restricted states. Editing in place on the same page: name and summary in the header, defaults through the scope-locked picker, gallery order, add and remove, people and attributes (comments and key order kept), sub-product reorder, Move out… and Move here…, with the draft lock, presence and Save/Discard; MCP product_set_default, product_people_set, product_children_set and product_gallery_set. Evidence: everything landed on main; the last landing is 94d23ce3. gate --full on 47633d0f found 10 unit failures. Eight were stale menu pins, fixed by 94d23ce3. Two MCP pins were already fixed by later main commits. gate --full on 94d23ce3 was still running at retirement time. gate --db all on 47633d0f failed 4 suites: managed-document-kind, managed-template-import, managed-mcp-document-write and managed-free-personal. All four are in the folder-rules area (Components/Catalog refusals, free-form Personal) owned by the free-folders work DG-297 to DG-301. They are not in these items' files. The full browser walk on 47633d0f was still running. Product walk steps (productPageWalk, productEditWalk, productUsedInWalk) passed 90/0 on 6ab33a16.
+
+**Planned vs delivered:** The tabbed page with default-asset cards was superseded by the owner's one-page editorial concept (2026-10-31). The editing behaviours not yet decided by the owner were built as supervisor defaults; the owner's answers moved to DG-123 (pilot acceptance). Fixes after landing: the page's top bar shows no folder beside the tab's name (c2ba86ed), and an open document shows the children a move rewrote before the next edit (89b6e144).
+
+**Known gaps:** The inline slide with Previous/Next waits for DG-223 (presentations on reveal.js), which is still planned; the page shows the presentation's header and Present. The owner's answers on the supervisor-default editing behaviours are in DG-123. The results of gate --full on 94d23ce3 and of the full browser walk on 47633d0f are not claimed here.
+
+**Where the code lives:**
+
+- `src/managed/product/`
+- `server/managed/mcp/product-tools.mjs`
+
+### DG-258 — Product catalog binding, the ::product directive and Used in
+
+Completed 2026-11-01. Roadmap item: [DG-258](/Roadmap/completed/DG-258-product-catalog-binding/item.md).
+
+**Shipped:** Product catalog binding, the ::product directive and Used in: a product file's catalog key binds one Public catalog entry (unique both ways, refused at save with the owning product's name); publishing the product, or republishing its default icon, projects the icon into the bound entry through the DG-129 administrator-write path; the catalog page and catalog_get name and link the product; ::product{ref show=card|icon|name} and the documentation include render in the editor, preview, published viewer and PDF; the usage read GET /api/v1/products/{documentId}/uses and the MCP tool product_uses (migration 058); and the Used in block on the Product page with counts, representative links and View all. Evidence: everything landed on main; the last landing is 94d23ce3. gate --full on 47633d0f found 10 unit failures. Eight were stale menu pins, fixed by 94d23ce3. Two MCP pins were already fixed by later main commits. gate --full on 94d23ce3 was still running at retirement time. gate --db all on 47633d0f failed 4 suites: managed-document-kind, managed-template-import, managed-mcp-document-write and managed-free-personal. All four are in the folder-rules area (Components/Catalog refusals, free-form Personal) owned by the free-folders work DG-297 to DG-301. They are not in these items' files. The full browser walk on 47633d0f was still running. Product walk steps (productPageWalk, productEditWalk, productUsedInWalk) passed 90/0 on 6ab33a16.
+
+**Planned vs delivered:** The Used in tab of the earlier tabbed product page became a block in DG-257's facts column, following the owner's one-page design of 2026-10-31. The Used in walk binds a catalog entry nothing uses yet (6ab33a16).
+
+**Known gaps:** The results of gate --full on 94d23ce3 and of the full browser walk on 47633d0f (which includes productBindingWalk) are not claimed here.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/product/`
+- `src/managed/figures/product-embed.tsx`
+
+### DG-259 — Create product from catalog entry and organization starter products
+
+Completed 2026-11-01. Roadmap item: [DG-259](/Roadmap/completed/DG-259-product-seeding/item.md).
+
+**Shipped:** Create product from catalog entry and organization starter products: "Create product from this entry" on a catalog entry and "From catalog entry…" wherever New product… is offered make the folder, the bound product file and an Image asset from the entry's icon in three checked steps, refusing an entry already bound (POST /api/v1/products/from-catalog, createProductFromCatalog, contract 1.20.0); a product whose icon the Image check refuses shows its entry's built-in icon; the Public starter content seeds Analytics › Analytics Cloud (Answers Assistant, Analytics, Automation Service) and Data Integration › Data Integration Cloud, bound and iconed, once per tenant (starter group products, migration 061); the release catalog gains the analytics-cloud entry, delivered by a receipted startup correction or, for a converted catalog, by the starter seed. Evidence: everything landed on main; the last landing is 94d23ce3. gate --full on 47633d0f found 10 unit failures. Eight were stale menu pins, fixed by 94d23ce3. Two MCP pins were already fixed by later main commits. gate --full on 94d23ce3 was still running at retirement time. gate --db all on 47633d0f failed 4 suites: managed-document-kind, managed-template-import, managed-mcp-document-write and managed-free-personal. All four are in the folder-rules area (Components/Catalog refusals, free-form Personal) owned by the free-folders work DG-297 to DG-301. They are not in these items' files. The full browser walk on 47633d0f was still running. Product walk steps (productPageWalk, productEditWalk, productUsedInWalk) passed 90/0 on 6ab33a16.
+
+**Planned vs delivered:** Create from a catalog entry runs as three steps, each its own transaction, instead of one transaction (owner 2026-10-31). The earlier separate fixture icon for Automation Service was superseded by showing the entry's catalog icon (owner 2026-10-31). The eight stale menu pins that gate --full on 47633d0f found were updated for "From catalog entry…" after "New product…" (94d23ce3).
+
+**Known gaps:** The results of gate --full on 94d23ce3 and of the full browser walk on 47633d0f (which includes productFromCatalogWalk) are not claimed here.
+
+**Where the code lives:**
+
+- `server/managed/product-from-catalog.mjs`
+- `server/managed/starter-product.mjs`
+- `server/managed/starter-seed.mjs`
+- `src/managed/product/`
+- `src/managed/product-from-catalog.ts`
+
+### DG-260 — Profile-kind foundation and the Projects slot
+
+Completed 2026-10-26. Roadmap item: [DG-260](/Roadmap/completed/DG-260-profile-kind-foundation-projects/item.md).
+
+**Shipped:** Projects exist as a profile kind: a folder plus a project file (one per folder, its name renaming the folder, the folder's own rename refused), created from the New menu in Personal › Documents or by an administrator in the fixed Public › Projects slot (migrations 047 and 048), with a project page (header, tabs, Form/Source, organizer, People with Make co-owner, the folder-scoped picker and upload), search fields, pins that follow its references, a Used in route, MCP project_list/get/create/set and spec_guide kind project; publishing the folder rewrites its references to the Public copies. Evidence: squash d1e654e4 on fd4d0ef7, pnpm gate --full green (344 s, stamped), managed-projects DB suite 10/10 with fail-without-fix proof for the rename and one-file refusals, earlier branch DB run (85 suites plus managed-store 22/22, 7/7) accepted by the supervisor, walk step 21p2 projectsWalk 184/184 (create, publish, Public page in organization Dark, organization Light and phone width).
+
+**Planned vs delivered:** The reference picker gained a choose mode on DG-195's split ReferencePickerPanel rather than on the old dialog; the Home section page reads Folder.profile rather than the listProjects route (the DG-261 board replaces it); a reader of the publication alone gets a PublishedDocumentItem document and no ETag, and ProjectCard carries etag and permissions.setStage.
+
+**Known gaps:** The products picker stays empty until the Products kind exists (DG-256).; The Releases picker offers every readable document, not only release-notes documents.; The Gallery adds images by upload only, not by picking existing images.; On phone width the page tabs wrap to two rows.; The pins assertion has no isolated fail-without-fix proof: the same references block validates and pins.; Public projects cannot hold contributors (folders in Public take co-owner grants only); raised before DG-262.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/project/`
+- `src/managed/profile/`
+- `src/managed/reference-picker/`
+
+### DG-261 — Projects board: Kanban, cards, filters, stage moves
+
+Completed 2026-10-27. Roadmap item: [DG-261](/Roadmap/completed/DG-261-projects-board/item.md).
+
+**Shipped:** Public › Projects opens the Kanban board (Planning, Building, Testing, Released, Archived behind Show archived) with the designed cards, Follow and Open on hover, server-side filters persisted per person, a Board/List switch, Mine overlaying the person's drafts, drag-to-stage for owner and co-owners published in one request with an optional Archive reason, project cards in the Explorer grid, the ::project directive and reference_search want: "project" (5e5d3a7b; Follow on the card and the page stepper made usable outside the form by DG-262, 623d3bc8). Evidence: pnpm gate --full green on 623d3bc8; walk steps projectsWalk, projectsBoardWalk and projectsPeopleWalk green (tag and product filter, drag, Mine, organization Dark and Light, phone stage tabs, Explorer grid card).
+
+**Planned vs delivered:** Follow on the card arrived with DG-262's follows, so the item was retired with DG-262's landing instead of its own.; The page's stage stepper rendered read-only outside the profile form until DG-262 (623d3bc8) passed the editor's rights through; the board's drag was the only working move before that.
+
+**Known gaps:** The page's stage stepper has no walk check of its own; only the board drag is walked (supervisor 2026-10-27).; Earlier logged gaps stand: server type declarations lack project among reference kinds, no settings window for ::project in the visual editor, no Home Projects tile in hosted mode, the Explorer grid matches only the first 100 projects per read and shows an old stage until reload, PDF print and Markdown zip of ::project not checked by hand.
+
+**Where the code lives:**
+
+- `src/managed/project/`
+- `src/managed/stage-drop.ts`
+- `server/managed/project-services.mjs`
+
+### DG-262 — Project page flows: apply to contribute, owner transfer, follow, releases
+
+Completed 2026-10-27. Roadmap item: [DG-262](/Roadmap/completed/DG-262-project-page-people-follow-releases/item.md).
+
+**Shipped:** Project pages: apply to contribute with owner approve or decline in the inbox (one transaction with the co-owner grant), owner hand-over by the owner or an administrator, a suspended owner's Public project in the administrators' orphaned list, Follow and Unfollow on the page and the board card with inbox entries per release and stage move, the Releases tab from a release-notes document with Add release, and the MCP tools project_stage_set, project_apply, project_application_decide, project_follow and project_release_add (623d3bc8, 7af55674; gate --full green on both; DB managed-projects 22/22; walk projectsWalk, projectsBoardWalk, projectsPeopleWalk 76/76)
+
+**Planned vs delivered:** ProjectCard gains following (nullable, required), which RS-23 contract section 4 does not list; Email for follows waits on DG-150 (owner decision 2026-10-26); Follow ships with inbox entries only
+
+**Known gaps:** The first copy of a releases document into Public by folder publication sends no project-release inbox entry; project_release_add creates and attaches the releases document in two transactions; Follow and unfollow are not written to the audit log; The release parser does not skip fenced code blocks; Whether an administrator may approve applications to an orphaned project is undecided; Approving an application and changing contributors or owner save the project head unpublished; Removing a contributor has no confirmation; Add release appears only when a releases document is named; a board card infers membership from owner and session
+
+**Where the code lives:**
+
+- `server/managed/project-services.mjs`
+- `server/managed/folder-services.mjs`
+- `server/managed/mcp/project-tools.mjs`
+- `src/settings/releases-from-document.ts`
+
+### DG-263 — Projects seeding and pilot: Atlas as the first project
+
+Completed 2026-10-27. Roadmap item: [DG-263](/Roadmap/completed/DG-263-projects-seeding-pilot/item.md).
+
+**Shipped:** A new server's starter content puts Atlas on the Projects board as the first project: project file (software, released, tags platform and presales, links to the repository and the hosted instance), about document, a releases document written at build time from the About Atlas release notes in the contract §6 grammar, and the logo as an Image document, all published by the seeding administrator; a server seeded earlier receives it once (ecdce97e, migration 052). Evidence: pnpm gate --full green on ecdce97e; gate --db green on the 42 suites it touches directly; walk starterWalk, projectsWalk, projectsBoardWalk, projectsPeopleWalk 126/126 with the new Atlas-on-board checks.
+
+**Planned vs delivered:** Releases come from RELEASE_NOTES (src/settings/release-notes.ts), not CHANGELOG.md: the only one is the R0/R1 engineering log without versions (supervisor decision 2026-10-27, overnight rule; owner confirms in DG-123).; The about text is PRODUCT.md §1's outcome paragraph, because the first paragraph says the platform is not yet deployed; one migration (052) widens the starter_deliveries key check by projects/.; The owner's fidelity review and the gallery screenshots moved to DG-123 (pilot acceptance); no gallery is seeded yet.
+
+**Known gaps:** No gallery screenshots ship; pictures placed in src/settings/atlas-project/gallery/ seed with no code change.; pnpm image:managed and pnpm smoke:managed were not run on the branch (the release gate runs them).; The seeded logo also lists under the About Atlas document's Media, as every upload through the real service does.
+
+**Where the code lives:**
+
+- `server/managed/starter-project.mjs`
+- `server/managed/starter-seed.mjs`
+- `src/settings/release-notes-document.ts`
+- `src/settings/atlas-project/`
+
+### DG-264 — Unit tests start Vite without sharing its cache
+
+Completed 2026-10-26. Roadmap item: [DG-264](/Roadmap/completed/DG-264-unit-test-vite-cache/item.md).
+
+**Shipped:** Unit tests start Vite through scripts/tests/helpers/vite-server.mjs (ssrTestServer/testViteServer): each server gets its own cache directory, removed on close, no dependency discovery and no HMR socket in middleware mode, so parallel test files no longer fail each other with ENOTEMPTY on node_modules/.vite/deps or 'Port 24678 is already in use'; a guard test names any test or test-imported script that calls Vite's createServer directly (e7f77979; gate --full green 343s, 6797 tests = base 364597a2's 6793 + 4 guard tests, 0 failed; managed-mcp DB suite 27/27).
+
+**Planned vs delivered:** Swept 82 files, not the 75 first counted: 3 test files with a lazy import('vite'), the managed-mcp integration test, and the 3 scripts tests import (layout-baseline, layout-quality, acts-measure).; The first full gate caught session-contract relying on vite.config.ts; configFile: false now applies only in ssrTestServer, and a guard test fails if testViteServer forces it.; Reproduction kept as scripts/vite-cache-race.mjs: old way 23 and 21 of 24 processes failed in two runs, helper 0 of 24.
+
+**Known gaps:** The dev harness (scripts/dev-managed.mjs) and the browser probes keep Vite's createServer: the harness already sets its own cache, and the probes serve browsers that need optimized client dependencies.
+
+**Where the code lives:**
+
+- `scripts/tests/helpers/`
+
+### DG-265 — DB suites run in the full run's order when selected
+
+Completed 2026-10-27. Roadmap item: [DG-265](/Roadmap/completed/DG-265-db-suites-run-in/item.md).
+
+**Shipped:** The DB runner takes a --suite selection in the full run's order (the store suite first), wherever the gate or a person lists it; --list prints that order. Evidence: db-suite-order.test.mjs (fails with the old given-order splice), a real run of --suite managed-comments,managed-store that ran store first and passed both.
+
+**Planned vs delivered:** The fix sits in the runner, not the gate: one ordered list (scripts/db-suites.mjs) serves the full run, the gate and direct --suite runs alike; a test keeps the list equal to scripts/integration/.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/db-suites.mjs`
+- `scripts/test-managed-db.mjs`
+
+### DG-267 — History paging survives unrelated tenant changes
+
+Completed 2026-11-02. Roadmap item: [DG-267](/Roadmap/completed/DG-267-history-paging-per-document-epoch/item.md).
+
+**Shipped:** History lists (history.list, revisions.list, MCP history_list) keep paging through sign-ins, creates and changes elsewhere: cursors bind a per-document access stamp (d1: + SHA-256 over the document, its folder ancestry, grants and the reader's access outcome) instead of the tenant-wide policy epoch, and restart only when this document's access changes (f2854744)
+
+**Planned vs delivered:** Evidence: proof on main ef5033a3 (2026-11-02): DB managed-history-routes green incl. subtest 'history cursors survive unrelated tenant changes and restart on this document's access (DG-267)'; full walk historyTimelineWalk passed incl. a colleague's sign-in and creates during Load older with no 'The list changed'; fail-without-fix: reverting history-services.mjs fails the new subtest (8/10, 400 on page 2); No migration and no cursor format change; cursors issued before deploy are refused once
+
+**Known gaps:** MCP history_list paging across an unrelated change is not tested on its own (same scan() path as the routes); Trash then restore followed by continued paging is not tested end to end
+
+**Where the code lives:**
+
+- `server/managed/history-services.mjs`
+
+### DG-270 — Operator export overall time limit
+
+Completed 2026-11-02. Roadmap item: [DG-270](/Roadmap/completed/DG-270-operator-export-time-limit/item.md).
+
+**Shipped:** An operator export (preview or apply, with or without history) stops as a whole after 15 minutes (OPERATOR_EXPORT_LIMITS.maxDurationMs, the G-REVOCATION window) with deadline-exceeded, including inside the receipt transaction, which rolls back; export-managed --time-limit <minutes> may only shorten it (1-15, larger is a usage error, exit 2); out of time the command exits 1, says how to export a smaller part and writes no output directory (1cd6a0b6)
+
+**Planned vs delivered:** Evidence: proof on main ef5033a3 (2026-11-02): gate --full green including the 7 unit tests of managed-operator-export-deadline.test.mjs (limit, shorten only, no further transaction, CLI message, exit 1 with nothing written); DB managed-operator-export green including the deadline-exceeded preview, apply and receipt-transaction cases; fail-without-fix: 5 of 7 unit tests and the DB receipt case fail without the change
+
+**Known gaps:** pnpm image:ops / smoke:ops and a real 15-minute export against a large tenant were not run
+
+**Where the code lives:**
+
+- `server/managed/operator-export-services.mjs`
+- `scripts/export-managed.mjs`
+
+### DG-271 — Document comment marks in every view
+
+Completed 2026-11-05. Roadmap item: [DG-271](/Roadmap/completed/DG-271-document-comment-marks-every-view/item.md).
+
+**Shipped:** Document comments draw their marks and chips in the source editor's split view, the edit-mode result-only layout, the paged view and presentation mode; side-by-side pages draw marks only, presentation is read-only with the comments reader, and its chips give way while the reader is open (025141a3d, after DG-268's chart anchor; walk documentCommentMarksEveryViewWalk passed light and dark on 2026-11-05; gate --full green at 40c2545d, --db all green at 241404a0).
+
+**Planned vs delivered:** Three layout defaults were supervisor decisions on 2026-11-02 (marks only for side-by-side pages, read-only presentation, chips give way to the open reader); the owner may overrule them.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/comments/`
+
+### DG-272 — Document comments: right-click on a word, one panel, button by Edit
+
+Completed 2026-10-27. Roadmap item: [DG-272](/Roadmap/completed/DG-272-document-comments-owner-fixes/item.md).
+
+**Shipped:** A right-click on a document's text, in View and Edit mode, selects the word under the pointer (or keeps the selection the click is inside) and offers Add comment on it; Contents and Comments are tabs of one 18rem Inspector panel (title = active tab, X closes, phone = full-width overlay); the document's Comments button sits right of Edit, as on diagrams (012977c0; pnpm gate --full green and stamped on tree 0006da22; walk slice 253/253 incl. light, dark and 390 px; 6 unit tests fail without the right-click fix)
+
+**Planned vs delivered:** Two existing walk checks changed with the layout: the inspector-panel count counts open panels only (closed ones stay mounted), and the chart's chips, now full width beside one panel instead of compact, are checked as a stack hanging under the axis
+
+**Known gaps:** The comment panel's own redesign (cards, inline replies, filters) is a separate item, built next
+
+**Where the code lives:**
+
+- `src/managed/document-contents-panel.tsx`
+- `src/interaction/`
+- `src/comments/`
+- `src/shell/top-bar.tsx`
+
+### DG-273 — Comment panel redesign: one shared panel of cards with inline replies
+
+Completed 2026-10-27. Roadmap item: [DG-273](/Roadmap/completed/DG-273-comment-panel-redesign/item.md).
+
+**Shipped:** The Comments panel on diagrams, documents and catalog assets is one list of cards: a card expands in place to show its replies on a thin thread line with the reply field (one card open at a time; closed cards show the first comment, N replies and a small Reply link); Open / Resolved / All pills with a search box under them; Everyone / Mine / Mentions and Position / Recent in a filter menu; a check mark resolves and a more menu holds Edit, Copy link and Mute; suggestion cards show struck and inserted text with Accept / Reject; an empty panel shows a picture, No comments yet and how to add one. Commit 85a5098d; pnpm gate --full green and stamped on tree 7067a6a6; walk steps draftLockWalk, diagramCommentsWalk, commentSearchWalk, diagramCommentMarksWalk, assetCommentsWalk, documentCommentsWalk, documentCommentsReaderWalk, documentSuggestionsWalk 340/340 with screenshots in light, dark and phone width; comments-panel-list test 3 fails with the keep-open line reverted.
+
+**Planned vs delivered:** Inline replies expand one card at a time instead of showing every card's replies (batch supervisor decision 2026-10-27, owner away). The separate thread page and its All comments back button are gone; the walk now collapses the card in place, and Copy link is checked through the more menu.
+
+**Known gaps:** An inbox link to a resolved thread does not open the Comments panel (found by DG-218's parked walk, step 38); the link opening path in the diagram and document hosts is unchanged.; Showing every card's replies at once (all cards expanded) is left for later.
+
+**Where the code lives:**
+
+- `src/comments/`
+
+**Addendum (2026-10-28):** After the owner rejected this first version's look, commit 949bdcad (2026-10-27) replaced the panel's visual design: a tinted panel whose header, composer, search, filter and pills stay fixed while only the list scrolls; raised cards that lift on hover; the open card marked by a primary edge with its reply field inline; soft-tint pills, long bodies clamped with Show all, and avatars on replies. Thread summaries gained participantIds and participantCount, so cards show a participant stack, the panel heading shows who commented, and canvas pins show their authors' avatars. Covered by a PostgreSQL test of the new fields and two walk checks (heading count and stack, participants label).
+
+### DG-274 — One avatar colour from identity everywhere
+
+Completed 2026-10-29. Roadmap item: [DG-274](/Roadmap/completed/DG-274-avatar-colour-identity/item.md).
+
+**Shipped:** Every person's avatar initials take one ink hashed from their id (personInk, FNV-1a mod 6) on every hosted surface (comment cards and chips, admin, explorer, access and share dialogs, project cards, page and people, Home, document hero, editing banner, history, mentions, pickers, Settings profile and the sidebar account row), and an open thread's marks draw in the author's same ink; evidence: commit 3962e4c2, pnpm gate --full green in 534s stamping tree 3cbccd8c, pnpm gate --db green (managed-backup) per supervisor, unit tests in scripts/tests/person-surfaces-avatars.test.mjs and scripts/tests/comment-marks-shapes.test.mjs, light and dark screenshots reviewed by the supervisor.
+
+**Planned vs delivered:** Reverses DG-207-b (stored ink wins) by owner decision 2026-10-29 (option B, one avatar colour everywhere): subjects.marker_color is still stored and sent as markerColor, but no colour reads it, so every commenter's colour changed once and two people may share an ink.; The initials letters mix 45% ink instead of DG-273's 50%, because the light coral initials read 4.44:1 at 50%; every ink now clears 4.5:1 in light (4.7-6.2:1) and dark (5.6-6.0:1). The six-ink palette is unchanged.; Two avatars the design system draws itself also take the wash: the Settings profile picture (inline) and the sidebar NavUser row (data-person-ink wrapper plus one rule in src/index.css).
+
+**Known gaps:** A resolved thread's marks and author avatar stay pencil grey (owner confirmed 2026-10-29: no change); people not known by id (handed-over folder former owners, groups) keep grey initials.; No server change and no migration: markerColor stays in the API, database and backup export.
+
+**Where the code lives:**
+
+- `src/comments/marks/ink.ts`
+- `src/managed/person-avatar.tsx`
+- `src/comments/`
+- `src/settings/profile-section.tsx`
+- `src/shell/access-section.tsx`
+
+### DG-275 — User actions survive an in-progress catalog conversion
+
+Completed 2026-10-29. Roadmap item: [DG-275](/Roadmap/completed/DG-275-catalog-conversion-race/item.md).
+
+**Shipped:** A Move, a create or a save no longer fails while an administrator's Public read converts catalog files into Public/Catalog documents. Catalog slot registration and release run in a new exclusive 'registry' transaction mode that does not advance the policy epoch, so outstanding move previews stay valid (a real policy change still invalidates them); create, save, createImage, createTemplate and linkComponent prepare again, every check included, at most three attempts in all, when the only refusal was a changed catalog registration namespace. No migration. Proof: DB suite managed-catalog-conversion-race (fails without the fix: move 409, create and save 412); walk steps createTemplateWalk, lockoutWarningWalk and handoverWalk pass alone without the catalogConverted setup (71/71 checks).
+
+**Planned vs delivered:** The administrator grant 409 for a person who never signed in has a separate cause (eligibility evidence comes only from a sign-in) and is unchanged; handoverWalk keeps Dana's sign-in.
+
+**Known gaps:** The import, markdown-import, project, comment and image-asset paths call the prepared content commands directly without the bounded re-prepare, so a conversion that registers a catalog file mid-command still refuses them once with 412 precondition-failed.
+
+**Where the code lives:**
+
+- `server/managed/postgres.mjs`
+- `server/managed/repositories/catalog.mjs`
+- `server/managed/content-services.mjs`
+- `server/managed/review-services.mjs`
+- `server/managed/source-selection.mjs`
+- `scripts/integration/managed-catalog-conversion-race.test.mjs`
+
+### DG-276 — Asset owner hands over ownership
+
+Completed 2026-10-29. Roadmap item: [DG-276](/Roadmap/completed/DG-276-asset-owner-handover/item.md).
+
+**Shipped:** The owner of a shared asset, in Public or a shared folder, hands its ownership to another person from the Access dialog's existing Change owner panel, at once after the confirmation and with no accept step; folder owners and administrators keep Change owner, private drafts are refused by the server and offer nothing, the previous owner keeps only folder access, and the new owner gets an owner-handover inbox entry (migration 055). Every inbox row that names a person now shows that person's shared avatar. New read GET /api/v1/documents/{id}/owner gives a Public owner, who is only a reader, the owner and ETag. Proof: commit e22615f3; policy and inbox unit tests and DB suite managed-document-owner fail without the fix (subtests 6 and 7); walk steps ownerTransferWalk and publicOwnerHandoverWalk 70/70 with light and dark screenshots; pnpm gate --db green (75 suites) and pnpm gate --full green.
+
+**Planned vs delivered:** Fixed a policy bug found on the way: an administrator named as the new owner of a Public asset was judged on administrator rights instead of their own folder access; the assignee access check now ignores administrator status.; Three older assertions changed because they asserted the former rule: the DB test no longer expects the owner 'former' to be refused, the write-routes test expects the owner GET to be mounted (POST and PATCH stay unmounted), and ownerTransferWalk now expects Chris, the owner, to be offered Change owner and his PUT to succeed.
+
+**Known gaps:** A Public reader's Access dialog still says 'This diagram is owned by someone else.' because the publication read carries no owner name.; A published Public asset's owner is the approver or publisher, not the author, so the person who can hand it over may not be the author.; The full walk did not run on the branch, only the two owner steps; MCP exposes no handover operation.
+
+**Where the code lives:**
+
+- `server/managed/policy.mjs`
+- `server/managed/folder-services.mjs`
+- `server/managed/routes/documents.mjs`
+- `server/managed/migrations/055-owner-handover-event.sql`
+- `src/managed/access-owner.tsx`
+- `src/managed/inbox-button.tsx`
+- `scripts/integration/managed-document-owner.test.mjs`
+
+### DG-277 — Walk steps own their state
+
+Completed 2026-10-29. Roadmap item: [DG-277](/Roadmap/completed/DG-277-walk-steps-own-their-state/item.md).
+
+**Shipped:** The browser walk's steps own the state they depend on: adminWalk and handoverWalk send Bea to Home before each reload, statsWalk and publicOwnerHandoverWalk take Dana's administrator role away for their run and give it back, and figureLightboxWalk sets aside and restores the stored document preview views (commit f274752e). Each fix is proven by an --only pair that fails without it and passes with it; pnpm gate --full green on f274752e (346 s).
+
+**Planned vs delivered:** The one full sequential walk ran on 0c82f84c (3379/3386 checks), the commit before the publicOwnerHandoverWalk fix and the rebases onto main; that fix was proven by its own pair (71/72 without, 80/80 with), and the end-of-batch walk on main is the full proof of f274752e.; publicOwnerHandoverWalk (DG-276) was not on the original list; it failed in the full walk for the same reason as statsWalk and got the same fix. designChangesWalk got no walk change: DG-279 fixed it in the product.
+
+**Known gaps:** createTemplateWalk still fails in the full walk because of a product bug: an icon upload republishes the catalog folder file, and a create that mixes parts pinned before and after it answers 400; tracked by DG-280.; reviewsModalWalk still fails in the full walk because of a product bug: after a document with proposals is deleted, proposal lists answer 404; tracked by DG-281.; publishedDrillInWalk failed in two full walks but passes alone and after adminWalk and handoverWalk; its cause is not found and the 28 steps between were not bisected, so it is treated as intermittent.; documentReferencesWalk, diagramDownloadWalk and documentContextMenuWalk failed in the 0c82f84c full walk; they were outside this item's list and were not investigated (the end-of-batch walk on main shows whether they fail there too).
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-278 — Session end brings the person back
+
+Completed 2026-10-29. Roadmap item: [DG-278](/Roadmap/completed/DG-278-session-end-sign-in/item.md).
+
+**Shipped:** When a signed-in page's session ends (a 401 authentication-required from any client: the managed client, and every same-origin /api/ fetch through one watcher), the page shows the existing sign-in screen once, keeping the address as the return path, instead of the in-place 'Your session has ended' message. Before leaving, the open managed editor's unsaved text (dirty, invalid, conflict or failed) is kept in this tab's session storage under the signed-in account, keyed by document id with its base revision; the planned move asks no 'Leave site?' once everything unsaved is kept. After the same person signs in, the document opens with the kept text as unsaved changes and autosave stores it; a head that moved since, or a conflict already shown, opens as the ordinary conflict and sends nothing. Text kept for another account is discarded unread; sign-out clears all kept text. The published-link view is a signed-in page and is under the same handler. Proof: commit b8dc50ec; unit tests scripts/tests/session-expiry.test.mjs 12/12, each fix piece fails its tests when reverted; walk step sessionExpiryWalk 25/25 in light and dark, failing without the fix, without the restore and without the planned-move exemption; pnpm gate and pnpm gate --full green.
+
+**Planned vs delivered:** The published-link view's own 'expired' view stays as a fallback for pages where the handler never armed.; The walk step awaits the restored save after the editor check, so a missing restore fails by name instead of as a response timeout.
+
+**Known gaps:** The kept text lives in this tab's session storage, so closing the tab before signing in again loses it.; Only the open editor's text is kept; with unsaved text also in another document or a diagram at another path, the browser's 'Leave site?' prompt still appears for the rest (unit tests only).; The DB suite this change reaches was not run on the branch; it is owed to the end-of-batch full DB run (pnpm gate --db all on merged main).; The full sequential walk did not run on the branch, only sessionExpiryWalk.
+
+**Where the code lives:**
+
+- `src/managed/session-end.ts`
+- `src/managed/editing/kept-edits.ts`
+- `src/managed/editing/managed-editing.ts`
+- `src/managed/editing/use-managed-editing.ts`
+- `src/managed/client.ts`
+- `src/shell/sign-in-screen.tsx`
+- `src/io/files.ts`
+- `scripts/tests/session-expiry.test.mjs`
+
+### DG-279 — Open pages follow design changes
+
+Completed 2026-10-29. Roadmap item: [DG-279](/Roadmap/completed/DG-279-design-live-refresh/item.md).
+
+**Shipped:** GET /api/catalog/design answers a strong ETag (the SHA-256 of its JSON) and 304 with no body when If-None-Match names it. The client design state, while a view uses it in a visible hosted tab, asks again every 4 s and on focus or visibility with If-None-Match, installs only a changed state so views lay out again, and stops after its first 401 (the session ended, DG-278); local mode and the PDF's ready() are unchanged. Tests: a client refresh unit test and a route ETag/304 test, both shown failing without the fix; designChangesWalk drops its two reader reloads and proves a reader's open Pages view follows a change and its undo without a reload, light and dark (58/58 on the branch, failing by name with the product fix reverted).
+
+**Planned vs delivered:** A poll of the design state alone (option B) was chosen over riding on the 15 s catalog revision probe, which design changes do not move and which fails within a few seconds; the client does not import the session-end module (core folders may not import src/managed), so a page that already saw the session end asks at most once more and stops on that 401.
+
+**Known gaps:** The server still computes the design state on every 4 s poll; the 304 only saves the body.; Every visible tab with a document open polls.; The full walk and the full DB run are owed to merged main.
+
+**Where the code lives:**
+
+- `server/managed/routes/catalog.mjs`
+- `src/catalog/design-overrides.ts`
+- `scripts/tests/design-live-refresh.test.mjs`
+- `scripts/tests/managed-catalog-routes.test.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
+- `docs/managed-platform-contract.md`
+
+### DG-280 — Catalog edits keep diagram creation working
+
+Completed 2026-10-31. Roadmap item: [DG-280](/Roadmap/completed/DG-280-catalog-edit-keeps-create-working/item.md).
+
+**Shipped:** An icon upload or removal, which republishes the catalog's folder file, no longer makes Create, Save or Publish answer 400 "Invalid request.": source pins are per catalog entry, so one create may carry several publications of the same catalog source file, while snapshots must still agree on each document's slot and each registered target, and an entry and the icon entries that supply its icon must pin the same source; the save's inspection, the stored manifest and the policy's closure traversal apply the same rule (catalogPinsProblem), every pin is still authorized on its own, and two linked diagrams that pin one entry differently are refused as 422 validation-failed with a catalog diagnostic naming the reference (6cdc284a). Proof: DB suite managed-catalog-mixed-pins fails without the fix (400 !== 201) and passes with it; walk --only catalogScopeWalk,documentTemplateWalk,catalogUploadWalk,createTemplateWalk green; the full walk on merged main dc3022e6 passed createTemplateWalk; pnpm gate --db all green on dc3022e6 (1577 s).
+
+**Planned vs delivered:** The one-pin-per-catalog-document rule became one pin per catalog entry (decided 2026-10-29): older parts are not re-resolved to the newest publication, so no drawing changes and no migration is needed. The rule also had to cover the stored manifest and the policy's closure traversal, not only the compile, after review found the same 400 on a save across a catalog change.
+
+**Known gaps:** The full walk on dc3022e6 ended 3425/3429: publishedDrillInWalk (known intermittent), documentGalleriesWalk, suggestionMenuWalk and documentCommentsWalk failed; none is a DG-280 step, and a separate investigation owns them.
+
+**Where the code lives:**
+
+- `server/managed/catalog-snapshot.mjs`
+- `server/managed/content-compatibility.mjs`
+- `server/managed/source-selection.mjs`
+- `server/managed/repositories/catalog.mjs`
+- `server/managed/policy.mjs`
+- `scripts/integration/managed-catalog-mixed-pins.test.mjs`
+- `docs/managed-catalog.md`
+
+### DG-281 — Proposal lists survive a deleted document
+
+Completed 2026-10-31. Roadmap item: [DG-281](/Roadmap/completed/DG-281-proposal-list-skips-deleted-documents/item.md).
+
+**Shipped:** A proposal list whose page holds a proposal for a document in the Trash answers 200 and leaves that proposal out (a store not-found on the candidate's load is skipped and counted as examined; policy refusals and other failures still fail the page); the proposals are unchanged and listed again when the document is restored, so Reviews keeps working after a document with proposals is deleted (ec00c80b). Proof: DB suite managed-proposal-routes fails without the fix (404 !== 200) and passes 21/21 with it; walk --only surfaceMenusWalk,reviewsModalWalk 68/68 with the fix and red without; the full walk on merged main dc3022e6 passed surfaceMenusWalk and reviewsModalWalk; pnpm gate --db all green on dc3022e6 (1577 s).
+
+**Planned vs delivered:** Delivered as planned; the suspected cause (scanPage in server/managed/read-services.mjs rethrowing one candidate's failed load) was confirmed, and only a store not-found is skipped rather than widening SCAN_SKIPPED_DENIALS.
+
+**Known gaps:** Folder proposals that hold a trashed document are untested.; The full walk on dc3022e6 ended 3425/3429: publishedDrillInWalk (known intermittent), documentGalleriesWalk, suggestionMenuWalk and documentCommentsWalk failed; none is a DG-281 step, and a separate investigation owns them.
+
+**Where the code lives:**
+
+- `server/managed/read-services.mjs`
+- `scripts/integration/managed-proposal-routes.test.mjs`
+- `docs/managed-server.md`
+
+### DG-282 — Gallery walk waits for its pictures
+
+Completed 2026-10-31. Roadmap item: [DG-282](/Roadmap/completed/DG-282-gallery-walk-waits-for-pictures/item.md).
+
+**Shipped:** The hosted walk's documentGalleriesWalk now waits until all ten gallery pictures (grid 3, feature 4, strip 3) have mounted and loaded before measuring the layout, and times out with the plain message 'all 10 gallery pictures mounted and loaded before measuring' instead of falling through; before, the tiles mounted before their pictures and an empty list passed every(), so the layout was measured on unloaded pictures (painted left and right null). Test-only change, no product change, the assertions that follow unchanged (cfce113f). Proof: the step was red alone at 97b07f2c, a8918aaf and dc3022e6; green alone twice with the fix (44.1 s, 42.8 s); red with only the wait reverted (same 'each feature picture fills its card's media area' failure as main) and green again when restored; pnpm gate and pnpm gate --full green on tree 2f195a36. suggestionMenuWalk and documentCommentsWalk, which also failed the full walk on dc3022e6, were each green alone twice: load flakes, no change made.
+
+**Planned vs delivered:** No product change: a diagnostic poll sampled 10 tiles with 0 pictures while the old wait already passed, and screenshots after loading show the galleries drawn correctly in light and dark, so the fix is the walk's wait, not the gallery.
+
+**Known gaps:** The new timeout message has never been seen in a real run: the pictures always arrived in time.; Why the pictures mount after their tiles has not been explained; the wait covers it without finding the cause.; No full walk on main has run since this change; the end-of-batch walk shows whether documentGalleriesWalk, suggestionMenuWalk and documentCommentsWalk pass together.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-297 — Free-form Personal and kind-free placement
+
+Completed 2026-11-02. Roadmap item: [DG-297](/Roadmap/completed/DG-297-free-form-personal/item.md).
+
+**Shipped:** Personal is free-form: the fixed Diagrams, Documents, Components and Catalog folders became ordinary folders (migration 059, ids, contents, grants and history kept), a new Personal area starts empty, every kind can be created in, copied to and moved into any Personal folder, items stay where they are made, and New and MCP create default to the open folder or the Personal top.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live check on real data after the next release (migration 059 keeps every person's former fixed folders and their contents): moved to DG-123 pilot acceptance.
+
+**Where the code lives:**
+
+- `server/managed/content-services.mjs`, `server/managed/folder-services.mjs`, `server/managed/asset-kinds.mjs`, `server/managed/migrations/059-free-form-personal.sql`
+- `server/managed/mcp/` (create defaults)
+- `src/home/create-dialog.tsx`, `src/explorer/explorer-new-items.tsx`
+
+### DG-298 — Public's five sections: Products, Assets, Projects, Templates, Examples
+
+Completed 2026-11-02. Roadmap item: [DG-298](/Roadmap/completed/DG-298-public-five-sections/item.md).
+
+**Shipped:** Public has five fixed sections, Products, Assets, Projects, Templates and Examples: the former Diagrams, Documents and Components sections moved below Assets as ordinary folders (migration 063), Assets takes any folder structure, items are placed by kind and section, components are found anywhere, and Publish to Public starts on Public / Assets / Diagrams.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live check on real data after the next release (migration 063 moves the former sections below Assets with their contents): moved to DG-123 pilot acceptance.
+
+**Where the code lives:**
+
+- `server/managed/content-services.mjs, server/managed/folder-services.mjs, server/managed/asset-kinds.mjs, server/managed/migrations/063-public-assets.sql`
+- `src/managed/areas.ts, src/managed/navigation.tsx, src/managed/create-target.ts, src/managed/promote-target.ts`
+
+### DG-300 — Shared with me as each person's own tree
+
+Completed 2026-11-02. Roadmap item: [DG-300](/Roadmap/completed/DG-300-shared-with-me-own-tree/item.md).
+
+**Shipped:** Shared with me is each person's own tree (migration 060): every shared folder or single asset appears exactly once, new ones loose at the top, Everyone-signed-in items in one group; people make, rename, move and delete their own folders there and move items between them, with no remove action; deleting a folder returns its items to the top; the arrangement is private to its person (administrators included) and only the backup role reads it; API, MCP tools and the existing sidebar, Explorer, Move dialog and drag handle it.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live check on real data after the next release (migration 060 creates every person's arrangement): moved to DG-123 pilot acceptance.
+
+**Where the code lives:**
+
+- `server/managed/routes/shared-arrangement.mjs, server/managed/mcp/shared-arrangement-tools.mjs, server/managed/backup-export-services.mjs, server/managed/migrations/060-shared-arrangement.sql`
+- `src/explorer/explorer-items.ts, src/explorer/explorer-store.ts, src/explorer/explorer-panel.tsx`
+
+### DG-301 — Share a single asset
+
+Completed 2026-11-02. Roadmap item: [DG-301](/Roadmap/completed/DG-301-share-single-asset/item.md).
+
+**Shipped:** A single diagram or document can be shared on its own with named people or groups (migration 065): the colleague gets the branded sharing email and finds it loose at the top of Shared with me; API and MCP tools manage the grant. Owner decision 2026-11-01: editors keep opening, saving, renaming, restoring and sharing a diagram whose pinned part they cannot read; the part is drawn as not available, named nowhere, its pin stays byte-identical, and its own history, compare and copy stay closed.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live checks after the next release: the sharing email sent from the sharer's own mailbox on the live server, and migration 065 on real data: moved to DG-123 pilot acceptance.
+
+**Where the code lives:**
+
+- `server/managed/asset-services.mjs, server/managed/atlas-email.mjs, server/managed/policy.mjs, server/managed/read-services.mjs, server/managed/source-selection.mjs, server/managed/migrations/065-asset-grants.sql`
+- `src/managed/access-dialog.tsx, src/managed/access-people.tsx, src/managed/asset-access.ts, src/explorer/shared-actions.tsx`
+
+### DG-308 — User feedback: marked-up screenshots filed as GitHub issues
+
+Completed 2026-11-02. Roadmap item: [DG-308](/Roadmap/completed/DG-308-user-feedback-to-github/item.md).
+
+**Shipped:** The lightbulb left of the notification bell freezes the screen as a PNG rendered in the browser (screen-share fallback) and opens a full-screen overlay with Box, Arrow, Pen, Undo and Delete, numbered marks and a comment per mark; Send files one GitHub issue per submission (Bug or Feature request, numbered mark comments, page, document, version, browser) with the screenshot committed to the atlas-feedback branch; the token is sealed with the deployment keyring and never returned; My feedback on the Personal tab and the administrator Feedback tab (repository, token, connection test, every submission, Resend) (bc595fa5, 3c9985aa, walk checks 465b2ac8, tooltip fix d04def34)
+
+**Planned vs delivered:** Evidence: proof on main ef5033a3 (gate --full green; DB managed-feedback 12/12; full walk feedbackWalk passed); feedbackCaptureWalk on d04def34 green in focused reruns (atlasLinksWalk,feedbackCaptureWalk 110/110; feedbackWalk,feedbackCaptureWalk,feedbackFixesWalk 74/74): capture on a diagram canvas, the YAML editor and a Markdown document, Undo, Delete selected mark and Escape's Discard this feedback? pressed in the browser, each check shown failing against a broken product; Undo takes back the last mark's comment first, then the mark (two presses); The central walk on 465b2ac8 found the lightbulb's tooltip left open after the overlay handed focus back, covering Edit; fixed in d04def34 (tooltip on keyboard focus only, as on the document tabs) with a fail-without-fix unit test
+
+**Known gaps:** The screen-share fallback (getDisplayMedia), used only when the in-browser capture fails, is not exercised by any test
+
+**Where the code lives:**
+
+- `src/feedback/feedback-button.tsx`
+- `src/feedback/feedback-overlay.tsx`
+- `src/feedback/capture.ts`
+- `server/managed/feedback-services.mjs`
+
+### DG-309 — Feedback fixes announced: release notes, inbox and email
+
+Completed 2026-11-02. Roadmap item: [DG-309](/Roadmap/completed/DG-309-feedback-fixes-announced/item.md).
+
+**Shipped:** A release note can list the feedback it fixed (issue number, kind, plain title) and /release proposes the atlas-feedback issues closed since the previous release; About Atlas and the Atlas project's releases document show a collapsed 'Fixed from your feedback (n)' subsection with titles only; on a new version's first start the named feedback rows are marked fixed once, idempotent across replicas, each submitter gets one inbox notice per release opening the notes at that release, My feedback shows 'Fixed in <version>', and the administrator Feedback tab sends one fix notice email per submitter from the pressing administrator's mailbox, never twice (2698d0df, walk check 465b2ac8)
+
+**Planned vs delivered:** Evidence: proof on main ef5033a3 (gate --full green with release-notes-document, settings-ui, managed-feedback and feedback-ui tests; DB managed-feedback 12/12; full walk feedbackFixesWalk passed); the collapsed fold checked in the browser by feedbackFixesWalk with a walk-only release note injected into the page (never shipped), green in the whole walk on 465b2ac8 and in focused reruns on d04def34 (74/74), each check shown failing against a broken product
+
+**Known gaps:** A real fix notice email from an administrator's mailbox was not sent (the walk's hosted mode has no mail); moved to pilot acceptance DG-123; No shipped release note carries fixedFeedback yet; the fold is checked with a walk-only note
+
+**Where the code lives:**
+
+- `src/settings/release-notes.ts`
+- `server/managed/feedback-services.mjs`
+- `src/feedback/feedback-lists.tsx`
+
+### DG-311 — Product page fits the shared layout; icon and asset pickers fixed
+
+Completed 2026-11-02. Roadmap item: [DG-311](/Roadmap/completed/DG-311-product-page-fits-the/item.md).
+
+**Shipped:** Product page fits the shared layout: its folder trail is the top bar's (the same as a document's in that folder, compact with the whole path on hover when nested), the Form/Source switch sits in the toolbar centre, Edit product and Copy reference are gone, and the name is a document's title. In edit mode the header icon opens a menu: Choose from catalog… (defaults.icon takes catalog/<vendor>/<entry>, read back as iconCatalog; contract, server checks, PUT …/defaults and MCP accept it), Upload image… (SVG only, as a product icon is an SVG Image asset) and Remove icon. Documentation and illustration have New… beside Choose… (makes the file in the product folder, sets it as the default, opens it in its own tab). Product and project rows in the tree, tabs, lists and search draw their icon in a 16 px box; links on product and project pages go through the shared link layer; Details › Products names each product with its logo. Uploads on product and project pages work: the image-asset promote takes a product or project file as its source when the picture is the caller's own unexpired upload staged there (checked in the read and again in the writing transaction; reader, other person's, expired or elsewhere staging one 404, copy 409, other kinds 400, Markdown checks unchanged), and a saved product or project file re-reads its folder so the sidebar row shows the new name and icon. A fact's name field shows the label and writes the key (design review M8). Page view keeps its laid-out pages across a tab switch. Evidence: main 553068b2 (supervisor LAND, independent review PASS), with 0d143752 (row icons, link layer, Details › Products) and 0d6f12ff (Page view tab fix) before it; pnpm gate green; DB suites managed-products 17/17, managed-image-promote 12/12, managed-image-asset 19/19, managed-mcp 28/28, managed-projects 23/23; the new promote subtest goes red with 400 when the old kind check is restored and the managed-folder-reload unit test red without the put-in-place; walk steps productTreeWalk, productPageWalk, productEditWalk, productUsedInWalk and projectsWalk pass in light, dark and at phone width (projectsWalk on a rerun alone after a start-up fetch failure).
+
+**Planned vs delivered:** The owner's review of 2026-11-02 added the shared link layer on product and project pages and tree-sized row icons; the walk found that product and project uploads had failed since DG-260 (the promote took only Markdown sources), fixed here under supervisor decision A, that a product icon must be SVG, and that the sidebar row kept a stale icon after a save.
+
+**Known gaps:** Presentation New… waits on DG-227: no presentation can be made from a product yet.; The top bar's crumbs are plain text, as on every page (the shared trail).; Follow-up N1: no test covers the promote's re-check inside the writing transaction; it needs a clock seam.
+
+**Where the code lives:**
+
+- `src/managed/product/`
+- `src/managed/project/`
+- `src/managed/profile/`
+- `server/managed/image-asset-services.mjs`
+
+### DG-314 — MCP product facts and catalog tools
+
+Completed 2026-11-05. Roadmap item: [DG-314](/Roadmap/completed/DG-314-mcp-product-facts-and/item.md).
+
+**Shipped:** Hosted MCP (contract 1.28.0) sets a product's facts (product_attributes_set: replace or merge, dryRun, stale etag precondition-failed, bad value validation-failed with its path, same input idempotent), binds or clears its Public catalog entry (product_catalog_set) and reads several products in one call (product_list include attributes, gallery, defaults); the product page shows fact keys as title-cased words, https values as links and a picture's credit only in the full-size viewer. Evidence: 241404a0 (feature, pnpm gate green, managed-products and MCP DB suites green incl. the end-to-end acceptance test), 2093e4fb (viewer caption shown once; test fails without the fix; pnpm gate green 2026-11-05), screenshots of the hosted product page and viewer in light and dark reviewed 2026-11-05.
+
+**Planned vs delivered:** Screenshot review found the product gallery viewer repeating a picture's caption under its heading (present since 2026-10-31); fixed in 2093e4fb so the line under the heading carries only a caption that differs from it, as the project gallery does.
+
+**Known gaps:** Fact values are shown as written (for example ga, true); no value formatting beyond https links. A credit can only be set through MCP image_create; the web upload has no credit field. Whole-suite proof and the walk run on merged main by the test supervisor.
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
+- `src/managed/product/`
+
+### DG-315 — Public edit workflow: copy, suggest, approve, no publish step
+
+Completed 2026-11-05. Roadmap item: [DG-315](/Roadmap/completed/DG-315-public-edit-workflow/item.md).
+
+**Shipped:** Public has no publish step: saves in shared Public folders publish on commit and a one-time catch-up publishes old drafts; Edit on an own Public item asks (copy in Personal by default, or live with a warning), a reader's Edit makes a Personal copy; approving a suggestion writes it into the Public document and out-of-date suggestions merge three ways (clash = 409 merge-conflict); publishing a project, product, folder or document takes its own About page and the author's Personal drafts it names along in one transaction (migration 072); a project or product is one tree item, a product lists only sub-products, a new one opens its page; MCP 1.29.0 copies to Personal unless editLive, new document_copy tool. Commit e2c193df1; pnpm gate green, 16 focused DB suites green, walk steps publicEditWalk, productsWalk, projectsWalk, folderPublishWalk, documentReferencesWalk, publishStepWalk, surfaceMenusWalk, productFromCatalogWalk green.
+
+**Planned vs delivered:** Owner reports of 2026-11-05 added two milestones mid-item: parts publish together, and the one-item tree rule for projects and products. Landed on main by owner choice before the full proof (no supervisor session that day).
+
+**Known gaps:** Full walk, pnpm check and --db all not yet run on merged main (supervisor proof pending).; An approval already merged cannot take a newly named Personal draft along; an update-along needs the approver's authority over the twin's folder; the folder publication preview does not list twin updates.; MCP copy and save are not one transaction (a failure between them can leave an orphan copy); deleted_restore, folder_* tools, catalog_update and component_publish are not yet guarded by the Public copy rule.; Home tiles and the command palette still open product folders rather than the product page; a share made in another tab shows only after a reload; document menus may wait up to 2 s on first open; items moved into Public are published only by the catch-up; the import fallback does not auto-publish.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
+- `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-319 — Tags on every asset
+
+Completed 2026-11-07. Roadmap item: [DG-319](/Roadmap/completed/DG-319-tags-on-every-asset/item.md).
+
+**Shipped:** Free-text tags on every document and folder (projects and products through their folder): editor with suggestions in the details panel, tags on Explorer cards and rows, an Explorer tag filter, a tag: search term, tags carried into Public publications, MCP tools tags_get/tags_set/tags_suggest, and tags in the nightly backup (d770476c5, 8f13bca7b, 6d869cf1c; pnpm gate green, managed-tags 9/9, managed-mcp, managed-projects, managed-folder-publications, managed-backup, managed-db-roles, managed-facts-reads, managed-listing-cost DB suites green, walk step itemTagsWalk passed)
+
+**Planned vs delivered:** Existing project tags became folder tags; the phone Explorer shows the first tag plus a +N count instead of every chip; Backup export gained an optional tags section (tags/tags.json) and atlas_backup column grants on document_tags and folder_tags; the live check after release moved to DG-123
+
+**Known gaps:** No tag filter in the Explorer columns view; A single shared document shown outside its folder may show no tags; Proposals from a private copy do not carry tags; The project-search prefilter does not fold diacritics; No MCP tool dedicated to tag search; A tagged folder with no live documents is exported by ID only in the backup; No row in the data-handling document for tags; No image build or smoke run; full walk and full DB run left to the supervisor proof on merged main
+
+**Where the code lives:**
+
+- `server/managed/repositories/tags.mjs`
+- `server/managed/routes/tags.mjs`
+- `server/managed/mcp/tag-tools.mjs`
+- `server/managed/backup-export-services.mjs`
+- `src/managed/`
+
+### DG-321 — Theme resolution, light and dark, versions across content
+
+Completed 2026-11-11. Roadmap item: [DG-321](/Roadmap/completed/DG-321-theme-resolution-versions/item.md).
+
+**Shipped:** Every story, document, diagram, illustration and design resolves to one effective theme and design by the same-major follow rule, with light and dark values, as-approved theme records, batched resolution and tenant defaults, readable over MCP (landed on main in ae9cd25e8; branch gate and six DB suites green).
+
+**Planned vs delivered:** Landed on main inside the story and design squash commit ae9cd25e8 rather than on its own; the supervisor's full proof has not run on that commit.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/design/`
+
+### DG-336 — Hosted read cost counters and statement budgets
+
+Completed 2026-11-09. Roadmap item: [DG-336](/Roadmap/completed/DG-336-hosted-read-cost-counters/item.md).
+
+**Shipped:** Every hosted request logs dbStatements and dbMs on request-complete, counted per request in the store. A DB suite measures 14 hosted read route rows on a seeded workspace and fails when a route exceeds its ceiling (today's count plus a small margin); RS-28's targets are recorded and not yet enforced. docs/managed-server.md documents the fields and the Log Analytics query. The baseline table is in the item's log.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** One day's production reading of p95 statements and dbMs per route moved to DG-123: no release carries the fields yet.
+
+**Where the code lives:**
+
+- `server/managed/request-cost.mjs`
+- `scripts/integration/managed-statement-budget.test.mjs`
+
+### DG-341 — Publish big folders to Public in batches
+
+Completed 2026-11-10. Roadmap item: [DG-341](/Roadmap/completed/DG-341-folder-publish-in-batches/item.md).
+
+**Shipped:** A Personal folder of up to 1000 documents and 250 folders publishes to Public with one click (the DG-181 caps of 50 documents and 25 folders are gone). The server publishes in ordered batches, each its own transaction, with Public ids allocated up front and documents in dependency order; status publishing with progress, POST /api/v1/folder-publications/{id}/continue (and its MCP tool) and stop, which keeps what is published; migration 078 guards the transitions. The dialog and the review page show batch progress, a failure with Try again and Stop here, pause on close and resume on reopen.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Live: the owner's real folder of more than 50 documents publishing on production moved to DG-123 (pilot acceptance).
+
+**Where the code lives:**
+
+- `server/managed/folder-publication-services.mjs`
+- `src/managed/folder-publish-progress.tsx`
+- `server/managed/migrations/078-folder-publish-batches.sql`
+
+### DG-342 — Hosted writes send fewer database statements
+
+Completed 2026-11-12. Roadmap item: [DG-342](/Roadmap/completed/DG-342-hosted-write-statement-budget/item.md).
+
+**Shipped:** Hosted writes make about a third fewer database statements: a write-route statement harness with ceilings and targets (17 routes plus the identity transaction) and a trace of where each statement comes from; the CSRF check runs inside the authentication transaction (5 statements per write, after a security review); a save or create outside Public skips the Public auto-publish transaction; a write transaction drops only the memo entries of tables it wrote, and a policy write drops everything; the document read, the event clock and outbox insert, and grant and owner writes each take one statement. Save 60 to 39, create 47 to 26, move 47 to 37, trash 35 to 25; 15 of 17 routes meet their target and are enforced.
+
+**Planned vs delivered:** The session recheck once inside the write transaction (owner decision 4) was dropped by the lead: it saves one statement and would need the revocation-window inventory test loosened.
+
+**Known gaps:** Grant add (48, target 47) and approve (153, target 115) stay above target. Production p95 of document save under 250 ms over one day moved to DG-123 (live step).
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-344 — Publish approval and grant add at their write targets
+
+Completed 2026-11-12. Roadmap item: [DG-344](/Roadmap/completed/DG-344-hosted-approve-write-cost/item.md).
+
+**Shipped:** Approving a proposal (publish) sends 90 statements instead of 153 and adding a folder grant 45 instead of 48; both are enforced in the write statement budget suite (targets 115 and 47). Commit 96876e81e; gate exit 0 (331 s); read-differential, write-statement-budget and event-stream DB suites pass.
+
+**Planned vs delivered:** Approve's ceiling stays at its target of 115 rather than the rule's 95, because the suite requires ceiling >= target (same precedent as earlier rows). Folder create (34) and submit (43) fell as side effects and their ceilings were lowered.
+
+**Known gaps:** managed-review-publication fails at base and with this change alike (schema-5 upgrade create at line 262 answers store-unavailable before the approval runs); it needs its own fix. The differential test covers one actor; a non-reviewer, a foreign-tenant actor and render: true are not yet covered.
+
+**Where the code lives:**
+
+- `server/managed/facts.mjs`
+- `server/managed/folder-services.mjs`
+
+### DG-56 — Folder access and ownership management UI
+
+Completed 2026-10-26. Roadmap item: [DG-56](/Roadmap/completed/DG-56-sharing-permissions-ui/item.md).
+
+**Shipped:** The Access dialog names a diagram's owner to everyone who can open it ("This diagram's owner is Dana Reviewer."), from the owner field every read carries since DG-153; it falls back to "owned by someone else" only when the read has no name for the current owner. Unit test fails without the fix; pnpm gate green; walk step ownerTransferWalk green (named owner before and after the transfer, dark phone width, keyboard).
+
+**Planned vs delivered:** Owner names come from the owner field on the ordinary document read (DG-153), not from the planned getDocumentAccess/getFolderAccess routes; those contract operations stay target-only and are not needed for names.; Theme, width and keyboard proof for the access screens comes from the walk's existing dark phone-width and keyboard checks (DG-134, ownerTransferWalk), not from a separate step.
+
+**Known gaps:** Granting a real organization Entra company group and seeing it enforced live stays with DG-123 milestone 3 (G-IDENTITY).; The folderAccess read service still has no route; it is kept because the database integration tests exercise policy through it.
+
+**Where the code lives:**
+
+- `src/managed/access-dialog.tsx`
+- `server/managed/`
+
+### DG-57 — Production server and shared service boundaries
+
+Completed 2026-10-10. Roadmap item: [DG-57](/Roadmap/completed/DG-57-atlas-server/item.md).
+
+**Shipped:** Atlas now has its own production server: it serves the app and API from one address without Vite, refuses protected operations until sign-in is configured, and reports liveness, readiness and release information. The container image is built from an explicit allowlist and rebuilds identically. A save is only reported saved after it commits; shutdown, hard kill, dropped database connection and lock timeout are tested against real PostgreSQL.
+
+**Planned vs delivered:** Local-mode acceptance no longer applies: file-based local mode was retired by owner decision on 2026-10-10 (DG-113).
+
+**Known gaps:** A write stalled past the 10-second shutdown grace is not tested on its own (the server closes connections, which the hard-kill test covers).; No two-machine rebuild or registry digest comparison; image reproducibility was checked on one machine.
+
+**Where the code lives:**
+
+- `server/managed`
+
+### DG-58 — Authenticated published diagrams and ungoverned downloads
+
+Completed 2026-10-27. Roadmap item: [DG-58](/Roadmap/completed/DG-58-hosted-publishing/item.md).
+
+**Shipped:** A publication has a stable signed-in link (#m/pub/<id>) that opens the pinned published version read-only with Copy link, with the same not-found screen for no access and a missing publication and its own expired and unsupported screens; every hosted diagram download (PNG, PNG sheets, SVG, the interactive page, Copy as PNG) carries its source link, revision, version, export time and the uncontrolled-copy words in its file metadata and is recorded on the server as an internal export record (migration 054, schema 54) without the body; commit 19bb1192, gate --full green (stamp 7097439e), managed-document-exports 16/16 with fail-without-fix, walk publicationLinkWalk and diagramDownloadWalk 21/21.
+
+**Planned vs delivered:** Owner decision 2026-10-27: no on-screen notice for diagrams or documents; the unmanaged-copy words live only in the file metadata, and the picture is unchanged.; A download is recorded after the file is saved and a failed record never blocks it (owner decision 2026-10-27); Markdown documents keep their record-before-hand-over rule.; There is no export job: the browser renders the file and the server checks access per call when it records the download, so the delayed-revocation case is the record route's own policy check (404 for a reader without access).
+
+**Known gaps:** A hosted diagram has no YAML download, so nothing is stamped there.
+
+**Where the code lives:**
+
+- `src/managed/publication-view.tsx`
+- `src/managed/diagram-download.ts`
+- `src/io/download-stamp.ts`
+- `server/managed/export-records.mjs`
+- `server/managed/migrations/054-diagram-download-records.sql`
+
+### DG-60 — YAML and API compatibility, migrations, and frozen corpus
+
+Completed 2026-10-10. Roadmap item: [DG-60](/Roadmap/completed/DG-60-dialect-compatibility/item.md).
+
+**Shipped:** Saved YAML is kept byte for byte and every dialect version Atlas reads is covered by a frozen compatibility corpus that runs in its own CI job. The hosted upgrade preview reports exactly what an editor save would change, and content written in a newer dialect than the server reads is refused plainly (422) with nothing stored.
+
+**Planned vs delivered:** The previous-release replay (rollback check) moved to the release-checks item DG-61 by owner decision on 2026-10-10.
+
+**Known gaps:** Saving newer-format content into an existing document was not exercised; that state can only arise after an application rollback, which DG-61's replay covers.
+
+**Where the code lives:**
+
+- `server/managed/content-compatibility.mjs`
+- `scripts/compat-corpus.mjs`
+
+### DG-65 — Data lifecycle, deletion recovery, and approved retention
+
+Completed 2026-10-10. Roadmap item: [DG-65](/Roadmap/completed/DG-65-data-classification-retention/item.md).
+
+**Shipped:** Deleting a diagram or folder moves it to Trash instead of erasing it; people with access to its folder can restore it from the Trash screen with every saved version intact. Saved history is kept for the document's whole lifetime, and permanent deletion is refused by policy. The data-handling document covers every table and credential the platform stores.
+
+**Planned vs delivered:** Permanent purge and recording the approved retention periods moved to their own internal-v1 item DG-125 by owner decision on 2026-10-10; nothing is permanently deleted until it ships.
+
+**Known gaps:** Retention periods (G-RETENTION) and the operations gate (G-OPS) are undecided owner gates, recorded through DG-123.
+
+**Where the code lives:**
+
+- `server/managed`
+
+### DG-71 — Managed platform decisions, permission matrix, and API contracts
+
+Completed 2026-10-10. Roadmap item: [DG-71](/Roadmap/completed/DG-71-platform-decisions-contracts/item.md).
+
+**Shipped:** One versioned OpenAPI contract for the managed platform; every operation names its authorization action and accountable work item, checked by the contract test. The permission matrix and the error, concurrency, idempotency and pagination rules are fixed and tested. Every open corporate decision is a named gate with an accountable owner in the decision register; recording the owners' live decisions is DG-123 milestone 1.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The asset and latency parts of the G-CAPACITY gate are still open; they are due before DG-62.
+
+**Where the code lives:**
+
+- `schema/managed-api.v1.json`
+- `docs/managed-platform-contract.md`
+
+### DG-72 — organization Entra sign-in, employee eligibility, and session lifecycle
+
+Completed 2026-10-26. Roadmap item: [DG-72](/Roadmap/completed/DG-72-entra-identity/item.md).
+
+**Shipped:** organization Entra sign-in with eligibility re-checks, shared database sessions, CSRF protection and sign-out, and the managed account display (audit of main 8e3162e3, 2026-10-26).
+
+**Planned vs delivered:** A deployment slot means a Container Apps revision (owner 2026-10-05).; Directory evidence is reused for up to 10 minutes rather than cached per group; eligibility comes from Graph membership and the token's groups claim is ignored.; The local-mode session part is superseded by DG-113; sign-in from outside the corporate network and a session surviving a release moved to DG-123 (pilot acceptance).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/identity.mjs`
+- `server/managed/directory.mjs`
+- `server/managed/`
+- `src/settings/`
+
+### DG-73 — Folder authorization, restricted subfolders, and revocation
+
+Completed 2026-10-10. Roadmap item: [DG-73](/Roadmap/completed/DG-73-folder-policy-revocation/item.md).
+
+**Shipped:** Folder access is enforced on the server: grants to people and groups, restricted subfolders that do not inherit access, moves that preview who gains access, audited owner changes for folders and diagrams, administration by platform administrators, and a 15-minute revocation window after someone loses eligibility.
+
+**Planned vs delivered:** The live event feed moved to the V2 item DG-124 by owner decision on 2026-10-10.
+
+**Known gaps:** Live checks against organization Entra (sign-in, offboarding within the revocation window, company-group grants) are DG-123 milestones 2 and 3.; Known operator gaps recorded in the runbooks: no fleet-wide session revocation, no group-revoke route, no audit-read route, no administrator break-glass.
+
+**Where the code lives:**
+
+- `server/managed`
+
+### DG-74 — PostgreSQL document revisions, assets, and migration tooling
+
+Completed 2026-10-27. Roadmap item: [DG-74](/Roadmap/completed/DG-74-managed-revisions-store/item.md).
+
+**Shipped:** PostgreSQL document revisions, exact YAML bytes, immutable lineage, atomic audit, migrations and the dry-run operator import/export; the history export now reads any length of history newest first in pages of 25, each in its own short read transaction, with each document's authorization in its own transaction (1a6cf639; pnpm gate --full green and stamped on 1a6cf639 over main a279af56; DB suites managed-operator-export, managed-import-history, managed-facts-reads, managed-listing-cost green; fail-without-fix proof: the 1,000 cap put back fails with capacity-exceeded, one-transaction reading fails the short-transactions assertion).
+
+**Planned vs delivered:** Eight contract operations stay target-only and tagged DG-74, unbuilt here by owner decision 2026-10-27 (option b); each one's feature shipped elsewhere: listAssets with DG-157, readReference with DG-137, getDocumentAccess and getFolderAccess with DG-56, listCatalog and resolveCatalog with DG-108, getExportMaterialization and authorizeExportDownload with DG-58.; The overall export time limit was parked by the owner on 2026-10-27; it is tracked as DG-270 (planned), with the parked code kept at cf6a0b58 on wp/DG-74-export.; Object storage was dropped by owner decision 2026-10-15 (DG-74 item.md, "Open gaps (audit 2026-10-26)", line 113): pictures live in PostgreSQL, so step 4's attachment storage is the database and DG-123's object-storage milestone reads as a database restore.
+
+**Known gaps:** Overall export time limit (DG-270).; Restore evidence for pictures on the live Azure database stays with DG-123.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `scripts/export-managed.mjs`
+- `scripts/import-managed.mjs`
+
+### DG-75 — Private diagram copies, provenance, and source restrictions
+
+Completed 2026-10-10. Roadmap item: [DG-75](/Roadmap/completed/DG-75-personal-diagram-copies/item.md).
+
+**Shipped:** Anyone with access can make a private copy of a published diagram; it lands in their Personal area, keeps a permanent link to the exact source version and stays private. When the original publishes again, the copy shows a notice offering compare, take the update, or keep their own version, and never overwrites private edits; readers of the original can take the update too, and compare shows a plain unavailable note to people who are not its authors. If access to the source is withdrawn, the copy closes too. Protected components cannot be detached.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Compare across two different documents is not offered.; Phone width, dark theme and keyboard-only use of the copy notice were not checked.; The contract tags POST /api/v1/components/link with DG-75, but that operation is DG-110 work.
+
+**Where the code lives:**
+
+- `src/managed/source-update.tsx`
+- `server/managed/routes/copies.mjs`
+
+### DG-76 — Change proposals, owner self-approval, and atomic publication
+
+Completed 2026-10-10. Roadmap item: [DG-76](/Roadmap/completed/DG-76-proposal-approval-publication/item.md).
+
+**Shipped:** People can submit a private copy for approval. Folder and diagram owners find it under To review, see what changed, and approve and publish it, request changes, or reject it, each with a note; publication is atomic and safe against racing approvals. Owners may approve their own proposals, and the record keeps author and approver separately. If another version is published first, the proposal is marked out of date and cannot be approved; its author brings it up to date in a three-way view and submits again.
+
+**Planned vs delivered:** The 2 MB limit on a reconcile request stays by owner decision on 2026-10-10; larger requests are refused with 413.
+
+**Known gaps:** The 413 message, phone width, dark theme and UI races were not checked in the browser; finding the copy among more than 1,000 documents was not tested.; Withdrawing a proposal and self-approval are exercised through the API in the browser walk, not by clicking.
+
+**Where the code lives:**
+
+- `src/managed/reviews-view.tsx`
+- `server/managed/routes/proposals.mjs`
+
+### DG-77 — Full saved history, YAML comparison, and restore as a new revision
+
+Completed 2026-10-24. Roadmap item: [DG-77](/Roadmap/completed/DG-77-version-history-compare-restore/item.md).
+
+**Shipped:** Hosted history timeline, exact YAML compare and restore-as-new-revision with restore provenance; restore of published shared content makes a working draft and publication still needs a proposal; keyset-paged history (1,002 revisions tested), invalid YAML, revocation and concurrent-write handling; browser walk step 11 covers timeline, compare and restore. Every acceptance bullet met per the item log.
+
+**Planned vs delivered:** Owner decision 2026-10-24: the four open steps moved to the collaboration track instead of being finished here (publication markers to DG-213, structured change labels to DG-212, reproduction wording to DG-214, accessibility/phone/dark checks to DG-213, DG-214 and DG-218). Restore never creates a proposal automatically (owner decision in the item log).
+
+**Known gaps:** Timeline does not yet mark published versions or test history after rename/move (DG-213); server labels only nodes and edges, not flows, references, labels or settings (DG-212); previews do not say they use today's renderer (DG-214); phone width, dark theme, keyboard-only and screen-reader checks of history, compare and restore not yet run (DG-213, DG-214, DG-218).
+
+**Where the code lives:**
+
+- `src/managed/`
+- `server/managed/`
+
+### DG-82 — Optional authenticated hosted MCP using shared policy
+
+Completed 2026-10-10. Roadmap item: [DG-82](/Roadmap/completed/DG-82-hosted-mcp-authorization/item.md).
+
+**Shipped:** AI clients connect to hosted Atlas over MCP with a personal API key and act exactly as that person, through the same permission checks. Each person may hold at most five keys, each with an expiry; keys are revoked on suspension or forced sign-out. The endpoint is rate limited and audited; bad, expired, revoked and foreign keys are refused; an operator switch turns the endpoint off before authentication.
+
+**Planned vs delivered:** Security sign-off (G-HOSTED-MCP), the ingress rate limit and a deployed-client check moved to the pilot acceptance item DG-123 (MCP milestone).
+
+**Known gaps:** Claude Desktop loading the generated connection settings was not observed.; The settings browser test (settings-browser.mjs) had 7 failures that predate this work.
+
+**Where the code lives:**
+
+- `server/managed/mcp`
+
+### DG-109 — Hosted copies and starter content on every server
+
+Completed 2026-10-10. Roadmap item: [DG-109](/Roadmap/completed/DG-109-hosted-copies-and-starter-content/item.md).
+
+**Shipped:** Every hosted server mounts private copies (POST /api/v1/copies) with no per-person limit; destinationFolderId is enforced inside the caller's Personal tree. Every runtime image carries the starter Examples, Templates and Components as /app/starter-content/, seeded by one shared module (server/managed/starter-seed.mjs). On a new Azure server the first administrator adds them with one click on Home, in browser-driven batches under a run-token lease (202 with progress, takeover after lease expiry, audited); the folders are owned by that administrator and readable through the new built-in reader principal 'everyone signed in to Atlas'. Create from template copies a published hosted template into Personal. Hosted e2e steps 9-10 cover copies, templates, starter content and the everyone grant.
+
+**Planned vs delivered:** Owner decisions 2026-10-10: one-click by the first administrator instead of silent seeding on Azure; takeover by another administrator after the lease; the starter POST runs in short browser-driven batches so no server work continues outside a live request.
+
+**Known gaps:** Creating a top-level Templates/Components folder from the sidebar library menu sends owners: [] and is refused (pre-existing since DG-108). Two same-named top-level library folders show only the first in the sidebar.
+
+**Where the code lives:**
+
+- `server/managed/routes/copies.mjs`
+- `server/managed/starter-seed.mjs`
+- `server/managed/starter-content-services.mjs`
+- `src/managed/starter-content.tsx`
+
+### DG-110 — Component lifecycle in hosted Atlas
+
+Completed 2026-10-10. Roadmap item: [DG-110](/Roadmap/completed/DG-110-hosted-component-lifecycle/item.md).
+
+**Shipped:** Hosted Atlas has local mode's full component workflow with the same screens: Create component from a catalog entry; component status, catalog matches, catalog link, replacements review and replace (component routes, authorized per call, per-document transactions, partial results); Publish as proposal plus self-approval where allowed (republish re-saves with the current review base); linking published components from the editor (ws/<document id>, one publication pin per save, ref-missing shown in the browser); opening a component's hosted document from the reference card, inspector and drill breadcrumb when the read-checked snapshot source allows it. The replacements review runs in bounded pages with a sealed continuation cursor. Approval names an unpublished linked draft (409) when the approver may read it. Hosted e2e steps 11, 13 and 15 cover these.
+
+**Planned vs delivered:** No separate publish route: publish is submit then approve, as the contract translates local publication. Render snapshots carry a component source only when the caller may read that document (owner rule: no existence leaks); publication pins name the shared target document.
+
+**Known gaps:** Matches are computed per page, not across the tenant. Heavy grant churn (tenant-wide policy epoch) can restart a long replacements review.
+
+**Where the code lives:**
+
+- `server/managed/component-services.mjs`
+- `server/managed/routes/components.mjs`
+- `src/managed/component-publication.tsx`
+- `src/managed/hosted-references.ts`
+- `src/state/component-files.ts`
+
+### DG-111 — Hosted UI features that only local mode had
+
+Completed 2026-10-10. Roadmap item: [DG-111](/Roadmap/completed/DG-111-hosted-ui-feature-parity/item.md).
+
+**Shipped:** Hosted Atlas offers every browser feature that only local mode had: catalog documentation and open-in-catalog on diagram nodes and connection chips; local mode's Diagrams, Components, Templates and Catalog collection pages over hosted data (sidebar rows link to them); Import YAML (new document beside an editable source, else Personal; byte for byte); Promote lens to a new hosted marketecture whose tiles pin the source revision; a command palette and editor ws/ completions over hosted documents; and server full-text search (GET /api/v1/search) over every document the caller may read, matching local search's fields, authorized per result, bounded per page, used by the sidebar, Home and the palette. Readers now see and open published documents in folders they can read (library listing and published read). Hosted e2e steps 9, 12 and 14 cover these.
+
+**Planned vs delivered:** Search was hardened after an independent security review: matching work bounded per page, schema-safe snippets, metadata-first loading, superseded requests aborted; a remaining page-boundary size signal is documented in the contract.
+
+**Known gaps:** Search cost grows with the number of candidate documents (up to 400 examined per page, client stops after 4 pages); a stored index would be the next step for large tenants.
+
+**Where the code lives:**
+
+- `src/managed/full-text-search.ts`
+- `src/spec/search-fields.ts`
+- `src/managed/import-yaml.ts`
+- `src/managed/promote-target.ts`
+- `src/managed/published-read.ts`
+
+### DG-112 — Hosted MCP parity with local MCP
+
+Completed 2026-10-10. Roadmap item: [DG-112](/Roadmap/completed/DG-112-hosted-mcp-parity/item.md).
+
+**Shipped:** The hosted MCP endpoint offers every local MCP tool and prompt under the API-key holder's own permissions: compose_set/add_nodes/add_flows, spec_compile (resolves ws/ through a document's pins), spec_schema, diagram_kinds, catalog_search/get/missing, catalog_update (administrators only), the seven component tools, the local prompts, diagram_create from a bundled starter or the org-app data-model starter (shared server/org-erd.mjs), and library_list with folder and query filters. The contract inventory lists no local tool or prompt as not-offered (tool contract 1.4.0, 63 tools).
+
+**Planned vs delivered:** Step 4 (switch the project's MCP client config and the diagram-authoring skill to the hosted endpoint) moves to DG-113, because local mode stays in use until it is retired.
+
+**Known gaps:** Hosted catalog_update never fetches docs URLs (marks them unverified); local checks reachability.
+
+**Where the code lives:**
+
+- `server/managed/mcp/tools.mjs`
+- `server/managed/mcp/component-tools.mjs`
+- `server/managed/mcp/prompts.mjs`
+- `server/compose-edits.mjs`

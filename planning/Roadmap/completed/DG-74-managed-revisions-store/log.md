@@ -1,0 +1,29 @@
+# DG-74 log
+
+## 2026-10-27
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
+
+## 2026-10-26
+
+* **Audit**: milestones checked against main 8e3162e3's code and tests (not this log); schema, append-only revisions, preconditions, assets (in PostgreSQL), import and history import met; see "Open gaps (audit 2026-10-26)".
+
+## 2026-10-10
+
+* **Landed (next-wp v1 close-out)**: Operator `import --include-history` (from Git or a history export) and `export --include-history`, per the owner decision above. Import brings every past version oldest first, follows renames, keeps exact bytes, records commit, author, date and original path as claimed provenance in audit receipts (the revision actor is the operator), previews first and applies only the reviewed plan digest, retries without duplicates, and lists every version it cannot bring with a reason. Export writes every revision the actor may read (per-revision `history.read`, no administrator bypass, other people's private drafts omitted) plus a manifest; a round trip back into import is tested. No migration. Security review: no critical or high finding; the refine round fixed one medium (the Git object store was not confined to `--root`: gitfile, alternates, grafts and shallow repositories now refused) and seven lows. Merge `fd08fba5`. Gates: `pnpm check` exit 0 (3074 tests, 0 fail); `node scripts/test-managed-db.mjs --import-history-only`, `--import-only`, `--operator-export-only` each pass; `pnpm image:ops` exit 0; `pnpm smoke:ops` fails on stale expectations unrelated to this work (repair in progress). Not verified: Azure object storage and a production database (DG-123), a rename below Git's similarity threshold, import from a linked worktree (refused by design).
+
+* **Owner decision (2026-10-10, close-out batch)**: Local workspace content moves into hosted through the operator tool, with history. The import tool gains an include-history switch: each file's past Git versions become hosted revisions, oldest first, with original commit, author and date as provenance; dry-run first, nothing applied without the previewed plan digest; lands in an operator-chosen folder, publishes nothing and grants nothing; versions it cannot bring over are reported. Export gains the matching switch. A self-service in-app migration was not chosen.
+
+## 2026-10-05
+
+* **Owner decision (2026-10-05)**: People search in the sharing dialog is on by default in deployments: the Azure template parameter `principalSearchEnabled` defaults to `true` and sets `ATLAS_ENTRA_PRINCIPAL_SEARCH`; an operator may set it to `false`. The server's own default stays off. Recorded as a G-IDENTITY partial decision; the live `$search` check in the tenant, its throttling load and the Entra/security co-sign-off are not recorded.
+
+## 2026-10-03
+
+* **Migration**: Moved from `roadmap/DG-74-managed-revisions-store.md` into the OKF planning bundle. The body is unchanged apart from rewritten relative links; the original metadata is preserved at the end of the item.
+
+* **Owner gate (next-wp batch 1)**: Step 6 (importing permissions/ownership) needs an owner-approved mapping; batch 1's import tool imports no grants and publishes nothing. Asset object storage (step 4) needs G-CAPACITY limits and cloud storage.
+
+* **Landed (next-wp batch 1)**: Dry-run-first operator YAML import (the B7 slice): `server/managed/import-services.mjs`, `repositories/imports.mjs`, CLI `scripts/import-managed.mjs` (mandatory `--root`; `--apply` requires the previewed `--expect-plan` digest). Receipts are immutable `import.receipt` audit rows in the creating transaction (no migration). Commits 1bf105f..ea17bec, merge 316e8ba. Imports no grants, publishes nothing, imports no Git history (reported). Independent security review found a HIGH (folder readers could plant private drafts) plus receipt blocking/disclosure issues; all fixed in round 1 with integration tests (contributor role required at plan and in transaction; per-key receipt bound; opaque conflict for unreadable recorded revisions). Advances steps 2, 3, 5, 6. Not verified: CLI against real Entra/database; forced read-budget exhaustion; unindexed receipt scan at volume (indexed table needs migration 007); export tool and asset storage (step 4) not built.
+
+* **Landed (next-wp batch 2)**: Dry-run-first operator export, the mirror of the B7 import: `server/managed/operator-export-services.mjs`, `repositories/operator-exports.mjs`, CLI `scripts/export-managed.mjs` (mandatory new `--out` in an owner-only parent; `--apply` requires the previewed `--expect-plan` digest; optional `--folder`). Exports exact stored YAML bytes of documents the named actor may author, never other users' private drafts, no administrator bypass; restricted-folder ancestors stay hidden; immutable `operator-export.*` audit receipts without YAML (no migration). Commits 07e52bf..1bf37ee plus suite registration, merged to main. Independent security review: no bypass/tenant/secret leak; one medium (plan not a consistent policy snapshot) and two low (folder-directory collision, output-directory race), all fixed in round 1 by pinning plan and receipt to one policy epoch, checking every collision candidate, and requiring a new `--out`. Orchestrator gates on the branch merged with main: pnpm check exit 0 (914/914); node scripts/test-managed-db.mjs exit 0 (12 suites, 0 fail, operator export suite included); Prettier clean. Not verified: CLI against real Entra/database; full-limit volumes; Windows (refused by design). Open: `--include-history` not built; receipts recorded before files are written (missing manifest marks an incomplete export); unindexed audit receipt lookups; catalog entries re-import as diagrams; folder readers export nothing. Step 5 now has both import and export; asset storage (step 4) and approved permission mappings (step 6) remain.

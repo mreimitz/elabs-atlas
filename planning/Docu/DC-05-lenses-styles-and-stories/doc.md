@@ -1,0 +1,419 @@
+---
+type: "Documentation"
+title: "Lenses, styles and stories"
+description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
+tags: ["documentation", "DC-05"]
+timestamp: "2026-11-11T08:48:44Z"
+status: "current"
+---
+
+# Lenses, styles and stories
+
+## Subject
+
+Interaction, flow particles, story engine, style system and the technical and visual lens switch.
+
+## Scope
+
+**In:** Interaction, flow particles, story engine, style system and the technical and visual lens switch.
+
+**Out:** The managed Internal V1 platform, which is recorded in DC-08.
+
+## Where the code lives
+
+- `src/interaction/`
+- `src/particles/`
+- `src/story/`
+- `src/style/`
+- `src/visual/`
+
+## Delivered increments
+
+### DG-114 — Reference parity for connections and hover cards
+
+Completed 2026-10-14. Roadmap item: [DG-114](/Roadmap/completed/DG-114-reference-parity-connections-cards/item.md).
+
+**Shipped:** A connection may name any catalog item or any workspace diagram (protocolRef catalog/... or ws/...) and draws it as a chip with that item's icon and name; missing and unreadable diagrams are reported at the connection. One reference card in two sizes (320 px catalog, 480 px diagram with a 352 px preview) opens on nodes, chips, sequence participants, marketecture tiles and regions, process steps and tree nodes, in the technical and visual views and in the offline published page; protocolRef completion lists ws/ diagrams and every catalog item. Merged in e808a0e9; retired on 0ea18d2f with pnpm check green (3759 pass, 0 fail) and the reference-cards browser proof green in both themes at 1440 and 390 px plus the offline page, three runs in a row.
+
+**Planned vs delivered:** The 352 px preview shows in hover cards only; the inspector and the detail aside keep the 176 px preview, and catalog cards name the item's kind (a2cde568).; Retirement found the browser proof failing at phone width: Radix hands focus back a task after a card closes, and when ? opened a keyboard card in that gap the hand-back moved focus to the node and dismissed the new card. Fixed in details-card.tsx (no hand-back while a card is open) with a deterministic browser step that fails without the fix (0ea18d2f).; The browser proof's visual-view chip lookup is scoped to the visual lens pane: both lens panes stay mounted and the hidden technical chip came first, so the hover could wait on an invisible element (0ea18d2f).
+
+**Known gaps:** ERD tables and process lanes as reference holders, a catalog protocol placed as a node, and published-page participant, tile, region and drill-in subprocess references stay with DG-115; inline expansion of another kind's diagram stays with DG-116.; The hosted browser walk (managed-e2e) was not re-run at retirement; the reference-cards proof runs in an isolated local-mode sandbox.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/spec/compose/`
+- `src/interaction/`
+- `src/edges/`
+- `src/nodes/`
+- `src/visual/`
+- `src/viewer/`
+- `src/editor/`
+- `tests/reference-cards.mjs`
+
+### DG-138 — Document figures, story figures and cards
+
+Completed 2026-10-16. Roadmap item: [DG-138](/Roadmap/completed/DG-138-document-figures-and-cards/item.md).
+
+**Shipped:** A document's embeds draw as figures. A diagram embed of a published, draft or withdrawn part becomes an image rendered in the browser, lazily near the viewport, one at a time and cached, with a caption and an Open in Atlas link; lens=visual draws the visual lens through a read-only visual canvas. A story step embed draws a figure cropped to the step's targets with its highlight and callouts and the rest dimmed, then the step's title and text; a story embed without a step draws every step as a chapter. Element and catalog embeds show cards, a documentation include shows the diagram's documentation as safe Markdown under the current heading, and internal blocks and embeds carry an Internal mark. Architecture nodes and zones accept audience internal or customer in the dialect; a customer figure omits internal elements with their flows, notes, callouts, step targets and emptied zones and is laid out again. A container embed overrides one source text of its part: migration 026 (revision_override_bases, schema 26) records each override's body hash, source hash and basis revision, and the references routes report sourceChanged, which the preview shows as the note 'Source changed since your override' with the text then and now. Evidence: walk Step 21j (documentFiguresWalk) 34 of 34 and the integration slice 113 of 113, no page errors; full DB run 475 of 475; pnpm check 4241 pass, 0 fail on 01457a09; a 30-figure document measured first figure median about 1.0 s and all figures median 8.8 s. The full hosted browser walk on main c688cf3a on 2026-10-16 passed 718 of 722 checks: every document step (21g to 21l) passed with no page errors, and the four failures were the end-of-run 5xx sweep catching policy-lock 503s (PostgreSQL 55P03; three POST /api/v1/folders, one GET /api/v1/personal); every feature check after them passed.
+
+**Planned vs delivered:** Migration renumbered from 027 to 026 on main because DG-138 reached main before DG-143; its content is unchanged.; Owner decision 2026-10-16: text in kept fields (a title, a description, a step's text) that names an internal element stays as the author wrote it in the customer view (omission, not redaction).; Step 9, a pilot presales user confirming figure fidelity and the override note's wording on a real solution design, moved to DG-123 (owner decision 2026-10-11: live-only steps move there).; The figure cost was measured in a scratch run outside the repository and recorded in the log, not asserted by a test.; Retired together with DG-140, DG-137, DG-143 and DG-139 after the one full hosted walk on main c688cf3a; the owner accepted its four policy-lock 503 sweep failures and asked for the fix to be planned as DG-152 (owner decisions 2026-10-16).
+
+**Known gaps:** Under load the hosted server can answer 503 service-unavailable when a transaction waits about 2 s for the policy row lock (PostgreSQL 55P03 at stage policy-lock); the full walk's 5xx sweep can fail on it, as it did four times on main c688cf3a (owner accepted 2026-10-15 and 2026-10-16; fix planned as DG-152).; Drawing a figure stalls the main thread for 0.1 to 0.27 s once per figure (recorded, not fixed).; No screen requests customer figures yet; DG-141 applies them to exports. A customer chapter of a story the author did not write is refused once anything is removed, and component.extensionPoints is not read by the omission.; An internal list, table or quote that a closing line follows directly can draw outside its mark; closing lines of guidance and unknown outer containers show as text; inline raw HTML in documentation renders as a separate block.; The open link opens the part's current version at the pinned step number; failed part reads are not retried.; Crops of process, tree and sequence steps and of a step inside a collapsed zone are unit-tested only, not seen in a browser.; Overrides of qualified inner elements and of catalog entries are never flagged as source changed.
+
+**Where the code lives:**
+
+- `server/managed/migrations/026-document-override-bases.sql`
+- `server/managed/document-overrides.mjs`
+- `src/spec/override-source.ts`
+- `src/managed/figures/`
+- `src/visual/visual-live-canvas.tsx`
+- `src/viewer/customer-omission.ts`
+- `src/managed/document-embeds-extension.tsx`
+
+### DG-173 — Illustration hover and story runtime
+
+Completed 2026-10-18. Roadmap item: [DG-173](/Roadmap/completed/DG-173-illustration-hover-story-runtime/item.md).
+
+**Shipped:** Parts of an inline illustration play their declared hover effect (lift, tint, glow, float) in the canvas, document preview, paged view and published viewer from data in the asset, with prefers-reduced-motion respected and print drawing the rest state; story steps target asset parts (element#part) and hold the effect; arrow keys step a focused asset's parts and announce each label. The hosted walk hovers the layer pile's top layer, returns it to rest, and steps a two-step story that holds layer-3 then layer-5.
+
+**Planned vs delivered:** The six contract tokens follow the page theme only; the style-profile hook was dropped because it created an import cycle (the follow-up stays with DG-170).
+
+**Known gaps:** Full hosted walk on main e606840c (isolated checkout, 1225/1231): every illustration check passed; the six failures are the end-of-run server-error sweep (five folder creations, one Personal read) answering 503 on the known policy-lock timeout (PostgreSQL 55P03), planned fix DG-152. Retired with this gap by owner decision 2026-10-18.; Hover in the published viewer is covered by the shared node code and the viewer parity test, not by a browser check of a published page.; The media editor's preview draws illustrations without slots.
+
+**Where the code lives:**
+
+- `src/illustration/runtime`
+- `src/illustration/inline`
+- `scripts/tests/illustration-runtime.test.mjs`
+- `scripts/tests/illustration-story-parts.test.mjs`
+
+### DG-18 — Interactive layer
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-18](../../Roadmap/completed/DG-18-interactive-layer/item.md).
+
+**Shipped:** Interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-18-interactive-layer.md (in the source repository)
+
+### DG-182 — Solid isometric illustrations (liniqo look)
+
+Completed 2026-10-20. Roadmap item: [DG-182](/Roadmap/completed/DG-182-solid-isometric-illustrations/item.md).
+
+**Shipped:** Isometric illustrations are drawn as solids (box, rounded box, cylinder, cone, extruded outline, panel, pipe): faces toned by facing with a new light and dark side-shade token, outlines on silhouettes and creases only, depth-ordered back to front, with face details (text lines, bars, sparklines, grilles, ports, LEDs, screens, icons) at a thinner detail weight. A scene is a hero on a faded dashed floor grid with a gentle whole-scene float; a plinth appears only when asked (owner, 2026-10-20). The kit stage, six gallery scenes in both themes, the rewritten skill, and illustration diagram files (block, panel, pipe, cone, face details, root scene) all draw the same way. Evidence: branch wp/dg-182-solid-illustrations (af511ceb), pnpm check 5620 pass 0 fail, format check and planning check green, kit fixtures audit 0 findings.
+
+**Planned vs delivered:** Owner, 2026-10-20 during the build: the baseplate is not an enforced default, so the plinth became opt-in in the kit (stage plinth: true) and in YAML (scene plinth: true) instead of a scene default.; Owner, 2026-10-20: ship now, prove later. The hosted walk gained a solid-illustration check (light and dark, floor grid, no plinth, shade token, part-only hover) that was syntax- and lint-checked but not run; running it moved to DG-123.
+
+**Known gaps:** The hosted browser walk with the new solid-illustration check has not been run (moved to DG-123).; Cone and extruded outline have no kit gallery scene of their own; the cone is exercised only by the YAML fixtures.
+
+**Where the code lives:**
+
+- `src/illustration/kit/`
+- `src/spec/dialect/`
+- `.claude/skills/atlas-illustration/`
+- `docs/illustration-standard.md`
+
+### DG-183 — Free-drawn animated SVG illustrations
+
+Completed 2026-10-20. Roadmap item: [DG-183](/Roadmap/completed/DG-183-free-drawn-animated-svg/item.md).
+
+**Shipped:** An illustration file holds a freely drawn SVG (root svg plus a parts map of titles and documentation per data-part); Atlas draws it on the canvas, in the viewer, the export and documents with hover part cards, its walkthrough story, declared draw-on, flowing-line and pulse motion and the drawing's own SMIL and keyframes, all at rest under reduced motion and in print; hosted saves and MCP writes refuse an unsafe drawing as a bad-svg error at its YAML position; the kit writes motion markers and wraps a build into a file; the MCP kind guide and skill teach it. Evidence: pnpm check 5654/5654, format and planning checks green at 9ec5280d; DB suite green with the MCP subtest 27/27 after the contract fix
+
+**Planned vs delivered:** Hosted diagnostic messages stay generic by contract; the bad-svg and unknown-part codes were added to the hosted contract enum so the code and the YAML line reach MCP clients; The hosted walk ran once (185/186) and stopped at an older step, the starter History panel not closing on Escape, before the new drawing checks; the owner moved that run to DG-123
+
+**Known gaps:** Draw-on is skipped for shapes whose length the browser cannot measure; pulse replaces the scene float on the same part
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/illustration/`
+- `src/nodes/illustration/`
+- `server/managed/svg-contract.mjs`
+- `server/managed/mcp/`
+- `mcp/skills/atlas/`
+
+### DG-237 — Illustration archetype references and motion contract
+
+Completed 2026-10-25. Roadmap item: [DG-237](/Roadmap/completed/DG-237-illustration-archetypes-motion/item.md).
+
+**Shipped:** Six illustration archetypes (cycle ring, exploded stack, fan-out, hub and spokes, layered platform, stacked cards) with reference files, deterministic fixtures built by build-all.mjs and audited to zero findings; skill workflow with pattern selection, archetype choice and one plan message before drawing; motion contract in illustration-standard.md with audit rules for step count, items per step and the static frame; sequence recorded in the illustration sidecar; every fixture captured in light and dark and reviewed by the lead (next-wp run 2026-10-25).
+
+**Planned vs delivered:** The step sequence is stored in the illustration sidecar rather than as a data-motion SVG attribute, because the upload validator allows only a closed set of data attributes.
+
+**Known gaps:** Runtime playback of reveal and step is not built, and the skill dry run (plan message before any write) was checked by reading only; both moved to DG-239.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-242 — Calm flow lines for architecture
+
+Completed 2026-10-26. Roadmap item: [DG-242](/Roadmap/completed/DG-242-calm-flow-lines/item.md).
+
+**Shipped:** Architecture flows draw as one thin neutral gray line with an open circle where they leave and a small arrowhead where they arrive; only focal flows are green (audit of main 8e3162e3, 2026-10-26).
+
+**Planned vs delivered:** The owner's look review of the before and after captures moved to DG-123 (pilot acceptance).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/edges/`
+- `src/chrome/diagram-legend.tsx`
+- `src/nodes/port-visibility.ts`
+- `src/themes/org/`
+
+### DG-243 — Flow animation styles
+
+Completed 2026-10-26. Roadmap item: [DG-243](/Roadmap/completed/DG-243-flow-animation-styles/item.md).
+
+**Shipped:** Flow motion is a short green beam (none, pulse or continuous at slow, medium or fast); only data flows move by default, at a speed set by their schedule, and pause and reduced motion stop it (audit of main 8e3162e3, 2026-10-26).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/particles/`
+- `src/edges/`
+- `src/spec/dialect/`
+- `src/spec/compile/`
+- `server/compose-edits.mjs`
+- `server/managed/mcp/`
+
+### DG-244 — Calm organization look for the other diagram kinds
+
+Completed 2026-10-26. Roadmap item: [DG-244](/Roadmap/completed/DG-244-calm-other-kinds/item.md).
+
+**Shipped:** Sequence, process, tree, ERD and marketecture drawings use the organization neutrals with green as the one accent and at most one dashed style besides solid (audit of main 8e3162e3, 2026-10-26).
+
+**Planned vs delivered:** The owner's look review of the before and after captures moved to DG-123 (pilot acceptance).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/edges/`
+- `src/nodes/erd/`
+- `src/nodes/sequence/`
+- `src/nodes/marketecture/`
+- `src/chrome/diagram-legend.tsx`
+
+### DG-30 — Flow particles
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-30](../../Roadmap/completed/DG-30-flow-particles/item.md).
+
+**Shipped:** Flow particles: canvas overlay, cadence/sprite/density from schedule/kind/volume, reduced motion, export-excluded
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-30.md (in the source repository)
+
+### DG-31 — Story engine v2
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-31](../../Roadmap/completed/DG-31-story-engine-v2/item.md).
+
+**Shipped:** Story engine v2: story: in YAML, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-31.md (in the source repository)
+
+### DG-321 — Theme resolution, light and dark, versions across content
+
+Completed 2026-11-11. Roadmap item: [DG-321](/Roadmap/completed/DG-321-theme-resolution-versions/item.md).
+
+**Shipped:** Every story, document, diagram, illustration and design resolves to one effective theme and design by the same-major follow rule, with light and dark values, as-approved theme records, batched resolution and tenant defaults, readable over MCP (landed on main in ae9cd25e8; branch gate and six DB suites green).
+
+**Planned vs delivered:** Landed on main inside the story and design squash commit ae9cd25e8 rather than on its own; the supervisor's full proof has not run on that commit.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/design/`
+
+### DG-322 — Design area high-fidelity prototype
+
+Completed 2026-11-11. Roadmap item: [DG-322](/Roadmap/completed/DG-322-design-area-prototype/item.md).
+
+**Shipped:** An interactive prototype of the Design area overview, theme editor, story design editor and design picker, built from real brand-ui components on fixture data, approved by the owner and the design critic; it is the reference the built Design screens were checked against (findings docs/findings/DG-322-design-area-prototype.md; landed on main in ae9cd25e8).
+
+**Planned vs delivered:** The built editors draw drafts on the draft page in Personal, not inside Design as the prototype does (owner decision 2026-11-10, recorded on DG-327).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/design/`
+
+### DG-327 — Visual editor I: theme editor and story design master and layouts
+
+Completed 2026-11-11. Roadmap item: [DG-327](/Roadmap/completed/DG-327-theme-story-design-editor/item.md).
+
+**Shipped:** Design owners edit a theme draft (colours in light and dark, fonts, logos, inherited or overridden, contrast chips, live preview of slide, page, diagram and illustration) and a story design draft (master parts, layouts, duplicate layout, source split) visually on the draft's own page in Personal; New theme starts an unlinked draft that publishes into Design > Themes on approval; every edit writes back through span splices that keep comments (main ae9cd25e8; walk themeEditorWalk and storyDesignEditorWalk green; theme and story design editor harnesses pass; pnpm gate green; brand-ui audit --strict clean).
+
+**Planned vs delivered:** Drafts are edited on their page in Personal, not inside Design as the DG-322 prototype drew (owner decision 2026-11-10).; No design-critic PASS: after six critic rounds the owner chose to wrap up and approved the look from screenshots on 2026-11-11.; The supervisor's full proof (pnpm check, gate --full) has not run on the landed commit; evidence is pnpm gate, the named walk steps, harnesses and DB suites on wp/editor.
+
+**Known gaps:** Follow-ups from critic round 6: invalid-colour message from the first keystroke; propose dialog says Reviewed by you. before review; story layout fixture footer boxes overlap; some harness shots taken before the page settles.; Document design editor and artwork stay in DG-328; deleting layouts stays source only.
+
+**Where the code lives:**
+
+- `src/design/`
+- `src/spec/design-splice.mjs`
+- `src/story-editor/rect-layer.tsx`
+
+### DG-37 — Style system
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-37](../../Roadmap/completed/DG-37-style-system/item.md).
+
+**Shipped:** Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** DG-37.md (in the source repository)
+
+### DG-38 — Lens switch
+
+Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-38](../../Roadmap/completed/DG-38-lens-switch/item.md).
+
+**Shipped:** Lens switch: Technical / Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens
+
+**Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
+
+**Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-86 — Canvas entry, lens control and navigation
+
+Completed 2026-10-10. Roadmap item: [DG-86](/Roadmap/completed/DG-86-ui-canvas-entry-lens-navigation/item.md).
+
+**Shipped:** Opening a diagram plays the canvas entry, the lens control and the navigation map follow the drafting concept (2a2ea722, f8de0fb9, merge 4c927ba9); pnpm check green 2026-10-10 on hosted-parity (3029 pass, 0 fail)
+
+**Planned vs delivered:** Reversed on 2026-10-07: the lens control became icon-only and the visible L key badge was removed (b50bda3e, 52a71f96); the key stays announced through aria-keyshortcuts
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/panes/canvas-entry.ts`
+- `src/shell/top-bar.tsx`
+
+### DG-92 — Sequence diagram kind
+
+Completed 2026-10-04. Roadmap item: [DG-92](/Roadmap/completed/DG-92-sequence-kind/item.md).
+
+**Shipped:** Sequence diagram kind under diagram "2" + kind: sequence: participants, messages (sync/async/return/self/create/destroy, sugar ->, ->>, -->), nested fragments (alt with else, par with and), notes; deterministic in-house sequence layout family with activation bars, fragment padding, sheets and a geometry check; renderers with UML heads and protocol chips; drawn in canvas, live view and the offline viewer (sequence notes published); stories over messages; Full/Compact lenses, message-kind legend, per-sheet export; participant reorder under layout: manual writing only the order; Create option and four starters (blank, request-response, HTTPS handshake with TLS 1.3 PSK alt, OAuth code with PKCE); catalog protocols as kind: protocol with usableIn. Merges 3cb05e6, 33f92e0, d49f9d4, e889131, d6589ea, eeb0b23; evidence docs/findings/2026-10-04-dg92-acceptance.md (pnpm check 1515/1515; browser suites 38+29+13+4+13+23 all passing).
+
+**Planned vs delivered:** Owner decision: par operands use and (Mermaid convention), alt keeps else; published sequence files include their notes while architecture still omits notes.; Authored message positions are 1-based; notes gained after for vertical placement and participants an icon override; ws/ participant refs are dropped on publish because they supply nothing to the picture yet.; Stories draw the Full lens while a step is selected; exports with more than one sheet offer one PNG/SVG file per sheet (there is no PDF export); the Auto/Manual control shows only for kinds with their own layout family.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, touch or phone-width dragging, Alt+arrow reorder on Windows/Linux, #dev/spec-check page in a browser, drill-down or component preview of a sequence file; any text edit re-lays out the whole sequence.; catalog usableIn is stored but not filtered (DG-93); the internal platform still reports diagram "2" files as unsupported by design.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/spec/compile/compile-sequence.ts`
+- `src/layout/families/sequence.ts`
+- `src/nodes/sequence/`
+- `src/edges/message-edge.tsx`
+- `src/state/sequence-graph.ts`
+- `src/story/sequence-story.ts`
+- `workspace/starters/sequence/`
+
+### DG-93 — Marketecture kind and lane-grid layout family
+
+Completed 2026-10-05. Roadmap item: [DG-93](/Roadmap/completed/DG-93-marketecture-kind/item.md).
+
+**Shipped:** Marketecture kind under diagram "2" + kind: marketecture: nestable regions (panel, band, column, row, grid, stack, hub; direction, gap, padding, align, justify, weight, columns, chevron connector), tiles chip/tile/card/bullet with members and badges, captions, badges and arrows (straight/elbow, a -> b sugar), ids derived when omitted; in-house lane-grid layout family (bottom-up intrinsic sizes, top-down distribution, integer deterministic rects, geometry check, 16:9 sheet with a 1.5x upscale cap); renderers in canvas, live view and offline viewer; Slide/Canvas lenses, 16:9 export, theme: org selects the organization visual profile; reorder tiles and resize region weights under layout: manual (order and weights only, no free xy); nine starters (blank, stack, pillars, hub, capability map, journey and three showcases: AI foundation, platform overview, Answers/MCP ecosystem); the architecture visual lens laid out by lane-grid with lane-layout.ts removed and exact parity; Promote lens to marketecture diagram; drill-in references across kinds (navigation only, read-only &into= route, 16-hop bounded chain, none in published files) and replacement review for tiles, regions and participants; catalog usableIn facet with org-capabilities and connectivity parts, Capabilities and Connectivity roots, Use in row and tile snippets, MCP catalog_search(usableIn) and kind-filtered ref completions. Merges 447084e, 03a2aa3, 5f2b52b, 4cb41ef, d1e4ad9, 0ccb85e, 022c857, 6e22b48; evidence docs/findings/2026-10-05-dg93-acceptance.md (pnpm check 1799/1799; browser suites 63+12+23+8+23+13+38 passing, visual-lens parity 37/37 DOM digests).
+
+**Planned vs delivered:** Owner decision: the three reference pictures are not in the repository, so the showcase starters are good-looking original examples built from the RS-08 §1 descriptions rather than copies.; Owner decision: navigation-only links may point both ways; drill-ins take no part in cycle detection or depth limits, inline expansion keeps both (refines RS-08 §5).; No marketecture legend: tiles draw no categories and the organization profile forbids per-node colour.; In a region with spare room and no weights, the first resize hands that spare room to the resized pair (documented in docs/dialect-v2.md §8.9).; The visual lens keeps today's router on lane-grid rectangles (exact parity); the engine's own arrows serve authored marketecture only.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, touch or phone-width dragging and resizing, story playback or presenting with a drill-in open, drilling inside a published viewer, a 17-hop bounce in a browser (unit-tested), the #dev/spec-check page and Monaco completions for the kind in a browser.; A nested marketecture opens in the Slide lens, so a small file is drawn small; small kind starters sit at the 1.5x cap with generous empty sheet.; Pre-existing browser failures unchanged by DG-93 (lens-navigation, lens-motion, lens-recovery, layout-composition, publish-viewer) and older tests/*.mjs scripts that still resolve Playwright through a stale path are follow-ups.
+
+**Where the code lives:**
+
+- `src/layout/families/`
+- `src/spec/dialect/`
+- `src/spec/compile/compile-marketecture.ts`
+- `src/nodes/marketecture/`
+- `src/edges/mk-arrow-edge.tsx`
+- `src/state/marketecture-graph.ts`
+- `src/visual/lens-lane-grid.ts`
+- `src/visual/promote-lens.ts`
+- `src/interaction/drill-refs.ts`
+- `workspace/starters/marketecture/`
+- `catalog/parts/<org>-capabilities.yaml`
+- `catalog/parts/connectivity.yaml`
+
+### DG-94 — Process diagram kind with swimlanes
+
+Completed 2026-10-05. Roadmap item: [DG-94](/Roadmap/completed/DG-94-process-kind/item.md).
+
+**Shipped:** Process kind under diagram "2" + kind: process: lanes (persona catalog refs supply title and icon), optional phases, ten step types (start, end, task, decision, gateway exclusive/parallel, document, data, event, annotation with at, subprocess), next edges with a -> b: label sugar or map form (label, condition, default, step), direction default TB, strict lanes, positioned diagnostics; in-house swimlane-layered layout family (ELK layered ranking with model order and phase partitions, lane and phase banding with measured headers, an own orthogonal router with branch side rules, labels at the branch origin, default marks, 24 px final segments, deterministic work budget; checkProcessGeometry); renderers for every step shape, lane and phase bands, next and association edges; drawn on canvas, live view, drill-down, preview and the published viewer; lane legend; stories over next edges; export at the layout size; Create offers Process with Blank, With swimlanes, Approval and the Sales hand-off showcase; four personas (developer, data steward, executive, support engineer); drag within a lane under layout: manual writing only the step's cross-axis position; subprocess drill-in (navigation only, any kind) and inline expansion of process subprocesses (prefixed ids, host lane and phase, cycle and depth limits). Merges 3688a78, 5ad1a6d, 8211303, 91eedbc, aa832a4, 196c22e, 613af78, c436da1, 0646e9e; evidence docs/findings/2026-10-05-dg94-acceptance.md (pnpm check 2356/2356; process-activation 50/50, process-render 13/13, process-drag 24/24, process-subprocess 13/13; sales hand-off zero geometry errors and zero edge-node crossings in TB and LR).
+
+**Planned vs delivered:** Owner decision: the owner's sales hand-off picture is not in the repository, so the acceptance starter is an original sales hand-off flowchart built from the item's description.; Drag within a lane ships as dragging across the flow only: a step keeps its row and slides sideways within its lane and phase (position written relative to the cell); free placement inside the cell produced against-flow edges and overlaps in most measured drops.; Layout pass 3 is an in-house orthogonal router instead of ELK INTERACTIVE re-routing (interactive mode moved fixed nodes; the fixed algorithm routed through shapes); the DG-95 ERD family reuses the router with its own defaults.; Inline expansion places the child's steps in the host step's lane and phase with the host kept as the entry and no frame; published files keep expansions (child embedded) and drop drill-ins.
+
+**Known gaps:** Not verified: Firefox/WebKit, screen reader, real touch devices, story playback with motion on.; Narrow lanes give a dragged step only a small sideways range; Re-layout under Manual keeps written positions; a step dropped onto another step can get a line through its label; about 430 unrelated edge-overlap pairs across a 360-layout random sweep are reported as info, not errors.; tests/create-dialog.mjs and tests/kind-chrome.mjs expectations went stale through DG-95/DG-96 (Data model selectable; no undrawn stand-in kind left); owned by those items.
+
+**Where the code lives:**
+
+- `src/spec/dialect/normalize-process.ts`
+- `src/spec/dialect/validate-process.ts`
+- `src/spec/dialect/process-edit.ts`
+- `src/spec/compile/compile-process.ts`
+- `src/spec/compose/expand-process.ts`
+- `src/spec/flow-spec/process.ts`
+- `src/spec/flow-spec/process-layout.ts`
+- `src/layout/families/swimlane-layered.ts`
+- `src/nodes/process/`
+- `src/edges/process-edge.tsx`
+- `src/state/process-graph.ts`
+- `src/story/process-story.ts`
+- `src/layout/use-process-drag.ts`
+- `workspace/starters/process/`
+
+### DG-95 — Entity-relationship kind with organization data-model import
+
+Completed 2026-10-06. Roadmap item: [DG-95](/Roadmap/completed/DG-95-erd-kind/item.md).
+
+**Shipped:** ERD diagrams (kind: erd) draw in Atlas: schemas, entities and typed columns (pk, fk, nullable, pii), relations with crow's-foot cardinality attached to column rows, view modes (all columns, keys, names) that keep relations attached, a star-schema arrangement with the fact centred and dimensions on ring 1, organization hints (synthetic key, link table, data island, fact/dimension), renderers adapted from the brand-ui data-model block, ERD starters, and a From the organization app import that maps organization tables-and-keys into ERD text. Evidence: merges 62db365, 009e769, cb7d955, f429d98, 257184f, 8299566, 5c16576, d2fd925, 43921b1; pnpm check green on main (2497 tests, 2495 pass, 0 fail at 6efaf3f); docs/findings/2026-10-05-dg95-erd-activation/ and docs/findings/2026-10-05-dg95-erd-render/.
+
+**Planned vs delivered:** The published @elabs-ai/components-data has no entity node or relation edge, so the table node and relation edge were copied from the brand-ui copy-own data-model block with a provenance note (owner decision 2026-10-05).; Below zoom 1 crow's-foot end marks are enlarged to at least 9 px on screen, capped by the stub, so they read at fit-to-screen (orchestrator decision).
+
+**Known gaps:** Acceptance bullet 2 (Demo Banking through the vendor's MCP server) is proven on a hand-made banking sample only; the owner waived the real-model check for retirement on 2026-10-06 and it is tracked as DG-101 (created, not scheduled).; Follow-ups recorded in the DG-95 log: starters/ writability and non-atomic exclusive create in the local file service, a shared font wait for every family, one generic keep-layout helper, penalised track reservation in DG-94's router, completions inside map-form entity/column/center, and story playback over an ERD in a browser.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/layout/families/`
+- `src/nodes/erd/`
+- `src/edges/`
+- `src/state/erd-graph.ts`
+- `server/mcp/org-erd.mjs`
+- `workspace/starters/erd/`
+
+### DG-96 — Tree kind: tidy tree and radial variants
+
+Completed 2026-10-06. Roadmap item: [DG-96](/Roadmap/completed/DG-96-tree-kind/item.md).
+
+**Shipped:** Tree diagrams (kind: tree) draw in Atlas: nested nodes with title shorthand, catalog and ws/ refs, dashed labelled cross links; tidy TB/LR (d3-hierarchy) and radial variants with cross links routed clear of cards; a story step frames a whole subtree; ws/ drill-in navigates; export and offline viewer parity; Create starters Blank, Capability tree (60 nodes, LR) and Decomposition (radial); manual sibling reorder by drag or Alt+arrow with atomic, comment-preserving YAML write-back. Evidence: merges f835a08, 1a9a391, 53d1e5d, 3050dd8, acca25a, 9bd52b3, 974d218, fix 6efaf3f; pnpm check 2497 tests, 2495 pass, 0 fail on main; tests/tree-activation.mjs 32/32 in the orchestrator's own run; docs/findings/2026-10-06-dg96-tree-activation/, docs/findings/2026-10-06-dg96-tree-render/, docs/findings/2026-10-05-dg96-tree-parity/.
+
+**Planned vs delivered:** Tidy cross links use a deterministic orthogonal channel router (the layout contract's cross route became a 1+3k cubic spline) after three rounds of single-curve tuning traded card crossings against hugs, labels and speed.; The Capability tree starter opens left to right (owner decision 2026-10-06): top-down it is 6528 px wide and fits at about 12 %.; d3-hierarchy (the one new dependency) draws tidy trees after a parity test against ELK mrtree; radial uses the family's own wedge and ring placement because ELK radial overlapped.; Alt+arrow is claimed on the canvas only in edit mode on cards of the reorder kinds (tree, marketecture, sequence, process), with held repeats tracked until key-up; elsewhere it stays the browser's Back/Forward. direction-ignored is info, and the shape toggle never deletes an authored direction.
+
+**Known gaps:** The pre-existing YAML reader crash on self-referencing or exploding aliases is tracked as DG-98 (created, not scheduled); until then editor completions on valid alias-using tree files may offer ids the compile does not produce.; Not verified: touch dragging, real OS key auto-repeat, Safari and Firefox, presenting and the font-priming late re-layout in a browser.; Latent edge cases recorded in the DG-96 log: touching-card reach caps in radial routing (cards never touch today) and widget-in-card keyboard handling (no widgets live inside cards).
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/spec/compile/compile-tree.ts`
+- `src/layout/families/`
+- `src/nodes/tree/`
+- `src/edges/`
+- `src/state/tree-graph.ts`
+- `src/story/tree-story.ts`
+- `src/interaction/card-keys.ts`
+- `src/layout/use-tree-reorder.ts`
+- `workspace/starters/tree/`

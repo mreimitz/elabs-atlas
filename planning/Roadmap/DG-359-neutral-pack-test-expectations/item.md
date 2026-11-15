@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-15T00:30:00Z"
+timestamp: "2026-11-15T01:30:00Z"
 status: "active"
 mcp: "n/a: test expectations only; adds or changes no hosted capability"
 ---
@@ -50,6 +50,9 @@ Walk steps that now pass under the neutral pack, each run alone with `pnpm gate 
 ## Still open
 
 - `toolbarsWalk` and `craftProofWalk` fail on contrast in the light theme: the selection outline (`--primary`, the lime, 1.3:1 on white) and the text field edge (`--input`). Owner decision 2026-11-15: keep the neutral look identical to the design system's reference theme, which accepts this; the two checks stay as they are and keep failing.
-- `productFromCatalogWalk`: in the "Choose a catalog entry" picker, a click on the searched entry does not select it (no preview, Choose stays disabled) with the 432-entry base catalog. Suspected: the result tree remounts while catalog pages load. Not yet investigated further.
 - Failing on the source repository's main too (baseline 2026-11-14, each step run alone, same reasons): `documentTemplateWalk`, `imageAssetWalk`, `pictureClickWalk`, `customerStoryWalk`, `themedDiagramWalk` (reads a fixture DG-351 moved into the pack), `referencePickerInsertWalk`, `iconBrowserWalk`, `createDialogWalk`, `notificationsWalk`, `workspaceCompositionWalk`, `storyNavigationWalk`, `storyStudioWireWalk`, `designPickerWalk`.
 - Database suites failing on the source repository's main too (22, same tests): left for the source repository.
+
+## Fixed: a click on a picker row's detail text (2026-11-15)
+
+`productFromCatalogWalk` failed because a mouse click on the searched catalog entry did nothing. The tree's accessory slot stops clicks (it is made for buttons, `@elabs-ai/components-ui` `TreeNode.accessory`), and the reference picker puts each row's plain detail text there (the entry path, `aws/ai/apache-mxnet-on-aws`), which with a long path covered the middle of the row where a click lands. Evidence from probes: the click reached the row, the row's own handler and the Enter key selected it, and `pickRow` was never called for the mouse click. Fix: the detail text is marked `data-row-detail`, and `src/index.css` lets clicks through an accessory slot that holds that text alone; slots with an owner's avatar stay interactive. The step fails with the fix reverted and passes with it; `productBindingWalk`, `elementEditProductIdentityWalk` and `profileRowsAndProjectLinksWalk` pass too. The same click was lost for real users clicking the grey path text on any pack.

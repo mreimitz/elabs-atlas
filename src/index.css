@@ -1286,3 +1286,11 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
 .paged-view-sheets [data-picture-src] {
   cursor: zoom-in;
 }
+
+/* A tree row's detail text is display only: a click on it selects the row. The tree stops
+   clicks in its accessory slot, which is made for buttons, so the slot lets them through when
+   it holds that text alone (src/managed/reference-picker/reference-picker-dialog.tsx,
+   `rowDetail`; DG-359: a long catalog entry path covered the row's middle). */
+[data-slot="tree-item-accessory"]:has(> [data-row-detail]:only-child) {
+  pointer-events: none;
+}

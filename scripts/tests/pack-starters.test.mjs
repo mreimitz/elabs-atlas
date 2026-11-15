@@ -289,7 +289,8 @@ test("DG-348: with the neutral pack the seeded starter content is the base's and
     "a neutral template",
   );
   // DG-357: the neutral pack's starters folder adds its story design, its three story starters
-  // and its whitepaper; every other path is the base workspace/'s.
+  // and its whitepaper, and (DG-359) its diagram template; every other path is the base
+  // workspace/'s.
   const layer = loadOrganizationPack({
     root: repoRoot,
     env: { ATLAS_PACK: NEUTRAL_PACK },
@@ -302,6 +303,7 @@ test("DG-348: with the neutral pack the seeded starter content is the base's and
       "templates/demo-story.story.md",
       "templates/linear-deck.story.md",
       "templates/walkthrough-with-detours.story.md",
+      "templates/web-application.yaml",
       "templates/whitepaper.md",
     ],
   );

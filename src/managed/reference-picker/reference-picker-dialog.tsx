@@ -287,8 +287,17 @@ function rowIcon(Icon: LucideIcon) {
   return <Icon className="size-4 text-muted-foreground" aria-hidden />;
 }
 
+/**
+ * A row's detail text, display only (`data-row-detail`): a click on it selects the row. The
+ * tree stops clicks in its accessory slot, which is made for buttons; src/index.css lets them
+ * through when the slot holds this text alone (DG-359: a long entry path covered the row).
+ */
 function rowDetail(detail: string) {
-  return <span className="text-caption text-muted-foreground">{detail}</span>;
+  return (
+    <span data-row-detail="" className="text-caption text-muted-foreground">
+      {detail}
+    </span>
+  );
 }
 
 /**

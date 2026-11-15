@@ -25,7 +25,7 @@ import {
  * Steps 1 to 3 run the real command as the owner does, `pnpm dev:managed`, with
  * `--ephemeral --port 0 --json`: a throwaway PostgreSQL container on a random loopback
  * port, a temporary state directory and random app and API ports, so they never touch
- * `atlas-dev-postgres`, its volume or `~/.atlas-dev/`. pnpm runs in its own process
+ * `elabs-dev-postgres`, its volume or `~/.elabs-dev/`. pnpm runs in its own process
  * group, and Ctrl+C is simulated like a terminal does it: SIGINT to the whole group,
  * which pnpm then forwards to the harness a second time.
  *
@@ -46,8 +46,8 @@ import {
  *    directory.
  * 4. Restarts of a persistent database, the developer's normal loop: startDevManaged
  *    runs in this process (signals are covered above) against a throwaway container,
- *    volume and secrets directory, so `atlas-dev-postgres`, its volume and
- *    `~/.atlas-dev/` stay untouched. A first start creates everything and the example
+ *    volume and secrets directory, so `elabs-dev-postgres`, its volume and
+ *    `~/.elabs-dev/` stay untouched. A first start creates everything and the example
  *    content; a second reuses the running container; a third follows `docker stop`
  *    and starts the container; a fourth uses another database port, so the container
  *    is recreated on the kept volume. Every restart must find the example content

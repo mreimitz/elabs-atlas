@@ -111,7 +111,7 @@ An audited action that came through an API key names that key in its audit row (
 - `ATLAS_API_KEY_PEPPER` (read by `server/managed/config.mjs`): canonical unpadded base64url of at least 32 random bytes (43 or more characters), for example `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. It is a deployment secret like the cursor keyring; store it with the other runtime secrets, never in the image or a repository.
 - `apiKeyPepperFrom(text)` turns the raw value into a sanitized status `unconfigured`, `configured` or `invalid` (the decoded pepper is non-enumerable and never serialized). Composition reports it as `apiKeys` in its status and in the `managed-services-composed` log entry, next to `store`, `identity` and `cursors`, never the value. A missing or invalid pepper does not change readiness of the rest of the server (the public `/health/ready` body stays `{status, mode}`); see [open decisions](#open-decisions).
 - **Replacing the pepper invalidates every existing key** (their hashes no longer match). There is no pepper rotation; people create new keys.
-- `pnpm dev:managed` generates a development pepper with its other development secrets in `~/.atlas-dev/secrets.json` (a secrets file from before API keys gets one added on the next start) and passes it to composition.
+- `pnpm dev:managed` generates a development pepper with its other development secrets in `~/.elabs-dev/secrets.json` (a secrets file from before API keys gets one added on the next start) and passes it to composition.
 
 ## Errors
 

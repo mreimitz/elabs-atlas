@@ -18,10 +18,10 @@ Node.js 20 or newer, pnpm 9.15.4 (through Corepack) and Docker (for PostgreSQL a
 corepack enable
 pnpm install --frozen-lockfile
 node scripts/build-managed-engine.mjs   # once per fresh checkout: builds the content engine the tests load
-pnpm dev                                # hosted Atlas with test sign-in at http://localhost:5181
+pnpm dev                                # hosted Atlas with test sign-in at http://localhost:5182
 ```
 
-`pnpm dev` starts PostgreSQL in Docker, the hosted API server and the Vite frontend, and seeds example content. Choose **Sign in** and pick one of the test users (Alex Admin, Bea Author, Chris Colleague, Dana Reviewer); they exist only on your machine. Development secrets are kept in `~/.atlas-dev/`, outside the repository. Use current Chrome or Edge: sign-in relies on secure cookies over `http://localhost`, which Safari drops. Do not expose the development server to the internet. Details: [hosted mode on a developer machine](docs/managed-server.md#hosted-mode-on-a-developer-machine).
+`pnpm dev` starts PostgreSQL in Docker, the hosted API server and the Vite frontend, and seeds example content. Choose **Sign in** and pick one of the test users (Alex Admin, Bea Author, Chris Colleague, Dana Reviewer); they exist only on your machine. Development secrets are kept in `~/.elabs-dev/`, outside the repository. Use current Chrome or Edge: sign-in relies on secure cookies over `http://localhost`, which Safari drops. Do not expose the development server to the internet. Details: [hosted mode on a developer machine](docs/managed-server.md#hosted-mode-on-a-developer-machine).
 
 ```sh
 pnpm dev --no-seed               # start without the example content

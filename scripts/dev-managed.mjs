@@ -21,11 +21,11 @@ import { loadOrganizationPack } from "../server/organization-pack.mjs";
  * test sign-in (DG-113: the one runtime). The retiring file-based local mode (`pnpm dev:local`)
  * is not involved and does not change.
  *
- * - PostgreSQL 16 runs in the Docker container `atlas-dev-postgres` with the named
- *   volume `atlas-dev-pgdata`, published only on 127.0.0.1:54329. It is started or
+ * - PostgreSQL 16 runs in the Docker container `elabs-dev-postgres` with the named
+ *   volume `elabs-dev-pgdata`, published only on 127.0.0.1:54339. It is started or
  *   reused, migrated with scripts/migrate-managed.mjs, and keeps running on Ctrl+C.
  * - Development secrets (database password, cursor keyring, API key pepper) live in
- *   `~/.atlas-dev/`, outside the repository: every Vite dev server (this one and
+ *   `~/.elabs-dev/`, outside the repository: every Vite dev server (this one and
  *   `pnpm dev:local`) serves the files below its root to anyone who can reach its port.
  * - The real managed server (server/managed app and composition) listens on a random
  *   127.0.0.1 port with the development identity provider (server/managed/dev-identity.mjs),
@@ -34,12 +34,12 @@ import { loadOrganizationPack } from "../server/organization-pack.mjs";
  *   tried locally with a personal API key.
  * - Vite serves the same frontend as `pnpm dev:local` (with hot reload), built like the managed
  *   image (`managedBuildBoundary`, no local workspace/catalog middleware or local MCP), on
- *   http://localhost:5181, and proxies /api, /health, /mcp and the uploaded catalog images
+ *   http://localhost:5182, and proxies /api, /health, /mcp and the uploaded catalog images
  *   (/icons/custom/<file>, database content) to the managed server. The
  *   browser origin is therefore the Vite origin, which is the configured public origin.
  * - Seed content is created through the real services (never SQL) and is idempotent.
  *
- *   pnpm dev:managed [--port 5181] [--db-port 54329] [--no-seed] [--verbose]
+ *   pnpm dev:managed [--port 5182] [--db-port 54339] [--no-seed] [--verbose]
  *   pnpm dev:managed:reset --yes      # delete the development database volume
  *
  * `--ephemeral` (used by scripts/dev-managed-check.mjs) uses a throwaway container with
@@ -55,16 +55,19 @@ const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 export const DEV_DEFAULTS = Object.freeze({
-  port: 5181,
-  dbPort: 54329,
-  container: "atlas-dev-postgres",
-  volume: "atlas-dev-pgdata",
+  // Its own app port, database container, volume and port and secrets directory (owner
+  // decision 2026-11-15): a debug session never shares the database or the secrets of
+  // another Atlas checkout on this machine, and both can run at once.
+  port: 5182,
+  dbPort: 54339,
+  container: "elabs-dev-postgres",
+  volume: "elabs-dev-pgdata",
   image: "postgres:16",
   database: "atlas_dev",
   user: "atlas_dev",
   // Never below the repository root, which Vite serves (see VITE_FS_DENY). One per
   // user, like the database container and volume it unlocks.
-  stateDir: join(homedir(), ".atlas-dev"),
+  stateDir: join(homedir(), ".elabs-dev"),
   viteCacheDir: resolve(root, "node_modules/.vite-atlas-managed"),
 });
 // Prefix of the per-run temporary directory (API placeholder; with --ephemeral also the
@@ -80,6 +83,7 @@ export const VITE_FS_DENY = Object.freeze([
   "*.{crt,pem}",
   "**/.git/**",
   "**/.atlas-dev*/**",
+  "**/.elabs-dev*/**",
 ]);
 const LABEL = "atlas.dev";
 // /api, /health and /mcp (and nothing that merely starts with those letters), and an uploaded

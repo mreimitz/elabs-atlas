@@ -8,8 +8,8 @@ import { promisify } from "node:util";
  * Runs `pnpm dev:managed --ephemeral --port 0 --json` for browser proofs, the same way
  * scripts/dev-managed-check.mjs runs it: in its own process group, with a throwaway
  * PostgreSQL container on a random loopback port, a temporary state directory and random
- * app and API ports, all removed when it stops. Nothing persistent (`atlas-dev-postgres`,
- * its volume, `~/.atlas-dev/`) is touched, and nothing leaves the machine.
+ * app and API ports, all removed when it stops. Nothing persistent (`elabs-dev-postgres`,
+ * its volume, `~/.elabs-dev/`) is touched, and nothing leaves the machine.
  */
 
 const exec = promisify(execFile);

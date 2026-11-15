@@ -177,8 +177,8 @@ const hasPair = (args, flag, value) =>
 
 test("command line: defaults, ports, flags and refusals", () => {
   assert.deepEqual(parseDevArgs([]), {
-    port: 5181,
-    dbPort: 54329,
+    port: 5182,
+    dbPort: 54339,
     seed: true,
     reset: false,
     yes: false,
@@ -218,9 +218,9 @@ test("database target: Docker names that cannot be flags, secrets outside the re
   assert.deepEqual(
     { ...requireDevTarget(DEV_DEFAULTS) },
     {
-      container: "atlas-dev-postgres",
-      volume: "atlas-dev-pgdata",
-      stateDir: join(homedir(), ".atlas-dev"),
+      container: "elabs-dev-postgres",
+      volume: "elabs-dev-pgdata",
+      stateDir: join(homedir(), ".elabs-dev"),
     },
   );
   assert.deepEqual({ ...requireDevTarget(target) }, target);
@@ -830,10 +830,10 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
     "node scripts/dev-managed-check.mjs",
   );
   const ignored = readFileSync(new URL(".gitignore", root), "utf8").split("\n");
-  assert.ok(ignored.includes(".atlas-dev/"));
+  assert.ok(ignored.includes(".elabs-dev/"));
   // The secrets live outside the repository, whose files every Vite dev server
   // (pnpm dev:local included) serves to anyone who reaches its port.
-  assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), ".atlas-dev"));
+  assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), ".elabs-dev"));
   assert.ok(!`${DEV_DEFAULTS.stateDir}/`.startsWith(fileURLToPath(root)));
   // The local Vite config is not the harness's: it keeps the local plugins.
   const viteConfig = readFileSync(new URL("vite.config.ts", root), "utf8");

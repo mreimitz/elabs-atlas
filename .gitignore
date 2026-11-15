@@ -23,8 +23,9 @@ public/viewer.template.json
 # Private compiled server engine; built from source for the managed image.
 .managed/
 
-# pnpm dev:managed keeps its secrets in ~/.atlas-dev/, outside the repository (Vite
+# pnpm dev:managed keeps its secrets in ~/.elabs-dev/, outside the repository (Vite
 # serves the repository root); never commit a copy placed here.
+.elabs-dev/
 .atlas-dev/
 
 # repo-cleanup audit output (reports, evidence, baselines).

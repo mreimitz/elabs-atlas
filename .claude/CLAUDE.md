@@ -19,7 +19,7 @@ Place a document with the first test that matches:
 6. A record of what shipped versus what was planned? `planning/Docu/DC-NN-slug/doc.md`.
 7. A record of one `/next-wp` batch (merged, parked, reviewer findings, gate time)? `planning/runs/YYYY-MM-DD.md` (`type: "Run Log"`).
 
-`planning/` is an Open Knowledge Format (OKF v0.1) bundle with no Claude controls of its own: its tool, profile, tag registry, templates and tests live in `.claude/okf/`, its commands in `.claude/commands/`, its intake skill in `.claude/skills/research-intake/`. The file rules load from `.claude/rules/planning-bundle.md` when you work in it. Always:
+`planning/` is an Open Knowledge Format (OKF v0.1) bundle with no Claude controls of its own: its tool, profile, templates and tests live in `.claude/okf/` (its tag registry is the bundle's own, `planning/tag-registry.json`), its commands in `.claude/commands/`, its intake skill in `.claude/skills/research-intake/`. The file rules load from `.claude/rules/planning-bundle.md` when you work in it. Always:
 
 - Never set an item to `done` or move it into `Roadmap/completed/` by hand. `/complete-roadmap` (always `--no-task-board`) records the delivery in `Docu/` in the same transaction. A partly implemented item stays `active`. An item whose milestones are all met and whose gates are green is retired in the same session, without waiting for the owner (owner decision 2026-10-11); a step only the owner or a live system can do moves to DG-123 (pilot acceptance). `python3 .claude/okf/okf.py status` ends with the finished items not yet retired.
 - The tool allocates every `RS`, `DG` and `DC` number; never invent a number or a tag.

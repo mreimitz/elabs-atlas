@@ -66,7 +66,7 @@ How the gate selects work, stamps trees, narrows DB suites and queues runs: `doc
 ## Commands
 
 ```sh
-pnpm dev                # hosted Atlas with test sign-in (Docker PostgreSQL), port 6181
+pnpm dev                # hosted Atlas with test sign-in (Docker PostgreSQL); port: the pack's local devPort (6181 by default)
 pnpm dev:local          # retiring file-based local mode, port 5180 (until DG-113 removes it)
 pnpm gate               # changed-file checks and the unit tests they reach
 pnpm gate --status      # what holds the test queue right now

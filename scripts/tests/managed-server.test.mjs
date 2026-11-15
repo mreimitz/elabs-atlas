@@ -137,7 +137,7 @@ test("managed configuration is explicit, bounded, and does not derive readiness 
     DATABASE_URL: "secret",
   });
   assert.equal(config.host, "127.0.0.1");
-  assert.equal(config.port, 5181);
+  assert.equal(config.port, 6181);
   assert.equal(config.releaseVersion, null);
   assert.equal(config.releaseCommit, null);
   assert.equal(config.identity, undefined);

@@ -48,7 +48,7 @@ async function fixture(t, { actor = "admin", fetchImpl, env } = {}) {
           return actor;
         },
         assertUnsafe: async ({ origin, csrfToken }) => {
-          if (origin !== "http://localhost:8080" || csrfToken !== "csrf")
+          if (origin !== "http://localhost:9080" || csrfToken !== "csrf")
             throw new TransportError(
               403,
               "csrf-invalid",
@@ -66,7 +66,7 @@ async function fixture(t, { actor = "admin", fetchImpl, env } = {}) {
         },
       },
     },
-    origin: "http://localhost:8080",
+    origin: "http://localhost:9080",
     env: env ?? {
       ATLAS_OPERATIONS_URL: "http://operations:8091",
       ATLAS_OPERATIONS_TOKEN: token,
@@ -94,7 +94,7 @@ async function fixture(t, { actor = "admin", fetchImpl, env } = {}) {
           path: `/api/v1/local-operations${path}`,
           method,
           headers: {
-            host: "localhost:8080",
+            host: "localhost:9080",
             cookie: "__Host-atlas_session=session",
             ...headers,
           },
@@ -119,7 +119,7 @@ async function fixture(t, { actor = "admin", fetchImpl, env } = {}) {
 const mutation = (input = {}) => ({
   method: "POST",
   headers: {
-    origin: "http://localhost:8080",
+    origin: "http://localhost:9080",
     "x-csrf-token": "csrf",
     "content-type": "application/json",
   },

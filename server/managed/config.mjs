@@ -179,7 +179,7 @@ function servicesFrom(env) {
 /** Environment config is deployment metadata, never identity or readiness proof. */
 export function loadManagedConfig(env = process.env) {
   const host = env.ATLAS_HOST ?? "127.0.0.1";
-  const portText = env.PORT ?? "5181";
+  const portText = env.PORT ?? "6181";
   if (!/^[a-zA-Z0-9.:-]{1,253}$/.test(host))
     throw new Error("Invalid ATLAS_HOST configuration.");
   if (!/^\d{1,5}$/.test(portText) || +portText < 1 || +portText > 65535)

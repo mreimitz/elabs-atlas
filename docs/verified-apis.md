@@ -33,7 +33,7 @@ These source contracts supersede the older implementation snapshots later in thi
 2. Work the numbered **Steps** in order. After each step run its **Check** and paste the output into your report. A failing check stops the item.
 3. Touch only files in the item's `touches`. Need another file? Stop and report.
 4. Never install a dependency the item does not list.
-5. "Done" = every Acceptance line proven with a screenshot/recording from the running dev server (`pnpm --filter @elabs-ai/diagram dev`, http://localhost:5180). Typecheck-green is not done.
+5. "Done" = every Acceptance line proven with a screenshot/recording from the running dev server (`pnpm --filter @elabs-ai/diagram dev`, http://localhost:6180). Typecheck-green is not done.
 6. When the library lacks something: write it into `docs/findings/DG-NN-<topic>.md` (what, where you needed it, proposed API), work around it in the app with a `// P4: library gap — <what>` comment, and continue.
 
 - `src/story/use-story-session.ts` binds playback to the current document/source. `story-store.ts` owns step/progress and play-once state. `use-story-camera.ts` cancels work by generation, waits for measured geometry and the committed viewport before readiness, and relinquishes camera control after user gestures. Ending restores the pre-story viewport after the original projection returns; drill-down receives that original camera directly. `use-story-room.ts` observes dynamic legend/navigation membership and size to keep the caption clear of controls.
@@ -500,7 +500,7 @@ If a hardened item and this list disagree, the item file wins; report the differ
 
 ## Browser checks
 
-What hardening wave 2 learned about checking the app in a browser (agent-browser against `pnpm --filter @elabs-ai/diagram dev`, http://localhost:5180, `--strictPort`):
+What hardening wave 2 learned about checking the app in a browser (agent-browser against `pnpm --filter @elabs-ai/diagram dev`, http://localhost:6180, `--strictPort`):
 
 - **Visible tab first.** Before reading any result, `document.visibilityState` must be `"visible"`. In a hidden tab neither `requestAnimationFrame` nor `ResizeObserver` fires, so React Flow never measures a node, `useNodesInitialized()` stays false and no layout runs. A screenshot forces a frame and can look fine anyway. Open a new tab; never read results from a hidden one.
 - **Fresh state.** `agent-browser reload` did not reset the app during hardening; `open` the URL again with a throwaway query (`/?t=2`).

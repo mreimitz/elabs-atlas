@@ -9,7 +9,7 @@ const ORGANIZATION_PACK = loadOrganizationPack();
 const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
 const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
 
-const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:8080";
+const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:9080";
 const documentId =
   process.env.ATLAS_TEST_DOCUMENT ?? "fefa5358-1811-4351-9d76-b97f120e0729";
 const out = process.env.ATLAS_EVIDENCE ?? ".evidence/zone-edit-by-header";

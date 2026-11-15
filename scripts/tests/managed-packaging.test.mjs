@@ -1002,11 +1002,11 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
   const manifest = JSON.parse(await readFile(pathOf("package.json"), "utf8"));
   assert.equal(
     manifest.scripts["image:ops"],
-    "docker build --target ops --tag atlas-ops-test .",
+    "docker build --target ops --tag elabs-ops-test .",
   );
   assert.equal(
     manifest.scripts["image:managed"],
-    "docker build --tag atlas-internal-v1-test .",
+    "docker build --tag elabs-internal-v1-test .",
   );
 });
 

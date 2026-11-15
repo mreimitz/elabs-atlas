@@ -1,6 +1,6 @@
 // DG-325: hosted Atlas's Design area (overview, Themes, Artwork, Story designs, Document designs
 // and the read screens of their entries) in a real browser, on the harness tests/design-area/
-// served by a throwaway Vite server (port 5310, ATLAS_DESIGN_AREA_PORT; never 5180-5182). No
+// served by a throwaway Vite server (port 6310, ATLAS_DESIGN_AREA_PORT; never 6180-6182). No
 // Docker, no Atlas server: the page is the hosted `DesignAreaPage` with the real managed client,
 // and the test answers every `/api/` request (request interception) with bodies the managed API
 // contract accepts (each is validated against schema/managed-api.v1.json before it is served).
@@ -62,9 +62,9 @@ const { CORPORATE_1_1_2 } = await import(
 );
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? 5310);
-if (port >= 5180 && port <= 5182)
-  throw new Error("Ports 5180-5182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? 6310);
+if (port >= 6180 && port <= 6182)
+  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
 const shots = process.env.ATLAS_DESIGN_AREA_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_AREA_ONLY ?? null;

@@ -1,5 +1,5 @@
 // DG-293 S2 (map): the story map's gestures in a real browser, on the harness
-// tests/story-player/studio-harness/map.html served by a throwaway Vite server (port 5311,
+// tests/story-player/studio-harness/map.html served by a throwaway Vite server (port 6311,
 // ATLAS_STORY_STUDIO_PORT).
 //
 // - Gate 4, as the owner changed it on 2026-11-07: a stop dragged onto a route slot is said at
@@ -38,7 +38,7 @@ import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_STUDIO_PORT ?? 5311);
+const port = Number(process.env.ATLAS_STORY_STUDIO_PORT ?? 6311);
 const shots = process.env.ATLAS_STORY_STUDIO_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const mixed = await readFile(

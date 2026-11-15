@@ -1,6 +1,6 @@
 // DG-340: the corporate story design's slides against its contract, in a real browser, on the
-// harness tests/slide-contract/ served by a throwaway Vite server (port 5491,
-// ATLAS_SLIDE_CONTRACT_PORT; never 5180-5182). No Docker, no Atlas server, nothing written to
+// harness tests/slide-contract/ served by a throwaway Vite server (port 6491,
+// ATLAS_SLIDE_CONTRACT_PORT; never 6180-6182). No Docker, no Atlas server, nothing written to
 // workspace/ or catalog/. Every layout, surface and artwork variant is drawn twice: by the slide
 // engine, and by the Design area's canvas in the app's light and dark schemes.
 //
@@ -83,9 +83,9 @@ const ORGANIZATION_PACK = loadOrganizationPack();
 const CORPORATE_TEMPLATE = `${ORGANIZATION_PACK.files["starters.folder"]}/templates/corporate.story-template.yaml`;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_SLIDE_CONTRACT_PORT ?? 5491);
-if (port >= 5180 && port <= 5182)
-  throw new Error("Ports 5180-5182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_SLIDE_CONTRACT_PORT ?? 6491);
+if (port >= 6180 && port <= 6182)
+  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
 const only = process.env.ATLAS_SLIDE_CONTRACT_ONLY ?? null;
 const origin = `http://127.0.0.1:${port}`;
 

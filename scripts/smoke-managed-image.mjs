@@ -21,9 +21,9 @@ import {
  * containers and network it created on every path.
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "atlas-internal-v1-test";
+const tag = process.argv[2] ?? "elabs-internal-v1-test";
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
-const name = `atlas-internal-v1-test-${run}`;
+const name = `elabs-internal-v1-test-${run}`;
 const label = `atlas.smoke=${run}`;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const owned = { containers: [], networks: [] };

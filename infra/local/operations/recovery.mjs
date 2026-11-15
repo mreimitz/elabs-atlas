@@ -56,7 +56,7 @@ export async function recoverInstallation({ env, run, verify }) {
   } catch {
     throw problem("recovery-journal-invalid", 503);
   }
-  const project = env.ATLAS_COMPOSE_PROJECT ?? "atlas-local";
+  const project = env.ATLAS_COMPOSE_PROJECT ?? "elabs-local";
   if (
     journal.project !== project ||
     !/^[a-f0-9]{40}$/.test(journal.commit ?? "") ||

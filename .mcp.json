@@ -6,7 +6,7 @@
     },
     "atlas": {
       "type": "http",
-      "url": "http://localhost:5182/mcp",
+      "url": "http://localhost:6181/mcp",
       "headers": {
         "Authorization": "Bearer ${ATLAS_API_KEY}"
       }

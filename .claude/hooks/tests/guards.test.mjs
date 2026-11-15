@@ -79,7 +79,7 @@ describe("guard-secrets", () => {
       "pnpm gate --walk -- --from starterWalk",
       "node scripts/test-managed-db.mjs",
       "pnpm -C /w/tree exec node scripts/test-managed-db.mjs --keep-going",
-      "node scripts/tests/managed-e2e-browser.mjs --origin http://localhost:5182",
+      "node scripts/tests/managed-e2e-browser.mjs --origin http://localhost:6181",
       "pnpm check",
       "pnpm -C /w/tree test",
       "pnpm -C /w/tree build:managed && pnpm -C /w/tree gate --full; echo done",

@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { DARK_THEME, ORGANIZATION_NAME } from "./pack-values.mjs";
 
-const base = process.env.DIAGRAM_URL ?? "http://localhost:5180";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:6180";
 const endpoint = `${new URL(base).origin}/mcp`;
 const browser = await chromium.launch();
 

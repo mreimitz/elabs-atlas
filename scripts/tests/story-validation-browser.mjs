@@ -1,6 +1,6 @@
 /**
  * DG-225 D4 browser proof of the slide editor's Validation tab, on its static harness
- * (tests/story-player/validation-harness/) served by a throwaway Vite server on port 5304
+ * (tests/story-player/validation-harness/) served by a throwaway Vite server on port 6304
  * (override with ATLAS_VALIDATION_PORT). Writes nothing outside its evidence folder (default
  * `.review/story/DG-225-validation`, override with ATLAS_EVIDENCE); needs no database, no
  * `pnpm dev`.
@@ -41,7 +41,7 @@ const ORGANIZATION_PACK = loadOrganizationPack();
 const CORPORATE_TEMPLATE = `${ORGANIZATION_PACK.files["starters.folder"]}/templates/corporate.story-template.yaml`;
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_VALIDATION_PORT ?? 5304);
+const port = Number(process.env.ATLAS_VALIDATION_PORT ?? 6304);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(

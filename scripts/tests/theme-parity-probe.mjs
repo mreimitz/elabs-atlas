@@ -87,7 +87,7 @@ async function settled(page, label) {
 
 async function capture(folder) {
   await mkdir(folder, { recursive: true });
-  const port = Number(process.env.ATLAS_PARITY_PORT ?? 5472);
+  const port = Number(process.env.ATLAS_PARITY_PORT ?? 6472);
   const server = await testViteServer({
     root,
     configFile: false,

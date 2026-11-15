@@ -118,8 +118,8 @@ export async function installRelease({
   const getVersion = deps.runningVersion ?? (() => runningVersion(fetcher));
   const verify =
     deps.verify ?? ((v, c) => verifyApplication(v, c, { fetcher }));
-  const project = env.ATLAS_COMPOSE_PROJECT ?? "atlas-local";
-  const port = env.ATLAS_LOCAL_PORT ?? "8080";
+  const project = env.ATLAS_COMPOSE_PROJECT ?? "elabs-local";
+  const port = env.ATLAS_LOCAL_PORT ?? "9080";
   if (
     !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(project) ||
     !/^\d{1,5}$/.test(port) ||

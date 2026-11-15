@@ -1,7 +1,7 @@
 /**
  * DG-290a browser check: the diagram and illustration scene adapters in Chromium, hosted by the
  * real DG-289 controller and runtime (harness tests/story-player/canvas-harness/adapter.html),
- * served by a throwaway Vite server on port 5310 (override with ATLAS_CANVAS_PORT). Writes
+ * served by a throwaway Vite server on port 6310 (override with ATLAS_CANVAS_PORT). Writes
  * nothing outside its evidence folder (default .review/story/DG-290a/, ATLAS_EVIDENCE) unless
  * ATLAS_UPDATE_BASELINES=1, which rewrites the committed baselines.
  *
@@ -38,7 +38,7 @@ import {
 } from "../../tests/fixtures/story-player/canvas-scenes.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_CANVAS_PORT ?? 5310);
+const port = Number(process.env.ATLAS_CANVAS_PORT ?? 6310);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-290a/", import.meta.url));

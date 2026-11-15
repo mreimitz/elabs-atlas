@@ -16,7 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
  * unprivileged user, and that Inter is installed as a system font.
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "atlas-render-test";
+const tag = process.argv[2] ?? "elabs-render-test";
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
 const label = `atlas.smoke=${run}`;
 const network = `atlas-render-smoke-${run}`;

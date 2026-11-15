@@ -60,7 +60,7 @@ const { createSpecBridge } = await import(
 );
 const ctx = {
   bridge: createSpecBridge(server),
-  origin: "http://127.0.0.1:5180",
+  origin: "http://127.0.0.1:6180",
 };
 const tool = (list, name) => list.find((t) => t.name === name);
 const create = (args) =>
@@ -89,7 +89,7 @@ test("diagram_create with a starter writes it and returns the view URL", async (
   assert.deepEqual(out.warnings, []);
   assert.equal(
     out.view,
-    "http://127.0.0.1:5180/#d/new/from-starter.yaml&canvas=only",
+    "http://127.0.0.1:6180/#d/new/from-starter.yaml&canvas=only",
   );
 });
 

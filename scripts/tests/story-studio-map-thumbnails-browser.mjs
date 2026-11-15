@@ -1,6 +1,6 @@
 // DG-226 milestone 5 (story map): the map cards' scene pictures in a real browser, on the harness
 // tests/story-player/studio-harness/map.html (`thumbs=service`: the hosted provider, src/managed/
-// studio-scene-thumbnail.tsx) served by a throwaway Vite server (port 5354, ATLAS_STORY_MAPTHUMBS_PORT).
+// studio-scene-thumbnail.tsx) served by a throwaway Vite server (port 6354, ATLAS_STORY_MAPTHUMBS_PORT).
 // The thumbnail route is answered here (`page.route`).
 //
 // - Picture: each readable card's preview band shows the service's picture, asked for the
@@ -21,7 +21,7 @@ import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_MAPTHUMBS_PORT ?? 5354);
+const port = Number(process.env.ATLAS_STORY_MAPTHUMBS_PORT ?? 6354);
 const shots = process.env.ATLAS_STORY_MAPTHUMBS_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 

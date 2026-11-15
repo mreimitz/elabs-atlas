@@ -8,7 +8,7 @@ const manifest = JSON.parse(
   await readFile(process.env.REVIEW_MANIFEST, "utf8"),
 );
 const out = process.env.UI_EVIDENCE;
-const base = process.env.DIAGRAM_URL ?? "http://localhost:8080";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
 const featuredId = process.env.FEATURED_DOCUMENT_ID;
 assert.ok(
   featuredId,

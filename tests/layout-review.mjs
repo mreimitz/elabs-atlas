@@ -22,7 +22,7 @@ const sandbox = await mkdtemp(path.join(tmpdir(), "atlas-layout-review-"));
 const evidence = path.resolve(
   process.env.UI_EVIDENCE ?? ".evidence/layout-review",
 );
-const port = Number(process.env.REVIEW_PORT ?? 5198);
+const port = Number(process.env.REVIEW_PORT ?? 6198);
 const base = `http://localhost:${port}`;
 
 const input = process.env.REVIEW_INPUT_DIR ?? "/tmp/atlas-review-input";

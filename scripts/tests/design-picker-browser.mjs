@@ -1,6 +1,6 @@
 // DG-329: the Design choice in the Create dialog and Properties › Design and Theme in a real
-// browser, on the harness tests/design-picker/ served by a throwaway Vite server (port 5431,
-// ATLAS_DESIGN_PICKER_PORT; never 5180-5182). No Docker, no Atlas server: the real dialogs on the
+// browser, on the harness tests/design-picker/ served by a throwaway Vite server (port 6431,
+// ATLAS_DESIGN_PICKER_PORT; never 6180-6182). No Docker, no Atlas server: the real dialogs on the
 // design fixtures; what is created or written is read back from `window.__created`, `__edits`.
 //
 // - Create: the tenant's default is preselected; each starter and a document write the chosen
@@ -32,9 +32,9 @@ import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_DESIGN_PICKER_PORT ?? 5431);
-if (port >= 5180 && port <= 5182)
-  throw new Error("Ports 5180-5182 belong to the dev servers; choose another.");
+const port = Number(process.env.ATLAS_DESIGN_PICKER_PORT ?? 6431);
+if (port >= 6180 && port <= 6182)
+  throw new Error("Ports 6180-6182 belong to the dev servers; choose another.");
 const shots = process.env.ATLAS_DESIGN_PICKER_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_PICKER_ONLY ?? null;

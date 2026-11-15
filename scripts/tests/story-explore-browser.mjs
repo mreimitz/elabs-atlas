@@ -6,7 +6,7 @@
  * study 8 timing budgets on the 40-scene story. Screenshots (opening, scene with choices, map,
  * ending; light and dark; 1280 and 390) and the keyboard recording go to `ATLAS_EVIDENCE`.
  *
- * Run: node scripts/tests/story-explore-browser.mjs   (port ATLAS_STORY_EXPLORE_PORT, 5193)
+ * Run: node scripts/tests/story-explore-browser.mjs   (port ATLAS_STORY_EXPLORE_PORT, 6193)
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
@@ -18,7 +18,7 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_EXPLORE_PORT ?? 5193);
+const port = Number(process.env.ATLAS_STORY_EXPLORE_PORT ?? 6193);
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-292/", import.meta.url))

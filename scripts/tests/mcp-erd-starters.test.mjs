@@ -79,7 +79,7 @@ const startersDir = path.join(root, "workspace/starters/erd");
   );
   ctx = {
     bridge: createSpecBridge(server),
-    origin: "http://127.0.0.1:5180",
+    origin: "http://127.0.0.1:6180",
   };
   m = {
     ...(await server.ssrLoadModule(

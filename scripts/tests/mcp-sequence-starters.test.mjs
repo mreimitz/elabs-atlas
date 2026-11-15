@@ -44,7 +44,7 @@ const { createSpecBridge } = await import(
 );
 const ctx = {
   bridge: createSpecBridge(server),
-  origin: "http://127.0.0.1:5180",
+  origin: "http://127.0.0.1:6180",
 };
 const create = (args) =>
   workspaceTools.find((t) => t.name === "diagram_create").handler(args, ctx);
@@ -73,7 +73,7 @@ test("diagram_create writes each sequence starter without its metadata and retur
     assert.equal(out.size, Buffer.byteLength(expected));
     assert.equal(
       out.view,
-      `http://127.0.0.1:5180/#d/new/${id}.yaml&canvas=only`,
+      `http://127.0.0.1:6180/#d/new/${id}.yaml&canvas=only`,
     );
     // the only warning a sequence file may carry is "not drawn yet", until S4a1 switches it on
     assert.deepEqual(

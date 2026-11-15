@@ -1,7 +1,7 @@
 # Atlas on Docker Desktop, set up the way Azure runs it, without sign-in
 # (roadmap item DG-102; docs/managed-server.md, "Local Docker stack").
 #
-#   docker compose up -d --build   start or update, then open http://localhost:8080 in Chrome or Edge
+#   docker compose up -d --build   start or update, then open http://localhost:9080 in Chrome or Edge
 #   docker compose down            stop; the data stays
 #   docker compose down -v         stop and delete all diagrams, the database and its secrets
 #
@@ -12,10 +12,10 @@
 #   docker compose build runtime-image && docker compose build ops-image &&
 #   docker compose build secrets && docker compose build atlas &&
 #   docker compose build operations && docker compose up -d
-name: atlas-local
+name: elabs-local
 
 x-job: &job
-  image: atlas-local-ops:latest
+  image: elabs-local-ops:latest
   pull_policy: never
   restart: "no"
   read_only: true
@@ -26,17 +26,17 @@ services:
   # The unchanged Azure images from the main Dockerfile; built, never started.
   runtime-image:
     build: { context: ., target: runtime }
-    image: atlas-local-runtime:latest
+    image: elabs-local-runtime:latest
     scale: 0
   ops-image:
     build: { context: ., target: ops }
-    image: atlas-local-ops:latest
+    image: elabs-local-ops:latest
     scale: 0
 
   # What Key Vault holds on Azure: created once, never replaced.
   secrets:
     build: { context: infra/local, dockerfile: secrets.Dockerfile }
-    image: atlas-local-secrets:latest
+    image: elabs-local-secrets:latest
     restart: "no"
     network_mode: none
     volumes:
@@ -141,7 +141,7 @@ services:
       dockerfile: infra/local/Dockerfile
       additional_contexts:
         runtime: service:runtime-image
-    image: atlas-local:latest
+    image: elabs-local:latest
     restart: unless-stopped
     depends_on:
       db-grants: { condition: service_completed_successfully }
@@ -150,7 +150,7 @@ services:
       - -c
       - set -a && . /run/atlas/app.env && set +a && exec node infra/local/start-local.mjs
     environment:
-      ATLAS_LOCAL_ORIGIN: http://localhost:${ATLAS_LOCAL_PORT:-8080}
+      ATLAS_LOCAL_ORIGIN: http://localhost:${ATLAS_LOCAL_PORT:-9080}
       ATLAS_DATABASE_TLS: verify
       NODE_EXTRA_CA_CERTS: /run/atlas/ca.crt
       ATLAS_MCP_ENABLED: "true"
@@ -158,7 +158,7 @@ services:
       ATLAS_LOCAL_STATE_DIR: /var/lib/atlas-local
       ATLAS_OPERATIONS_URL: http://operations:8091
     ports:
-      - 127.0.0.1:${ATLAS_LOCAL_PORT:-8080}:8080
+      - 127.0.0.1:${ATLAS_LOCAL_PORT:-9080}:8080
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -181,7 +181,7 @@ services:
       dockerfile: infra/local/operations/Dockerfile
       additional_contexts:
         ops: service:ops-image
-    image: atlas-local-operations:latest
+    image: elabs-local-operations:latest
     restart: unless-stopped
     depends_on:
       db-grants: { condition: service_completed_successfully }
@@ -191,8 +191,8 @@ services:
       - set -a && . /run/atlas/operations.env && set +a && exec node infra/local/operations/server.mjs
     environment:
       ATLAS_OPERATIONS_STATE_DIR: /var/lib/atlas-operations
-      ATLAS_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-atlas-local}
-      ATLAS_LOCAL_PORT: ${ATLAS_LOCAL_PORT:-8080}
+      ATLAS_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-elabs-local}
+      ATLAS_LOCAL_PORT: ${ATLAS_LOCAL_PORT:-9080}
       NODE_EXTRA_CA_CERTS: /run/atlas/ca.crt
     read_only: true
     cap_drop: [ALL]

@@ -10,7 +10,7 @@ import {
   packStarterFile,
 } from "./pack-values.mjs";
 const packSample = packFixture("starters.json");
-const base = process.env.DIAGRAM_URL ?? "http://localhost:5182";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:6181";
 const evidence = process.env.UI_EVIDENCE ?? ".evidence/ui-refinement";
 await mkdir(evidence, { recursive: true });
 const sourcePath = packStarterFile(packSample.files.gateway);

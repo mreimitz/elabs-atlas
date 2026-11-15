@@ -38,7 +38,7 @@
       "console": "internalConsole",
       "serverReadyAction": {
         "action": "debugWithChrome",
-        "pattern": "(http://localhost:5182/)",
+        "pattern": "(http://localhost:6181/)",
         "uriFormat": "%s",
         "webRoot": "${workspaceFolder}"
       }

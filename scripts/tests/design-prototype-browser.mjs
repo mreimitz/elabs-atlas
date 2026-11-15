@@ -1,5 +1,5 @@
 // DG-322: the Design area prototype in a real browser, on the harness tests/design-prototype/
-// served by a throwaway Vite server (port 5303, ATLAS_DESIGN_PROTO_PORT). No Docker, no server.
+// served by a throwaway Vite server (port 6303, ATLAS_DESIGN_PROTO_PORT). No Docker, no server.
 //
 // - The four surfaces are clickable end to end: overview, section lists, theme editor, story
 //   design editor, design picker (New story and Properties › Design).
@@ -35,7 +35,7 @@ import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_DESIGN_PROTO_PORT ?? 5303);
+const port = Number(process.env.ATLAS_DESIGN_PROTO_PORT ?? 6303);
 const shots = process.env.ATLAS_DESIGN_PROTO_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 

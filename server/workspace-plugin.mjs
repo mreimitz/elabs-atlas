@@ -466,7 +466,7 @@ export function atlasWorkspace() {
           error: `No route ${req.method} /api/session${req.url ?? ""}.`,
         });
       });
-      // DG-35: the MCP server, on the same origin as the app (http://localhost:5180/mcp).
+      // DG-35: the MCP server, on the same origin as the app (http://localhost:6180/mcp).
       const ctx = { tools: createToolRegistry(), bridge, events };
       ctx.prompts = createPrompts();
       // R1 cut resources: an empty stub, so `resources/list` answers `[]` for a client that asks.

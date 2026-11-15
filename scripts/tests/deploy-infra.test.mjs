@@ -675,7 +675,7 @@ test("release workflow: stable releases only, serialized deploys, OIDC, no inlin
   );
   assert.match(
     workflow,
-    /docker save atlas-internal-v1-test atlas-ops-release/,
+    /docker save elabs-internal-v1-test atlas-ops-release/,
   );
   assert.match(workflow, /OPS_LOCAL_TAG: atlas-ops-release/);
   // Every job but the two the deploy runs follows the new ops image.

@@ -22,7 +22,7 @@ import {
 } from "../../scripts/admin-managed.mjs";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const origin = "https://localhost:8443";
+const origin = "https://localhost:9443";
 function fail(message) {
   console.error(message);
   process.exit(1);

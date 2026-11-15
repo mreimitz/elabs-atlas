@@ -22,7 +22,7 @@ import {
  * containers and network it created on every path, including failure and
  * interrupt. Every docker step has a watchdog.
  *
- *   node scripts/smoke-ops-image.mjs [image tag, default atlas-ops-test]
+ *   node scripts/smoke-ops-image.mjs [image tag, default elabs-ops-test]
  *
  * It checks the image (non-root user, contents allowlist, git and OpenSSH
  * client), each operator CLI's refusal without configuration, and then,
@@ -36,9 +36,9 @@ import {
  * PostgreSQL backup suite does).
  */
 const exec = promisify(execFile);
-const tag = process.argv[2] ?? "atlas-ops-test";
+const tag = process.argv[2] ?? "elabs-ops-test";
 const run = `${process.pid}-${randomBytes(4).toString("hex")}`;
-const name = `atlas-ops-test-${run}`;
+const name = `elabs-ops-test-${run}`;
 const label = `atlas.smoke=${run}`;
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 // Expectations derive from the sources the image is staged from: the ops

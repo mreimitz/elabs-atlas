@@ -1,6 +1,6 @@
 /**
  * DG-225 D2 browser proof of slot editing and embed controls, on its static harness
- * (tests/story-player/slot-harness/) served by a throwaway Vite server on port 5302 (override
+ * (tests/story-player/slot-harness/) served by a throwaway Vite server on port 6302 (override
  * with ATLAS_SLOT_PORT). Writes nothing outside its evidence folder (default
  * `.review/story/DG-225-slot`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
@@ -42,7 +42,7 @@ const COVER_NOTES_END =
   slideOf(PILOT, "s-cover").match(/::notes\n(?:.*\n)*?(.*)\n::\n/)?.[1] ?? "";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_SLOT_PORT ?? 5302);
+const port = Number(process.env.ATLAS_SLOT_PORT ?? 6302);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-225-slot/", import.meta.url));

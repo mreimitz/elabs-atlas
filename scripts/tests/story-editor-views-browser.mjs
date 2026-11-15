@@ -1,5 +1,5 @@
 // DG-225 D1: the story editor's views and panel shell in a real browser, on the harness
-// tests/story-player/editor-views-harness/ served by a throwaway Vite server (port 5301).
+// tests/story-player/editor-views-harness/ served by a throwaway Vite server (port 6301).
 // - Switching Source, Split and Slides keeps the presented slide and the selection; the source
 //   cursor and the slides follow each other.
 // - A layout change rewrites only the slide's `layout=` value (byte-exact) and lists the
@@ -19,7 +19,7 @@ import { testViteServer } from "./helpers/vite-server.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_EDITOR_VIEWS_PORT ?? 5301);
+const port = Number(process.env.ATLAS_STORY_EDITOR_VIEWS_PORT ?? 6301);
 const shots = process.env.ATLAS_STORY_EDITOR_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 /** The pilot's s-layer title as the fixture writes it (another builder's fixture text). */

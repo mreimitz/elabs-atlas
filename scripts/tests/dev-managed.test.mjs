@@ -177,8 +177,8 @@ const hasPair = (args, flag, value) =>
 
 test("command line: defaults, ports, flags and refusals", () => {
   assert.deepEqual(parseDevArgs([]), {
-    port: 5182,
-    dbPort: 54339,
+    port: 6181,
+    dbPort: 55329,
     seed: true,
     reset: false,
     yes: false,
@@ -819,7 +819,7 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   // DG-113 (owner decision 2026-10-10): one runtime. `pnpm dev` starts hosted Atlas; the
   // file-based local mode stays reachable as `pnpm dev:local` until its code is removed.
   assert.equal(manifest.scripts.dev, "node scripts/dev-managed.mjs");
-  assert.equal(manifest.scripts["dev:local"], "vite --port 5180 --strictPort");
+  assert.equal(manifest.scripts["dev:local"], "vite --port 6180 --strictPort");
   assert.equal(manifest.scripts["dev:managed"], "node scripts/dev-managed.mjs");
   assert.equal(
     manifest.scripts["dev:managed:reset"],

@@ -37,7 +37,7 @@
  * a running server). `localPreview` opens `#dev/settings-preview`, which a development
  * server (`vite`, `pnpm dev`) serves; a production build has no such page:
  *
- *   pnpm exec vite --port 5261 --strictPort &
+ *   pnpm exec vite --port 6261 --strictPort &
  *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.evidence/settings node scripts/tests/settings-browser.mjs
  *
  * ONLY=localMode,managedEmployee,… runs a subset; report.json lands beside the screenshots.
@@ -83,7 +83,7 @@ const ACCOUNT_ROW = new RegExp(
   `Dana Example ${escapeRegExp(ORGANIZATION_PACK.manifest.organization.name)} workspace`,
 );
 
-const base = process.env.ATLAS_URL ?? "http://localhost:5180";
+const base = process.env.ATLAS_URL ?? "http://localhost:6180";
 const out = process.env.ATLAS_EVIDENCE ?? ".evidence/settings";
 mkdirSync(out, { recursive: true });
 const report = { measurements: [], checks: [], screenshots: [], requests: {} };

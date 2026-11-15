@@ -491,14 +491,14 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
       1,
       "--",
       "--origin",
-      "http://localhost:5182",
+      "http://localhost:6181",
       "--from",
       "keysWalk",
     );
     assert.equal(selected.count, 5);
     assert.match(
       selected.output,
-      /pnpm gate --walk -- --origin http:\/\/localhost:5182 --only keysWalk,explorerWalk\n/,
+      /pnpm gate --walk -- --origin http:\/\/localhost:6181 --only keysWalk,explorerWalk\n/,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

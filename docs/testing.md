@@ -186,7 +186,7 @@ Component expansion and layout motion: `DIAGRAM_URL=http://localhost:5455 COMPON
 
 ## Read-only UI refinement regression
 
-`DIAGRAM_URL=http://localhost:5182 node tests/ui-refinement.mjs` checks the existing examples
+`DIAGRAM_URL=http://localhost:6181 node tests/ui-refinement.mjs` checks the existing examples
 without creating or modifying workspace/catalog fixtures. It covers the organization's Light/Dark
 surface hierarchy at phone, tablet and desktop widths, measured story-chip overlap and upward
 collision flips, focus/pinning/Escape, automatic and explicit Fit margins around routed paths,
@@ -199,10 +199,10 @@ server. See `docs/findings/2026-10-02-ui-refinement.md` for design boundaries an
 After the build finishes and source edits stop, run the read-only checks sequentially:
 
 ```sh
-DIAGRAM_URL=http://localhost:5182 node tests/home-refinement.mjs
-DIAGRAM_URL=http://localhost:5182 node tests/home-tabs.mjs
-DIAGRAM_URL=http://localhost:5182 node tests/story-motion.mjs
-DIAGRAM_URL=http://localhost:5182 node tests/ui-refinement.mjs
+DIAGRAM_URL=http://localhost:6181 node tests/home-refinement.mjs
+DIAGRAM_URL=http://localhost:6181 node tests/home-tabs.mjs
+DIAGRAM_URL=http://localhost:6181 node tests/story-motion.mjs
+DIAGRAM_URL=http://localhost:6181 node tests/ui-refinement.mjs
 ```
 
 `node tests/documentation-ui.mjs` starts its own isolated app copy on localhost:5197. It is
@@ -273,7 +273,7 @@ The hosted walk is a list of named steps, each named after its function (`explor
 
 ### Load test with ten sessions
 
-`pnpm load:managed` (`scripts/load-managed.mjs`, DG-339 for DG-62) runs ten concurrent signed-in sessions against a hosted Atlas that is already running on this machine. Start `pnpm dev` in one terminal, wait until it serves port 5182, then run `pnpm load:managed` in another (options after the name: `pnpm load:managed --minutes 5 --json load.json`). It refuses any origin that is not `localhost`, `127.0.0.1` or `[::1]`: the development sign-in exists only there, and the test never touches a deployment.
+`pnpm load:managed` (`scripts/load-managed.mjs`, DG-339 for DG-62) runs ten concurrent signed-in sessions against a hosted Atlas that is already running on this machine. Start `pnpm dev` in one terminal, wait until it serves port 6181, then run `pnpm load:managed` in another (options after the name: `pnpm load:managed --minutes 5 --json load.json`). It refuses any origin that is not `localhost`, `127.0.0.1` or `[::1]`: the development sign-in exists only there, and the test never touches a deployment.
 
 - **What each session does.** It signs in through the development sign-in as one of the employees who are not administrators (Bea, Chris and Dana by default, shared round-robin, so one person has several sessions as with several tabs; `--users` changes the list), creates its own folder `E2E load <run> sNN` in its Personal area with two diagrams, and for `--minutes` (3) works through a mix with short pauses (`--think-ms`, mean 400): navigation lists, opening a document (lock, head revision, a conditional re-read), history and revision lists, saves under `If-Match` while holding the draft lock, a race where this session and another session of the same person save the same version of one document at the same moment (exactly one must be accepted, the other refused with 409 or 412; the accepted one is held to the data-loss check like any save), a save on a stale version (must be 409 or 412), compare, a probe of another person's private document, folder or revision (a direct read must be 403 or 404; a view-count batch naming one of its own documents and the other person's must leave the other person's out), and a short read of the change stream when the server has it on (`--stream-seconds`). It reads and writes nothing it did not create, apart from the navigation lists every person sees.
 - **Sessions per person.** At most 8 sessions per person: each session reads the change stream, and the server refuses a person's ninth open stream (429 `capacity-exceeded`), which is its limit and not a failure under load. A run asking for more (for example `--sessions 25` over three people) stops with exit 2; add people with `--users`. The race step needs two sessions of one person; with fewer sessions than people it does not run, and otherwise a run in which no race ran fails.

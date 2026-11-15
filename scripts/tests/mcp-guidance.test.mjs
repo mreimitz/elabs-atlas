@@ -69,7 +69,7 @@ const { createSpecBridge } = await import(
 );
 const ctx = {
   bridge: createSpecBridge(server),
-  origin: "http://127.0.0.1:5180",
+  origin: "http://127.0.0.1:6180",
 };
 const surface = await ctx.bridge.load();
 const tools = TOOL_GROUPS.flat();

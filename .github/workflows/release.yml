@@ -130,14 +130,14 @@ jobs:
       - name: Check that the smoke-tested image is the runtime target
         run: |
           docker build --target runtime --tag atlas-runtime-release .
-          tested="$(docker image inspect --format '{{.Id}}' atlas-internal-v1-test)"
+          tested="$(docker image inspect --format '{{.Id}}' elabs-internal-v1-test)"
           runtime="$(docker image inspect --format '{{.Id}}' atlas-runtime-release)"
           if [[ "${tested}" != "${runtime}" ]]; then
             echo "::error::pnpm image:managed did not build the runtime stage; the Dockerfile's last stage must stay the runtime."
             exit 1
           fi
       - name: Save the images
-        run: docker save atlas-internal-v1-test atlas-ops-release | gzip -1 >atlas-images.tar.gz
+        run: docker save elabs-internal-v1-test atlas-ops-release | gzip -1 >atlas-images.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: atlas-images-${{ needs.resolve.outputs.version }}
@@ -178,7 +178,7 @@ jobs:
           ATLAS_ACR_NAME: ${{ vars.ATLAS_ACR_NAME }}
           RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
           RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
-          APP_LOCAL_TAG: atlas-internal-v1-test
+          APP_LOCAL_TAG: elabs-internal-v1-test
           OPS_LOCAL_TAG: atlas-ops-release
         run: bash scripts/deploy/push-images.sh
       - name: Summary

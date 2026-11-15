@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { THEMES, THEME_PREFERENCE_KEY } from "./pack-values.mjs";
-const base = process.env.DIAGRAM_URL ?? "http://localhost:8080";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
 const out = process.env.UI_EVIDENCE;
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();

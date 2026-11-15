@@ -40,7 +40,7 @@ export function validateIdentityConfig(input) {
  * loaded only by scripts/dev-managed.mjs and never staged into the runtime image).
  * The rules are identical except for the public origin: it must be a loopback host
  * (localhost, 127.0.0.1 or [::1]) and may use plain http, so the harness can serve
- * http://localhost:5181. Like the rest of this module it reads no environment: the
+ * http://localhost:6181. Like the rest of this module it reads no environment: the
  * provider, its only caller, refuses NODE_ENV=production itself (when it loads, when
  * it is created and when the composition creates its identity). Nothing in the
  * production composition calls it; scripts/tests/managed-dev-identity.test.mjs checks

@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { THEMES, THEME_PREFERENCE_KEY } from "./pack-values.mjs";
 
-const base = process.env.DIAGRAM_URL ?? "http://localhost:8080";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
 const out = process.env.UI_EVIDENCE;
 const entries = JSON.parse(await readFile(process.env.REVIEW_MANIFEST, "utf8"));
 await mkdir(out, { recursive: true });

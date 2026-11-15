@@ -8,7 +8,7 @@
 	persist_config off
 }
 
-https://localhost:8443 {
+https://localhost:9443 {
 	tls /certs/localhost.pem /certs/localhost-key.pem
 	reverse_proxy atlas:8080
 }

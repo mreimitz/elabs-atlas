@@ -27,7 +27,7 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_EMBED_PORT ?? 5301);
+const port = Number(process.env.ATLAS_EMBED_PORT ?? 6301);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-224b/", import.meta.url));

@@ -52,7 +52,7 @@ import { testViteServer } from "./helpers/vite-server.mjs";
 const ORGANIZATION_PACK = loadOrganizationPack();
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_TIMING_PORT ?? 5331);
+const port = Number(process.env.ATLAS_TIMING_PORT ?? 6331);
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(new URL("../../.review/story/DG-290-close/", import.meta.url));

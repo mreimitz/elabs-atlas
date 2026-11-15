@@ -90,7 +90,7 @@ function startOn(connection) {
   const provider = createDevelopmentIdentityProvider({
     env: { ATLAS_DEV_IDENTITY: "1" },
     listenHost: "127.0.0.1",
-    origin: "http://localhost:8080",
+    origin: "http://localhost:9080",
     users: [LOCAL_OWNER],
     automatic: true,
   });

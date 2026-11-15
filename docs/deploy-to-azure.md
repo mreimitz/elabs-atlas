@@ -152,7 +152,7 @@ az ad app permission add --id "$SIGNIN_APP_ID" --api "$GRAPH" \
 
 ```sh
 az ad app update --id "$SIGNIN_APP_ID" \
-  --web-redirect-uris "$ORIGIN/api/auth/callback" "https://localhost:8443/api/auth/callback"
+  --web-redirect-uris "$ORIGIN/api/auth/callback" "https://localhost:9443/api/auth/callback"
 ```
 
 (In the portal: _App registrations → Atlas → Authentication → Add a platform → **Web**_. Both redirect URIs must sit under **Web**. Under _Mobile and desktop applications_ or _Single-page application_ Entra treats Atlas as a public client and refuses its client secret at sign-in, so every sign-in ends on "Sign-in is temporarily unavailable".)

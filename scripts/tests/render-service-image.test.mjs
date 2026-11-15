@@ -72,7 +72,7 @@ test("the render image copies only the service, playwright-core and Inter, and r
   const manifest = JSON.parse(await text("package.json"));
   assert.equal(
     manifest.scripts["image:render"],
-    "docker build --file render-service/Dockerfile --tag atlas-render-test .",
+    "docker build --file render-service/Dockerfile --tag elabs-render-test .",
   );
   assert.equal(
     manifest.scripts["smoke:render"],

@@ -9,7 +9,7 @@ const manifest = JSON.parse(
   await readFile(process.env.REVIEW_MANIFEST, "utf8"),
 );
 const out = process.env.UI_EVIDENCE;
-const base = process.env.DIAGRAM_URL ?? "http://localhost:8080";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:9080";
 await mkdir(out, { recursive: true });
 /** Issue #17: Collapse all / Expand all are entries of the bar's View options menu. */
 const viewOption = async (page, name) => {

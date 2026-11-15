@@ -396,14 +396,14 @@ test("restart recovery finalizes healthy candidate, restores unhealthy candidate
     ATLAS_OPERATIONS_KEY: randomBytes(32).toString("base64url"),
   };
   const journal = {
-    project: "atlas-local",
+    project: "elabs-local",
     version: "v1.1.0",
     commit: "a".repeat(40),
     previousVersion: "v1.0.0",
     previousCommit: "b".repeat(40),
-    candidate: { name: "atlas-local" },
+    candidate: { name: "elabs-local" },
     previous: {
-      name: "atlas-local",
+      name: "elabs-local",
       services: {
         atlas: { image: `sha256:${"c".repeat(64)}` },
         "db-grants": { image: `sha256:${"d".repeat(64)}` },
@@ -661,8 +661,8 @@ test("later updates restore the last installed grants image instead of an obsole
     commit = "a".repeat(40),
     appImage = `sha256:${"b".repeat(64)}`,
     opsImage = `sha256:${"d".repeat(64)}`;
-  const appTag = "atlas-local-release-cccccccccccc-app:local",
-    opsTag = "atlas-local-release-cccccccccccc-ops:local";
+  const appTag = "elabs-local-release-cccccccccccc-app:local",
+    opsTag = "elabs-local-release-cccccccccccc-ops:local";
   await writeFile(
     join(directory, "installed-compose.json"),
     JSON.stringify({

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { PACK_INIT_SCRIPT, THEMES, packFixture } from "./pack-values.mjs";
 const packSample = packFixture("starters.json");
-const base = process.env.DIAGRAM_URL ?? "http://localhost:5182";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:6181";
 const evidence = process.env.TAB_EVIDENCE ?? ".evidence/home-tabs";
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();

@@ -17,7 +17,7 @@ import { URL } from "node:url";
 
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** `localhost:5180` → `localhost`, `[::1]:5180` → `[::1]`; null when unparsable. */
+/** `localhost:6180` → `localhost`, `[::1]:5180` → `[::1]`; null when unparsable. */
 export function hostnameOf(host) {
   try {
     return new URL(`http://${host}`).hostname;

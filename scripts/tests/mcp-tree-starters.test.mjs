@@ -69,7 +69,7 @@ try {
   );
   ctx = {
     bridge: createSpecBridge(server),
-    origin: "http://127.0.0.1:5180",
+    origin: "http://127.0.0.1:6180",
   };
   ({ IMPLEMENTED_KINDS } = await server.ssrLoadModule(
     "/src/spec/dialect/types.ts",
@@ -142,7 +142,7 @@ test("diagram_create writes each tree starter without its metadata and returns a
     assert.equal(out.size, Buffer.byteLength(expected));
     assert.equal(
       out.view,
-      `http://127.0.0.1:5180/#d/new/${id}.yaml&canvas=only`,
+      `http://127.0.0.1:6180/#d/new/${id}.yaml&canvas=only`,
     );
     // Whatever the switch says, the only warning a starter may carry is "not drawn yet".
     assert.deepEqual(

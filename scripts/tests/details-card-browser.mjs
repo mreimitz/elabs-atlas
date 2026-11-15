@@ -9,7 +9,7 @@ const APP_THEME = loadOrganizationPack({ log: null }).manifest.theme;
 const APP_THEMES = [APP_THEME.schemes.light, APP_THEME.schemes.dark];
 const THEME_PREFERENCE_KEY = `${APP_THEME.storagePrefix}-theme-preference`;
 
-const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:8080";
+const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:9080";
 const documentId =
   process.env.ATLAS_TEST_DOCUMENT ?? "fefa5358-1811-4351-9d76-b97f120e0729";
 const out = process.env.ATLAS_EVIDENCE ?? ".evidence/details-card";

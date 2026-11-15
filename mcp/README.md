@@ -3,7 +3,7 @@
 > **Being retired (DG-113, owner decision 2026-10-10).** Atlas has one runtime: the hosted server.
 > Connect AI clients to the hosted MCP endpoint with a personal API key instead: run `pnpm dev`
 > (hosted Atlas, test sign-in), create a key in Settings → Personal → API keys and use
-> `http://localhost:5181/mcp`, as this repository's `.mcp.json` does (it reads the key from
+> `http://localhost:6181/mcp`, as this repository's `.mcp.json` does (it reads the key from
 > `ATLAS_API_KEY`). Setup for every client: [docs/managed-mcp.md](../docs/managed-mcp.md#client-setup).
 > This file describes the local file-mode server, which runs only with `pnpm dev:local` until its
 > code is removed.
@@ -13,7 +13,7 @@ writes and validates the diagrams in `workspace/`. Atlas itself calls no model a
 holds no key. It answers only requests addressed to localhost, and only while
 `pnpm dev:local` runs (not `vite preview`).
 
-Endpoint: `http://localhost:5180/mcp`
+Endpoint: `http://localhost:6180/mcp`
 
 This file is the source of the connect instructions. Home and Settings use the app's current
 origin for the endpoint, so their copyable snippets also work when Vite uses another local port.
@@ -21,7 +21,7 @@ origin for the endpoint, so their copyable snippets also work when Vite uses ano
 ## Claude Code
 
 ```sh
-claude mcp add --transport http atlas http://localhost:5180/mcp
+claude mcp add --transport http atlas http://localhost:6180/mcp
 ```
 
 ## Claude Desktop
@@ -35,7 +35,7 @@ Claude Desktop starts; it is not a dependency of this repo):
   "mcpServers": {
     "atlas": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:5180/mcp"]
+      "args": ["-y", "mcp-remote", "http://localhost:6180/mcp"]
     }
   }
 }

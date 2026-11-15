@@ -31,7 +31,7 @@ const {
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const modulePath = join(root, "server/managed/dev-identity.mjs");
-const ORIGIN = "http://localhost:5181";
+const ORIGIN = "http://localhost:6181";
 const [alex, bea, chris, dana] = DEVELOPMENT_USERS;
 const harnessEnv = { ATLAS_DEV_IDENTITY: "1" };
 const refused = (code) => (error) =>
@@ -59,7 +59,7 @@ test("development validation allows loopback http origins only", () => {
     ORIGIN,
     "http://127.0.0.1:5181",
     "http://[::1]:5181",
-    "https://localhost:5181",
+    "https://localhost:6181",
   ])
     assert.equal(
       validateDevelopmentIdentityConfig(developmentIdentityInput(origin))
@@ -206,7 +206,7 @@ test("inside a container the provider may listen on 0.0.0.0, only with the conta
     createDevelopmentIdentityProvider({
       env: containerEnv,
       listenHost: "0.0.0.0",
-      origin: "http://localhost:8080",
+      origin: "http://localhost:9080",
       ...overrides,
     });
   assert.equal(make().kind, "development");
@@ -468,7 +468,7 @@ test("sign-in creates a real session; the Entra session code authenticates it", 
   );
   await assert.rejects(
     h.identity.assertUnsafe({
-      origin: "http://localhost:5180",
+      origin: "http://localhost:6180",
       sessionToken,
       csrfToken,
     }),
@@ -793,7 +793,7 @@ function call(port, path, { method = "GET", headers = {}, body } = {}) {
         port,
         path,
         method,
-        headers: { host: "localhost:5181", ...headers },
+        headers: { host: "localhost:6181", ...headers },
       },
       (res) => {
         const chunks = [];
@@ -922,7 +922,7 @@ test("sign-in requests: login start, escaped page, CSRF-safe same-origin form", 
   assert.equal((await post({})).status, 403, "no Origin");
   assert.equal((await post({ origin: "null" })).status, 403, "opaque Origin");
   assert.equal(
-    (await post({ origin: "http://localhost:5180" })).status,
+    (await post({ origin: "http://localhost:6180" })).status,
     403,
     "other port",
   );

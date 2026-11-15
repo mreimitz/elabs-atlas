@@ -18,7 +18,7 @@ Node.js 20 or newer, pnpm 9.15.4 (through Corepack) and Docker (for PostgreSQL a
 corepack enable
 pnpm install --frozen-lockfile
 node scripts/build-managed-engine.mjs   # once per fresh checkout: builds the content engine the tests load
-pnpm dev                                # hosted Atlas with test sign-in at http://localhost:5182
+pnpm dev                                # hosted Atlas with test sign-in at http://localhost:6181
 ```
 
 `pnpm dev` starts PostgreSQL in Docker, the hosted API server and the Vite frontend, and seeds example content. Choose **Sign in** and pick one of the test users (Alex Admin, Bea Author, Chris Colleague, Dana Reviewer); they exist only on your machine. Development secrets are kept in `~/.elabs-dev/`, outside the repository. Use current Chrome or Edge: sign-in relies on secure cookies over `http://localhost`, which Safari drops. Do not expose the development server to the internet. Details: [hosted mode on a developer machine](docs/managed-server.md#hosted-mode-on-a-developer-machine).
@@ -34,7 +34,7 @@ How the checks are organized: [testing](docs/testing.md).
 
 ## Run it in Docker without sign-in
 
-`docker compose up -d --build` runs the production image locally against PostgreSQL 16 over TLS, with a thin local layer that signs everyone in as one local administrator. Open http://localhost:8080 in Chrome or Edge. The port is published on 127.0.0.1 only; anyone who can reach that address can read and change everything.
+`docker compose up -d --build` runs the production image locally against PostgreSQL 16 over TLS, with a thin local layer that signs everyone in as one local administrator. Open http://localhost:9080 in Chrome or Edge. The port is published on 127.0.0.1 only; anyone who can reach that address can read and change everything.
 
 ```sh
 docker compose up -d --build   # start or update
@@ -46,7 +46,7 @@ Details: [local Docker stack](docs/managed-server.md#local-docker-stack-dg-102) 
 
 ## Run it with Microsoft sign-in
 
-A second stack runs the unchanged production image with Entra ID sign-in at https://localhost:8443. You need an app registration in your own tenant; copy `infra/local-entra/entra.env.example` to `.env.entra.local` (ignored by Git) and fill in its values, then:
+A second stack runs the unchanged production image with Entra ID sign-in at https://localhost:9443. You need an app registration in your own tenant; copy `infra/local-entra/entra.env.example` to `.env.entra.local` (ignored by Git) and fill in its values, then:
 
 ```sh
 pnpm local:entra                                    # start or update

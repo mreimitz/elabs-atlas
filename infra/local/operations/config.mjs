@@ -62,7 +62,7 @@ export async function openConfiguration({ directory, key }) {
       bytes,
       Buffer.from(encrypted.iv, "base64url"),
     );
-    decipher.setAAD(Buffer.from("atlas-local-operations-v1"));
+    decipher.setAAD(Buffer.from("elabs-local-operations-v1"));
     decipher.setAuthTag(Buffer.from(encrypted.tag, "base64url"));
     config = JSON.parse(
       Buffer.concat([
@@ -81,7 +81,7 @@ export async function openConfiguration({ directory, key }) {
         const next = { ...config, [section]: { ...config[section], ...value } };
         const iv = randomBytes(12);
         const cipher = createCipheriv("aes-256-gcm", bytes, iv);
-        cipher.setAAD(Buffer.from("atlas-local-operations-v1"));
+        cipher.setAAD(Buffer.from("elabs-local-operations-v1"));
         const data = Buffer.concat([
           cipher.update(JSON.stringify(next)),
           cipher.final(),

@@ -3,7 +3,7 @@
 # sign-in"). Use the pnpm scripts, which also check the settings and create the
 # certificate:
 #
-#   pnpm local:entra                                   start or update; https://localhost:8443
+#   pnpm local:entra                                   start or update; https://localhost:9443
 #   pnpm local:entra:admin -- --object-id <object ID>  make a signed-in person administrator
 #   pnpm local:entra:stop                              stop; the data stays
 #   docker compose -f compose.entra.yaml down -v       stop and delete this stack's data
@@ -11,12 +11,12 @@
 # The five tenant values come from .env.entra.local (template:
 # infra/local-entra/entra.env.example; never committed, never in an image). The project name, volumes and network are separate from compose.yaml, so
 # real-tenant data never mixes with the auto-sign-in stack. Only the proxy publishes
-# a port, on 127.0.0.1:8443; the Entra redirect URI is fixed to
-# https://localhost:8443/api/auth/callback.
-name: atlas-local-entra
+# a port, on 127.0.0.1:9443; the Entra redirect URI is fixed to
+# https://localhost:9443/api/auth/callback.
+name: elabs-local-entra
 
 x-job: &job
-  image: atlas-local-entra-ops:latest
+  image: elabs-local-entra-ops:latest
   pull_policy: never
   restart: "no"
   read_only: true
@@ -31,7 +31,7 @@ x-entra-file: &entra-file
     - path: ${ATLAS_ENTRA_ENV_FILE:-.env.entra.local}
       required: true
 x-identity: &identity
-  ATLAS_PUBLIC_ORIGIN: https://localhost:8443
+  ATLAS_PUBLIC_ORIGIN: https://localhost:9443
   ATLAS_ENTRA_MEMBERSHIP_MODE: transitive
   ATLAS_ENTRA_DIRECTORY_ACCESS: delegated
   ATLAS_ENTRA_PRINCIPAL_SEARCH: "true"
@@ -49,17 +49,17 @@ services:
   # tags, so building here never changes what compose.yaml's stack runs.
   runtime-image:
     build: { context: ., target: runtime }
-    image: atlas-local-entra-runtime:latest
+    image: elabs-local-entra-runtime:latest
     scale: 0
   ops-image:
     build: { context: ., target: ops }
-    image: atlas-local-entra-ops:latest
+    image: elabs-local-entra-ops:latest
     scale: 0
 
   # What Key Vault holds on Azure, generated once by the same step as compose.yaml.
   secrets:
     build: { context: infra/local, dockerfile: secrets.Dockerfile }
-    image: atlas-local-entra-secrets:latest
+    image: elabs-local-entra-secrets:latest
     restart: "no"
     network_mode: none
     volumes:
@@ -160,7 +160,7 @@ services:
   # NODE_ENV=production and the production Entra identity. No published port.
   atlas:
     <<: *entra-file
-    image: atlas-local-entra-runtime:latest
+    image: elabs-local-entra-runtime:latest
     pull_policy: never
     restart: unless-stopped
     depends_on:
@@ -193,7 +193,7 @@ services:
     depends_on:
       atlas: { condition: service_started }
     ports:
-      - 127.0.0.1:8443:8443
+      - 127.0.0.1:9443:9443
     read_only: true
     cap_drop: [ALL]
     # The image's caddy binary carries this file capability; without it in the

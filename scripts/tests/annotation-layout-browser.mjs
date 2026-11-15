@@ -9,7 +9,7 @@ const APP_THEME = loadOrganizationPack({ log: null }).manifest.theme;
 const APP_THEMES = [APP_THEME.schemes.light, APP_THEME.schemes.dark];
 const THEME_PREFERENCE_KEY = `${APP_THEME.storagePrefix}-theme-preference`;
 
-const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:8080";
+const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://localhost:9080";
 const documentId =
   process.env.ATLAS_TEST_DOCUMENT ?? "7cef1eb0-ed81-4003-a625-28992de0c479";
 const out = process.env.ATLAS_EVIDENCE ?? ".evidence/annotation-layout";

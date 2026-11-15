@@ -1,5 +1,5 @@
 // DG-228 D4: the template UI in a real browser, on the harness tests/story-template-harness/
-// served by a throwaway Vite server (port 5307). Every server answer the harness gives is first
+// served by a throwaway Vite server (port 6307). Every server answer the harness gives is first
 // checked against the contract (managedValidator).
 // - A2: a story whose own slides pin 1.0.0 and whose shared section's story pins 1.1.0 lists
 //   both in Properties › Template; Compare draws each source's slides under its own version
@@ -35,7 +35,7 @@ const titleOf = (story, id) => slideOf(story, id).match(/^# (.*)$/m)?.[1] ?? "";
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const port = Number(process.env.ATLAS_STORY_TEMPLATE_PORT ?? 5307);
+const port = Number(process.env.ATLAS_STORY_TEMPLATE_PORT ?? 6307);
 const shots = process.env.ATLAS_STORY_TEMPLATE_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const note = (line) => console.log(`ok - ${line}`);

@@ -9,14 +9,14 @@
 # certificate for localhost with mkcert once (no administrator rights needed; it says
 # how to stop the browser warning when this Mac does not trust it), builds the Azure images
 # one at a time (Docker Desktop has crashed building them in parallel), starts the
-# stack and reports liveness and readiness of https://localhost:8443.
+# stack and reports liveness and readiness of https://localhost:9443.
 # ATLAS_ENTRA_ENV_FILE names another settings file (as in compose.entra.yaml).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 env_file="${ATLAS_ENTRA_ENV_FILE:-.env.entra.local}"
 certs=infra/local-entra/certs
-origin=https://localhost:8443
+origin=https://localhost:9443
 compose=(docker compose -f compose.entra.yaml)
 
 fail() {

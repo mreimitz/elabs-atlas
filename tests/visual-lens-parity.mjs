@@ -9,7 +9,7 @@
  * byte-identical.
  *
  * Writes `workspace/_parity/` (removed at the end): run it in an isolated checkout only.
- * Env: DIAGRAM_URL (default http://localhost:5180), PARITY_OUT (output dir, required),
+ * Env: DIAGRAM_URL (default http://localhost:6180), PARITY_OUT (output dir, required),
  * PARITY_COMPARE (optional baseline dir to compare against).
  */
 /* global document, window, localStorage, getComputedStyle, requestAnimationFrame */
@@ -24,7 +24,7 @@ import { chromium, expect } from "@playwright/test";
 import { PACK_INIT_SCRIPT, THEMES } from "./pack-values.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const base = process.env.DIAGRAM_URL ?? "http://localhost:5180";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:6180";
 const out = process.env.PARITY_OUT;
 const compare = process.env.PARITY_COMPARE;
 if (!out) throw new Error("Set PARITY_OUT to an output directory.");

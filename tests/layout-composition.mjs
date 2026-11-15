@@ -10,7 +10,7 @@ const packSample = packFixture("starters.json");
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE ?? "@playwright/test"
 );
-const base = process.env.DIAGRAM_URL ?? "http://localhost:5180";
+const base = process.env.DIAGRAM_URL ?? "http://localhost:6180";
 const evidence = process.env.LENS_EVIDENCE_DIR;
 if (evidence) await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch();

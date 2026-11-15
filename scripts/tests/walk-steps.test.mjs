@@ -73,10 +73,10 @@ test("a need that is no earlier step is a mistake in the walk", () => {
 test("the rerun arguments replace --only and --from and keep the rest", () => {
   assert.deepEqual(
     rerunArgs(
-      ["--origin", "http://localhost:5182", "--only", "x", "--from=y"],
+      ["--origin", "http://localhost:6181", "--only", "x", "--from=y"],
       ["a", "b"],
     ),
-    ["--origin", "http://localhost:5182", "--only", "a,b"],
+    ["--origin", "http://localhost:6181", "--only", "a,b"],
   );
   assert.deepEqual(rerunArgs(["--only=x"], ["a"]), ["--only", "a"]);
 });
@@ -88,10 +88,10 @@ test("the gate reads the last failed-steps line of a walk's log", () => {
     `${WALK_FAILED_STEPS} explorerWalk, historyWalk`,
     "0/3 checks passed",
   ].join("\n");
-  assert.deepEqual(walkRerun(log, ["--origin", "http://localhost:5182"]), {
+  assert.deepEqual(walkRerun(log, ["--origin", "http://localhost:6181"]), {
     steps: ["explorerWalk", "historyWalk"],
     command:
-      "pnpm gate --walk -- --origin http://localhost:5182 --only explorerWalk,historyWalk",
+      "pnpm gate --walk -- --origin http://localhost:6181 --only explorerWalk,historyWalk",
   });
   assert.equal(walkRerun("FAIL hosted mode started\n", []), null);
 });

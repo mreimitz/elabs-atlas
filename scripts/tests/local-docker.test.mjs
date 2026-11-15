@@ -22,7 +22,7 @@ const {
   startLocalServer,
 } = localModule;
 
-const ORIGIN = "http://localhost:8080";
+const ORIGIN = "http://localhost:9080";
 const SESSION = "S".repeat(43);
 
 function fakeProvider({ handles = false, session = false } = {}) {
@@ -60,7 +60,7 @@ function call(port, path, { method = "GET", headers = {} } = {}) {
         port,
         path,
         method,
-        headers: { host: "localhost:8080", ...headers },
+        headers: { host: "localhost:9080", ...headers },
       },
       (res) => {
         const chunks = [];
@@ -141,8 +141,8 @@ test("sign-in that did not stick shows one page instead of a loop", async (t) =>
 test("a loopback alias of the configured origin is sent to the origin", async (t) => {
   const port = await serveHandler(t, fakeProvider());
   for (const [host, path, location] of [
-    ["127.0.0.1:8080", "/", `${ORIGIN}/`],
-    ["[::1]:8080", "/index.html?x=1", `${ORIGIN}/index.html?x=1`],
+    ["127.0.0.1:9080", "/", `${ORIGIN}/`],
+    ["[::1]:9080", "/index.html?x=1", `${ORIGIN}/index.html?x=1`],
   ]) {
     const answer = await call(port, path, { headers: { host } });
     assert.equal(answer.status, 302, host);
@@ -293,7 +293,7 @@ test("compose: Azure's images and steps, in order, the app on loopback only", as
   // `merge: true`: the job services share settings through a `<<: *job` merge key.
   const compose = parse(await text("compose.yaml"), { merge: true });
   const s = compose.services;
-  assert.equal(compose.name, "atlas-local");
+  assert.equal(compose.name, "elabs-local");
   assert.deepEqual(Object.keys(s).sort(), [
     "atlas",
     "db",
@@ -353,10 +353,10 @@ test("compose: Azure's images and steps, in order, the app on loopback only", as
   // Only the app publishes a port, on the host's loopback, with the origin's port.
   for (const [name, service] of Object.entries(s))
     if (name !== "atlas") assert.equal(service.ports, undefined, name);
-  assert.deepEqual(s.atlas.ports, ["127.0.0.1:${ATLAS_LOCAL_PORT:-8080}:8080"]);
+  assert.deepEqual(s.atlas.ports, ["127.0.0.1:${ATLAS_LOCAL_PORT:-9080}:8080"]);
   assert.equal(
     s.atlas.environment.ATLAS_LOCAL_ORIGIN,
-    "http://localhost:${ATLAS_LOCAL_PORT:-8080}",
+    "http://localhost:${ATLAS_LOCAL_PORT:-9080}",
   );
   // Verified TLS to a TLS-only database.
   assert.equal(s.atlas.environment.ATLAS_DATABASE_TLS, "verify");
@@ -418,7 +418,7 @@ test("the local handler leaves POST /api/v1/copies to the managed server, which 
           path,
           method: "POST",
           headers: {
-            host: "localhost:8080",
+            host: "localhost:9080",
             "content-type": "application/json",
             origin: ORIGIN,
             "x-csrf-token": "T".repeat(43),

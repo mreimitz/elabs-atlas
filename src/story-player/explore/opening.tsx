@@ -119,6 +119,9 @@ function SceneCard({
   const face = scene.type ? TYPE_FACES[scene.type] : null;
   return (
     <Card
+      // The shared hover lift, as on every other clickable card; the open button
+      // below drops its own ghost tint so the card, not the button, answers hover.
+      interactive
       data-slot="storyline-scene"
       data-scene={scene.key}
       className="min-w-0 gap-0 overflow-hidden py-0"
@@ -130,7 +133,7 @@ function SceneCard({
         data-scene={scene.key}
         aria-label={`Open scene${number ? ` ${number}` : ""}: ${title}`}
         onClick={onOpen}
-        className="h-auto w-full min-w-0 flex-col items-stretch gap-0 rounded-none p-0 text-left whitespace-normal"
+        className="h-auto w-full min-w-0 flex-col items-stretch gap-0 rounded-none p-0 text-left whitespace-normal hover:bg-transparent hover:text-inherit"
       >
         <ScenePreview scene={scene} picture={picture} />
         <span className="flex min-w-0 gap-3 p-4">

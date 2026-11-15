@@ -82,6 +82,11 @@ export function currentCard(): InteractionState["card"] {
   return store.get().card;
 }
 
+/** Hears every change of the interaction state (a story scene mirrors its open card). */
+export function subscribeInteraction(listener: () => void): () => void {
+  return store.subscribe(listener);
+}
+
 /** Read one slice of the interaction state. The selector must return a stable value. */
 export function useInteraction<T>(select: (state: InteractionState) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.get()));

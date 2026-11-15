@@ -141,10 +141,10 @@ const editingAnnotate: SlideAnnotate = (node: PresentationTreeNode) => {
 const iconCache = new Map<string, string | null>();
 
 /** A slide icon's SVG text under `manifest`, as the slide renderer asks for it. */
-const slideIconText = (ref: string, manifest: TemplateManifest) =>
+export const slideIconText = (ref: string, manifest: TemplateManifest) =>
   baseLineIconText(ref, manifest) ?? iconCache.get(ref) ?? null;
 
-function useIcons(
+export function useIcons(
   compilation: PresentationCompilation,
   manifest: TemplateManifest,
 ): number {

@@ -43,6 +43,7 @@ import {
   type Connection,
   type StateMessage,
   type PointerPoint,
+  type ViewMessage,
 } from "./channel";
 import { mountPointerMarker } from "./presenter-pointer";
 import { PRESENT_LABELS as L } from "./labels";
@@ -106,6 +107,11 @@ export interface AudienceFollower {
   snapshot(): AudienceSnapshot;
   subscribe(listener: () => void): () => void;
   onPointer(listener: (point: PointerPoint | null) => void): () => void;
+  /**
+   * The width-to-height ratio of the area the presenter's canvas scene shows, once its live view
+   * arrived; null otherwise. The pointer marker places the presenter's pointer against it.
+   */
+  liveAspect(): number | null;
   runtime(): SceneRuntime | null;
   readWaitingScreen(signal?: AbortSignal): Promise<LoadedSlide | null>;
   idle(): Promise<void>;
@@ -170,6 +176,9 @@ export function createAudienceFollower(
   const listeners = new Set<() => void>();
   let appliedFrame: StateMessage | null = null;
   let latestFrame: StateMessage | null = null;
+  /** The presenter's latest live view, applied once the queue reaches it (newest only). */
+  let pendingView: ViewMessage | null = null;
+  let liveAspect: number | null = null;
   const pointers = new Set<(point: PointerPoint | null) => void>();
   const clearPointer = () => {
     appliedFrame = null;
@@ -285,6 +294,7 @@ export function createAudienceFollower(
       const restore = captureFromNative(frame.sceneId, frame.native);
       if (frame.sceneId !== scene) {
         const previous = scene;
+        liveAspect = null;
         cancelSceneEntrance(stage);
         blankCapture = undefined;
         // Only what the runtime reads (scene, beat, restore): the audience holds no route.
@@ -319,7 +329,30 @@ export function createAudienceFollower(
     });
   };
 
+  const applyView = () => {
+    const view = pendingView;
+    pendingView = null;
+    if (!view || !runtime || blank || ended || unavailable || disposed) return;
+    // The frame this view belongs to was entered (the queue ran it) and none has replaced it.
+    if (
+      view.sceneId !== scene ||
+      view.frameSeq !== latestFrame?.seq ||
+      latestFrame.blank
+    )
+      return;
+    const live = runtime.adapterOf(view.sceneId)?.live;
+    if (!live) return;
+    live.apply({ frame: view.frame, card: view.card });
+    if (view.frame) liveAspect = view.frame.width / view.frame.height;
+  };
+
   if (link) {
+    link.onView((view) => {
+      const queued = pendingView !== null;
+      pendingView = view;
+      // After any frame still being entered: the view belongs to the scene it names.
+      if (!queued) queue = queue.then(applyView);
+    });
     link.onPointer((message) => {
       const point =
         message?.point &&
@@ -372,6 +405,7 @@ export function createAudienceFollower(
       pointers.add(listener);
       return () => void pointers.delete(listener);
     },
+    liveAspect: () => liveAspect,
     runtime: () => runtime,
     readWaitingScreen: (signal) =>
       waitingManifest && !unavailable && !disposed && options.readWaitingScreen
@@ -479,7 +513,7 @@ export function AudienceWindow({ follower }: AudienceWindowProps) {
   const stageBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     stageBox.current?.append(follower.stage);
-    const marker = mountPointerMarker(follower.stage);
+    const marker = mountPointerMarker(follower.stage, follower.liveAspect);
     const unsubscribe = follower.onPointer(marker.show);
     return () => {
       unsubscribe();

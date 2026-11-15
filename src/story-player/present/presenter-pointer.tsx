@@ -2,12 +2,19 @@
 import type { PointerPoint } from "./channel";
 import type { PresenterSession } from "./presenter-session";
 import { pointerColourAt } from "./pointer-colour";
+import { fittedRect } from "../live-frame";
 
 export const POINTER_HEARTBEAT_MS = 200;
 
+const CANVAS_SCENE = '[data-slot="canvas-scene"]';
+
+/**
+ * The surface the pointer is placed on: the shown scene's fitted slide, or its diagram or
+ * illustration canvas (owner report 2026-11-15: right-click pointing did nothing on a diagram).
+ */
 export function currentSlide(stage: HTMLElement): HTMLElement | null {
   return stage.querySelector(
-    '[data-story-stage]:not([hidden]) [aria-roledescription="slide"]',
+    `[data-story-stage]:not([hidden]) [aria-roledescription="slide"], [data-story-stage]:not([hidden]) ${CANVAS_SCENE}`,
   );
 }
 
@@ -28,8 +35,15 @@ export function normalizedPoint(
   return { x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
 }
 
-/** A clipped, noninteractive layer. Movement only changes this element's styles. */
-export function mountPointerMarker(stage: HTMLElement) {
+/**
+ * A clipped, noninteractive layer. Movement only changes this element's styles. On a canvas
+ * scene, `liveAspect` (the audience window) gives the shape of the area the presenter shows; the
+ * point is placed against that area fitted into the canvas, as the audience's camera fits it.
+ */
+export function mountPointerMarker(
+  stage: HTMLElement,
+  liveAspect?: () => number | null,
+) {
   const doc = stage.ownerDocument;
   const layer = doc.createElement("div");
   layer.setAttribute("aria-hidden", "true");
@@ -66,7 +80,9 @@ export function mountPointerMarker(stage: HTMLElement) {
   let point: PointerPoint | null = null;
   const draw = () => {
     const slide = currentSlide(stage);
-    const rect = slide?.getBoundingClientRect();
+    const box = slide?.getBoundingClientRect();
+    const aspect = slide?.matches(CANVAS_SCENE) ? liveAspect?.() : null;
+    const rect = box && aspect ? fittedRect(box, aspect) : box;
     const visible = Boolean(point && rect && rect.width > 0 && rect.height > 0);
     marker.hidden = !visible;
     marker.dataset.active = String(visible);

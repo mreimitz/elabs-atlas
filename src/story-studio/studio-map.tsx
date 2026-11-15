@@ -629,14 +629,19 @@ function CardHead({
   );
 }
 
-/** The preview band (134px, muted): a DG-226 thumbnail when one is given, else the schematic. */
+/**
+ * The preview band (164px, 16:9, muted): a DG-226 thumbnail when one is given, else the
+ * schematic. At compact zoom it takes the whole card below the head (`fill`).
+ */
 function PreviewBand({
   face,
   scene,
+  fill = false,
   children,
 }: {
   face: CardFace;
   scene: StoryScene | undefined;
+  fill?: boolean;
   children?: ReactNode;
 }) {
   const { context, extensions } = useMap();
@@ -648,8 +653,12 @@ function PreviewBand({
     <div
       data-slot="studio-card-preview"
       data-loading={thumbnail === "loading" || undefined}
-      className="relative shrink-0 overflow-hidden border-b bg-muted"
-      style={{ height: CARD_ROWS.preview }}
+      className={
+        fill
+          ? "relative min-h-0 flex-1 overflow-hidden bg-muted"
+          : "relative shrink-0 overflow-hidden border-b bg-muted"
+      }
+      style={fill ? undefined : { height: CARD_ROWS.preview }}
     >
       <CardSchematic preview={face.preview} />
       {thumbnail === "loading" ? (
@@ -705,29 +714,16 @@ function CardActions({ children }: { children?: ReactNode }) {
 }
 
 /**
- * Compact zoom (spec §3 "Card states"): type, title and ownership only, the title large enough to
- * read, the card's size unchanged.
+ * Compact zoom (spec §3 "Card states", reversed by the owner 2026-11-15: "when zooming out you
+ * hide the preview and show the footer, it should be the exact oposit"): the head and the preview
+ * only, the preview taking the rest of the card, the card's size unchanged. The title stays for
+ * assistive technology.
  */
-function CompactBody({
-  title,
-  reading = false,
-}: {
-  title: string;
-  reading?: boolean;
-}) {
+function CompactTitle({ title }: { title: string }) {
   return (
-    <div
-      data-slot="studio-card-compact"
-      className="flex min-h-0 flex-1 items-center px-4"
-    >
-      {reading ? (
-        <ReadingTitle title={title} className="h-5 w-3/4" />
-      ) : (
-        <span className="line-clamp-3 font-semibold text-title leading-tight">
-          {title}
-        </span>
-      )}
-    </div>
+    <span data-slot="studio-card-compact" className="sr-only">
+      {title}
+    </span>
   );
 }
 
@@ -818,29 +814,33 @@ const SceneNode = memo(function SceneNode({
           stop={card.stop}
           owner={<SectionBadge section={section} />}
         />
+        <div
+          className={
+            compact
+              ? "relative min-h-0 flex-1 overflow-hidden bg-muted"
+              : "relative shrink-0 overflow-hidden border-b bg-muted"
+          }
+          data-slot="studio-card-preview"
+          style={compact ? undefined : { height: CARD_ROWS.preview }}
+        >
+          {reading ? null : hidden ? (
+            <CardSchematic preview={face.preview} />
+          ) : (
+            <SectionMiniatures
+              card={shown}
+              slides={
+                linked?.state === "available"
+                  ? (linked.slides ?? [])
+                  : undefined
+              }
+            />
+          )}
+          <CardIssues id={card.id} overlay />
+        </div>
         {compact ? (
-          <CompactBody title={face.title} reading={reading} />
+          <CompactTitle title={face.title} />
         ) : (
           <>
-            <div
-              className="relative shrink-0 overflow-hidden border-b bg-muted"
-              data-slot="studio-card-preview"
-              style={{ height: CARD_ROWS.preview }}
-            >
-              {reading ? null : hidden ? (
-                <CardSchematic preview={face.preview} />
-              ) : (
-                <SectionMiniatures
-                  card={shown}
-                  slides={
-                    linked?.state === "available"
-                      ? (linked.slides ?? [])
-                      : undefined
-                  }
-                />
-              )}
-              <CardIssues id={card.id} overlay />
-            </div>
             <CardCopy
               title={
                 reading ? (
@@ -934,26 +934,22 @@ const SceneNode = memo(function SceneNode({
           face.ownership ? <OwnershipBadge ownership={face.ownership} /> : null
         }
       />
+      <PreviewBand face={face} scene={scene} fill={compact}>
+        {badges.length ? (
+          <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
+            {badges.map((b) => (
+              <Badge key={b} variant="secondary" data-slot="studio-scene-state">
+                {b}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+        <CardIssues id={card.id} overlay />
+      </PreviewBand>
       {compact ? (
-        <CompactBody title={face.title} />
+        <CompactTitle title={face.title} />
       ) : (
         <>
-          <PreviewBand face={face} scene={scene}>
-            {badges.length ? (
-              <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
-                {badges.map((b) => (
-                  <Badge
-                    key={b}
-                    variant="secondary"
-                    data-slot="studio-scene-state"
-                  >
-                    {b}
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
-            <CardIssues id={card.id} overlay />
-          </PreviewBand>
           <CardCopy
             title={
               <div

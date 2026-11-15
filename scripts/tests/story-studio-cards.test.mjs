@@ -3,8 +3,8 @@
  * card's anatomy per scene kind, decided by src/story-studio/card-preview.ts from the scene's
  * own data, and the card geometry the map lays out with.
  *
- * - Geometry: a 292×286 card of a 36px head, a 134px preview band, a 74px copy block and a 41px
- *   action row; the map's steps keep a 160px column gap and a 96px row gap for the down pill.
+ * - Geometry: a 292×316 card of a 36px head, a 164px (16:9) preview band, a 74px copy block and a
+ *   41px action row; the map's steps keep a 160px column gap and a 96px row gap for the down pill.
  * - Anatomy: a slide draws its kicker, title and lede and names its layout and builds; a diagram
  *   draws its step names round the focal box; a demo names its host; an image or video a glyph;
  *   a section names its ownership and scene count.
@@ -54,9 +54,9 @@ test("a shared section still being read has no number and no count yet", () => {
   assert.doesNotMatch(reading.title, /no title/);
 });
 
-test("the card is the mockup's 292×286 and the map's gaps follow it", () => {
-  assert.deepEqual({ ...CARD }, { width: 292, height: 286 });
-  assert.deepEqual({ ...CARD_ROWS }, { head: 36, preview: 134, copy: 74 });
+test("the card is 292×316 with a 16:9 preview band, and the map's gaps follow it", () => {
+  assert.deepEqual({ ...CARD }, { width: 292, height: 316 });
+  assert.deepEqual({ ...CARD_ROWS }, { head: 36, preview: 164, copy: 74 });
   // The action row and the card's 1px border take what is left: 41px plus 1px (the browser
   // test measures the rows themselves).
   assert.equal(

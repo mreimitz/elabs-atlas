@@ -255,8 +255,8 @@ export interface StudioOutlineProps {
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The tree's look: the side bar's active row for the selection (its fill, semibold and the 2px
- * green bar on the leading edge), a label that takes the row's width so the title truncates
+ * The tree's look: the page's selection fill for the selected row, semibold and the 2px green
+ * bar on the leading edge, a label that takes the row's width so the title truncates
  * before the badges, and on a phone 44 px rows and a 44 px chevron hit area. The chevron column
  * stays at every width, empty or not, so a section's number lines up with the stops beside it and
  * its scenes' icons stand under its title (critic 2026-11-08).
@@ -1040,7 +1040,11 @@ export function StudioOutline({
         aria-label={STUDIO_OUTLINE_LABELS.region}
         data-slot="studio-outline"
         nodes={nodes}
-        surface="sidebar"
+        // The outline sits on the page's own surface, not the dark side bar: the side bar's
+        // active fill (`--sidebar-accent`) is the navigation's dark navy, so a selected route
+        // row painted it on the light page (owner report 2026-11-15). `default` uses the page's
+        // selection fill; the green leading bar below stays.
+        surface="default"
         // While rows are picked the tree is multi-select (aria-multiselectable, each picked row
         // aria-selected); Space then adds or drops the focused row.
         selectionMode={picking ? "multiple" : "single"}

@@ -426,6 +426,89 @@ test("pointer packets are bounded, frame-specific, ordered, leased and never rep
   }
 });
 
+test("a diagram's live view (frame and open card) reaches the audience: ids and numbers only, current frame only, replayed after hello", async () => {
+  const w = world();
+  const p = createPresenterLink("view-story", SESSION, w.env("presenter"));
+  const a = createAudienceLink("view-story", SESSION, w.env("audience"));
+  const raw = w.raw("view-story");
+  const views = [];
+  a.onView((m) => views.push(m));
+  const area = { x: -40, y: 12.5, width: 900, height: 506.25 };
+  try {
+    p.view({ frame: area, card: "api" });
+    await w.tick();
+    assert.deepEqual(views, [], "no view before a frame");
+    p.publish(frame("s-diagram"));
+    await w.tick();
+    p.view({ frame: area, card: "api" });
+    await w.tick();
+    assert.equal(views.length, 1);
+    const packet = views[0];
+    assert.deepEqual(packet.frame, area);
+    assert.equal(packet.card, "api");
+    assert.equal(packet.sceneId, "s-diagram");
+    for (const invalid of [
+      { ...packet, frame: { ...area, width: 0 } },
+      { ...packet, frame: { ...area, x: Infinity } },
+      { ...packet, frame: { ...area, label: "Payments" } },
+      { ...packet, card: "has space" },
+      { ...packet, title: "Payments" },
+    ])
+      assert.equal(parsePresentMessage(invalid), null);
+    for (const stale of [
+      { ...packet, viewSeq: packet.viewSeq },
+      { ...packet, frameSeq: packet.frameSeq + 1, viewSeq: 90 },
+      { ...packet, sceneId: "other", viewSeq: 91 },
+      { ...packet, presenter: "other", viewSeq: 92 },
+    ])
+      raw.postMessage(stale);
+    await w.tick();
+    assert.equal(views.length, 1, "stale or foreign views are ignored");
+    p.view({ frame: null, card: "not an id!" });
+    await w.tick();
+    assert.equal(
+      views.at(-1).card,
+      null,
+      "a card outside the id shape is not sent",
+    );
+    p.view({ frame: area, card: null });
+    await w.tick();
+    const reopened = createAudienceLink(
+      "view-story",
+      SESSION,
+      w.env("reopened"),
+    );
+    const replay = [];
+    reopened.onView((m) => replay.push(m));
+    await w.tick();
+    await w.tick();
+    assert.equal(
+      replay.length,
+      1,
+      "hello replays the latest view after the frame",
+    );
+    assert.deepEqual(replay[0].frame, area);
+    reopened.close();
+    p.publish(frame("s-diagram", 1));
+    await w.tick();
+    const heard = views.length;
+    raw.postMessage({ ...packet, viewSeq: 200 });
+    await w.tick();
+    assert.equal(
+      views.length,
+      heard,
+      "a view of the previous frame is dropped",
+    );
+    p.view({ frame: area, card: "api" });
+    await w.tick();
+    assert.equal(views.at(-1).frameSeq, packet.frameSeq + 1);
+  } finally {
+    p.close();
+    a.close();
+    raw.close();
+  }
+});
+
 test("independent presentations of one story isolate frames, controls, pointer and End", async () => {
   const w = world();
   const second = "22222222-2222-4222-8222-222222222222";

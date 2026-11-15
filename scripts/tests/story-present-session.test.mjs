@@ -55,6 +55,7 @@ function presenter({
   sessionId = SESSION,
   beats = false,
   rehearse = false,
+  live = false,
 } = {}) {
   const dom =
     existingDom ??
@@ -79,6 +80,9 @@ function presenter({
   );
   const pauses = [];
   const frames = [];
+  const views = [];
+  /** Per scene: what its live view reads, and who listens (a canvas scene's camera and card). */
+  const shown = new Map();
   const session = createPresenterSession({
     manifest,
     sessionId,
@@ -102,6 +106,23 @@ function presenter({
       dispose() {},
       staticFallback: () => null,
       accessibleDescription: () => scene.id,
+      ...(live
+        ? {
+            live: (() => {
+              const entry = { view: null, listeners: new Set() };
+              // The runtime may build a scene more than once (neighbours are prepared).
+              shown.set(scene.id, [...(shown.get(scene.id) ?? []), entry]);
+              return {
+                read: () => entry.view,
+                apply() {},
+                subscribe(listener) {
+                  entry.listeners.add(listener);
+                  return () => entry.listeners.delete(listener);
+                },
+              };
+            })(),
+          }
+        : {}),
     }),
     channel: {
       now: () => 0,
@@ -114,6 +135,7 @@ function presenter({
         const post = port.postMessage.bind(port);
         port.postMessage = (message) => {
           if (message.type === "state") frames.push(message);
+          if (message.type === "view") views.push(message);
           post(message);
         };
         return port;
@@ -125,6 +147,14 @@ function presenter({
     session,
     pauses,
     frames,
+    views,
+    /** The scene's camera or card changed: it now reads `view`. */
+    move(key, view) {
+      for (const entry of shown.get(key) ?? []) {
+        entry.view = view;
+        entry.listeners.forEach((listener) => listener());
+      }
+    },
     release: (key) => gates.get(key).release(),
     loading: (key) => gates.get(key).begun,
     hash: () => dom.window.location.hash,
@@ -262,6 +292,45 @@ test("pointer movement leaves navigation and persistence untouched; boundaries r
   assert.equal(session.pointer(point), false);
   unsubscribe();
   tab.close();
+});
+
+test("the shown scene's live view is sent as it changes, once per frame at most, and stops with the scene", async () => {
+  const tab = presenter({ live: true });
+  // Past the session's animation frame (a 16 ms timer where the window has none).
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 40));
+  await tab.session.start();
+  await nextFrame();
+  assert.deepEqual(tab.views, [], "a scene that reads nothing sends nothing");
+  const area = { x: 0, y: 0, width: 800, height: 450 };
+  // A camera tween: three changes before the next animation frame are one view.
+  tab.move("s-open", { frame: { ...area, x: 1 }, card: null });
+  tab.move("s-open", { frame: { ...area, x: 2 }, card: null });
+  tab.move("s-open", { frame: { ...area, x: 3 }, card: "api" });
+  await nextFrame();
+  assert.equal(tab.views.length, 1);
+  assert.deepEqual(tab.views[0].frame, { ...area, x: 3 });
+  assert.equal(tab.views[0].card, "api");
+  assert.equal(tab.views[0].sceneId, "s-open");
+  assert.equal(tab.views[0].frameSeq, tab.frames.at(-1).seq);
+  await tab.session.show("s-value");
+  await nextFrame();
+  const sent = tab.views.length;
+  tab.move("s-open", { frame: area, card: null });
+  await nextFrame();
+  assert.equal(
+    tab.views.length,
+    sent,
+    "a scene no longer shown is not followed",
+  );
+  tab.move("s-value", { frame: area, card: null });
+  await nextFrame();
+  assert.equal(tab.views.at(-1).sceneId, "s-value");
+  tab.session.toggleBlank();
+  const blanked = tab.views.length;
+  tab.move("s-value", { frame: { ...area, y: 5 }, card: null });
+  await nextFrame();
+  assert.equal(tab.views.length, blanked, "Waiting sends no view");
+  tab.session.dispose();
 });
 
 test("one presentation reload restores its own route history and blank state", async () => {

@@ -69553,6 +69553,16 @@ async function presentWalk(origin, { admin }) {
     };
     await follows("Open");
     const storyMap = admin.locator('[data-slot="present-story-map"]');
+    // Owner report 2026-11-15: the presenter's map draws the current slide, not its sketch.
+    await expect(
+      storyMap.locator(
+        '[data-slot="studio-scene-card"][data-scene-id="s-open"] [data-slot="studio-card-thumbnail"] [data-preview-state="ready"]',
+      ),
+    ).toBeAttached({ timeout: 30000 });
+    check(
+      "Presenter map: the current slide's card shows the rendered slide",
+      true,
+    );
     const studioMap = storyMap.locator(
       '[data-slot="studio-map"][data-read-only="true"]',
     );
@@ -69923,8 +69933,14 @@ async function presentWalk(origin, { admin }) {
     await closingFrame.locator('[data-slot="studio-section-collapse"]').click();
     // Fit view uses compact cards for the whole story. Zoom at this card to reveal its
     // ordinary Expand action, just as in the shared studio map.
+    // The 16:9 cards (owner 2026-11-15) are taller, so fit view sits further out: zoom in
+    // steps until the card leaves compact, a few steps at most.
     await closingSection.hover();
-    await admin.mouse.wheel(0, -600);
+    for (let step = 0; step < 4; step++) {
+      if ((await closingSection.getAttribute("data-compact")) !== "true") break;
+      await admin.mouse.wheel(0, -600);
+      await admin.waitForTimeout(300);
+    }
     await expect(closingSection).not.toHaveAttribute("data-compact", "true");
     await closingSection.locator('[data-slot="studio-section-expand"]').click();
     await expect(view).toHaveAttribute("data-scene", "s-value");
@@ -70453,6 +70469,270 @@ A customer
 }
 
 /**
+ * Owner report 2026-11-15: a diagram scene in Present keeps the audience window on the presenter's
+ * drawing. The presenter zooms with the wheel and pans by dragging; the audience then shows at
+ * least the presenter's area, centred on the same point, in its own differently sized window. A
+ * node's hover card opens and closes in both windows, and a right-button hold on a node puts the
+ * audience's pointer on that same node.
+ */
+async function presentDiagramWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const tag = Date.now();
+  const diagram = await api(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Present diagram ${tag}`,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: Present diagram ${tag}\nnodes:\n  - { id: src-1, title: Source one, description: The first source. }\n  - { id: src-2, title: Source two, description: The second source. }\n  - { id: engine, title: Engine, description: Where the questions are answered. }\nedges:\n  - { from: src-1, to: engine }\n  - { from: src-2, to: engine }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const source = `---
+kind: customer-pitch
+template: corporate
+title: Present diagram proof
+customer: Diagram sync
+story:
+  scenes:
+    - { id: s-open, type: slide }
+    - type: diagram
+      id: sc-arch
+      title: The architecture
+      ref: ws/${diagram.body?.id}
+      lens: technical
+  routes:
+    - id: rt-diagram
+      title: Diagram
+      default: true
+      stops: [s-open, sc-arch]
+---
+
+--- {#s-open layout=cover}
+# Present diagram proof
+`;
+  const created = diagram.body?.id
+    ? await api(admin, "POST", "/api/v1/stories", {
+        folderId,
+        title: `Present diagram ${tag}`,
+        yaml: source,
+      })
+    : { status: 0, body: null };
+  check(
+    "Diagram sync setup creates a diagram and a story that presents it",
+    diagram.status === 201 && created.status === 201,
+    `diagram ${diagram.status}, story ${created.status} ${JSON.stringify(created.body?.error ?? "")}`,
+  );
+  if (!created.body?.id) return;
+  const presenter = await admin.context().newPage();
+  const writes = [];
+  const onRequest = (request) => {
+    if (request.method() !== "GET")
+      writes.push(`${request.method()} ${request.url()}`);
+  };
+  await presenter.addInitScript(() => {
+    window.__diagramProof = { menus: [] };
+    document.addEventListener(
+      "contextmenu",
+      (event) => {
+        setTimeout(
+          () => window.__diagramProof.menus.push(event.defaultPrevented),
+          0,
+        );
+      },
+      true,
+    );
+  });
+  let audience;
+  try {
+    await presenter.setViewportSize(VIEWPORT);
+    await presenter.goto(
+      `${origin}/#story/${created.body.id}/sc-arch&present`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const view = presenter.locator('[data-slot="presenter-view"]');
+    await expect(view).toBeVisible({ timeout: 60000 });
+    [audience] = await Promise.all([
+      presenter.context().waitForEvent("page", { timeout: 30000 }),
+      presenter.locator('[data-present-control="open-audience"]').click(),
+    ]);
+    // A different shape from the presenter's stage: the audience must fit, not copy pixels.
+    await audience.setViewportSize({ width: 1000, height: 800 });
+    const shown = audience.locator('[data-slot="audience-window"]');
+    await expect(shown).toHaveAttribute("data-scene", "sc-arch", {
+      timeout: 60000,
+    });
+    await expect(view).toHaveAttribute("data-scene", "sc-arch");
+    presenter.on("request", onRequest);
+    audience.on("request", onRequest);
+    const SCENE =
+      '[data-story-stage]:not([hidden]) [data-slot="canvas-scene"][data-scene="sc-arch"]';
+    const scene = (page) => page.locator(SCENE).first();
+    const node = (page, id) =>
+      scene(page).locator(`.react-flow__node[data-id="${id}"]`);
+    for (const page of [presenter, audience])
+      await expect(node(page, "engine")).toBeVisible({ timeout: 60000 });
+    // The drawing area each window shows, in drawing units.
+    const area = (page) =>
+      page.evaluate((selector) => {
+        const flow = document.querySelector(`${selector} .react-flow`);
+        const port = flow?.querySelector(".react-flow__viewport");
+        if (!flow || !port) return null;
+        const m = new DOMMatrix(getComputedStyle(port).transform);
+        const z = m.a;
+        return {
+          x: -m.e / z,
+          y: -m.f / z,
+          width: flow.clientWidth / z,
+          height: flow.clientHeight / z,
+          zoom: z,
+        };
+      }, SCENE);
+    const fits = (p, a) =>
+      p &&
+      a &&
+      Math.abs(p.x + p.width / 2 - (a.x + a.width / 2)) <= 2 &&
+      Math.abs(p.y + p.height / 2 - (a.y + a.height / 2)) <= 2 &&
+      a.width >= p.width - 2 &&
+      a.height >= p.height - 2 &&
+      (Math.abs(a.width - p.width) <= 2 || Math.abs(a.height - p.height) <= 2);
+    const follows = async (label) => {
+      await expect
+        .poll(async () => fits(await area(presenter), await area(audience)), {
+          timeout: 10000,
+        })
+        .toBe(true);
+      const p = await area(presenter);
+      const a = await area(audience);
+      check(
+        `${label}: the audience shows the presenter's drawing area, centred on the same point`,
+        fits(p, a),
+        JSON.stringify({ presenter: p, audience: a }),
+      );
+    };
+    // Settle the step camera first; the presenter's own moves are what must follow.
+    await presenter.bringToFront();
+    const pane = scene(presenter).locator(".react-flow__pane");
+    await expect(pane).toBeVisible();
+    await follows("Entering the diagram scene");
+    const box = await scene(presenter).boundingBox();
+    const before = await area(presenter);
+    await presenter.mouse.move(
+      box.x + box.width * 0.5,
+      box.y + box.height * 0.5,
+    );
+    for (let i = 0; i < 4; i++) {
+      await presenter.mouse.wheel(0, -120);
+      await presenter.waitForTimeout(60);
+    }
+    await expect
+      .poll(async () => (await area(presenter))?.zoom ?? 0)
+      .toBeGreaterThan(before.zoom * 1.05);
+    await follows("Presenter wheel zoom");
+    // Pan from a point of empty background.
+    const start = await scene(presenter).evaluate((host) => {
+      const pane = host.querySelector(".react-flow__pane");
+      const r = pane.getBoundingClientRect();
+      for (let y = r.top + 12; y < r.bottom - 12; y += 16)
+        for (let x = r.left + 12; x < r.right - 12; x += 16)
+          if (document.elementFromPoint(x, y) === pane) return { x, y };
+      return null;
+    });
+    check("The diagram scene has empty background to pan from", Boolean(start));
+    if (start) {
+      const panned = await area(presenter);
+      await presenter.mouse.move(start.x, start.y);
+      await presenter.mouse.down();
+      await presenter.mouse.move(start.x + 140, start.y + 60, { steps: 10 });
+      await presenter.mouse.up();
+      await expect
+        .poll(async () => (await area(presenter))?.x ?? panned.x)
+        .not.toBe(panned.x);
+      await follows("Presenter drag pan");
+    }
+    // Hovering a node opens its card in both windows; leaving closes it in both.
+    const card = (page) =>
+      page.locator('[data-slot="details-card"][data-state="open"]');
+    await node(presenter, "engine").hover();
+    await expect(card(presenter)).toBeVisible({ timeout: 10000 });
+    await expect(card(audience)).toBeVisible({ timeout: 10000 });
+    check(
+      "A node's hover card in the presenter opens the same card in the audience window",
+      (await card(audience).innerText()).includes("Engine"),
+      await card(audience).innerText(),
+    );
+    const empty = await scene(presenter).evaluate((host) => {
+      const pane = host.querySelector(".react-flow__pane");
+      const r = pane.getBoundingClientRect();
+      for (let y = r.bottom - 12; y > r.top + 12; y -= 16)
+        for (let x = r.left + 12; x < r.right - 12; x += 16)
+          if (document.elementFromPoint(x, y) === pane) return { x, y };
+      return null;
+    });
+    if (empty) await presenter.mouse.move(empty.x, empty.y, { steps: 4 });
+    await expect(card(presenter)).toHaveCount(0, { timeout: 10000 });
+    await expect(card(audience)).toHaveCount(0, { timeout: 10000 });
+    check("Leaving the node closes the card in both windows", true);
+    // A right-button hold on a node puts the audience's pointer on the same node.
+    const pointer = (page) =>
+      page.locator('[data-slot="story-pointer"][data-active="true"]');
+    const target = await node(presenter, "src-2").boundingBox();
+    await presenter.mouse.move(
+      target.x + target.width / 2,
+      target.y + target.height / 2,
+    );
+    await presenter.mouse.down({ button: "right" });
+    await expect(pointer(presenter)).toHaveCount(1);
+    await expect(pointer(audience)).toHaveCount(1);
+    const onNode = async () => {
+      const ring = await pointer(audience).boundingBox();
+      const shape = await node(audience, "src-2").boundingBox();
+      if (!ring || !shape) return false;
+      const cx = ring.x + ring.width / 2;
+      const cy = ring.y + ring.height / 2;
+      return (
+        cx >= shape.x &&
+        cx <= shape.x + shape.width &&
+        cy >= shape.y &&
+        cy <= shape.y + shape.height
+      );
+    };
+    await expect.poll(onNode).toBe(true);
+    check(
+      "A right-button hold on a diagram node shows the pointer on that node in the audience window",
+      await onNode(),
+    );
+    await presenter.mouse.up({ button: "right" });
+    await expect(pointer(audience)).toHaveCount(0);
+    check(
+      "Right-click on the diagram suppresses the browser context menu",
+      await presenter.evaluate(
+        () =>
+          window.__diagramProof.menus.length > 0 &&
+          window.__diagramProof.menus.every(Boolean),
+      ),
+      JSON.stringify(
+        await presenter.evaluate(() => window.__diagramProof.menus),
+      ),
+    );
+    await shot(presenter, "present-diagram-presenter");
+    await shot(audience, "present-diagram-audience");
+    check(
+      "Following the presenter's diagram writes nothing to the server",
+      writes.length === 0,
+      writes.join(", "),
+    );
+  } catch (error) {
+    await shot(presenter, "failure-present-diagram-presenter");
+    if (audience) await shot(audience, "failure-present-diagram-audience");
+    throw error;
+  } finally {
+    presenter.off("request", onRequest);
+    audience?.off("request", onRequest);
+    await audience?.close();
+    await presenter.close();
+  }
+}
+
+/**
  * DG-296: "Review follow-up" on the hosted Present view. The administrator presents the concept
  * story through three scenes, chooses Review follow-up beside End story, and gets one new
  * document in the Personal root (the only write of the session), opened for editing. Its text
@@ -70886,6 +71166,66 @@ async function storyStudioMapWalk(origin, { admin }) {
   await expect(node("sc-demo")).toBeVisible({ timeout: 60000 });
   await admin.waitForTimeout(500);
   await settledDone(admin);
+
+  // Owner report 2026-11-15: the map's cards are real renders, not sketches. A slide card draws
+  // the slide with the slide renderer (its shadow root holds the slide's text) and a diagram card
+  // the diagram's figure, with no thumbnail service in the loop.
+  await expect
+    .poll(
+      () =>
+        node("s-open").evaluate((card) => {
+          const box = card.querySelector('[data-slot="studio-card-slide"]');
+          return [...(box?.querySelectorAll("*") ?? [])]
+            .map((element) => element.shadowRoot?.textContent ?? "")
+            .join(" ");
+        }),
+      { timeout: 30000 },
+    )
+    .toContain("Two routes through one source");
+  check(
+    "Story map: a slide card shows the rendered slide, not its sketch",
+    true,
+  );
+  await expect(
+    node("sc-arch").locator(
+      '[data-thumbnail="figure"] img[data-slot="studio-card-picture"]',
+    ),
+  ).toBeVisible({ timeout: 30000 });
+  check(
+    "Story map: a diagram card shows the rendered diagram, not its sketch",
+    true,
+  );
+
+  // Owner report 2026-11-15: the outline's selected row takes the page's light selection fill,
+  // not the dark side bar's (the outline sits on the page, in light mode too).
+  await node("s-open").locator('[data-slot="studio-card-preview"]').click();
+  const selectedRow = admin.locator(
+    '[data-slot="studio-outline"] [role="treeitem"][aria-selected="true"]',
+  );
+  await expect(selectedRow).toHaveCount(1, { timeout: 15000 });
+  // The row fades its fill in (transition-colors), so read it once the fade has finished.
+  const readRowFill = () =>
+    selectedRow.evaluate((row) => {
+      const probe = document.createElement("canvas").getContext("2d");
+      probe.fillStyle = getComputedStyle(row).backgroundColor;
+      probe.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+      return {
+        fill: getComputedStyle(row).backgroundColor,
+        opaque: a === 255,
+        light: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255,
+      };
+    });
+  await expect
+    .poll(async () => (await readRowFill()).opaque, { timeout: 5000 })
+    .toBe(true)
+    .catch(() => {});
+  const rowFill = await readRowFill();
+  check(
+    "Story map outline: the selected row's fill is light on the light page (not the side bar's navy)",
+    rowFill.light > 0.6,
+    JSON.stringify(rowFill),
+  );
   check(
     "A story opens with no problem mark on Done",
     (await doneProblems(admin)) === null,
@@ -75108,6 +75448,8 @@ function walkSteps(origin) {
     admin(storyNavigationWalk, starter),
     admin(presentWalk, starter),
     admin(presentPointerWalk, starter),
+    // Owner report 2026-11-15: the audience follows a diagram scene's camera, card and pointer.
+    admin(presentDiagramWalk, starter),
     admin(storySessionIsolationWalk, starter),
     // exploreWalk also opens a Public story as Chris (a reader who may not edit it).
     step(exploreWalk, async (w) => {

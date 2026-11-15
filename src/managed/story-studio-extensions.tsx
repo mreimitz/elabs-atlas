@@ -88,6 +88,7 @@ import {
   parseWorkspaceRef,
 } from "./story-section-library";
 import { managedClient } from "./store";
+import { liveSceneThumbnails, useLiveSlides } from "./studio-scene-render";
 import { studioSceneThumbnail } from "./studio-scene-thumbnail";
 
 export const HOSTED_STUDIO_LABELS = {
@@ -600,6 +601,9 @@ export function HostedStudio({
     retry: retryAccess,
   } = useHeadManifest(storyId, head, wanted);
   useEffect(() => library.update(text, manifest), [library, text, manifest]);
+  // Owner report 2026-11-15: the map's cards draw their slides and diagrams in the browser, from
+  // the text this page holds; the thumbnail service's picture stays for every other scene.
+  const liveSlides = useLiveSlides(text, template);
 
   const contract =
     template.status === "ready" ? template.template.contract : null;
@@ -699,7 +703,11 @@ export function HostedStudio({
       ),
     };
     return {
-      ...studioThumbnails(documentId, revisionId),
+      ...liveSceneThumbnails(
+        liveSlides,
+        manifest,
+        studioThumbnails(documentId, revisionId).sceneThumbnail,
+      ),
       onInsert,
       sceneAccess,
       sceneIssues: flags,
@@ -768,6 +776,8 @@ export function HostedStudio({
     readiness,
     documentId,
     revisionId,
+    liveSlides,
+    manifest,
     accessUnchecked,
     retryAccess,
     sectionFlags,

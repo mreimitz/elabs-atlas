@@ -75,6 +75,7 @@ import type { LoadedSlide } from "../slide/slide-adapter";
 import type { SceneAdapter, SceneSignals } from "../adapter";
 import { ExploreMode } from "../explore/explore";
 import { hostedScenePicture } from "./scene-picture";
+import { presenterScenePicture } from "../../managed/studio-scene-render";
 import { EXPLORE_LABELS } from "../explore/explore-model";
 import { type ExploreSession } from "../explore/explore-session";
 import { createStoryReaderSession } from "../../shell/story-reader-session";
@@ -309,6 +310,15 @@ function HostedPresent(props: StorySurfaceProps) {
   }, [opened, instance]);
   // Ending a rehearsal returns to the story page at once (DG-291 scope 10). Ending Present
   // stays in the ended state, same session (Review follow-up keeps its coverage); Close leaves.
+  // One adapter source per page: a preview built from it stays mounted across renders.
+  const previewAdapterFor = useMemo(
+    () => (opened.previewAdapters ?? opened.adapters)({ continue: () => {} }),
+    [opened],
+  );
+  const mapPicture = useMemo(
+    () => presenterScenePicture(previewAdapterFor),
+    [previewAdapterFor],
+  );
   const onEnd = useCallback(() => {
     if (opened.rehearse) closeToStoryPage(opened.storyId);
   }, [opened]);
@@ -339,11 +349,10 @@ function HostedPresent(props: StorySurfaceProps) {
                   opened.manifest.story,
                   opened.manifest.revisionId,
                 )}
+                livePicture={mapPicture}
               />
             }
-            previewAdapterFor={(opened.previewAdapters ?? opened.adapters)({
-              continue: () => {},
-            })}
+            previewAdapterFor={previewAdapterFor}
             scenePicture={hostedScenePicture(
               opened.manifest.story,
               opened.manifest.revisionId,

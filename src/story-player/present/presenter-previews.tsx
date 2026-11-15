@@ -66,8 +66,12 @@ export function StaticScene({
     })();
     return () => {
       abort.abort();
-      adapter.dispose();
-      container.remove();
+      // After this commit: a slide adapter unmounts its own React root, and unmounting a root
+      // while React renders (a preview swapped or a map card zoomed away) logs a race warning.
+      setTimeout(() => {
+        adapter.dispose();
+        container.remove();
+      }, 0);
     };
   }, [scene, adapterFor]);
   return (

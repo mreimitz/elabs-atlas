@@ -26,6 +26,10 @@
  * - A beat chosen inside the pane (a story marker) is told to the chrome through
  *   `signals.beat`, when the chrome passes it.
  * - `dispose` unmounts the pane, so the runtime can evict the scene (scope 7).
+ * - Live (owner report 2026-11-15): `live.read` is the area the camera shows and the node whose
+ *   details card is open; `live.subscribe` hears either change. `live.apply` (the audience
+ *   window) lets the step camera go, fits the presenter's area into this pane and opens the same
+ *   card; an area that arrives before the drawing is laid out waits for its camera.
  *
  * Loading goes through the caller's `load` (the authorized asset route, DG-288 scope 5); the
  * adapter fetches nothing itself. Strings are in `CANVAS_SCENE_LABELS`; styling uses the app's
@@ -42,6 +46,11 @@ import {
   type StorySceneContext,
 } from "../../panes/canvas-pane";
 import { diagramActions, diagramStore } from "../../state/diagram-store";
+import {
+  currentCard,
+  interactionActions,
+  subscribeInteraction,
+} from "../../interaction/interaction-store";
 import { calloutLetter } from "../../story/callout-letter";
 import { storyActions, storyStore } from "../../story/story-store";
 import {
@@ -50,6 +59,8 @@ import {
   type AdapterScene,
   type SceneAdapter,
   type SceneContainer,
+  type SceneFrame,
+  type SceneLive,
   type SceneSignals,
   type StaticFallback,
 } from "../adapter";
@@ -243,6 +254,15 @@ function createLiveCanvasAdapter(
   let applying = false;
   let unsubscribeStory: (() => void) | null = null;
   const listeners = new Set<() => void>();
+  /** Live view: its listeners, the camera's subscription, an area waiting for the camera. */
+  const liveListeners = new Set<() => void>();
+  const liveNotify = () => {
+    for (const listener of liveListeners) listener();
+  };
+  let unsubscribeCamera: (() => void) | null = null;
+  let unsubscribeCard: (() => void) | null = null;
+  let pendingFrame: SceneFrame | null = null;
+  let lastCard: string | null = null;
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -305,11 +325,25 @@ function createLiveCanvasAdapter(
     camera.set(viewport);
   };
 
+  const showFrame = () => {
+    if (!pendingFrame || !camera) return;
+    const frame = pendingFrame;
+    pendingFrame = null;
+    camera.show(frame);
+  };
+
   const context: StorySceneContext = {
     onCamera(next) {
       const before = isReady();
+      unsubscribeCamera?.();
+      unsubscribeCamera = null;
       camera = next;
-      if (next) applyViewport();
+      if (next) {
+        unsubscribeCamera = next.subscribe(liveNotify);
+        applyViewport();
+        showFrame();
+        liveNotify();
+      }
       if (before !== isReady()) {
         draw();
         notify();
@@ -356,6 +390,8 @@ function createLiveCanvasAdapter(
     const r = root;
     root = null;
     camera = null;
+    unsubscribeCamera?.();
+    unsubscribeCamera = null;
     r?.unmount();
   };
 
@@ -375,9 +411,48 @@ function createLiveCanvasAdapter(
     notify();
   };
 
+  const live: SceneLive = {
+    read() {
+      if (!holds() || !camera || left) return null;
+      return { frame: camera.frame(), card: currentCard()?.id ?? null };
+    },
+    apply(view) {
+      if (!holds()) return;
+      if (view.frame) {
+        // The presenter's camera leads: this pane's own step camera lets go.
+        if (bound() && storyStore.get().index !== null) storyActions.manual();
+        pendingViewport = null;
+        pendingFrame = view.frame;
+        showFrame();
+      }
+      if (view.card !== (currentCard()?.id ?? null)) {
+        if (view.card) interactionActions.openCard(view.card, "click");
+        else interactionActions.closeCard();
+      }
+    },
+    subscribe(listener) {
+      if (liveListeners.size === 0)
+        unsubscribeCard = subscribeInteraction(() => {
+          const card = currentCard()?.id ?? null;
+          if (card === lastCard) return;
+          lastCard = card;
+          liveNotify();
+        });
+      liveListeners.add(listener);
+      return () => {
+        liveListeners.delete(listener);
+        if (liveListeners.size === 0) {
+          unsubscribeCard?.();
+          unsubscribeCard = null;
+        }
+      };
+    },
+  };
+
   const adapter: CanvasSceneAdapter = {
     kind,
     capabilities: SCENE_CAPABILITIES[kind],
+    live,
 
     async load(signal) {
       if (signal?.aborted) throw new Error(`${kind} scene: load aborted`);
@@ -510,6 +585,11 @@ function createLiveCanvasAdapter(
       host = null;
       mountPoint = null;
       listeners.clear();
+      unsubscribeCamera?.();
+      unsubscribeCamera = null;
+      unsubscribeCard?.();
+      unsubscribeCard = null;
+      liveListeners.clear();
     },
 
     staticFallback(): StaticFallback {

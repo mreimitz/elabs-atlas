@@ -38,6 +38,9 @@ import {
   type Node,
   type OnSelectionChangeParams,
 } from "../compat/flow";
+import { useStoreApi } from "@xyflow/react";
+import { frameOfViewport, viewportForFrame } from "../story-player/live-frame";
+import type { SceneFrame } from "../story-player/adapter";
 import {
   Badge,
   Button,
@@ -267,6 +270,12 @@ const EDITABLE_PROPS = {
 export interface SceneCamera {
   get(): { x: number; y: number; zoom: number };
   set(viewport: { x: number; y: number; zoom: number }): void;
+  /** The area shown, in drawing units; null before the pane has a size. */
+  frame(): SceneFrame | null;
+  /** Shows `frame` whole, centred in the pane (the audience follows the presenter's frame). */
+  show(frame: SceneFrame): void;
+  /** Calls `listener` when the viewport or the pane's size changes. */
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -1316,18 +1325,37 @@ function DiagramCanvas({
   // DG-290: hand a story scene the camera once the drawing is laid out and shown.
   const onSceneCamera = storyScene?.onCamera;
   const sceneCameraReady = shown && status === "ready";
+  const flowStore = useStoreApi();
   useEffect(() => {
     if (!onSceneCamera) return;
     if (!sceneCameraReady) {
       onSceneCamera(null);
       return;
     }
+    const box = () => {
+      const { width, height } = flowStore.getState();
+      return { width, height };
+    };
     onSceneCamera({
       get: () => getViewport(),
       set: (viewport) => void setViewport(viewport),
+      frame: () => frameOfViewport(getViewport(), box()),
+      show(frame) {
+        const viewport = viewportForFrame(frame, box());
+        if (viewport) void setViewport(viewport);
+      },
+      subscribe: (listener) =>
+        flowStore.subscribe((next, previous) => {
+          if (
+            next.transform !== previous.transform ||
+            next.width !== previous.width ||
+            next.height !== previous.height
+          )
+            listener();
+        }),
     });
     return () => onSceneCamera(null);
-  }, [onSceneCamera, sceneCameraReady, getViewport, setViewport]);
+  }, [onSceneCamera, sceneCameraReady, getViewport, setViewport, flowStore]);
   // DG-86: the first picture assembles itself (zones, nodes, edges, labels — CSS under
   // `data-entering`). Exports and thumbnails wait for the flag to clear (`canvasDrawn`);
   // reduced motion never raises it. Later layouts tween in JS and are not an entry.

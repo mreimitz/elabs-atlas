@@ -22,8 +22,9 @@
 // - Slot 0: a stop dropped before the first stop, after the map is panned right (in the opening
 //   view that slot sits at the map's left edge, and a drag that close to it pans the map).
 // - The carry-over: the Route edge into a selected (taller) card stays straight.
-// - The cards (owner directive 2026-11-07, the mockup is the minimum): 292×286 with a 36px
-//   head and a 134px preview band, the same size selected, focused and compact; focus drawn
+// - The cards (owner directive 2026-11-07, the mockup is the minimum): 292×316 with a 36px
+//   head and a 164px (16:9) preview band, the same size selected, focused and compact (where the
+//   preview takes the card below the head and the copy and actions go, owner 2026-11-15); focus drawn
 //   apart from selection; Inspect opens the scene panel; + After focuses the new card; a
 //   restricted card shows no title, preview or owner; a loading thumbnail is a skeleton.
 // - No page or console error. ATLAS_STORY_STUDIO_SHOTS=<dir> saves the review set (light and
@@ -717,7 +718,7 @@ await check(
 );
 
 await check(
-  "cards: the mockup's 292×286 anatomy, the same size selected and focused; Inspect opens the scene panel, + After focuses the new card; restricted shows nothing; skeleton; compact at low zoom",
+  "cards: the 292×316 anatomy, the same size selected and focused; Inspect opens the scene panel, + After focuses the new card; restricted shows nothing; skeleton; compact at low zoom",
   async () => {
     const { page, errors, context } = await open({ query: "fixture=mixed" });
     /** A card's own size (CSS pixels, unscaled) and its rows' heights. */
@@ -749,9 +750,9 @@ await check(
       JSON.stringify(Object.values(rest).map(({ ring: _, ...a }) => a)),
     );
     for (const [id, a] of Object.entries(rest)) {
-      assert.equal(a.size, "292x286", `${id} is the mockup's card`);
+      assert.equal(a.size, "292x316", `${id} is the mockup's card`);
       assert.equal(a.head, 36, `${id} head`);
-      assert.equal(a.preview, 134, `${id} preview band`);
+      assert.equal(a.preview, 164, `${id} preview band`);
       assert.ok(a.actions >= 40, `${id} action row: ${a.actions}`);
     }
     assert.deepEqual(
@@ -775,7 +776,7 @@ await check(
     );
     assert.equal(focused, "sc-demo", "the next card has focus");
     const focusLook = await anatomy("sc-demo");
-    assert.equal(focusLook.size, "292x286", "focused: same size");
+    assert.equal(focusLook.size, "292x316", "focused: same size");
     assert.notEqual(focusLook.ring, rest["sc-demo"].ring, "focus is drawn");
     assert.notEqual(focusLook.ring, selected.ring, "focus is not selection");
     // Inspect selects the card and opens its scene panel.
@@ -807,7 +808,9 @@ await check(
         !["s-open", "sc-arch", "sc-demo", "sc-detail", "s-end"].includes(fresh),
       `the new card has focus: ${fresh}`,
     );
-    // Low zoom: the compact rendering, at the same card size.
+    // Low zoom: the compact rendering, at the same card size. The preview takes the card below
+    // the head; the copy and the action row go (owner 2026-11-15: the opposite of the old title
+    // card).
     for (let i = 0; i < 4; i++) {
       await page.getByRole("button", { name: "Zoom out" }).click();
       await page.waitForTimeout(150);
@@ -817,10 +820,19 @@ await check(
       (await page.locator('[data-slot="studio-card-compact"]').count()) > 0,
       "compact cards at low zoom",
     );
+    const compactArch = await anatomy("sc-arch");
+    assert.equal(compactArch.size, "292x316", "compact: same size");
+    assert.equal(compactArch.actions, null, "compact: no action row");
+    assert.ok(
+      compactArch.preview >= 316 - 36 - 2,
+      `compact: the preview fills the card below the head: ${compactArch.preview}`,
+    );
     assert.equal(
-      (await anatomy("sc-arch")).size,
-      "292x286",
-      "compact: same size",
+      await node(page, "sc-arch")
+        .locator('[data-slot="studio-card-copy"]')
+        .count(),
+      0,
+      "compact: no copy block",
     );
     assert.deepEqual(errors, []);
     await context.close();
@@ -843,7 +855,7 @@ await check(
     );
     assert.equal(
       await card.evaluate((n) => `${n.offsetWidth}x${n.offsetHeight}`),
-      "292x286",
+      "292x316",
     );
     assert.deepEqual(shut.errors, []);
     await shut.context.close();
@@ -859,7 +871,7 @@ await check(
       await node(loading.page, "sc-arch").evaluate(
         (n) => `${n.offsetWidth}x${n.offsetHeight}`,
       ),
-      "292x286",
+      "292x316",
     );
     assert.deepEqual(loading.errors, []);
     await loading.context.close();

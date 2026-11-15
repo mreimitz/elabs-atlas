@@ -691,7 +691,7 @@ for (const theme of ["light", "dark"]) {
       });
       assert.equal(ghost.ghost, "true");
       assert.ok(Math.abs(ghost.width - 292 * 0.8) <= 2, JSON.stringify(ghost));
-      assert.ok(Math.abs(ghost.height - 286 * 0.8) <= 2, JSON.stringify(ghost));
+      assert.ok(Math.abs(ghost.height - 316 * 0.8) <= 2, JSON.stringify(ghost));
       assert.equal(ghost.border, "dashed");
       const radius = await node(page, "sc-arch")
         .locator('[data-slot="studio-scene-card"]')
@@ -998,7 +998,7 @@ for (const theme of ["light", "dark"]) {
         .locator('[data-slot="studio-map"] .react-flow')
         .boundingBox();
       assert.ok(Math.abs(box.width - 292 * 0.8) <= 2, `width ${box.width}`);
-      assert.ok(Math.abs(box.height - 286 * 0.8) <= 2, `height ${box.height}`);
+      assert.ok(Math.abs(box.height - 316 * 0.8) <= 2, `height ${box.height}`);
       assert.ok(
         Math.abs(box.x + box.width / 2 - (pane.x + pane.width / 2)) <= 2 &&
           Math.abs(box.y + box.height / 2 - (pane.y + pane.height / 2)) <= 2,

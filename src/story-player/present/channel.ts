@@ -14,6 +14,12 @@
  *   normalized slide coordinates and a validated hex color, or null to clear. Only the current
  *   presenter/frame/scene and increasing pointer sequence are accepted. Never replayed on hello;
  *   held pointers renew every 200 ms and expire after a 900 ms lease (checked every 300 ms).
+ * - `{ type: "view", storyId, sessionId, presenter, sceneId, frameSeq, viewSeq, frame, card }`: what a
+ *   diagram or illustration scene shows live (owner report 2026-11-15): `frame` the area in drawing
+ *   units (`x`, `y`, `width`, `height`, or null), `card` the node id whose details card is open (or
+ *   null). Sent at most once per animation frame while the camera moves or the card changes; only
+ *   the current presenter/frame/scene and an increasing view sequence are accepted. The latest is
+ *   sent again after the frame that answers a `hello`.
  * - `{ type: "end", storyId, sessionId, presenter, reason: "ended" | "unavailable" }`: End story (the
  *   ending card), or the presenter lost access to the story.
  * - `{ type: "claim", storyId, sessionId, presenter, at }`: a presenter tab starts; the newer claim wins and
@@ -36,6 +42,8 @@
  */
 
 import { isPresentationSessionId } from "./session-identity";
+import type { SceneFrame, SceneLiveView } from "../adapter";
+import { isSceneFrame } from "../live-frame";
 import type { StoryManifest } from "../manifest";
 
 export const PRESENT_CHANNEL_PREFIX = "atlas.story.present:";
@@ -111,6 +119,19 @@ export function isPointerPoint(value: unknown): value is PointerPoint {
     typeof point.color === "string" &&
     /^#[0-9a-f]{6}$/i.test(point.color)
   );
+}
+
+/** A scene's live view (camera frame and open details card); never captured or persisted. */
+export interface ViewMessage {
+  readonly type: "view";
+  readonly storyId: string;
+  readonly sessionId: string;
+  readonly presenter: string;
+  readonly sceneId: string;
+  readonly frameSeq: number;
+  readonly viewSeq: number;
+  readonly frame: SceneFrame | null;
+  readonly card: string | null;
 }
 
 export type EndReason = "ended" | "unavailable";
@@ -194,7 +215,12 @@ export type FollowerMessage =
     };
 
 export type PresenterMessage =
-  StateMessage | EndMessage | ClaimMessage | PingMessage | PointerMessage;
+  | StateMessage
+  | EndMessage
+  | ClaimMessage
+  | PingMessage
+  | PointerMessage
+  | ViewMessage;
 export type PresentMessage = PresenterMessage | FollowerMessage;
 
 /** The keys each message type may carry; anything else is refused (ids only, never content). */
@@ -222,6 +248,17 @@ const SHAPES: Readonly<Record<PresentMessage["type"], readonly string[]>> = {
     "frameSeq",
     "pointerSeq",
     "point",
+  ],
+  view: [
+    "type",
+    "storyId",
+    "sessionId",
+    "presenter",
+    "sceneId",
+    "frameSeq",
+    "viewSeq",
+    "frame",
+    "card",
   ],
   end: ["type", "storyId", "sessionId", "presenter", "reason"],
   claim: ["type", "storyId", "sessionId", "presenter", "at"],
@@ -329,6 +366,15 @@ export function parsePresentMessage(data: unknown): PresentMessage | null {
         isCount(m.pointerSeq) &&
         (m.point === null || isPointerPoint(m.point))
         ? (m as unknown as PointerMessage)
+        : null;
+    case "view":
+      return isId(m.presenter) &&
+        isId(m.sceneId) &&
+        isCount(m.frameSeq) &&
+        isCount(m.viewSeq) &&
+        (m.frame === null || isSceneFrame(m.frame)) &&
+        (m.card === null || isId(m.card))
+        ? (m as unknown as ViewMessage)
         : null;
     case "end":
       return isId(m.presenter) &&
@@ -470,6 +516,8 @@ export interface PresenterLink {
   publish(frame: Frame): void;
   end(reason: EndReason): void;
   pointer(point: PointerPoint | null): void;
+  /** Sends the current scene's live view; the latest follows every answer to `hello`. */
+  view(view: SceneLiveView): void;
   audience(): AudienceStatus;
   /** A newer controller rejoined this same presentation instance; this one stops sending. */
   displaced(): boolean;
@@ -497,7 +545,10 @@ export function createPresenterLink(
   const claimedAt = e.now();
   let seq = 0;
   let pointerSeq = 0;
+  let viewSeq = 0;
   let current: StateMessage | null = null;
+  /** The latest live view of the current frame; dropped by the next frame. */
+  let view: ViewMessage | null = null;
   let ended: EndMessage | null = null;
   let isDisplaced = false;
   let closing = false;
@@ -537,7 +588,10 @@ export function createPresenterLink(
         lastHeard = e.now();
         setOpen(true);
         if (ended) send(ended);
-        else if (current) send(current);
+        else if (current) {
+          send(current);
+          if (view) send({ ...view, viewSeq: ++viewSeq });
+        }
         return;
       case "pong":
         if (m.presenter !== id) return;
@@ -595,7 +649,26 @@ export function createPresenterLink(
         presenter: id,
         seq: ++seq,
       };
+      view = null;
       send(current);
+    },
+    view(next) {
+      if (!current || ended || current.blank) return;
+      const frame = next.frame && isSceneFrame(next.frame) ? next.frame : null;
+      // A node id outside the channel's id shape is not sent; the camera still is.
+      const card = next.card !== null && isId(next.card) ? next.card : null;
+      view = {
+        type: "view",
+        storyId,
+        sessionId,
+        presenter: id,
+        sceneId: current.sceneId,
+        frameSeq: current.seq,
+        viewSeq: ++viewSeq,
+        frame: frame ? { ...frame } : null,
+        card,
+      };
+      send(view);
     },
     pointer(point) {
       if (
@@ -641,6 +714,8 @@ export interface AudienceLink {
   readonly id: string;
   connection(): Connection;
   onPointer(handler: (pointer: PointerMessage | null) => void): () => void;
+  /** The current frame's live view, newest first; stale or foreign views never arrive. */
+  onView(handler: (view: ViewMessage) => void): () => void;
   onState(handler: (frame: StateMessage) => void): () => void;
   onEnd(handler: (end: EndMessage) => void): () => void;
   onConnection(handler: (connection: Connection) => void): () => void;
@@ -662,10 +737,12 @@ export function createAudienceLink(
   let presenter: string | null = null;
   let lastSeq = -1;
   let lastPointerSeq = -1;
+  let lastViewSeq = -1;
   let pointerAt = Number.NEGATIVE_INFINITY;
   let pointerActive = false;
   let frame: StateMessage | null = null;
   const pointers = new Set<(pointer: PointerMessage | null) => void>();
+  const views = new Set<(view: ViewMessage) => void>();
   const clearPointer = () => {
     pointerActive = false;
     pointers.forEach((h) => h(null));
@@ -693,6 +770,7 @@ export function createAudienceLink(
       presenter = from;
       lastSeq = -1;
       lastPointerSeq = -1;
+      lastViewSeq = -1;
       frame = null;
       clearPointer();
     }
@@ -748,6 +826,20 @@ export function createAudienceLink(
         pointerActive = m.point !== null;
         pointers.forEach((h) => h(m));
         return;
+      case "view":
+        if (
+          m.presenter !== presenter ||
+          !frame ||
+          frame.blank ||
+          m.frameSeq !== lastSeq ||
+          m.sceneId !== frame.sceneId ||
+          m.viewSeq <= lastViewSeq ||
+          state !== "connected"
+        )
+          return;
+        lastViewSeq = m.viewSeq;
+        views.forEach((h) => h(m));
+        return;
       case "end":
         frame = null;
         clearPointer();
@@ -780,6 +872,7 @@ export function createAudienceLink(
     id,
     connection: () => state,
     onPointer: subscribe(pointers),
+    onView: subscribe(views),
     onState: subscribe(states),
     onEnd: subscribe(ends),
     onConnection: subscribe(connections),

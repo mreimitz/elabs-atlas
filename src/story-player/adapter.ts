@@ -181,6 +181,37 @@ export interface StaticFallback {
 /** The surface an adapter renders into; the chrome owns it and its visibility. */
 export type SceneContainer = HTMLElement;
 
+/** The area a canvas scene shows, in drawing units: its left, top, width and height. */
+export interface SceneFrame {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * What a scene shows live between beats (owner report 2026-11-15, "when the presenter zooms and
+ * pans audience must show the same"): the area a canvas frames and the node whose details card
+ * is open. Ids and numbers only; the audience draws the card from its own copy of the drawing.
+ */
+export interface SceneLiveView {
+  readonly frame: SceneFrame | null;
+  readonly card: string | null;
+}
+
+/**
+ * A scene the audience follows live (the presenter's zoom, pan and open card). The presenter
+ * reads and subscribes; the audience applies. A scene without it follows by beat only.
+ */
+export interface SceneLive {
+  /** What the scene shows now; null while it is not drawn. */
+  read(): SceneLiveView | null;
+  /** Shows `view`: the frame fitted whole into this scene's own box, centred; the card opened. */
+  apply(view: SceneLiveView): void;
+  /** Calls `listener` whenever `read` may answer something new. */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface SceneAdapter {
   readonly capabilities: SceneCapabilities;
   /** Fetches what the scene needs through the authorized asset routes (DG-288 scope 5). */
@@ -201,6 +232,8 @@ export interface SceneAdapter {
   /** The state a Return hands back to `restore`; called right after `pause`. */
   capture?(): Capture;
   restore?(capture: Capture): void;
+  /** Followed live by the audience window (a canvas scene's camera and details card). */
+  readonly live?: SceneLive;
   /** The authored fallback, or null when the author wrote none. */
   staticFallback(): StaticFallback | null;
   /** A text alternative for the whole scene, read by assistive technology. */

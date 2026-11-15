@@ -9,6 +9,9 @@
  *   state storage), then, once, the manifest is fetched again for access (no retry storm: at
  *   most one fetch in flight; a revoked current scene turns into its placeholder at once).
  * - Keys pressed in the audience window arrive as requests and run here.
+ * - The current scene's live view (a canvas's zoom, pan and open details card, owner report
+ *   2026-11-15) is sent after every frame and whenever it changes, at most once per animation
+ *   frame, so the audience window shows what the presenter shows.
  * - Rehearse: no channel, no audience window; the same steps, timer and labels.
  */
 import {
@@ -306,6 +309,37 @@ export function createPresenterSession(
   };
   changed();
 
+  /** The scene whose live view is sent, and how often: once per animation frame at most. */
+  let watched: SceneAdapter | null = null;
+  let unwatch: (() => void) | null = null;
+  let liveQueued = false;
+  const win = doc.defaultView;
+  const nextFrame = (run: () => void) => {
+    if (win?.requestAnimationFrame) win.requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  };
+  const sendLive = () => {
+    liveQueued = false;
+    if (!link || blank || ended || unavailable || disposed) return;
+    const view = watched?.live?.read();
+    if (view) link.view(view);
+  };
+  const queueLive = () => {
+    if (liveQueued) return;
+    liveQueued = true;
+    nextFrame(sendLive);
+  };
+  const watchLive = () => {
+    if (!link || disposed) return;
+    const adapter = runtime.adapterOf(state.node);
+    if (adapter !== watched) {
+      unwatch?.();
+      watched = adapter;
+      unwatch = adapter?.live?.subscribe(queueLive) ?? null;
+    }
+    queueLive();
+  };
+
   const publish = () => {
     resetPointer();
     if (!link || ended || unavailable || disposed) return;
@@ -323,6 +357,7 @@ export function createPresenterSession(
         ? { waitingScreen: manifest.waitingScreen }
         : {}),
     });
+    watchLive();
   };
 
   // A first scene or a step still entering when the presenter ended or left finishes afterwards:
@@ -594,6 +629,9 @@ export function createPresenterSession(
       pointerResets.clear();
       cancelSceneEntrance(stage);
       disposed = true;
+      unwatch?.();
+      unwatch = null;
+      watched = null;
       stopAccount();
       link?.close();
       runtime.dispose();

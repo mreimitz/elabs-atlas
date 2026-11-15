@@ -30,13 +30,14 @@ import { storyIdsOf } from "../../server/managed/story-ids.mjs";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 
 /**
- * A scene or section card's size in map units: the studio mockup's card (owner directive
- * 2026-11-07, the minimum), a 36px head, a 134px preview band, a 74px copy block and the action
- * row (`CARD_ROWS`).
+ * A scene or section card's size in map units: the studio mockup's card width (owner directive
+ * 2026-11-07, the minimum), a 36px head, a 164px preview band, a 74px copy block and the action
+ * row (`CARD_ROWS`). The band is a default scene's 16:9 across the card's 290px inner width
+ * (163px plus its 1px rule), so a slide fills it edge to edge (owner report 2026-11-15).
  */
-export const CARD = { width: 292, height: 286 } as const;
+export const CARD = { width: 292, height: 316 } as const;
 /** The card's rows, top to bottom; the action row takes what is left of `CARD.height`. */
-export const CARD_ROWS = { head: 36, preview: 134, copy: 74 } as const;
+export const CARD_ROWS = { head: 36, preview: 164, copy: 74 } as const;
 /**
  * The distance between two cards on the route (right) and between a scene and its detail (down).
  * The gaps it leaves are what an edge's pill needs: 209 between columns (the 183px pill

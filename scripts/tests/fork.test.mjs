@@ -60,6 +60,7 @@ function upstreamAndFork(t) {
   write(upstream, "src/app.txt", "one\ntwo\nthree\n");
   write(upstream, "planning/roadmap.md", "upstream roadmap\n");
   write(upstream, "pack/neutral/pack.json", "{}\n");
+  write(upstream, "docs/findings/shared.md", "base\n");
   const sha = commit(upstream, "upstream base");
   const fork = join(base, "fork");
   execFileSync("git", ["clone", "-q", upstream, fork]);
@@ -254,5 +255,56 @@ test("merge: refused without a declaration or with a dirty tree", (t) => {
     () =>
       mergeUpstream({ root: fork, packDirectory: pack, ref: "origin/main" }),
     /not clean/,
+  );
+});
+
+test("merge: an upstream change that merges cleanly inside a fork-owned path is reset to the fork's side, a deletion too", (t) => {
+  const { upstream, fork, pack } = upstreamAndFork(t);
+  write(fork, "planning/keep.md", "the fork's own\n");
+  commit(fork, "fork planning file");
+  // Upstream: an untouched fork-owned file changes, another is deleted; no conflict in git terms.
+  write(upstream, "docs/findings/shared.md", "upstream rewrite\n");
+  write(upstream, "planning/keep.md", "upstream's copy\n");
+  commit(upstream, "upstream adds the same path");
+  git(upstream, "rm", "-q", "planning/roadmap.md");
+  commit(upstream, "upstream deletes the roadmap");
+  git(fork, "fetch", "-q", "origin");
+  const result = mergeUpstream({
+    root: fork,
+    packDirectory: pack,
+    ref: "origin/main",
+  });
+  assert.equal(result.committed, true);
+  assert.equal(
+    readFileSync(join(fork, "docs/findings/shared.md"), "utf8"),
+    "base\n",
+  );
+  assert.equal(
+    readFileSync(join(fork, "planning/keep.md"), "utf8"),
+    "the fork's own\n",
+  );
+  assert.equal(
+    readFileSync(join(fork, "planning/roadmap.md"), "utf8"),
+    "acme roadmap\n",
+  );
+  assert.equal(git(fork, "status", "--porcelain"), "");
+});
+
+test("merge: in a linked worktree a fork-owned conflict is resolved and committed", (t) => {
+  const { upstream, fork } = upstreamAndFork(t);
+  const tree = join(dirname(fork), "worktree");
+  git(fork, "worktree", "add", "-q", "-b", "side", tree);
+  write(upstream, "planning/roadmap.md", "upstream roadmap, next item\n");
+  commit(upstream, "upstream planning");
+  git(tree, "fetch", "-q", "origin");
+  const result = mergeUpstream({
+    root: tree,
+    packDirectory: join(tree, "pack/acme"),
+    ref: "origin/main",
+  });
+  assert.equal(result.committed, true);
+  assert.equal(
+    readFileSync(join(tree, "planning/roadmap.md"), "utf8"),
+    "acme roadmap\n",
   );
 });

@@ -124,7 +124,8 @@ export function checkFork({ root, packDirectory }) {
 
 /**
  * Merges `ref` into the fork at `root` (a clean working tree). In the fork's own paths
- * (`pack/<id>/` and `own`) a conflict takes the fork's side and an upstream addition is
+ * (`pack/<id>/` and `own`) the fork's side wins: every change the merge makes there (a
+ * conflict, a clean modification or deletion) is reset to HEAD and an upstream addition is
  * removed; elsewhere git's merge stands. With no conflict left it records `ref`'s commit as
  * the declared upstream and commits; otherwise it leaves the merge for a person and returns
  * the conflicting paths. Returns `{ committed, upstream, conflicts, kept, removed }`.
@@ -150,29 +151,36 @@ export function mergeUpstream({ root, packDirectory, ref, log = () => {} }) {
     `Merge upstream ${upstream.slice(0, 12)}`,
     upstream,
   ]);
-  if (!merge.ok && !existsSync(join(root, ".git", "MERGE_HEAD")))
+  // A merge in progress, wherever git keeps it (a linked worktree's .git is a file).
+  if (
+    !merge.ok &&
+    !tryGit(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).ok
+  )
     throw new ForkError(`git merge failed: ${merge.out.trim()}`);
   const kept = [];
   const removed = [];
   const head = new Set(
     lines(git(root, ["ls-tree", "-r", "--name-only", "HEAD"])),
   );
-  for (const path of lines(
-    git(root, ["diff", "--name-only", "--diff-filter=U"]),
-  ))
+  // In the fork's own paths the fork's side wins outright: every path the merge changed there
+  // (a conflict, a clean modification or deletion, an addition) goes back to HEAD's version,
+  // and a path HEAD does not have is removed (the fork keeps its own folder only).
+  const changed = new Set([
+    ...lines(git(root, ["diff", "--name-only", "--diff-filter=U"])),
+    ...lines(
+      git(root, ["diff", "--cached", "--name-only", "--no-renames", "HEAD"]),
+    ),
+  ]);
+  for (const path of [...changed].sort())
     if (owned(path)) {
-      if (head.has(path)) git(root, ["checkout", "--ours", "--", path]);
-      else rmSync(join(root, path), { force: true });
-      git(root, ["add", "-A", "--", path]);
-      kept.push(path);
-    }
-  // Upstream additions inside the fork's own paths: the fork keeps its own folder only.
-  for (const path of lines(
-    git(root, ["diff", "--cached", "--name-only", "--diff-filter=A", "HEAD"]),
-  ))
-    if (owned(path)) {
-      git(root, ["rm", "-q", "-f", "--", path]);
-      removed.push(path);
+      if (head.has(path)) {
+        git(root, ["checkout", "HEAD", "--", path]);
+        kept.push(path);
+      } else {
+        git(root, ["rm", "-q", "-f", "--ignore-unmatch", "--", path]);
+        rmSync(join(root, path), { force: true });
+        removed.push(path);
+      }
     }
   const conflicts = lines(
     git(root, ["diff", "--name-only", "--diff-filter=U"]),

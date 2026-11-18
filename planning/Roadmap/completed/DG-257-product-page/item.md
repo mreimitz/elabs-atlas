@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Product page: one reading page, then editing in place"
 description: "Opening a product file shows one designed product page (owner mockup 2026-10-31): header with breadcrumb, icon, name, summary, Edit product and Copy reference; a main column with the illustration, the documentation as page content, the presentation and the gallery; a facts column with people by category, attributes and catalog binding, sub-products and Used in. Editing is then re-planned on the same composition; MCP gains product_set_default, product_people_set, product_children_set and product_gallery_set."
 tags: ["roadmap", "DG-257"]
-timestamp: "2026-11-01T17:14:15Z"
+timestamp: "2026-11-18T10:43:52Z"
 status: "done"
 depends_on: ["DG-256", "DG-260", "DG-160", "DG-251", "DG-252", "DG-223", "DG-258"]
 milestone: "V2"
@@ -37,7 +37,7 @@ The page reads `GET /api/v1/products/{documentId}` (DG-256, contract §6) and dr
 ### Reading page (built first; the owner reviews it before editing starts)
 
 - [x] Header: parent breadcrumb, the product icon once, the "Product" eyebrow, the name, the summary (wraps, up to 1,000 characters), Edit product (only for those who may edit) and Copy reference (the real `ws/<id>` reference; `::product` once DG-258 ships it), the quiet update date; no people in the header
-- [x] Main column, one left and one right edge: the default illustration with its caption and expand; the default documentation as direct page content under an "Overview" eyebrow (no card, no box, no nested scroll); the presentation (eyebrow, title, Present, inline slide with Previous/Next and n / N, once [DG-223](../../DG-223-renderer-on-reveal-js/item.md) renders presentations); the gallery "In pictures" (the first three, then View all opens the ordered lightbox; stacked on a phone). 2026-11-01 (retirement): built in 8188b416; the presentation shows its header and Present, and the inline slide waits for DG-223, which is still planned
+- [x] Main column, one left and one right edge: the default illustration with its caption and expand; the default documentation as direct page content under an "Overview" eyebrow (no card, no box, no nested scroll); the presentation (eyebrow, title, Present, inline slide with Previous/Next and n / N, once [DG-223](../DG-223-renderer-on-reveal-js/item.md) renders presentations); the gallery "In pictures" (the first three, then View all opens the ordered lightbox; stacked on a phone). 2026-11-01 (retirement): built in 8188b416; the presentation shows its header and Present, and the inline slide waits for DG-223, which is still planned
 - [x] Facts column: People by category (managers, specialists, then custom categories in stored order, the same styling); Product facts (the attributes as a plain list, then the catalog entry link); Sub-products (six, then Show all (N) in place, focus kept); Used in (authorized counts, representative links, View all) once [DG-258](../DG-258-product-catalog-binding/item.md) ships its usage read
 - [x] Geometry from the concept: container queries on the available pane (wide 264 px facts and 48 px gap; below 1100 px 240 px and 32 px; below 880 px one column with the jump link "People and product facts"; below 560 px the phone layout with 44 px touch targets)
 - [x] Sparse product: readers and maintainers alike see no empty section and no hint, and an empty facts column collapses; a bare product shows its header alone (owner 2026-10-31). The quiet "No … yet" lines return with the editing part's real pickers

@@ -20,7 +20,6 @@
 * [Document block assets: folder, deep links and MCP](DG-165-document-block-assets-folder/) - Browse document block assets: folder, deep links and mcp.
 * [Editable document design parts](DG-178-editable-design-parts/) - Browse editable document design parts.
 * [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.
-* [Slide renderer: static renderer with Atlas stepping and the slide scene adapter](DG-223-renderer-on-reveal-js/) - Browse slide renderer: static renderer with atlas stepping and the slide scene adapter.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
 * [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.

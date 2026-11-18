@@ -1,5 +1,9 @@
 # Renderer on reveal.js 6, presentation page, presenter view Update Log
 
+## 2026-11-18
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-11
 
 * **Milestones ticked from the wp/story audit**: SlideView and the pilot's 15 slides (`scripts/tests/story-slide-view.test.mjs`), slide 3 stepping (same file and `story-slide-browser.mjs`), self-hosted fonts (`src/story-player/slide/slide-fonts.ts`), and the measured lint stage with an empty pending list (`presentation-fixtures.test.mjs`, `presentation-measured-browser.mjs`). Deep links and the presenter window moved to DG-289 and DG-291 on 2026-10-31. The verification line now names `storyNavigationWalk`; `webStoryWalk` never existed. Retirement waits for the supervisor's proof run on merged main.

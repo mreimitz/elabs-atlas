@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 10: renderer ownership, reveal.js under the controller or the static renderer with Atlas stepping"
 description: "Two spikes on the pilot deck and a probe slide, one external controller each: reveal.js 6.0.2 with its controls and keyboard off, and the shipped static renderer with an Atlas stepper; fragment fidelity, keyboard ownership, reduced motion, bundle size, time to first slide and export parity measured in Chromium; the decision (static renderer, P15 amended) was confirmed by the owner on 2026-11-06."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:22:47Z"
+timestamp: "2026-11-18T10:43:51Z"
 status: "final"
 ---
 
@@ -95,7 +95,7 @@ owner's call.
 # Citations
 
 - [Study plan, study 10](../outputs/2026-10-31-study-plan.md) — question, alternatives, decision template.
-- [DG-223 item](../../../Roadmap/DG-223-renderer-on-reveal-js/item.md) — milestones, binding brief and the 2026-10-31 amendment.
+- [DG-223 item](../../../Roadmap/completed/DG-223-renderer-on-reveal-js/item.md) — milestones, binding brief and the 2026-10-31 amendment.
 - [DG-289 item](../../../Roadmap/DG-289-story-navigation-and-scene-adapters/item.md) — the controller and the slide adapter.
 - [Owner interview 2026-10-24](../../RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md) — P15 and P30.
 - [Fidelity spike note](../../RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md) — the reveal.js 6 spike and `steps.png`.

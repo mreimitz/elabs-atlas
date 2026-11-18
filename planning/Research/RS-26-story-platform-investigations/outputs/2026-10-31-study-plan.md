@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Study plan: the ten bounded investigations before the storytelling build"
 description: "Defines, without conducting, the ten RS-26 studies: for each the question, why it blocks a roadmap item, the alternatives to compare, the evidence to produce, the decision sentence the item will receive, the bound that ends the study, and the inputs already in the repository. Order: 1, 9, 10 first; then 3, 6; then 2, 4, 5, 7, 8 alongside DG-287 to DG-289."
 tags: ["research", "output", "RS-26"]
-timestamp: "2026-10-31T19:45:00Z"
+timestamp: "2026-11-18T10:43:51Z"
 status: "review"
 ---
 
@@ -362,7 +362,7 @@ item will keep them. Every measured number states the machine, browser and datas
   with `steps.png`, ignored by git); `server/managed/presentation-render.mjs` line 6 ("No
   reveal, no script, no measurement") and `presentation-html.mjs`, `presentation-preview.mjs`,
   `presentation-stylesheet.mjs`; the DG-223 item draft and binding brief in
-  `planning/Roadmap/DG-223-renderer-on-reveal-js/item.md`; P15 and P30 in the owner interview.
+  `planning/Roadmap/completed/DG-223-renderer-on-reveal-js/item.md`; P15 and P30 in the owner interview.
 
 ## Summary
 
@@ -390,6 +390,6 @@ alongside DG-287 to DG-289.
 - [Story authoring and reuse](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-story-authoring-and-reuse.md).
 - [Story studio interaction design](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-story-studio-interaction-design.md).
 - [Owner direction 2026-10-31](../../RS-18-presentation-asset-governed-slide/notes/2026-10-31-storytelling-owner-direction.md) (S1–S11) and [owner interview 2026-10-24](../../RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md) (P1–P46).
-- [DG-223 renderer item](../../../Roadmap/DG-223-renderer-on-reveal-js/item.md); [DG-62 performance harness](../../../Roadmap/DG-62-performance-harness/item.md).
+- [DG-223 renderer item](../../../Roadmap/completed/DG-223-renderer-on-reveal-js/item.md); [DG-62 performance harness](../../../Roadmap/DG-62-performance-harness/item.md).
 - [Managed platform contract](../../../../docs/managed-platform-contract.md) (G-REVOCATION, SSE and cache window); [Dialect v1, Stories](../../../../docs/dialect-v1.md).
 - Code: [asset-kinds.mjs](../../../../server/managed/asset-kinds.mjs), [migration 039](../../../../server/managed/migrations/039-presentation-kinds.sql), [presentation-compile.mjs](../../../../server/managed/story-compile.mjs), [presentation-render.mjs](../../../../server/managed/story-render.mjs), [document-references.mjs](../../../../server/managed/document-references.mjs), [document-resolution.mjs](../../../../server/managed/document-resolution.mjs), [notification-services.mjs](../../../../server/managed/notification-services.mjs), [comment-anchors.mjs](../../../../server/managed/comment-anchors.mjs), [mcp/errors.mjs](../../../../server/managed/mcp/errors.mjs), [http.mjs](../../../../server/managed/http.mjs), [story-store.ts](../../../../src/story/story-store.ts), [presentation-mode.ts](../../../../src/interaction/presentation-mode.ts), [canvas-pane.tsx](../../../../src/panes/canvas-pane.tsx), [account-storage.ts](../../../../src/managed/account-storage.ts), [embed-placeholder.tsx](../../../../src/managed/figures/embed-placeholder.tsx), [managed-e2e-browser.mjs](../../../../scripts/tests/managed-e2e-browser.mjs).

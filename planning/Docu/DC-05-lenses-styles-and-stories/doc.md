@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-11T08:48:44Z"
+timestamp: "2026-11-18T10:43:51Z"
 status: "current"
 ---
 
@@ -133,6 +133,20 @@ Completed 2026-10-20. Roadmap item: [DG-183](/Roadmap/completed/DG-183-free-draw
 - `server/managed/svg-contract.mjs`
 - `server/managed/mcp/`
 - `mcp/skills/atlas/`
+
+### DG-223 — Slide renderer: static renderer with Atlas stepping and the slide scene adapter
+
+Completed 2026-11-18. Roadmap item: [DG-223](/Roadmap/completed/DG-223-renderer-on-reveal-js/item.md).
+
+**Shipped:** Story slides render through SlideView and SlideDeck: the pilot deck shows its 15 counted slides, fragments follow Atlas story stepping, fonts are self-hosted, and the fixture runner's measured lint stage reports L-201, L-202 and L-203. The presentation page and deep links moved to DG-289, the presenter window to DG-291.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/slide`
 
 ### DG-237 — Illustration archetype references and motion contract
 

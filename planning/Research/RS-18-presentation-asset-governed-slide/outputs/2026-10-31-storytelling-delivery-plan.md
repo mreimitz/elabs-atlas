@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-10-31T19:45:00Z"
+timestamp: "2026-11-18T10:43:51Z"
 status: "review"
 ---
 
@@ -59,7 +59,7 @@ landed).
 
 | Item | Recommendation | Kept scope | Proposed change |
 | --- | --- | --- | --- |
-| [DG-223](../../../Roadmap/DG-223-renderer-on-reveal-js/item.md) | Amend | Slide rendering, fragments and stepping as beats, fonts, measured lint L-201..L-203 | Presenter window and deep links move to DG-291/DG-289; renderer ownership (reveal.js under the controller) decided by RS-26 study 10 |
+| [DG-223](../../../Roadmap/completed/DG-223-renderer-on-reveal-js/item.md) | Amend | Slide rendering, fragments and stepping as beats, fonts, measured lint L-201..L-203 | Presenter window and deep links move to DG-291/DG-289; renderer ownership (reveal.js under the controller) decided by RS-26 study 10 |
 | [DG-224](../../../Roadmap/DG-224-embeds-and-parts-diagram/item.md) | Amend (keep in-slide scope) | In-slide embeds (diagram modes, document parts), `::scene`/`::section` parts in documents, restricted placeholders, wizard step | Full-stage scenes are DG-290, not here; "presentation parts" become story parts |
 | [DG-225](../../../Roadmap/DG-225-editors-source-split-and/item.md) | Amend (split) | Slide editor: source/split/slides, slot editing, box drag, layout picker, validation tab | Sorter becomes the default-route view inside DG-293's outline; the story map, routes and sections are DG-293 |
 | [DG-226](../../../Roadmap/DG-226-export-and-visual-gate/item.md) | Amend | Server-side PNG and PDF, measured rules, thumbnails | PDF covers the default route (S18, P24) with static substitutes for native scenes; thumbnails must not leak restricted parts |

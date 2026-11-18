@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-15T01:53:56Z"
+timestamp: "2026-11-18T10:43:52Z"
 status: "active"
 ---
 
@@ -50,7 +50,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `planned`
 * [DG-178-editable-design-parts](DG-178-editable-design-parts/item.md) — Editable document design parts · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
-* [DG-223-renderer-on-reveal-js](DG-223-renderer-on-reveal-js/item.md) — Slide renderer: static renderer with Atlas stepping and the slide scene adapter · `active`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
 * [DG-226-export-and-visual-gate](DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `active`
@@ -247,6 +246,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-220-mcp-public-get-test-timeout](completed/DG-220-mcp-public-get-test-timeout/item.md) — MCP public_get test timeout · `done`
 * [DG-221-registry-entry-source-grammar](completed/DG-221-registry-entry-source-grammar/item.md) — Registry entry, source grammar, compiler and validator · `done`
 * [DG-222-brand-template-asset-manifest](completed/DG-222-brand-template-asset-manifest/item.md) — Brand template asset, manifest, class vocabulary and `.potx` importer · `done`
+* [DG-223-renderer-on-reveal-js](completed/DG-223-renderer-on-reveal-js/item.md) — Slide renderer: static renderer with Atlas stepping and the slide scene adapter · `done`
 * [DG-23-home](completed/DG-23-home/item.md) — Home: recents with thumbnails, folder tree + components, health tiles, start-from, search · `done`
 * [DG-231-focal-emphasis](completed/DG-231-focal-emphasis/item.md) — Focal emphasis for architecture diagrams · `done`
 * [DG-232-cross-cutting-bars](completed/DG-232-cross-cutting-bars/item.md) — Cross-cutting bars · `done`

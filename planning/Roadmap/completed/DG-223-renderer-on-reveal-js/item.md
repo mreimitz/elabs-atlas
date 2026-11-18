@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Slide renderer: static renderer with Atlas stepping and the slide scene adapter"
 description: "Playwright run: all pilot slides screenshot without console errors; keyboard navigation and overview work; presenter window opens from the deck menu."
 tags: ["roadmap", "DG-223"]
-timestamp: "2026-11-13T10:00:00Z"
-status: "active"
+timestamp: "2026-11-18T10:43:51Z"
+status: "done"
 depends_on: ["DG-221", "DG-222"]
 effort: "M (3–4 days)"
-priority: "P1"
 mcp: "follow-up DG-335 (stage reads in-item; Story design stage writes with Design-area authoring)"
+priority: "P1"
 ---
 
 # Slide renderer: static renderer with Atlas stepping and the slide scene adapter
@@ -68,7 +68,7 @@ Acceptance for this amendment:
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
+Every item reads the same four documents first: [concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
 - **The spike is evidence, not implementation.** `.review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
@@ -104,7 +104,7 @@ Proposed by the storytelling delivery plan ([delivery plan](/Research/RS-18-pres
 
 **New dependencies.** DG-223 stays dependent on DG-221 and DG-222 and gains DG-289 (the adapter contract, `src/story-player/adapter.ts`): this item implements the slide adapter over its renderer, so the contract must be typed before the adapter is written; the renderer itself (milestones 1, 2, 5, 6) can be built in parallel. RS-26 study 10 is a blocking decision for the renderer choice only; a finding that reveal.js stays changes nothing here.
 
-**RS-26 study 10 decision (confirmed by the owner 2026-11-06).** Recommended by the study on 2026-11-01 ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-01-study-10-renderer-ownership.md)); it changes P15, and the owner confirmed the P15 change on 2026-11-06. The `SlideDeck` design above (reveal.js) is superseded by the amendment below.
+**RS-26 study 10 decision (confirmed by the owner 2026-11-06).** Recommended by the study on 2026-11-01 ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-01-study-10-renderer-ownership.md)); it changes P15, and the owner confirmed the P15 change on 2026-11-06. The `SlideDeck` design above (reveal.js) is superseded by the amendment below.
 
 > Slide scenes render with the shipped static renderer plus an Atlas stepper, in Present, Explore and export alike; the controller owns every key and gesture; DG-223 keeps milestones 1, 2, 5 and 6 (milestone 5 reads "fonts self-hosted", its "controls off" part becomes moot) and gains a task to rebuild the template's transitions, animations and auto-animate in CSS; DG-223 gives up the reveal.js `SlideDeck` with `@revealjs/react`, reveal's key handling and acceptance addition 4 (self-hosted reveal assets), and acceptance addition 2 holds trivially; P15 is amended as follows: own primitives on the fixed 16:9 canvas stay (P30 unchanged), reveal.js is not used as the engine.
 

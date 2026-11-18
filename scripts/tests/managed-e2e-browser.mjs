@@ -416,29 +416,56 @@ const packYaml = (path) =>
   path ? parseYaml(readFileSync(join(PACK.directory, path), "utf8")) : null;
 const VENDOR_LABEL = packYaml(PACK.manifest.catalog?.layout)?.labels?.[VENDOR];
 /**
- * The light illustration palette of the pack's content theme fallback (`theme/themes.css`,
- * `--atlas-brand-illustration-<role>`), the values a figure takes in the light theme.
+ * The custom properties a selector declares in the pack's theme stylesheets (`theme.css`, in the
+ * order the app loads them; a later declaration wins, as the cascade does): `:root` for the
+ * pack's content theme fallback, `[data-theme="<scheme>"]` for one of its schemes. Read from the
+ * manifest, since a pack names its own theme files (DG-348).
+ */
+const PACK_THEME_CSS = (PACK.manifest.theme.css ?? []).map((file) =>
+  readFileSync(join(PACK.directory, file), "utf8").replace(
+    /\/\*[\s\S]*?\*\//g,
+    "",
+  ),
+);
+const packThemeProperties = (selector) => {
+  const properties = {};
+  for (const css of PACK_THEME_CSS)
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!selectors.split(",").some((one) => one.trim() === selector))
+        continue;
+      for (const [, name, value] of body.matchAll(
+        /(--[a-z0-9-]+)\s*:\s*([^;]+);/g,
+      ))
+        properties[name] = value.trim();
+    }
+  return properties;
+};
+const PACK_ROOT_PROPERTIES = packThemeProperties(":root");
+/**
+ * The light illustration palette of the pack's content theme fallback (its theme stylesheets'
+ * `:root`, `--atlas-brand-illustration-<role>`), the values a figure takes in the light theme.
  */
 const PACK_ILLUSTRATION = Object.fromEntries(
-  [
-    ...readFileSync(join(PACK.directory, "theme/themes.css"), "utf8").matchAll(
-      /--atlas-brand-illustration-([a-z0-9-]+):\s*([^;]+);/g,
-    ),
-  ].map(([, role, value]) => [role, value.trim()]),
+  Object.entries(PACK_ROOT_PROPERTIES).flatMap(([name, value]) => {
+    const role = /^--atlas-brand-illustration-([a-z0-9-]+)$/.exec(name)?.[1];
+    return role ? [[role, value]] : [];
+  }),
 );
 /**
- * The dark illustration palette of the pack's content theme (`theme/content-theme.json`,
- * `illustration.<role>.dark`), a `var(--token)` read from the pack's dark theme.
+ * The dark illustration palette of the pack's content theme (`theme.content`,
+ * `illustration.<role>.dark`), a `var(--token)` read from the pack's dark scheme
+ * (`[data-theme="<theme.schemes.dark>"]` in its theme stylesheets).
  */
 const PACK_ILLUSTRATION_DARK = (() => {
-  const content = JSON.parse(
-    readFileSync(join(PACK.directory, "theme/content-theme.json"), "utf8"),
-  );
-  const dark = readFileSync(join(PACK.directory, "theme/dark.css"), "utf8");
+  const file = PACK.manifest.theme.content;
+  const content = file
+    ? JSON.parse(readFileSync(join(PACK.directory, file), "utf8"))
+    : {};
+  const dark = packThemeProperties(`[data-theme="${DARK}"]`);
   const resolve = (value) => {
     const name = /^var\((--[a-z0-9-]+)\)$/.exec(String(value).trim())?.[1];
     if (!name) return value;
-    return new RegExp(`${name}:\\s*([^;]+);`).exec(dark)?.[1]?.trim() ?? value;
+    return dark[name] ?? value;
   };
   return Object.fromEntries(
     Object.entries(content.illustration ?? {}).map(([role, value]) => [
@@ -496,15 +523,13 @@ const UPLOAD_VENDOR_LABEL = VENDOR
 const ATLAS_PROJECT_LOGO = Boolean(PACK.manifest.decorations?.logo?.light);
 /**
  * The presenter pointer's colours, as computed style reads them: the pack's slide accent, and on
- * the accent surface its inverse ink (`theme/themes.css`, `--atlas-brand-slide-<role>`).
+ * the accent surface its inverse ink (its theme stylesheets' `:root`,
+ * `--atlas-brand-slide-<role>`).
  */
 const SLIDE_POINTER = (() => {
-  const css = readFileSync(join(PACK.directory, "theme/themes.css"), "utf8");
   const rgb = (role) => {
-    const value = new RegExp(`--atlas-brand-slide-${role}:\\s*([^;]+);`).exec(
-      css,
-    )?.[1];
-    const colour = value ? parseColour(value.trim()) : null;
+    const value = PACK_ROOT_PROPERTIES[`--atlas-brand-slide-${role}`];
+    const colour = value ? parseColour(value) : null;
     return colour
       ? `rgb(${[colour.r, colour.g, colour.b].map((c) => Math.round(c * 255)).join(", ")})`
       : null;

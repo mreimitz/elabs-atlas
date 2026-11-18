@@ -4,6 +4,7 @@
 // starter content (GET/POST /api/v1/admin/starter-content).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { request } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -112,12 +113,23 @@ const EARLIER_PATCH = `${MAJOR}.${MINOR}.${PATCH + 1}`;
 const EARLIER_MINOR = `${MAJOR}.${MINOR + 1}.1`;
 const NEXT = `${MAJOR}.${MINOR + 2}.0`;
 const nextRelease = (text) => withVersion(text, NEXT);
-// The Atlas project's tags, as the release stages them (DG-263).
+// The Atlas project's tags, as the release stages them (DG-263): the active pack's own
+// project file (`projects/atlas/project.yaml` in its starters folder) when it ships one, else
+// the base file, as scripts/build-managed.mjs (`projectFile`) chooses it.
+const ATLAS_PROJECT_FILE = (() => {
+  const folder = activePack.files["starters.folder"];
+  const own = folder && join(folder, "projects/atlas/project.yaml");
+  return own && existsSync(own)
+    ? own
+    : fileURLToPath(
+        new URL(
+          "../../src/settings/atlas-project/project.yaml",
+          import.meta.url,
+        ),
+      );
+})();
 const ATLAS_PROJECT_TAGS = parseYaml(
-  await readFile(
-    new URL("../../src/settings/atlas-project/project.yaml", import.meta.url),
-    "utf8",
-  ),
+  await readFile(ATLAS_PROJECT_FILE, "utf8"),
 ).tags;
 // Whether the release stages a logo for the Atlas project: the pack's light slide logo
 // (`decorations.logo.light`, DG-348).

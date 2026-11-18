@@ -21,9 +21,13 @@ import {
   NO_MIGRATION,
   migratedFrom,
   prefixMigration,
+  addFixtureAccessMarks,
   addFixtureDesignTables,
+  addFixtureSubjectColumns,
   addFixtureTagTables,
+  dropFixtureAccessMarks,
   dropFixtureDesignTables,
+  dropFixtureSubjectColumns,
   dropFixtureTagTables,
   fixturePublisherOwnsCopy,
 } from "./migration-expectations.mjs";
@@ -208,6 +212,10 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   await addFixtureTagTables(db);
   // ...and the DG-325 design defaults (see addFixtureDesignTables).
   await addFixtureDesignTables(db);
+  // ...and the comment marker colour of each session's subject (see addFixtureSubjectColumns).
+  await addFixtureSubjectColumns(db);
+  // ...and the access mark an approval writes (see addFixtureAccessMarks).
+  await addFixtureAccessMarks(db);
   // ...and own an approved copy as its publisher (see fixturePublisherOwnsCopy).
   await fixturePublisherOwnsCopy(db);
   const publicArea = await folders.ensurePublicArea({
@@ -329,6 +337,8 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
   // The full migration applies exactly 037.
   await dropFixtureTagTables(db);
   await dropFixtureDesignTables(db);
+  await dropFixtureSubjectColumns(db);
+  await dropFixtureAccessMarks(db);
   assert.deepEqual(
     await migrateManaged({ connectionString: url.href, ssl: false }),
     migratedFrom(position),

@@ -19,6 +19,8 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
+  addFixtureSubjectColumns,
+  dropFixtureSubjectColumns,
   prefixMigration,
 } from "./migration-expectations.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -105,6 +107,9 @@ test("migration 036: Documents sections in Public and every Personal area on Pos
     }),
     prefixMigration(BEFORE),
   );
+
+  // Today's session recheck reads the subject's comment marker colour (see addFixtureSubjectColumns).
+  await addFixtureSubjectColumns(db);
 
   // Fixtures at schema 35. The areas are written with the repository calls
   // the schema-35 provisioning made (today's provisioning would also create
@@ -318,6 +323,7 @@ test("migration 036: Documents sections in Public and every Personal area on Pos
     MIGRATION_FILES.indexOf(RELEASE_FILE),
   );
   assert.equal(UP_TO_RELEASE.length, 58);
+  await dropFixtureSubjectColumns(db);
   for (const file of UP_TO_RELEASE.slice(position))
     await writeFile(
       join(prefixDirectory, file),

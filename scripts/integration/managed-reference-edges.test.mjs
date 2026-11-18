@@ -33,9 +33,13 @@ import {
   FRESH_MIGRATION,
   MIGRATION_FILES,
   prefixMigration,
+  addFixtureAccessMarks,
   addFixtureDesignTables,
+  addFixtureSubjectColumns,
   addFixtureTagTables,
+  dropFixtureAccessMarks,
   dropFixtureDesignTables,
+  dropFixtureSubjectColumns,
   dropFixtureTagTables,
 } from "./migration-expectations.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -200,6 +204,10 @@ test("the reference index on PostgreSQL", async (t) => {
   await addFixtureTagTables(db);
   // ...and the DG-325 design defaults (see addFixtureDesignTables).
   await addFixtureDesignTables(db);
+  // ...and the comment marker colour of each session's subject (see addFixtureSubjectColumns).
+  await addFixtureSubjectColumns(db);
+  // ...and the access mark an approval writes (see addFixtureAccessMarks).
+  await addFixtureAccessMarks(db);
 
   const now = Date.now();
   const adminGroup = randomUUID();
@@ -610,6 +618,8 @@ test("the reference index on PostgreSQL", async (t) => {
     async () => {
       await dropFixtureTagTables(db);
       await dropFixtureDesignTables(db);
+      await dropFixtureSubjectColumns(db);
+      await dropFixtureAccessMarks(db);
       assert.deepEqual(
         await migrateManaged({ connectionString: url.href, ssl: false }),
         prefixMigration(MIGRATION_FILES, 26),

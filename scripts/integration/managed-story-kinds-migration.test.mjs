@@ -12,6 +12,8 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   MIGRATION_FILES,
   NO_MIGRATION,
+  addFixtureAccessMarks,
+  dropFixtureAccessMarks,
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
@@ -157,6 +159,8 @@ test("the story kinds migration renames the Presentation kinds and pins in place
     )
   ).rows;
   assert.equal(priorChecks.length, position);
+  // Today's store writes an access mark with a new publication (see addFixtureAccessMarks).
+  await addFixtureAccessMarks(db);
 
   // Fixtures under the former names, through the real store.
   const now = Date.now();
@@ -452,6 +456,7 @@ test("the story kinds migration renames the Presentation kinds and pins in place
   );
 
   // The full migration applies exactly the story kinds migration.
+  await dropFixtureAccessMarks(db);
   assert.deepEqual(
     await migrateManaged({ connectionString: url.href, ssl: false }),
     migratedFrom(position),

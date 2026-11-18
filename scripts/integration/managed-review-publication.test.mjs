@@ -17,6 +17,8 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   NO_MIGRATION,
   SUPPORTED_SCHEMA_VERSION,
+  addFixtureSubjectColumns,
+  dropFixtureSubjectColumns,
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
@@ -81,6 +83,8 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
       prefixMigration(schema5Files),
     );
     assert.equal(schema5Files.length, 5);
+    // Today's session recheck reads the whole subject row (see addFixtureSubjectColumns).
+    await addFixtureSubjectColumns(client);
     store = createPostgresStore({
       connectionString: connection.href,
       ssl: false,
@@ -286,6 +290,7 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
     await t.test(
       "005→006 upgrade/rerun/prior checksums, legacy unchanged, schema5 image negative",
       async () => {
+        await dropFixtureSubjectColumns(client);
         assert.deepEqual(
           await migrateManaged({
             connectionString: connection.href,
@@ -371,43 +376,27 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
             `export const SUPPORTED_SCHEMA_VERSION = ${SUPPORTED_SCHEMA_VERSION};`,
           ),
         );
-        await writeFile(
-          schema5Module,
-          runtimeSource
-            .replace(currentVersion, "const SUPPORTED_SCHEMA_VERSION = 5;")
-            .replace(
-              '"./postgres-options.mjs"',
-              JSON.stringify(
-                pathToFileURL(
-                  join(process.cwd(), "server/managed/postgres-options.mjs"),
-                ).href,
-              ),
-            )
-            .replace(
-              '"./repositories/index.mjs"',
-              JSON.stringify(
-                pathToFileURL(
-                  join(process.cwd(), "server/managed/repositories/index.mjs"),
-                ).href,
-              ),
-            )
-            .replace(
-              '"./store-errors.mjs"',
-              JSON.stringify(
-                pathToFileURL(
-                  join(process.cwd(), "server/managed/store-errors.mjs"),
-                ).href,
-              ),
-            )
-            .replace(
-              '"pg"',
-              JSON.stringify(
-                pathToFileURL(
-                  join(process.cwd(), "node_modules/pg/lib/index.js"),
-                ).href,
-              ),
+        // Every other relative import resolves to the current runtime's own
+        // module, wherever the copy lives; only the supported version differs.
+        const runtimeDirectory = pathToFileURL(
+          join(process.cwd(), "server/managed/"),
+        ).href;
+        const schema5Source = runtimeSource
+          .replace(currentVersion, "const SUPPORTED_SCHEMA_VERSION = 5;")
+          .replace(
+            /(from\s+)"(\.\.?\/[^"]+)"/g,
+            (_, from, specifier) =>
+              from + JSON.stringify(new URL(specifier, runtimeDirectory).href),
+          )
+          .replace(
+            '"pg"',
+            JSON.stringify(
+              pathToFileURL(join(process.cwd(), "node_modules/pg/lib/index.js"))
+                .href,
             ),
-        );
+          );
+        assert.doesNotMatch(schema5Source, /from\s+["']\.\.?\//);
+        await writeFile(schema5Module, schema5Source);
         const old = (
           await import(pathToFileURL(schema5Module).href)
         ).createPostgresStore({

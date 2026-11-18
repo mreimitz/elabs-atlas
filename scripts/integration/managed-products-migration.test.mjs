@@ -86,7 +86,14 @@ const NEW_PINS = ["story", "product"];
 /** Every kind check 057 widens: table, column, constraint, before, after. */
 assert.ok(ASSET_KIND_IDS.includes("product"));
 assert.ok(ASSET_KIND_IDS.includes("story"));
-const STORED = former(ASSET_KIND_IDS.filter((kind) => kind !== "product"));
+/** The design kinds a later migration adds (080, DG-320): refused at 55. */
+const DESIGN_KINDS = ["theme", "document-design"];
+for (const kind of DESIGN_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
+const STORED = former(
+  ASSET_KIND_IDS.filter(
+    (kind) => kind !== "product" && !DESIGN_KINDS.includes(kind),
+  ),
+);
 const PINS = ["diagram", "catalog", "doc", "image", "project"];
 const EDGES = ["diagram", "doc", "image", "project"];
 const PARTS = [

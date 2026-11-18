@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runnerImport } from "vite";
+import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import pg from "pg";
 // The hosted Publish control's module graph imports the UI kit's CSS.
 import "../register-css-test-loader.mjs";
@@ -1544,6 +1545,8 @@ test("Public area and fixed area folders on PostgreSQL", async (t) => {
             root,
             configFile: false,
             logLevel: "error",
+            // src/pack/wording.ts imports the `virtual:atlas-pack` module.
+            plugins: [atlasPack()],
           })
         ).module;
       const { createManagedClient } = await load("src/managed/client.ts");

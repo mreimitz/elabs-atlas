@@ -163,6 +163,139 @@ export async function dropFixtureDesignTables(db) {
   await db.query("DROP TABLE public.design_defaults");
 }
 /**
+ * DG-359: the subject row today's session recheck reads, for a fixture built
+ * at an older schema through today's services. Every session recheck reads
+ * the actor's whole subject row in the statement that reads the session
+ * (DG-337, `subjectRowSql`), column by column, with its open invitation
+ * flag. A database stopped before any migration that added one of them
+ * answers every authenticated service call `store-unavailable` (PostgreSQL
+ * 42703 or 42P01). As with the tag tables, such a suite adds what its schema
+ * lacks with those migrations' own statements (`addFixtureSubjectColumns`)
+ * and drops exactly that again (`dropFixtureSubjectColumns`) before it
+ * migrates, so the migrations then add it as on every upgraded server:
+ *
+ * - `eligibility_revoked_at` (the session eligibility migration, 007),
+ * - the administration columns and their checks (009),
+ * - the `subject_invitations` table (020, without its indexes and guards),
+ * - `marker_color` (the comments migration, 040).
+ *
+ * The fixtures write none of them: the added columns keep their defaults
+ * and nobody is invited.
+ */
+const SUBJECT_SHAPE = Object.freeze(
+  [
+    {
+      suffix: "-session-eligibility.sql",
+      pattern:
+        /ALTER TABLE public\.subjects ADD COLUMN eligibility_revoked_at [^;]*;/,
+      columns: ["eligibility_revoked_at"],
+    },
+    {
+      suffix: "-administration.sql",
+      pattern:
+        /ALTER TABLE public\.subjects\s+ADD COLUMN admin_version [\s\S]*?;\n/,
+      columns: [
+        "admin_version",
+        "admin_changed_xid",
+        "atlas_administrator",
+        "suspended_at",
+        "suspended_by",
+        "suspension_reason",
+        "last_sign_in_at",
+      ],
+    },
+    {
+      suffix: "-invitations.sql",
+      pattern: /CREATE TABLE public\.subject_invitations \([\s\S]*?\n\);\n/,
+      table: "subject_invitations",
+    },
+    {
+      suffix: "-comments.sql",
+      pattern: /ALTER TABLE public\.subjects\s+ADD COLUMN marker_color [^;]*;/,
+      columns: ["marker_color"],
+    },
+  ].map(({ suffix, pattern, columns, table }) => {
+    const file = MIGRATION_FILES.find((name) => name.endsWith(suffix));
+    if (!file) throw new Error(`no migration ends with ${suffix}`);
+    const sql = readFileSync(new URL(file, directory), "utf8");
+    const found = sql.match(pattern);
+    if (!found)
+      throw new Error(
+        `${file} no longer adds ${table ?? columns.join(", ")} as expected`,
+      );
+    for (const column of columns ?? [])
+      if (!found[0].includes(`ADD COLUMN ${column} `))
+        throw new Error(`${file} no longer adds subjects.${column}`);
+    return Object.freeze({ statement: found[0], columns, table });
+  }),
+);
+const addedSubjectShape = new WeakMap();
+export async function addFixtureSubjectColumns(db) {
+  const added = [];
+  for (const part of SUBJECT_SHAPE) {
+    const present = part.table
+      ? (
+          await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
+            `public.${part.table}`,
+          ])
+        ).rows[0].present
+      : (
+          await db.query(
+            "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='subjects' AND column_name=ANY($1::text[])",
+            [part.columns],
+          )
+        ).rows[0].n > 0;
+    if (present) continue;
+    await db.query(part.statement);
+    added.push(part);
+  }
+  addedSubjectShape.set(db, added);
+}
+export async function dropFixtureSubjectColumns(db) {
+  const added = addedSubjectShape.get(db);
+  if (!added) throw new Error("addFixtureSubjectColumns did not run on db");
+  addedSubjectShape.delete(db);
+  for (const part of [...added].reverse())
+    await db.query(
+      part.table
+        ? `DROP TABLE public.${part.table}`
+        : `ALTER TABLE public.subjects ${part.columns.map((c) => `DROP COLUMN ${c}`).join(", ")}`,
+    );
+}
+/**
+ * DG-359: access marks for a fixture built at an older schema through
+ * today's services. Since DG-339 a change that widens access without a
+ * policy epoch advance (an approval's new publication) writes a tenant-wide
+ * mark to `access_marks` (migration 087) in the transaction's outbox step,
+ * so a database stopped before 087 answers it `store-unavailable`
+ * (PostgreSQL 42P01, the relation does not exist). As with the tag tables,
+ * such a suite creates the table with 087's own statement
+ * (`addFixtureAccessMarks`, without its indexes and immutability trigger)
+ * and drops it again (`dropFixtureAccessMarks`) before it migrates, so 087
+ * then creates it as on every upgraded server. The marks the fixtures write
+ * go with it, as 087 itself writes the one mark existing events need.
+ */
+const ACCESS_MARK_TABLES = Object.freeze(
+  (() => {
+    const file = MIGRATION_FILES.find((name) =>
+      name.endsWith("-event-access-marks.sql"),
+    );
+    if (!file) throw new Error("the event access marks migration is missing");
+    const sql = readFileSync(new URL(file, directory), "utf8");
+    const found = sql.match(
+      /CREATE TABLE public\.access_marks \([\s\S]*?\n\);\n/,
+    );
+    if (!found) throw new Error(`${file} no longer creates access_marks`);
+    return [found[0]];
+  })(),
+);
+export async function addFixtureAccessMarks(db) {
+  for (const statement of ACCESS_MARK_TABLES) await db.query(statement);
+}
+export async function dropFixtureAccessMarks(db) {
+  await db.query("DROP TABLE public.access_marks");
+}
+/**
  * DG-354 neutral catalog receipts for a fixture built at an older schema
  * through today's services. Since the neutral catalog receipts migration the
  * official icon upgrade reads and writes `official_icons_v1_at`; a schema

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-15T03:00:00Z"
+timestamp: "2026-11-18T12:30:00Z"
 status: "active"
 mcp: "n/a: test expectations only; adds or changes no hosted capability"
 ---
@@ -63,7 +63,24 @@ The source repository may move onto this repository once this repository fails n
 
 Shared failures, by likely cause (from the first error of each; not yet investigated further):
 
-- Test harness, not product: `virtual:atlas-pack` cannot load under Node (`managed-areas`); a pack log line on stdout breaks JSON parsing (`managed-db-roles`); the schema-10 runtime copy misses a module (`managed-backup`); `documents_kind_check` expectations of older schemas (`managed-presentation-kinds-migration`, `managed-products-migration`, `managed-projects-migration`); `themedDiagramWalk` reads a fixture path DG-351 moved.
+- Test harness, not product: `virtual:atlas-pack` cannot load under Node (`managed-areas`); a pack log line on stderr breaks JSON parsing (`managed-db-roles`); the schema-10 runtime copy misses a module (`managed-backup`); `documents_kind_check` expectations of older schemas (`managed-presentation-kinds-migration`, `managed-products-migration`, `managed-projects-migration`); `themedDiagramWalk` reads a fixture path DG-351 moved.
 - Likely stale walk checks after UI changes: `customerStoryWalk` (kind radio), `designPickerWalk`, `documentTemplateWalk` (card count), `notificationsWalk` (text found twice), `referencePickerInsertWalk` (dialog description), `createDialogWalk` (kind column scrolls), `workspaceCompositionWalk`.
 - Possibly real product behaviour, to check first: `pictureClickWalk` (gallery arrows not drawn), `iconBrowserWalk` (icons filter cannot be clicked), `imageAssetWalk` (an expected request never answers), `storyNavigationWalk` (opens another stop), `storyStudioWireWalk` (phone layout picker and document workspace not reached).
 - Unknown until run alone: `store-unavailable` or `identity-unavailable` in seven suites, and assertion differences in `managed-auth-routes`, `managed-catalog-conversion-race`, `managed-components`, `managed-copy-routes`, `managed-document-owner`, `managed-history-routes`, `managed-template-versions-migration`, `managed-workflow-read-models`.
+
+## Progress (2026-11-18): database test harness
+
+Twelve of the 22 shared database suites pass again, each run alone (`node scripts/test-managed-db.mjs --suite <name>`). None of them was a product fault in a built image:
+
+- `managed-db-roles` (11/11): the roles job imported the schema version through `postgres.mjs`, whose imports load the organization pack, and in a checkout without the built engine the pack loader printed its plain choice line on stderr, breaking the job's one-JSON-line output. The job now imports `schema-version.mjs` alone. The ops image ships the built engine, which never prints that line.
+- `managed-presentation-kinds-migration` (4/4), `managed-projects-migration` (10/10), `managed-products-migration` (13/13): migration 080 (DG-320) added `theme` and `document-design` to three stored-kind checks; the suites' lists of kinds added later now name both, for those three checks only.
+- `managed-backup` (2/2) and `managed-review-publication` (20/20): their copies of an older runtime rewrote a hand list of `postgres.mjs` imports that had gone stale; they now rewrite every relative import.
+- `managed-areas` (14/14): the suite loads hosted editor modules that read `virtual:atlas-pack`; its loader now passes the pack plugin, as other suites do.
+- `managed-reference-edges` (14/14), `managed-document-media-migration` (7/7), `managed-documents-sections-migration` (8/8), `managed-folder-publications-migration` (6/6), `managed-story-kinds-migration` (7/7), and `managed-review-publication`: fixtures built at an older schema call today's services, which now read `subjects.marker_color` (migration 040) and write `access_marks` (migration 087). The fixtures add those parts from the migrations' own statements and drop them right before the real migration runs, like the existing tag and design helpers.
+- `hosted-catalog-store` (2 pass, 4 skipped as before: the neutral pack has no curated collection): caused by the neutral cut. Migration 093 (DG-354) renamed the official-icon receipts; the older-schema fixtures now write the earlier names. The schema-15 fixture sits in a test the neutral pack skips, so it is proven by reading only.
+
+`managed-auth-routes` passes here (7/7) without a change; it failed in the fork's run of 2026-11-18 only.
+
+Still open for milestone 3: `managed-identity`, `managed-catalog-conversion-race`, `managed-workflow-read-models`, `managed-document-owner`, `managed-history-routes`, `managed-copy-routes`, `managed-components`, `managed-template-versions-migration`.
+
+Prerequisite found on the way, not yet addressed: several suites (among them `managed-areas` and those using the default content compatibility) need the gitignored `.managed/content-engine.mjs`, which `scripts/test-managed-db.mjs` neither builds nor names; a fresh clone fails them until `pnpm build:managed` has run. Old-schema fixtures now need four shims (tags, design defaults, subject shape, access marks); each new runtime read of a newer column can break them the same way.

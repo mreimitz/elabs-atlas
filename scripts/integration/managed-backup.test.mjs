@@ -1806,17 +1806,11 @@ test("schema 11 is additive: a schema 10 runtime refuses it, the schema 11 runti
       join(temp, "schema10-runtime.mjs"),
       source
         .replace(pinned, "const SUPPORTED_SCHEMA_VERSION = 10;")
+        // Every remaining relative import points at the real module, so the
+        // copy cannot go stale when the store gains or moves an import.
         .replace(
-          '"./postgres-options.mjs"',
-          absolute("server/managed/postgres-options.mjs"),
-        )
-        .replace(
-          '"./repositories/index.mjs"',
-          absolute("server/managed/repositories/index.mjs"),
-        )
-        .replace(
-          '"./store-errors.mjs"',
-          absolute("server/managed/store-errors.mjs"),
+          /from "(\.\/[^"]+)"/g,
+          (_, rel) => `from ${absolute(`server/managed/${rel.slice(2)}`)}`,
         )
         .replace('"pg"', JSON.stringify(import.meta.resolve("pg"))),
     );

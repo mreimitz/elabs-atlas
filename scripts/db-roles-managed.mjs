@@ -3,7 +3,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import { SUPPORTED_SCHEMA_VERSION } from "../server/managed/postgres.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../server/managed/schema-version.mjs";
 
 /**
  * Database roles and grants of a managed Atlas deployment (docs/managed-deployment.md).

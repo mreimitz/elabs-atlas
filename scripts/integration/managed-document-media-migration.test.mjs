@@ -22,6 +22,8 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
+  addFixtureSubjectColumns,
+  dropFixtureSubjectColumns,
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
@@ -117,6 +119,8 @@ test("migration 032: Document Media tables and backfill on PostgreSQL", async (t
     ).rows[0],
     { folders: true, items: true },
   );
+  // Today's session recheck reads the subject's comment marker colour (see addFixtureSubjectColumns).
+  await addFixtureSubjectColumns(db);
 
   // Fixtures at schema 31, through the real content and deletion services.
   const now = Date.now();
@@ -384,6 +388,7 @@ test("migration 032: Document Media tables and backfill on PostgreSQL", async (t
   ]);
 
   // The full migration applies exactly 032.
+  await dropFixtureSubjectColumns(db);
   assert.deepEqual(
     await migrateManaged({ connectionString: url.href, ssl: false }),
     migratedFrom(position),

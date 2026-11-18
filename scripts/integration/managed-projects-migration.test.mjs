@@ -81,11 +81,15 @@ const current = (kinds) =>
         ? "story-template"
         : kind,
   );
-/** Kinds a later migration adds (057: product, DG-256). */
-const LATER_KINDS = ["product"];
 /**
- * What 057 (DG-256) adds to each kind check after 048: the product kind to
- * the stored-kind checks and the export part names, the presentation and
+ * Kinds a later migration adds (057: product, DG-256; 080: theme and
+ * document-design, DG-320).
+ */
+const LATER_KINDS = ["product", "theme", "document-design"];
+/**
+ * What later migrations add to each kind check after 048: 057 (DG-256) the
+ * product kind and 080 (DG-320) the two design kinds to the stored-kind
+ * checks, 057 the product kind to the export part names and the presentation and
  * product pins to the dependency checks and the reference index (the
  * presentation pin by its name after 078, `story`).
  */

@@ -10,6 +10,7 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import {
   FRESH_MIGRATION,
   MIGRATION_FILES,
+  earlierReceiptName,
   migratedFrom,
   withNeutralIconsReceipt,
 } from "./migration-expectations.mjs";
@@ -28,6 +29,15 @@ import {
   validateHierarchy,
 } from "../../server/catalog-hierarchy.mjs";
 import { mergeCatalog } from "../../server/catalog-core.mjs";
+
+// DG-354: before the neutral catalog receipts migration the icon and
+// collection receipts carry the names migrations 014 and 015 gave them; a
+// fixture that writes them at such a schema uses those names, and the
+// migration fills the neutral columns from them.
+const EARLIER_ICONS_RECEIPT = earlierReceiptName("official_icons_v1_at");
+const EARLIER_COLLECTION_RECEIPT = earlierReceiptName(
+  "official_collection_v1_at",
+);
 import { activePack, noPackContent } from "./helpers/active-pack.mjs";
 
 if (
@@ -448,7 +458,7 @@ test("curated Generic catalog upgrades a schema 15 tenant once and keeps old ref
       });
       // Simulate a tenant that already received the icon and full-collection fixes.
       await tx.query(
-        "UPDATE hosted_catalog_versions SET official_icons_v1_at=clock_timestamp(), official_collection_v1_at=clock_timestamp() WHERE tenant_id=$1",
+        `UPDATE hosted_catalog_versions SET ${EARLIER_ICONS_RECEIPT}=clock_timestamp(), ${EARLIER_COLLECTION_RECEIPT}=clock_timestamp() WHERE tenant_id=$1`,
         [tenantId],
       );
     });
@@ -1163,7 +1173,7 @@ test("Illustration Primitives reach a tenant seeded before them, once, keeping e
       });
       // A tenant that already received the earlier one-time corrections.
       await tx.query(
-        "UPDATE hosted_catalog_versions SET official_icons_v1_at=clock_timestamp(), official_collection_v1_at=clock_timestamp(), curated_generic_v2_at=clock_timestamp() WHERE tenant_id=$1",
+        `UPDATE hosted_catalog_versions SET ${EARLIER_ICONS_RECEIPT}=clock_timestamp(), ${EARLIER_COLLECTION_RECEIPT}=clock_timestamp(), curated_generic_v2_at=clock_timestamp() WHERE tenant_id=$1`,
         [tenantId],
       );
     });

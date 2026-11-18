@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-18T18:00:00Z"
+timestamp: "2026-11-18T23:30:00Z"
 status: "active"
 mcp: "n/a: test expectations plus display-only fixes (Create dialog, reference picker, Story panel tabs, a story opened at a diagram scene); adds or changes no hosted capability or route"
 ---
@@ -22,7 +22,7 @@ The open repository cannot prove itself before it goes public: on the first clea
 
 - [x] Starter-content and design-seed database suites read the shipped story design version and project tags from the active pack and pass under the neutral pack
 - [ ] Walk steps that check the illustration palette, the pack vendor's catalog entry, the project logo, story surfaces, story decks and design counts take their expectations from the active pack and pass
-- [ ] A fresh baseline run separates the remaining database suite failures that already occur on the source repository from any caused by the neutral cut, and each is fixed or recorded with evidence
+- [x] A fresh baseline run separates the remaining database suite failures that already occur on the source repository from any caused by the neutral cut, and each is fixed or recorded with evidence
 
 ## Linked research
 
@@ -81,7 +81,18 @@ Twelve of the 22 shared database suites pass again, each run alone (`node script
 
 `managed-auth-routes` passes here (7/7) without a change; it failed in the fork's run of 2026-11-18 only.
 
-Still open for milestone 3: `managed-identity`, `managed-catalog-conversion-race`, `managed-workflow-read-models`, `managed-document-owner`, `managed-history-routes`, `managed-copy-routes`, `managed-components`, `managed-template-versions-migration`.
+The last eight shared suites pass again, each run alone (2026-11-18, evening). All eight were stale tests or harness faults that the source repository shares; no product code changed:
+
+- `managed-identity` (8/8): the suite never migrated its database and passed only after `managed-store` had; it now migrates itself. Then the revocation subtest failed `identity-unavailable`: each identity harness freezes its clock before generating its keys, so the second slot's clock ran ahead, its stored evidence was dated after the first slot's clock, and DG-339's stored-evidence rule refused it. The test puts both slots on one clock, as its times already assumed. The two later subtests failed only because the revocation subtest skipped its cleanup.
+- `managed-catalog-conversion-race` (5/5): conversion runs vendors first, then parts by vendor name, so the create test's conversion through Snowflake had already converted SAP, which the save test expected unconverted. The two tests swap vendors; Snowflake's parts file converts last.
+- `managed-components` (14/14): the suggestion score is 100 for a title equal to the catalog label plus 30 for the same icon; the component title never equalled the label "Amazon SageMaker AI", so 30 was right. The test checks 30, then 130 for a component titled with the label.
+- `managed-template-versions-migration` (1/1): migration 083 (DG-326) adds a fifth check (`outcome`) to the template diagnostics table.
+- `managed-history-routes` (10/10): DG-338 made the revision snapshot a conditional read with an ETag. The test checks the tag, the 304 with no body, and that every refused reader sending the author's tag still gets the same 404; `docs/managed-server.md` said "no ETag" and is corrected.
+- `managed-copy-routes` (10/10): over the real content services the copy adapter also carries DG-326's design-draft command; the suite expected the copy command alone and stopped before its subtests.
+- `managed-document-owner` (8/8): an owner change now tells the new owner (DG-276), which writes an inbox notice and one `inbox.changed` event addressed to that person only (DG-339). The counts and per-person event lists include it; the former owner, the outsider and the reader still hear nothing, now and on replay.
+- `managed-workflow-read-models` (22/22): DG-337 moved the document size check into the fetching statement, so the probe waiting for a separate size statement never fired. The probe now grows the title past the limit first and checks one fetch row with only its size filled in and `read-budget-exceeded`; breaking the statement's size filter fails it.
+
+Found on the way, recorded only: two server replicas whose clocks differ would refuse a session for as long as the difference right after a sign-in on the faster one (the `checkedAt > now` guard in `server/managed/identity.mjs`). Today's single container has one clock; a skew allowance belongs before any multi-replica deployment.
 
 Prerequisite found on the way, not yet addressed: several suites (among them `managed-areas` and those using the default content compatibility) need the gitignored `.managed/content-engine.mjs`, which `scripts/test-managed-db.mjs` neither builds nor names; a fresh clone fails them until `pnpm build:managed` has run. Old-schema fixtures now need four shims (tags, design defaults, subject shape, access marks); each new runtime read of a newer column can break them the same way.
 

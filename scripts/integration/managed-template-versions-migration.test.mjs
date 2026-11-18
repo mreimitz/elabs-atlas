@@ -121,9 +121,11 @@ test("the template versions migration adds sealed, append-only template records 
       [TABLES],
     )
   ).rows.map((row) => [row.table, row.checks]);
+  // The diagnostics table has four checks of its own and, from migration 083
+  // (DG-326), a fifth on its `outcome` column.
   assert.deepEqual(checks, [
     ["story_publication_templates", 3],
-    ["template_migration_diagnostics", 4],
+    ["template_migration_diagnostics", 5],
     ["template_review_stories", 1],
   ]);
   assert.equal(

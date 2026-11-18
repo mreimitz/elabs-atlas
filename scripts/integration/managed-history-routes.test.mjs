@@ -402,7 +402,27 @@ test("history routes compare, snapshot and restore on PostgreSQL", async (t) => 
   await t.test("snapshot resolves one revision for authors only", async () => {
     const snap = await get(snapshotPath(documentId, v2), author);
     assert.equal(snap.status, 200, snap.body);
-    assert.equal(snap.headers.etag, undefined);
+    // DG-338: a conditional read. The 200 carries the strong tag of this
+    // reader's body (snapshot tokens numbered by first appearance); asking
+    // again with it is 304 with no body.
+    const order = new Map();
+    const numbered = snap.body.replace(
+      /"snapshot:[A-Za-z0-9_-]+"/g,
+      (token) => {
+        if (!order.has(token)) order.set(token, order.size);
+        return `"snapshot:#${order.get(token)}"`;
+      },
+    );
+    assert.equal(snap.headers.etag, `"${sha(numbered)}"`);
+    const unchanged = await call(port, snapshotPath(documentId, v2), {
+      headers: {
+        Cookie: `__Host-atlas_session=${author.token}`,
+        "If-None-Match": snap.headers.etag,
+      },
+    });
+    assert.equal(unchanged.status, 304);
+    assert.equal(unchanged.body, "");
+    assert.equal(unchanged.headers.etag, snap.headers.etag);
     validateManagedModel("RenderSnapshot", snap.json);
     assert.equal(snap.json.root.revisionId, v2);
     assert.equal(snap.json.root.yaml, yamlAt(2));
@@ -417,6 +437,15 @@ test("history routes compare, snapshot and restore on PostgreSQL", async (t) => 
       const refused = await get(path, who);
       assertError(refused, 404, "not-found");
       sameError(refused, missing);
+      // DG-338: whatever tag a reader without access sends, today's refusal, never 304.
+      const tagged = await call(port, path, {
+        headers: {
+          Cookie: `__Host-atlas_session=${who.token}`,
+          "If-None-Match": snap.headers.etag,
+        },
+      });
+      assertError(tagged, 404, "not-found");
+      sameError(tagged, missing);
     }
   });
 

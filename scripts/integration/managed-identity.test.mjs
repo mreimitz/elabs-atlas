@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { migrateManaged } from "../migrate-managed.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { sessionAccess } from "../../server/managed/identity.mjs";
 import { createServiceContext } from "../../server/managed/service-context.mjs";
@@ -66,6 +67,9 @@ function instrument(store) {
   };
 }
 test("real PostgreSQL identity persistence with isolated signed OIDC transport", async (t) => {
+  // Self-sufficient like the other suites: `--suite managed-identity` alone starts on an empty
+  // database. In a full run the store suite has already migrated it, and this applies nothing.
+  await migrateManaged({ connectionString, ssl: false });
   const store = createPostgresStore({ connectionString, ssl: false });
   const secondStore = createPostgresStore({ connectionString, ssl: false });
   const admin = new pg.Client({ connectionString });
@@ -179,6 +183,13 @@ test("real PostgreSQL identity persistence with isolated signed OIDC transport",
           input: long,
           store: instrument(secondStore),
         });
+        // The two slots share one clock, as the times below assume. Each
+        // harness starts its clock when created, before generating its keys,
+        // so B starts later than A; left apart, B's sign-in near the end is
+        // "newer" than A's check of it and A must act on evidence dated after
+        // its own clock (DG-339's stored-evidence rule), which it refuses.
+        a.advance(b.now() - a.now());
+        assert.equal(a.now(), b.now());
         const step = (ms) => {
           a.advance(ms);
           b.advance(ms);

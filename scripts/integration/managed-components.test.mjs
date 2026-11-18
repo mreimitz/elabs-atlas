@@ -617,8 +617,31 @@ test("DG-110 hosted component lifecycle on PostgreSQL routes", async (t) => {
       const item = page.json.items.find(
         (i) => i.status.documentId === component.id,
       );
+      // The catalog entry is labelled "Amazon SageMaker AI": a title that differs earns the icon
+      // match alone (30).
       assert.equal(item.suggestions[0].name, CATALOG);
-      assert.equal(item.suggestions[0].score, 130);
+      assert.equal(item.suggestions[0].score, 30);
+      // A title equal to the entry's label adds the title match (100 + 30).
+      const titled = await create(
+        author,
+        components.id,
+        "Amazon SageMaker AI",
+        "component",
+        componentText().replace(
+          "title: Acme Answers",
+          "title: Amazon SageMaker AI",
+        ),
+      );
+      const titledPage = await get(
+        author,
+        `/api/v1/components/matches?view=shared-drafts&folderId=${components.id}`,
+      );
+      assert.equal(titledPage.status, 200, titledPage.body);
+      const titledItem = titledPage.json.items.find(
+        (i) => i.status.documentId === titled.id,
+      );
+      assert.equal(titledItem.suggestions[0].name, CATALOG);
+      assert.equal(titledItem.suggestions[0].score, 130);
       const readerPage = await get(
         reader,
         `/api/v1/components/matches?view=shared-drafts&folderId=${components.id}`,

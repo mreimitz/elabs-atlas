@@ -223,8 +223,12 @@ test("private copy route on PostgreSQL: lineage, rights, 404 parity, no detachme
     },
   });
   t.after(() => composed.close());
-  // The composition builds the copy adapter itself (DG-109).
-  assert.deepEqual(Object.keys(composed.dependencies.copies), ["createCopy"]);
+  // The composition builds the copy adapter itself (DG-109); over the real
+  // content services it also carries the DG-326 design-draft command.
+  assert.deepEqual(Object.keys(composed.dependencies.copies), [
+    "createCopy",
+    "createDesignDraft",
+  ]);
   // Real content services, constructed the way composition constructs them,
   // for the fixtures (create, link, save); copies go through the route.
   const content = createContentServices({

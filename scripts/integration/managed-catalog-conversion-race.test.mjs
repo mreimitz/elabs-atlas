@@ -370,18 +370,21 @@ test("ordinary actions succeed while the catalog conversion runs", async (t) => 
   // content-services.mjs); the seam recognises its callback, not a call count.
   seam.commit = (fn) => /prepared: handle/.test(String(fn));
 
+  // Conversion steps run vendors first, then parts by vendor name, so a step through one vendor's
+  // parts also converts every earlier vendor's. The two tests use "sap" then "snowflake" (the last
+  // parts file), so the second one still finds its file unconverted.
   await t.test(
     "a create that references a vendor's parts commits while that vendor's file converts",
     async () => {
-      assert.equal(await holder("parts", "snowflake"), null);
-      seam.beforeCommit = () => convertThrough("parts", "snowflake");
+      assert.equal(await holder("parts", "sap"), null);
+      seam.beforeCommit = () => convertThrough("parts", "sap");
       const ran = seam.ran;
       const created = await create(
-        "Uses Snowflake parts",
-        diagram("catalog/snowflake/database"),
+        "Uses SAP parts",
+        diagram("catalog/sap/datasphere"),
       );
       assert.equal(seam.ran, ran + 1, "the conversion ran inside the create");
-      const registered = await holder("parts", "snowflake");
+      const registered = await holder("parts", "sap");
       assert.notEqual(registered, null);
       assert.equal(created.status, 201, created.body);
       // The stored revision names the slot as it is now, not as the first capture saw it.
@@ -389,9 +392,7 @@ test("ordinary actions succeed while the catalog conversion runs", async (t) => 
       const snapshot = await registration(head.json.headRevisionId);
       assert.equal(
         snapshot.slots.find(
-          (s) =>
-            s.descriptor.role === "parts" &&
-            s.descriptor.vendor === "snowflake",
+          (s) => s.descriptor.role === "parts" && s.descriptor.vendor === "sap",
         )?.documentId,
         registered,
       );
@@ -401,14 +402,14 @@ test("ordinary actions succeed while the catalog conversion runs", async (t) => 
   await t.test(
     "a save that references a vendor's parts commits while that vendor's file converts",
     async () => {
-      assert.equal(await holder("parts", "sap"), null);
+      assert.equal(await holder("parts", "snowflake"), null);
       // A save keeps the catalog pins its base revision already holds; the race is a save that
       // adds a reference, which is resolved against the namespace of its own capture.
-      const doc = await create("Uses SAP parts", diagram());
+      const doc = await create("Uses Snowflake parts", diagram());
       assert.equal(doc.status, 201, doc.body);
       const current = await get(bob, `/api/v1/documents/${doc.json.id}`);
       assert.equal(current.status, 200, current.body);
-      seam.beforeCommit = () => convertThrough("parts", "sap");
+      seam.beforeCommit = () => convertThrough("parts", "snowflake");
       const ran = seam.ran;
       const save = (yaml) =>
         send(
@@ -423,21 +424,23 @@ test("ordinary actions succeed while the catalog conversion runs", async (t) => 
           },
           { "If-Match": current.headers.etag },
         );
-      const saved = await save(diagram("catalog/sap/datasphere"));
+      const saved = await save(diagram("catalog/snowflake/database"));
       assert.equal(seam.ran, ran + 1, "the conversion ran inside the save");
-      const registered = await holder("parts", "sap");
+      const registered = await holder("parts", "snowflake");
       assert.notEqual(registered, null);
       assert.equal(saved.status, 201, saved.body);
       const head = await get(bob, `/api/v1/documents/${doc.json.id}`);
       const snapshot = await registration(head.json.headRevisionId);
       assert.equal(
         snapshot.slots.find(
-          (s) => s.descriptor.role === "parts" && s.descriptor.vendor === "sap",
+          (s) =>
+            s.descriptor.role === "parts" &&
+            s.descriptor.vendor === "snowflake",
         )?.documentId,
         registered,
       );
       // The retry is no way past a real conflict: a save on the old head is still refused.
-      const stale = await save(diagram("catalog/sap/datasphere", "c"));
+      const stale = await save(diagram("catalog/snowflake/database", "c"));
       assert.ok([409, 412].includes(stale.status), stale.body);
     },
   );

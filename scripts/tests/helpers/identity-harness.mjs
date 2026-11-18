@@ -513,6 +513,9 @@ export function identityHarness({
     advance: (ms) => {
       now += ms;
     },
+    // The harness's own clock, for tests that put two harnesses (two slots)
+    // on one timeline: each starts at its own creation time.
+    now: () => now,
     digest,
   };
 }

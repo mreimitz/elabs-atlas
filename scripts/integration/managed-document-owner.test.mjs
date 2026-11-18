@@ -434,7 +434,7 @@ test("document owner changes run through one audited, filtered path on PostgreSQ
 
   let changeRequestId;
   await t.test(
-    "the folder owner reassigns: one audit record, one event, one epoch advance",
+    "the folder owner reassigns: one audit record, one change event, one inbox notice for the new owner, one epoch advance",
     async () => {
       const before = await snapshot(),
         after = await sequence();
@@ -453,7 +453,10 @@ test("document owner changes run through one audited, filtered path on PostgreSQ
       const done = await snapshot();
       assert.equal(BigInt(done.epoch), BigInt(before.epoch) + 1n);
       assert.equal(Number(done.audit), Number(before.audit) + 1);
-      assert.equal(Number(done.events), Number(before.events) + 1);
+      // The change writes one `document.changed`; DG-276 then tells the new
+      // owner in the inbox, which (DG-339) writes one `inbox.changed` naming
+      // only them, in its own transaction after the commit.
+      assert.equal(Number(done.events), Number(before.events) + 2);
       const rows = (
         await db.query(
           "SELECT action,actor_id,resource_id,resource_version::text AS v,request_id,details FROM audit WHERE action='document.owner.manage'",
@@ -474,17 +477,30 @@ test("document owner changes run through one audited, filtered path on PostgreSQ
       changeRequestId = rows[0].request_id;
       const emitted = (
         await db.query(
-          "SELECT type,resource_id,request_id FROM event_outbox WHERE sequence>$1",
+          "SELECT type,resource_id,request_id FROM event_outbox WHERE sequence>$1 ORDER BY sequence",
           [after],
         )
       ).rows;
-      assert.deepEqual(emitted, [
-        {
-          type: "document.changed",
-          resource_id: shared.id,
-          request_id: changeRequestId,
-        },
-      ]);
+      assert.equal(emitted.length, 2, JSON.stringify(emitted));
+      assert.deepEqual(emitted[0], {
+        type: "document.changed",
+        resource_id: shared.id,
+        request_id: changeRequestId,
+      });
+      // The inbox notice names the new owner alone and carries a request ID
+      // of its own, so it reveals neither the document nor the change.
+      assert.equal(emitted[1].type, "inbox.changed");
+      assert.equal(emitted[1].resource_id, colleague.actor.id);
+      assert.match(emitted[1].request_id, /^inbox-[0-9a-f-]{36}$/);
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT recipient_id,actor_id FROM notification_entries WHERE event='owner-handover' AND document_id=$1",
+            [shared.id],
+          )
+        ).rows,
+        [{ recipient_id: colleague.actor.id, actor_id: owner.actor.id }],
+      );
       // The old ETag is now stale.
       assertError(
         await setOwner(owner, shared.id, reader, etag("document", shared)),
@@ -571,11 +587,29 @@ test("document owner changes run through one audited, filtered path on PostgreSQ
       const eventId = ownerEvent[0].id;
       // Whoever can read the shared document's head now receives the
       // owner-change event: the folder owner and the contributor (new owner).
-      for (const who of [owner, colleague]) {
+      // The new owner also hears that their own inbox changed (DG-276 tells
+      // them; DG-339's `inbox.changed` reaches only the person it names).
+      const notice = (
+        await db.query(
+          "SELECT id FROM event_outbox WHERE sequence>$1 AND type='inbox.changed'",
+          [after],
+        )
+      ).rows;
+      assert.equal(notice.length, 1);
+      for (const [who, expected] of [
+        [owner, [[eventId, "document.changed", kept.id]]],
+        [
+          colleague,
+          [
+            [eventId, "document.changed", kept.id],
+            [notice[0].id, "inbox.changed", colleague.actor.id],
+          ],
+        ],
+      ]) {
         const items = await visible(who, after);
         assert.deepEqual(
           items.map((e) => [e.id, e.type, e.resourceId]),
-          [[eventId, "document.changed", kept.id]],
+          expected,
           who.actor.displayName,
         );
         for (const item of items) validateManagedModel("Event", item);

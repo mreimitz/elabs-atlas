@@ -1194,26 +1194,30 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
         assert.equal(rawMaterialized, true);
         assert.equal(result.record.documentId, d.id);
         assert.equal("title" in result.record, false);
-        let grew = false;
+        // DG-337: the document header is measured and fetched by one
+        // statement (`sized` in read-models.mjs), so no row can grow between
+        // a size check and the fetch. That statement itself rechecks the
+        // limit: a row grown past it returns its size and no column, and the
+        // read is refused.
+        const active = await store.read((tx) => tx.documents.get(d.id));
+        await store.transaction((tx) =>
+          tx.documents.rename({
+            documentId: d.id,
+            title: "x".repeat(2000001),
+            expectedVersion: active.version,
+            audit: audit(),
+          }),
+        );
+        const fetched = [];
+        let separateSize = false;
         await assert.rejects(
           store.read((tx) => {
             const query = tx.query;
             tx.query = async (sql, ...args) => {
               const result = await query(sql, ...args);
-              if (!grew && sql.includes("AS bytes FROM documents")) {
-                grew = true;
-                const active = await store.read((inner) =>
-                  inner.documents.get(d.id),
-                );
-                await store.transaction((inner) =>
-                  inner.documents.rename({
-                    documentId: d.id,
-                    title: "x".repeat(2000001),
-                    expectedVersion: active.version,
-                    audit: audit(),
-                  }),
-                );
-              }
+              if (sql.includes("AS bytes FROM documents")) separateSize = true;
+              if (sql.startsWith("SELECT z.batch_bytes,x.* FROM documents t "))
+                fetched.push(...result.rows);
               return result;
             };
             return tx.readModels.documents.getProjectionRecord({
@@ -1221,9 +1225,14 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
               id: d.id,
             });
           }),
-          code("not-found"),
+          code("read-budget-exceeded"),
         );
-        assert.equal(grew, true);
+        assert.equal(separateSize, false);
+        assert.equal(fetched.length, 1);
+        assert.ok(BigInt(fetched[0].batch_bytes) > 2000000n);
+        assert.ok("title" in fetched[0], Object.keys(fetched[0]).join());
+        for (const [column, value] of Object.entries(fetched[0]))
+          if (column !== "batch_bytes") assert.equal(value, null, column);
         const after = await store.read((tx) =>
           tx.readModels.revisions.getCompleteRecord({
             tenantId,

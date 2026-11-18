@@ -1035,11 +1035,15 @@ export function ReferencePickerPanel({
           ) : null}
         </div>
         {rule || iconsOnly || views.length < 2 ? null : (
+          // Eight kinds are wider than the list's two-fifths column (and a phone's sheet): the
+          // switch wraps inside its column, or its last segments (Catalog, Icons) sit under the
+          // preview pane, which takes their clicks.
           <ToggleGroup
             type="single"
             size="sm"
             variant="segmented"
-            className="self-start"
+            className="max-w-full flex-wrap self-start"
+            data-slot="reference-kind-switch"
             aria-label={t.filter}
             value={view}
             onValueChange={(value) => {

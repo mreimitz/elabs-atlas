@@ -717,7 +717,10 @@ export function StoryStudio({
                       className="flex flex-col gap-3"
                     >
                       {/* Extension tabs can outgrow the narrow panel: the list wraps
-                          to a second row, so every tab stays whole and reachable. */}
+                          to a second row, so every tab stays whole and reachable. The
+                          triggers' narrow padding keeps the four built-in tabs on one
+                          row in the 255 px list, also with the neutral pack's system
+                          font (DG-359; at px-1.5 Readiness wrapped alone). */}
                       <TabsList
                         aria-label={STUDIO_LABELS.panelTitle}
                         className="h-auto w-full flex-wrap justify-start"
@@ -727,7 +730,7 @@ export function StoryStudio({
                             key={tab.id}
                             value={tab.id}
                             data-tab={tab.id}
-                            className="flex-1 px-1.5 tabs-underline:px-1.5"
+                            className="flex-1 px-1 tabs-underline:px-1"
                           >
                             {tab.label}
                           </TabsTrigger>

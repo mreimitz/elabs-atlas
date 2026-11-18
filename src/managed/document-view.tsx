@@ -29,6 +29,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -363,6 +364,11 @@ export function ManagedDocumentPage({
     s.documentId === id ? s.status.kind : "saved",
   );
   const shownPath = useDiagram((s) => s.path);
+  // The story page's own text (a story is held as plain text, apart from the diagram store).
+  const heldTextPath = useSyncExternalStore(
+    markdownTextStore.subscribe,
+    () => markdownTextStore.get().path,
+  );
   const mode = useMode((s) => s.modes[path] ?? "view");
   useLayoutEffect(() => {
     if (storyRoute) modeActions.dropEdit(path);
@@ -1005,7 +1011,14 @@ export function ManagedDocumentPage({
     previousMode.current = mode;
   }, [mode]);
 
-  const shownHere = ready !== null && shownPath === path;
+  // A page shows its document once the shared store holds it, never a stale one. The story
+  // page holds its text in the Markdown store: a diagram scene inside it loads its drawing into
+  // the diagram store (`canvas-scene.tsx`), which must not cover the story it plays in.
+  const shownHere =
+    ready !== null &&
+    (storyRoute && document?.kind === "story"
+      ? heldTextPath === path
+      : shownPath === path);
   const storyView =
     storyRoute?.view ?? (published ? "publication-live" : "revision-live");
   useLayoutEffect(() => {

@@ -1,0 +1,25 @@
+# DG-324 fixture: a marketecture with every role its paint reads: a hero, a muted tile, a badge
+# and a caption, on the base theme (the fixed profile the theme-following canvas does not paint).
+diagram: "2"
+kind: marketecture
+theme: base
+title: Themed marketecture
+description: A hero outcome and two others on a platform band, so a theme's accent shows on the hero only.
+regions:
+  - id: outcomes
+    type: band
+    role: layer
+    title: Outcomes
+    children:
+      - { id: lead, label: Lead outcome, emphasis: hero }
+      - { id: wide, label: Wide outcome, span: 2 }
+      - { id: quiet, label: Quiet outcome, emphasis: muted }
+  - id: platform
+    type: band
+    role: foundation
+    title: Platform
+    children:
+      - { id: engine, label: Engine }
+      - { id: services, label: Services }
+      - { badge: New }
+      - { text: A caption on the platform band. }

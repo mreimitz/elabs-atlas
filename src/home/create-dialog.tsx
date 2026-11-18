@@ -550,6 +550,47 @@ export interface CreateDialogProps {
 const MAKING_SEGMENT =
   "dark:data-[state=on]:not-focus-visible:[box-shadow:inset_0_0_0_1px_var(--input)]";
 
+/**
+ * The Name field's blur handler: marks the name touched, but when a pointer press took focus off
+ * the field, only once that press has ended. Shown at once, the name's error line pushes
+ * everything below the field down under the pointer, so the press's release lands beside the
+ * control it started on (Document, Story, a kind card) and its click is lost: the first click on
+ * Document in a just-opened dialog did nothing (DG-359, `imageAssetWalk`).
+ */
+function useTouchAfterPress(setTouched: (touched: true) => void): () => void {
+  const pressing = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressing.current = true;
+    };
+    const up = () => {
+      pressing.current = false;
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  return useCallback(() => {
+    if (!pressing.current) {
+      setTouched(true);
+      return;
+    }
+    const ended = () => {
+      document.removeEventListener("pointerup", ended, true);
+      document.removeEventListener("pointercancel", ended, true);
+      // After the release's click, which the browser dispatches right after `pointerup`.
+      setTimeout(() => setTouched(true), 0);
+    };
+    document.addEventListener("pointerup", ended, true);
+    document.addEventListener("pointercancel", ended, true);
+  }, [setTouched]);
+}
+
 export function CreateDialog({
   open,
   onOpenChange,
@@ -637,6 +678,7 @@ function CreateDialogContent({
   const [description, setDescription] = useState(initial?.description ?? "");
   const link = initial?.link ?? null;
   const [touched, setTouched] = useState(false);
+  const touchAfterPress = useTouchAfterPress(setTouched);
   const [starterId, setStarterId] = useState(BLANK_STARTER);
   // Blank, Template or Example (DG-200); Template and Example list their entries below.
   const [starterGroup, setStarterGroup] = useState<StarterGroup>("blank");
@@ -763,6 +805,8 @@ function CreateDialogContent({
   );
 
   const trimmed = name.trim();
+  // Hosted Create makes documents and stories too: the "What are you making" choice beside Name.
+  const hasMaking = Boolean(documents || stories);
   const empty = trimmed === "";
   const showError = empty && touched;
   const path = target.location(role, trimmed || "Untitled", folder);
@@ -1131,76 +1175,104 @@ function CreateDialogContent({
     >
       <section
         className={cn(
-          "flex min-w-0 flex-col min-[820px]:-m-1 min-[820px]:overflow-y-auto min-[820px]:border-e min-[820px]:border-border min-[820px]:p-1 min-[820px]:pe-6",
+          "@container flex min-w-0 flex-col min-[820px]:-m-1 min-[820px]:overflow-y-auto min-[820px]:border-e min-[820px]:border-border min-[820px]:p-1 min-[820px]:pe-6",
           // A document's step has the note's two lines more to hold above the fold.
           "gap-3",
         )}
       >
-        <FieldRoot invalid={showError} required>
-          <FieldLabel>
-            {CREATE_LABELS.name}
-            <span aria-hidden="true" className="ms-0.5 text-destructive-text">
-              *
-            </span>
-          </FieldLabel>
-          <FieldControl>
-            <Input
-              id={`${ids}-name`}
-              value={name}
-              autoComplete="off"
-              onChange={(event) => {
-                setName(event.currentTarget.value);
-                setTouched(true);
-              }}
-              onBlur={() => setTouched(true)}
-            />
-          </FieldControl>
-          {showError ? (
-            <FieldError role="alert">{CREATE_LABELS.nameError}</FieldError>
+        {/*
+          Name and "What are you making" share one row once the column is wide enough (DG-359):
+          with Name above the kinds (Name first, focused on open) the stacked pair pushed the
+          seventh kind card below the column at 1456x821 (DG-200). The path line, or in its
+          place the error, spans the row: one line either way, so an empty Name's error does
+          not grow the column (and the press that blurred Name waits for `useTouchAfterPress`).
+        */}
+        <div
+          data-slot="create-name-row"
+          className={cn(
+            "grid grid-cols-1 gap-y-2",
+            hasMaking &&
+              "@min-[32rem]:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]:items-center @min-[32rem]:gap-x-4 @min-[32rem]:gap-y-1.5",
+          )}
+        >
+          <FieldRoot invalid={showError} required className="contents *:my-0">
+            <FieldLabel className="@min-[32rem]:col-start-1 @min-[32rem]:row-start-1">
+              {CREATE_LABELS.name}
+              <span aria-hidden="true" className="ms-0.5 text-destructive-text">
+                *
+              </span>
+            </FieldLabel>
+            <FieldControl>
+              <Input
+                id={`${ids}-name`}
+                value={name}
+                autoComplete="off"
+                className="@min-[32rem]:col-start-1 @min-[32rem]:row-start-2"
+                onChange={(event) => {
+                  setName(event.currentTarget.value);
+                  setTouched(true);
+                }}
+                onBlur={touchAfterPress}
+              />
+            </FieldControl>
+            {showError ? (
+              <FieldError
+                role="alert"
+                className="@min-[32rem]:col-span-full @min-[32rem]:row-start-3"
+              >
+                {CREATE_LABELS.nameError}
+              </FieldError>
+            ) : (
+              <FieldDescription className="min-w-0 @min-[32rem]:col-span-full @min-[32rem]:row-start-3">
+                {target.nameHint}{" "}
+                <code
+                  data-slot="create-path"
+                  title={path}
+                  className="inline-block max-w-full truncate rounded-sm bg-surface-muted px-1 align-bottom font-mono text-meta"
+                >
+                  {path}
+                </code>
+              </FieldDescription>
+            )}
+          </FieldRoot>
+          {hasMaking ? (
+            <>
+              <Text
+                variant="eyebrow"
+                tone="muted"
+                id={`${ids}-making`}
+                className="mt-1 @min-[32rem]:col-start-2 @min-[32rem]:row-start-1 @min-[32rem]:mt-0"
+              >
+                {CREATE_LABELS.makes}
+              </Text>
+              <ToggleGroup
+                type="single"
+                variant="segmented"
+                size="sm"
+                value={making}
+                aria-labelledby={`${ids}-making`}
+                className="justify-start @min-[32rem]:col-start-2 @min-[32rem]:row-start-2"
+                onValueChange={(value) => {
+                  if (value) selectMaking(value as "diagram" | "doc" | "story");
+                }}
+              >
+                <ToggleGroupItem value="diagram" className={MAKING_SEGMENT}>
+                  {CREATE_LABELS.makeDiagram}
+                </ToggleGroupItem>
+                {documents ? (
+                  <ToggleGroupItem value="doc" className={MAKING_SEGMENT}>
+                    {CREATE_LABELS.makeDocument}
+                  </ToggleGroupItem>
+                ) : null}
+                {stories ? (
+                  <ToggleGroupItem value="story" className={MAKING_SEGMENT}>
+                    {CREATE_LABELS.makeStory}
+                  </ToggleGroupItem>
+                ) : null}
+              </ToggleGroup>
+            </>
           ) : null}
-          <FieldDescription>
-            {target.nameHint}{" "}
-            <code
-              data-slot="create-path"
-              title={path}
-              className="inline-block max-w-full truncate rounded-sm bg-surface-muted px-1 align-bottom font-mono text-meta"
-            >
-              {path}
-            </code>
-          </FieldDescription>
-        </FieldRoot>
-        {documents || stories ? (
-          <div className="flex flex-col gap-2">
-            <Text variant="eyebrow" tone="muted" id={`${ids}-making`}>
-              {CREATE_LABELS.makes}
-            </Text>
-            <ToggleGroup
-              type="single"
-              variant="segmented"
-              size="sm"
-              value={making}
-              aria-labelledby={`${ids}-making`}
-              className="justify-start"
-              onValueChange={(value) => {
-                if (value) selectMaking(value as "diagram" | "doc" | "story");
-              }}
-            >
-              <ToggleGroupItem value="diagram" className={MAKING_SEGMENT}>
-                {CREATE_LABELS.makeDiagram}
-              </ToggleGroupItem>
-              {documents ? (
-                <ToggleGroupItem value="doc" className={MAKING_SEGMENT}>
-                  {CREATE_LABELS.makeDocument}
-                </ToggleGroupItem>
-              ) : null}
-              {stories ? (
-                <ToggleGroupItem value="story" className={MAKING_SEGMENT}>
-                  {CREATE_LABELS.makeStory}
-                </ToggleGroupItem>
-              ) : null}
-            </ToggleGroup>
-          </div>
-        ) : null}
+        </div>
         {isStory ? (
           <StoryStarterPicker
             titleEnd={keysHint}

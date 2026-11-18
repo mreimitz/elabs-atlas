@@ -349,7 +349,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
@@ -410,6 +410,8 @@ const PACK = loadOrganizationPack({ log: null });
 const LIGHT = PACK.manifest.theme.schemes.light;
 const DARK = PACK.manifest.theme.schemes.dark;
 const THEME_PREFERENCE_KEY = `${PACK.manifest.theme.storagePrefix}-theme-preference`;
+/** The theme the app last applied (`<theme.storagePrefix>-theme`, src/themes/app-theme.ts). */
+const THEME_KEY = `${PACK.manifest.theme.storagePrefix}-theme`;
 const ORGANIZATION = PACK.manifest.organization.name;
 const VENDOR = basename(PACK.manifest.catalog?.vendors?.[0] ?? "", ".yaml");
 const packYaml = (path) =>
@@ -536,6 +538,33 @@ const SLIDE_POINTER = (() => {
   };
   return { accent: rgb("accent"), contrast: rgb("ink-inverse") };
 })();
+/**
+ * The top bar's height in px (`h-header`, DG-284: the editor's toolbar row and an open panel's
+ * header take it too): the pack's `--header-size` in `--spacing` steps of 4 px (the default
+ * density), the same in both schemes.
+ */
+const PACK_HEADER_PX = (() => {
+  const schemes = JSON.parse(
+    readFileSync(join(PACK.directory, PACK.manifest.theme.tokens), "utf8"),
+  ).schemes;
+  const steps = new Set(
+    [LIGHT, DARK].map((scheme) => schemes[scheme].tokens["--header-size"]),
+  );
+  if (steps.size !== 1 || !Number(Array.from(steps)[0]))
+    throw new Error(
+      `The pack's --header-size must be one number in both schemes: ${[...steps].join(", ")}`,
+    );
+  return Number(Array.from(steps)[0]) * 4;
+})();
+/**
+ * The organization's themed marketecture sample (a hero, a muted tile, a badge and a caption on
+ * the pack's fixed theme), in the active pack's checks as the theme harness reads it
+ * (tests/pack-content.ts, `packCheckText("design/theme-marketecture.yaml")`).
+ */
+const PACK_MARKETECTURE_SAMPLE = join(
+  PACK.directory,
+  "checks/fixtures/design/theme-marketecture.yaml",
+);
 /** The pack's starter folder (`starters.folder`), and the icon set its documents' blocks draw. */
 const PACK_STARTERS = join(
   PACK.directory,
@@ -1834,6 +1863,33 @@ async function preferTheme(page, theme) {
   await page.evaluate(
     ([theme, themeKey]) => localStorage.setItem(themeKey, theme),
     [theme, THEME_PREFERENCE_KEY],
+  );
+}
+
+/**
+ * Both stored theme keys, to put back with `restoreTheme`: the person's preference and the theme
+ * the app last applied (`THEME_KEY`). Applying a theme writes the second, and with no preference
+ * stored a page opens in it (`readStored`, src/shell/theme-preference.ts): putting back only the
+ * preference after a dark pass left the next page load dark. Restoring changes no open page; a
+ * step that measures one theme also puts its page in it (`wearTheme`).
+ */
+async function keepTheme(page) {
+  return page.evaluate(
+    (keys) => keys.map((key) => localStorage.getItem(key)),
+    [THEME_PREFERENCE_KEY, THEME_KEY],
+  );
+}
+
+/** Puts back both theme keys as `keepTheme` read them; a key that was absent is removed. */
+async function restoreTheme(page, kept) {
+  await page.evaluate(
+    ([keys, values]) =>
+      keys.forEach((key, at) =>
+        values[at] === null
+          ? localStorage.removeItem(key)
+          : localStorage.setItem(key, values[at]),
+      ),
+    [[THEME_PREFERENCE_KEY, THEME_KEY], kept],
   );
 }
 
@@ -17840,10 +17896,7 @@ async function referencePopupWalk(origin, { admin, adminName }) {
     `${target.status} ${consumer.status} ${consumer.body?.code ?? ""}`,
   );
   const consumerId = consumer.body.id;
-  const keptTheme = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const keptTheme = await keepTheme(admin);
   /**
    * What the open popup shows, read in one pass. The popup scales in (zoom-in-95), so its box
    * is read once its own finite animations have ended: a box read mid-way was 476 px of 480.
@@ -18197,13 +18250,7 @@ async function referencePopupWalk(origin, { admin, adminName }) {
     await shot(admin, "reference-popup-view-usages");
   } finally {
     await admin.setViewportSize(VIEWPORT);
-    await admin.evaluate(
-      ([theme, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-      },
-      [keptTheme, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, keptTheme);
   }
 }
 
@@ -21058,7 +21105,9 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
         propertiesWindow,
         "md",
         {
-          focus: "input",
+          // DG-329 (owner decision): a document's Properties opens with its Design first, above
+          // the fields, at its top; the window itself takes focus, not a field pushed down below.
+          focus: "dialog",
           bodyRing: false,
           readOnly: true,
         },
@@ -27022,7 +27071,18 @@ async function imageAssetWalk(
     await expect(workspace).toHaveAttribute("data-mode", "edit", {
       timeout: 30000,
     });
-    await chooseSourceEditor(admin);
+    // An Image asset's Edit is its descriptor source beside the picture: the top bar offers no
+    // editor or layout choice for it (`viewChoices = !profileKind && documentKind !== "image"`
+    // in src/shell/top-bar.tsx, DG-158). The bar's Done must be drawn first, so the absence
+    // below is read from a top bar already in Edit, not from one still drawing.
+    await expect(
+      admin.locator(
+        '[data-slot="diagram-toolbar"] [data-slot="managed-document-edit"][aria-label="Done"]',
+      ),
+    ).toBeVisible({ timeout: 30000 });
+    await expect(
+      admin.locator('[data-slot="document-view-controls"] [data-editor]'),
+    ).toHaveCount(0);
     await expect(admin.locator(".monaco-editor textarea").first()).toBeAttached(
       { timeout: 60000 },
     );
@@ -27176,9 +27236,16 @@ async function imageAssetWalk(
   // DG-297 (d138acd5) and DG-298 (83c97925): Personal folders named Components and Catalog are
   // ordinary and take an image; only the Catalog area refuses one, and the dialog lists only
   // Personal and Shared with me folders.
+  // A row reads its name, then its path (`DestinationList` in src/managed/move-dialog.tsx; the
+  // promote dialog marks no folder current), so anchoring the path at the end matches the
+  // top-level folder alone, never a descendant such as `Personal / Diagrams / Archive`.
   const inPersonal = async (name) =>
     (await personalGroup
-      .locator("label", { hasText: new RegExp(`^${name}$`) })
+      .locator("label", {
+        hasText: new RegExp(
+          `Personal / ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        ),
+      })
       .count()) === 1;
   check(
     `${who}: the promote dialog offers Personal / Diagrams, and the ordinary Personal Components and Catalog folders (DG-297)`,
@@ -34150,13 +34217,35 @@ async function documentMediaWalk(origin, { admin, adminName }) {
 /** A saved document reopens in its preview: Edit opens the editor beside it, when not open yet. */
 async function openDocumentEditor(page) {
   // Stories now open on Storyline; authoring is entered deliberately through the shell Edit.
-  await expect(
-    page
-      .locator(
-        '[data-slot="markdown-document-workspace"], [data-slot="explore-mode"]',
-      )
-      .first(),
-  ).toBeVisible({ timeout: 60000 });
+  const shown = page
+    .locator(
+      '[data-slot="markdown-document-workspace"], [data-slot="explore-mode"]',
+    )
+    .first();
+  await expect(shown).toBeVisible({ timeout: 60000 });
+  // DG-359: a story opened at `#m/doc/<id>` opens in view mode (`openDoc` in
+  // src/shell/mode-store.ts), which moves on to its Storyline (`#story/…`). Navigation answers
+  // the hash change asynchronously, so the document workspace shows for a moment first: wait
+  // until the hash has stopped changing (four equal reads, 250 ms apart, with a view shown)
+  // before deciding whether Edit is still to be clicked.
+  let lastHash = null;
+  let steadyReads = 0;
+  await expect
+    .poll(
+      async () => {
+        const hash = await page.evaluate(() => location.hash);
+        steadyReads =
+          hash === lastHash && (await shown.isVisible()) ? steadyReads + 1 : 0;
+        lastHash = hash;
+        return steadyReads;
+      },
+      { timeout: 60000, intervals: [250] },
+    )
+    .toBeGreaterThanOrEqual(4);
+  if (lastHash.startsWith("#story/"))
+    await expect(page.locator('[data-slot="explore-mode"]')).toBeVisible({
+      timeout: 60000,
+    });
   if (await page.locator('[data-slot="explore-mode"]').isVisible())
     await page.locator('[data-slot="managed-document-edit"]').click();
   const workspace = page.locator('[data-slot="markdown-document-workspace"]');
@@ -34306,10 +34395,7 @@ async function whitepaperWalk(origin, { admin, adminName }) {
   const quote = `Trusted data changed how we decide ${suffix}.`;
   const band = `Learn more about governed pipelines ${suffix}.`;
   const features = [`Govern ${suffix}`, `Integrate ${suffix}`];
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -34439,13 +34525,7 @@ async function whitepaperWalk(origin, { admin, adminName }) {
     }
     await shot(admin, `whitepaper-preview-${theme}`);
   }
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   await openDocumentEditor(admin);
 
@@ -35017,10 +35097,7 @@ async function brandBlocksWalk(origin, { admin, adminName }) {
   const heroTitle = `Hero ${suffix}`;
   const heroSubtitle = `Dark subtitle ${suffix}`;
   const caption = `Owners ${suffix}`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -35373,13 +35450,7 @@ async function brandBlocksWalk(origin, { admin, adminName }) {
     },
   );
   await shot(admin, "brand-blocks-dark");
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
   // d. No page error and no server error (5xx).
@@ -35449,10 +35520,7 @@ async function blockPanelWalk(origin, { admin, adminName }) {
         "",
       ]).flat(),
     ].join("\n");
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -35869,13 +35937,7 @@ async function blockPanelWalk(origin, { admin, adminName }) {
     await shot(admin, `block-duplicated-${tag}`);
   }
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -35973,10 +36035,7 @@ async function toolbarsWalk(origin, { admin, adminName }) {
   await admin
     .context()
     .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   // The editor's choices (layout, editor, toolbar) are stored per account; kept to restore.
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
@@ -37924,21 +37983,17 @@ async function toolbarsWalk(origin, { admin, adminName }) {
   }
 
   admin.off("dialog", onDialog);
-  await admin.evaluate(
-    ([{ theme, prefs }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (
-          key.startsWith("atlas.managed.document-editor.") ||
-          key.startsWith("atlas.managed.document-preview.")
-        )
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(prefs))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((prefs) => {
+    for (const key of Object.keys(localStorage))
+      if (
+        key.startsWith("atlas.managed.document-editor.") ||
+        key.startsWith("atlas.managed.document-preview.")
+      )
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(prefs))
+      localStorage.setItem(key, value);
+  }, prefsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -38129,12 +38184,9 @@ async function craftProofWalk(origin, { admin, adminName }) {
   const serverErrorsBefore = admin.serverErrors.length;
   const stamp = randomUUID().slice(0, 6);
   // The person's own choices, put back at the end: theme preference and the paused flow.
-  const kept = await admin.evaluate(
-    (themeKey) => ({
-      theme: localStorage.getItem(themeKey),
-      paused: localStorage.getItem("atlas-flow-animation-paused"),
-    }),
-    THEME_PREFERENCE_KEY,
+  const keptTheme = await keepTheme(admin);
+  const keptPaused = await admin.evaluate(() =>
+    localStorage.getItem("atlas-flow-animation-paused"),
   );
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const slot = (name) =>
@@ -39376,16 +39428,13 @@ async function craftProofWalk(origin, { admin, adminName }) {
 
   // The person's own choices back.
   await admin.evaluate(
-    ([kept, themeKey]) => {
-      for (const [key, value] of [
-        [themeKey, kept.theme],
-        ["atlas-flow-animation-paused", kept.paused],
-      ])
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-    },
-    [kept, THEME_PREFERENCE_KEY],
+    (paused) =>
+      paused === null
+        ? localStorage.removeItem("atlas-flow-animation-paused")
+        : localStorage.setItem("atlas-flow-animation-paused", paused),
+    keptPaused,
   );
+  await restoreTheme(admin, keptTheme);
   await admin.emulateMedia({ colorScheme: "light", reducedMotion: null });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -39417,10 +39466,7 @@ async function visualRoundTripWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   // The editor's choices (layout, editor) are stored per account; kept to restore.
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
@@ -39573,18 +39619,14 @@ async function visualRoundTripWalk(origin, { admin, adminName }) {
     }
   } finally {
     await admin.setViewportSize(VIEWPORT);
-    await admin.evaluate(
-      ([{ theme, prefs }, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-        for (const key of Object.keys(localStorage))
-          if (key.startsWith("atlas.managed.document-editor."))
-            localStorage.removeItem(key);
-        for (const [key, value] of Object.entries(prefs))
-          localStorage.setItem(key, value);
-      },
-      [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-    );
+    await admin.evaluate((prefs) => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("atlas.managed.document-editor."))
+          localStorage.removeItem(key);
+      for (const [key, value] of Object.entries(prefs))
+        localStorage.setItem(key, value);
+    }, prefsBefore);
+    await restoreTheme(admin, themeBefore);
     await admin.reload({ waitUntil: "domcontentloaded" });
   }
   const fresh = admin.errors.slice(errorsBefore);
@@ -39623,10 +39665,7 @@ async function webPresentationWalk(origin, { admin, adminName }) {
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E web grid ${suffix}`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   // The preview view is stored per account; a person who never chose one gets the default.
   const viewsBefore = await admin.evaluate(() => {
     const kept = {};
@@ -39960,18 +39999,14 @@ async function webPresentationWalk(origin, { admin, adminName }) {
     },
   );
 
-  await admin.evaluate(
-    ([{ theme, views }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (key.startsWith("atlas.managed.document-preview."))
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(views))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, views: viewsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.setViewportSize(VIEWPORT);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
@@ -40104,10 +40139,7 @@ async function customerStoryWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const title = `E2E customer story ${randomUUID().slice(0, 8)}`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const viewsBefore = await admin.evaluate(() => {
     const kept = {};
     for (const key of Object.keys(localStorage))
@@ -40571,18 +40603,14 @@ async function customerStoryWalk(origin, { admin, adminName }) {
     await shot(admin, `customer-story-picture-${theme}`);
   }
 
-  await admin.evaluate(
-    ([{ theme, views }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (key.startsWith("atlas.managed.document-preview."))
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(views))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, views: viewsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.setViewportSize(VIEWPORT);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
@@ -40623,10 +40651,7 @@ async function documentNotesWalk(origin, { admin, adminName }) {
     (_, at) =>
       `The figure's caption runs on across the whole column, sentence ${at + 1} of twelve.`,
   ).join(" ");
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const viewsBefore = await admin.evaluate(() => {
     const kept = {};
     for (const key of Object.keys(localStorage))
@@ -40842,18 +40867,14 @@ async function documentNotesWalk(origin, { admin, adminName }) {
     .catch(() => {});
   await shot(admin, "notes-print-preview");
 
-  await admin.evaluate(
-    ([{ theme, views }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (key.startsWith("atlas.managed.document-preview."))
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(views))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, views: viewsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.setViewportSize(VIEWPORT);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
@@ -40887,10 +40908,7 @@ async function figureLightboxWalk(origin, { admin, adminName }) {
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E lightbox ${suffix}`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   // An earlier step can leave a stored preview view (designChangesWalk leaves "Pages"); the
   // step sets them aside so the document opens in the default Web view, and puts them back.
   const viewsBefore = await admin.evaluate(() => {
@@ -41302,18 +41320,14 @@ async function figureLightboxWalk(origin, { admin, adminName }) {
     await close();
   }
 
-  await admin.evaluate(
-    ([{ theme, views }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (key.startsWith("atlas.managed.document-preview."))
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(views))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, views: viewsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.setViewportSize(VIEWPORT);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
@@ -41348,10 +41362,7 @@ async function pictureClickWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const tag = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   // An earlier step can leave a stored preview view ("Pages"); the document opens in Web here.
   const viewsBefore = await admin.evaluate(() => {
     const kept = {};
@@ -41660,7 +41671,7 @@ async function pictureClickWalk(origin, { admin, adminName }) {
         const arrows = [...dialog.querySelectorAll("button")]
           .filter(
             (button) =>
-              /^(Previous|Next) slide$/.test(
+              /^(Previous|Next) figure$/.test(
                 button.getAttribute("aria-label") ?? "",
               ) && shown(button),
           )
@@ -41791,7 +41802,7 @@ async function pictureClickWalk(origin, { admin, adminName }) {
         ].some((span) => /^\d+ \/ \d+$/.test(span.textContent) && shown(span)),
         arrows: [...dialog.querySelectorAll("button")].some(
           (button) =>
-            /^(Previous|Next) slide$/.test(
+            /^(Previous|Next) figure$/.test(
               button.getAttribute("aria-label") ?? "",
             ) && shown(button),
         ),
@@ -41938,15 +41949,11 @@ async function pictureClickWalk(origin, { admin, adminName }) {
     await admin.keyboard.press("Escape");
     await expect(lightbox).toHaveCount(0, { timeout: 10000 });
   } finally {
-    await admin.evaluate(
-      ([{ theme, views }, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-        for (const [key, value] of Object.entries(views))
-          localStorage.setItem(key, value);
-      },
-      [{ theme: themeBefore, views: viewsBefore }, THEME_PREFERENCE_KEY],
-    );
+    await admin.evaluate((views) => {
+      for (const [key, value] of Object.entries(views))
+        localStorage.setItem(key, value);
+    }, viewsBefore);
+    await restoreTheme(admin, themeBefore);
     await admin.setViewportSize(VIEWPORT);
   }
 
@@ -41982,10 +41989,7 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E galleries ${suffix}`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -42461,13 +42465,7 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
   await shot(admin, "gallery-strip-pages");
   await admin.getByRole("radio", { name: "Web" }).click();
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.setViewportSize(VIEWPORT);
   await admin.reload({ waitUntil: "domcontentloaded" });
 
@@ -44191,8 +44189,10 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
 
 /** The reference picker's accessible name, description and search label (`reference-picker-dialog.tsx`). */
 const PICKER_TITLE = "Insert a reference";
+// The picker offers stories and projects too since 2026-11-13 (its Kind filter gained Stories and
+// Projects), and its description names every kind it offers.
 const PICKER_DESCRIPTION =
-  "Choose a diagram, a document or a catalog entry; the part is embedded where the caret is and follows its latest publication.";
+  "Choose a diagram, document, story, project, product or catalog entry to reference at the caret.";
 const PICKER_SEARCH = "Search by title, id or reference…";
 
 /** The walk's documents moved to Trash again, each one checked. */
@@ -47241,10 +47241,7 @@ async function referenceDrawingWalk(origin, { admin, adminName }) {
       Boolean(made.body?.id),
     `${diagram.status} ${diagram.body?.code ?? ""} ${made.status} ${made.body?.code ?? ""}`,
   );
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   await preferTheme(admin, DARK);
   await admin.goto(`${origin}/#m/doc/${made.body?.id}`, {
     waitUntil: "domcontentloaded",
@@ -47533,13 +47530,7 @@ async function referenceDrawingWalk(origin, { admin, adminName }) {
   );
   await admin.keyboard.press("Escape");
   await expect(settings).toBeHidden({ timeout: 30000 });
-  await admin.evaluate(
-    ([theme, themeKey]) =>
-      theme === null
-        ? localStorage.removeItem(themeKey)
-        : localStorage.setItem(themeKey, theme),
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
 
   // d. No page error and no server error (5xx).
   const fresh = admin.errors.slice(errorsBefore);
@@ -47617,10 +47608,7 @@ async function blockEditorShellWalk(origin, { admin, adminName }) {
       refused.push(`${response.status()} ${response.url()}`);
   };
   admin.on("response", onSave);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const made = [];
   /** The crop's four percent fields (Left, Top, Width, Height), in crop mode. */
   const cropFields = () => slot("crop-mode").locator('input[type="number"]');
@@ -48242,13 +48230,7 @@ async function blockEditorShellWalk(origin, { admin, adminName }) {
   } finally {
     admin.off("response", onSave);
     await admin.setViewportSize(VIEWPORT);
-    await admin.evaluate(
-      ([theme, themeKey]) =>
-        theme === null
-          ? localStorage.removeItem(themeKey)
-          : localStorage.setItem(themeKey, theme),
-      [themeBefore, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, themeBefore);
   }
   await trashMade(admin, adminName, made);
   const fresh = admin.errors.slice(errorsBefore);
@@ -48320,10 +48302,7 @@ async function chartEditorTabsWalk(origin, { admin, adminName }) {
       refused.push(`${response.status()} ${response.url()}`);
   };
   admin.on("response", onSave);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const made = [];
   try {
     for (const [theme, label] of [
@@ -48619,13 +48598,7 @@ async function chartEditorTabsWalk(origin, { admin, adminName }) {
   } finally {
     admin.off("response", onSave);
     await admin.setViewportSize(VIEWPORT);
-    await admin.evaluate(
-      ([theme, themeKey]) =>
-        theme === null
-          ? localStorage.removeItem(themeKey)
-          : localStorage.setItem(themeKey, theme),
-      [themeBefore, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, themeBefore);
   }
   await trashMade(admin, adminName, made);
   const fresh = admin.errors.slice(errorsBefore);
@@ -49398,10 +49371,7 @@ async function illustrationAssetWalk(origin, { admin, adminName }) {
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E illustration ${suffix}`;
   const intro = `The layer pile starts here ${suffix}.`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const svgText = readFileSync(
     resolve(root, ".claude/skills/atlas-illustration/fixtures/layer-pile.svg"),
     "utf8",
@@ -49648,13 +49618,7 @@ async function illustrationAssetWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "illustration-asset-story");
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
 
   // d. No page error and no server error (5xx).
@@ -49686,10 +49650,7 @@ async function solidIllustrationWalk(origin, { admin, adminName }) {
   const suffix = randomUUID().slice(0, 8);
   const title = `E2E solid illustration ${suffix}`;
   const intro = `The data warehouse starts here ${suffix}.`;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const svgText = readFileSync(
     resolve(
       root,
@@ -49842,13 +49803,7 @@ async function solidIllustrationWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "solid-illustration-dark");
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
 
   // c. No page error and no server error (5xx).
@@ -49928,10 +49883,7 @@ const ILLUSTRATION_KIND_NAMES = {
 async function illustrationKindWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -50092,13 +50044,7 @@ async function illustrationKindWalk(origin, { admin, adminName }) {
     await shot(admin, `illustration-${figure.projection}-dark`);
   }
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
 
   const fresh = admin.errors.slice(errorsBefore);
@@ -59842,10 +59788,7 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
   await admin
     .context()
     .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
       Object.keys(localStorage)
@@ -60374,21 +60317,17 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
     );
   }
 
-  await admin.evaluate(
-    ([{ theme, prefs }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (
-          key.startsWith("atlas.managed.document-editor.") ||
-          key.startsWith("atlas.managed.document-preview.")
-        )
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(prefs))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((prefs) => {
+    for (const key of Object.keys(localStorage))
+      if (
+        key.startsWith("atlas.managed.document-editor.") ||
+        key.startsWith("atlas.managed.document-preview.")
+      )
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(prefs))
+      localStorage.setItem(key, value);
+  }, prefsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -61725,6 +61664,13 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
  * Settings → Personal → Notifications; each change is what the server then reports. The bell's
  * list and the switches are photographed in light and dark.
  */
+/** That a page's newest toast (sonner's front one, `data-front`, its index 0) shows `text`. */
+const frontToastSays = async (page, text) => {
+  const front = page.locator('[data-sonner-toast][data-front="true"]');
+  await expect(front).toContainText(text, { timeout: 10000 });
+  await expect(front.getByText(text, { exact: true })).toBeVisible();
+};
+
 async function notificationsWalk(browser, origin, { ownerName }) {
   const { page: owner } = await person(browser, "notify-owner");
   await signIn(owner, origin, ownerName);
@@ -61921,10 +61867,11 @@ async function notificationsWalk(browser, origin, { ownerName }) {
     ).toBeVisible();
   });
   await dana.getByRole("menuitem", { name: "Watch", exact: true }).click();
+  // The newest toast (sonner's front one) says so: an earlier Watch's toast may still be
+  // standing in the stack with the same words, since sonner pauses a toast's timer while its page
+  // is hidden, and only the front toast is this Watch's.
   await verify(`Dana: Watch says "Watching <title>"`, () =>
-    expect(dana.getByText(`Watching ${title}`)).toBeVisible({
-      timeout: 10000,
-    }),
+    frontToastSays(dana, `Watching ${title}`),
   );
   const watched = await watchState();
   check("Dana: the server records the watch", watched === "watch", watched);
@@ -62007,9 +61954,8 @@ async function notificationsWalk(browser, origin, { ownerName }) {
       if (surface === "explorer item")
         await shot(owner, `notifications-item-menu-${label}`);
       await owner.getByRole("menuitem", { name: "Watch", exact: true }).click();
-      await expect(owner.getByText(`Watching ${title}`)).toBeVisible({
-        timeout: 10000,
-      });
+      // The tree row's Watch toast may still stand behind this one: the front toast is this one.
+      await frontToastSays(owner, `Watching ${title}`);
       const on = await ownerWatchBecomes("watch");
       check(`${who}: Watch is recorded`, on === "watch", on);
       await target.click({ button: "right" });
@@ -62503,10 +62449,7 @@ async function documentSectionEditWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
       Object.keys(localStorage)
@@ -62720,21 +62663,17 @@ async function documentSectionEditWalk(origin, { admin, adminName }) {
     (await headOf(admin, docId)).yaml === saved,
   );
 
-  await admin.evaluate(
-    ([{ theme, prefs }, themeKey]) => {
-      for (const key of Object.keys(localStorage))
-        if (
-          key.startsWith("atlas.managed.document-editor.") ||
-          key.startsWith("atlas.managed.document-preview.")
-        )
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(prefs))
-        localStorage.setItem(key, value);
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((prefs) => {
+    for (const key of Object.keys(localStorage))
+      if (
+        key.startsWith("atlas.managed.document-editor.") ||
+        key.startsWith("atlas.managed.document-preview.")
+      )
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(prefs))
+      localStorage.setItem(key, value);
+  }, prefsBefore);
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -63000,10 +62939,7 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
       Object.keys(localStorage)
@@ -63634,23 +63570,19 @@ async function documentCommentsWalk(origin, { admin, adminName }) {
     );
   }
 
-  await admin.evaluate(
-    ([{ theme, prefs }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (
-          (key.startsWith("atlas.managed.document-editor.") ||
-            key.startsWith("atlas.managed.document-preview.") ||
-            key.startsWith("atlas.comments.")) &&
-          !(key in prefs)
-        )
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(prefs))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((prefs) => {
+    for (const key of Object.keys(localStorage))
+      if (
+        (key.startsWith("atlas.managed.document-editor.") ||
+          key.startsWith("atlas.managed.document-preview.") ||
+          key.startsWith("atlas.comments.")) &&
+        !(key in prefs)
+      )
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(prefs))
+      localStorage.setItem(key, value);
+  }, prefsBefore);
+  await restoreTheme(admin, themeBefore);
   check(
     `${who}: no page error and no server error (5xx)`,
     admin.errors.length === errorsBefore &&
@@ -63674,10 +63606,7 @@ async function documentChartIdentityWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
@@ -63992,13 +63921,7 @@ async function documentChartIdentityWalk(origin, { admin, adminName }) {
     await shot(admin, `document-chart-identity-moved-${tag}`);
   }
 
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   check(
     `${who}: no page error and no server error (5xx)`,
     admin.errors.length === errorsBefore &&
@@ -64023,10 +63946,7 @@ async function documentCommentMarksEveryViewWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const prefsBefore = await admin.evaluate(() =>
     Object.fromEntries(
       Object.keys(localStorage)
@@ -64470,23 +64390,19 @@ async function documentCommentMarksEveryViewWalk(origin, { admin, adminName }) {
     );
   }
 
-  await admin.evaluate(
-    ([{ theme, prefs }, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-      for (const key of Object.keys(localStorage))
-        if (
-          (key.startsWith("atlas.managed.document-editor.") ||
-            key.startsWith("atlas.managed.document-preview.") ||
-            key.startsWith("atlas.comments.")) &&
-          !(key in prefs)
-        )
-          localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(prefs))
-        localStorage.setItem(key, value);
-    },
-    [{ theme: themeBefore, prefs: prefsBefore }, THEME_PREFERENCE_KEY],
-  );
+  await admin.evaluate((prefs) => {
+    for (const key of Object.keys(localStorage))
+      if (
+        (key.startsWith("atlas.managed.document-editor.") ||
+          key.startsWith("atlas.managed.document-preview.") ||
+          key.startsWith("atlas.comments.")) &&
+        !(key in prefs)
+      )
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(prefs))
+      localStorage.setItem(key, value);
+  }, prefsBefore);
+  await restoreTheme(admin, themeBefore);
   check(
     `${who}: no page error and no server error (5xx)`,
     admin.errors.length === errorsBefore &&
@@ -65869,10 +65785,7 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
   const suffix = randomUUID().slice(0, 8);
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   const context = admin.context();
   const outsidePage = async (route) =>
     route.fulfill({
@@ -66756,13 +66669,7 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
   if (earlier) await context.unroute(`${earlier}/**`, earlierHost);
   await admin.setViewportSize(VIEWPORT);
   await trashMade(admin, who, made);
-  await admin.evaluate(
-    ([theme, themeKey]) => {
-      if (theme === null) localStorage.removeItem(themeKey);
-      else localStorage.setItem(themeKey, theme);
-    },
-    [themeBefore, THEME_PREFERENCE_KEY],
-  );
+  await restoreTheme(admin, themeBefore);
   await admin.reload({ waitUntil: "domcontentloaded" });
   const fresh = admin.errors.slice(errorsBefore);
   check(
@@ -69111,9 +69018,11 @@ async function themedDiagramWalk(origin, { admin }) {
         schemaVersion: "2",
         dependencySelections: [],
       });
+    // The marketecture sample is the organization's (DG-351 moved it into the pack's checks,
+    // where the theme harness reads it too); it names the pack's own fixed theme.
     const marketecture = await drawing(
       `Themed marketecture ${suffix}`,
-      "tests/fixtures/design/theme-marketecture.yaml",
+      relative(root, PACK_MARKETECTURE_SAMPLE),
     );
     const illustration = await drawing(
       `Themed illustration ${suffix}`,
@@ -69199,10 +69108,7 @@ async function themedDiagramWalk(origin, { admin }) {
         ctx.fillRect(0, 0, 1, 1);
         return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
       }, value);
-    const kept = await admin.evaluate(
-      (themeKey) => localStorage.getItem(themeKey),
-      THEME_PREFERENCE_KEY,
-    );
+    const kept = await keepTheme(admin);
     const open = async (hash, selector, scheme) => {
       await admin.evaluate(
         ([value, themeKey]) => localStorage.setItem(themeKey, value),
@@ -69298,13 +69204,7 @@ async function themedDiagramWalk(origin, { admin }) {
         admin.errors.slice(errorsBefore).join(" | ").slice(0, 600),
       );
     } finally {
-      await admin.evaluate(
-        ([value, themeKey]) => {
-          if (value === null) localStorage.removeItem(themeKey);
-          else localStorage.setItem(themeKey, value);
-        },
-        [kept, THEME_PREFERENCE_KEY],
-      );
+      await restoreTheme(admin, kept);
     }
   } finally {
     await removeMade();
@@ -69771,10 +69671,7 @@ async function presentWalk(origin, { admin }) {
       (await audience.locator('[data-slot="audience-fullscreen"]').count()) ===
         0,
     );
-    const originalTheme = await audience.evaluate(
-      (themeKey) => localStorage.getItem(themeKey),
-      THEME_PREFERENCE_KEY,
-    );
+    const originalTheme = await keepTheme(audience);
     for (const theme of [LIGHT, DARK]) {
       await preferTheme(audience, theme);
       await audience.reload({ waitUntil: "domcontentloaded" });
@@ -69790,13 +69687,7 @@ async function presentWalk(origin, { admin }) {
         await shot(audience, `present-audience-clean-${theme}-${size}`);
       }
     }
-    await audience.evaluate(
-      ([theme, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-      },
-      [originalTheme, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(audience, originalTheme);
     await audience.setViewportSize(VIEWPORT);
     await audience.reload({ waitUntil: "domcontentloaded" });
     await expect(shown).toHaveAttribute(
@@ -69903,13 +69794,7 @@ async function presentWalk(origin, { admin }) {
         await shot(admin, `presenter-workspace-${theme}-${size}`);
       }
     }
-    await admin.evaluate(
-      ([theme, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-      },
-      [originalTheme, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, originalTheme);
     await admin.setViewportSize(VIEWPORT);
     await admin.reload({ waitUntil: "domcontentloaded" });
     await expect(view).toHaveAttribute("data-scene", "s-overview", {
@@ -70094,10 +69979,7 @@ A customer
     `${created.status} ${JSON.stringify(created.body?.error ?? "")}`,
   );
   if (!created.body?.id) return;
-  const originalTheme = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const originalTheme = await keepTheme(admin);
   const presenter = await admin.context().newPage();
   const writes = [];
   const onRequest = (request) => {
@@ -70483,13 +70365,7 @@ A customer
     audience?.off("request", onRequest);
     await audience?.close();
     await presenter.close();
-    await admin.evaluate(
-      ([theme, themeKey]) => {
-        if (theme === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, theme);
-      },
-      [originalTheme, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, originalTheme);
   }
 }
 
@@ -71175,6 +71051,10 @@ async function storyStudioMapWalk(origin, { admin }) {
     `empty ${empty.status}, mixed ${mixed.status} ${JSON.stringify(mixed.body).slice(0, 600)}`,
   );
   if (empty.status !== 201 || mixed.status !== 201) return;
+  // The outline check below reads the light page's fill: open the map in Light, whatever theme an
+  // earlier step left, and put the person's theme back at the end.
+  const themeBefore = await keepTheme(admin);
+  await wearTheme(admin, origin, LIGHT);
 
   await openStoryMap(admin, origin, empty.body.id);
   const first = admin.locator(
@@ -71399,6 +71279,7 @@ async function storyStudioMapWalk(origin, { admin }) {
   await toast.getByRole("button", { name: "Undo" }).click();
   await expect(node("sc-demo")).toContainText(stopBefore, { timeout: 15000 });
   check("Undo puts the live app back at the stop it left", true, stopBefore);
+  await restoreTheme(admin, themeBefore);
 }
 
 /** The story's head revision as the server holds it. */
@@ -71540,8 +71421,22 @@ async function openStudioOnPhone(page, origin, id) {
     waitUntil: "domcontentloaded",
   });
   await openDocumentEditor(page);
-  await page.locator('[data-slot="document-file-menu"]').click();
+  const fileMenu = page.locator('[data-slot="document-file-menu"]');
+  await fileMenu.click();
   await page.locator('[role="menuitemradio"][data-story-view="map"]').click();
+  // DG-359: the More menu is still closing after the choice (its trigger open, its content
+  // animating out over a page that takes no pointer); the next action waits until it has closed.
+  await expect
+    .poll(
+      async () =>
+        (await fileMenu.count()) === 0 ||
+        ((await fileMenu
+          .getAttribute("data-state", { timeout: 1000 })
+          .catch(() => null)) === "closed" &&
+          (await page.locator('[role="menu"]').count()) === 0),
+      { timeout: 15000 },
+    )
+    .toBe(true);
   await expect(
     page.locator('[data-slot="story-studio"][data-phone]'),
   ).toBeVisible({ timeout: 60000 });
@@ -73141,8 +73036,16 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
   await state("Access could not be checked", async () => {
     for (const [theme, name] of THEMES) {
       await wearTheme(admin, origin, theme);
+      // The story opens on its Storyline, which reads the same manifest URL; refuse only the
+      // studio's own access read, made once the map (and so the studio) mounts.
+      await admin.goto(`${origin}/#m/doc/${mixed}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await openDocumentEditor(admin);
       const lift = await refuse(admin, "**/api/v1/stories/*/manifest**");
-      await openMap(admin, mixed, "sc-demo");
+      await admin.locator('[data-story-view="map"]').click();
+      await expect(node("sc-demo", admin)).toBeVisible({ timeout: 60000 });
+      await admin.waitForTimeout(500);
       await openTabOn(admin, "validation");
       const note = admin.locator('[data-slot="studio-access-unchecked"]');
       await expect(note).toBeVisible({ timeout: 30000 });
@@ -75346,10 +75249,17 @@ function walkSteps(origin) {
       }),
     ),
     // Step 29 (DG-210): a mention reaches the bell, Watch and Unwatch (File, tree and explorer
-    // menus), the notification switches.
-    step(notificationsWalk, async (w) =>
-      notificationsWalk(browser, origin, { ownerName: await w.adminName() }),
-    ),
+    // menus), the notification switches. The catalog is converted first: the owner is an
+    // administrator, and on a fresh server their first Home visit starts the one-time conversion,
+    // whose publications each move every reader's event-time fence (DG-339); one landing before
+    // the stream delivers the mention's `inbox.changed` withholds it, so the bell would wait for
+    // the 60 s fallback read instead of counting the mention live.
+    step(notificationsWalk, async (w) => {
+      await w.catalogConverted();
+      return notificationsWalk(browser, origin, {
+        ownerName: await w.adminName(),
+      });
+    }),
     // Step 30 (DG-216): comment search in the palette, opening the thread; light and dark.
     step(commentSearchWalk, async (w) =>
       commentSearchWalk(browser, origin, { ownerName: await w.adminName() }),
@@ -76372,10 +76282,7 @@ async function designReviewWalk(
       .scrollIntoViewIfNeeded();
     await shot(admin, "design-review-samples-light");
     // The same report in dark and on a phone: the real app's filled state.
-    const keptTheme = await admin.evaluate(
-      (themeKey) => localStorage.getItem(themeKey),
-      THEME_PREFERENCE_KEY,
-    );
+    const keptTheme = await keepTheme(admin);
     const keptSize = admin.viewportSize();
     try {
       await admin.evaluate(
@@ -76394,13 +76301,7 @@ async function designReviewWalk(
       await shot(admin, "design-review-report-major-phone-dark");
     } finally {
       await admin.setViewportSize(keptSize);
-      await admin.evaluate(
-        ([value, themeKey]) =>
-          value === null
-            ? localStorage.removeItem(themeKey)
-            : localStorage.setItem(themeKey, value),
-        [keptTheme, THEME_PREFERENCE_KEY],
-      );
+      await restoreTheme(admin, keptTheme);
     }
     // A second proposal from the same version, overtaken when the major is approved.
     const overtakenDraft = await api(admin, "POST", "/api/v1/design-drafts", {
@@ -77189,10 +77090,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
 
   // 8. Create's Design choice and Properties as the real app draws them, in both themes: a fault
   // in the token stylesheet shows here and not in the harness.
-  const themeBefore = await admin.evaluate(
-    (themeKey) => localStorage.getItem(themeKey),
-    THEME_PREFERENCE_KEY,
-  );
+  const themeBefore = await keepTheme(admin);
   try {
     for (const [theme, name] of [
       [LIGHT, "light"],
@@ -77331,13 +77229,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
       await closeProperties();
     }
   } finally {
-    await admin.evaluate(
-      ([value, themeKey]) => {
-        if (value === null) localStorage.removeItem(themeKey);
-        else localStorage.setItem(themeKey, value);
-      },
-      [themeBefore, THEME_PREFERENCE_KEY],
-    );
+    await restoreTheme(admin, themeBefore);
     await admin.reload({ waitUntil: "domcontentloaded" });
     const removed = [];
     for (const id of seededDesigns) {
@@ -79678,7 +79570,8 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
   const commentsPanel = admin.getByRole("region", { name: "Comments" });
   /**
    * The editor's toolbar row and the open right panel's header: one band (spec geometry: both
-   * 48 px, one 1 px line under them), and nothing drawn in the pane's corner beside the panel.
+   * the top bar's height, PACK_HEADER_PX, one 1 px line under them), and nothing drawn in the
+   * pane's corner beside the panel.
    */
   const bands = (row) =>
     admin.evaluate((row) => {
@@ -79726,7 +79619,10 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
         corner,
       };
     }, row);
-  /** One band: same top and bottom (within 0.5 px), 48 px, one 1 px line, a full-height divider. */
+  /**
+   * One band: same top and bottom (within 0.5 px), the top bar's height (`h-header`: the pack's
+   * `--header-size` spacing steps, PACK_HEADER_PX), one 1 px line, a full-height divider.
+   */
   const checkBands = async (
     label,
     row = '[data-slot="editor-header"]',
@@ -79735,10 +79631,10 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
     const measured = await bands(row);
     const near = (a, b) => a !== null && b !== null && Math.abs(a - b) <= 0.5;
     check(
-      `${who} (${label}): ${toolbarName} and the panel header share one 48 px band and one line`,
+      `${who} (${label}): ${toolbarName} and the panel header share one ${PACK_HEADER_PX} px band and one line`,
       near(measured.toolbarTop, measured.headerTop) &&
         near(measured.toolbarBottom, measured.headerBottom) &&
-        near(measured.toolbarBottom - measured.toolbarTop, 48) &&
+        near(measured.toolbarBottom - measured.toolbarTop, PACK_HEADER_PX) &&
         measured.toolbarLine === "1px" &&
         measured.headerLine === "1px",
       JSON.stringify(measured),
@@ -80263,25 +80159,39 @@ async function workspaceTabStrip(
   const strip = () =>
     page.evaluate(() => {
       const row = document.querySelector('[data-slot="doc-tabs"]');
-      const list = row?.querySelector('[role="tablist"]');
-      const tabs = [
-        ...(list?.querySelectorAll('[data-slot="document-tab"]') ?? []),
-      ].map((tab) => {
-        const title = tab.querySelector('[data-slot="document-tab-title"]');
-        const text = title?.firstElementChild;
-        const close = tab.querySelector('[data-slot="document-tab-close"]');
-        const glyph = close?.querySelector("svg");
-        return {
-          title: title?.textContent?.trim() ?? "",
-          width: Math.round(tab.getBoundingClientRect().width),
-          active:
-            tab.querySelector('[role="tab"]')?.getAttribute("aria-selected") ===
-            "true",
-          truncated: text ? text.scrollWidth > text.clientWidth + 1 : false,
-          close: close ? Math.round(close.getBoundingClientRect().width) : null,
-          glyph: glyph ? Math.round(glyph.getBoundingClientRect().width) : null,
-        };
-      });
+      // The tablist owns its tabs by aria-owns, so each tab's × stays a named sibling outside
+      // it (a change in the source repository, 2026-11-13): the tabs are the ones it owns, in its order,
+      // and the room they share is the box that draws them.
+      const tablist = row?.querySelector('[role="tablist"]');
+      const list = tablist?.parentElement;
+      const owned = (tablist?.getAttribute("aria-owns") ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((id) => document.getElementById(id));
+      const tabs = owned
+        .map((tab) => tab?.closest('[data-slot="document-tab"]'))
+        .filter((tab) => tab && list?.contains(tab))
+        .map((tab) => {
+          const title = tab.querySelector('[data-slot="document-tab-title"]');
+          const text = title?.firstElementChild;
+          const close = tab.querySelector('[data-slot="document-tab-close"]');
+          const glyph = close?.querySelector("svg");
+          return {
+            title: title?.textContent?.trim() ?? "",
+            width: Math.round(tab.getBoundingClientRect().width),
+            active:
+              tab
+                .querySelector('[role="tab"]')
+                ?.getAttribute("aria-selected") === "true",
+            truncated: text ? text.scrollWidth > text.clientWidth + 1 : false,
+            close: close
+              ? Math.round(close.getBoundingClientRect().width)
+              : null,
+            glyph: glyph
+              ? Math.round(glyph.getBoundingClientRect().width)
+              : null,
+          };
+        });
       const more = row?.querySelector('[aria-label^="More open tabs"]');
       return {
         list: list ? Math.round(list.getBoundingClientRect().width) : 0,

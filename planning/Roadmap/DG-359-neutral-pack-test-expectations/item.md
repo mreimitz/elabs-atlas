@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-18T12:30:00Z"
+timestamp: "2026-11-18T18:00:00Z"
 status: "active"
-mcp: "n/a: test expectations only; adds or changes no hosted capability"
+mcp: "n/a: test expectations plus display-only fixes (Create dialog, reference picker, Story panel tabs, a story opened at a diagram scene); adds or changes no hosted capability or route"
 ---
 
 # Neutral-pack test expectations
@@ -50,7 +50,7 @@ Walk steps that now pass under the neutral pack, each run alone with `pnpm gate 
 ## Still open
 
 - `toolbarsWalk` and `craftProofWalk` fail on contrast in the light theme: the selection outline (`--primary`, the lime, 1.3:1 on white) and the text field edge (`--input`). Owner decision 2026-11-15: keep the neutral look identical to the design system's reference theme, which accepts this; the two checks stay as they are and keep failing.
-- Failing on the source repository's main too (baseline 2026-11-14, each step run alone, same reasons): `documentTemplateWalk`, `imageAssetWalk`, `pictureClickWalk`, `customerStoryWalk`, `themedDiagramWalk` (reads a fixture DG-351 moved into the pack), `referencePickerInsertWalk`, `iconBrowserWalk`, `createDialogWalk`, `notificationsWalk`, `workspaceCompositionWalk`, `storyNavigationWalk`, `storyStudioWireWalk`, `designPickerWalk`.
+- Failing on the source repository's main too (baseline 2026-11-14, each step run alone, same reasons): `documentTemplateWalk`, `imageAssetWalk`, `pictureClickWalk`, `customerStoryWalk`, `themedDiagramWalk` (reads a fixture DG-351 moved into the pack; with that fixed, a story opened at a diagram scene also stayed on "Opening the story...", fixed 2026-11-18 below), `referencePickerInsertWalk`, `iconBrowserWalk`, `createDialogWalk`, `notificationsWalk`, `workspaceCompositionWalk`, `storyNavigationWalk`, `storyStudioWireWalk`, `designPickerWalk`.
 - Database suites failing on the source repository's main too (22, same tests): left for the source repository.
 
 ## Fixed: a click on a picker row's detail text (2026-11-15)
@@ -84,3 +84,32 @@ Twelve of the 22 shared database suites pass again, each run alone (`node script
 Still open for milestone 3: `managed-identity`, `managed-catalog-conversion-race`, `managed-workflow-read-models`, `managed-document-owner`, `managed-history-routes`, `managed-copy-routes`, `managed-components`, `managed-template-versions-migration`.
 
 Prerequisite found on the way, not yet addressed: several suites (among them `managed-areas` and those using the default content compatibility) need the gitignored `.managed/content-engine.mjs`, which `scripts/test-managed-db.mjs` neither builds nor names; a fresh clone fails them until `pnpm build:managed` has run. Old-schema fixtures now need four shims (tags, design defaults, subject shape, access marks); each new runtime read of a newer column can break them the same way.
+
+## Progress (2026-11-18): walk checks and product fixes
+
+Owner decision 2026-11-18: the Story panel's four tabs fit on one row again in the default look; the walk's check stays as it is.
+
+Product fixes, each with a test that fails without it or a walk step that fails with it reverted:
+
+- The reference picker's kind switch (eight kinds) wraps inside its column; its last segments sat under the preview pane, which took their clicks (`iconBrowserWalk`, `referencePickerInsertWalk`).
+- The Create dialog fits every diagram kind at 1456x821 (Name and "What are you making" share a row once the column is 32rem wide), and the first click on a kind after Name loses focus is no longer lost (`createDialogWalk`, `imageAssetWalk`, `customerStoryWalk`).
+- The Story panel's tab triggers are narrower, so the four tabs fit on one row (5.4 px to spare).
+- A story opened at a diagram scene shows the scene: the story page decided whether to show its document from the shared diagram store, which the scene loads into, and now decides from its own Markdown text (`themedDiagramWalk`, `storyStudioWireWalk`; jsdom test `scripts/tests/story-scene-page.test.mjs`).
+
+Walk checks brought up to today's UI and the active pack: `customerStoryWalk`, `designPickerWalk`, `documentTemplateWalk`, `pictureClickWalk` (lightbox arrows by their figure labels), `imageAssetWalk` (promote rows, image Edit), `workspaceCompositionWalk` (tabs the tab list owns), `storyStudioWireWalk` (opens on the Storyline, closed More menu; the access-failure check now refuses only the studio's own manifest read, made once the map mounts, because the Storyline reads the same URL first), `themedDiagramWalk` and two other browser scripts (fixture path moved by DG-351).
+
+Test-order faults fixed in the walk:
+
+- `notificationsWalk` waits for the one-time catalog conversion before its live mention. Each conversion publication moves every reader's event-time fence (DG-339), and one landing before the mention's `inbox.changed` reaches the bell drops it, so the bell waited for its 60 s fallback read. Whether a person's own inbox events should skip that fence is an open owner question.
+- Every step that saves and restores the theme preference also saves and restores the applied theme (`<prefix>-theme`), which `readStored()` falls back to; `storyStudioMapWalk` sets Light itself before its outline-fill check (found by the fork, 2026-11-18).
+
+`storyNavigationWalk` passes without a change once the scene fix is in; its earlier 409 ("starter content was not complete within 5 minutes") did not recur. Branch `wp/DG-359-story-nav` keeps an unmerged change to the starter catalog conversion in case it does.
+
+A worktree without installed packages builds and walks without error but generates none of the classes used only inside the brand packages (`src/index.css` scans `../node_modules/@elabs-ai/*/dist`); walks there fail on layout that is fine for users. Run `pnpm install --frozen-lockfile` in every new worktree.
+
+Carry-overs, not blocking:
+
+- The story page's live follower (`src/managed/document-view.tsx`, `apply`) and `markdownBinding.get` (`src/state/use-managed-editing.ts`) still check the diagram store's path, so while a diagram scene holds it a story drops live updates; share one story-route test.
+- The Create dialog near a 32rem column and the Story panel tabs' 5.4 px spare under other fonts are untested.
+- `workspaceCompositionWalk` presses the Comments toggle twice 400 ms apart, a timing weakness.
+- `wearTheme` lives beside `storyStudioWireWalk` but now serves other steps; move it beside `preferTheme`. Theme restores at step ends are skipped when a step throws.

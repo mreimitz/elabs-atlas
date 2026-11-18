@@ -145,8 +145,9 @@ export function ChoiceCards<Id extends string>({
               <span
                 className={cn(
                   "block overflow-hidden rounded-sm border border-border bg-background p-1 text-muted-foreground",
-                  // Wide rows draw a flatter illustration, so two rows of cards fit the column.
-                  wide ? "aspect-[2/1]" : "aspect-[3/2]",
+                  // Wide rows draw a flatter illustration, so two rows of cards fit the column
+                  // under Name (5:2 since DG-359, which leaves the column some room at 1456×821).
+                  wide ? "aspect-[5/2]" : "aspect-[3/2]",
                   !available && "opacity-60",
                 )}
               >

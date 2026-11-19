@@ -147,9 +147,10 @@ test("touch chrome makes room for the 44 px close target", () => {
     active: -1,
     available: 1000,
     overflowPx: 48,
-    chromePx: 68,
+    chromePx: 66,
   });
-  assert.deepEqual([plain.widths[0], touch.widths[0]], [206, 218]);
+  // 150 px of title plus 54 px of chrome (12 px icon since GitHub issue 1), or 66 px on touch.
+  assert.deepEqual([plain.widths[0], touch.widths[0]], [204, 216]);
 });
 
 test("the phone switcher marks only the titles open more than once", () => {

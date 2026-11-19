@@ -80383,7 +80383,8 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
  * plus chrome within 144–280 px (the shown one up to 360 px) with 2 and 5 tabs; at 1280 px the
  * five shrink, none overflows; with 12 tabs tabs overflow only once none could shrink further,
  * the order stays, choosing a shown tab leaves the window where it is and a hidden one from More
- * comes back focused. Close targets are 32 px with a 16 px glyph, kept while the glyph hides;
+ * comes back focused. Close targets are 32 px with a 14 px glyph, kept while the glyph hides;
+ * tabs are 34 px tall with 12 px icons and titles (GitHub issue 1, owner 2026-11-19);
  * closing the shown tab selects and focuses its neighbour. At 390 px the shown tab and a
  * "Tabs · N" switcher: every tab in order, Home first, a check on the shown one, a location line
  * under the two same-titled ones, the chosen tab focused after. light and dark captured.
@@ -80492,6 +80493,12 @@ async function workspaceTabStrip(
             glyph: glyph
               ? Math.round(glyph.getBoundingClientRect().width)
               : null,
+            height: Math.round(tab.getBoundingClientRect().height),
+            icon: Math.round(
+              tab.querySelector('[role="tab"] svg')?.getBoundingClientRect()
+                .width ?? 0,
+            ),
+            font: getComputedStyle(tab.querySelector('[role="tab"]')).fontSize,
           };
         });
       const more = row?.querySelector('[aria-label^="More open tabs"]');
@@ -80557,11 +80564,27 @@ async function workspaceTabStrip(
     JSON.stringify(five),
   );
   check(
-    `${where} (5 tabs, 1718): every close target is 32 px with a 16 px glyph, inactive ones too (kept while the glyph hides)`,
+    `${where} (5 tabs, 1718): every close target is 32 px with a 14 px glyph, inactive ones too (kept while the glyph hides)`,
     five.tabs
       .filter((tab) => tab.title !== "Home")
-      .every((tab) => tab.close === 32 && tab.glyph === 16),
+      .every((tab) => tab.close === 32 && tab.glyph === 14),
     JSON.stringify(five.tabs),
+  );
+  // GitHub issue 1 (owner 2026-11-19, "Shorter tabs, same strip"): tabs 34 px tall at the foot
+  // of the strip, with 12 px icons and 12 px titles.
+  check(
+    `${where} (5 tabs, 1718): every tab is 34 px tall with a 12 px icon and a 12 px title`,
+    five.tabs.every(
+      (tab) => tab.height === 34 && tab.icon === 12 && tab.font === "12px",
+    ),
+    JSON.stringify(
+      five.tabs.map(({ title, height, icon, font }) => ({
+        title,
+        height,
+        icon,
+        font,
+      })),
+    ),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await settle();

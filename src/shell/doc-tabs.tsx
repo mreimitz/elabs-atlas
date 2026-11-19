@@ -366,8 +366,8 @@ export function DocTabs() {
                 }
                 className={
                   room.phone
-                    ? "group/doc-tab relative flex h-full min-w-0 flex-1 items-center"
-                    : "group/doc-tab relative flex h-full min-w-0 shrink-0 items-center"
+                    ? "group/doc-tab relative flex h-8.5 min-w-0 flex-1 items-center pointer-coarse:h-11"
+                    : "group/doc-tab relative flex h-8.5 min-w-0 shrink-0 items-center pointer-coarse:h-11"
                 }
                 onAuxClick={(event) => {
                   if (event.button !== 1 || pinned) return;
@@ -400,9 +400,11 @@ export function DocTabs() {
                       aria-keyshortcuts="Delete"
                       data-state={selected ? "active" : "inactive"}
                       tabIndex={doc.path === focusable ? 0 : -1}
-                      // DG-284: 6 px start, 14 px icon, 4 px gap and the 32 px close beside it
-                      // make the 56 px chrome `tab-widths.ts` adds to a measured title.
-                      className="h-full min-w-0 flex-1 justify-start gap-1 rounded-none ps-1.5 pe-0 text-caption"
+                      // DG-284: 6 px start, 12 px icon, 4 px gap and the 32 px close beside it
+                      // make the 54 px chrome `tab-widths.ts` adds to a measured title. Issue 1
+                      // (owner 2026-11-19): a 34 px tab at the strip's foot, meta-size title,
+                      // 12 px icons (the Button's own svg rule drew them at 16 px).
+                      className="h-full min-w-0 flex-1 justify-start gap-1 rounded-none ps-1.5 pe-0 text-meta [&_svg]:size-3"
                       onClick={() => modeActions.selectTab(doc.path)}
                       onKeyDown={(event) => onKeyDown(event, index, doc.path)}
                     >
@@ -423,7 +425,7 @@ export function DocTabs() {
                         <>
                           <CircleAlert
                             aria-hidden="true"
-                            className="size-3.5 text-destructive"
+                            className="size-3 text-destructive"
                           />
                           <span className="sr-only">{` (${TAB_LABELS.notSaved})`}</span>
                         </>
@@ -457,7 +459,7 @@ export function DocTabs() {
                   // DG-284 (RS-24 A13): a named sibling of the tab, so a pointer or screen-reader
                   // user hears which tab it closes; the keyboard closes a tab with Delete or ⌥W,
                   // so it stays out of the Tab order. RS-24 §3: a 32 px target (44 px on touch)
-                  // with a 16 px glyph, its width kept while the glyph is hidden so the title
+                  // with a 14 px glyph (issue 1), its width kept while the glyph is hidden so the title
                   // never moves.
                   <Button
                     variant="ghost"
@@ -465,7 +467,7 @@ export function DocTabs() {
                     tabIndex={-1}
                     aria-label={TAB_LABELS.close(doc.title)}
                     data-slot="document-tab-close"
-                    className="size-8 shrink-0 opacity-0 group-hover/doc-tab:opacity-100 group-focus-within/doc-tab:opacity-100 group-data-[active=true]/doc-tab:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100 [&_svg]:size-4"
+                    className="size-8 shrink-0 opacity-0 group-hover/doc-tab:opacity-100 group-focus-within/doc-tab:opacity-100 group-data-[active=true]/doc-tab:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100 [&_svg]:size-3.5"
                     onClick={() => closeTab(doc.path)}
                   >
                     <X />

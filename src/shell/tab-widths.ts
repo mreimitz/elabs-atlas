@@ -20,10 +20,13 @@ export const TAB_MAX_PX = 280;
 export const TAB_ACTIVE_MAX_PX = 360;
 export const TAB_SHRUNK_PX = 120;
 export const TAB_ACTIVE_SHRUNK_PX = 180;
-/** Icon, padding and the 32 px close target around a title (RS-24: "plus 56px"). */
-export const TAB_CHROME_PX = 56;
+/**
+ * Icon, padding and the 32 px close target around a title (RS-24: "plus 56px", with the 14 px
+ * icon; 12 px since GitHub issue 1, owner 2026-11-19).
+ */
+export const TAB_CHROME_PX = 54;
 /** The same with a 44 px touch close target. */
-export const TAB_TOUCH_CHROME_PX = 68;
+export const TAB_TOUCH_CHROME_PX = 66;
 /** Below this strip width the phone switcher replaces the strip. */
 export const TAB_PHONE_BELOW = 640;
 

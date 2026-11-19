@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design area: navigation, overview and read screens"
 description: "The Design area is in the main navigation and everyone signed in can read its overview, themes, artwork, story designs and document designs, matching the approved prototype."
 tags: ["roadmap", "DG-325"]
-timestamp: "2026-11-13T12:00:00Z"
+timestamp: "2026-11-19T12:00:00Z"
 status: "active"
 depends_on: ["DG-320", "DG-321", "DG-322"]
 effort: "M (3 days)"
@@ -25,7 +25,7 @@ H1: one place to see and curate the company look; read screens come before editi
 
 - [ ] Navigation entry, route and Explorer root
 - [ ] Overview and the four read screens with every state
-- [ ] Set as default and Open in Design from the Catalog shelf
+- [ ] Set as default; the old Catalog artwork address opens Design › Artwork (owner decision 2026-11-19 removed the Catalog shelf)
 - [ ] Screenshot set matches the prototype; design-critic PASS; reuse and accessibility checks; designAreaWalk
 
 ## Linked research
@@ -41,7 +41,7 @@ H1: one place to see and curate the company look; read screens come before editi
 **In:**
 
 - Design is one root in the ordinary navigation tree, with its sections and published entries nested there. It is not a document tab and has no fixed entry beside Reviews/Trash, secondary navigation panel or separate breadcrumb row. The existing global breadcrumb row shows Design, section and entry (owner correction 2026-11-13). The managed route remains `view: "design"`.
-- Overview and the read screens Themes, Artwork, Story designs and Document designs (concept §2.2), with every state; "Set as default" for administrators, with "New draft" moved to DG-326; the Catalog shelf's "Open in Design".
+- Overview and the read screens Themes, Artwork, Story designs and Document designs (concept §2.2), with every state; "Set as default" for administrators, with "New draft" moved to DG-326; the former Catalog artwork address opens Artwork (owner decision 2026-11-19 removed the Catalog's Document artwork shelf and folder, replacing "Open in Design").
 - Phone: full reading at 390 px.
 
 **Out:** Editing (DG-327, DG-328), review (DG-326).
@@ -52,7 +52,7 @@ DG-320, DG-321, DG-322. Every Design UI item depends on DG-322 (prototype approv
 
 ## Files to reuse
 
-`src/managed/areas.ts`, `navigation.tsx`, `nav-labels.ts`, `src/routes/use-hash.ts`, `template-preview.tsx`, `src/catalog/design-shelf.tsx`, the DG-322 prototype components.
+`src/managed/areas.ts`, `navigation.tsx`, `nav-labels.ts`, `src/routes/use-hash.ts`, `template-preview.tsx`, the DG-322 prototype components.
 
 ## Steps and checks
 
@@ -75,3 +75,7 @@ M (3 days).
 ## Owner-gated steps
 
 Owner look approval of the screenshot set, shown beside the prototype.
+
+## Log
+
+- 2026-11-19: Owner decision: document artwork shows only in Design › Artwork. The Catalog's Document artwork shelf, its sidebar folder and the Explorer's Document artwork folder are removed; the old address `#home&collection=catalog&vendor=design` opens `#m/design/artwork`. The document Insert menu and the server and MCP catalog (`vendor: "design"`) are unchanged. `src/catalog/design-shelf.tsx` is deleted (its frozen administrator controls are recoverable from git for DG-328). Walk checks retargeted: `whitepaperWalk` reads the pieces on Design › Artwork, `designChangesWalk` asserts no Catalog shelf or folder and the redirect, `designAreaWalk` follows the old address.

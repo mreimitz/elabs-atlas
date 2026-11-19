@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import { Button, Heading, SectionHeader, Text } from "@elabs-ai/components-ui";
 import { ArrowRight } from "lucide-react";
 import { useCatalogRoots } from "../catalog/catalog-service";
-import { DESIGN_VENDOR, DesignShelf } from "../catalog/design-shelf";
 import { ArchMark } from "../nodes/arch-mark";
 import { browserNavigationState } from "./browser-navigation";
 import { catalogShelves, type BrowseItem } from "./browser-model";
@@ -110,16 +109,6 @@ export function CatalogShelves({
           </section>
         );
       })}
-      {/* DG-168: the Design family, document artwork that is never a node. */}
-      <DesignShelf
-        browseHref={`#home${browserParams(
-          browserNavigationState(state, {
-            collection: "catalog",
-            folder: "",
-            vendor: DESIGN_VENDOR,
-          }),
-        )}`}
-      />
     </div>
   );
 }

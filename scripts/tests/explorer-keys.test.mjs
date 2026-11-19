@@ -345,7 +345,7 @@ test("the Public Catalog folder lists the catalog's vendors before its own folde
       ["catalog-folder", "acme"],
       ["catalog-folder", "aws"],
       ["catalog-folder", "azure"],
-      ["catalog-folder", "design"],
+      // No Document artwork folder: artwork lives only in Design (owner decision 2026-11-19).
       ["folder", sub.id],
     ],
   );

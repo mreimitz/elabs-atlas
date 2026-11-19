@@ -12,7 +12,6 @@ import {
   type IconUploadTarget,
 } from "./catalog-icon-upload-dialog";
 import { catalogService, useCatalog } from "../catalog/catalog-service";
-import { DESIGN_VENDOR } from "../catalog/design-shelf";
 import {
   useCatalogAdministrator,
   useCatalogFoldersEditable,
@@ -54,12 +53,7 @@ export function useCatalogNewItems(
   const imagesEditable = useCatalogAdministrator();
   if (!shown || !live) return [];
   const group = path !== null && roots.some((r) => r.group && r.id === path);
-  const vendor =
-    path === null || group
-      ? null
-      : path === DESIGN_VENDOR
-        ? DESIGN_VENDOR
-        : path.split("/")[0]!;
+  const vendor = path === null || group ? null : path.split("/")[0]!;
   const ids = catalogNewItemIds(
     { path, vendor },
     { folders: foldersEditable, images: imagesEditable },

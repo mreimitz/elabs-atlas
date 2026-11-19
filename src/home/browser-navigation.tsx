@@ -1,6 +1,5 @@
 /** Collection, folder and vendor navigation for the Home browser. */
 import { useCatalog, useCatalogRoots } from "../catalog/catalog-service";
-import { DESIGN_SHELF_LABELS, DESIGN_VENDOR } from "../catalog/design-shelf";
 import { Fragment } from "react";
 import {
   Breadcrumb,
@@ -182,11 +181,9 @@ function LocalBrowserBreadcrumb({ state }: { state: BrowserState }) {
       });
     destinations.push({
       label:
-        state.vendor === DESIGN_VENDOR
-          ? DESIGN_SHELF_LABELS.title
-          : (catalogRoots.find((root) => root.id === state.vendor)?.label ??
-            catalogLabels[state.vendor] ??
-            state.vendor),
+        catalogRoots.find((root) => root.id === state.vendor)?.label ??
+        catalogLabels[state.vendor] ??
+        state.vendor,
       destination: { collection: "catalog", folder: "", vendor: state.vendor },
     });
   }

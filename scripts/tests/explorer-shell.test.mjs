@@ -1200,17 +1200,6 @@ test("inside a catalog folder the path ends with its trail (Catalog / Vendor / F
   );
   assert.match(deeperCrumbs, /data-explorer-crumb="generic"[^>]*>Generic</);
   assert.match(deeperCrumbs, /aria-current="page"[^>]*>Analytics &amp; AI</);
-  // The Document artwork folder lists its pieces in the explorer (owner report 2026-10-20).
-  ui.explorerActions.enterCatalog("design");
-  const design = renderShell();
-  assert.match(
-    design.slice(
-      design.indexOf('aria-label="Folder path"'),
-      design.indexOf("</nav>", design.indexOf('aria-label="Folder path"')),
-    ),
-    /aria-current="page"[^>]*>Document artwork</,
-  );
-  assert.match(browserOf(design), /title="Swoosh"/);
   void personal;
   void team;
 });
@@ -1235,17 +1224,6 @@ test("a catalog folder chosen in the explorer's tree opens in the explorer, whic
     assert.equal(ui.explorerStore.get().open, true);
     assert.equal(ui.explorerStore.get().folderId, "catalog-folder");
     assert.equal(ui.explorerStore.get().catalogPath, "generic/analytics");
-    // The Document artwork folder too: it once set the route behind the open explorer, so a
-    // click did nothing visible (owner report 2026-10-20).
-    ui.browseCatalogTree(
-      true,
-      "catalog-folder",
-      "design",
-      () => "#home&collection=catalog&vendor=design&sort=name",
-    );
-    assert.equal(globalThis.window.location.hash, "#home");
-    assert.equal(ui.explorerStore.get().open, true);
-    assert.equal(ui.explorerStore.get().catalogPath, "design");
     // Outside the explorer the tree still opens the Home catalog page.
     ui.explorerStore.set({ open: false, catalogPath: null });
     ui.browseCatalogTree(
@@ -1382,21 +1360,6 @@ test("a catalog entry shows its own mark on its icon tile and row, and Home's ca
   // The way to its Catalog page stays.
   assert.match(
     details,
-    /data-detail-action="[^"]+"[^>]*>[\s\S]*Open on the Catalog page/,
-  );
-  // A piece of document artwork shows the Document artwork card, never the catalog entry
-  // editor, whose save refuses the reserved vendor (owner report 2026-10-20).
-  ui.explorerActions.enterCatalog("design");
-  ui.explorerStore.set({ selection: "design/streak-light" });
-  const art = renderShell();
-  const artDetails = art.slice(art.indexOf('data-slot="explorer-details"'));
-  assert.match(
-    artDetails,
-    /data-slot="design-piece-detail"[\s\S]*data-slot="design-piece" data-name="design\/streak-light"/,
-  );
-  assert.doesNotMatch(artDetails, /data-slot="entry-view"/);
-  assert.match(
-    artDetails,
     /data-detail-action="[^"]+"[^>]*>[\s\S]*Open on the Catalog page/,
   );
   ui.explorerStore.set({ selection: null, catalogPath: null, open: false });

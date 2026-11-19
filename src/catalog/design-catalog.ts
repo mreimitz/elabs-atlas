@@ -17,6 +17,12 @@ export type DecorationMarker = DecorationMarkerValues;
 
 export const DESIGN_CATALOG_TEXT: string = designText;
 
+/**
+ * The reserved catalog vendor name of the design pieces (no catalog vendor may use it). The Home
+ * browser's former Document artwork folder (`vendor=design`) now opens Design › Artwork.
+ */
+export const DESIGN_VENDOR = "design";
+
 const read = parseDesignCatalog(designText);
 
 /** The release's pieces, as `catalog/design.yaml` ships them. */

@@ -38,7 +38,6 @@ import {
 } from "@elabs-ai/components-ui";
 import { EntryContent } from "../catalog/entry-view";
 import { useCatalogEntryEditable } from "../catalog/use-catalog-editable";
-import { DESIGN_VENDOR, DesignPieceDetail } from "../catalog/design-shelf";
 import { AccessBody, useAccessLoad } from "../managed/access-dialog";
 import { AREA_LABELS, childFolders, sharedFolderLabel } from "../managed/areas";
 import { kindLabel, kindListIcon } from "../managed/asset-kinds";
@@ -1075,8 +1074,7 @@ function CatalogCard({
 /**
  * A catalog entry: the Catalog page's entry content in the panel (`EntryContent`: its mark,
  * name, kind, description, "Use in", Create component as the primary action with the rest in its
- * "…" menu, and the YAML snippets). A piece of document artwork shows the Document artwork
- * shelf's card and picture controls instead.
+ * "…" menu, and the YAML snippets).
  */
 function CatalogEntryCard({
   item,
@@ -1086,28 +1084,13 @@ function CatalogEntryCard({
   const editable = useCatalogEntryEditable(item.entry);
   return (
     <div data-detail-kind="catalog" className="flex flex-col gap-3">
-      {item.entry.vendor === DESIGN_VENDOR ? (
-        <>
-          <Heading
-            icon={null}
-            name={item.entry.label}
-            sub={
-              <Text as="span" variant="meta" tone="muted">
-                {kindLabel("catalog-entry")}
-              </Text>
-            }
-          />
-          <DesignPieceDetail name={item.entry.name} />
-        </>
-      ) : (
-        <div data-slot="entry-view" className="flex min-w-0 flex-col gap-6">
-          <EntryContent
-            entry={item.entry}
-            readOnly={!editable}
-            onDeleted={() => explorerActions.select(null)}
-          />
-        </div>
-      )}
+      <div data-slot="entry-view" className="flex min-w-0 flex-col gap-6">
+        <EntryContent
+          entry={item.entry}
+          readOnly={!editable}
+          onDeleted={() => explorerActions.select(null)}
+        />
+      </div>
       <CatalogLinks item={item} />
     </div>
   );

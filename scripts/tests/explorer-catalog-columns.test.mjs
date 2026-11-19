@@ -76,6 +76,13 @@ test("every vendor row has an entry count and its vendor's name", () => {
   assert.equal(ui.catalogRowFacts(catalog, vendorRow("azure")).entries, 0);
 });
 
+test("the Catalog lists its vendors and no Document artwork folder (owner decision 2026-11-19)", () => {
+  // Document artwork lives only in Design › Artwork; the Catalog no longer mirrors it.
+  const ids = ui.catalogVendorItems(catalog).map((item) => item.id);
+  assert.deepEqual(ids, ["acme", "aws"]);
+  assert.ok(!ids.includes("design"));
+});
+
 test("a catalog folder counts the entries at and below it; an entry has none", () => {
   const folder = {
     kind: "catalog-folder",

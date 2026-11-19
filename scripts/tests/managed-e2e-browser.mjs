@@ -4162,7 +4162,8 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
 
 /**
  * The Design family's pieces (`catalog/design.yaml`, DG-168; the slide master's artwork since
- * DG-222): its Catalog shelf and Document artwork folder show every one of them.
+ * DG-222): Design › Artwork shows every one of them (the Catalog no longer mirrors them, owner
+ * decision 2026-11-19).
  */
 const DESIGN_PIECES = Object.keys(parseYaml(releaseDesignText())).length;
 /**
@@ -34379,8 +34380,8 @@ const whitepaperPages = (page, { surface = false, note, quote, band }) =>
  * in Light and Dark. The paged view and the PDF's print surface lay it out in the
  * whitepaper design: the cover carries the design's artwork, a body page the placed
  * decoration, the band is painted over the side margins, and the note sits at the foot of the
- * page holding its call (no end list on paper). The Catalog page shows the Design family, every
- * piece drawn, and the Create dialog's blank document offers the Whitepaper template. The
+ * page holding its call (no end list on paper). Design › Artwork shows every piece drawn, and the
+ * Create dialog's blank document offers the Whitepaper template. The
  * Visual editor shows the cover's eyebrow, title and subtitle above the body (GitHub #21). No
  * page error and no server error (5xx).
  */
@@ -34743,28 +34744,24 @@ async function whitepaperWalk(origin, { admin, adminName }) {
     delete window.__e2eWhitepaper;
   });
 
-  // d. The Catalog page's Design family: every piece drawn on its page thumbnail.
+  // d. Design › Artwork: every piece drawn (artwork lives only in Design, owner decision
+  // 2026-11-19; documents place a piece through the Insert menu).
   const designPieces = await liveDesignPieces(admin);
-  await admin.goto(`${origin}/#home&collection=catalog`, {
+  await admin.goto(`${origin}/#m/design/artwork`, {
     waitUntil: "domcontentloaded",
   });
-  const shelf = admin.locator(
-    '[data-slot="catalog-shelf"][data-vendor="design"]',
-  );
+  await admin
+    .locator("[data-design-hosted][data-design-ready]")
+    .waitFor({ timeout: 60000 });
+  const artworkCards = admin.locator("li[data-artwork]");
   await verify(
-    `${who}: the Catalog page shows the Design family with all ${designPieces} pieces`,
-    async () => {
-      await expect(
-        shelf.getByRole("heading", { name: "Document artwork", exact: true }),
-      ).toBeVisible({ timeout: 60000 });
-      await expect(shelf.locator('[data-slot="design-piece"]')).toHaveCount(
-        designPieces,
-      );
-    },
+    `${who}: Design › Artwork shows all ${designPieces} pieces`,
+    () => expect(artworkCards).toHaveCount(designPieces, { timeout: 60000 }),
   );
-  await shelf.scrollIntoViewIfNeeded();
-  const pieces = await shelf.evaluate(async (section) => {
-    const images = Array.from(section.querySelectorAll("img"));
+  const drawn = await admin.evaluate(async () => {
+    const images = Array.from(
+      document.querySelectorAll("li[data-artwork] img"),
+    );
     await Promise.all(
       images.map((image) =>
         image.complete
@@ -34776,23 +34773,16 @@ async function whitepaperWalk(origin, { admin, adminName }) {
       ),
     );
     return {
+      images: images.length,
       drawn: images.filter((image) => image.naturalWidth > 0).length,
-      // The directive is the hover text of each card's insert hint (since the 2026-10-19 UX pass).
-      snippets: Array.from(
-        section.querySelectorAll('[data-slot="design-piece"] [title^="::"]'),
-      ).map((hint) => hint.getAttribute("title")),
     };
   });
   record(
-    `${who}: every Design piece's artwork loads and shows the directive that places it`,
-    pieces.drawn === designPieces &&
-      pieces.snippets.length === designPieces &&
-      pieces.snippets.every((snippet) =>
-        /^::decoration\{ref="design\/[a-z0-9-]+"/.test(snippet),
-      ),
-    JSON.stringify(pieces),
+    `${who}: every Design piece's picture loads on Design › Artwork`,
+    drawn.images === designPieces && drawn.drawn === designPieces,
+    JSON.stringify(drawn),
   );
-  await shot(admin, "catalog-design-shelf");
+  await shot(admin, "design-artwork-pieces");
 
   // e. The Create dialog's blank document offers the seeded Whitepaper template.
   const actions = await homeActions(admin, origin, adminName);
@@ -34838,9 +34828,9 @@ async function whitepaperWalk(origin, { admin, adminName }) {
  * editable (no Undo anywhere), and every write route (picture, layout, add, retire, undo)
  * refuses each of them with 409 `design-moved` and the exact message "Design changes now go
  * through Design". In a whitepaper's paged view `admin` turns on "Edit artwork" and presses a
- * design picture: nothing moves and the layer shows the same message. On the Catalog page's
- * Design family `admin` sees the pieces and no control that changes one. No page error and no
- * server error (5xx).
+ * design picture: nothing moves and the layer shows the same message. The Catalog shows no
+ * Document artwork (no shelf, no tree folder) and that folder's old address opens Design ›
+ * Artwork (owner decision 2026-11-19). No page error and no server error (5xx).
  */
 async function designChangesWalk(
   origin,
@@ -35005,33 +34995,36 @@ async function designChangesWalk(
     `${layout.status} editable=${layout.body?.editable}`,
   );
 
-  // d. The Catalog page's Design family, on a fresh load with the design read: an administrator
-  // sees the pieces and no control that changes one.
+  // d. The Catalog no longer mirrors the artwork (owner decision 2026-11-19): no shelf on its page,
+  // no folder in its tree, and the folder's old address opens Design › Artwork.
   await admin.goto(`${origin}/#home&collection=catalog`, {
     waitUntil: "domcontentloaded",
   });
-  const designRead = admin.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/catalog/design" &&
-      response.request().method() === "GET",
-    { timeout: 60000 },
+  await admin
+    .locator('[data-slot="catalog-shelves"]')
+    .waitFor({ timeout: 60000 });
+  await verify(
+    `${who}: the Catalog page has no Document artwork shelf`,
+    async () => {
+      await expect(
+        admin.locator('[data-slot="catalog-shelf"][data-vendor="design"]'),
+      ).toHaveCount(0);
+      await expect(admin.locator('[data-slot="design-piece"]')).toHaveCount(0);
+    },
   );
-  await admin.reload({ waitUntil: "domcontentloaded" });
-  await designRead;
-  const shelf = admin.locator(
-    '[data-slot="catalog-shelf"][data-vendor="design"]',
+  await verify(`${who}: the Catalog tree has no Document artwork folder`, () =>
+    expect(admin.locator('[data-slot="catalog-design-folder"]')).toHaveCount(0),
   );
-  await verify(`${who}: the Design family shows its pieces`, () =>
-    expect(shelf.locator('[data-slot="design-piece"]').first()).toBeVisible({
-      timeout: 60000,
-    }),
-  );
-  await verify(`${who}: the shelf offers no design-piece control`, async () => {
-    await expect(shelf.locator("[data-design-action]")).toHaveCount(0);
-    await expect(
-      shelf.locator('[data-slot="design-shelf-notice"]'),
-    ).toHaveCount(0);
+  await admin.goto(`${origin}/#home&collection=catalog&vendor=design`, {
+    waitUntil: "domcontentloaded",
   });
+  await verify(
+    `${who}: the old Document artwork address opens Design › Artwork`,
+    () =>
+      admin.waitForFunction(() => location.hash === "#m/design/artwork", null, {
+        timeout: 30000,
+      }),
+  );
 
   // e. No page error and no server error (5xx).
   const fresh = admin.errors.slice(errorsBefore);
@@ -78798,7 +78791,7 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
  * control. The administrator alone sees "Set as default" on a published design that is not the
  * default; using it moves the Default badge (put back through the API afterwards). Dana, named a
  * design owner of Document designs through the folder grants API, may change that section only,
- * and sees New draft there alone (the grants are put back afterwards). The Catalog's Design shelf links to Artwork. At
+ * and sees New draft there alone (the grants are put back afterwards). The Catalog's old Document artwork address opens Artwork. At
  * 390 px in Dark no surface scrolls sideways. On Corporate's roles no chip says "NaN",
  * Illustrations' token colours say "Not measured" with the reason in words on an open row, and an
  * address to one theme holds its place with the editor's skeleton and the notice's block while the
@@ -79083,14 +79076,12 @@ async function designAreaWalk(
     );
   }
 
-  // The Catalog's Design shelf opens Artwork.
-  await reader.goto(`${origin}/#catalog`);
-  const open = reader.locator('[data-slot="design-shelf-open-design"]').first();
-  await open.waitFor({ timeout: 15_000 });
-  await open.click();
+  // Artwork lives only in Design (owner decision 2026-11-19): the Catalog's former Document
+  // artwork address opens Artwork.
+  await reader.goto(`${origin}/#home&collection=catalog&vendor=design`);
   await ready(reader);
   check(
-    "designAreaWalk: Open in Design reaches Artwork",
+    "designAreaWalk: the old Catalog artwork address reaches Artwork",
     (await reader.evaluate(() => location.hash)) === "#m/design/artwork",
   );
 

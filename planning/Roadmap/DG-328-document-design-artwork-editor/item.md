@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Visual editor II: document design settings and artwork"
 description: "Design owners change a document design's family, colours, fonts, logo and art positions, and add, replace or retire artwork, all into a draft that reaches documents only after approval."
 tags: ["roadmap", "DG-328"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-11-19T12:00:00Z"
 status: "planned"
 depends_on: ["DG-323", "DG-327", "DG-322"]
 effort: "M (3 days)"
@@ -53,7 +53,7 @@ DG-323, DG-327, DG-322. Every Design UI item depends on DG-322 (prototype approv
 
 ## Files to reuse
 
-`src/managed/design-edit-layer.tsx`, `src/managed/document-export/designs/page-art.ts`, `src/catalog/design-shelf.tsx`, the DG-327 rectangle layer.
+`src/managed/design-edit-layer.tsx`, `src/managed/document-export/designs/page-art.ts`, `src/catalog/design-shelf.tsx` (deleted 2026-11-19 with the Catalog artwork shelf; recover it with `git show 753e514:src/catalog/design-shelf.tsx`), the DG-327 rectangle layer.
 
 ## Steps and checks
 

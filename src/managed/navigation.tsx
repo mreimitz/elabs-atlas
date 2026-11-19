@@ -324,8 +324,7 @@ function ManagedCatalogTree({ folderId }: { folderId: string }) {
 
 /**
  * Where a catalog tree folder (`path`) opens: in the explorer's tree, in the explorer, which stays
- * open (owner decision 2026-10-18); elsewhere on the Home catalog page (`href`). The Document artwork
- * folder (DG-178) is no exception: the explorer lists its pieces like any other catalog folder.
+ * open (owner decision 2026-10-18); elsewhere on the Home catalog page (`href`).
  */
 export function browseCatalogTree(
   inExplorer: boolean,

@@ -384,7 +384,6 @@ export function itemFacts(
 
 /** What a catalog folder is called: a vendor's own folder is a Vendor, any other a Folder. */
 export function catalogFolderKind(folder: CatalogFolderItem): string {
-  if (folder.id === "design") return EXPLORER_LABELS.designFolder;
   return isVendorRoot(folder) ? EXPLORER_LABELS.vendor : EXPLORER_LABELS.folder;
 }
 

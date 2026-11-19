@@ -110,7 +110,6 @@ export const EXPLORER_LABELS = {
   entriesCount: (count: number) =>
     `${count} ${count === 1 ? "entry" : "entries"}`,
   /** DG-178: the Design folder, the document artwork. */
-  designFolder: "Document artwork",
   catalogEntry: "Catalog entry",
   openCatalog: NAV_LABELS.openOnCatalog,
   loading: NAV_LABELS.loading,

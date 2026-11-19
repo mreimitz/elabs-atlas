@@ -1,12 +1,6 @@
 /** Shared catalog folders: disclosure and browsing use the same persistent hierarchy. */
 import { useState, type MouseEvent } from "react";
-import {
-  ChevronRight,
-  Ellipsis,
-  Folder,
-  FolderPlus,
-  Sparkles,
-} from "lucide-react";
+import { ChevronRight, Ellipsis, Folder, FolderPlus } from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,9 +20,6 @@ import {
 import { DialogShell } from "../shell/dialog-shell";
 import { naturalCompare } from "../spec/natural-order";
 import { catalogService, useCatalog } from "./catalog-service";
-import { DESIGN_SHELF_LABELS, DESIGN_VENDOR } from "./design-shelf";
-import { designPieces } from "./design-catalog";
-import { useDesignOverrides } from "./design-overrides";
 import { useCatalogFoldersEditable } from "./use-catalog-editable";
 import type { CatalogRoot } from "../../server/catalog-hierarchy.mjs";
 import type { BrowserState } from "../home/browser-state";
@@ -163,8 +154,6 @@ export function CatalogFolderTree({
 }: Props) {
   const { folders, labels, live } = useCatalog();
   const editable = useCatalogFoldersEditable();
-  // DG-178: the artwork row shows while the tenant has any current piece.
-  useDesignOverrides();
   const [parent, setParent] = useState<string | null>(null);
   // The folder whose actions menu opened the dialog; the menu is gone when the dialog closes.
   const [openedFrom, setOpenedFrom] = useState("");
@@ -275,28 +264,6 @@ export function CatalogFolderTree({
       </Collapsible>
     );
   };
-  const designRow = () => {
-    const active =
-      browsing &&
-      browser.collection === "catalog" &&
-      browser.vendor === DESIGN_VENDOR;
-    return (
-      <SidebarMenuSubItem key={DESIGN_VENDOR}>
-        <SidebarMenuSubButton asChild isActive={active} className="ps-6 pe-7">
-          <a
-            href={href("", DESIGN_VENDOR)}
-            title={DESIGN_SHELF_LABELS.title}
-            aria-current={active ? "page" : undefined}
-            data-slot="catalog-design-folder"
-            onClick={(event) => onBrowse(event, "", DESIGN_VENDOR)}
-          >
-            <Sparkles aria-hidden="true" />
-            <span>{DESIGN_SHELF_LABELS.title}</span>
-          </a>
-        </SidebarMenuSubButton>
-      </SidebarMenuSubItem>
-    );
-  };
   // A group root names no vendor: browsing it lists every vendor it holds.
   const groupRow = (root: CatalogRoot) => {
     const active =
@@ -368,8 +335,6 @@ export function CatalogFolderTree({
     <>
       <SidebarMenuSub className="me-0 pe-0">
         {roots.map((root) => (root.group ? groupRow(root) : row(root.id)))}
-        {/* DG-178: the design pieces (document artwork, never a vendor of nodes). */}
-        {designPieces().length > 0 && designRow()}
       </SidebarMenuSub>
       <NewCatalogFolderDialog
         parent={parent}

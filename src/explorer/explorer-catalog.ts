@@ -25,13 +25,8 @@ import {
   catalogService,
   type CatalogEntry,
 } from "../catalog/catalog-service";
-import { designPieces, type DesignPiece } from "../catalog/design-catalog";
+import { DESIGN_VENDOR } from "../catalog/design-catalog";
 import { rankIconMatches } from "../catalog/icon-search";
-import {
-  designPictureUrl,
-  useDesignOverrides,
-} from "../catalog/design-overrides";
-import { DESIGN_SHELF_LABELS, DESIGN_VENDOR } from "../catalog/design-shelf";
 import { browserNavigationState } from "../home/browser-navigation";
 import { DEFAULT_BROWSER_STATE, browserParams } from "../home/browser-state";
 import type { ManagedFolder } from "../managed/guards";
@@ -78,8 +73,6 @@ export function catalogFolder(
   catalog: ExplorerCatalog,
   path: string,
 ): CatalogFolderItem {
-  if (path === DESIGN_VENDOR)
-    return { id: path, name: DESIGN_SHELF_LABELS.title, vendor: DESIGN_VENDOR };
   const group = catalog.roots.find((root) => root.group && root.id === path);
   return {
     id: path,
@@ -103,48 +96,6 @@ function catalogVendors(catalog: ExplorerCatalog): Set<string> {
   );
 }
 
-/**
- * DG-178: the Design folder (the document artwork, `catalog/design.yaml`), listed after the
- * vendors as the sidebar's catalog tree lists it; its pieces are read-only entries here and are
- * changed on the Catalog page's Design shelf, which the folder and each piece open.
- */
-function designFolderItem(): ExplorerItem {
-  return {
-    kind: "catalog-folder",
-    id: DESIGN_VENDOR,
-    catalog: {
-      id: DESIGN_VENDOR,
-      name: DESIGN_SHELF_LABELS.title,
-      vendor: DESIGN_VENDOR,
-    },
-  };
-}
-
-/** A design piece as the explorer lists a catalog entry (its picture is its own file). */
-export function designCatalogEntry(piece: DesignPiece): CatalogEntry {
-  return {
-    name: piece.name,
-    folder: DESIGN_VENDOR,
-    vendor: DESIGN_VENDOR,
-    slug: piece.slug,
-    label: piece.label,
-    description: piece.description,
-    tags: [...piece.tags],
-    aliases: [...piece.aliases],
-    icon: piece.name,
-    curated: piece.curated,
-    iconPath: designPictureUrl(piece.slug),
-  };
-}
-
-export function designEntryItems(): ExplorerItem[] {
-  return designPieces().map((piece) => ({
-    kind: "catalog-entry",
-    id: piece.name,
-    entry: designCatalogEntry(piece),
-  }));
-}
-
 /** The catalog's vendors in the sidebar tree's order, a group root as the vendors it holds. */
 export function catalogVendorItems(catalog: ExplorerCatalog): ExplorerItem[] {
   return [
@@ -156,11 +107,13 @@ export function catalogVendorItems(catalog: ExplorerCatalog): ExplorerItem[] {
         ? root.vendors.map((id) => folderItem(catalog, id))
         : [folderItem(catalog, root.id)],
     ),
-    ...(designPieces().length ? [designFolderItem()] : []),
   ];
 }
 
-/** DG-202: the vendor whose entries `path` shows as icons: a vendor or one of its folders. */
+/**
+ * DG-202: the vendor whose entries `path` shows as icons: a vendor or one of its folders. The
+ * reserved design vendor is no catalog vendor (its artwork lives in Design), so it shows none.
+ */
 export function catalogIconVendor(
   catalog: ExplorerCatalog,
   path: string | null,
@@ -214,18 +167,10 @@ export function catalogRowFacts(
   if (item.kind === "catalog-entry")
     return {
       entries: null,
-      vendor:
-        item.entry.vendor === DESIGN_VENDOR
-          ? DESIGN_SHELF_LABELS.title
-          : catalogName(catalog, item.entry.vendor),
+      vendor: catalogName(catalog, item.entry.vendor),
     };
   if (item.kind !== "catalog-folder") return null;
   const { id, vendor } = item.catalog;
-  if (id === DESIGN_VENDOR)
-    return {
-      entries: designPieces().length,
-      vendor: DESIGN_SHELF_LABELS.title,
-    };
   let entries = 0;
   for (const entry of catalog.entries.values()) {
     const folder = entryFolder(entry);
@@ -270,7 +215,6 @@ export function catalogFolderItems(
   catalog: ExplorerCatalog,
   path: string,
 ): ExplorerItem[] {
-  if (path === DESIGN_VENDOR) return designEntryItems();
   const group = catalog.roots.find((root) => root.group && root.id === path);
   if (group) {
     const vendors = catalogVendors(catalog);
@@ -343,15 +287,6 @@ export function browserItems(
 export function catalogItemHref(
   item: Extract<ExplorerItem, { kind: "catalog-folder" | "catalog-entry" }>,
 ): string {
-  // DG-178: a design piece opens the Design shelf, where an administrator changes it.
-  if (item.kind === "catalog-entry" && item.entry.vendor === DESIGN_VENDOR)
-    return `#home${browserParams(
-      browserNavigationState(DEFAULT_BROWSER_STATE, {
-        collection: "catalog",
-        folder: "",
-        vendor: DESIGN_VENDOR,
-      }),
-    )}`;
   if (item.kind === "catalog-entry")
     return toHash({
       kind: "catalog",
@@ -449,8 +384,6 @@ export function useBrowserListing(
   const catalog = useExplorerCatalog(catalogShown);
   const sort = useExplorer((s) => s.sort);
   const selfId = useManagedSession()?.subject.id ?? null;
-  // DG-178: the Document artwork folder lists the tenant's current pieces.
-  const designVersion = useDesignOverrides().version;
   const items = useMemo(
     () =>
       folder
@@ -460,8 +393,7 @@ export function useBrowserListing(
             selfId,
           )
         : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-    [folder, known, docs, catalog, path, sort, selfId, designVersion],
+    [folder, known, docs, catalog, path, sort, selfId],
   );
   const trail = useMemo(() => catalogTrail(catalog, path), [catalog, path]);
   const catalogRow = useMemo(
@@ -472,8 +404,7 @@ export function useBrowserListing(
       )
         ? (item: ExplorerItem) => catalogRowFacts(catalog, item)
         : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-    [items, catalog, designVersion],
+    [items, catalog],
   );
   const iconVendor = catalogIconVendor(catalog, path);
   const catalogIcons = useMemo<CatalogIcons | undefined>(

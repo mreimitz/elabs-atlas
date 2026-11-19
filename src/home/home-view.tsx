@@ -27,7 +27,7 @@ import { activeElement, workspaceElement } from "../shell/focus";
 import { openDoc } from "../shell/mode-store";
 import { catalogService, useCatalogRoots } from "../catalog/catalog-service";
 import { refreshSearchIndex } from "../workspace/search-index";
-import { toHash, type Route } from "../routes/use-hash";
+import { navigate, toHash, type Route } from "../routes/use-hash";
 import {
   browseResults,
   useBrowserItems,
@@ -48,7 +48,7 @@ import { recentBrowseItems } from "./browser-history";
 import { BrowserResultsView, kindLabel } from "./browser-results";
 import { BrowserPreview } from "./browser-preview";
 import { CatalogShelves } from "./catalog-shelves";
-import { DESIGN_VENDOR, DesignShelf } from "../catalog/design-shelf";
+import { DESIGN_VENDOR } from "../catalog/design-catalog";
 import { HomeLanding } from "./home-landing";
 
 /** The preview and Catalog entry sheet. */
@@ -272,11 +272,17 @@ export function HomeView({ route }: { route?: Route }) {
     !state.catalogKind &&
     !state.tag &&
     !state.curated;
-  // DG-178: the Design folder (the catalog's design pieces) shows the Design shelf.
+  // The Catalog's former Document artwork folder (DG-178): artwork lives only in Design now
+  // (owner decision 2026-11-19), so its old address opens Design › Artwork.
   const designFolder =
-    !searching &&
-    state.collection === "catalog" &&
-    state.vendor === DESIGN_VENDOR;
+    state.collection === "catalog" && state.vendor === DESIGN_VENDOR;
+  useEffect(() => {
+    if (designFolder)
+      navigate(
+        { kind: "managed", view: "design", section: "artwork" },
+        { replace: true },
+      );
+  }, [designFolder]);
   const landingRecent = useMemo(
     () =>
       recentBrowseItems(items, history).map((hit) => ({ ...hit, match: null })),
@@ -408,11 +414,7 @@ export function HomeView({ route }: { route?: Route }) {
             aria-live="polite"
             aria-busy={loading}
           >
-            {designFolder ? (
-              <div className="@container">
-                <DesignShelf all />
-              </div>
-            ) : landing && !loading ? (
+            {designFolder ? null : landing && !loading ? (
               <HomeLanding
                 items={items}
                 recent={landingRecent}

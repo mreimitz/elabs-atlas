@@ -26,7 +26,6 @@ import {
   productTileSummary,
   profileTileLine,
 } from "../managed/profile/profile-facts";
-import { DESIGN_VENDOR } from "../catalog/design-shelf";
 import { ArchMark } from "../nodes/arch-mark";
 import { formatWhen, useManagedSession } from "../managed/session";
 import { useKnownFolders, useManagedNav } from "../managed/store";
@@ -113,15 +112,6 @@ export function itemGlyph(item: ExplorerItem) {
 
 export function ItemIcon({ item }: { item: ExplorerItem }) {
   // A catalog entry shows its own mark, as Home's catalog list does (owner 2026-10-18).
-  if (item.kind === "catalog-entry" && item.entry.vendor === DESIGN_VENDOR)
-    return (
-      <img
-        aria-hidden="true"
-        src={item.entry.iconPath}
-        alt=""
-        className="size-4 shrink-0 object-contain"
-      />
-    );
   if (item.kind === "catalog-entry")
     return <ArchMark aria-hidden="true" icon={item.entry.icon} size={16} />;
   if (item.kind === "folder" && item.folder.profile)
@@ -448,16 +438,7 @@ function CatalogEntryCover({
     <div data-cover="catalog" className="h-full">
       <CoverFrame compact={compact}>
         <div className="flex size-full items-center justify-center">
-          {item.entry.vendor === DESIGN_VENDOR ? (
-            // DG-178: a design piece's picture is its own file, not a catalog icon.
-            <img
-              src={item.entry.iconPath}
-              alt=""
-              className="max-h-full max-w-full object-contain"
-            />
-          ) : (
-            <ArchMark icon={item.entry.icon} size={compact ? 64 : 96} />
-          )}
+          <ArchMark icon={item.entry.icon} size={compact ? 64 : 96} />
         </div>
       </CoverFrame>
     </div>

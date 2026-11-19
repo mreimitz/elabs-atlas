@@ -442,11 +442,6 @@ body {
     display: block;
   }
 }
-/* DG-178 (owner report 2026-10-19): the Document artwork shelf is the folder's whole page, not a
-   one-row rail: every piece shows, in a compact grid of its own. */
-[data-slot="catalog-shelf"][data-vendor="design"] ul > li {
-  display: flex;
-}
 [data-slot="browser-cover"] {
   background-image: radial-gradient(
     var(--rule-strong) 0.6px,

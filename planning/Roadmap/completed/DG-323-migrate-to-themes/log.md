@@ -1,5 +1,11 @@
 # Migrate the template, artwork and document designs onto the corporate theme Update Log
 
+## 2026-11-19
+
+* **Closed on merged main (`c4e1c93`).** DB suite `hosted-design-changes` 14/14 (fold keeps a replaced and a retired piece; the four DG-178 tables refuse inserts). `pnpm gate` on main's tree green the same day (963 unit files, brand-literal scan included); walk steps `whitepaperWalk` and `designChangesWalk` green (DG-325 Catalog clean-up run). Parity: 0 differing pixels in the 11 pairs of 2026-11-08.
+* **Owner step moved (owner decision 2026-11-19, AskUserQuestion "Move it to pilot checks").** The owner's confirmation of the corporate values and the parity shots moves to DG-328's owner-gated steps (DG-123, the pilot acceptance item, is not in this repository). The whitepaper PDF export stalling on a whole document stays unverified, as logged on 2026-11-08 and 2026-11-09.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-09
 
 * **Walk steps on merged wp/story** (`3433da134`): `whitepaperWalk`, `designChangesWalk`, `templatePreviewWalk` and `storyManifestWalk` pass, 88/88 checks. Still open: owner confirmation of the corporate values and parity shots. The whole whitepaper as a PDF stalling at page 1 of 516 was seen in the parity run and is not settled by these steps.

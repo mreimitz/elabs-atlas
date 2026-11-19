@@ -8,7 +8,10 @@
   },
   "product": {
     "name": "Atlas",
-    "wording": {}
+    "wording": {
+      "shell.name": "elabs-atlas",
+      "shell.subtitle": "asset library"
+    }
   },
   "theme": {
     "schemes": {

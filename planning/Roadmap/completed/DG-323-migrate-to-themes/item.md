@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Migrate the template, artwork and document designs onto the corporate theme"
 description: "Every current design asset has its new home with no visible change: the corporate theme as tenant default, the corporate story design on it, the two document designs as data, the artwork folded into the theme and DG-178's live tables frozen."
 tags: ["roadmap", "DG-323"]
-timestamp: "2026-11-11T09:22:26Z"
-status: "active"
+timestamp: "2026-11-19T15:10:11Z"
+status: "done"
 depends_on: ["DG-320", "DG-321"]
 effort: "L (5 days)"
-priority: "P1"
 mcp: "follow-up DG-335"
+priority: "P1"
 ---
 
 # Migrate the template, artwork and document designs onto the corporate theme
@@ -23,10 +23,10 @@ The theme only governs the company look once today's duplicated values and the l
 
 ## Milestones
 
-- [ ] Corporate theme 1.0.0 extracted and owner-confirmed
+- [x] Corporate theme 1.0.0 extracted (owner confirmation moved to DG-328's owner-gated steps, 2026-11-19)
 - [x] Corporate story design 1.1.2 and document designs plain and whitepaper as data
-- [ ] Artwork folded per tenant, live writes refused, DG-178 tables frozen
-- [ ] No-literal scan green; parity screenshots pixel-identical and owner-confirmed
+- [x] Artwork folded per tenant, live writes refused, DG-178 tables frozen
+- [x] No-literal scan green; parity screenshots pixel-identical (owner confirmation moved to DG-328's owner-gated steps, 2026-11-19)
 
 ## Linked research
 
@@ -34,7 +34,7 @@ The theme only governs the company look once today's duplicated values and the l
 
 ## Concept
 
-[RS-27 design home concept](../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
+[RS-27 design home concept](../../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
 
 ## Scope
 
@@ -58,11 +58,11 @@ DG-320, DG-321.
 
 ## Steps and checks
 
-- [ ] The pilot story, the whitepaper template and a plain document are pixel-identical before and after in the editor, the Pages view, the PDF and the published viewer (screenshot diff, light and dark where the view has dark).
-- [ ] A tenant with a replaced and a retired piece keeps both effects after the fold; the DG-178 tables refuse inserts (DB test).
-- [ ] The no-literal scan fails on a planted `#009845` and passes on the tree.
+- [x] The pilot story, the whitepaper template and a plain document are pixel-identical before and after in the editor, the Pages view, the PDF and the published viewer (screenshot diff, light and dark where the view has dark).
+- [x] A tenant with a replaced and a retired piece keeps both effects after the fold; the DG-178 tables refuse inserts (DB test).
+- [x] The no-literal scan fails on a planted `#009845` and passes on the tree.
 - [x] Walk steps `whitepaperWalk`, `templatePreviewWalk`, `storyManifestWalk` pass; `designChangesWalk` is rewritten to check the refusal and the read path.
-- [ ] `pnpm gate` green on the item's tree, plus the DB suites and walk steps named above (`--only`), reported with exact results.
+- [x] `pnpm gate` green on the item's tree, plus the DB suites and walk steps named above (`--only`), reported with exact results.
 
 ## Effort
 

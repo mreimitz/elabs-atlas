@@ -13,6 +13,9 @@ const { openingModel, routeOrder } = await load(
   "src/story-player/explore/explore-model.ts",
 );
 const { ExploreOpening } = await load("src/story-player/explore/opening.tsx");
+const { routeMapModel } = await load(
+  "src/story-player/explore/route-map-model.ts",
+);
 const { createExploreSession } = await load(
   "src/story-player/explore/explore-session.ts",
 );
@@ -82,67 +85,163 @@ test("Storyline exposes every route stop and nested/off-route scene with clean l
   }
 });
 
-test("DG-360 story page: header with cover, Routes tab opens a route map, Scenes tab opens scenes alone", async () => {
+test("DG-361 story page: route chooser, Start, line map and scene cards on the chosen route", async () => {
   const opens = [],
     starts = [],
     routes = [],
     tabs = [],
+    chosen = [],
+    detours = [],
     previews = [];
   const model = openingModel(manifest, pilotInfo);
+  const map = routeMapModel(manifest, pilotInfo);
   let tab = "routes";
+  let selectedRoute = null;
   const props = () => ({
     model,
+    map,
     tab,
+    selectedRoute,
+    onSelectRoute: (id) => chosen.push(id),
     onTab: (next) => tabs.push(next),
     onStart: (id) => starts.push(id),
     onRoute: (id) => routes.push(id),
-    onScene: (key) => opens.push(key),
+    onScene: (key, routeId) => opens.push([key, routeId ?? null]),
+    onDetour: (d, routeId) => detours.push([d.connection, routeId]),
     picture: (key) => {
       previews.push(key);
       return h("span", {}, "Preview");
     },
   });
+  const click = (el) => act(async () => el.click());
   let ui = await render(props());
   try {
-    // Header: title, audience and length of the main route, and its first scene as the cover.
-    const header = ui.host.querySelector('[data-slot="story-header"]');
+    const q = (s) => ui.host.querySelector(s);
+    const qa = (s) => [...ui.host.querySelectorAll(s)];
+    // Header: title, how many routes and scenes, and the cover on the stage.
+    const header = q('[data-slot="story-header"]');
     assert.equal(header.querySelector("h1").textContent, model.title);
     assert.equal(
-      ui.host
-        .querySelector('[data-slot="explore-cover"]')
-        .getAttribute("data-scene"),
-      model.cover.key,
+      q('[data-explore="story-eyebrow"]').textContent,
+      `Story · 2 routes · ${model.scenes.length} scenes`,
     );
+    const stage = q('[data-slot="explore-cover"]');
+    assert.equal(stage.getAttribute("data-scene"), model.cover.key);
+    assert.equal(stage.getAttribute("data-stage"), "cover");
+    assert.match(stage.textContent, /Story cover/);
     assert.ok(previews.includes(model.cover.key), "the cover draws its scene");
-    // Routes tab: one card per route; a click opens that route's map, never starts playback.
+    // The chooser: one radio per route, the main route first and chosen, each with what it
+    // adds or skips against the main route.
+    const choices = qa('[data-explore="route-choice"]');
+    assert.deepEqual(
+      choices.map((c) => [c.dataset.route, c.dataset.state]),
+      [
+        ["rt-main", "checked"],
+        ["rt-tech", "unchecked"],
+      ],
+    );
+    assert.match(choices[0].textContent, /Main route/);
+    assert.match(choices[0].textContent, /9 scenes/);
     assert.equal(
-      ui.host.querySelectorAll('[data-explore="route"]').length,
-      model.routes.length,
+      choices[1].querySelector('[data-explore="route-summary"]').textContent,
+      // The governance section counts as its two scenes.
+      "For architects · Adds Architecture and Security detail, skips 7 scenes",
     );
-    assert.equal(ui.host.querySelectorAll('[data-explore="scene"]').length, 0);
-    await act(async () =>
-      ui.host
-        .querySelector('[data-explore="route"][data-route="rt-tech"]')
-        .click(),
+    assert.equal(
+      q('[role="radiogroup"]').getAttribute("aria-label"),
+      "Choose a route",
     );
-    assert.deepEqual(routes, ["rt-tech"]);
-    assert.deepEqual(starts, []);
-    await act(async () =>
-      ui.host.querySelector('[data-explore="start"]').click(),
+    // Start reads the chosen route; choosing a route starts nothing.
+    const start = q('[data-explore="start"]');
+    assert.equal(start.dataset.state, "start");
+    assert.match(start.textContent, /Start Main story/);
+    assert.match(q('[data-explore="story-length"]').textContent, /9 scenes/);
+    await click(start);
+    assert.deepEqual(starts, ["rt-main"]);
+    // The map: one lane per route, one column per scene in story order.
+    assert.equal(qa('[data-explore="map-column"]').length, map.columns.length);
+    assert.deepEqual(
+      qa('[data-explore="map-lane"]').map((l) =>
+        l.getAttribute("aria-pressed"),
+      ),
+      ["true", "false"],
     );
-    assert.deepEqual(starts, ["rt-main"], "Start reads the main route");
-    // Choosing the Scenes tab reports it (Radix tabs activate on mouse down).
+    assert.equal(
+      qa('[data-explore="map-stop"][data-route="rt-tech"]').length,
+      4,
+    );
+    // This route: the main route's scenes in reading order, each opening on that route.
+    const cards = qa('[data-explore="scene"]');
+    assert.deepEqual(
+      cards.map((c) => c.dataset.scene),
+      model.routes[0].scenes.map((s) => s.key),
+    );
+    assert.match(
+      cards[1].getAttribute("aria-label"),
+      /^Open scene 2: Platform overview\. On Main story, Technical deep dive\.$/,
+    );
+    await click(cards[1]);
+    assert.deepEqual(opens.at(-1), ["s-overview", "rt-main"]);
+    // A stop opens on its own route; a detour leaves from the chosen route.
+    await click(
+      q('[data-explore="map-stop"][data-route="rt-tech"][data-scene="s-arch"]'),
+    );
+    assert.deepEqual(opens.at(-1), ["s-arch", "rt-tech"]);
+    await click(q('[data-explore="map-detour"][data-connection="cn-arch"]'));
+    assert.deepEqual(detours, [["cn-arch", "rt-main"]]);
+    // The route's visual story map (DG-360) stays one click away.
+    await click(q('[data-explore="route"][data-route="rt-main"]'));
+    assert.deepEqual(routes, ["rt-main"]);
+    assert.deepEqual(starts, ["rt-main"]);
     await act(async () =>
-      ui.host
-        .querySelector('[data-explore="tab-scenes"]')
-        .dispatchEvent(
-          new window.MouseEvent("mousedown", { bubbles: true, button: 0 }),
-        ),
+      q('[data-explore="tab-scenes"]').dispatchEvent(
+        new window.MouseEvent("mousedown", { bubbles: true, button: 0 }),
+      ),
     );
     assert.deepEqual(tabs, ["scenes"]);
+    await click(
+      q('[data-explore="route-choice"][data-route="rt-tech"]').querySelector(
+        '[role="radio"]',
+      ),
+    );
+    assert.deepEqual(chosen, ["rt-tech"]);
+    assert.deepEqual(starts, ["rt-main"], "choosing never starts playback");
+    assert.equal(
+      q('[data-explore="map-lane"][aria-pressed="true"]').dataset.route,
+      "rt-tech",
+      "the page follows the choice before the host answers",
+    );
   } finally {
     await ui.close();
   }
+  // The technical route chosen: Start, the lanes and the cards follow it.
+  selectedRoute = "rt-tech";
+  ui = await render(props());
+  try {
+    const q = (s) => ui.host.querySelector(s);
+    const start = q('[data-explore="start"]');
+    assert.equal(start.dataset.route, "rt-tech");
+    assert.match(start.textContent, /Start Technical deep dive/);
+    assert.match(q('[data-explore="story-length"]').textContent, /architects/);
+    assert.equal(
+      q('[data-explore="map-lane"][aria-pressed="true"]').dataset.route,
+      "rt-tech",
+    );
+    assert.equal(
+      q('[data-explore="map-line"][data-state="chosen"]').dataset.route,
+      "rt-tech",
+    );
+    assert.deepEqual(
+      [...ui.host.querySelectorAll('[data-explore="scene"]')].map(
+        (c) => c.dataset.scene,
+      ),
+      ["s-overview", "s-arch", "s-security", "s-next"],
+    );
+  } finally {
+    await ui.close();
+  }
+  // All scenes: every scene; one on the chosen route opens on it, any other opens alone.
+  selectedRoute = null;
   tab = "scenes";
   ui = await render(props());
   try {
@@ -151,14 +250,12 @@ test("DG-360 story page: header with cover, Routes tab opens a route map, Scenes
       manifest.scenes.length,
       "every scene, on or off a route",
     );
-    assert.equal(
-      ui.host.querySelectorAll('[data-slot="storyline-branches"]').length,
-      0,
-      "no route branches on the story page",
-    );
-    const fifth = ui.host.querySelectorAll('[data-explore="scene"]')[4];
-    await act(async () => fifth.click());
-    assert.deepEqual(opens, [model.scenes[4].key]);
+    const card = (key) =>
+      ui.host.querySelector(`[data-explore="scene"][data-scene="${key}"]`);
+    await click(card("s-appendix"));
+    assert.deepEqual(opens.at(-1), ["s-appendix", null]);
+    await click(card("s-demo"));
+    assert.deepEqual(opens.at(-1), ["s-demo", "rt-main"]);
     for (const scene of manifest.scenes.filter(
       (scene) => scene.status !== "ok",
     )) {
@@ -166,11 +263,123 @@ test("DG-360 story page: header with cover, Routes tab opens a route map, Scenes
         !previews.includes(scene.id),
         "unreadable scenes never request previews",
       );
-      const card = ui.host.querySelector(
+      const shown = ui.host.querySelector(
         `[data-slot="storyline-scene"][data-scene="${scene.id}"]`,
       );
-      assert.ok(card.textContent.includes("Content unavailable"));
+      assert.ok(shown.textContent.includes("Content unavailable"));
     }
+  } finally {
+    await ui.close();
+  }
+});
+
+test("DG-361 Continue: a route read part way resumes where the reader left off, in this tab only", async () => {
+  const opens = [],
+    starts = [];
+  const model = openingModel(manifest, pilotInfo);
+  const map = routeMapModel(manifest, pilotInfo);
+  const props = (resumeAt, visited) => ({
+    model,
+    map,
+    resumeAt,
+    visited,
+    onStart: (id) => starts.push(id),
+    onRoute() {},
+    onScene: (key, routeId) => opens.push([key, routeId ?? null]),
+  });
+  let ui = await render(
+    props(
+      new Map([["rt-main", "s-demo"]]),
+      new Set(["s-open", "s-overview", "s-demo"]),
+    ),
+  );
+  try {
+    const q = (s) => ui.host.querySelector(s);
+    const start = q('[data-explore="start"]');
+    assert.equal(start.dataset.state, "continue");
+    assert.match(start.textContent, /Continue Main story/);
+    assert.match(
+      q('[data-explore="story-length"]').textContent,
+      /3 of 9 scenes seen/,
+    );
+    const stage = q('[data-slot="explore-cover"]');
+    assert.equal(stage.dataset.scene, "s-demo");
+    assert.equal(stage.dataset.stage, "resume");
+    assert.match(stage.textContent, /Where you left off/);
+    const here = q('[data-explore="map-stop"][data-here]');
+    assert.equal(here.dataset.scene, "s-demo");
+    assert.match(here.getAttribute("aria-label"), /where you left off/);
+    assert.ok(
+      q(
+        '[data-explore="map-stop"][data-route="rt-main"][data-scene="s-open"]',
+      ).hasAttribute("data-visited"),
+    );
+    await act(async () => start.click());
+    assert.deepEqual(opens, [["s-demo", "rt-main"]]);
+    assert.deepEqual(starts, []);
+  } finally {
+    await ui.close();
+  }
+  // At the route's last scene there is nothing to continue: Start again.
+  ui = await render(props(new Map([["rt-main", "s-next"]]), new Set()));
+  try {
+    assert.equal(
+      ui.host.querySelector('[data-explore="start"]').dataset.state,
+      "start",
+    );
+  } finally {
+    await ui.close();
+  }
+});
+
+test("DG-361 the line map is one Tab stop; arrows move between stops, lanes and columns", async () => {
+  const model = openingModel(manifest, pilotInfo);
+  const map = routeMapModel(manifest, pilotInfo);
+  const ui = await render({
+    model,
+    map,
+    onStart() {},
+    onRoute() {},
+    onScene() {},
+  });
+  try {
+    const scroller = ui.host.querySelector('[data-explore="route-line-map"]');
+    const tabbable = [...scroller.querySelectorAll("[data-map-item]")].filter(
+      (el) => el.tabIndex === 0,
+    );
+    assert.equal(tabbable.length, 1, "one Tab stop for the whole map");
+    assert.equal(tabbable[0].dataset.scene, "s-open");
+    const key = (k) =>
+      act(async () =>
+        document.activeElement.dispatchEvent(
+          new window.KeyboardEvent("keydown", { key: k, bubbles: true }),
+        ),
+      );
+    await act(async () => tabbable[0].focus());
+    assert.equal(
+      ui.host.querySelector('[data-slot="explore-cover"]').dataset.scene,
+      "s-open",
+    );
+    await key("ArrowRight");
+    assert.equal(document.activeElement.dataset.scene, "s-overview");
+    assert.equal(
+      ui.host.querySelector('[data-slot="explore-cover"]').dataset.stage,
+      "preview",
+      "a focused stop shows on the stage",
+    );
+    await key("ArrowDown");
+    assert.equal(document.activeElement.dataset.route, "rt-tech");
+    assert.equal(document.activeElement.dataset.scene, "s-overview");
+    await key("End");
+    assert.equal(document.activeElement.dataset.scene, "s-next");
+    await key("Home");
+    assert.equal(document.activeElement.dataset.explore, "map-lane");
+    assert.equal(
+      [...scroller.querySelectorAll("[data-map-item]")].filter(
+        (el) => el.tabIndex === 0,
+      ).length,
+      1,
+    );
   } finally {
     await ui.close();
   }
@@ -190,6 +399,7 @@ test("preview work stays deferred until a card approaches the viewport", async (
   };
   const ui = await render({
     model: openingModel(manifest),
+    map: routeMapModel(manifest),
     onStart() {},
     onSection() {},
     picture: (key) => {
@@ -470,5 +680,46 @@ test("DG-360 a scene opened from the Scenes tab stands alone: no route steps, Ba
     assert.equal(reopened.snapshot().alone, true, "refresh keeps it alone");
   } finally {
     reopened.dispose();
+  }
+});
+
+test("DG-361 the session keeps, per route, where the reader left off; a scene read alone moves nothing", async () => {
+  const session = createExploreSession({
+    manifest,
+    persist: false,
+    hash: `#story/${manifest.story}`,
+    adapterFor: adapter,
+  });
+  const stage = document.createElement("div");
+  document.body.append(stage);
+  session.attachStage(stage);
+  try {
+    assert.equal(session.snapshot().resumeAt.size, 0);
+    await session.start("rt-main");
+    await session.run({ op: "continue" });
+    const left = session.snapshot().state.node;
+    session.openOpening();
+    await session.idle();
+    assert.deepEqual([...session.snapshot().resumeAt], [["rt-main", left]]);
+    await session.start("rt-tech");
+    session.openOpening();
+    await session.idle();
+    assert.deepEqual(
+      [...session.snapshot().resumeAt],
+      [
+        ["rt-main", left],
+        ["rt-tech", "s-overview"],
+      ],
+    );
+    assert.equal(session.snapshot().selectedRoute, "rt-tech");
+    await session.enterAlone("s-appendix");
+    session.openOpening();
+    await session.idle();
+    assert.equal(session.snapshot().resumeAt.get("rt-main"), left);
+    assert.equal(session.snapshot().resumeAt.get("rt-tech"), "s-overview");
+    assert.equal(session.snapshot().selectedRoute, "rt-tech");
+  } finally {
+    session.dispose();
+    stage.remove();
   }
 });

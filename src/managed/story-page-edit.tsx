@@ -16,6 +16,7 @@ import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import { storyEditorActions } from "../story-editor/store";
 import type { StoryTemplateState } from "../story-editor/template-load";
 import { openingModel } from "../story-player/explore/explore-model";
+import { routeMapModel } from "../story-player/explore/route-map-model";
 import {
   ExploreOpening,
   type ScenePicture,
@@ -231,9 +232,8 @@ export function StoryPageEditor({
       ),
     [storyId, title, studio, headManifest],
   );
-  const model = useMemo(
-    () =>
-      openingModel(manifest, {
+  const info = useMemo(
+    () => ({
         ...(description ? { promise: description } : {}),
         ...(cover ? { cover } : {}),
         routes: Object.fromEntries(
@@ -244,8 +244,11 @@ export function StoryPageEditor({
           ),
         ),
       }),
-    [manifest, description, cover, studio],
+    [description, cover, studio],
   );
+  const model = useMemo(() => openingModel(manifest, info), [manifest, info]);
+  // DG-361: every route as a line over shared columns, as the reader sees it.
+  const lines = useMemo(() => routeMapModel(manifest, info), [manifest, info]);
 
   // Pictures: slides and figures drawn live from this text, else the head's thumbnail.
   const liveSlides = useLiveSlides(text, template);
@@ -429,6 +432,7 @@ export function StoryPageEditor({
   return (
     <ExploreOpening
       model={model}
+      map={lines}
       picture={picture}
       edit={edit}
       onStart={openMap}

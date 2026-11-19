@@ -207,6 +207,7 @@
 * [Tags on every asset](DG-319-tags-on-every-asset/) - Browse tags on every asset.
 * [Theme resolution, light and dark, versions across content](DG-321-theme-resolution-versions/) - Browse theme resolution, light and dark, versions across content.
 * [Design area high-fidelity prototype](DG-322-design-area-prototype/) - Browse design area high-fidelity prototype.
+* [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
 * [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
 * [MCP parity workflow](DG-330-mcp-parity-workflow/) - Browse mcp parity workflow.
 * [MCP finding and reference resolution](DG-331-mcp-find-and-references/) - Browse mcp finding and reference resolution.

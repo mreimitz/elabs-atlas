@@ -31,3 +31,4 @@
 * [Hosted read path: authorization, read budgets, freshness and page loading, validated against best practice](RS-28-hosted-read-path-concept/) - Browse hosted read path: authorization, read budgets, freshness and page loading, validated against best practice.
 * [Hosted MCP review and parity workflow](RS-29-hosted-mcp-review/) - Browse hosted mcp review and parity workflow.
 * [Open-source split: neutral core and organization pack](RS-30-open-source-split/) - Browse open-source split: neutral core and organization pack.
+* [Showing outside websites that refuse to be embedded](RS-31-outside-pages-that-refuse-embedding/) - Browse showing outside websites that refuse to be embedded.

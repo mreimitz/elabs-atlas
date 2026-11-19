@@ -1,9 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="Atlas">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Atlas">
+  <!-- The default favicon of the elabs components design system (its brand-favicon.svg), the
+       small-size variant of the mark in mark.svg: at 16px the hatch, register dots and stray
+       strokes fuse into a blob, so only the circle over the square is kept and the square's
+       fill is stronger. The circle and square coordinates match mark.svg exactly.
+
+       A browser tab renders this file outside the app, so it cannot read the theme tokens:
+       the two inks are literals (foreground and primary). Only the ink follows the browser's
+       colour scheme. Stroke and fill are separate classes on purpose: a CSS rule beats a
+       presentation attribute, so one rule setting both would paint the circle solid.
+       An XML comment may not contain a double hyphen; one makes the tab icon blank. -->
   <style>
-    .ring { stroke: #3f3f46; }
-    .a { stroke: #2563eb; }
-    @media (prefers-color-scheme: dark) { .ring { stroke: #ffffff; } .a { stroke: #60a5fa; } }
+    .ink-stroke { stroke: #404040; }
+    .plane { fill: #D0E268; stroke: #D0E268; }
+    @media (prefers-color-scheme: dark) {
+      .ink-stroke { stroke: #F1F2F4; }
+    }
   </style>
-  <circle class="ring" cx="16" cy="16" r="13" stroke-width="2.5"/>
-  <path class="a" d="M10 22.5 16 9l6 13.5M12.6 17.5h6.8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="plane" x="5.5" y="21.5" width="37" height="37" fill-opacity="0.6" stroke-width="2.2" stroke-dasharray="4.5 4.5" stroke-linecap="square" />
+  <circle class="ink-stroke" cx="42" cy="23" r="19.5" fill="none" stroke-width="2.4" />
 </svg>

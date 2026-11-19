@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Design home — concept"
 description: "Research output of RS-27, revised for H6 to H10: themes are the brand basics (the shipped code theme as base 1.0.0, stored themes as reviewed overrides plus an Atlas extension for logos, artwork, slide, document, diagram and illustration roles); one Design area with named design owners; draft, review and publish for themes, story designs and document designs (artwork included, replacing DG-178's live edit); every story, document, diagram and illustration reads its theme; the visual design editor; a binding UI and UX quality bar with a high-fidelity prototype gate; migration; options; ten ordered items (DG-320 to DG-329) and the owner's remaining questions."
 tags: ["research", "RS-27", "concept"]
-timestamp: "2026-11-11T08:48:44Z"
+timestamp: "2026-11-19T15:10:11Z"
 status: "final"
 ---
 
@@ -415,7 +415,7 @@ then DG-326 and DG-329; then DG-327; then DG-328. Every UI item depends on DG-32
 | A | [DG-320](../../../Roadmap/DG-320-design-theme-seams/item.md) | Theme and design seams: schemas, kinds, slots, migrations, routes | DG-228 | M | No |
 | B | [DG-321](../../../Roadmap/completed/DG-321-theme-resolution-versions/item.md) | Theme resolution, light and dark, versions across content | DG-320, DG-228 | M | No |
 | P | [DG-322](../../../Roadmap/completed/DG-322-design-area-prototype/item.md) | Design area high-fidelity prototype | — | M | Yes (owner and design critic approve) |
-| C | [DG-323](../../../Roadmap/DG-323-migrate-to-themes/item.md) | Migrate the template, artwork and document designs onto the corporate theme | DG-320, DG-321 | L | Yes (values, parity) |
+| C | [DG-323](../../../Roadmap/completed/DG-323-migrate-to-themes/item.md) | Migrate the template, artwork and document designs onto the corporate theme | DG-320, DG-321 | L | Yes (values, parity) |
 | D | [DG-324](../../../Roadmap/DG-324-diagrams-illustrations-read-theme/item.md) | Diagrams and illustrations read their theme | DG-321, DG-323 | M | Yes (parity shots) |
 | E | [DG-325](../../../Roadmap/DG-325-design-area-screens/item.md) | Design area: navigation, overview and read screens | DG-320, DG-321, DG-322 | M | Yes (design review) |
 | F | [DG-326](../../../Roadmap/DG-326-design-review-impact/item.md) | Drafts, review and impact report for themes and designs | DG-321, DG-325, DG-322, DG-228 | M | Yes (design review) |

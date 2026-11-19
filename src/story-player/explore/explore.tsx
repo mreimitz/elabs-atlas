@@ -26,7 +26,13 @@ import {
   type ExploreSession,
   type ExploreSessionOptions,
 } from "./explore-session";
-import { mapModel, openingModel, type ExploreStoryInfo } from "./explore-model";
+import {
+  entryKey,
+  mapModel,
+  openingModel,
+  type ExploreStoryInfo,
+} from "./explore-model";
+import { routeMapModel } from "./route-map-model";
 import { ExploreOpening, type ScenePicture } from "./opening";
 import { ExploreSceneView } from "./scene-view";
 import { ExploreMap } from "./story-map";
@@ -69,6 +75,11 @@ export function ExploreMode({
   const opening = useMemo(
     () => (view !== "scene" ? openingModel(manifest, info) : null),
     [view, manifest, info],
+  );
+  // DG-361: every route as a line over shared columns (cached per manifest).
+  const lines = useMemo(
+    () => (opening ? routeMapModel(manifest, info) : null),
+    [opening, manifest, info],
   );
   const route =
     view === "route"
@@ -136,13 +147,27 @@ export function ExploreMode({
             onScene={(key, routeId) => void session.enterScene(key, routeId)}
           />
         </div>
-      ) : opening ? (
+      ) : opening && lines ? (
         <ExploreOpening
           model={opening}
+          map={lines}
           tab={snapshot.openingTab}
           onTab={(tab) => session.setOpeningTab(tab)}
+          selectedRoute={snapshot.selectedRoute}
+          onSelectRoute={(routeId) => session.selectRoute(routeId)}
+          visited={visited}
+          resumeAt={snapshot.resumeAt}
           onRoute={(routeId) => session.openRoute(routeId)}
-          onScene={(key) => void session.enterAlone(key)}
+          onScene={(key, routeId) =>
+            void (routeId
+              ? session.enterScene(key, routeId)
+              : session.enterAlone(key))
+          }
+          onDetour={(detour, routeId) =>
+            void (routeId
+              ? session.enterBranch(detour.from, detour.connection, routeId)
+              : session.enterAlone(entryKey(manifest, detour.to)))
+          }
           studioHref={studioHref}
           picture={picture}
           onStart={(routeId) => void session.start(routeId)}

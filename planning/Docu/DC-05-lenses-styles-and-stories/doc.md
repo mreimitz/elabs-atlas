@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-19T13:14:49Z"
+timestamp: "2026-11-19T15:10:11Z"
 status: "current"
 ---
 
@@ -264,6 +264,20 @@ Completed 2026-11-11. Roadmap item: [DG-322](/Roadmap/completed/DG-322-design-ar
 **Where the code lives:**
 
 - `src/design/`
+
+### DG-323 — Migrate the template, artwork and document designs onto the corporate theme
+
+Completed 2026-11-19. Roadmap item: [DG-323](/Roadmap/completed/DG-323-migrate-to-themes/item.md).
+
+**Shipped:** The tenant's design artwork, page layouts and document designs moved onto the stored corporate theme: the release seeds corporate theme 1.0.0, story design 1.1.2 and the plain and whitepaper document designs as data; content roots draw from the resolved theme; the DG-178 changes fold into each tenant's default theme and migration 082 freezes their tables (writes answer 409 design-moved); a brand-literal scan keeps colours and the company name out of code. Parity 0 px in 11 pairs.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Owner confirmation of the corporate values and parity shots moved to DG-328's owner-gated steps (2026-11-19).; Whole-whitepaper PDF export stalls (pre-existing, unverified).
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-327 — Visual editor I: theme editor and story design master and layouts
 

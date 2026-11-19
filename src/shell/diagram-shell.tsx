@@ -82,7 +82,7 @@ function sidebarPreference(): boolean {
 const SHELL_LABELS = {
   skipLink: "Skip to diagram",
   navigation: "Atlas",
-  appName: "Atlas",
+  appName: wording("shell.name", "{product}"),
   appSubtitle: wording("shell.subtitle", "architecture-diagrams"),
   openSidebar: "Open sidebar",
   replaceTitle: "Replace your edits?",

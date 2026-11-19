@@ -53,7 +53,6 @@
 * [Every stored heading gets its comment id](DG-317-server-heading-ids-every-write/) - Browse every stored heading gets its comment id.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
-* [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
 * [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
 * [Drafts, review and impact report for themes and designs](DG-326-design-review-impact/) - Browse drafts, review and impact report for themes and designs.
@@ -71,6 +70,7 @@
 * [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
+* [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.

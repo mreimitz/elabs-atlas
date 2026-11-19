@@ -131,12 +131,13 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(
       admin.locator('[data-slot="document-file-menu"]'),
     ).toBeVisible();
-    // DG-360: the story page shows a header with its cover, one card per route and, under
-    // Scenes, every scene of the story.
+    // DG-361: the story page shows a header with its cover, one choice and one map line per
+    // route and, under All scenes, every scene of the story.
     await expect(opening.locator('[data-slot="explore-cover"]')).toBeVisible();
-    await expect(opening.locator('[data-slot="story-route-card"]')).toHaveCount(
+    await expect(opening.locator('[data-explore="route-choice"]')).toHaveCount(
       2,
     );
+    await expect(opening.locator('[data-explore="map-lane"]')).toHaveCount(2);
     await opening.locator('[data-explore="tab-scenes"]').click();
     await expect(opening.locator('[data-slot="storyline-scene"]')).toHaveCount(
       10,
@@ -148,14 +149,15 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     );
 
     const backToStory = admin.locator('[data-explore="back-to-story"]');
+    // DG-361: a scene off the chosen (main) route opens on its own.
     const value = opening.locator(
-      '[data-explore="scene"][data-scene="s-value"]',
+      '[data-explore="scene"][data-scene="s-arch"]',
     );
     await value.focus();
     await admin.keyboard.press("Enter");
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
-      "s-value",
+      "s-arch",
     );
     await expect(backToStory).toBeVisible();
     await expect(admin.locator('[data-explore="storyline"]')).toHaveCount(0);
@@ -173,13 +175,13 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     );
 
     await opening
-      .locator('[data-explore="scene"][data-scene="s-evidence"]')
+      .locator('[data-explore="scene"][data-scene="s-engine"]')
       .click();
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
-      "s-evidence",
+      "s-engine",
     );
-    const fifthSceneHash = await settledSceneHash("s-evidence");
+    const fifthSceneHash = await settledSceneHash("s-engine");
     await admin
       .locator('[data-slot="doc-tabs"] [role="tab"]')
       .filter({
@@ -195,7 +197,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       .click();
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
-      "s-evidence",
+      "s-engine",
       { timeout: 30000 },
     );
     await expect.poll(currentHash).toBe(fifthSceneHash);
@@ -209,6 +211,10 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await opening.locator('[data-explore="tab-routes"]').click();
 
     const routeMap = admin.locator('[data-slot="explore-route-map"]');
+    // DG-361: the route's story map opens from the cards' header of the chosen route.
+    await opening
+      .locator('[data-explore="route-choice"][data-route="rt-tech"]')
+      .click();
     await opening
       .locator('[data-explore="route"][data-route="rt-tech"]')
       .click();
@@ -434,7 +440,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       });
       await expect(opening).toBeVisible({ timeout: 60000 });
       await expect(
-        opening.locator('[data-slot="story-route-card"]'),
+        opening.locator('[data-explore="route-choice"]'),
       ).toHaveCount(2);
       await expect(
         opening.locator('[data-preview-state="ready"]').first(),
@@ -522,6 +528,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       }
       if (theme === LIGHT) {
         const routeMap = admin.locator('[data-slot="explore-route-map"]');
+        await opening
+          .locator('[data-explore="route-choice"][data-route="rt-tech"]')
+          .click();
         await opening
           .locator('[data-explore="route"][data-route="rt-tech"]')
           .click();

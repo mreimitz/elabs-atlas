@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-15T05:00:00Z"
+timestamp: "2026-11-19T15:10:11Z"
 status: "active"
 ---
 
@@ -185,7 +185,7 @@ authoring items, in dependency order:
 | --- | --- | --- |
 | 1 | [DG-320](../DG-320-design-theme-seams/item.md) | Schemas, kinds, Design root, shipped base theme 1.0.0 |
 | 2 | [DG-321](../completed/DG-321-theme-resolution-versions/item.md), [DG-322](../completed/DG-322-design-area-prototype/item.md) | One resolution rule; prototype approved by the owner and the design critic |
-| 3 | [DG-323](../DG-323-migrate-to-themes/item.md) | Corporate theme as tenant default, no visible change |
+| 3 | [DG-323](../completed/DG-323-migrate-to-themes/item.md) | Corporate theme as tenant default, no visible change |
 | 4 | [DG-324](../DG-324-diagrams-illustrations-read-theme/item.md), [DG-325](../DG-325-design-area-screens/item.md) | Diagrams and illustrations read their theme; Design area readable |
 | 5 | [DG-326](../DG-326-design-review-impact/item.md), [DG-329](../DG-329-design-picker-defaults/item.md) | Reviewed versions with impact report; authors pick designs |
 | 6 | [DG-327](../completed/DG-327-theme-story-design-editor/item.md) | Theme and story design editor (after DG-225) |

@@ -7,6 +7,7 @@
  * ending; light and dark; 1280 and 390) and the keyboard recording go to `ATLAS_EVIDENCE`.
  *
  * Run: node scripts/tests/story-explore-browser.mjs   (port ATLAS_STORY_EXPLORE_PORT, 5193 + the local testPortOffset)
+ * One test: ATLAS_STORY_EXPLORE_ONLY="study 8" node scripts/tests/story-explore-browser.mjs
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
@@ -124,7 +125,10 @@ async function noHorizontalScroll(page, what) {
   assert.ok(over <= 0, `${what}: page scrolls sideways by ${over}px`);
 }
 
+// ATLAS_STORY_EXPLORE_ONLY=<text>: run only the tests whose name contains it.
+const only = process.env.ATLAS_STORY_EXPLORE_ONLY ?? "";
 async function test(name, fn) {
+  if (only && !name.includes(only)) return;
   try {
     await fn();
     note(name);
@@ -958,10 +962,24 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
         await window.exploreHarness.idle();
         return performance.now() - started;
       }, fn.toString());
+    // DG-361: choosing a route redraws the chooser, the line map and the cards; Start then
+    // opens the route's first scene.
     const routeSwitch = await timed(() =>
       document
-        .querySelector("[data-explore='route'][data-route='technical']")
+        .querySelector(
+          "[data-explore='route-choice'][data-route='technical'] [role='radio']",
+        )
         .click(),
+    );
+    assert.equal(
+      await page
+        .locator("[data-explore='map-lane'][aria-pressed='true']")
+        .getAttribute("data-route"),
+      "technical",
+      "the page follows the chosen route",
+    );
+    const routeStart = await timed(() =>
+      document.querySelector("[data-explore='start']").click(),
     );
     // Study 8 defines the 5 ms budget over warm actions ("script and layout of any action,
     // warm"). The first Continue in a tab also mounts the phone strip's "More" menu for the
@@ -1017,6 +1035,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
     results[label] = {
       shell: Math.round(shell),
       routeSwitch: Math.round(less(routeSwitch)),
+      routeStart: Math.round(less(routeStart)),
       sceneSwitchMax: Math.round(less(Math.max(...switches))),
       mapRender: Math.round(less(mapRender)),
       actionWorkMax: Number(Math.max(...actions).toFixed(1)),
@@ -1027,6 +1046,10 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
     assert.ok(
       less(routeSwitch) <= 45,
       `${label} route switch ${routeSwitch} ms`,
+    );
+    assert.ok(
+      less(routeStart) <= 45,
+      `${label} route start ${routeStart} ms`,
     );
     assert.ok(
       less(Math.max(...switches)) <= 45,

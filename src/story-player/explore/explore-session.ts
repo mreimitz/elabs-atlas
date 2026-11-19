@@ -104,6 +104,11 @@ export interface ExploreSnapshot {
   readonly nav: Navigator;
   readonly state: NavState | null;
   readonly visited: ReadonlySet<SceneKey>;
+  /**
+   * DG-361: per route, the scene last read on it in this tab (not a scene opened on its own), so
+   * the story page offers Continue there. Memory only (S16).
+   */
+  readonly resumeAt: ReadonlyMap<string, SceneKey>;
   readonly mapOpen: boolean;
   readonly viewerOpen: boolean;
   readonly exploreOpen: boolean;
@@ -257,6 +262,9 @@ export function createExploreSession(
     nav,
     state,
     visited: new Set(state ? [state.node] : []),
+    resumeAt: new Map(
+      state?.route && !aloneOnOpen ? [[state.route, state.node]] : [],
+    ),
     mapOpen: false,
     viewerOpen: false,
     exploreOpen: false,
@@ -361,13 +369,20 @@ export function createExploreSession(
     covered.record(state);
     const visited = new Set(snap.visited);
     visited.add(state.node);
+    let resumeAt = snap.resumeAt;
+    if (!snap.alone && state.route && resumeAt.get(state.route) !== state.node)
+      resumeAt = new Map(resumeAt).set(state.route, state.node);
     emit({
       view: "scene",
       state,
-      selectedRoute: state.route ?? snap.selectedRoute,
+      // A scene opened on its own leaves the page's chosen route as it was.
+      selectedRoute: snap.alone
+        ? snap.selectedRoute
+        : (state.route ?? snap.selectedRoute),
       nav,
       manifest,
       visited,
+      resumeAt,
       exploreOpen: false,
       viewerOpen: entered ? false : snap.viewerOpen,
       spoken: entered ? speak(state) : snap.spoken,
@@ -411,7 +426,12 @@ export function createExploreSession(
             deferredLink = null;
             state = restoreStorySession(nav, sceneHash, options.storage).state;
             if (!state) {
-              emit({ state: null, view: "opening", visited: new Set() });
+              emit({
+                state: null,
+                view: "opening",
+                visited: new Set(),
+                resumeAt: new Map(),
+              });
               showActive();
               return;
             }

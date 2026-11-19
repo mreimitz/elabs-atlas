@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Visual editor II: document design settings and artwork"
 description: "Design owners change a document design's family, colours, fonts, logo and art positions, and add, replace or retire artwork, all into a draft that reaches documents only after approval."
 tags: ["roadmap", "DG-328"]
-timestamp: "2026-11-19T12:00:00Z"
-status: "planned"
+timestamp: "2026-11-19T16:10:00Z"
+status: "active"
 depends_on: ["DG-323", "DG-327", "DG-322"]
 effort: "M (3 days)"
 priority: "P1"
@@ -77,3 +77,5 @@ M (3 days).
 ## Owner-gated steps
 
 Design-critic approval of the document editor prototype screens before building; owner look approval of the result.
+
+Moved here from DG-323 (owner decision 2026-11-19): the owner confirms the corporate theme 1.0.0 values and the DG-323 before/after parity shots, shown with this item's screenshots.

@@ -14,6 +14,7 @@
  */
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -34,31 +35,19 @@ import {
   DropdownMenuTrigger,
   Input,
   StatePanel,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Textarea,
 } from "@elabs-ai/components-ui";
 import {
   ArrowRight,
   Ellipsis,
-  FileText,
   Image as ImageIcon,
-  Layers,
-  Lock,
-  MonitorPlay,
   Pencil,
   Plus,
-  Presentation,
-  Shapes,
   Star,
   Trash2,
   Users,
-  Video,
-  Workflow,
 } from "lucide-react";
-import type { SceneKey, SceneType } from "../manifest";
+import type { SceneKey } from "../manifest";
 import {
   EXPLORE_LABELS,
   type EntrancePreview,
@@ -66,19 +55,17 @@ import {
   type RouteEntrance,
 } from "./explore-model";
 import type { OpeningTab } from "./explore-session";
+import { LineMap } from "./line-map";
+import { RouteChooser } from "./route-chooser";
+import {
+  ROUTE_PAGE_LABELS,
+  type Detour,
+  type RouteMapModel,
+} from "./route-map-model";
+import { SceneFilm } from "./scene-film";
+import { ScenePreview, TYPE_FACES, type ScenePicture } from "./scene-preview";
 
-const TYPE_FACES: Record<
-  SceneType,
-  { icon: typeof Presentation; name: string }
-> = {
-  slide: { icon: Presentation, name: "Slide" },
-  diagram: { icon: Workflow, name: "Diagram" },
-  illustration: { icon: Shapes, name: "Illustration" },
-  "document-excerpt": { icon: FileText, name: "Document excerpt" },
-  image: { icon: ImageIcon, name: "Image" },
-  demo: { icon: MonitorPlay, name: "Web demo" },
-  video: { icon: Video, name: "Video" },
-};
+export type { ScenePicture } from "./scene-preview";
 
 /** DG-360: the words of the editable story page. */
 export const STORY_PAGE_EDIT_LABELS = {
@@ -361,26 +348,6 @@ function AddCard({
   );
 }
 
-/** The host supplies permission-aware scene thumbnails, never live media playback. */
-export type ScenePicture = (key: SceneKey, width: number) => ReactNode;
-
-export interface ExploreOpeningProps {
-  readonly model: OpeningModel;
-  readonly studioHref?: string | null;
-  /** The open tab (the session's, so Back to story returns to it). */
-  readonly tab?: OpeningTab;
-  onTab?(tab: OpeningTab): void;
-  /** Starts the main route at its first scene. */
-  onStart(routeId?: string): void;
-  /** Opens a route's visual story map (a route card). */
-  onRoute(routeId: string): void;
-  /** Opens a scene on its own (the Scenes tab). */
-  onScene(key: SceneKey): void;
-  readonly picture?: ScenePicture;
-  /** DG-360: present in Edit; the page then changes the story in place. */
-  readonly edit?: StoryPageEdit;
-}
-
 /** The story title: a heading, or in Edit a heading whose text is a button that renames. */
 function StoryTitle({ title, edit }: { title: string; edit?: StoryPageEdit }) {
   const [editing, setEditing] = useState(false);
@@ -400,7 +367,7 @@ function StoryTitle({ title, edit }: { title: string; edit?: StoryPageEdit }) {
   return (
     <h1
       tabIndex={-1}
-      className="text-title font-semibold break-words focus-ring"
+      className="text-display-lg font-semibold break-words focus-ring"
     >
       {edit ? (
         <button
@@ -465,64 +432,6 @@ function StoryDescription({ edit }: { edit: StoryPageEdit }) {
         className="size-3.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
       />
     </button>
-  );
-}
-
-/** An off-screen preview never starts a thumbnail request. A failed picture leaves its label. */
-function ScenePreview({
-  scene,
-  picture,
-  width = 400,
-  className,
-}: {
-  scene: EntrancePreview;
-  picture?: ScenePicture;
-  width?: number;
-  className?: string;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(
-    () => typeof IntersectionObserver === "undefined",
-  );
-  useEffect(() => {
-    if (visible || !ref.current || typeof IntersectionObserver === "undefined")
-      return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [visible]);
-  const face = scene.type ? TYPE_FACES[scene.type] : null;
-  const Icon = scene.title === null ? Lock : (face?.icon ?? Presentation);
-  return (
-    <span
-      ref={ref}
-      data-slot="explore-scene-preview"
-      aria-hidden="true"
-      className={
-        className ??
-        "relative flex aspect-video w-full min-w-0 items-center justify-center overflow-hidden border-b border-border bg-muted"
-      }
-    >
-      <span className="flex min-w-0 flex-col items-center gap-3 px-5 text-center text-muted-foreground">
-        <Icon className="size-6" />
-        <span className="line-clamp-3 text-body font-medium break-words">
-          {scene.title ?? EXPLORE_LABELS.restricted}
-        </span>
-      </span>
-      {visible && scene.title !== null && picture ? (
-        <span className="pointer-events-none absolute inset-0 overflow-hidden">
-          {picture(scene.key, width)}
-        </span>
-      ) : null}
-    </span>
   );
 }
 
@@ -772,14 +681,142 @@ function RouteCard({
   );
 }
 
+export interface ExploreOpeningProps {
+  readonly model: OpeningModel;
+  /** DG-361: every route as a line over shared columns (`routeMapModel`). */
+  readonly map: RouteMapModel;
+  readonly studioHref?: string | null;
+  /** The cards' tab (the session's, so Back to story returns to it): routes = This route. */
+  readonly tab?: OpeningTab;
+  onTab?(tab: OpeningTab): void;
+  /** DG-361: the chosen route (the session's); the main route without it. */
+  readonly selectedRoute?: string | null;
+  onSelectRoute?(routeId: string): void;
+  /** Scenes read in this tab (S16). */
+  readonly visited?: ReadonlySet<SceneKey>;
+  /** Per route, where the reader left off in this tab: Start reads Continue. */
+  readonly resumeAt?: ReadonlyMap<string, SceneKey>;
+  /** Starts a route at its first scene. */
+  onStart(routeId?: string): void;
+  /** Opens a route's visual story map (DG-360). */
+  onRoute(routeId: string): void;
+  /** Opens a scene: on `routeId` when given, else on its own (only Back to story). */
+  onScene(key: SceneKey, routeId?: string): void;
+  /** Follows an Explore detour from a route that stops at its origin; null: from no route. */
+  onDetour?(detour: Detour, routeId: string | null): void;
+  readonly picture?: ScenePicture;
+  /** DG-360: present in Edit; the page then changes the story in place. */
+  readonly edit?: StoryPageEdit;
+}
+
+const NO_SCENES: ReadonlySet<SceneKey> = new Set();
+const NO_RESUME: ReadonlyMap<string, SceneKey> = new Map();
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * DG-361: the preview stage. It shows the cover, or the scene under the pointer or focus, or
+ * where the reader left off, with a caption that says where that scene sits on the chosen
+ * route. Thumbnails only; no live media plays here.
+ */
+function PreviewStage({
+  model,
+  map,
+  route,
+  shown,
+  kind,
+  picture,
+  edit,
+}: {
+  model: OpeningModel;
+  map: RouteMapModel;
+  route: RouteEntrance;
+  shown: SceneKey;
+  kind: "cover" | "preview" | "resume";
+  picture?: ScenePicture;
+  edit?: StoryPageEdit;
+}) {
+  const column = map.columns.find((c) => c.key === shown);
+  const section = column?.kind === "linked-section" ? column : null;
+  const entry =
+    model.scenes.find((s) => s.key === shown) ??
+    (section
+      ? model.scenes.find((s) => s.key.startsWith(`${section.key}/`))
+      : undefined);
+  const scene: EntrancePreview = section
+    ? {
+        key: entry?.key ?? shown,
+        title: section.title,
+        type: entry?.type ?? null,
+      }
+    : (entry ?? { key: shown, title: null, type: null });
+  const order = route.scenes.map((s) => s.key);
+  const place = section
+    ? order.findIndex((key) => key.startsWith(`${section.key}/`))
+    : order.indexOf(shown);
+  const kindName = section
+    ? ROUTE_PAGE_LABELS.section(section.sceneCount)
+    : scene.title === null
+      ? null
+      : scene.type
+        ? TYPE_FACES[scene.type].name
+        : null;
+  const hint =
+    kind === "cover"
+      ? ROUTE_PAGE_LABELS.storyCover
+      : kind === "resume"
+        ? ROUTE_PAGE_LABELS.leftOff
+        : place >= 0
+          ? ROUTE_PAGE_LABELS.onRoute(route.title)
+          : ROUTE_PAGE_LABELS.notOnRoute(route.title);
+  return (
+    <figure
+      data-slot="explore-cover"
+      data-scene={shown}
+      data-stage={kind}
+      className="relative m-0 flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5 shadow-sm"
+    >
+      {edit ? <CoverMenu scenes={model.scenes} edit={edit} /> : null}
+      <ScenePreview
+        scene={scene}
+        picture={picture}
+        width={640}
+        className="relative flex aspect-video w-full min-w-0 items-center justify-center overflow-hidden rounded-md bg-muted"
+      />
+      <figcaption
+        data-explore="stage-caption"
+        className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 px-1 text-caption"
+      >
+        <span className="font-mono text-muted-foreground tabular-nums">
+          {place >= 0
+            ? `${pad(place + 1)} / ${pad(order.length)}`
+            : ROUTE_PAGE_LABELS.offRoute}
+        </span>
+        {kindName ? (
+          <span className="text-muted-foreground">{kindName}</span>
+        ) : null}
+        <strong className="min-w-0 font-semibold break-words">
+          {scene.title ?? EXPLORE_LABELS.restricted}
+        </strong>
+        <span className="text-muted-foreground">{hint}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 export function ExploreOpening({
   model,
+  map,
   studioHref,
   tab,
   onTab,
+  selectedRoute,
+  onSelectRoute,
+  visited = NO_SCENES,
+  resumeAt = NO_RESUME,
   onStart,
   onRoute,
   onScene,
+  onDetour,
   picture,
   edit,
 }: ExploreOpeningProps) {
@@ -787,11 +824,58 @@ export function ExploreOpening({
   const current = tab ?? localTab;
   const main =
     model.routes.find((route) => route.isDefault) ?? model.routes[0] ?? null;
-  const choose = (value: string) => {
-    const next: OpeningTab = value === "scenes" ? "scenes" : "routes";
+  const [localRoute, setLocalRoute] = useState<string | null>(null);
+  const wanted = selectedRoute ?? localRoute;
+  const route = model.routes.find((r) => r.id === wanted) ?? main;
+  const [pointed, setPointed] = useState<SceneKey | null>(null);
+  const detourTargets = useMemo(
+    () =>
+      new Set(
+        map.detours.flatMap((d) => [
+          d.to,
+          ...model.scenes
+            .filter((s) => s.key.startsWith(`${d.to}/`))
+            .map((s) => s.key),
+        ]),
+      ),
+    [map, model.scenes],
+  );
+
+  const choose = (next: OpeningTab) => {
     setLocalTab(next);
     onTab?.(next);
   };
+  const select = (routeId: string) => {
+    setLocalRoute(routeId);
+    onSelectRoute?.(routeId);
+  };
+
+  const order = route?.scenes.map((s) => s.key) ?? [];
+  const resume = route ? (resumeAt.get(route.id) ?? null) : null;
+  const continuing = resume !== null && resume !== order.at(-1);
+  const seenOnRoute = order.filter((key) => visited.has(key)).length;
+  const shown = pointed ?? (continuing ? resume : null) ?? model.cover?.key;
+  const stageKind = pointed ? "preview" : continuing ? "resume" : "cover";
+
+  const detour = (d: Detour) => {
+    const line =
+      map.routes.find(
+        (l) => l.id === route?.id && l.cells[d.fromColumn]?.kind === "stop",
+      ) ?? map.routes.find((l) => l.cells[d.fromColumn]?.kind === "stop");
+    onDetour?.(d, line?.id ?? null);
+  };
+  const column = (key: SceneKey) => {
+    const line = map.routes.find((l) => l.id === route?.id);
+    if (line && line.stops.includes(key)) onScene(key, line.id);
+    else onScene(key);
+  };
+
+  const routeCount = map.routes.length;
+  const eyebrow = [
+    EXPLORE_LABELS.storyEyebrow,
+    routeCount === 1 ? "1 route" : `${routeCount} routes`,
+    EXPLORE_LABELS.sceneCount(model.scenes.length),
+  ].join(" · ");
 
   return (
     <div
@@ -799,14 +883,17 @@ export function ExploreOpening({
       data-state={model.empty ? "empty" : "ready"}
       className="size-full overflow-y-auto overscroll-contain bg-background"
     >
-      <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 py-6 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8">
         <header
           data-slot="story-header"
-          className="grid min-w-0 grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]"
+          className="grid min-w-0 grid-cols-1 items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]"
         >
-          <div className="flex min-w-0 flex-col gap-3">
-            <span className="text-eyebrow font-semibold text-muted-foreground">
-              {EXPLORE_LABELS.storyEyebrow}
+          <div className="flex min-w-0 flex-col gap-4">
+            <span
+              data-explore="story-eyebrow"
+              className="font-mono text-eyebrow font-semibold text-muted-foreground uppercase"
+            >
+              {eyebrow}
             </span>
             <StoryTitle title={model.title} edit={edit} />
             {edit ? (
@@ -814,64 +901,58 @@ export function ExploreOpening({
             ) : model.promise ? (
               <p
                 data-explore="promise"
-                className="max-w-prose text-body text-muted-foreground"
+                className="max-w-[52ch] text-body text-muted-foreground"
               >
                 {model.promise}
               </p>
             ) : null}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-meta text-muted-foreground">
-              {model.audience ? (
-                <span className="inline-flex items-center gap-2">
-                  <Users aria-hidden="true" className="size-4" />
-                  {model.audience}
-                </span>
-              ) : null}
-              {/* Owner 2026-11-19: stories carry no per-scene time, so the header counts the
-                main route's scenes instead of "about N min". */}
-              {model.stops ? (
-                <span
-                  data-explore="story-length"
-                  className="inline-flex items-center gap-2"
-                >
-                  <Layers aria-hidden="true" className="size-4" />
-                  {EXPLORE_LABELS.sceneCount(model.stops)}
-                </span>
-              ) : null}
-            </div>
-            {/* In Edit the bar's Page / Map switch opens the map (owner 2026-11-19): no second
-              button here. */}
-            {!edit && main ? (
-              <div className="pt-2">
+            {route && !model.empty ? (
+              <RouteChooser map={map} selected={route.id} onSelect={select} />
+            ) : null}
+            {/* In Edit the bar's Page / Map switch opens the map (owner 2026-11-19): no Start. */}
+            {!edit && route && !model.empty ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button
                   type="button"
+                  size="lg"
                   data-explore="start"
-                  onClick={() => onStart(main.id)}
+                  data-state={continuing ? "continue" : "start"}
+                  data-route={route.id}
+                  onClick={() =>
+                    continuing && resume
+                      ? onScene(resume, route.id)
+                      : onStart(route.id)
+                  }
                 >
-                  {EXPLORE_LABELS.start}
+                  {continuing
+                    ? ROUTE_PAGE_LABELS.continue(route.title)
+                    : ROUTE_PAGE_LABELS.start(route.title)}
                   <ArrowRight aria-hidden="true" />
                 </Button>
+                <span
+                  data-explore="story-length"
+                  className="inline-flex items-center gap-2 text-meta text-muted-foreground"
+                >
+                  {!continuing && route.audience ? (
+                    <Users aria-hidden="true" className="size-4" />
+                  ) : null}
+                  {continuing
+                    ? ROUTE_PAGE_LABELS.seen(seenOnRoute, order.length)
+                    : ROUTE_PAGE_LABELS.routeMeta(route.stops, route.audience)}
+                </span>
               </div>
             ) : null}
           </div>
-          {model.cover ? (
-            <figure
-              data-slot="explore-cover"
-              data-scene={model.cover.key}
-              className="relative m-0 min-w-0 overflow-hidden rounded-lg border border-border bg-muted"
-            >
-              {edit ? <CoverMenu scenes={model.scenes} edit={edit} /> : null}
-              <ScenePreview
-                scene={model.cover}
-                picture={picture}
-                width={640}
-                className="relative flex aspect-video w-full min-w-0 items-center justify-center overflow-hidden bg-muted"
-              />
-              <figcaption className="sr-only">
-                {model.cover.title
-                  ? EXPLORE_LABELS.coverOf(model.cover.title)
-                  : EXPLORE_LABELS.restricted}
-              </figcaption>
-            </figure>
+          {route && shown ? (
+            <PreviewStage
+              model={model}
+              map={map}
+              route={route}
+              shown={shown}
+              kind={stageKind}
+              picture={picture}
+              edit={edit}
+            />
           ) : null}
         </header>
 
@@ -890,82 +971,51 @@ export function ExploreOpening({
               ) : undefined
             }
           />
-        ) : (
-          <Tabs
-            value={current}
-            onValueChange={choose}
-            className="flex min-w-0 flex-col gap-4"
-          >
-            <TabsList aria-label={model.title} className="self-start">
-              <TabsTrigger
-                value="routes"
-                data-explore="tab-routes"
-                className="gap-2"
-              >
-                {EXPLORE_LABELS.routes}
-                <span className="text-caption text-muted-foreground tabular-nums">
-                  {model.routes.length}
-                </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="scenes"
-                data-explore="tab-scenes"
-                className="gap-2"
-              >
-                {EXPLORE_LABELS.scenes}
-                <span className="text-caption text-muted-foreground tabular-nums">
-                  {model.scenes.length}
-                </span>
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="routes" className="mt-0">
-              <ul
-                aria-label={EXPLORE_LABELS.routes}
-                className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
-              >
-                {model.routes.map((route) => (
-                  <li key={route.id} className="min-w-0">
-                    <RouteCard
-                      route={route}
-                      picture={picture}
-                      onOpen={() => onRoute(route.id)}
-                      edit={edit}
-                    />
-                  </li>
-                ))}
-                {edit ? (
-                  <li className="min-w-0">
-                    <AddCard
-                      label={STORY_PAGE_EDIT_LABELS.newRoute}
-                      help={
-                        edit.canAddRoute
-                          ? STORY_PAGE_EDIT_LABELS.newRouteHelp
-                          : STORY_PAGE_EDIT_LABELS.newRouteNeedsScene
-                      }
-                      slot="new-route"
-                      disabled={!edit.canAddRoute}
-                      onAdd={edit.onNewRoute}
-                    />
-                  </li>
-                ) : null}
-              </ul>
-            </TabsContent>
-            <TabsContent value="scenes" className="mt-0">
-              <ul
-                aria-label={EXPLORE_LABELS.scenes}
-                className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
-              >
-                {model.scenes.map((scene) => (
-                  <li key={scene.key} className="min-w-0">
-                    <SceneCard
-                      scene={scene}
-                      picture={picture}
-                      onOpen={() => onScene(scene.key)}
-                      edit={edit}
-                    />
-                  </li>
-                ))}
-                {edit ? (
+        ) : null}
+        {route && map.columns.length ? (
+          <LineMap
+            map={map}
+            selected={route.id}
+            visited={visited}
+            resumeAt={resumeAt}
+            onPreview={setPointed}
+            onColumn={column}
+            onStop={(key, routeId) => onScene(key, routeId)}
+            onDetour={detour}
+            onSelectRoute={select}
+          />
+        ) : null}
+        {route ? (
+          <SceneFilm
+            model={model}
+            map={map}
+            route={route}
+            tab={current}
+            onTab={choose}
+            visited={visited}
+            detourTargets={detourTargets}
+            picture={picture}
+            onOpen={(key, routeId) =>
+              routeId ? onScene(key, routeId) : onScene(key)
+            }
+            onPreview={setPointed}
+            onRouteMap={onRoute}
+            allScenes={
+              edit ? (
+                <ul
+                  aria-label={EXPLORE_LABELS.scenes}
+                  className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
+                >
+                  {model.scenes.map((scene) => (
+                    <li key={scene.key} className="min-w-0">
+                      <SceneCard
+                        scene={scene}
+                        picture={picture}
+                        onOpen={() => onScene(scene.key)}
+                        edit={edit}
+                      />
+                    </li>
+                  ))}
                   <li className="min-w-0">
                     <AddCard
                       label={STORY_PAGE_EDIT_LABELS.addScene}
@@ -974,11 +1024,50 @@ export function ExploreOpening({
                       onAdd={edit.onAddScene}
                     />
                   </li>
-                ) : null}
-              </ul>
-            </TabsContent>
-          </Tabs>
-        )}
+                </ul>
+              ) : undefined
+            }
+          />
+        ) : null}
+        {/* Edit keeps the DG-360 route cards until the edit flow moves onto the map. */}
+        {edit ? (
+          <section
+            aria-label={EXPLORE_LABELS.routes}
+            className="flex flex-col gap-4"
+          >
+            <h2 className="text-subtitle font-semibold">
+              {EXPLORE_LABELS.routes}
+            </h2>
+            <ul
+              aria-label={EXPLORE_LABELS.routes}
+              className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
+            >
+              {model.routes.map((r) => (
+                <li key={r.id} className="min-w-0">
+                  <RouteCard
+                    route={r}
+                    picture={picture}
+                    onOpen={() => onRoute(r.id)}
+                    edit={edit}
+                  />
+                </li>
+              ))}
+              <li className="min-w-0">
+                <AddCard
+                  label={STORY_PAGE_EDIT_LABELS.newRoute}
+                  help={
+                    edit.canAddRoute
+                      ? STORY_PAGE_EDIT_LABELS.newRouteHelp
+                      : STORY_PAGE_EDIT_LABELS.newRouteNeedsScene
+                  }
+                  slot="new-route"
+                  disabled={!edit.canAddRoute}
+                  onAdd={edit.onNewRoute}
+                />
+              </li>
+            </ul>
+          </section>
+        ) : null}
       </div>
     </div>
   );

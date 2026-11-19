@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-19T13:14:49Z"
+timestamp: "2026-11-19T15:10:11Z"
 status: "active"
 ---
 
@@ -83,7 +83,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-317-server-heading-ids-every-write](DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `planned`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-320-design-theme-seams](DG-320-design-theme-seams/item.md) — Theme and design seams: schemas, kinds, slots, migrations, routes · `active`
-* [DG-323-migrate-to-themes](DG-323-migrate-to-themes/item.md) — Migrate the template, artwork and document designs onto the corporate theme · `active`
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
 * [DG-325-design-area-screens](DG-325-design-area-screens/item.md) — Design area: navigation, overview and read screens · `active`
 * [DG-326-design-review-impact](DG-326-design-review-impact/item.md) — Drafts, review and impact report for themes and designs · `active`
@@ -101,6 +100,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-355-drop-old-receipt-columns](DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `planned`
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
+* [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -322,6 +322,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-319-tags-on-every-asset](completed/DG-319-tags-on-every-asset/item.md) — Tags on every asset · `done`
 * [DG-321-theme-resolution-versions](completed/DG-321-theme-resolution-versions/item.md) — Theme resolution, light and dark, versions across content · `done`
 * [DG-322-design-area-prototype](completed/DG-322-design-area-prototype/item.md) — Design area high-fidelity prototype · `done`
+* [DG-323-migrate-to-themes](completed/DG-323-migrate-to-themes/item.md) — Migrate the template, artwork and document designs onto the corporate theme · `done`
 * [DG-327-theme-story-design-editor](completed/DG-327-theme-story-design-editor/item.md) — Visual editor I: theme editor and story design master and layouts · `done`
 * [DG-330-mcp-parity-workflow](completed/DG-330-mcp-parity-workflow/item.md) — MCP parity workflow · `done`
 * [DG-331-mcp-find-and-references](completed/DG-331-mcp-find-and-references/item.md) — MCP finding and reference resolution · `done`
@@ -412,6 +413,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-28-hosted-read-path-concept](../Research/RS-28-hosted-read-path-concept/topic.md) — Hosted read path: authorization, read budgets, freshness and page loading, validated against best practice · `active`
 * [RS-29-hosted-mcp-review](../Research/RS-29-hosted-mcp-review/topic.md) — Hosted MCP review and parity workflow · `active`
 * [RS-30-open-source-split](../Research/RS-30-open-source-split/topic.md) — Open-source split: neutral core and organization pack · `active`
+* [RS-31-outside-pages-that-refuse-embedding](../Research/RS-31-outside-pages-that-refuse-embedding/topic.md) — Showing outside websites that refuse to be embedded · `active`
 
 ## Documentation
 

@@ -82,72 +82,95 @@ test("Storyline exposes every route stop and nested/off-route scene with clean l
   }
 });
 
-test("the reading UI displays complete numbered previews; choosing a route does not start it and any scene opens directly", async () => {
+test("DG-360 story page: header with cover, Routes tab opens a route map, Scenes tab opens scenes alone", async () => {
   const opens = [],
     starts = [],
     routes = [],
+    tabs = [],
     previews = [];
   const model = openingModel(manifest, pilotInfo);
-  const ui = await render({
+  let tab = "routes";
+  const props = () => ({
     model,
+    tab,
+    onTab: (next) => tabs.push(next),
     onStart: (id) => starts.push(id),
-    onSection() {},
-    onSelectRoute: (id) => routes.push(id),
-    onScene: (...args) => opens.push(args),
+    onRoute: (id) => routes.push(id),
+    onScene: (key) => opens.push(key),
     picture: (key) => {
       previews.push(key);
       return h("span", {}, "Preview");
     },
   });
+  let ui = await render(props());
   try {
-    assert.equal(
-      ui.host.querySelectorAll(
-        'ol[aria-label="Scenes on this route"] [data-explore="scene"]',
-      ).length,
-      9,
-    );
-    assert.equal(
-      ui.host.querySelectorAll('[data-slot="storyline-scene"]').length,
-      manifest.scenes.length,
-    );
-    assert.equal(
-      ui.host.querySelector('[data-explore="scene"]').tagName,
-      "BUTTON",
-    );
-    const fifth = ui.host.querySelectorAll('ol [data-explore="scene"]')[4];
-    await act(async () => fifth.click());
-    assert.deepEqual(opens, [[model.routes[0].scenes[4].key, "rt-main"]]);
-    await act(async () =>
-      ui.host.querySelector('[data-route="rt-tech"]').click(),
-    );
-    assert.deepEqual(starts, []);
-    assert.deepEqual(routes, ["rt-tech"]);
+    // Header: title, audience and length of the main route, and its first scene as the cover.
+    const header = ui.host.querySelector('[data-slot="story-header"]');
+    assert.equal(header.querySelector("h1").textContent, model.title);
     assert.equal(
       ui.host
-        .querySelector('[data-route="rt-tech"]')
-        .getAttribute("aria-pressed"),
-      "true",
+        .querySelector('[data-slot="explore-cover"]')
+        .getAttribute("data-scene"),
+      model.cover.key,
     );
+    assert.ok(previews.includes(model.cover.key), "the cover draws its scene");
+    // Routes tab: one card per route; a click opens that route's map, never starts playback.
     assert.equal(
-      ui.host.querySelectorAll('ol [data-explore="scene"]').length,
-      4,
+      ui.host.querySelectorAll('[data-explore="route"]').length,
+      model.routes.length,
     );
+    assert.equal(ui.host.querySelectorAll('[data-explore="scene"]').length, 0);
+    await act(async () =>
+      ui.host
+        .querySelector('[data-explore="route"][data-route="rt-tech"]')
+        .click(),
+    );
+    assert.deepEqual(routes, ["rt-tech"]);
+    assert.deepEqual(starts, []);
     await act(async () =>
       ui.host.querySelector('[data-explore="start"]').click(),
     );
-    assert.deepEqual(starts, ["rt-tech"]);
+    assert.deepEqual(starts, ["rt-main"], "Start reads the main route");
+    // Choosing the Scenes tab reports it (Radix tabs activate on mouse down).
+    await act(async () =>
+      ui.host
+        .querySelector('[data-explore="tab-scenes"]')
+        .dispatchEvent(
+          new window.MouseEvent("mousedown", { bubbles: true, button: 0 }),
+        ),
+    );
+    assert.deepEqual(tabs, ["scenes"]);
+  } finally {
+    await ui.close();
+  }
+  tab = "scenes";
+  ui = await render(props());
+  try {
+    assert.equal(
+      ui.host.querySelectorAll('[data-slot="storyline-scene"]').length,
+      manifest.scenes.length,
+      "every scene, on or off a route",
+    );
+    assert.equal(
+      ui.host.querySelectorAll('[data-slot="storyline-branches"]').length,
+      0,
+      "no route branches on the story page",
+    );
+    const fifth = ui.host.querySelectorAll('[data-explore="scene"]')[4];
+    await act(async () => fifth.click());
+    assert.deepEqual(opens, [model.scenes[4].key]);
     for (const scene of manifest.scenes.filter(
       (scene) => scene.status !== "ok",
-    ))
+    )) {
       assert.ok(
         !previews.includes(scene.id),
         "unreadable scenes never request previews",
       );
-    assert.equal(
-      ui.host.querySelector('[data-slot="explore-cover"]'),
-      null,
-      "the title is not repeated in an oversized cover",
-    );
+      const card = ui.host.querySelector(
+        `[data-slot="storyline-scene"][data-scene="${scene.id}"]`,
+      );
+      assert.ok(card.textContent.includes("Content unavailable"));
+    }
   } finally {
     await ui.close();
   }
@@ -331,5 +354,121 @@ test("a remounted reader restores its scene from a versioned tab address", async
       session.dispose();
       stage.remove();
     }
+  }
+});
+
+test("DG-360 route map: its own link, refresh restores it, a scene opens on that route and Back returns to it", async () => {
+  const opening = `#story/${manifest.story}`;
+  window.history.replaceState({}, "", opening);
+  const session = createExploreSession({
+    manifest,
+    hash: opening,
+    adapterFor: adapter,
+  });
+  const stage = document.createElement("div");
+  document.body.append(stage);
+  session.attachStage(stage);
+  const length = window.history.length;
+  try {
+    session.openRoute("rt-tech");
+    await session.idle();
+    assert.equal(session.snapshot().view, "route");
+    assert.equal(session.snapshot().selectedRoute, "rt-tech");
+    assert.equal(session.snapshot().state, null, "a map starts no playback");
+    assert.equal(window.location.hash, `${opening}&route=rt-tech`);
+    assert.equal(window.history.length, length + 1, "the map is its own entry");
+    await session.enterScene("s-arch", "rt-tech");
+    assert.equal(session.snapshot().state.route, "rt-tech");
+    assert.equal(session.snapshot().alone, false);
+    assert.equal(window.location.hash, `#story/${manifest.story}/s-arch`);
+    assert.equal(
+      window.history.length,
+      length + 2,
+      "the scene does not replace the map, so Back returns to it",
+    );
+    session.openOpening();
+    await session.idle();
+    assert.equal(session.snapshot().view, "opening");
+  } finally {
+    session.dispose();
+    stage.remove();
+  }
+  const refreshed = createExploreSession({
+    manifest,
+    hash: `${opening}&route=rt-tech`,
+    persist: false,
+    adapterFor: adapter,
+  });
+  try {
+    assert.equal(refreshed.snapshot().view, "route");
+    assert.equal(refreshed.snapshot().selectedRoute, "rt-tech");
+  } finally {
+    refreshed.dispose();
+  }
+  const unknown = createExploreSession({
+    manifest,
+    hash: `${opening}&route=nope`,
+    persist: false,
+    adapterFor: adapter,
+  });
+  try {
+    assert.equal(unknown.snapshot().view, "opening");
+  } finally {
+    unknown.dispose();
+  }
+});
+
+test("DG-360 a scene opened from the Scenes tab stands alone: no route steps, Back to story returns to Scenes", async () => {
+  const opening = `#story/${manifest.story}`;
+  window.history.replaceState({}, "", opening);
+  const session = createExploreSession({
+    manifest,
+    hash: opening,
+    adapterFor: adapter,
+  });
+  const stage = document.createElement("div");
+  document.body.append(stage);
+  session.attachStage(stage);
+  try {
+    session.setOpeningTab("scenes");
+    assert.equal(window.location.hash, `${opening}&tab=scenes`);
+    await session.enterAlone("s-overview");
+    let snap = session.snapshot();
+    assert.equal(snap.view, "scene");
+    assert.equal(snap.alone, true);
+    assert.equal(snap.state.node, "s-overview");
+    assert.deepEqual(snap.state.history, []);
+    assert.equal(
+      window.location.hash,
+      `#story/${manifest.story}/s-overview&alone=1`,
+    );
+    await session.run({ op: "continue" });
+    await session.jump("s-arch");
+    session.setMap(true);
+    snap = session.snapshot();
+    assert.equal(snap.state.node, "s-overview", "no step leaves the scene");
+    assert.equal(snap.mapOpen, false, "no map");
+    session.openOpening();
+    await session.idle();
+    snap = session.snapshot();
+    assert.equal(snap.view, "opening");
+    assert.equal(snap.openingTab, "scenes");
+    assert.equal(snap.alone, false);
+    assert.equal(window.location.hash, `${opening}&tab=scenes`);
+  } finally {
+    session.dispose();
+    stage.remove();
+  }
+  const reopened = createExploreSession({
+    manifest,
+    hash: `#story/${manifest.story}/s-overview&alone=1`,
+    persist: false,
+    adapterFor: adapter,
+  });
+  try {
+    assert.equal(reopened.snapshot().view, "scene");
+    assert.equal(reopened.snapshot().alone, true, "refresh keeps it alone");
+  } finally {
+    reopened.dispose();
   }
 });

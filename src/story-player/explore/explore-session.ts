@@ -51,7 +51,21 @@ import {
   withoutNotes,
 } from "./explore-model";
 
-export type ExploreView = "opening" | "scene";
+/**
+ * DG-360: "opening" is the story page (Routes and Scenes tabs), "route" the visual story map of
+ * one route, "scene" the reader.
+ */
+export type ExploreView = "opening" | "route" | "scene";
+
+/** The story page's tab. */
+export type OpeningTab = "routes" | "scenes";
+
+/** The URL modifier of the route map (`#story/<id>&route=<route id>`). */
+const ROUTE_PARAM = "route=";
+/** The URL modifier of a scene opened on its own from the Scenes tab. */
+const ALONE_PARAM = "alone=1";
+/** The URL modifier of the story page's Scenes tab. */
+const SCENES_TAB_PARAM = "tab=scenes";
 
 export interface ExploreSessionOptions {
   readonly manifest: StoryManifest;
@@ -77,8 +91,15 @@ export interface ExploreSessionOptions {
 export interface ExploreSnapshot {
   readonly version: number;
   readonly view: ExploreView;
-  /** Route selected in Storyline, before playback starts. */
+  /** Route selected in Storyline, before playback starts; the route map's route. */
   readonly selectedRoute: string | null;
+  /** DG-360: the story page's open tab. */
+  readonly openingTab: OpeningTab;
+  /**
+   * DG-360: the scene was opened from the Scenes tab and stands alone: no Next, Back, Explore or
+   * map, only "Back to story".
+   */
+  readonly alone: boolean;
   readonly manifest: StoryManifest;
   readonly nav: Navigator;
   readonly state: NavState | null;
@@ -103,6 +124,12 @@ export interface ExploreSession {
   selectRoute(routeId: string): void;
   /** Opens a chosen scene on this route, without inventing Back history. */
   enterScene(key: SceneKey, routeId?: string): Promise<void>;
+  /** DG-360: opens a scene on its own (the Scenes tab): no route steps, only Back to story. */
+  enterAlone(key: SceneKey): Promise<void>;
+  /** DG-360: shows the visual story map of a route (the Routes tab's card). */
+  openRoute(routeId: string): void;
+  /** DG-360: switches the story page's tab. */
+  setOpeningTab(tab: OpeningTab): void;
   /** Follows an authored branch, preserving its origin and Explore return behavior. */
   enterBranch(from: SceneKey, edgeId: string, routeId?: string): Promise<void>;
   /** Opens a top-level section from the opening, on the default route, without Back history. */
@@ -169,7 +196,7 @@ export function createExploreSession(
       options.adapterFor(scene, {
         continue: () => {
           const s = state;
-          if (s) void step((c) => nav.next(s, { capture: c }));
+          if (s && !snap.alone) void step((c) => nav.next(s, { capture: c }));
         },
       }),
     placeholderFor: options.placeholderFor,
@@ -193,7 +220,13 @@ export function createExploreSession(
     .split("&")
     .slice(1)
     .filter((part) => part.startsWith("view=") || part.startsWith("revision="));
-  const versionedHash = (hash: string) => [hash, ...versionSuffix].join("&");
+  const versionedHash = (hash: string, ...extra: string[]) =>
+    [hash, ...versionSuffix, ...extra].join("&");
+  const initialParts = initialHash.split("&").slice(1);
+  const initialRoute =
+    initialParts
+      .find((part) => part.startsWith(ROUTE_PARAM))
+      ?.slice(ROUTE_PARAM.length) ?? null;
   const restored = restoreStorySession(nav, sceneHash, options.storage);
   let deferredLink = restored.state
     ? null
@@ -201,10 +234,25 @@ export function createExploreSession(
   state =
     restored.state ?? (deferredLink ? { ...deferredLink, beat: 0 } : null);
 
+  const routeView =
+    !state &&
+    initialRoute !== null &&
+    manifest.routes.some(
+      (route) => route.id === initialRoute && route.stops.length,
+    );
+  const aloneOnOpen = Boolean(state) && initialParts.includes(ALONE_PARAM);
+
   let snap: ExploreSnapshot = {
     version: 0,
-    view: state ? "scene" : "opening",
-    selectedRoute: state?.route ?? defaultRouteOf(manifest)?.id ?? null,
+    view: state ? "scene" : routeView ? "route" : "opening",
+    selectedRoute: routeView
+      ? initialRoute
+      : (state?.route ?? defaultRouteOf(manifest)?.id ?? null),
+    openingTab:
+      aloneOnOpen || initialParts.includes(SCENES_TAB_PARAM)
+        ? "scenes"
+        : "routes",
+    alone: aloneOnOpen,
     manifest,
     nav,
     state,
@@ -235,15 +283,37 @@ export function createExploreSession(
     return announcement(description, positionModel(manifest, s));
   };
 
+  // The view the address names. Leaving the story page or a route map for a scene keeps that
+  // page as its own history entry, so the browser's Back returns to it (DG-360).
+  let written: ExploreView = snap.view;
   const writeUrl = () => {
     if (!persist || typeof window === "undefined") return;
+    const from = written;
+    written = snap.view;
     if (state && snap.view === "scene") {
+      if (from !== "scene")
+        window.history.pushState(
+          window.history.state,
+          "",
+          window.location.hash,
+        );
       persistStoryState(nav, state, options.storage);
-      const hash = versionedHash(window.location.hash);
+      const scene = window.location.hash.split("&")[0] ?? "";
+      const hash = versionedHash(scene, ...(snap.alone ? [ALONE_PARAM] : []));
       if (window.location.hash !== hash)
         window.history.replaceState(window.history.state, "", hash);
+    } else if (snap.view === "route" && snap.selectedRoute) {
+      const hash = versionedHash(
+        `${DEEP_LINK_PREFIX}${manifest.story}`,
+        `${ROUTE_PARAM}${snap.selectedRoute}`,
+      );
+      if (window.location.hash !== hash)
+        window.history.pushState(window.history.state, "", hash);
     } else {
-      const hash = versionedHash(`${DEEP_LINK_PREFIX}${manifest.story}`);
+      const hash = versionedHash(
+        `${DEEP_LINK_PREFIX}${manifest.story}`,
+        ...(snap.openingTab === "scenes" ? [SCENES_TAB_PARAM] : []),
+      );
       if (window.location.hash !== hash)
         window.history.replaceState(window.history.state, "", hash);
     }
@@ -271,13 +341,13 @@ export function createExploreSession(
       : null;
 
   /** Enters `next` as a fresh visit (from the opening): the old scene is left first. */
-  const enterFresh = (next: NavState) =>
+  const enterFresh = (next: NavState, alone = false) =>
     (queue = queue.then(async () => {
       const started = performance.now();
       if (runtime.active()) runtime.leave();
       state = next;
       deferredLink = null;
-      snap = { ...snap, view: "scene" };
+      snap = { ...snap, view: "scene", alone };
       showActive();
       await runtime.enter(next, nav.adjacent(next));
       afterStep(started, true);
@@ -372,6 +442,37 @@ export function createExploreSession(
       }
     },
 
+    async enterAlone(key) {
+      const link = nav.enterDeepLink(
+        `${DEEP_LINK_PREFIX}${manifest.story}/${key}`,
+      );
+      if (link)
+        await enterFresh({ ...link, history: [], entry: "start" }, true);
+    },
+
+    openRoute(routeId) {
+      if (!manifest.routes.some((route) => route.id === routeId)) return;
+      queue = queue.then(() => {
+        if (runtime.active()) runtime.leave();
+        emit({
+          view: "route",
+          selectedRoute: routeId,
+          openingTab: "routes",
+          alone: false,
+          mapOpen: false,
+          viewerOpen: false,
+        });
+        showActive();
+        writeUrl();
+      });
+    },
+
+    setOpeningTab(tab) {
+      if (snap.openingTab === tab) return;
+      emit({ openingTab: tab });
+      if (snap.view === "opening") writeUrl();
+    },
+
     async enterBranch(from, edgeId, routeId) {
       const edge = manifest.connections.find(
         (connection) => connection.id === edgeId && connection.from === from,
@@ -400,6 +501,8 @@ export function createExploreSession(
     run(operation, choice) {
       const s = state;
       if (!s) return queue;
+      // A scene opened on its own takes no route step (DG-360), only the way back to the story.
+      if (snap.alone && operation.op !== "overview") return queue;
       switch (operation.op) {
         case "continue":
           return step((c) => nav.next(s, { capture: c }));
@@ -431,20 +534,28 @@ export function createExploreSession(
 
     jump(key) {
       const s = state;
-      if (!s) return queue;
+      if (!s || snap.alone) return queue;
       return step((c) => nav.jump(s, key, { capture: c }));
     },
 
     openOpening() {
       queue = queue.then(() => {
         if (runtime.active()) runtime.leave();
-        emit({ view: "opening", mapOpen: false, viewerOpen: false });
+        // Back to story from a scene opened on its own returns to the Scenes tab it came from.
+        emit({
+          view: "opening",
+          openingTab: snap.alone ? "scenes" : snap.openingTab,
+          alone: false,
+          mapOpen: false,
+          viewerOpen: false,
+        });
         showActive();
         writeUrl();
       });
     },
 
     setMap(open) {
+      if (snap.alone && open) return;
       if (snap.mapOpen !== open) emit({ mapOpen: open });
     },
     setViewer(open) {

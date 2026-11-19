@@ -382,17 +382,20 @@ test("without present the route shows Explore: the opening, then a deep link's s
     );
     assert.match(reads[0], /[?&]mode=explore\b/);
     assert.ok($('[data-slot="story-page"][data-story-mode="explore"]'));
-    // Restricted scene cards expose no thumbnail request or source title. The complete route
-    // remains inspectable as neutral placeholders before playback.
+    // Restricted scenes expose no thumbnail request or source title (DG-360 story page: the
+    // route card and the cover stay neutral placeholders before playback).
     assert.equal(
       document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
       0,
     );
     assert.equal(
-      document.querySelectorAll(
-        'ol[aria-label="Scenes on this route"] [data-slot="storyline-scene"]',
-      ).length,
-      2,
+      document.querySelectorAll('[data-slot="story-route-card"]').length,
+      1,
+    );
+    assert.ok(
+      !document
+        .querySelector('[data-slot="explore-opening"]')
+        .textContent.includes("First scene text"),
     );
     assert.ok(!others.some((address) => address.includes("thumbnail")));
   } finally {

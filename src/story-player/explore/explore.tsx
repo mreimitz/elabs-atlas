@@ -30,7 +30,9 @@ import { mapModel, openingModel, type ExploreStoryInfo } from "./explore-model";
 import { ExploreOpening, type ScenePicture } from "./opening";
 import { ExploreSceneView } from "./scene-view";
 import { ExploreMap } from "./story-map";
+import { ExploreRouteMap } from "./route-map";
 import type { SaveFollowUp } from "../follow-up/follow-up-action";
+import type { PresenterStructure } from "../page/scene-sources";
 
 /** No story facts: one frozen object, so the memoized models are not rebuilt every render. */
 const NO_INFO: ExploreStoryInfo = Object.freeze({});
@@ -44,6 +46,8 @@ export interface ExploreModeProps {
   readonly saveFollowUp?: SaveFollowUp;
   /** The opening's scene pictures (hosted: the thumbnail service); plain cards without it. */
   readonly picture?: ScenePicture;
+  /** DG-360: the story's source grouping for the route map (owned sections, layout). */
+  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
 }
 
 /** Explore over an existing session (the host owns the session's lifetime). */
@@ -53,6 +57,7 @@ export function ExploreMode({
   studioHref,
   saveFollowUp,
   picture,
+  readStructure,
 }: ExploreModeProps) {
   const snapshot = useSyncExternalStore(
     session.subscribe,
@@ -60,23 +65,35 @@ export function ExploreMode({
     session.snapshot,
   );
   const { manifest, nav, state, visited, view, mapOpen } = snapshot;
-  // The opening model is built only while the opening is shown.
+  // The opening model is built only while the story page or a route map is shown.
   const opening = useMemo(
-    () => (view === "opening" ? openingModel(manifest, info) : null),
+    () => (view !== "scene" ? openingModel(manifest, info) : null),
     [view, manifest, info],
   );
+  const route =
+    view === "route"
+      ? (opening?.routes.find((r) => r.id === snapshot.selectedRoute) ?? null)
+      : null;
   const map = useMemo(
     () => (mapOpen && state ? mapModel(manifest, nav, state, visited) : null),
     [mapOpen, manifest, nav, state, visited],
   );
 
-  // Coming back to the opening (Home, Story overview, Back to the opening) moves focus to its
-  // title, so the next Tab starts there; the first opening keeps the page's own focus.
+  // Coming back to the opening (Home, Story overview, Back to story) moves focus to its title,
+  // or to the card of the scene just read, so the next Tab starts there; a route map focuses
+  // its title. The first opening keeps the page's own focus.
   const lastView = useRef(view);
   useEffect(() => {
     const was = lastView.current;
     lastView.current = view;
-    if (view !== "opening" || was === "opening") return;
+    if (view === was) return;
+    if (view === "route") {
+      document
+        .querySelector<HTMLElement>("[data-slot='explore-route-map'] h1")
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (view !== "opening") return;
     const cards = document.querySelectorAll<HTMLElement>(
       "[data-slot='explore-opening'] [data-explore='scene']",
     );
@@ -107,19 +124,28 @@ export function ExploreMode({
           {...(saveFollowUp ? { saveFollowUp } : {})}
         />
       </div>
-      {opening ? (
+      {route ? (
+        <div className="absolute inset-0">
+          <ExploreRouteMap
+            manifest={manifest}
+            route={route}
+            picture={picture}
+            readStructure={readStructure}
+            onBack={() => session.openOpening()}
+            onStart={(routeId) => void session.start(routeId)}
+            onScene={(key, routeId) => void session.enterScene(key, routeId)}
+          />
+        </div>
+      ) : opening ? (
         <ExploreOpening
           model={opening}
-          selectedRoute={snapshot.selectedRoute}
-          onSelectRoute={(routeId) => session.selectRoute(routeId)}
-          onScene={(key, routeId) => void session.enterScene(key, routeId)}
-          onBranch={(from, edgeId, routeId) =>
-            void session.enterBranch(from, edgeId, routeId)
-          }
+          tab={snapshot.openingTab}
+          onTab={(tab) => session.setOpeningTab(tab)}
+          onRoute={(routeId) => session.openRoute(routeId)}
+          onScene={(key) => void session.enterAlone(key)}
           studioHref={studioHref}
           picture={picture}
           onStart={(routeId) => void session.start(routeId)}
-          onSection={(key) => void session.enterSection(key)}
         />
       ) : null}
       <ExploreMap
@@ -141,6 +167,7 @@ export interface MountExploreOptions extends ExploreSessionOptions {
   readonly studioHref?: string | null;
   readonly saveFollowUp?: SaveFollowUp;
   readonly picture?: ScenePicture;
+  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
 }
 
 export interface MountedExplore {
@@ -162,6 +189,7 @@ export function mountExplore(
         info={options.info}
         studioHref={options.studioHref}
         picture={options.picture}
+        readStructure={options.readStructure}
         {...(options.saveFollowUp
           ? { saveFollowUp: options.saveFollowUp }
           : {})}

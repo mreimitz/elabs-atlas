@@ -286,7 +286,8 @@
     "DG-356",
     "DG-357",
     "DG-358",
-    "DG-359"
+    "DG-359",
+    "DG-360"
   ],
   "allocated_rs": [
     "RS-01",
@@ -321,7 +322,7 @@
     "RS-30"
   ],
   "next_dc": 10,
-  "next_rm": 360,
+  "next_rm": 361,
   "next_rs": 31,
   "range_dc": [
     1,

@@ -15,31 +15,56 @@ import type {
   StudioContext,
   StudioExtensions,
 } from "../../story-studio/extensions";
-import { isPlaceholder, type ReadableScene } from "../manifest";
+import {
+  isPlaceholder,
+  type ReadableScene,
+  type StoryManifest,
+} from "../manifest";
 import type { ScenePicture } from "../explore/opening";
 import type { PresenterSession } from "./presenter-session";
 import { presenterMapModel, presenterMapTarget } from "./presenter-map-model";
 
-export function PresenterStoryMap({
-  session,
-  readStructure,
+/**
+ * A readable scene drawn in the browser (owner report 2026-11-15: real slides on the map, not
+ * sketches), or null to leave it to `scenePicture`. `lens`: the lens the scene asks for.
+ */
+export type LiveScenePicture = (
+  entry: ReadableScene,
+  lens: "technical" | "visual",
+) => ReactNode | null;
+
+export interface StoryMapViewProps {
+  readonly manifest: StoryManifest;
+  /** The route the map draws as its main lane (the default route when null). */
+  readonly routeId: string | null;
+  /** The scene shown as current (selected and its sections expanded); none on a reader's map. */
+  readonly currentScene?: string | null;
+  readonly scenePicture?: ScenePicture;
+  readonly livePicture?: LiveScenePicture;
+  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
+  /** Opens a playable scene (a section's first playable member when a section is chosen). */
+  onOpen(key: string): void;
+  /** Navigation is off (presenter: ended, displaced or busy). */
+  readonly disabled?: boolean;
+  /** The wrapper's `data-slot`. */
+  readonly slot?: string;
+}
+
+/**
+ * DG-360: the story map shared by the presenter and the reader's route view. It reads the
+ * authorized manifest (no presenter notes; slides arrive without notes) and never edits.
+ */
+export function StoryMapView({
+  manifest,
+  routeId,
+  currentScene = null,
   scenePicture,
   livePicture,
-}: {
-  session: PresenterSession;
-  scenePicture?: ScenePicture;
-  /**
-   * A readable scene drawn in the browser (owner report 2026-11-15: real slides on the map, not
-   * sketches), or null to leave it to `scenePicture`. `lens`: the lens the scene asks for.
-   */
-  livePicture?: (
-    entry: ReadableScene,
-    lens: "technical" | "visual",
-  ) => ReactNode | null;
-  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
-}) {
-  const snap = useSyncExternalStore(session.subscribe, session.snapshot);
-  const manifest = session.nav().manifest;
+  readStructure,
+  onOpen,
+  disabled = false,
+  slot = "present-story-map",
+}: StoryMapViewProps) {
   const instance = useId();
   const path = `presenter-map:${manifest.story}:${instance}`;
   const state = useStudioState(path);
@@ -57,8 +82,8 @@ export function PresenterStoryMap({
     return () => abort.abort();
   }, [readStructure]);
   const model = useMemo(
-    () => presenterMapModel(manifest, snap.state.route, source?.story),
-    [manifest, snap.state.route, source],
+    () => presenterMapModel(manifest, routeId, source?.story),
+    [manifest, routeId, source],
   );
   const parsedSlides = useMemo(() => {
     const readable = new Set(
@@ -72,19 +97,18 @@ export function PresenterStoryMap({
       ) ?? []
     );
   }, [source, manifest]);
-  const unavailable =
-    snap.ended || snap.unavailable || snap.displaced || snap.busy;
   const navigate = (key: string) => {
-    if (unavailable) return;
+    if (disabled) return;
     const target = presenterMapTarget(model, key);
     const scene = manifest.scenes.find((s) => s.id === target);
-    if (target && scene) void session.show(target);
+    if (target && scene) onOpen(target);
   };
   useEffect(() => {
-    for (const section of ancestorsOf(model, snap.state.node))
+    if (!currentScene) return;
+    for (const section of ancestorsOf(model, currentScene))
       studioActions.setCollapsed(path, section, false);
-    studioActions.select(path, snap.state.node, "follow");
-  }, [path, model, snap.state.node]);
+    studioActions.select(path, currentScene, "follow");
+  }, [path, model, currentScene]);
   const context: StudioContext = {
     path,
     text: "",
@@ -120,8 +144,8 @@ export function PresenterStoryMap({
   };
   return (
     <div
-      data-slot="present-story-map"
-      data-current-scene={snap.state.node}
+      data-slot={slot}
+      data-current-scene={currentScene ?? undefined}
       className="h-full min-h-0 w-full"
     >
       <StudioMap
@@ -131,9 +155,36 @@ export function PresenterStoryMap({
         readOnly
         canInsert={false}
         onNavigate={navigate}
-        currentScene={snap.state.node}
+        currentScene={currentScene ?? undefined}
         parsedSlides={parsedSlides}
       />
     </div>
+  );
+}
+
+export function PresenterStoryMap({
+  session,
+  readStructure,
+  scenePicture,
+  livePicture,
+}: {
+  session: PresenterSession;
+  scenePicture?: ScenePicture;
+  livePicture?: LiveScenePicture;
+  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
+}) {
+  const snap = useSyncExternalStore(session.subscribe, session.snapshot);
+  const manifest = session.nav().manifest;
+  return (
+    <StoryMapView
+      manifest={manifest}
+      routeId={snap.state.route}
+      currentScene={snap.state.node}
+      scenePicture={scenePicture}
+      livePicture={livePicture}
+      readStructure={readStructure}
+      disabled={snap.ended || snap.unavailable || snap.displaced || snap.busy}
+      onOpen={(target) => void session.show(target)}
+    />
   );
 }

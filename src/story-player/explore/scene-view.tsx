@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@elabs-ai/components-ui";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
 import {
+  ArrowLeft,
   ListOrdered,
   Maximize2,
   PanelRightClose,
@@ -69,8 +70,16 @@ export function ExploreSceneView({
   info,
   saveFollowUp,
 }: ExploreSceneViewProps) {
-  const { manifest, nav, state, visited, mapOpen, viewerOpen, exploreOpen } =
-    snapshot;
+  const {
+    manifest,
+    nav,
+    state,
+    visited,
+    mapOpen,
+    viewerOpen,
+    exploreOpen,
+    alone,
+  } = snapshot;
   const rootRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const panelToggle = useRef<HTMLButtonElement>(null);
@@ -195,9 +204,11 @@ export function ExploreSceneView({
     () => (state ? positionModel(manifest, state) : null),
     [manifest, state],
   );
+  // A scene opened on its own (DG-360) is not on a route: no route ending.
   const ending = useMemo(
-    () => (state ? endingModel(manifest, nav, state, visited, info) : null),
-    [manifest, nav, state, visited, info],
+    () =>
+      state && !alone ? endingModel(manifest, nav, state, visited, info) : null,
+    [manifest, nav, state, visited, info, alone],
   );
 
   if (!state || !position) return null;
@@ -206,7 +217,7 @@ export function ExploreSceneView({
       position.sectionTitle
         ? `${EXPLORE_LABELS.section}: ${position.sectionTitle}`
         : null,
-      position.onRoute ? position.routeTitle : null,
+      position.onRoute && !alone ? position.routeTitle : null,
     ]
       .filter(Boolean)
       .join(" · ") || undefined;
@@ -237,23 +248,37 @@ export function ExploreSceneView({
       className="flex size-full min-h-0 flex-col bg-background text-foreground"
     >
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-explore="storyline"
-          onClick={() => session.openOpening()}
-        >
-          <ListOrdered aria-hidden="true" />
-          {EXPLORE_LABELS.overview}
-        </Button>
+        {alone ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-explore="back-to-story"
+            onClick={() => session.openOpening()}
+          >
+            <ArrowLeft aria-hidden="true" />
+            {EXPLORE_LABELS.backToStory}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-explore="storyline"
+            onClick={() => session.openOpening()}
+          >
+            <ListOrdered aria-hidden="true" />
+            {EXPLORE_LABELS.overview}
+          </Button>
+        )}
         <span className="min-w-0 truncate text-meta text-muted-foreground">
           {title}
         </span>
       </div>
       <div ref={stripRef} className="order-last shrink-0">
         <ControlStrip
-          operations={nav.available(state)}
+          operations={alone ? [] : nav.available(state)}
+          routeless={alone}
           sceneTitle={title}
           progress={null}
           frameExit={runtimeCaps.frame}
@@ -385,12 +410,14 @@ export function ExploreSceneView({
                     {EXPLORE_LABELS.section}: {position.sectionTitle}
                   </span>
                 ) : null}
-                {position.onRoute && position.routeTitle ? (
+                {!alone && position.onRoute && position.routeTitle ? (
                   <span className="line-clamp-2 break-words">
                     {position.routeTitle}
                   </span>
                 ) : null}
-                <span data-explore="route-position">{position.position}</span>
+                {alone ? null : (
+                  <span data-explore="route-position">{position.position}</span>
+                )}
               </p>
               <h2
                 className={cn(

@@ -70883,12 +70883,64 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
   );
   admin.on("request", onRequest);
   try {
+    // DG-360 story page: a header with Start and the cover, then Routes and Scenes tabs.
+    const routeCount = (manifest.body?.routes ?? []).filter(
+      (r) => r.stops?.length,
+    ).length;
     check(
-      "Storyline offers Start and every scene on the main route before playback",
+      "The story page offers Start, the cover and one card per route (DG-360)",
       (await opening.locator('[data-explore="start"]').count()) === 1 &&
-        (await opening.locator('ol [data-explore="scene"]').count()) ===
-          route.stops.length,
+        (await opening.locator('[data-slot="explore-cover"]').count()) === 1 &&
+        (await opening.locator('[data-explore="route"]').count()) ===
+          routeCount,
+      `routes ${await opening.locator('[data-explore="route"]').count()} of ${routeCount}`,
     );
+    // A route card opens that route's visual story map, with its own link.
+    await opening
+      .locator(`[data-explore="route"][data-route="${route.id}"]`)
+      .click();
+    const routeMap = admin.locator('[data-slot="explore-route-map"]');
+    await expect(routeMap).toBeVisible();
+    await expect(admin).toHaveURL(
+      new RegExp(`#story/${id}&(?:.*&)?route=${route.id}(?:&.*)?$`),
+    );
+    await expect(
+      routeMap.locator('[data-slot="explore-route-map-canvas"]'),
+    ).toBeVisible();
+    check(
+      "A route card opens the route's story map at its own address (DG-360)",
+      true,
+    );
+    await admin.goBack();
+    await expect(opening).toBeVisible();
+    check(
+      "The browser's Back returns from the route map to the story page",
+      true,
+    );
+    // A scene from the Scenes tab stands alone: no route steps, only Back to story.
+    await opening.locator('[data-explore="tab-scenes"]').click();
+    await opening
+      .locator(`[data-explore="scene"][data-scene="${second}"]`)
+      .click();
+    await expect(admin).toHaveURL(at(second));
+    await expect(admin.locator('[data-explore="back-to-story"]')).toBeVisible();
+    const aloneSteps = await strip
+      .locator(
+        '[data-story-control="continue"], [data-story-control="back"], [data-story-control="explore"]',
+      )
+      .count();
+    check(
+      "A scene opened from the Scenes tab has no Next, Back or Explore (DG-360)",
+      aloneSteps === 0,
+      `steps ${aloneSteps}`,
+    );
+    await admin.locator('[data-explore="back-to-story"]').click();
+    await expect(opening).toBeVisible();
+    await expect(
+      opening.locator('[data-explore="tab-scenes"]'),
+    ).toHaveAttribute("data-state", "active");
+    check("Back to story returns to the Scenes tab", true);
+    await opening.locator('[data-explore="tab-routes"]').click();
     await opening.locator('[data-explore="start"]').click();
     await expect(admin).toHaveURL(at(route.stops[0]));
     await expect(strip).toBeVisible();

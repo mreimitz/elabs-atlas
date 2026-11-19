@@ -9,7 +9,14 @@
 import type { Ref } from "react";
 import { Skeleton } from "@elabs-ai/components-ui";
 import { useSceneThumbnail } from "../../history/use-scene-thumbnail";
+import { presenterScenePicture } from "../../managed/studio-scene-render";
+import type { FigureLens } from "../../managed/figures/figure-renderer";
 import type { ScenePicture } from "../explore/opening";
+import type { StoryManifest } from "../manifest";
+import {
+  StaticScene,
+  type PreviewAdapterFor,
+} from "../present/presenter-previews";
 
 function HostedScenePicture({
   documentId,
@@ -62,4 +69,32 @@ export function hostedScenePicture(
       width={width}
     />
   );
+}
+
+/**
+ * The hosted Explore opening's scene pictures (GitHub issue #2: diagrams stayed blank). Every
+ * readable scene is drawn in the browser where it can be, as the presenter's story map draws it:
+ * a slide or image through the preview adapter, a diagram or illustration by the figure renderer
+ * in the lens its scene asks for (`lenses`, from the story structure; technical until it is read).
+ * Only every other scene asks the thumbnail service, which a server without a render service
+ * cannot answer. A restricted scene gets no picture.
+ */
+export function openingScenePicture(
+  manifest: StoryManifest,
+  adapterFor: PreviewAdapterFor | undefined,
+  lenses: Readonly<Record<string, FigureLens>> = {},
+): ScenePicture {
+  const fallback = hostedScenePicture(manifest.story, manifest.revisionId);
+  const figure = presenterScenePicture(undefined);
+  return (key, width) => {
+    const scene = manifest.scenes.find((candidate) => candidate.id === key);
+    if (!scene || scene.status !== "ok") return null;
+    if (adapterFor && (scene.type === "slide" || scene.type === "image"))
+      return <StaticScene scene={scene} adapterFor={adapterFor} />;
+    return (
+      figure(scene, lenses[key] ?? "technical") ??
+      fallback?.(key, width) ??
+      null
+    );
+  };
 }

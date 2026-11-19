@@ -215,6 +215,12 @@ export type Route =
         | "revision-pinned";
       /** Expected root revision; presentation refuses a silently changed version. */
       revision?: string;
+      /** DG-360: the reader's route map (`&route=<id>`), open on the story page. */
+      route?: string;
+      /** DG-360: a scene opened from the Scenes tab, standing alone (`&alone=1`). */
+      alone?: boolean;
+      /** DG-360: the story page with its Scenes tab open (`&tab=scenes`). */
+      scenesTab?: boolean;
       present?: boolean;
       print?: boolean;
       render?: boolean;
@@ -234,6 +240,8 @@ export const STORY_DRAFT_PARAM = "draft";
 export const STORY_SCENE_PARAM = "scene";
 /** A runtime scene key (server/managed/render-jobs.mjs `SCENE_KEY`). */
 const STORY_SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
+/** DG-360: a route id in the reader's `&route=` part; the session checks that it exists. */
+const STORY_ROUTE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 function decodeSegment(segment: string): string {
   try {
@@ -440,12 +448,20 @@ export function parseRoute(hash: string): Route {
         ? parts.find((part) => part.startsWith(`${STORY_SCENE_PARAM}=`))
         : undefined;
       const scene = scenePart?.slice(STORY_SCENE_PARAM.length + 1);
+      const readerRoute = parts
+        .find((part) => part.startsWith("route="))
+        ?.slice("route=".length);
       return {
         kind: "story",
         id,
         ...(at ? { at } : {}),
         ...(storyView ? { view: storyView } : {}),
         ...(revision && isCanonicalUuid(revision) ? { revision } : {}),
+        ...(!at && readerRoute && STORY_ROUTE_ID.test(readerRoute)
+          ? { route: readerRoute }
+          : {}),
+        ...(at && parts.includes("alone=1") ? { alone: true } : {}),
+        ...(!at && parts.includes("tab=scenes") ? { scenesTab: true } : {}),
         ...(present ? { present: true } : {}),
         ...(print ? { print: true } : {}),
         ...(print && parts.includes(STORY_RENDER_PARAM)
@@ -554,7 +570,7 @@ export function toHash(route: Route): string {
     case "dev":
       return `#${DEV_PREFIX}${route.name}`;
     case "story":
-      return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}`;
+      return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}`;
     case "managed":
       switch (route.view) {
         case "trash":

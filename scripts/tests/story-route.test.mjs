@@ -217,3 +217,30 @@ test("`&scene=<key>` beside `&print-pdf` prints that one scene (an off-route thu
     setManagedRoutes(false);
   }
 });
+
+test("DG-360: the reader's route map, a scene standing alone and the Scenes tab survive a round trip", () => {
+  setManagedRoutes(true);
+  try {
+    const REV = "22222222-2222-4222-8222-222222222222";
+    // The exact addresses the story page writes: a remembered tab place must give them back.
+    for (const hash of [
+      `#story/${ID}&view=revision-live&route=rt-tech`,
+      `#story/${ID}/s-evidence&view=revision-live&alone=1`,
+      `#story/${ID}&view=revision-pinned&revision=${REV}&tab=scenes`,
+    ])
+      assert.equal(toHash(parseRoute(hash)), hash, hash);
+    assert.equal(parseRoute(`#story/${ID}&route=rt-tech`).route, "rt-tech");
+    assert.equal(parseRoute(`#story/${ID}/s-a&alone=1`).alone, true);
+    assert.equal(parseRoute(`#story/${ID}&tab=scenes`).scenesTab, true);
+    // Each part belongs to one place: a route map and a tab on the story page, alone on a scene.
+    assert.equal(parseRoute(`#story/${ID}&alone=1`).alone, undefined);
+    assert.equal(parseRoute(`#story/${ID}/s-a&route=rt-tech`).route, undefined);
+    assert.equal(
+      parseRoute(`#story/${ID}/s-a&tab=scenes`).scenesTab,
+      undefined,
+    );
+    assert.equal(parseRoute(`#story/${ID}&route=<x>`).route, undefined);
+  } finally {
+    setManagedRoutes(false);
+  }
+});

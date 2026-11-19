@@ -68,13 +68,13 @@ import {
 import { MoreHorizontal } from "lucide-react";
 import { WithTooltip } from "../../shell/with-tooltip";
 import type { SceneSources, PresenterStructure } from "./scene-sources";
-import { StaticScene } from "../present/presenter-previews";
 import { PresenterStoryMap } from "../present/presenter-story-map";
 import { StoryMarkdown } from "../../story/story-markdown";
 import type { LoadedSlide } from "../slide/slide-adapter";
 import type { SceneAdapter, SceneSignals } from "../adapter";
 import { ExploreMode } from "../explore/explore";
-import { hostedScenePicture } from "./scene-picture";
+import { hostedScenePicture, openingScenePicture } from "./scene-picture";
+import type { FigureLens } from "../../managed/figures/figure-renderer";
 import { presenterScenePicture } from "../../managed/studio-scene-render";
 import { EXPLORE_LABELS } from "../explore/explore-model";
 import { type ExploreSession } from "../explore/explore-session";
@@ -371,12 +371,25 @@ function HostedExplore(props: StorySurfaceProps) {
   const [opened] = useState(props);
   const returning = useRef<ReturnType<typeof restoreStoryReturn>>(undefined);
   const [info, setInfo] = useState<ExploreStoryInfo>({});
+  // The lens each diagram scene asks for, so its opening card draws as the scene does.
+  const [lenses, setLenses] = useState<Readonly<Record<string, FigureLens>>>(
+    {},
+  );
   useEffect(() => {
     let live = true;
     void opened
       .readStructure?.()
       .then((structure) => {
         if (!live || !structure?.story) return;
+        setLenses(
+          Object.fromEntries(
+            structure.story.scenes.flatMap((scene) =>
+              scene.id && scene.entry.lens
+                ? [[scene.id, scene.entry.lens]]
+                : [],
+            ),
+          ),
+        );
         setInfo({
           routes: Object.fromEntries(
             structure.story.routes.flatMap((route) =>
@@ -472,22 +485,14 @@ function HostedExplore(props: StorySurfaceProps) {
   // Not from `opened`: the route's read answers after the surface mounts.
   const studioHref = props.studioHref ?? null;
   // The opening's scene pictures, of the revision this page reads (one source per page).
-  const picture = useMemo(() => {
-    const fallback = hostedScenePicture(
-      opened.manifest.story,
-      opened.manifest.revisionId,
-    );
-    const adapterFor = opened.previewAdapters?.({ continue: () => {} });
-    return (key: string, width: number) => {
-      const scene = opened.manifest.scenes.find(
-        (candidate) => candidate.id === key,
-      );
-      if (!scene || scene.status !== "ok") return null;
-      if (adapterFor && (scene.type === "slide" || scene.type === "image"))
-        return <StaticScene scene={scene} adapterFor={adapterFor} />;
-      return fallback?.(key, width) ?? null;
-    };
-  }, [opened]);
+  const adapterFor = useMemo(
+    () => opened.previewAdapters?.({ continue: () => {} }),
+    [opened],
+  );
+  const picture = useMemo(
+    () => openingScenePicture(opened.manifest, adapterFor, lenses),
+    [opened, adapterFor, lenses],
+  );
   return (
     <PageFrame
       mode="explore"
@@ -521,6 +526,7 @@ function HostedExplore(props: StorySurfaceProps) {
             studioHref={studioHref}
             picture={picture}
             info={info}
+            readStructure={opened.readStructure}
           />
         ) : null}
       </div>

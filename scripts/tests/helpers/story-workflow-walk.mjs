@@ -131,35 +131,50 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(
       admin.locator('[data-slot="document-file-menu"]'),
     ).toBeVisible();
-    await expect(opening.locator('ol [data-explore="scene"]')).toHaveCount(6);
+    // DG-360: the story page shows a header with its cover, one card per route and, under
+    // Scenes, every scene of the story.
+    await expect(opening.locator('[data-slot="explore-cover"]')).toBeVisible();
+    await expect(opening.locator('[data-slot="story-route-card"]')).toHaveCount(
+      2,
+    );
+    await opening.locator('[data-explore="tab-scenes"]').click();
     await expect(opening.locator('[data-slot="storyline-scene"]')).toHaveCount(
       10,
     );
     await expect(opening).not.toContainText("==Opening==");
     check(
-      "Opening an existing story shows the complete read-only Storyline, one selected asset tab and File",
+      "Opening an existing story shows its cover, both routes and every scene, one selected asset tab and File",
       true,
     );
 
-    const third = opening.locator('ol [data-explore="scene"]').nth(2);
-    await third.focus();
+    const backToStory = admin.locator('[data-explore="back-to-story"]');
+    const value = opening.locator(
+      '[data-explore="scene"][data-scene="s-value"]',
+    );
+    await value.focus();
     await admin.keyboard.press("Enter");
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-value",
     );
+    await expect(backToStory).toBeVisible();
+    await expect(admin.locator('[data-explore="storyline"]')).toHaveCount(0);
+    await expect(admin.locator('[data-explore="continue"]')).toHaveCount(0);
     await expectStoryTab();
-    await admin.locator('[data-explore="storyline"]').click();
+    await backToStory.click();
     await expect(opening).toBeVisible();
     await expect(
-      opening.locator('[data-explore="scene"][data-scene="s-value"]'),
-    ).toBeFocused();
+      opening.locator('[data-explore="tab-scenes"]'),
+    ).toHaveAttribute("data-state", "active");
+    await expect(value).toBeFocused();
     check(
-      "Keyboard scene selection reaches a non-first scene and Storyline restores its focus",
+      "Keyboard selection opens a scene on its own, and Back to story restores the Scenes tab and its focus",
       true,
     );
 
-    await opening.locator('ol [data-explore="scene"]').nth(4).click();
+    await opening
+      .locator('[data-explore="scene"][data-scene="s-evidence"]')
+      .click();
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-evidence",
@@ -184,22 +199,24 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       { timeout: 30000 },
     );
     await expect.poll(currentHash).toBe(fifthSceneHash);
+    await expect(backToStory).toBeVisible();
     await expectStoryTab();
     check(
-      "Switching Home and back restores scene five in the same story tab",
+      "Switching Home and back restores the scene in the same story tab, still on its own",
       true,
     );
-    await admin.locator('[data-explore="storyline"]').click();
+    await backToStory.click();
+    await opening.locator('[data-explore="tab-routes"]').click();
 
-    await opening.locator('[data-route="rt-tech"]').click();
-    await expect(opening.locator('ol [data-explore="scene"]')).toHaveCount(4);
-    await expect(opening.locator('[data-route="rt-tech"]')).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect
-      .poll(async () => (await currentHash()).split("&")[0])
-      .toBe(`#story/${id}`);
+    const routeMap = admin.locator('[data-slot="explore-route-map"]');
+    await opening
+      .locator('[data-explore="route"][data-route="rt-tech"]')
+      .click();
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
+    await expect(
+      routeMap.locator('[data-slot="explore-route-map-canvas"]'),
+    ).toBeVisible({ timeout: 30000 });
+    await expect.poll(currentHash).toContain("route=rt-tech");
     const storylineHash = await currentHash();
     await startPresentation();
     await expect(presenter).toBeVisible({ timeout: 60000 });
@@ -218,19 +235,18 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     ).toBe("revision-live");
     await expect(admin.locator('[data-slot="story-version"]')).toHaveCount(0);
     await closePresentation();
-    await expect(opening).toBeVisible();
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
     await expect.poll(currentHash).toBe(storylineHash);
-    await expect(opening.locator('[data-route="rt-tech"]')).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
     check(
-      "Present uses the selected route and returns to the same Storyline context",
+      "Present from a route map uses that route and returns to the same map",
       true,
     );
 
-    await opening
-      .locator('ol [data-explore="scene"][data-scene="s-security"]')
+    await routeMap
+      .getByRole("button", { name: "Fit view", exact: true })
+      .click();
+    await routeMap
+      .locator('[data-slot="studio-scene-card"][data-scene-id="s-security"]')
       .click();
     const sceneHash = await settledSceneHash("s-security");
     await startPresentation();
@@ -409,7 +425,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         waitUntil: "domcontentloaded",
       });
       await expect(opening).toBeVisible({ timeout: 60000 });
-      await expect(opening.locator('ol [data-explore="scene"]')).toHaveCount(6);
+      await expect(
+        opening.locator('[data-slot="story-route-card"]'),
+      ).toHaveCount(2);
       await expect(
         opening.locator('[data-preview-state="ready"]').first(),
       ).toBeVisible({ timeout: 60000 });
@@ -495,9 +513,18 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         await expect(opening).toBeVisible();
       }
       if (theme === LIGHT) {
-        await opening.locator('[data-route="rt-tech"]').click();
+        const routeMap = admin.locator('[data-slot="explore-route-map"]');
         await opening
-          .locator('ol [data-explore="scene"][data-scene="s-security"]')
+          .locator('[data-explore="route"][data-route="rt-tech"]')
+          .click();
+        await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
+        await routeMap
+          .getByRole("button", { name: "Fit view", exact: true })
+          .click();
+        await routeMap
+          .locator(
+            '[data-slot="studio-scene-card"][data-scene-id="s-security"]',
+          )
           .click();
         const scrollKind = size === "phone" ? "reader" : "explanation";
         const scroll = admin.locator(`[data-story-scroll="${scrollKind}"]`);
@@ -842,6 +869,8 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   });
   const reading = reader.locator('[data-slot="explore-opening"]');
   await expect(reading).toBeVisible({ timeout: 60000 });
+  // DG-360: every scene of the story, readable or not, is listed under the Scenes tab.
+  await reading.locator('[data-explore="tab-scenes"]').click();
   await expect(
     reading.locator('[data-slot="storyline-scene"][data-scene="sc-private"]'),
   ).toContainText("Content unavailable");

@@ -220,6 +220,8 @@ export interface FrontmatterSet {
   title?: string;
   /** DG-360: the story's description, one paragraph shown under its title (no line breaks). */
   description?: string;
+  /** DG-360: the scene the story page shows as its cover; unset returns to the main route's first scene. */
+  cover?: string;
   customer?: string;
   template?: string;
   /** The pinned template version; null returns to following the latest. */
@@ -1072,6 +1074,7 @@ export function replaceEmbed(
 const FRONT_KEYS: readonly [FrontmatterKey, string][] = [
   ["title", "title"],
   ["description", "description"],
+  ["cover", "cover"],
   ["customer", "customer"],
   ["template", "template"],
   ["templateVersion", "template-version"],
@@ -1247,6 +1250,31 @@ function frontEdit(
   const front = frontOf(text);
   if ("ok" in front) return front;
   if (remove) return setMapKey(front, front.root, source, null, null, "", 0);
+  if (key === "cover") {
+    if (typeof value !== "string" || !value.trim())
+      return refuse(
+        "invalid-value",
+        "cover is the id of one of the story's scenes.",
+      );
+    const { story } = compileStory(text, parsePresentation(text).slides);
+    if (!story)
+      return refuse(
+        "unreadable-envelope",
+        "The story envelope cannot be read; fix it before choosing a cover.",
+      );
+    if (!story.scenes.some((scene) => scene.id === value))
+      return refuse("unknown-id", `${value} is not a scene of this story.`);
+    const plain = NAME.test(value) && !/^(?:null|true|false)$/.test(value);
+    return setMapKey(
+      front,
+      front.root,
+      source,
+      plain ? value : JSON.stringify(value),
+      value,
+      "",
+      topInsertAt(front),
+    );
+  }
   if (key !== "defaults") {
     const written = scalarText(key, value);
     if (typeof written !== "string") return written;
@@ -1326,7 +1354,8 @@ function frontEdit(
 }
 
 /**
- * Sets or removes front matter keys: `title`, `customer`, `template`, `templateVersion` (the
+ * Sets or removes front matter keys: `title`, `description`, `cover` (a scene id of the story),
+ * `customer`, `template`, `templateVersion` (the
  * `template-version` pin; null returns to following the latest), `surface`, `defaults`. Text
  * values are written double-quoted, names plain; a new key goes before `story:`. Only the
  * edited lines change; setting the current value writes nothing.

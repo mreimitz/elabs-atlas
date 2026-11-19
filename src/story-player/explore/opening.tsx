@@ -8,7 +8,9 @@
  * With `edit`, the title and description are changed in place, the Routes tab ends with a New
  * route card and each route card has a menu (Rename, Make main route, Delete; the main route
  * cannot be deleted), and the Scenes tab ends with an Add scene card and each of the story's own
- * scenes has a menu (Rename, Delete). The host turns each callback into one story operation.
+ * scenes has a menu (Rename, Delete); the cover picture has a Change cover menu (the main route's
+ * first scene, or any readable scene of the story's own). The host turns each callback into one
+ * story operation.
  */
 import {
   useEffect,
@@ -25,6 +27,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
@@ -106,6 +111,9 @@ export const STORY_PAGE_EDIT_LABELS = {
   deleteSceneWhy:
     "The scene leaves every route and the story, with the links to and from it. Undo in the story map brings it back.",
   deleteScene: "Delete scene",
+  cover: "Change cover",
+  coverHelp: "The picture at the top of the story page",
+  coverDefault: "Main route's first scene",
 } as const;
 
 /** DG-360: what the editable story page asks its host to change. */
@@ -126,6 +134,10 @@ export interface StoryPageEdit {
   readonly ownScenes: ReadonlySet<SceneKey>;
   onRenameScene(key: SceneKey, title: string): void;
   onDeleteScene(key: SceneKey): void;
+  /** The authored cover scene, or null for the default (the main route's first scene). */
+  readonly cover: SceneKey | null;
+  /** A null cover returns to the default. */
+  onCover(key: SceneKey | null): void;
   /** A route whose name field opens (a route just made). */
   readonly renameRoute?: string | null;
   onRenameShown?(): void;
@@ -246,6 +258,71 @@ function CardMenu({
           {STORY_PAGE_EDIT_LABELS.rename}
         </DropdownMenuItem>
         {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const COVER_DEFAULT = "__default";
+
+/** DG-360: the cover's menu in Edit: the default or one of the story's own readable scenes. */
+function CoverMenu({
+  scenes,
+  edit,
+}: {
+  scenes: OpeningModel["scenes"];
+  edit: StoryPageEdit;
+}) {
+  const choices = scenes.filter(
+    (scene) => scene.title !== null && edit.ownScenes.has(scene.key),
+  );
+  const chosen =
+    edit.cover && choices.some((scene) => scene.key === edit.cover)
+      ? edit.cover
+      : COVER_DEFAULT;
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          data-explore-edit="cover-menu"
+          className="absolute top-2 right-2 z-10 shadow-sm"
+        >
+          <ImageIcon aria-hidden="true" />
+          {STORY_PAGE_EDIT_LABELS.cover}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+        <DropdownMenuLabel>
+          {STORY_PAGE_EDIT_LABELS.coverHelp}
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={chosen}
+          onValueChange={(value) => {
+            if (value === chosen) return;
+            edit.onCover(value === COVER_DEFAULT ? null : value);
+          }}
+        >
+          <DropdownMenuRadioItem
+            value={COVER_DEFAULT}
+            data-explore-edit="cover-default"
+          >
+            {STORY_PAGE_EDIT_LABELS.coverDefault}
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {choices.map((scene) => (
+            <DropdownMenuRadioItem
+              key={scene.key}
+              value={scene.key}
+              data-explore-edit="cover-scene"
+              data-scene={scene.key}
+            >
+              <span className="truncate">{scene.title || scene.key}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -782,8 +859,9 @@ export function ExploreOpening({
             <figure
               data-slot="explore-cover"
               data-scene={model.cover.key}
-              className="m-0 min-w-0 overflow-hidden rounded-lg border border-border bg-muted"
+              className="relative m-0 min-w-0 overflow-hidden rounded-lg border border-border bg-muted"
             >
+              {edit ? <CoverMenu scenes={model.scenes} edit={edit} /> : null}
               <ScenePreview
                 scene={model.cover}
                 picture={picture}

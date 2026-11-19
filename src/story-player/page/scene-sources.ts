@@ -100,6 +100,17 @@ export interface PresenterStructure {
   slides: readonly PresentationSourceSlide[];
   /** DG-360: the story's own description (front matter `description`), or null. */
   description?: string | null;
+  /** DG-360: the authored cover scene id (front matter `cover`), or null. */
+  cover?: string | null;
+}
+
+/** DG-360: the front matter's cover scene id, or null when it names none. */
+export function storyCoverOf(data: unknown): string | null {
+  const value =
+    data && typeof data === "object"
+      ? (data as { cover?: unknown }).cover
+      : undefined;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 /** DG-360: the front matter's description, one trimmed paragraph, or null when it has none. */
@@ -478,6 +489,7 @@ export function createHostedSceneSources(
       return {
         story: compileStory(source, parsed).story,
         description: storyDescriptionOf(presentation.frontMatter?.data),
+        cover: storyCoverOf(presentation.frontMatter?.data),
         slides: parsed
           .filter((slide) => readable.has(slide.attributes.id ?? ""))
           .map((slide) => ({ ...slide, notes: null })),

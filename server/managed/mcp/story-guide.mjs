@@ -339,7 +339,7 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
   replaceEmbed:
     "slideId, embedId, directive (a whole directive line exactly as find returns it).",
   setFrontmatter:
-    'set? ({title?, description? (one paragraph shown under the story\'s title, at most 600 characters, no line breaks), customer?, template?, templateVersion? (null follows the latest), surface?, defaults?}), unset? (keys, for example ["description"]).',
+    "set? ({title?, description? (one paragraph shown under the story's title, at most 600 characters, no line breaks), cover? (the id of the scene the story page shows as its cover; unset returns to the main route's first scene), customer?, template?, templateVersion? (null follows the latest), surface?, defaults?}), unset? (keys, for example [\"description\"]).",
 });
 
 /**
@@ -384,7 +384,7 @@ export const STORY_GUIDE = Object.freeze({
   ]),
   envelope: Object.freeze({
     frontMatter:
-      "kind, template (the brand template's name), title, description (optional: one paragraph under the title on the story's page, at most 600 characters), customer (may be empty), optional surface and defaults ({transition}). The story: key holds the envelope: a map with at most scenes, sections, connections, routes and layout, each a list of maps (layout is a map from an id to {x, y}).",
+      "kind, template (the brand template's name), title, description (optional: one paragraph under the title on the story's page, at most 600 characters), cover (optional: the id of the scene shown as the story page's picture; default the main route's first scene), customer (may be empty), optional surface and defaults ({transition}). The story: key holds the envelope: a map with at most scenes, sections, connections, routes and layout, each a list of maps (layout is a map from an id to {x, y}).",
     ids: "Every scene, beat, section, instance, connection and route has an id: a lower-case letter then up to 63 lower-case letters, digits and hyphens, never a slash. All ids and the slide ids share one namespace. An id is never derived from content and never changes: do not rename one. Saving writes an id for any element that has none (prefixes sc- scene, bt- beat, se- section, in- instance, cn- connection, rt- route; slides keep s-).",
     slides:
       "A slide is a scene of type slide. Its id is the {#id} of its header line `--- {#s-id layout=name}`; the envelope lists a slide only to give it an explanation. Slide grammar: the first # heading is the title (mark the key phrase ==like this==), the first ## the subtitle, everything else fills the layout's default region, or name a region with ::slot{name=region}; ::notes … :: holds presenter notes. Build primitives, embeds and positioned boxes are the template contract's: copy them, do not invent attributes.",

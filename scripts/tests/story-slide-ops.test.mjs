@@ -372,6 +372,36 @@ test("DG-360: a story description goes before story:, quoted, and unset back to 
   assert.equal(unset.text, mixed);
 });
 
+test("DG-360: a cover names one of the story's scenes, goes before story: and unsets back byte for byte", () => {
+  const set = run(mixed, { op: "setFrontmatter", set: { cover: "sc-arch" } });
+  assert.equal(set.ok, true, set.message);
+  const lines = set.text.split("\n");
+  assert.equal(lines[lines.indexOf("story:") - 1], "cover: sc-arch");
+  assert.equal(lines.length, mixed.split("\n").length + 1);
+  const again = run(set.text, {
+    op: "setFrontmatter",
+    set: { cover: "s-open" },
+  });
+  assert.equal(again.ok, true, again.message);
+  assert.equal(again.text, set.text.replace("cover: sc-arch", "cover: s-open"));
+  const unset = run(set.text, { op: "setFrontmatter", unset: ["cover"] });
+  assert.equal(unset.ok, true, unset.message);
+  assert.equal(unset.text, mixed);
+});
+
+test("DG-360: a cover that is not a scene of the story is refused", () => {
+  for (const [cover, reason] of [
+    ["sc-missing", "unknown-id"],
+    ["bt-src", "unknown-id"],
+    ["", "invalid-value"],
+    [7, "invalid-value"],
+  ]) {
+    const result = run(mixed, { op: "setFrontmatter", set: { cover } });
+    assert.equal(result.ok, false, String(cover));
+    assert.equal(result.reason, reason, String(cover));
+  }
+});
+
 test("DG-360: a description with a line break, an empty one or one over 600 characters is refused", () => {
   for (const description of ["two\nlines", "   ", "x".repeat(601), 42]) {
     const result = run(mixed, {

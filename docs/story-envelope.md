@@ -245,6 +245,12 @@ characters, shown under the title on the story's page. It is not part of the env
 no navigation. `setFrontmatter` sets it and refuses an empty value; `unset: ["description"]`
 removes it. A story without one shows no description.
 
+**Cover.** The front matter may also hold a top-level `cover` (DG-360): the id of one of the
+story's scenes, shown as the picture on the story's page. Without it, or when the named scene is
+gone or the reader cannot read it, the cover is the main route's first scene. `setFrontmatter`
+refuses an id that is not a scene of the story (`unknown-id`); `unset: ["cover"]` returns to the
+default. Like the description, it changes no navigation.
+
 ## 8. A source without an envelope
 
 A source whose front matter has no `story` key is a slides-only story. Its scenes are its slides;

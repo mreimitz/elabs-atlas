@@ -74,6 +74,31 @@ test("opening: title, promise, audience, about N min over the expanded default r
   assert.equal(model.aboutMinutes(10), "about 10 min");
 });
 
+test("DG-360: an authored cover replaces the main route's first scene; an unknown or unreadable one falls back", () => {
+  const at = (m, key) => {
+    const scene = m.scenes.find((s) => s.id === key);
+    return { key, title: scene.title, type: scene.type };
+  };
+  assert.deepEqual(
+    model.openingModel(manifest, { ...pilotInfo, cover: "s-overview" }).cover,
+    at(manifest, "s-overview"),
+  );
+  assert.deepEqual(
+    model.openingModel(manifest, { ...pilotInfo, cover: "sc-gone" }).cover,
+    at(manifest, "s-open"),
+  );
+  const locked = model.withoutNotes(revokedPilot());
+  assert.equal(
+    locked.scenes.find((s) => s.id === "s-arch").status !== "ok",
+    true,
+    "the revoked fixture locks s-arch",
+  );
+  assert.deepEqual(
+    model.openingModel(locked, { ...pilotInfo, cover: "s-arch" }).cover,
+    at(locked, "s-open"),
+  );
+});
+
 test("opening (rescore fix 6): the cover and each entrance carry the first scene to picture; a restricted one names no title", () => {
   const titleOf = (key) => manifest.scenes.find((s) => s.id === key).title;
   const at = (key) => ({

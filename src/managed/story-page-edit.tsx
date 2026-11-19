@@ -4,7 +4,8 @@
  * revision, with its `edit` callbacks turned into story operations. Every change goes through the
  * studio's `apply`, so it lands on the same undo stack as the story map's and a refusal says why.
  *
- * What the page changes: the title and description (front matter), routes (new, rename, make
+ * What the page changes: the title (front matter, and the story's name in the library) and
+ * description (front matter), routes (new, rename, make
  * main, delete; the main route cannot be deleted) and the story's own scenes (add a slide,
  * rename, delete). Stops, links, sections and other scene kinds stay on the story map.
  */
@@ -32,7 +33,13 @@ import { freshId, readStudio } from "../story-studio/studio-model";
 import { studioActions } from "../story-studio/studio-store";
 import { studioRefusedToast } from "../story-studio/studio-toast";
 import { managedPath } from "../state/managed-path";
-import { useManagedEditing } from "./editing/use-managed-editing";
+import {
+  managedEditing,
+  useManagedEditing,
+} from "./editing/use-managed-editing";
+import { applyManagedDocumentRename } from "./rename-effects";
+import { managedClient, managedNavActions } from "./store";
+import { renameStoryInLibrary } from "./story-library-title";
 import {
   chooserLayouts,
   readsSources,
@@ -44,8 +51,11 @@ export const STORY_PAGE_LABELS = {
   newRouteTitle: "New route",
   newSlideTitle: "New slide",
   rename: "Rename the story",
+  libraryRenameFailed:
+    "The story's name in the library could not be changed; rename it there.",
   describe: "Change the description",
   undescribe: "Remove the description",
+  cover: "Change the cover",
   addRoute: "Add a route",
   renameRoute: "Rename a route",
   mainRoute: "Make a route main",
@@ -191,6 +201,11 @@ export function StoryPageEditor({
       ? (s.loaded?.document.title ?? null)
       : null,
   );
+  const documentId = useManagedEditing((s) =>
+    s.documentId !== null && managedPath(s.documentId) === path
+      ? s.documentId
+      : null,
+  );
   const head = useManagedEditing((s) =>
     s.documentId !== null && managedPath(s.documentId) === path
       ? (s.loaded?.head.id ?? null)
@@ -203,6 +218,7 @@ export function StoryPageEditor({
   const { manifest: headManifest } = useHeadManifest(storyId, head, wanted);
   const title = frontString(front, "title") ?? documentTitle ?? "";
   const description = frontString(front, "description");
+  const cover = frontString(front, "cover");
   const manifest = useMemo(
     () =>
       editManifest(
@@ -219,6 +235,7 @@ export function StoryPageEditor({
     () =>
       openingModel(manifest, {
         ...(description ? { promise: description } : {}),
+        ...(cover ? { cover } : {}),
         routes: Object.fromEntries(
           (studio.story?.routes ?? []).flatMap((route) =>
             route.id && route.audience
@@ -227,7 +244,7 @@ export function StoryPageEditor({
           ),
         ),
       }),
-    [manifest, description, studio],
+    [manifest, description, cover, studio],
   );
 
   // Pictures: slides and figures drawn live from this text, else the head's thumbnail.
@@ -283,11 +300,29 @@ export function StoryPageEditor({
   const edit = useMemo<StoryPageEdit>(
     () => ({
       description,
-      onTitle: (next) =>
-        apply(
-          [{ op: "setFrontmatter", set: { title: next } }],
-          STORY_PAGE_LABELS.rename,
-        ),
+      onTitle: (next) => {
+        if (
+          !apply(
+            [{ op: "setFrontmatter", set: { title: next } }],
+            STORY_PAGE_LABELS.rename,
+          )
+        )
+          return;
+        // Owner decision 2026-11-19: the library shows the same name as the page.
+        if (documentId && next.trim() && next.trim() !== documentTitle)
+          void renameStoryInLibrary(
+            {
+              client: managedClient(),
+              settle: () => managedEditing().settle(),
+              applied: applyManagedDocumentRename,
+              refresh: () => managedNavActions.refreshAll(),
+            },
+            documentId,
+            next,
+          ).then((renamed) => {
+            if (!renamed) refuse(STORY_PAGE_LABELS.libraryRenameFailed);
+          });
+      },
       onDescription: (next) =>
         apply(
           [
@@ -296,6 +331,16 @@ export function StoryPageEditor({
               : { op: "setFrontmatter", unset: ["description"] },
           ],
           next ? STORY_PAGE_LABELS.describe : STORY_PAGE_LABELS.undescribe,
+        ),
+      cover,
+      onCover: (next) =>
+        apply(
+          [
+            next
+              ? { op: "setFrontmatter", set: { cover: next } }
+              : { op: "setFrontmatter", unset: ["cover"] },
+          ],
+          STORY_PAGE_LABELS.cover,
         ),
       canAddRoute: Boolean(main?.stops.length),
       onNewRoute: () => {
@@ -366,7 +411,19 @@ export function StoryPageEditor({
       renameRoute,
       onRenameShown: () => setRenameRoute(null),
     }),
-    [description, apply, main, text, contract, studio, renameRoute],
+    [
+      description,
+      cover,
+      apply,
+      refuse,
+      documentId,
+      documentTitle,
+      main,
+      text,
+      contract,
+      studio,
+      renameRoute,
+    ],
   );
 
   return (

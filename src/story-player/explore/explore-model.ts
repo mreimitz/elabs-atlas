@@ -56,6 +56,8 @@ export interface ExploreStoryInfo {
   readonly routes?: Readonly<Record<string, ExploreRouteInfo>>;
   /** Authored minutes per scene key; the opening sums them over the default route. */
   readonly estimates?: Readonly<Record<SceneKey, number>>;
+  /** DG-360: the authored cover scene; unknown or unreadable falls back to the main route's first. */
+  readonly cover?: SceneKey;
 }
 
 export const EXPLORE_LABELS = {
@@ -303,7 +305,7 @@ export interface OpeningModel {
   readonly audience: string | null;
   readonly minutes: number | null;
   readonly empty: boolean;
-  /** The opening's cover: the main route's first scene. */
+  /** The opening's cover: the authored cover scene when readable, else the main route's first scene. */
   readonly cover: EntrancePreview | null;
   readonly routes: readonly RouteEntrance[];
   readonly sections: readonly SectionEntrance[];
@@ -326,6 +328,12 @@ export function openingModel(
     return isPlaceholder(scene)
       ? { key, title: null, type: null }
       : { key, title: plainSlideText(scene.title), type: scene.type };
+  };
+  const coverOf = (): EntrancePreview | null => {
+    const chosen = info.cover ? preview(info.cover) : null;
+    return chosen?.title != null
+      ? chosen
+      : preview(routeOrder(manifest, main)[0]);
   };
   const storylineScene = (key: SceneKey): StorylineScene => {
     const scene = preview(key) ?? { key, title: null, type: null };
@@ -394,7 +402,7 @@ export function openingModel(
     audience: main ? text(routeInfo(main.id).audience) : null,
     minutes: estimateMinutes(manifest, main, info.estimates),
     empty,
-    cover: empty ? null : preview(routeOrder(manifest, main)[0]),
+    cover: empty ? null : coverOf(),
     routes: empty ? [] : routes,
     sections: empty ? [] : sections,
     scenes: manifest.scenes.map((scene) => storylineScene(scene.id)),

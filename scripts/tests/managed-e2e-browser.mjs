@@ -71039,6 +71039,154 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
 }
 
 /**
+ * DG-360 browser proof: the pilot story (tests/fixtures/stories/concept-data-to-decisions.md)
+ * read with the keyboard alone. Tab reaches each control with a visible focus ring, Enter opens a
+ * route's map, the Scenes tab (arrow keys), a lone scene and Start, the story keys move on, open
+ * the map and return to the overview, and Back to story returns each time. No mouse event.
+ */
+async function storyKeyboardWalk(origin, { admin }) {
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story keyboard ${Date.now()}`,
+    yaml: readFileSync(
+      join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+      "utf8",
+    ),
+  });
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=explore`,
+      )
+    : { status: 0, body: null };
+  const route = manifest.body?.routes?.find((r) => r.default);
+  const second = route?.stops?.[1];
+  check(
+    "Setup: the pilot story with a main route of at least two scenes",
+    created.status === 201 && manifest.status === 200 && Boolean(second),
+    `create ${created.status}, manifest ${manifest.status}`,
+  );
+  if (!second) return;
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  admin.on("pageerror", onError);
+  const opening = admin.locator('[data-slot="explore-opening"]');
+  const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
+  /** Tab until `selector` holds the focus (at most 80 presses); whether it shows a focus ring. */
+  const tabTo = async (selector) => {
+    for (let press = 0; press < 80; press++) {
+      const state = await admin.evaluate((wanted) => {
+        const active = document.activeElement;
+        return active?.matches(wanted)
+          ? active.matches(":focus-visible")
+            ? "ring"
+            : "bare"
+          : null;
+      }, selector);
+      if (state) return state;
+      await admin.keyboard.press("Tab");
+    }
+    return null;
+  };
+  const reached = [];
+  const reach = async (name, selector) => {
+    const state = await tabTo(selector);
+    reached.push(`${name}: ${state ?? "never"}`);
+    return state === "ring";
+  };
+  try {
+    await admin.goto(`${origin}/#story/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(opening).toBeVisible({ timeout: 60000 });
+    await expect(
+      opening.locator(`[data-explore="route"][data-route="${route.id}"]`),
+    ).toBeVisible({ timeout: 30000 });
+
+    // A route card opens its map; Back to story returns.
+    let ok = await reach(
+      "route card",
+      `[data-explore="route"][data-route="${route.id}"]`,
+    );
+    await admin.keyboard.press("Enter");
+    const routeMap = admin.locator('[data-slot="explore-route-map"]');
+    await expect(routeMap).toBeVisible({ timeout: 30000 });
+    ok =
+      (await reach(
+        "route map back",
+        '[data-slot="explore-route-map"] [data-explore="back-to-story"]',
+      )) && ok;
+    await admin.keyboard.press("Enter");
+    await expect(opening).toBeVisible({ timeout: 30000 });
+    check(
+      "Keyboard: Tab and Enter open a route's map and Back to story returns, each with a focus ring",
+      ok,
+      reached.join(", "),
+    );
+
+    // The Scenes tab by arrow key, a lone scene by Enter, Back to story to the Scenes tab.
+    ok = await reach("routes tab", '[data-explore="tab-routes"]');
+    await admin.keyboard.press("ArrowRight");
+    await expect(
+      opening.locator('[data-explore="tab-scenes"]'),
+    ).toHaveAttribute("data-state", "active");
+    ok =
+      (await reach(
+        "scene card",
+        `[data-explore="scene"][data-scene="${second}"]`,
+      )) && ok;
+    await admin.keyboard.press("Enter");
+    await expect(admin).toHaveURL(at(second), { timeout: 30000 });
+    ok = (await reach("scene back", '[data-explore="back-to-story"]')) && ok;
+    await admin.keyboard.press("Enter");
+    await expect(opening).toBeVisible({ timeout: 30000 });
+    await expect(
+      opening.locator('[data-explore="tab-scenes"]'),
+    ).toHaveAttribute("data-state", "active");
+    check(
+      "Keyboard: the arrow keys switch to Scenes, Enter opens a scene alone, Back to story returns to Scenes",
+      ok,
+      reached.join(", "),
+    );
+
+    // Start, then the story keys: ArrowRight moves on, M opens the map, Escape closes it, Home
+    // returns to the overview.
+    ok = await reach(
+      "start",
+      '[data-slot="story-header"] [data-explore="start"]',
+    );
+    await admin.keyboard.press("Enter");
+    await expect(admin).toHaveURL(at(route.stops[0]), { timeout: 30000 });
+    await expect(
+      admin.locator('[data-slot="story-control-strip"]'),
+    ).toBeVisible({ timeout: 30000 });
+    await admin.keyboard.press("ArrowRight");
+    await expect(admin).toHaveURL(at(second), { timeout: 30000 });
+    await admin.keyboard.press("m");
+    const map = admin.locator('[data-slot="explore-map"]');
+    await expect(map).toBeVisible({ timeout: 30000 });
+    await admin.keyboard.press("Escape");
+    await expect(map).toBeHidden();
+    await admin.keyboard.press("Home");
+    await expect(opening).toBeVisible({ timeout: 30000 });
+    check(
+      "Keyboard: Enter on Start reads the main route; ArrowRight moves on, M and Escape open and close the map, Home returns to the story page",
+      ok,
+      reached.join(", "),
+    );
+    check(
+      "Reading the pilot story by keyboard raises no page error",
+      errors.length === 0,
+      errors.slice(0, 3).join(" | "),
+    );
+  } finally {
+    admin.off("pageerror", onError);
+  }
+}
+
+/**
  * DG-293 (owner map review 2026-11-07): the story studio's map, hosted. An empty story shows the
  * "Add first stop" placeholder on the map; the + on the line between two scenes asks for a scene
  * there (the hosted chooser, or a new card); a scene dragged onto a route slot is moved at once,
@@ -71178,6 +71326,85 @@ async function storyPageEditWalk(origin, { admin }) {
       /title: "?Renamed on the page/.test(saved) &&
         /description: "?Why this story matters, briefly\./.test(saved),
       saved.split("\n").slice(0, 6).join(" | "),
+    );
+    // Owner decision 2026-11-19 ("Rename everywhere"): the library name follows the page title.
+    let libraryName = null;
+    await expect
+      .poll(
+        async () =>
+          (libraryName = (await api(admin, "GET", `/api/v1/documents/${id}`))
+            .body?.title),
+        { timeout: 30000 },
+      )
+      .toBe("Renamed on the page");
+    const tab = admin
+      .locator('[data-slot="document-tab"]')
+      .filter({ hasText: "Renamed on the page" });
+    await expect(tab).toHaveCount(1, { timeout: 30000 });
+    check(
+      "A title edited on the story page also renames the story in the library and its tab",
+      libraryName === "Renamed on the page" && (await tab.count()) === 1,
+      `library name ${libraryName}`,
+    );
+
+    // DG-360 cover choice: Change cover picks another of the story's scenes, saved as the front
+    // matter's cover; the default (by keyboard) removes the key and shows the main route's first.
+    const cover = opening.locator('[data-slot="explore-cover"]');
+    const coverBefore = await cover.getAttribute("data-scene");
+    await edit("cover-menu").click();
+    const pick = admin
+      .locator(
+        `[role="menuitemradio"][data-explore-edit="cover-scene"]:not([data-scene="${coverBefore}"])`,
+      )
+      .first();
+    const picked = await pick.getAttribute("data-scene");
+    await pick.click();
+    await expect(cover).toHaveAttribute("data-scene", String(picked));
+    saved = await savedWhen((yaml) => yaml.includes(`cover: ${picked}`));
+    check(
+      "Change cover shows the chosen scene as the story page's cover and saves it in the story",
+      saved.includes(`cover: ${picked}`),
+      `${coverBefore} to ${picked}`,
+    );
+    // The reader's story page shows the same chosen cover. Leave Edit the way a person does
+    // (Done): a hash change alone keeps the editor mounted.
+    await saveSettles(admin);
+    const done = admin.locator('[data-slot="managed-document-edit"]');
+    await expect(done).toHaveAccessibleName("Done");
+    await done.click();
+    await expect(admin.locator('[data-slot="explore-mode"]')).toBeVisible({
+      timeout: 60000,
+    });
+    if (!(await admin.locator('[data-slot="explore-opening"]').isVisible()))
+      await admin.keyboard.press("Home");
+    const readerCover = admin.locator(
+      '[data-slot="explore-opening"] [data-slot="explore-cover"]',
+    );
+    await expect(readerCover).toHaveAttribute("data-scene", String(picked), {
+      timeout: 60000,
+    });
+    check(
+      "The reader's story page shows the cover the editor chose",
+      (await readerCover.getAttribute("data-scene")) === picked &&
+        (await admin.locator('[data-explore-edit="cover-menu"]').count()) === 0,
+    );
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openDocumentEditor(admin);
+    await expect(edit("cover-menu")).toBeVisible({ timeout: 60000 });
+    await edit("cover-menu").focus();
+    await admin.keyboard.press("Enter");
+    const coverDefault = admin.locator(
+      '[role="menuitemradio"][data-explore-edit="cover-default"]',
+    );
+    await expect(coverDefault).toBeFocused();
+    await admin.keyboard.press("Enter");
+    await expect(cover).toHaveAttribute("data-scene", String(coverBefore));
+    saved = await savedWhen((yaml) => !/^cover:/m.test(yaml));
+    check(
+      "The cover's default, chosen by keyboard, returns to the main route's first scene and removes the key",
+      !/^cover:/m.test(saved),
     );
 
     // Routes: New route opens its name field; rename through the card menu; delete it again.
@@ -75695,6 +75922,8 @@ function walkSteps(origin) {
         ...(await chris(w)),
       });
     }),
+    // DG-360: the pilot story read with the keyboard alone.
+    admin(storyKeyboardWalk, starter),
     step(storyWorkflowWalk, async (w) => {
       await starter(w);
       await publicArea(w);

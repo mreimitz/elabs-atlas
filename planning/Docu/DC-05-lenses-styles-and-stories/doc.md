@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-18T10:43:51Z"
+timestamp: "2026-11-19T13:14:49Z"
 status: "current"
 ---
 
@@ -280,6 +280,22 @@ Completed 2026-11-11. Roadmap item: [DG-327](/Roadmap/completed/DG-327-theme-sto
 - `src/design/`
 - `src/spec/design-splice.mjs`
 - `src/story-editor/rect-layer.tsx`
+
+### DG-360 — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover
+
+Completed 2026-11-19. Roadmap item: [DG-360](/Roadmap/completed/DG-360-story-opening-redesign/item.md).
+
+**Shipped:** The story opens on a story page: title, description, audience and the main route's scene count beside a chosen cover; Routes and Scenes tabs of live-picture cards (restricted scenes show Content unavailable); a route card opens a read-only route story map at its own address; a lone scene has only Back to story; Edit makes the page editable (title, description, routes, scenes, cover). Evidence: commits 339ae02, de63c52, 384165d, 7db6b8c; walk steps exploreWalk, storyKeyboardWalk, storyPageEditWalk, storyPageReaderWalk, storyStudioMapWalk (57 checks, 0 failed); the owner-requested proof run (full check and the CI verify job) green on 7db6b8c, 2026-11-19.
+
+**Planned vs delivered:** Owner 2026-11-19: the header and route cards count scenes instead of showing about N min, since stories carry no per-scene time.; Owner 2026-11-19: Edit opens the story page itself, editable, with title-renames-library-entry and a cleaned-up Edit bar; added to this item rather than a new one.
+
+**Known gaps:** Linked-section placeholders on the story page and a shared-link preview of the page (not possible behind sign-in) were not built.
+
+**Where the code lives:**
+
+- `src/story-player/explore/`
+- `src/story-player/page/`
+- `src/managed/story-library-title.ts`
 
 ### DG-37 — Style system
 

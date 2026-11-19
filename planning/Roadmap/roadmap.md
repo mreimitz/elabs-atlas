@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-19T07:26:12Z"
+timestamp: "2026-11-19T13:14:49Z"
 status: "active"
 ---
 
@@ -101,7 +101,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-355-drop-old-receipt-columns](DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `planned`
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
-* [DG-360-story-opening-redesign](DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -346,6 +345,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-356-open-source-split-callout](completed/DG-356-open-source-split-callout/item.md) — Open-source split: callout icons and source pins without an organization · `done`
 * [DG-357-open-source-split-neutral-content](completed/DG-357-open-source-split-neutral-content/item.md) — Open-source split: neutral story design, document template and starters · `done`
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
+* [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`

@@ -71,7 +71,6 @@
 * [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
-* [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.

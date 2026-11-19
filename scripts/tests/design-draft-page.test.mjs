@@ -160,10 +160,17 @@ test("a design draft's bar has no diagram control and no diagram Undo/Redo; othe
     export: false,
     history: false,
     canvasView: false,
+    sidePanels: false,
   };
   assert.deepEqual({ ...barControls("theme", true) }, none);
   assert.deepEqual({ ...barControls("story-template", true) }, none);
-  const all = { diagram: true, export: true, history: true, canvasView: true };
+  const all = {
+    diagram: true,
+    export: true,
+    history: true,
+    canvasView: true,
+    sidePanels: true,
+  };
   assert.deepEqual({ ...barControls("theme") }, all);
   assert.deepEqual({ ...barControls("story-template") }, all);
   assert.deepEqual({ ...barControls("document-design") }, all);

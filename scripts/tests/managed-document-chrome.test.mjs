@@ -114,6 +114,7 @@ test("a document offers no diagram control group; every other kind keeps them al
         export: diagramLike,
         history: diagramLike,
         canvasView: diagramLike,
+        sidePanels: diagramLike,
       },
       kind,
     );

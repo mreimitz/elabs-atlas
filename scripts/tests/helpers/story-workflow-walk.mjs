@@ -309,6 +309,14 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   await expect(workspace).toHaveAttribute("data-mode", "edit", {
     timeout: 30000,
   });
+  // DG-360 (owner decision 2026-11-19): Edit lands on the editable story page; the map is one click away.
+  await expect(
+    admin.locator('[data-slot="explore-opening"] [data-explore-edit="title"]'),
+  ).toBeVisible({ timeout: 60000 });
+  await admin
+    .locator('[data-story-view="map"]')
+    .filter({ visible: true })
+    .click();
   await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
     timeout: 60000,
   });

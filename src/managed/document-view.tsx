@@ -911,7 +911,7 @@ export function ManagedDocumentPage({
     storyIntentApplied.current = true;
     if (editStoryOnOpen.current) {
       if (!openIntent?.restorePlace && !hasStoryReturn(id))
-        storyEditorActions.setView("map");
+        storyEditorActions.setView("page");
       restoreStoryReturn(id);
       modeActions.setMode("edit");
     } else if (!managedEditing().dirty()) {
@@ -1027,7 +1027,7 @@ export function ManagedDocumentPage({
     const currentMode = modeStore.get().modes[path] ?? "view";
     if (storyRoute) {
       if (currentMode === "edit") {
-        storyEditorActions.setView("map");
+        storyEditorActions.setView("page");
         navigate({ kind: "doc", path, editStory: true });
       } else if (!storyRoute.view) {
         navigate({ ...storyRoute, view: storyView }, { replace: true });

@@ -1,0 +1,28 @@
+{
+  "description": "DG-360: a route renamed (quoted when the title needs it), another renamed and deleted; its scenes stay in the story.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "renameRoute",
+      "route": "rt-tech",
+      "title": "Technical walkthrough"
+    },
+    {
+      "op": "renameRoute",
+      "route": "rt-exec",
+      "title": "Leadership: the short version"
+    },
+    {
+      "op": "deleteRoute",
+      "route": "rt-exec"
+    }
+  ],
+  "after": "tests/fixtures/story-ops/route-rename-delete.after.md",
+  "previews": [
+    "Route \"Technical\" (rt-tech) is renamed \"Technical walkthrough\".",
+    "Route \"Executive\" (rt-exec) is renamed \"Leadership: the short version\".",
+    "Route \"Leadership: the short version\" (rt-exec) is deleted; its scenes stay in the story."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-route"
+}

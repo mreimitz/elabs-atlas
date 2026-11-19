@@ -42039,7 +42039,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.3.0"
+      "version": "3.4.0"
     },
     "limits": {
       "bodyBytes": 4259840,

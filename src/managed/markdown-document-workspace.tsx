@@ -1790,6 +1790,7 @@ function StoryArea({
     <StorySlides
       path={path}
       studio={editing && layout === "result" && surface === "map"}
+      page={editing && layout === "result" && surface === "page"}
       editable={editing && editable}
       phone={phone}
       saved={saved}
@@ -1827,6 +1828,7 @@ function StorySlides({
   saved,
   onRevealLine,
   studio,
+  page,
 }: {
   path: string;
   editable: boolean;
@@ -1834,6 +1836,8 @@ function StorySlides({
   saved: StorySaved;
   onRevealLine?: (line: number) => void;
   studio: boolean;
+  /** DG-360: the editable story page. */
+  page: boolean;
 }) {
   const text = useMarkdownText();
   // DG-226: the map's cards draw the head revision's scene pictures.
@@ -1857,6 +1861,7 @@ function StorySlides({
         saved={saved}
         onRevealLine={onRevealLine}
         studio={studio}
+        page={page}
         thumbnails={thumbnails}
         references={references}
         labels={{

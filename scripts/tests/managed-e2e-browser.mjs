@@ -71083,6 +71083,232 @@ async function openStoryMap(page, origin, id) {
   await page.locator('[data-story-view="map"]').click();
 }
 
+/**
+ * DG-360 (owner decisions 2026-11-19): Edit lands on the story page, and the page itself edits the
+ * story — title, description, routes (new, rename, delete; the main route stays) and the story's
+ * own scenes (add, rename, delete) — each change saved, and Undo on the map takes one back.
+ */
+async function storyPageEditWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Story page edit ${Date.now()}`,
+    yaml: readFileSync(
+      join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+      "utf8",
+    ),
+  });
+  check(
+    "Setup: a story to edit on its page",
+    created.status === 201,
+    JSON.stringify(created.body?.error ?? created.status),
+  );
+  if (created.status !== 201) return;
+  const id = created.body.id;
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  admin.on("pageerror", onError);
+  /** The saved head's text once `done` holds for it, or the last text read after 30 s. */
+  const savedWhen = async (done) => {
+    let last = "";
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const yaml = (await storyHead(admin, id)).yaml;
+      if (typeof yaml === "string") {
+        last = yaml;
+        if (done(yaml)) return yaml;
+      }
+      await admin.waitForTimeout(500);
+    }
+    return last;
+  };
+  try {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openDocumentEditor(admin);
+    const opening = admin.locator('[data-slot="explore-opening"]');
+    const edit = (slot) => opening.locator(`[data-explore-edit="${slot}"]`);
+    await expect(edit("title")).toBeVisible({ timeout: 60000 });
+    check(
+      "Edit opens the story page with its title, description and New route editable",
+      (await edit("description").count()) === 1 &&
+        (await edit("new-route").count()) === 1,
+    );
+    // Owner 2026-11-19 ("none of those buttons make any sense"): a story's Edit bar has no
+    // diagram Source or Inspector toggle, no Storyline (Done ends Edit), no second Open story
+    // map on the page, and its view switch names each view in words.
+    const toolbar = admin.locator('[data-slot="diagram-toolbar"]');
+    const viewWords = await admin
+      .locator('[data-slot="story-view-controls"] [data-story-view]')
+      .filter({ visible: true })
+      .allInnerTexts();
+    check(
+      "A story's Edit bar shows only its own controls: Page, Map, Slides, Source and Split in words, no diagram Source, Inspector, Storyline or Open story map",
+      (await toolbar.locator('[data-slot="diagram-source-toggle"]').count()) ===
+        0 &&
+        (await toolbar
+          .locator('button[aria-pressed][aria-label="Inspector"]')
+          .count()) === 0 &&
+        (await admin.locator('[data-story-action="storyline"]').count()) ===
+          0 &&
+        (await edit("open-map").count()) === 0 &&
+        // Split shows only where two panes fit.
+        ["Page,Map,Slides,Source", "Page,Map,Slides,Source,Split"].includes(
+          viewWords.map((t) => t.trim()).join(","),
+        ),
+      viewWords.join(","),
+    );
+
+    // Title and description: click, type, Enter.
+    await edit("title").click();
+    await edit("title-field").fill("Renamed on the page");
+    await edit("title-field").press("Enter");
+    await expect(edit("title")).toContainText("Renamed on the page");
+    await edit("description").click();
+    await edit("description-field").fill("Why this story matters, briefly.");
+    await edit("description-field").press("Enter");
+    await expect(edit("description")).toContainText("Why this story matters");
+    let saved = await savedWhen(
+      (yaml) =>
+        yaml.includes("Renamed on the page") &&
+        yaml.includes("Why this story matters"),
+    );
+    check(
+      "The story page saves a new title and description into the story",
+      /title: "?Renamed on the page/.test(saved) &&
+        /description: "?Why this story matters, briefly\./.test(saved),
+      saved.split("\n").slice(0, 6).join(" | "),
+    );
+
+    // Routes: New route opens its name field; rename through the card menu; delete it again.
+    const routes = opening.locator('[data-slot="story-route-card"]');
+    const routesBefore = await routes.count();
+    await edit("new-route").click();
+    await edit("route-name").fill("Technical deep dive");
+    await edit("route-name").press("Enter");
+    await expect(routes).toHaveCount(routesBefore + 1);
+    const added = routes.filter({ hasText: "Technical deep dive" });
+    await expect(added).toHaveCount(1);
+    const addedId = await added.getAttribute("data-route");
+    await added.locator('[data-explore-edit="route-menu"]').click();
+    await admin
+      .locator('[role="menuitem"][data-explore-edit="rename"]')
+      .click();
+    await edit("route-name").fill("Engine detail");
+    await edit("route-name").press("Enter");
+    await expect(
+      opening.locator(
+        `[data-slot="story-route-card"][data-route="${addedId}"]`,
+      ),
+    ).toContainText("Engine detail");
+    saved = await savedWhen((yaml) => yaml.includes("Engine detail"));
+    check(
+      "The story page adds a route and renames it, and both are saved",
+      saved.includes(`id: ${addedId}`) && saved.includes("Engine detail"),
+      String(addedId),
+    );
+    await opening
+      .locator(
+        `[data-slot="story-route-card"][data-route="rt-exec"] [data-explore-edit="route-menu"]`,
+      )
+      .click();
+    const mainDelete = admin.locator(
+      '[role="menuitem"][data-explore-edit="delete"]',
+    );
+    check(
+      "The main route cannot be deleted and offers no Make main",
+      (await mainDelete.getAttribute("data-disabled")) !== null &&
+        (await admin
+          .locator('[role="menuitem"][data-explore-edit="make-main"]')
+          .count()) === 0,
+    );
+    await admin.keyboard.press("Escape");
+    await opening
+      .locator(
+        `[data-slot="story-route-card"][data-route="${addedId}"] [data-explore-edit="route-menu"]`,
+      )
+      .click();
+    await admin
+      .locator('[role="menuitem"][data-explore-edit="delete"]')
+      .click();
+    await admin
+      .getByRole("button", { name: "Delete route", exact: true })
+      .click();
+    await expect(routes).toHaveCount(routesBefore);
+    saved = await savedWhen((yaml) => !yaml.includes("Engine detail"));
+    check(
+      "Deleting a route on the page removes only the route; its scenes stay",
+      !saved.includes(`id: ${addedId}`) && saved.includes("id: s-open"),
+    );
+
+    // Scenes: add a slide, rename it, delete it; Undo on the map brings it back.
+    await opening.locator('[data-explore="tab-scenes"]').click();
+    const scenes = opening.locator('[data-slot="storyline-scene"]');
+    const scenesBefore = await scenes.count();
+    await edit("add-scene").click();
+    await expect(scenes).toHaveCount(scenesBefore + 1);
+    const fresh = scenes.filter({ hasText: "New slide" }).first();
+    const freshId = await fresh.getAttribute("data-scene");
+    await fresh.locator('[data-explore-edit="scene-menu"]').click();
+    await admin
+      .locator('[role="menuitem"][data-explore-edit="rename"]')
+      .click();
+    await edit("scene-name").fill("Added on the page");
+    await edit("scene-name").press("Enter");
+    await expect(
+      opening.locator(`[data-slot="storyline-scene"][data-scene="${freshId}"]`),
+    ).toContainText("Added on the page");
+    saved = await savedWhen((yaml) => yaml.includes("Added on the page"));
+    check(
+      "The story page adds a slide scene to the main route and renames it, and both are saved",
+      saved.includes(`{#${freshId} `) && saved.includes("Added on the page"),
+      String(freshId),
+    );
+    await opening
+      .locator(
+        `[data-slot="storyline-scene"][data-scene="${freshId}"] [data-explore-edit="scene-menu"]`,
+      )
+      .click();
+    await admin
+      .locator('[role="menuitem"][data-explore-edit="delete"]')
+      .click();
+    await admin
+      .getByRole("button", { name: "Delete scene", exact: true })
+      .click();
+    await expect(scenes).toHaveCount(scenesBefore);
+    saved = await savedWhen((yaml) => !yaml.includes("Added on the page"));
+    check(
+      "Deleting a scene on the page removes it from the saved story",
+      !saved.includes(`{#${freshId} `),
+    );
+
+    await admin
+      .locator('[data-story-view="map"]')
+      .filter({ visible: true })
+      .click();
+    await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
+      timeout: 60000,
+    });
+    await admin.locator('[data-slot="studio-undo"]').click();
+    await expect(
+      admin.locator(`.react-flow__node[data-id="${freshId}"]`),
+    ).toBeVisible({ timeout: 30000 });
+    saved = await savedWhen((yaml) => yaml.includes(`{#${freshId} `));
+    check(
+      "Map in the view switch shows the map, and its Undo brings back the scene deleted on the page",
+      saved.includes(`{#${freshId} `),
+    );
+    await saveSettles(admin);
+    check(
+      "Editing on the story page raises no page error",
+      errors.length === 0,
+      errors.slice(0, 3).join(" | "),
+    );
+  } finally {
+    admin.off("pageerror", onError);
+  }
+}
+
 async function storyStudioMapWalk(origin, { admin }) {
   const fixture = (name) =>
     readFileSync(join(root, `tests/fixtures/${name}`), "utf8");
@@ -71152,6 +71378,28 @@ async function storyStudioMapWalk(origin, { admin }) {
     "Story map: a diagram card shows the rendered diagram, not its sketch",
     true,
   );
+  // Owner report 2026-11-19: the story page in Edit draws a diagram scene's card too, for a story
+  // with no linked section (its figure part comes from the same head manifest the map reads).
+  await admin
+    .locator('[data-story-view="page"]')
+    .filter({ visible: true })
+    .click();
+  const editPage = admin.locator('[data-slot="explore-opening"]');
+  await editPage.locator('[data-explore="tab-scenes"]').click();
+  await expect(
+    editPage.locator(
+      '[data-slot="storyline-scene"][data-scene="sc-arch"] [data-thumbnail="figure"] img[data-slot="studio-card-picture"]',
+    ),
+  ).toBeVisible({ timeout: 30000 });
+  check(
+    "Story page in Edit: a diagram scene's card shows the rendered diagram",
+    true,
+  );
+  await admin
+    .locator('[data-story-view="map"]')
+    .filter({ visible: true })
+    .click();
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
 
   // Owner report 2026-11-15: the outline's selected row takes the page's light selection fill,
   // not the dark side bar's (the outline sits on the page, in light mode too).
@@ -75458,6 +75706,8 @@ function walkSteps(origin) {
     admin(storyFollowUpWalk, starter),
     // DG-293: the studio map's insert +, empty placeholder and reorder with Undo.
     admin(storyStudioMapWalk, starter),
+    // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
+    admin(storyPageEditWalk, starter),
     // The studio's parts in the hosted app: chooser, Scene, Routes, Validation, Readiness, shared
     // sections, a restricted scene, a refused save and an unfinished slide, with light, dark and
     // phone evidence.

@@ -3,27 +3,52 @@
  * cover picture; then two tabs. Routes: one card per route, opening that route's visual story
  * map. Scenes: every scene, each opening on its own (no route steps, only Back to story). A
  * restricted scene shows neither its title nor a picture.
+ *
+ * DG-360 (owner decision 2026-11-19, "On the story page"): in Edit the same page is editable.
+ * With `edit`, the title and description are changed in place, the Routes tab ends with a New
+ * route card and each route card has a menu (Rename, Make main route, Delete; the main route
+ * cannot be deleted), and the Scenes tab ends with an Add scene card and each of the story's own
+ * scenes has a menu (Rename, Delete). The host turns each callback into one story operation.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
   StatePanel,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
+  Textarea,
 } from "@elabs-ai/components-ui";
 import {
   ArrowRight,
   Clock3,
+  Ellipsis,
   FileText,
   Image as ImageIcon,
   Lock,
   MonitorPlay,
+  Pencil,
+  Plus,
   Presentation,
   Shapes,
+  Star,
+  Trash2,
   Users,
   Video,
   Workflow,
@@ -51,6 +76,215 @@ const TYPE_FACES: Record<
   video: { icon: Video, name: "Video" },
 };
 
+/** DG-360: the words of the editable story page. */
+export const STORY_PAGE_EDIT_LABELS = {
+  title: "Story title",
+  editTitle: "Edit the story title",
+  description: "Story description",
+  editDescription: "Edit the story description",
+  addDescription: "Add a description",
+  descriptionHelp: "One short paragraph, shown under the title and in search.",
+  newRoute: "New route",
+  newRouteHelp: "A new route starts at the main route's first scene.",
+  newRouteNeedsScene: "Add a scene first: a route needs at least one scene.",
+  addScene: "Add scene",
+  addSceneHelp: "A new slide at the end of the main route.",
+  routeMenu: (title: string) => `Route actions: ${title}`,
+  sceneMenu: (title: string) => `Scene actions: ${title}`,
+  rename: "Rename",
+  makeMain: "Make main route",
+  delete: "Delete",
+  mainCannotGo:
+    "The main route cannot be deleted. Make another route main first.",
+  routeName: (title: string) => `Name of route ${title}`,
+  sceneName: (title: string) => `Name of scene ${title}`,
+  deleteRouteTitle: (title: string) => `Delete route "${title}"?`,
+  deleteRouteWhy:
+    "Only the route goes. Its scenes stay in the story and are listed under Scenes.",
+  deleteRoute: "Delete route",
+  deleteSceneTitle: (title: string) => `Delete scene "${title}"?`,
+  deleteSceneWhy:
+    "The scene leaves every route and the story, with the links to and from it. Undo in the story map brings it back.",
+  deleteScene: "Delete scene",
+} as const;
+
+/** DG-360: what the editable story page asks its host to change. */
+export interface StoryPageEdit {
+  /** The story's own description, as written (the header shows the model's promise). */
+  readonly description: string | null;
+  onTitle(title: string): void;
+  /** A null or empty description removes it. */
+  onDescription(description: string | null): void;
+  /** False: the story has no scene a new route could start at. */
+  readonly canAddRoute: boolean;
+  onNewRoute(): void;
+  onRenameRoute(routeId: string, title: string): void;
+  onMainRoute(routeId: string): void;
+  onDeleteRoute(routeId: string): void;
+  onAddScene(): void;
+  /** The scenes the story itself holds (not a shared section's): these have a menu. */
+  readonly ownScenes: ReadonlySet<SceneKey>;
+  onRenameScene(key: SceneKey, title: string): void;
+  onDeleteScene(key: SceneKey): void;
+  /** A route whose name field opens (a route just made). */
+  readonly renameRoute?: string | null;
+  onRenameShown?(): void;
+}
+
+/**
+ * One line (or, `multiline`, one paragraph) changed in place: Enter or leaving the field keeps
+ * it, Escape gives it back. Line breaks typed or pasted into a paragraph become spaces.
+ */
+function InlineField({
+  value,
+  label,
+  multiline = false,
+  slot,
+  className,
+  onDone,
+}: {
+  value: string;
+  label: string;
+  multiline?: boolean;
+  slot: string;
+  className?: string;
+  /** The kept text, or null when the edit was given back. */
+  onDone(text: string | null): void;
+}) {
+  const [text, setText] = useState(value);
+  const settled = useRef(false);
+  const finish = (next: string | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    onDone(next === null ? null : next.replace(/\s*[\r\n]+\s*/g, " ").trim());
+  };
+  const onKeyDown = (
+    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(null);
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      finish(text);
+    }
+  };
+  const shared = {
+    autoFocus: true,
+    "aria-label": label,
+    "data-explore-edit": slot,
+    value: text,
+    onKeyDown,
+    onBlur: () => finish(text),
+    onFocus: (event: {
+      currentTarget: HTMLInputElement | HTMLTextAreaElement;
+    }) => event.currentTarget.select(),
+  };
+  return multiline ? (
+    <Textarea
+      {...shared}
+      rows={3}
+      className={className}
+      onChange={(event) => setText(event.currentTarget.value)}
+    />
+  ) : (
+    <Input
+      {...shared}
+      className={className}
+      onChange={(event) => setText(event.currentTarget.value)}
+    />
+  );
+}
+
+/**
+ * A card's menu. Rename opens its field only once the menu has closed: opened from the item, the
+ * field took focus while the closing menu still held it and blurred at once (as `FrameMenu`).
+ */
+function CardMenu({
+  label,
+  slot,
+  onRename,
+  children,
+}: {
+  label: string;
+  slot: string;
+  onRename(): void;
+  children?: ReactNode;
+}) {
+  const naming = useRef(false);
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="secondary"
+          data-explore-edit={slot}
+          aria-label={label}
+          className="absolute top-2 right-2 z-10 shadow-sm"
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          if (!naming.current) return;
+          naming.current = false;
+          event.preventDefault();
+          onRename();
+        }}
+      >
+        <DropdownMenuItem
+          data-explore-edit="rename"
+          onSelect={() => {
+            naming.current = true;
+          }}
+        >
+          <Pencil aria-hidden="true" />
+          {STORY_PAGE_EDIT_LABELS.rename}
+        </DropdownMenuItem>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** A dashed card that adds something: a new route or a new scene. */
+function AddCard({
+  label,
+  help,
+  slot,
+  disabled = false,
+  onAdd,
+}: {
+  label: string;
+  help: string;
+  slot: string;
+  disabled?: boolean;
+  onAdd(): void;
+}) {
+  return (
+    <Card className="h-full min-h-40 min-w-0 gap-0 border-dashed py-0 shadow-none">
+      <Button
+        type="button"
+        variant="ghost"
+        data-explore-edit={slot}
+        disabled={disabled}
+        onClick={onAdd}
+        className="h-full w-full min-w-0 flex-col items-center justify-center gap-2 rounded-[inherit] p-6 text-center whitespace-normal"
+      >
+        <Plus aria-hidden="true" className="size-5" />
+        <span className="text-body font-semibold">{label}</span>
+        <span className="text-caption font-normal text-muted-foreground">
+          {help}
+        </span>
+      </Button>
+    </Card>
+  );
+}
+
 /** The host supplies permission-aware scene thumbnails, never live media playback. */
 export type ScenePicture = (key: SceneKey, width: number) => ReactNode;
 
@@ -67,6 +301,95 @@ export interface ExploreOpeningProps {
   /** Opens a scene on its own (the Scenes tab). */
   onScene(key: SceneKey): void;
   readonly picture?: ScenePicture;
+  /** DG-360: present in Edit; the page then changes the story in place. */
+  readonly edit?: StoryPageEdit;
+}
+
+/** The story title: a heading, or in Edit a heading whose text is a button that renames. */
+function StoryTitle({ title, edit }: { title: string; edit?: StoryPageEdit }) {
+  const [editing, setEditing] = useState(false);
+  if (edit && editing)
+    return (
+      <InlineField
+        value={title}
+        label={STORY_PAGE_EDIT_LABELS.title}
+        slot="title-field"
+        className="h-auto py-1 text-title font-semibold"
+        onDone={(next) => {
+          setEditing(false);
+          if (next && next !== title) edit.onTitle(next);
+        }}
+      />
+    );
+  return (
+    <h1
+      tabIndex={-1}
+      className="text-title font-semibold break-words focus-ring"
+    >
+      {edit ? (
+        <button
+          type="button"
+          data-explore-edit="title"
+          aria-label={STORY_PAGE_EDIT_LABELS.editTitle}
+          onClick={() => setEditing(true)}
+          className="group -mx-1 inline-flex max-w-full cursor-text items-baseline gap-2 rounded-md px-1 text-left break-words hover:bg-muted focus-ring"
+        >
+          <span className="min-w-0">{title}</span>
+          <Pencil
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+          />
+        </button>
+      ) : (
+        title
+      )}
+    </h1>
+  );
+}
+
+/** The story description in Edit: its text (or an invitation) as a button that edits it. */
+function StoryDescription({ edit }: { edit: StoryPageEdit }) {
+  const [editing, setEditing] = useState(false);
+  const value = edit.description ?? "";
+  if (editing)
+    return (
+      <div className="flex max-w-prose flex-col gap-1">
+        <InlineField
+          value={value}
+          label={STORY_PAGE_EDIT_LABELS.description}
+          slot="description-field"
+          multiline
+          onDone={(next) => {
+            setEditing(false);
+            if (next === null || next === value) return;
+            edit.onDescription(next || null);
+          }}
+        />
+        <span className="text-caption text-muted-foreground">
+          {STORY_PAGE_EDIT_LABELS.descriptionHelp}
+        </span>
+      </div>
+    );
+  return (
+    <button
+      type="button"
+      data-explore-edit="description"
+      aria-label={STORY_PAGE_EDIT_LABELS.editDescription}
+      onClick={() => setEditing(true)}
+      className={
+        "group -mx-1 inline-flex max-w-prose cursor-text items-baseline gap-2 self-start rounded-md px-1 text-left text-body hover:bg-muted focus-ring " +
+        (value ? "text-muted-foreground" : "text-muted-foreground italic")
+      }
+    >
+      <span data-explore="promise" className="min-w-0">
+        {value || STORY_PAGE_EDIT_LABELS.addDescription}
+      </span>
+      <Pencil
+        aria-hidden="true"
+        className="size-3.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+      />
+    </button>
+  );
 }
 
 /** An off-screen preview never starts a thumbnail request. A failed picture leaves its label. */
@@ -131,13 +454,39 @@ function SceneCard({
   scene,
   picture,
   onOpen,
+  edit,
 }: {
   scene: OpeningModel["scenes"][number];
   picture?: ScenePicture;
   onOpen(): void;
+  edit?: StoryPageEdit;
 }) {
   const title = scene.title ?? EXPLORE_LABELS.restricted;
   const face = scene.type ? TYPE_FACES[scene.type] : null;
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const own = edit?.ownScenes.has(scene.key) ?? false;
+  if (renaming && edit)
+    return (
+      <Card
+        data-slot="storyline-scene"
+        data-scene={scene.key}
+        className="min-w-0 gap-0 overflow-hidden py-0"
+      >
+        <ScenePreview scene={scene} picture={picture} />
+        <span className="flex min-w-0 flex-col gap-1 p-4">
+          <InlineField
+            value={title}
+            label={STORY_PAGE_EDIT_LABELS.sceneName(title)}
+            slot="scene-name"
+            onDone={(next) => {
+              setRenaming(false);
+              if (next && next !== title) edit.onRenameScene(scene.key, next);
+            }}
+          />
+        </span>
+      </Card>
+    );
   return (
     <Card
       // The shared hover lift, as on every other clickable card; the open button
@@ -145,7 +494,7 @@ function SceneCard({
       interactive
       data-slot="storyline-scene"
       data-scene={scene.key}
-      className="min-w-0 gap-0 overflow-hidden py-0"
+      className="relative min-w-0 gap-0 overflow-hidden py-0"
     >
       <Button
         type="button"
@@ -172,6 +521,37 @@ function SceneCard({
           <ArrowRight aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         </span>
       </Button>
+      {edit && own ? (
+        <>
+          <CardMenu
+            label={STORY_PAGE_EDIT_LABELS.sceneMenu(title)}
+            slot="scene-menu"
+            onRename={() => setRenaming(true)}
+          >
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              data-explore-edit="delete"
+              onSelect={() => setDeleting(true)}
+            >
+              <Trash2 aria-hidden="true" />
+              {STORY_PAGE_EDIT_LABELS.delete}
+            </DropdownMenuItem>
+          </CardMenu>
+          <ConfirmDialog
+            open={deleting}
+            onOpenChange={setDeleting}
+            title={STORY_PAGE_EDIT_LABELS.deleteSceneTitle(title)}
+            description={STORY_PAGE_EDIT_LABELS.deleteSceneWhy}
+            confirmLabel={STORY_PAGE_EDIT_LABELS.deleteScene}
+            tone="destructive"
+            onConfirm={() => {
+              setDeleting(false);
+              edit.onDeleteScene(scene.key);
+            }}
+          />
+        </>
+      ) : null}
     </Card>
   );
 }
@@ -180,18 +560,53 @@ function RouteCard({
   route,
   picture,
   onOpen,
+  edit,
 }: {
   route: RouteEntrance;
   picture?: ScenePicture;
   onOpen(): void;
+  edit?: StoryPageEdit;
 }) {
   const outline = route.outline.filter((title): title is string => !!title);
+  const asked = edit?.renameRoute === route.id;
+  const [renaming, setRenaming] = useState(asked);
+  const [deleting, setDeleting] = useState(false);
+  const onRenameShown = edit?.onRenameShown;
+  useEffect(() => {
+    if (!asked) return;
+    setRenaming(true);
+    onRenameShown?.();
+  }, [asked, onRenameShown]);
+  if (renaming && edit)
+    return (
+      <Card
+        data-slot="story-route-card"
+        data-route={route.id}
+        className="min-w-0 gap-0 overflow-hidden py-0"
+      >
+        {route.preview ? (
+          <ScenePreview scene={route.preview} picture={picture} />
+        ) : null}
+        <span className="flex min-w-0 flex-col gap-2 p-4">
+          <InlineField
+            value={route.title}
+            label={STORY_PAGE_EDIT_LABELS.routeName(route.title)}
+            slot="route-name"
+            onDone={(next) => {
+              setRenaming(false);
+              if (next && next !== route.title)
+                edit.onRenameRoute(route.id, next);
+            }}
+          />
+        </span>
+      </Card>
+    );
   return (
     <Card
       interactive
       data-slot="story-route-card"
       data-route={route.id}
-      className="min-w-0 gap-0 overflow-hidden py-0"
+      className="relative min-w-0 gap-0 overflow-hidden py-0"
     >
       <Button
         type="button"
@@ -237,6 +652,52 @@ function RouteCard({
           ) : null}
         </span>
       </Button>
+      {edit ? (
+        <>
+          <CardMenu
+            label={STORY_PAGE_EDIT_LABELS.routeMenu(route.title)}
+            slot="route-menu"
+            onRename={() => setRenaming(true)}
+          >
+            {route.isDefault ? null : (
+              <DropdownMenuItem
+                data-explore-edit="make-main"
+                onSelect={() => edit.onMainRoute(route.id)}
+              >
+                <Star aria-hidden="true" />
+                {STORY_PAGE_EDIT_LABELS.makeMain}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              data-explore-edit="delete"
+              disabled={route.isDefault}
+              title={
+                route.isDefault
+                  ? STORY_PAGE_EDIT_LABELS.mainCannotGo
+                  : undefined
+              }
+              onSelect={() => setDeleting(true)}
+            >
+              <Trash2 aria-hidden="true" />
+              {STORY_PAGE_EDIT_LABELS.delete}
+            </DropdownMenuItem>
+          </CardMenu>
+          <ConfirmDialog
+            open={deleting}
+            onOpenChange={setDeleting}
+            title={STORY_PAGE_EDIT_LABELS.deleteRouteTitle(route.title)}
+            description={STORY_PAGE_EDIT_LABELS.deleteRouteWhy}
+            confirmLabel={STORY_PAGE_EDIT_LABELS.deleteRoute}
+            tone="destructive"
+            onConfirm={() => {
+              setDeleting(false);
+              edit.onDeleteRoute(route.id);
+            }}
+          />
+        </>
+      ) : null}
     </Card>
   );
 }
@@ -250,6 +711,7 @@ export function ExploreOpening({
   onRoute,
   onScene,
   picture,
+  edit,
 }: ExploreOpeningProps) {
   const [localTab, setLocalTab] = useState<OpeningTab>("routes");
   const current = tab ?? localTab;
@@ -276,13 +738,10 @@ export function ExploreOpening({
             <span className="text-eyebrow font-semibold text-muted-foreground">
               {EXPLORE_LABELS.storyEyebrow}
             </span>
-            <h1
-              tabIndex={-1}
-              className="text-title font-semibold break-words focus-ring"
-            >
-              {model.title}
-            </h1>
-            {model.promise ? (
+            <StoryTitle title={model.title} edit={edit} />
+            {edit ? (
+              <StoryDescription edit={edit} />
+            ) : model.promise ? (
               <p
                 data-explore="promise"
                 className="max-w-prose text-body text-muted-foreground"
@@ -304,7 +763,9 @@ export function ExploreOpening({
                 </span>
               ) : null}
             </div>
-            {main ? (
+            {/* In Edit the bar's Page / Map switch opens the map (owner 2026-11-19): no second
+              button here. */}
+            {!edit && main ? (
               <div className="pt-2">
                 <Button
                   type="button"
@@ -338,7 +799,7 @@ export function ExploreOpening({
           ) : null}
         </header>
 
-        {model.empty ? (
+        {model.empty && !edit ? (
           <StatePanel
             kind="empty"
             title={EXPLORE_LABELS.empty}
@@ -384,9 +845,25 @@ export function ExploreOpening({
                       route={route}
                       picture={picture}
                       onOpen={() => onRoute(route.id)}
+                      edit={edit}
                     />
                   </li>
                 ))}
+                {edit ? (
+                  <li className="min-w-0">
+                    <AddCard
+                      label={STORY_PAGE_EDIT_LABELS.newRoute}
+                      help={
+                        edit.canAddRoute
+                          ? STORY_PAGE_EDIT_LABELS.newRouteHelp
+                          : STORY_PAGE_EDIT_LABELS.newRouteNeedsScene
+                      }
+                      slot="new-route"
+                      disabled={!edit.canAddRoute}
+                      onAdd={edit.onNewRoute}
+                    />
+                  </li>
+                ) : null}
               </ul>
             </TabsContent>
             <TabsContent value="scenes" className="mt-0">
@@ -400,9 +877,20 @@ export function ExploreOpening({
                       scene={scene}
                       picture={picture}
                       onOpen={() => onScene(scene.key)}
+                      edit={edit}
                     />
                   </li>
                 ))}
+                {edit ? (
+                  <li className="min-w-0">
+                    <AddCard
+                      label={STORY_PAGE_EDIT_LABELS.addScene}
+                      help={STORY_PAGE_EDIT_LABELS.addSceneHelp}
+                      slot="add-scene"
+                      onAdd={edit.onAddScene}
+                    />
+                  </li>
+                ) : null}
               </ul>
             </TabsContent>
           </Tabs>

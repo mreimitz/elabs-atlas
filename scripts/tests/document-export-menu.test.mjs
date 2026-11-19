@@ -201,6 +201,7 @@ test("only a Markdown document offers the document's exports; the bar's groups a
       export: false,
       history: false,
       canvasView: false,
+      sidePanels: false,
     },
   );
 });

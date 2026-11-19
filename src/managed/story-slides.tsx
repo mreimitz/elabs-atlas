@@ -10,6 +10,7 @@ import type { DocumentReferences } from "./document-embeds";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { drawResolvedSlideEmbeds } from "./hosted-slide-embeds";
 import { usePageTheme } from "./figures/render-figure";
+import { StoryPageEditor } from "./story-page-edit";
 import { HostedStudio } from "./story-studio-extensions";
 import { studioSceneThumbnail } from "./studio-scene-thumbnail";
 import { storyEditorActions } from "../story-editor/store";
@@ -39,6 +40,7 @@ export default function StorySlides({
   onRevealLine,
   labels,
   studio = false,
+  page = false,
   thumbnails = null,
   references = null,
 }: {
@@ -55,6 +57,8 @@ export default function StorySlides({
   labels: StorySlidesLabels;
   /** DG-293: the result layout shows the story studio (the "Story map" view) instead. */
   studio?: boolean;
+  /** DG-360: the result layout shows the editable story page (the "Story page" view) instead. */
+  page?: boolean;
   /** The document and head revision whose scene pictures the map's cards show (none: sketches). */
   thumbnails?: { documentId: string; revisionId: string } | null;
 }) {
@@ -83,6 +87,17 @@ export default function StorySlides({
   const template = useStoryTemplate(text);
   const { returnTo } = useStudioState(path);
   const storyId = managedDocumentId(path);
+  if (page && storyId && editable)
+    return (
+      <StoryPageEditor
+        path={path}
+        storyId={storyId}
+        text={text}
+        onSourceEdit={onSourceEdit}
+        template={template}
+        thumbnails={thumbnails}
+      />
+    );
   // The studio needs no template to draw: it draws the story's structure, not its slides. The
   // template only adds what it knows (a new slide's layouts, a slide's empty required areas).
   if (studio && storyId)

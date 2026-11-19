@@ -41,7 +41,7 @@ import type {
 /** The view a layout of the editor-mode store is, for a story. */
 export const VIEW_OF_LAYOUT: Record<
   DocumentLayout,
-  Exclude<EditorView, "map">
+  Exclude<EditorView, "map" | "page">
 > = {
   editor: "source",
   split: "split",
@@ -54,14 +54,15 @@ export const LAYOUT_OF_VIEW: Record<EditorView, DocumentLayout> = {
   split: "split",
   slides: "result",
   map: "result",
+  page: "result",
 };
 
 /**
  * DG-293: what the result layout shows alone: the slides (the DG-225 editor) or the story
- * studio's map. Kept for the session, like the slide on the stage; Slides until Map is chosen,
+ * studio's map (DG-360: or the editable story page, where Edit lands). Kept for the session, like the slide on the stage; Slides until Map is chosen,
  * so a remembered Slides view opens as it always did.
  */
-export type StorySurface = "slides" | "map";
+export type StorySurface = "slides" | "map" | "page";
 
 /** The slide on the stage: its id (null before the save-time id pass gives it one) and place. */
 export interface PresentedSlide {
@@ -141,7 +142,7 @@ export const storyEditorActions = {
   /** Shows a story view (writes the editor-mode store's layout). */
   setView(view: EditorView): void {
     editorModeActions.setLayout(LAYOUT_OF_VIEW[view]);
-    if (view === "map" || view === "slides")
+    if (view === "map" || view === "slides" || view === "page")
       storyEditorStore.set({ surface: view });
     studioActions.clearReturns();
   },

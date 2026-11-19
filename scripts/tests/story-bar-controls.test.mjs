@@ -12,17 +12,30 @@ const { barControls } = (
   })
 ).module;
 
-test("a story's bar has no diagram Undo/Redo and no drawing view controls (owner 2026-11-12); every other kind keeps its controls", () => {
+test("a story's bar has no diagram Undo/Redo, no drawing view controls (owner 2026-11-12) and no Source or Inspector toggle (owner 2026-11-19); every other kind keeps its controls", () => {
   assert.deepEqual(
     { ...barControls("story") },
-    { diagram: true, export: true, history: false, canvasView: false },
+    {
+      diagram: true,
+      export: true,
+      history: false,
+      canvasView: false,
+      sidePanels: false,
+    },
   );
-  const all = { diagram: true, export: true, history: true, canvasView: true };
+  const all = {
+    diagram: true,
+    export: true,
+    history: true,
+    canvasView: true,
+    sidePanels: true,
+  };
   const none = {
     diagram: false,
     export: false,
     history: false,
     canvasView: false,
+    sidePanels: false,
   };
   for (const kind of ["diagram", "component", "catalog-entry", null, undefined])
     assert.deepEqual({ ...barControls(kind) }, all, String(kind));

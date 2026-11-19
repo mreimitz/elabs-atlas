@@ -826,10 +826,10 @@ export function TopBar() {
             ) : null}
             {/* DG-284 (owner decision 2026-11-01, Q6): Source shows or hides beside the canvas
               in edit mode; a phone switches Editor/Canvas instead. */}
-            {edit && bar.diagram && !compact && !isMobile ? (
+            {edit && bar.sidePanels && !compact && !isMobile ? (
               <SourceToggle />
             ) : null}
-            {edit && bar.diagram && !compact ? (
+            {edit && bar.sidePanels && !compact ? (
               <InspectorToggle open={inspectorOpen} />
             ) : null}
             {/* DG-110 step 3: one control; a hosted document reads the managed server. */}
@@ -842,16 +842,6 @@ export function TopBar() {
               <ManagedSaveState path={managedPath} />
             ) : onDoc ? (
               <SaveState />
-            ) : null}
-            {documentKind === "story" && edit ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-story-action="storyline"
-                onClick={() => void modeActions.finishEditing()}
-              >
-                Storyline
-              </Button>
             ) : null}
             {publishedStoryEditHref && !edit ? (
               <Button

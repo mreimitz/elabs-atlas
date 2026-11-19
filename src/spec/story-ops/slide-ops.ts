@@ -218,6 +218,8 @@ export interface ReplaceEmbedArgs {
 /** The front matter keys an operation may set (§2.4 `frontmatter.set`). */
 export interface FrontmatterSet {
   title?: string;
+  /** DG-360: the story's description, one paragraph shown under its title (no line breaks). */
+  description?: string;
   customer?: string;
   template?: string;
   /** The pinned template version; null returns to following the latest. */
@@ -1069,6 +1071,7 @@ export function replaceEmbed(
 /** The front matter keys in the order they are applied, with their source names. */
 const FRONT_KEYS: readonly [FrontmatterKey, string][] = [
   ["title", "title"],
+  ["description", "description"],
   ["customer", "customer"],
   ["template", "template"],
   ["templateVersion", "template-version"],
@@ -1076,6 +1079,8 @@ const FRONT_KEYS: readonly [FrontmatterKey, string][] = [
   ["defaults", "defaults"],
 ];
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+/** DG-360: the longest story description, in code points. */
+export const STORY_DESCRIPTION_MAX = 600;
 
 interface Front {
   text: string;
@@ -1197,6 +1202,24 @@ function scalarText(
       return refuse("invalid-value", `${key} is one line of text.`);
     if (key === "title" && !value.trim())
       return refuse("invalid-value", "A story needs a title.");
+    return JSON.stringify(value);
+  }
+  if (key === "description") {
+    if (typeof value !== "string" || /[\r\n]/.test(value))
+      return refuse(
+        "invalid-value",
+        "A description is one paragraph of text, without line breaks.",
+      );
+    if (!value.trim())
+      return refuse(
+        "invalid-value",
+        "An empty description is removed: unset it instead.",
+      );
+    if ([...value].length > STORY_DESCRIPTION_MAX)
+      return refuse(
+        "invalid-value",
+        `A description is at most ${STORY_DESCRIPTION_MAX} characters.`,
+      );
     return JSON.stringify(value);
   }
   if (key === "templateVersion") {

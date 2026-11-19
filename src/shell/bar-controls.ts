@@ -23,6 +23,12 @@ export interface BarControls {
    * line animation. Off on a story (owner 2026-11-12): none of them changes a slide.
    */
   readonly canvasView: boolean;
+  /**
+   * Edit's Source and Inspector toggles beside the canvas. Off on a story (owner 2026-11-19,
+   * "none of those buttons make any sense"): its Source is a view of the story view switch and
+   * it has no inspector.
+   */
+  readonly sidePanels: boolean;
 }
 
 const DIAGRAM: BarControls = Object.freeze({
@@ -30,12 +36,14 @@ const DIAGRAM: BarControls = Object.freeze({
   export: true,
   history: true,
   canvasView: true,
+  sidePanels: true,
 });
 const DOCUMENT: BarControls = Object.freeze({
   diagram: false,
   export: false,
   history: false,
   canvasView: false,
+  sidePanels: false,
 });
 
 const STORY: BarControls = Object.freeze({
@@ -43,6 +51,7 @@ const STORY: BarControls = Object.freeze({
   export: true,
   history: false,
   canvasView: false,
+  sidePanels: false,
 });
 
 /**

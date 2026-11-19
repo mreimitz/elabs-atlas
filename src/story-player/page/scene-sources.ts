@@ -98,6 +98,19 @@ export type DrawSlideEmbeds = (
 export interface PresenterStructure {
   story: Story | null;
   slides: readonly PresentationSourceSlide[];
+  /** DG-360: the story's own description (front matter `description`), or null. */
+  description?: string | null;
+}
+
+/** DG-360: the front matter's description, one trimmed paragraph, or null when it has none. */
+export function storyDescriptionOf(data: unknown): string | null {
+  const value =
+    data && typeof data === "object"
+      ? (data as { description?: unknown }).description
+      : undefined;
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  return text ? [...text].slice(0, 600).join("") : null;
 }
 
 export interface SceneSources {
@@ -448,7 +461,8 @@ export function createHostedSceneSources(
         },
         signal,
       );
-      const parsed = parsePresentation(source).slides;
+      const presentation = parsePresentation(source);
+      const parsed = presentation.slides;
       const readable = new Set(
         current.scenes
           .filter(
@@ -463,6 +477,7 @@ export function createHostedSceneSources(
       );
       return {
         story: compileStory(source, parsed).story,
+        description: storyDescriptionOf(presentation.frontMatter?.data),
         slides: parsed
           .filter((slide) => readable.has(slide.attributes.id ?? ""))
           .map((slide) => ({ ...slide, notes: null })),

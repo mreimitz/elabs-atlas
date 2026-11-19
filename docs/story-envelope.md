@@ -232,6 +232,19 @@ has only essential stops. Each optional id must be one of the route's stops (L-4
 route carries `optional` (empty when the key is missing). Removing a stop from a route also
 removes it from `optional`, and the key goes when its list empties.
 
+Renaming a route (`renameRoute`, DG-360) changes only its `title`; the id and stops keep their
+bytes, and a slides-only story's implicit route is written out as the explicit default route with
+that title. Deleting a route (`deleteRoute`, owner decision 2026-11-19, "Scenes stay") removes only
+the route's entry: its scenes, connections and layout stay, and a scene no other route reaches is
+the warning L-405. The default route cannot be deleted (`in-use`); make another route the default
+first.
+
+**Description.** Beside the envelope, the front matter may hold a top-level `description` (DG-360,
+owner decision 2026-11-19): one paragraph of plain text, without line breaks and at most 600
+characters, shown under the title on the story's page. It is not part of the envelope and changes
+no navigation. `setFrontmatter` sets it and refuses an empty value; `unset: ["description"]`
+removes it. A story without one shows no description.
+
 ## 8. A source without an envelope
 
 A source whose front matter has no `story` key is a slides-only story. Its scenes are its slides;

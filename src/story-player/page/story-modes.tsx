@@ -391,6 +391,7 @@ function HostedExplore(props: StorySurfaceProps) {
           ),
         );
         setInfo({
+          ...(structure.description ? { promise: structure.description } : {}),
           routes: Object.fromEntries(
             structure.story.routes.flatMap((route) =>
               route.id && route.audience

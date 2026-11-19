@@ -18,7 +18,7 @@ import type { SlideRenderOptions } from "../story-player/slide/slide-view";
  * DG-293: "map" is the story studio, the result pane alone like "slides"; which of the two the
  * result layout shows is the story surface (`store.ts`).
  */
-export type EditorView = "source" | "split" | "slides" | "map";
+export type EditorView = "source" | "split" | "slides" | "map" | "page";
 
 /** The tab of the story panel beside the slides. */
 export type PanelTab = "slide" | "validation" | "notes";

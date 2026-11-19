@@ -351,3 +351,39 @@ test("the slide table imports story-ops; no other table and no slide editor modu
   assert.doesNotMatch(ours, /from "react"/);
   assert.doesNotMatch(ours, /from "\.\/dispatch"/);
 });
+
+test("DG-360: a story description goes before story:, quoted, and unset back to the source byte for byte", () => {
+  const set = run(mixed, {
+    op: "setFrontmatter",
+    set: { description: "How the platform fits: one route per audience." },
+  });
+  assert.equal(set.ok, true, set.message);
+  const lines = set.text.split("\n");
+  assert.equal(
+    lines[lines.indexOf("story:") - 1],
+    'description: "How the platform fits: one route per audience."',
+  );
+  assert.equal(set.text.split("\n").length, mixed.split("\n").length + 1);
+  const unset = run(set.text, {
+    op: "setFrontmatter",
+    unset: ["description"],
+  });
+  assert.equal(unset.ok, true, unset.message);
+  assert.equal(unset.text, mixed);
+});
+
+test("DG-360: a description with a line break, an empty one or one over 600 characters is refused", () => {
+  for (const description of ["two\nlines", "   ", "x".repeat(601), 42]) {
+    const result = run(mixed, {
+      op: "setFrontmatter",
+      set: { description },
+    });
+    assert.equal(result.ok, false, String(description).slice(0, 20));
+    assert.equal(result.reason, "invalid-value");
+  }
+  assert.equal(
+    run(mixed, { op: "setFrontmatter", set: { description: "x".repeat(600) } })
+      .ok,
+    true,
+  );
+});

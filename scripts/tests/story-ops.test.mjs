@@ -24,6 +24,7 @@ import {
   createConnection,
   createRoute,
   createSection,
+  deleteRoute,
   deleteConnection,
   insertScene,
   layoutMove,
@@ -33,6 +34,7 @@ import {
   previewStoryOperation,
   removeScene,
   removeStop,
+  renameRoute,
   retargetConnection,
   sectionBoundary,
   setDefaultRoute,
@@ -758,4 +760,81 @@ test("a CRLF source keeps CRLF line endings in every written line", () => {
     assert.equal(result.ok, true, result.message);
     assert.doesNotMatch(result.text, /[^\r]\n/);
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-360: renaming and deleting a route from the story page
+
+test("DG-360: renaming a route changes only its title line", () => {
+  const renamed = renameRoute(mixed, {
+    route: "rt-exec",
+    title: "Leadership",
+  });
+  assert.equal(renamed.ok, true, renamed.message);
+  assert.deepEqual(lineDiff(mixed, renamed.text), {
+    removed: [68],
+    added: ['      title: "Leadership"\n'],
+  });
+  assert.equal(
+    renamed.preview,
+    'Route "Executive" (rt-exec) is renamed "Leadership".',
+  );
+});
+
+test("DG-360: renaming the implicit route of a slides-only story writes it out, titled, as the default", async () => {
+  const slidesOnly = await read("tests/fixtures/stories/slides-only.md");
+  const renamed = renameRoute(slidesOnly, {
+    route: "rt-default",
+    title: "The pitch",
+  });
+  assert.equal(renamed.ok, true, renamed.message);
+  const [route] = storyOf(renamed.text).story.routes;
+  assert.equal(route.implicit, false);
+  assert.equal(route.title, "The pitch");
+  assert.equal(route.default, true);
+  assert.deepEqual(route.stops, ["s-first", "s-second"]);
+  assert.deepEqual(newCodes(slidesOnly, renamed.text), []);
+});
+
+test("DG-360: a route rename without a title, with a line break or for an unknown route is refused", () => {
+  for (const [args, reason] of [
+    [{ route: "rt-exec", title: "  " }, "invalid-value"],
+    [{ route: "rt-exec", title: "a\nb" }, "invalid-value"],
+    [{ route: "rt-nope", title: "X" }, "unknown-route"],
+  ]) {
+    const result = renameRoute(mixed, args);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, reason);
+  }
+});
+
+test("DG-360: deleting a route removes only its entry; the main route is refused until another is main", () => {
+  const deleted = deleteRoute(mixed, { route: "rt-exec" });
+  assert.equal(deleted.ok, true, deleted.message);
+  assert.deepEqual(lineDiff(mixed, deleted.text), {
+    removed: [67, 68, 69, 70],
+    added: [],
+  });
+  const before = storyOf(mixed).story;
+  const after = storyOf(deleted.text).story;
+  assert.deepEqual(
+    after.scenes.map((s) => s.id),
+    before.scenes.map((s) => s.id),
+  );
+  assert.deepEqual(topology(deleted.text), topology(mixed));
+
+  const main = deleteRoute(mixed, { route: "rt-tech" });
+  assert.equal(main.ok, false);
+  assert.equal(main.reason, "in-use");
+  const flipped = setDefaultRoute(mixed, { route: "rt-exec" });
+  const now = deleteRoute(flipped.text, { route: "rt-tech" });
+  assert.equal(now.ok, true, now.message);
+  assert.deepEqual(
+    storyOf(now.text).story.routes.map((r) => r.id),
+    ["rt-exec"],
+  );
+  assert.equal(
+    deleteRoute(mixed, { route: "rt-nope" }).reason,
+    "unknown-route",
+  );
 });

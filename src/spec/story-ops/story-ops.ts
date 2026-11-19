@@ -226,6 +226,8 @@ export type StoryOperation =
   | { op: "addStop"; route: string; stop: string; at?: number }
   | { op: "removeStop"; route: string; stop: string }
   | { op: "setDefaultRoute"; route: string }
+  | { op: "renameRoute"; route: string; title: string }
+  | { op: "deleteRoute"; route: string }
   | { op: "markStopOptional"; route: string; stop: string }
   | { op: "markStopEssential"; route: string; stop: string }
   | ({ op: "layoutMove" } & LayoutMoveArgs)
@@ -1424,6 +1426,68 @@ export function setDefaultRoute(
   return refused ?? applyEdits(text, edits as Edit[]);
 }
 
+/**
+ * DG-360: renames a route (its `title`; the id and stops keep their bytes). A slides-only story's
+ * implicit route is renamed by writing it as the explicit default route with that title.
+ */
+export function renameRoute(
+  text: string,
+  args: { route: string; title: string },
+): StoryOpResult {
+  const ctx = read(text);
+  if ("ok" in ctx) return ctx;
+  const title = typeof args?.title === "string" ? args.title.trim() : "";
+  if (!title || /[\r\n]/.test(title))
+    return refuse("invalid-value", "A route needs a title, one line of text.");
+  const route = ctx.story.routes.find((r) => r.id === args?.route);
+  if (!route)
+    return refuse(
+      "unknown-route",
+      `The story has no route ${String(args?.route)}.`,
+    );
+  const preview = `Route ${routeName(route)} is renamed "${title}".`;
+  if (route.implicit) {
+    // Only a slides-only story has an implicit route: it gets an envelope holding that route,
+    // now titled, as its explicit default.
+    const result = onEnvelope(text, { defaultRouteTitle: title }, (env) =>
+      applyEdits(env.text, []),
+    );
+    return result.ok ? { ...result, preview } : result;
+  }
+  const found = namedRoute(ctx, route.id!);
+  if ("ok" in found) return found;
+  const edit = setScalar(ctx, found.map, "title", textValue(title), ["id"]);
+  return "ok" in edit ? edit : applyEdits(text, [edit], preview);
+}
+
+/**
+ * DG-360 (owner decision 2026-11-19, "Scenes stay"): deletes a route. Only the route's entry
+ * goes; its scenes, connections and layout stay, and a scene no other route reaches is the
+ * warning L-405. The main (default) route is refused until another route is made main.
+ */
+export function deleteRoute(
+  text: string,
+  args: { route: string },
+): StoryOpResult {
+  const ctx = read(text);
+  if ("ok" in ctx) return ctx;
+  const found = namedRoute(ctx, args?.route);
+  if ("ok" in found) return found;
+  const { route, map } = found;
+  if (route.default || route.id === ctx.story.defaultRoute)
+    return refuse(
+      "in-use",
+      `Route ${routeName(route)} is the main route; make another route main before deleting it.`,
+    );
+  const removal = removeItems(ctx, [map as YamlNode]);
+  if ("ok" in removal) return removal;
+  return applyEdits(
+    text,
+    removal,
+    `Route ${routeName(route)} is deleted; its scenes stay in the story.`,
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Essential and optional stops (owner decision S21): a route's `optional` lists the stops a
 // presenter may skip, in the route's stop order; every other stop is essential.
@@ -2231,6 +2295,8 @@ const OPERATIONS: Record<string, (text: string, args: any) => StoryOpResult> = {
   addStop,
   removeStop,
   setDefaultRoute,
+  renameRoute,
+  deleteRoute,
   markStopOptional,
   markStopEssential,
   layoutMove,

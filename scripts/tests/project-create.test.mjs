@@ -228,6 +228,7 @@ test("a project tile shows its type and stage; a project page gets document cont
       export: false,
       history: false,
       canvasView: false,
+      sidePanels: false,
     },
   );
   assert.equal(bar.documentExports("project"), false);

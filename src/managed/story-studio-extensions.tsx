@@ -250,7 +250,7 @@ export function restrictedScenesOf(
 }
 
 /** The story needs the manifest: it has a part whose source this person may not be able to read. */
-function readsSources(text: string): boolean {
+export function readsSources(text: string): boolean {
   const story = readStudio(text).story;
   return Boolean(
     story?.sections.some((section) => section.kind === "linked") ||

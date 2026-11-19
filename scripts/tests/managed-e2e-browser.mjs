@@ -71193,6 +71193,287 @@ async function storyKeyboardWalk(origin, { admin }) {
  * its message offers Undo clear of the map's zoom controls, and Undo puts the order back.
  */
 /**
+ * DG-360 milestones 1 and 2, as a reader sees the story page. Chris's story names a colleague's
+ * diagram, and the colleague then stops sharing it. The header shows the title, the story's own
+ * description, the main route's audience and its scene count (owner 2026-11-19: stories carry no
+ * per-scene time, so no "about N min"); the restricted scene's card shows neither its title nor a
+ * picture; a route's map keeps its own address through a reload and opens a scene on that route;
+ * at phone width and in both themes the page fits the screen, puts the cover under the title, has
+ * one card column and keeps its text legible.
+ */
+async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
+  const stamp = Date.now();
+  const adminRoot = await personalRootId(admin);
+  const principalOf = async (displayName) => {
+    const found = await api(
+      admin,
+      "GET",
+      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(displayName)}&type=user`,
+    );
+    const hit = found.body?.items?.find((p) => p.displayName === displayName);
+    return (
+      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+    );
+  };
+  const owner = await principalOf(
+    (await sessionStatus(admin)).body?.subject?.displayName,
+  );
+  const author = await principalOf(readerName);
+  const sharedFolder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `Story page shared ${stamp}`,
+    accessMode: "restricted",
+    owners: [owner],
+    grants: [
+      { principal: owner, role: "folder-owner" },
+      { principal: author, role: "contributor" },
+    ],
+  });
+  const hidden = await api(admin, "POST", "/api/v1/documents", {
+    folderId: sharedFolder.body?.id,
+    title: `Story page hidden ${stamp}`,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: Story page hidden ${stamp}\nnodes:\n  - { id: secret, title: Secret node ${stamp} }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const title = `Story page ${stamp}`;
+  const description = `Two ways through one platform, told for the people who build it (${stamp}).`;
+  const authorFolder = await personalRootId(reader);
+  const created = await api(reader, "POST", "/api/v1/stories", {
+    folderId: authorFolder,
+    title,
+    yaml: (await mixedStoryYaml(reader, authorFolder, `page ${stamp}`))
+      .replace(
+        /ref: ws\/[0-9a-f-]{36}\n(\s+)lens: technical/,
+        `ref: ws/${hidden.body?.id}\n$1lens: technical`,
+      )
+      .replace(
+        'title: "A minimal mixed story"\n',
+        `title: "${title}"\ndescription: "${description}"\n`,
+      ),
+  });
+  const id = created.body?.id;
+  const sharing = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+  );
+  const unshared = await api(
+    admin,
+    "PUT",
+    `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+    {
+      accessMode: "restricted",
+      owners: [owner],
+      grants: [{ principal: owner, role: "folder-owner" }],
+      acknowledgeLockout: true,
+    },
+    { "If-Match": sharing.etag },
+  );
+  const manifest = id
+    ? await api(
+        reader,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=explore`,
+      )
+    : { status: 0, body: null };
+  const arch = manifest.body?.scenes?.find((s) => s.id === "sc-arch");
+  check(
+    `Setup: ${readerName}'s story with a description names a colleague's diagram, which is then unshared`,
+    hidden.status === 201 &&
+      created.status === 201 &&
+      unshared.status === 200 &&
+      arch?.status === "restricted",
+    `${sharedFolder.status} ${hidden.status} ${created.status} ${unshared.status} manifest ${manifest.status} ${JSON.stringify(arch)}`,
+  );
+  if (!id) return;
+
+  const opening = reader.locator('[data-slot="explore-opening"]');
+  const header = opening.locator('[data-slot="story-header"]');
+  const openPage = async () => {
+    await reader.goto(`${origin}/#story/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(opening).toBeVisible({ timeout: 60000 });
+    await expect(header.locator('[data-explore="promise"]')).toBeVisible({
+      timeout: 30000,
+    });
+  };
+  const kept = await keepTheme(reader);
+  try {
+    await wearTheme(reader, origin, LIGHT);
+    await openPage();
+    const said = {
+      // The cover is a drawn slide with its own heading; the title comes first.
+      title: (await header.locator("h1").first().innerText()).trim(),
+      promise: (
+        await header.locator('[data-explore="promise"]').innerText()
+      ).trim(),
+      length: (
+        await header.locator('[data-explore="story-length"]').innerText()
+      ).trim(),
+      text: await header.innerText(),
+    };
+    check(
+      "Story page header: the title, the story's description, the main route's audience and its scene count, no minutes",
+      said.title === title &&
+        said.promise === description &&
+        said.text.includes("Architects") &&
+        said.length === "4 scenes" &&
+        !/\bmin\b/.test(said.text),
+      JSON.stringify(said),
+    );
+
+    // The restricted scene: no title, no picture, nothing of the colleague's diagram.
+    await opening.locator('[data-explore="tab-scenes"]').click();
+    const card = opening.locator(
+      '[data-slot="storyline-scene"][data-scene="sc-arch"]',
+    );
+    await expect(card).toContainText("Content unavailable", {
+      timeout: 30000,
+    });
+    // Give the live pictures time to draw before judging that none appears.
+    await reader.waitForTimeout(2000);
+    const restricted = await card.evaluate((el) => ({
+      text: el.textContent,
+      pictures: el.querySelectorAll(
+        '[data-slot="explore-scene-preview"] > span.absolute',
+      ).length,
+      drawn: el.querySelectorAll("img, canvas, .react-flow").length,
+    }));
+    const pageText = await opening.innerText();
+    check(
+      "Story page: a scene the reader may not read shows Content unavailable, no title and no picture",
+      restricted.text.includes("Content unavailable") &&
+        !restricted.text.includes("The architecture") &&
+        restricted.pictures === 0 &&
+        restricted.drawn === 0 &&
+        !pageText.includes(`Secret node ${stamp}`) &&
+        !pageText.includes(`Story page hidden ${stamp}`),
+      JSON.stringify(restricted),
+    );
+
+    // A route's map: its own address survives a reload, and a scene opens on that route.
+    await opening.locator('[data-explore="tab-routes"]').click();
+    await opening
+      .locator('[data-explore="route"][data-route="rt-tech"]')
+      .click();
+    const routeMap = reader.locator('[data-slot="explore-route-map"]');
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
+    await expect(reader).toHaveURL(/&(?:.*&)?route=rt-tech(?:&.*)?$/);
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech", {
+      timeout: 60000,
+    });
+    const mapCard = (scene) =>
+      routeMap.locator(
+        `[data-slot="studio-scene-card"][data-scene-id="${scene}"]`,
+      );
+    await expect(mapCard("sc-demo")).toBeVisible({ timeout: 30000 });
+    const mapRestricted = (await mapCard("sc-arch").innerText()).trim();
+    check(
+      "Route map: the route's address survives a reload; the restricted scene reads Content unavailable there too",
+      mapRestricted.includes("Content unavailable") &&
+        !mapRestricted.includes("The architecture"),
+      mapRestricted.replace(/\s+/g, " ").slice(0, 200),
+    );
+    const fit = routeMap.getByRole("button", { name: "Fit view", exact: true });
+    if (await fit.isVisible()) await fit.click();
+    await mapCard("sc-demo").click();
+    await expect(reader).toHaveURL(new RegExp(`#story/${id}/sc-demo(?:&.*)?$`));
+    const position = reader.locator('[data-explore="route-position"]');
+    await expect(position).toBeVisible({ timeout: 30000 });
+    const where = (await position.innerText()).trim();
+    check(
+      "Route map: a scene opened from the map reads on that route (3 of 4)",
+      where === "3 of 4 on this route",
+      where,
+    );
+
+    // Phone width, both themes: fits, cover under the title, one column, legible text.
+    for (const theme of [LIGHT, DARK]) {
+      await reader.setViewportSize(VIEWPORT);
+      await wearTheme(reader, origin, theme);
+      await reader.setViewportSize(PHONE);
+      await openPage();
+      await expect(
+        opening.locator('[data-slot="explore-cover"]'),
+      ).toBeVisible();
+      const surface = await darkSurface(opening);
+      const facts = await reader.evaluate(() => {
+        const rgb = (color) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d");
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data];
+        };
+        const lum = ([r, g, b]) => {
+          const f = (v) => {
+            const c = v / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const ratio = (a, b) => {
+          const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p);
+          return Math.round(((x + 0.05) / (y + 0.05)) * 100) / 100;
+        };
+        const opening = document.querySelector('[data-slot="explore-opening"]');
+        const header = opening.querySelector('[data-slot="story-header"]');
+        const h1 = header.querySelector("h1");
+        const promise = header.querySelector('[data-explore="promise"]');
+        const cover = header.querySelector('[data-slot="explore-cover"]');
+        const ground = getComputedStyle(opening).backgroundColor;
+        const lefts = [
+          ...opening.querySelectorAll('[data-slot="story-route-card"]'),
+        ].map((el) => Math.round(el.getBoundingClientRect().left));
+        return {
+          overflow: Math.max(
+            document.documentElement.scrollWidth - window.innerWidth,
+            opening.scrollWidth - opening.clientWidth,
+          ),
+          coverBelow:
+            cover.getBoundingClientRect().top >=
+            promise.getBoundingClientRect().bottom - 1,
+          coverWithin:
+            cover.getBoundingClientRect().right <= window.innerWidth + 1,
+          columns: new Set(lefts).size,
+          cards: lefts.length,
+          title: ratio(getComputedStyle(h1).color, ground),
+          promise: ratio(getComputedStyle(promise).color, ground),
+        };
+      });
+      check(
+        `Story page (phone, ${theme}): fits the screen, the cover under the title, one card column`,
+        facts.overflow <= 0 &&
+          facts.coverBelow &&
+          facts.coverWithin &&
+          facts.cards === 2 &&
+          facts.columns === 1,
+        JSON.stringify(facts),
+      );
+      check(
+        `Story page (phone, ${theme}): drawn in the theme, title and description legible (4.5:1)`,
+        surface.dark === (theme === DARK) &&
+          facts.title >= 4.5 &&
+          facts.promise >= 4.5,
+        JSON.stringify({ surface, title: facts.title, promise: facts.promise }),
+      );
+      await shot(reader, `story-page-phone-${theme}`);
+      await reader.setViewportSize(VIEWPORT);
+      await openPage();
+      await shot(reader, `story-page-${theme}`);
+    }
+  } finally {
+    await reader.setViewportSize(VIEWPORT);
+    await restoreTheme(reader, kept);
+  }
+}
+
+/**
  * tests/fixtures/stories/minimal-mixed.md with its two `ws/` references made real: a hosted
  * create refuses a story naming documents that do not exist, and its closing slide fills
  * the end layout's required call to action, which the fixture leaves empty for tests that
@@ -75924,6 +76205,15 @@ function walkSteps(origin) {
     }),
     // DG-360: the pilot story read with the keyboard alone.
     admin(storyKeyboardWalk, starter),
+    // DG-360: the story page as a reader sees it: header, a restricted scene, the route map's
+    // own address, phone width and both themes.
+    step(storyPageReaderWalk, async (w) => {
+      await starter(w);
+      return storyPageReaderWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
     step(storyWorkflowWalk, async (w) => {
       await starter(w);
       await publicArea(w);

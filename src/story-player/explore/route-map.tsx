@@ -5,18 +5,14 @@
  * refresh and the browser's Back work.
  */
 import { Badge, Button } from "@elabs-ai/components-ui";
-import { ArrowLeft, ArrowRight, Clock3, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Users } from "lucide-react";
 import type { StoryManifest } from "../manifest";
 import type { PresenterStructure } from "../page/scene-sources";
 import {
   StoryMapView,
   type LiveScenePicture,
 } from "../present/presenter-story-map";
-import {
-  EXPLORE_LABELS,
-  aboutMinutes,
-  type RouteEntrance,
-} from "./explore-model";
+import { EXPLORE_LABELS, type RouteEntrance } from "./explore-model";
 import type { ScenePicture } from "./opening";
 
 export interface ExploreRouteMapProps {
@@ -70,12 +66,6 @@ export function ExploreRouteMap({
           <span className="text-meta text-muted-foreground">
             {EXPLORE_LABELS.sceneCount(route.stops)}
           </span>
-          {route.minutes ? (
-            <span className="inline-flex items-center gap-1.5 text-meta text-muted-foreground">
-              <Clock3 aria-hidden="true" className="size-4" />
-              {aboutMinutes(route.minutes)}
-            </span>
-          ) : null}
           {route.audience ? (
             <span className="inline-flex items-center gap-1.5 text-meta text-muted-foreground">
               <Users aria-hidden="true" className="size-4" />

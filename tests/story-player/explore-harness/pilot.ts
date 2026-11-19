@@ -240,17 +240,6 @@ export const pilotInfo: ExploreStoryInfo = {
       nextAction: { label: "Read the architecture guide" },
     },
   },
-  estimates: {
-    "s-open": 1,
-    "s-overview": 2,
-    "in-gov/s-why": 1,
-    "in-gov/s-how": 1,
-    "s-demo": 2,
-    "s-video": 2,
-    "s-next": 1,
-    "s-arch": 2,
-    "s-security": 1,
-  },
 };
 
 /** Authored entries (the host's DG-290 entry states): the demo's address; no video source. */
@@ -374,8 +363,6 @@ export function stressManifest(long = false): {
     connections,
     diagnostics: [],
   } as unknown as StoryManifest;
-  const estimates: Record<string, number> = {};
-  for (const s of scenes) estimates[s.id] = 1;
   return {
     manifest,
     info: {
@@ -386,7 +373,6 @@ export function stressManifest(long = false): {
           { audience: "everyone", takeaway: title(`End of ${r.title}`) },
         ]),
       ),
-      estimates,
     },
   };
 }

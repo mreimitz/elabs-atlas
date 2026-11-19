@@ -1,5 +1,5 @@
 /**
- * DG-360: the story page. A header with the story's title, promise, audience, length and its
+ * DG-360: the story page. A header with the story's title, promise, audience, length (the main route's scene count) and its
  * cover picture; then two tabs. Routes: one card per route, opening that route's visual story
  * map. Scenes: every scene, each opening on its own (no route steps, only Back to story). A
  * restricted scene shows neither its title nor a picture.
@@ -42,10 +42,10 @@ import {
 } from "@elabs-ai/components-ui";
 import {
   ArrowRight,
-  Clock3,
   Ellipsis,
   FileText,
   Image as ImageIcon,
+  Layers,
   Lock,
   MonitorPlay,
   Pencil,
@@ -61,7 +61,6 @@ import {
 import type { SceneKey, SceneType } from "../manifest";
 import {
   EXPLORE_LABELS,
-  aboutMinutes,
   type EntrancePreview,
   type OpeningModel,
   type RouteEntrance,
@@ -708,12 +707,6 @@ function RouteCard({
           </span>
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
             <span>{EXPLORE_LABELS.sceneCount(route.stops)}</span>
-            {route.minutes ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Clock3 aria-hidden="true" className="size-3.5" />
-                {aboutMinutes(route.minutes)}
-              </span>
-            ) : null}
             {route.audience ? (
               <span className="inline-flex min-w-0 items-center gap-1.5 break-words">
                 <Users aria-hidden="true" className="size-3.5 shrink-0" />
@@ -833,10 +826,15 @@ export function ExploreOpening({
                   {model.audience}
                 </span>
               ) : null}
-              {model.minutes ? (
-                <span className="inline-flex items-center gap-2">
-                  <Clock3 aria-hidden="true" className="size-4" />
-                  {aboutMinutes(model.minutes)}
+              {/* Owner 2026-11-19: stories carry no per-scene time, so the header counts the
+                main route's scenes instead of "about N min". */}
+              {model.stops ? (
+                <span
+                  data-explore="story-length"
+                  className="inline-flex items-center gap-2"
+                >
+                  <Layers aria-hidden="true" className="size-4" />
+                  {EXPLORE_LABELS.sceneCount(model.stops)}
                 </span>
               ) : null}
             </div>
@@ -899,13 +897,21 @@ export function ExploreOpening({
             className="flex min-w-0 flex-col gap-4"
           >
             <TabsList aria-label={model.title} className="self-start">
-              <TabsTrigger value="routes" data-explore="tab-routes">
+              <TabsTrigger
+                value="routes"
+                data-explore="tab-routes"
+                className="gap-2"
+              >
                 {EXPLORE_LABELS.routes}
                 <span className="text-caption text-muted-foreground tabular-nums">
                   {model.routes.length}
                 </span>
               </TabsTrigger>
-              <TabsTrigger value="scenes" data-explore="tab-scenes">
+              <TabsTrigger
+                value="scenes"
+                data-explore="tab-scenes"
+                className="gap-2"
+              >
                 {EXPLORE_LABELS.scenes}
                 <span className="text-caption text-muted-foreground tabular-nums">
                   {model.scenes.length}

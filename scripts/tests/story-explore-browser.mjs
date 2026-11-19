@@ -155,11 +155,6 @@ await test("opening: title, promise, audience, about N min, route and section en
     await page.locator("[data-explore='audience']").textContent(),
     "For business leads",
   );
-  // 1 + 2 + (1 + 1 for the section) + 2 + 2 + 1: the default route's authored estimates.
-  assert.equal(
-    await page.locator("[data-explore='duration']").textContent(),
-    "about 10 min",
-  );
   assert.deepEqual(
     await page
       .locator("[data-explore='route']")

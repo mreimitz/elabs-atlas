@@ -53,25 +53,27 @@ test("withoutNotes removes every scene's presenter notes and keeps the explanati
   assert.equal(model.withoutNotes(manifest), manifest);
 });
 
-test("opening: title, promise, audience, about N min over the expanded default route, entrances", () => {
+test("opening: title, promise, audience, the main route's scene count over the expanded default route, entrances", () => {
   const opening = model.openingModel(manifest, pilotInfo);
   assert.equal(opening.title, "From data to decisions");
   assert.match(opening.promise, /^In ten minutes/);
   assert.equal(opening.audience, "business leads");
-  assert.equal(opening.minutes, 10);
+  // Owner 2026-11-19: no per-scene time, so the header counts the main route's scenes.
+  assert.equal(opening.stops, 9);
+  assert.ok(!("minutes" in opening));
   assert.equal(opening.empty, false);
   assert.deepEqual(
-    opening.routes.map((r) => [r.id, r.isDefault, r.stops, r.minutes]),
+    opening.routes.map((r) => [r.id, r.isDefault, r.stops, "minutes" in r]),
     [
-      ["rt-main", true, 9, 10],
-      ["rt-tech", false, 4, 6],
+      ["rt-main", true, 9, false],
+      ["rt-tech", false, 4, false],
     ],
   );
   assert.deepEqual(
     opening.sections.map((s) => [s.id, s.title]),
     [["in-gov", "Governance essentials"]],
   );
-  assert.equal(model.aboutMinutes(10), "about 10 min");
+  assert.equal(model.aboutMinutes, undefined);
 });
 
 test("DG-360: an authored cover replaces the main route's first scene; an unknown or unreadable one falls back", () => {
@@ -153,13 +155,14 @@ test("opening (rescore fix 6): the cover and each entrance carry the first scene
   assert.equal(model.EXPLORE_LABELS.sceneCount(4), "4 scenes");
 });
 
-test("opening: no estimates means no duration; no routes is the empty state", () => {
+test("opening: no promise means none; no routes is the empty state", () => {
   const bare = model.openingModel(manifest, {});
-  assert.equal(bare.minutes, null);
+  assert.equal(bare.stops, 9);
   assert.equal(bare.promise, null);
   const empty = model.openingModel({ ...manifest, routes: [] }, pilotInfo);
   assert.equal(empty.empty, true);
   assert.deepEqual(empty.routes, []);
+  assert.equal(empty.stops, 0);
 });
 
 test("position: route position on the route, Optional detail off it, section context", () => {

@@ -4,8 +4,9 @@
  * controller (DG-289) and the author's reading texts (`ExploreStoryInfo`); nothing here compiles
  * or resolves a story, and nothing reads presenter notes.
  *
- * - Opening: title, promise, audience, "about N min" (the default route's authored estimates),
- *   one entrance per named route and per readable top-level section; no route: the empty state.
+ * - Opening: title, promise, audience, the main route's scene count (owner 2026-11-19: stories
+ *   carry no per-scene time, so the page counts scenes and shows no minutes), one entrance per
+ *   named route and per readable top-level section; no route: the empty state.
  * - Position: "3 of 8 on this route" on a route stop; off the route (a detour, a scene reached
  *   only by Explore or Go to) "Optional detail", never a count of the whole graph (concept §9).
  * - Map: the current route's stops in order, a shared section as a group (collapsed by
@@ -54,8 +55,6 @@ export interface ExploreStoryInfo {
   readonly promise?: string;
   /** Per route id. */
   readonly routes?: Readonly<Record<string, ExploreRouteInfo>>;
-  /** Authored minutes per scene key; the opening sums them over the default route. */
-  readonly estimates?: Readonly<Record<SceneKey, number>>;
   /** DG-360: the authored cover scene; unknown or unreadable falls back to the main route's first. */
   readonly cover?: SceneKey;
 }
@@ -228,27 +227,6 @@ export function readerTitle(
   return status ? placeholderLabel(status) : plainSlideText(nav.title(key));
 }
 
-/** "about N min", or null when no scene of the route has an authored estimate. */
-export function estimateMinutes(
-  manifest: StoryManifest,
-  route: ManifestRoute | null,
-  estimates: ExploreStoryInfo["estimates"],
-): number | null {
-  if (!estimates) return null;
-  let sum = 0;
-  let any = false;
-  for (const key of routeOrder(manifest, route)) {
-    const value = estimates[key];
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-      sum += value;
-      any = true;
-    }
-  }
-  return any ? Math.max(1, Math.round(sum)) : null;
-}
-
-export const aboutMinutes = (minutes: number) => `about ${minutes} min`;
-
 /**
  * The scene an entrance's picture shows (its first scene). `title` is null for a scene the
  * reader may not read: the picture then is the service's placeholder and the plain card names
@@ -279,7 +257,6 @@ export interface RouteEntrance {
   readonly preview: EntrancePreview | null;
   readonly title: string;
   readonly audience: string | null;
-  readonly minutes: number | null;
   readonly stops: number;
   readonly isDefault: boolean;
   /** Every route scene in order, including expanded linked sections. */
@@ -303,7 +280,8 @@ export interface OpeningModel {
   readonly title: string;
   readonly promise: string | null;
   readonly audience: string | null;
-  readonly minutes: number | null;
+  /** The main route's scene count (linked sections expanded), 0 without one. */
+  readonly stops: number;
   readonly empty: boolean;
   /** The opening's cover: the authored cover scene when readable, else the main route's first scene. */
   readonly cover: EntrancePreview | null;
@@ -372,7 +350,6 @@ export function openingModel(
       preview: preview(routeOrder(manifest, r)[0]),
       title: plainSlideText(r.title) || "Untitled route",
       audience: text(routeInfo(r.id).audience),
-      minutes: estimateMinutes(manifest, r, info.estimates),
       stops: routeOrder(manifest, r).length,
       isDefault: r.id === main?.id,
       scenes: routeOrder(manifest, r).map(storylineScene),
@@ -400,7 +377,7 @@ export function openingModel(
     title: plainSlideText(manifest.title) || "Untitled story",
     promise: text(info.promise),
     audience: main ? text(routeInfo(main.id).audience) : null,
-    minutes: estimateMinutes(manifest, main, info.estimates),
+    stops: routeOrder(manifest, main).length,
     empty,
     cover: empty ? null : coverOf(),
     routes: empty ? [] : routes,

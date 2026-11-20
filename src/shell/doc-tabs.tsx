@@ -30,10 +30,7 @@ import {
   DropdownMenuTrigger,
   SidebarTrigger,
   ThemeSwitcher,
-  Tooltip,
-  TooltipContent,
   TooltipProvider,
-  TooltipTrigger,
   useSidebar,
 } from "@elabs-ai/components-ui";
 import { BROWSER_COLLECTIONS } from "../home/browser-navigation";
@@ -44,18 +41,13 @@ import { dismissDiskChange } from "../workspace/live-reload";
 import { folderOf, useWorkspace } from "../workspace/workspace-store";
 import type { ManagedFolder } from "../managed/guards";
 import { managedNavActions, useKnownFolders } from "../managed/store";
-import {
-  allocateTabs,
-  collidingTitles,
-  TAB_CHROME_PX,
-  TAB_PHONE_BELOW,
-  TAB_TOUCH_CHROME_PX,
-} from "./tab-widths";
+import { allocateTabs, collidingTitles, TAB_PHONE_BELOW } from "./tab-widths";
+import { TabPreview } from "./tab-preview";
 import { kindListIcon } from "../managed/asset-kinds";
 import { PresenceAvatars } from "../presence/presence-avatars"; // DG-204
 import { InboxButton, useInboxShown } from "../managed/inbox-button"; // DG-143: the owner inbox bell
 import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the feedback lightbulb
-import { isManagedPath } from "../state/managed-path";
+import { isManagedPath, managedDocumentId } from "../state/managed-path";
 import { useExternalDocuments } from "../state/external-documents";
 import { setThemeChoice, useThemeChoice } from "./theme-preference";
 import { docTabId, focusDocTab, focusSelectedTab, WORKSPACE_ID } from "./focus";
@@ -120,20 +112,6 @@ function DocumentIcon({ path }: { path: string }) {
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }
 
-/** One canvas for every title measurement (none in a test DOM: an estimate instead). */
-let measureContext: CanvasRenderingContext2D | null | undefined;
-function measureTitle(title: string, font: string): number {
-  if (measureContext === undefined) {
-    measureContext =
-      typeof document === "undefined"
-        ? null
-        : (document.createElement("canvas").getContext("2d") ?? null);
-  }
-  if (!measureContext || !font) return title.length * 7;
-  measureContext.font = font;
-  return measureContext.measureText(title).width;
-}
-
 /** Folder names from the top of a managed document's tree down, as far as they are known. */
 function folderTrail(
   folders: readonly ManagedFolder[],
@@ -156,10 +134,6 @@ interface StripRoom {
   available: number;
   /** The overflow control's width with its gap. */
   overflowPx: number;
-  /** A coarse pointer: 44 px close targets. */
-  touch: boolean;
-  /** The tab title's font, for measuring titles. */
-  font: string;
 }
 
 export function DocTabs() {
@@ -183,8 +157,6 @@ export function DocTabs() {
     phone: false,
     available: 0,
     overflowPx: 56,
-    touch: false,
-    font: "",
   });
   const [windowStart, setWindowStart] = useState(0);
   const hasTabs = docs.length > 0;
@@ -207,23 +179,15 @@ export function DocTabs() {
       const triggerPx = trigger
         ? trigger.getBoundingClientRect().width + gap
         : 0;
-      const font = getComputedStyle(
-        list.querySelector<HTMLElement>('[data-slot="document-tab-title"]') ??
-          list,
-      ).font;
       const next: StripRoom = {
         phone: rowWidth < TAB_PHONE_BELOW,
         available: Math.floor(listWidth + triggerPx),
         overflowPx: trigger ? triggerPx : 56,
-        touch: window.matchMedia?.("(pointer: coarse)").matches ?? false,
-        font: font || "",
       };
       setRoom((current) =>
         current.phone === next.phone &&
         current.available === next.available &&
-        current.overflowPx === next.overflowPx &&
-        current.touch === next.touch &&
-        current.font === next.font
+        current.overflowPx === next.overflowPx
           ? current
           : next,
       );
@@ -236,20 +200,17 @@ export function DocTabs() {
   }, [hasTabs, inboxShown]);
 
   const activeIndex = docs.findIndex((doc) => doc.path === shown);
-  // DG-284 (RS-24 §3, A10): measured titles; shrink before overflow; a stable window order.
-  // Selecting a visible tab never moves the window; it moves only to reveal a hidden one.
+  // DG-284 (RS-24 §3, A10), owner 2026-11-19: every document tab one width; all shrink
+  // together before overflow; a stable window order. Selecting a visible tab never moves the
+  // window; it moves only to reveal a hidden one.
   const allocation = useMemo(
     () =>
       allocateTabs({
-        tabs: docs.map((doc) => ({
-          titlePx: measureTitle(doc.title, room.font),
-          home: doc.path === HOME_TAB,
-        })),
+        tabs: docs.map((doc) => ({ home: doc.path === HOME_TAB })),
         active: activeIndex,
         available: room.available,
         overflowPx: room.overflowPx,
         previousStart: windowStart,
-        chromePx: room.touch ? TAB_TOUCH_CHROME_PX : TAB_CHROME_PX,
       }),
     [docs, activeIndex, room, windowStart],
   );
@@ -379,78 +340,72 @@ export function DocTabs() {
                   if (event.button === 1) event.preventDefault();
                 }}
               >
-                <Tooltip>
-                  <TooltipTrigger
-                    asChild
-                    // Opening a document hands focus to its tab (focus.ts), and Radix opens a
-                    // tooltip on any focus: the title then stayed open over the page's toolbar
-                    // until focus moved on. Only keyboard focus (or a pointer resting on the
-                    // tab) shows it; a cancelled event skips Radix's own handler.
-                    onFocus={(event) => {
-                      if (!event.currentTarget.matches(":focus-visible"))
-                        event.preventDefault();
-                    }}
+                {/* Owner 2026-11-19: hovering (or keyboard focus) shows a preview card with the
+                    whole name, every tab being one width (`tab-preview.tsx`). */}
+                <TabPreview
+                  title={doc.title}
+                  // A workspace file is named by its path, as its tooltip did; a managed
+                  // document by its folders, as far as they are known.
+                  location={
+                    isManagedPath(doc.path) ? locationOf(doc.path) : doc.path
+                  }
+                  documentId={managedDocumentId(doc.path)}
+                  kind={
+                    isManagedPath(doc.path)
+                      ? external[doc.path]?.kind
+                      : undefined
+                  }
+                >
+                  <Button
+                    id={docTabId(doc.path)}
+                    role="tab"
+                    variant="ghost"
+                    aria-selected={selected}
+                    aria-controls={selected ? WORKSPACE_ID : undefined}
+                    aria-keyshortcuts="Delete"
+                    data-state={selected ? "active" : "inactive"}
+                    tabIndex={doc.path === focusable ? 0 : -1}
+                    // DG-284: 6 px start, 12 px icon, 4 px gap and the 32 px close beside it
+                    // leave a 160 px tab about 100 px of title (`tab-widths.ts`). Issue 1
+                    // (owner 2026-11-19): a 34 px tab at the strip's foot, meta-size title,
+                    // 12 px icons (the Button's own svg rule drew them at 16 px).
+                    className="h-full min-w-0 flex-1 justify-start gap-1 rounded-none ps-1.5 pe-0 text-meta [&_svg]:size-3"
+                    onClick={() => modeActions.selectTab(doc.path)}
+                    onKeyDown={(event) => onKeyDown(event, index, doc.path)}
                   >
-                    <Button
-                      id={docTabId(doc.path)}
-                      role="tab"
-                      variant="ghost"
-                      aria-selected={selected}
-                      aria-controls={selected ? WORKSPACE_ID : undefined}
-                      aria-keyshortcuts="Delete"
-                      data-state={selected ? "active" : "inactive"}
-                      tabIndex={doc.path === focusable ? 0 : -1}
-                      // DG-284: 6 px start, 12 px icon, 4 px gap and the 32 px close beside it
-                      // make the 54 px chrome `tab-widths.ts` adds to a measured title. Issue 1
-                      // (owner 2026-11-19): a 34 px tab at the strip's foot, meta-size title,
-                      // 12 px icons (the Button's own svg rule drew them at 16 px).
-                      className="h-full min-w-0 flex-1 justify-start gap-1 rounded-none ps-1.5 pe-0 text-meta [&_svg]:size-3"
-                      onClick={() => modeActions.selectTab(doc.path)}
-                      onKeyDown={(event) => onKeyDown(event, index, doc.path)}
-                    >
-                      <DocumentIcon path={doc.path} />
-                      {pinned ? (
-                        <span className="sr-only">{`(${TAB_LABELS.pinned}) `}</span>
-                      ) : null}
-                      <span
-                        data-slot="document-tab-title"
-                        className="flex min-w-0 items-center gap-1"
-                      >
-                        <span className="min-w-0 truncate">{base}</span>
-                        {marker !== null ? (
-                          <span className="shrink-0">{marker}</span>
-                        ) : null}
-                      </span>
-                      {tabFailed ? (
-                        <>
-                          <CircleAlert
-                            aria-hidden="true"
-                            className="size-3 text-destructive"
-                          />
-                          <span className="sr-only">{` (${TAB_LABELS.notSaved})`}</span>
-                        </>
-                      ) : doc.dirty ? (
-                        <>
-                          {/* A filled dot: shape, not colour, carries "unsaved". */}
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 shrink-0 rounded-full bg-current"
-                          />
-                          <span className="sr-only">{` (${TAB_LABELS.unsaved})`}</span>
-                        </>
-                      ) : null}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className="max-w-80 break-words"
-                  >
-                    <div>{doc.title}</div>
-                    {doc.path !== HOME_TAB && !isManagedPath(doc.path) ? (
-                      <div className="text-meta">{doc.path}</div>
+                    <DocumentIcon path={doc.path} />
+                    {pinned ? (
+                      <span className="sr-only">{`(${TAB_LABELS.pinned}) `}</span>
                     ) : null}
-                  </TooltipContent>
-                </Tooltip>
+                    <span
+                      data-slot="document-tab-title"
+                      className="flex min-w-0 items-center gap-1"
+                    >
+                      <span className="min-w-0 truncate">{base}</span>
+                      {marker !== null ? (
+                        <span className="shrink-0">{marker}</span>
+                      ) : null}
+                    </span>
+                    {tabFailed ? (
+                      <>
+                        <CircleAlert
+                          aria-hidden="true"
+                          className="size-3 text-destructive"
+                        />
+                        <span className="sr-only">{` (${TAB_LABELS.notSaved})`}</span>
+                      </>
+                    ) : doc.dirty ? (
+                      <>
+                        {/* A filled dot: shape, not colour, carries "unsaved". */}
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full bg-current"
+                        />
+                        <span className="sr-only">{` (${TAB_LABELS.unsaved})`}</span>
+                      </>
+                    ) : null}
+                  </Button>
+                </TabPreview>
                 {/* The active tab's flares into the strip divider (index.css). */}
                 {selected ? (
                   <span aria-hidden="true" data-slot="document-tab-flare" />

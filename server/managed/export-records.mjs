@@ -6,6 +6,7 @@ import { assetKind } from "./asset-kinds.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { frontMatterOf } from "./document-inspection.mjs";
+import { STORY_ID } from "./story-envelope.mjs";
 import { safeYaml } from "./safe-yaml.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import {
@@ -419,44 +420,80 @@ export function createExportRecords(config) {
     },
 
     /**
-     * DG-226: the record of one story PDF the render service drew of the default route of
-     * the story's current publication. `manifest` is the requester's own manifest the PDF was
-     * drawn from (`publication-live`) and `plan` its pages. In one write transaction: the
-     * session is rechecked, `export.create` decides on the publication's revision through the
-     * publication (acknowledged as ungoverned), and the publication must still be the one the
-     * manifest named (else `export-parts-changed`: render again). The audience and customer
-     * come from the story revision's front matter. The record is `pdf`, view `publication`,
-     * parts view `live`, route `default`; its parts are `storyPdfParts(plan)`.
+     * DG-226: the record of one story PDF the render service drew. `manifest` is the
+     * requester's own manifest the PDF was drawn from and `plan` its pages; `route` is the id of
+     * the route drawn (the default route's own id when the request named none; owner decision
+     * 2026-11-20: any route may be exported). Without `revisionId` the PDF is of the story's
+     * current publication (`publication-live`): `export.create` decides on the publication's
+     * revision through the publication, and the publication must still be the one the manifest
+     * named (else `export-parts-changed`: render again); the record is view `publication`.
+     * With `revisionId` it is of that story revision, the head draft the person was viewing
+     * (`revision-live`): `export.create` decides on the revision directly, as `record` does for
+     * a revision, the manifest must be rooted at it, and the record is view `revision` with no
+     * publication. Either way in one write transaction with the session rechecked, acknowledged
+     * as ungoverned; the audience and customer come from the story revision's front matter; the
+     * record is `pdf`, parts view `live`, and its parts are `storyPdfParts(plan)`.
      */
-    async recordStoryPdf({ actor, storyId, manifest, plan, requestId } = {}) {
+    async recordStoryPdf({
+      actor,
+      storyId,
+      manifest,
+      plan,
+      requestId,
+      route,
+      revisionId: draftId,
+    } = {}) {
       if (actor?.credential !== undefined) throw new StoreError("not-found");
-      let documentId, publicationId;
+      let documentId, publicationId, draftRevisionId;
       try {
         documentId = requireUuid(storyId).toLowerCase();
-        publicationId = requireUuid(manifest?.publicationId).toLowerCase();
         requireUuid(manifest?.revisionId);
+        if (draftId === undefined)
+          publicationId = requireUuid(manifest?.publicationId).toLowerCase();
+        else {
+          draftRevisionId = requireUuid(draftId).toLowerCase();
+          publicationId = null;
+        }
       } catch {
         throw new StoreError("not-found");
       }
       if (String(manifest.story).toLowerCase() !== documentId)
         throw new StoreError("not-found");
+      if (typeof route !== "string" || !STORY_ID.test(route))
+        throw invalidInput();
+      // The draft drawn is the manifest's root, or nothing is recorded.
+      if (
+        draftRevisionId !== undefined &&
+        manifest.revisionId.toLowerCase() !== draftRevisionId
+      )
+        throw new StoreError("not-found");
+      const view = draftRevisionId === undefined ? "publication" : "revision";
       const parts = storyPdfParts(plan);
       const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
       return c.store.transaction(async (tx) => {
         const state = await c.authenticate(tx, actor);
-        const { rows } = await tx.query(
-          `SELECT p.revision_document_id, p.revision_id
-             FROM public.publications p
-            WHERE p.id=$1 AND p.document_id=$2`,
-          [publicationId, documentId],
-        );
-        if (rows.length !== 1) throw new StoreError("not-found");
-        const resource = {
-          kind: "document",
-          id: rows[0].revision_document_id,
-          revisionId: rows[0].revision_id,
-        };
-        const operation = { render: true, view: "publication", publicationId };
+        let resource,
+          operation = { render: true };
+        if (draftRevisionId === undefined) {
+          const { rows } = await tx.query(
+            `SELECT p.revision_document_id, p.revision_id
+               FROM public.publications p
+              WHERE p.id=$1 AND p.document_id=$2`,
+            [publicationId, documentId],
+          );
+          if (rows.length !== 1) throw new StoreError("not-found");
+          resource = {
+            kind: "document",
+            id: rows[0].revision_document_id,
+            revisionId: rows[0].revision_id,
+          };
+          operation = { ...operation, view: "publication", publicationId };
+        } else
+          resource = {
+            kind: "document",
+            id: documentId,
+            revisionId: draftRevisionId,
+          };
         const facts = await c.load(
           tx,
           actor,
@@ -482,16 +519,16 @@ export function createExportRecords(config) {
                   (id, document_id, revision_id, subject_id, format, audience,
                    source_kind, parts_view, publication_id,
                    publication_document_id, customer, created_at)
-           VALUES ($1, $2, $3, $4, 'pdf', $5, 'publication', 'live', $6, $7,
-                   $8, $9)`,
+           VALUES ($1, $2, $3, $4, 'pdf', $5, $6, 'live', $7, $8, $9, $10)`,
           [
             id,
             resource.id,
             resource.revisionId,
             actor.id,
             front.audience,
+            view,
             publicationId,
-            documentId,
+            publicationId === null ? null : documentId,
             front.customer,
             createdAt,
           ],
@@ -524,9 +561,9 @@ export function createExportRecords(config) {
             documentId,
             format: "pdf",
             audience: front.audience,
-            view: "publication",
+            view,
             partsView: "live",
-            route: "default",
+            route,
             revisionId: resource.revisionId,
             publicationId,
             parts: parts.length,
@@ -537,9 +574,9 @@ export function createExportRecords(config) {
           documentId,
           format: "pdf",
           audience: front.audience,
-          view: "publication",
+          view,
           partsView: "live",
-          route: "default",
+          route,
           revisionId: resource.revisionId,
           publicationId,
           customer: front.customer,

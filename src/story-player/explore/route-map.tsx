@@ -5,7 +5,8 @@
  * refresh and the browser's Back work.
  */
 import { Badge, Button } from "@elabs-ai/components-ui";
-import { ArrowLeft, ArrowRight, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileDown, Users } from "lucide-react";
+import { STORY_PDF_LABELS } from "../export/story-pdf";
 import type { StoryManifest } from "../manifest";
 import type { PresenterStructure } from "../page/scene-sources";
 import {
@@ -23,6 +24,8 @@ export interface ExploreRouteMapProps {
   readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
   onBack(): void;
   onStart(routeId: string): void;
+  /** DG-226 (owner decision 2026-11-20): exports this route as a PDF, no question asked. */
+  onDownloadPdf?(routeId: string): void;
   onScene(key: string, routeId: string): void;
 }
 
@@ -34,6 +37,7 @@ export function ExploreRouteMap({
   readStructure,
   onBack,
   onStart,
+  onDownloadPdf,
   onScene,
 }: ExploreRouteMapProps) {
   return (
@@ -73,6 +77,20 @@ export function ExploreRouteMap({
             </span>
           ) : null}
         </div>
+        {onDownloadPdf ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-explore="download-pdf"
+            data-route={route.id}
+            aria-label={STORY_PDF_LABELS.downloadRoute(route.title)}
+            onClick={() => onDownloadPdf(route.id)}
+          >
+            <FileDown aria-hidden="true" />
+            {STORY_PDF_LABELS.download}
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"

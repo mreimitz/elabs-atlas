@@ -10,6 +10,10 @@
  * restricted-parts warning before either; what they do is `runDocumentExport`
  * (`src/managed/document-export/export-actions.ts`), tested without React.
  *
+ * DG-226 (owner decision 2026-11-20): on a hosted story (`story`, its id) the menu and submenu
+ * offer "PDF…", which asks which route to print (`StoryPdfDialog`,
+ * src/story-player/export/story-pdf-dialog.tsx).
+ *
  * DG-58: a hosted diagram's PNG, SVG, sheets, interactive page and Copy as PNG carry their
  * source, revision, version and export time in the file's metadata, and each is recorded on the
  * server without waiting (`src/managed/diagram-download.ts`).
@@ -42,6 +46,12 @@ import {
   toast,
   useIsMobile,
 } from "@elabs-ai/components-ui";
+import {
+  openStoryPdfDialog,
+  StoryPdfDialog,
+  storyPdfTrigger,
+} from "../story-player/export/story-pdf-dialog";
+import { STORY_PDF_LABELS } from "../story-player/export/story-pdf";
 import { useEditorVisibility } from "../shell/editor-visibility";
 import { focusSoon } from "../shell/focus";
 import { WithTooltip } from "../shell/with-tooltip";
@@ -643,16 +653,69 @@ function DocumentExportMenu({
   );
 }
 
+/** DG-226: a story's one export, "PDF…", which opens the route dialog. */
+function StoryExportItem({ story }: { story: string }) {
+  return (
+    <DropdownMenuItem
+      data-slot="story-pdf-item"
+      onSelect={() => openStoryPdfDialog(story)}
+    >
+      <FileText aria-hidden="true" />
+      {STORY_PDF_LABELS.menuItem}
+    </DropdownMenuItem>
+  );
+}
+
+/** The wide bar's Export menu on a hosted story, and its route dialog. */
+function StoryExportMenu({
+  story,
+  compact,
+}: {
+  story: string;
+  compact: boolean;
+}) {
+  // The compact bar's item is in its options menu; the dialog stays mounted here.
+  if (compact) return <StoryPdfDialog />;
+  return (
+    <>
+      <DropdownMenu>
+        <WithTooltip label={EXPORT_LABELS.export}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={storyPdfTrigger}
+              variant="outline"
+              size="sm"
+              data-slot="story-export"
+              aria-label={EXPORT_LABELS.export}
+            >
+              <Download aria-hidden="true" />
+              {EXPORT_LABELS.export}
+            </Button>
+          </DropdownMenuTrigger>
+        </WithTooltip>
+        <DropdownMenuContent align="end">
+          <StoryExportItem story={story} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <StoryPdfDialog />
+    </>
+  );
+}
+
 export interface ExportMenuProps {
   /** The compact top bar: nothing here; the items are in its options menu. */
   compact: boolean;
   /** DG-141 step 7: a hosted Markdown document's path: the document's exports instead. */
   document?: string;
+  /** DG-226: a hosted story's id: its PDF export instead. */
+  story?: string;
 }
 
-export function ExportMenu({ compact, document }: ExportMenuProps) {
+export function ExportMenu({ compact, document, story }: ExportMenuProps) {
   if (document !== undefined)
     return <DocumentExportMenu path={document} compact={compact} />;
+  if (story !== undefined)
+    return <StoryExportMenu story={story} compact={compact} />;
   return <DiagramExportMenu compact={compact} />;
 }
 
@@ -703,10 +766,43 @@ function DiagramExportMenu({ compact }: { compact: boolean }) {
  * P4: library gap — ui's sub-menu cannot open inline (docs/findings/DG-17-export.md §11).
  * DG-141 step 7: `document`, a hosted Markdown document's path, offers its exports instead.
  */
-export function ExportMenuItems({ document }: { document?: string } = {}) {
+export function ExportMenuItems({
+  document,
+  story,
+}: { document?: string; story?: string } = {}) {
   if (document !== undefined)
     return <DocumentExportMenuItems path={document} />;
+  if (story !== undefined) return <StoryExportMenuItems story={story} />;
   return <DiagramExportMenuItems />;
+}
+
+/** The compact bar's story export: the same submenu, or the phone's labelled group. */
+function StoryExportMenuItems({ story }: { story: string }) {
+  const phone = useIsMobile();
+  if (phone) {
+    return (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{EXPORT_LABELS.export}</DropdownMenuLabel>
+        <DropdownMenuGroup aria-label={EXPORT_LABELS.export}>
+          <StoryExportItem story={story} />
+        </DropdownMenuGroup>
+      </>
+    );
+  }
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger inset>
+          {EXPORT_LABELS.export}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent collisionPadding={8}>
+          <StoryExportItem story={story} />
+        </DropdownMenuSubContent>
+      </DropdownMenuSub>
+    </>
+  );
 }
 
 /** The compact bar's document exports: the same submenu, or the phone's labelled group. */

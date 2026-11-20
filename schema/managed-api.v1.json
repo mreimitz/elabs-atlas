@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -12785,7 +12785,7 @@
         },
         "responses": {
           "200": {
-            "description": "The story's PDF: one page per page of its default route, drawn after its export record was written.",
+            "description": "The story's PDF: one page per page of the route drawn (the named route, else the default route), drawn after its export record was written.",
             "headers": {
               "Cache-Control": {
                 "schema": { "type": "string", "const": "no-store" }
@@ -12818,7 +12818,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "DG-226 milestone 3: the PDF of the default route of the story's current publication (publication-live, the view the print page reads), drawn by the private render service from the hosted print page, which reads as the caller through a one-job render grant (never a service identity). A scene the caller may not read is its placeholder page; a readable scene without the show capability is a restricted placeholder; a malformed scene is a missing placeholder. Browser session only, with the exact Origin and the session's X-CSRF-Token; a personal API key, an unknown, unpublished or unreadable story are the same 404 not-found. The body is exactly {acknowledgeUngoverned: true}; anything else, or any query, is 400. Before the file is sent the server writes an export record (export.create on the publication's revision through the publication, acknowledged as ungoverned) with route default, the story's revision and publication, and one part per page, and one export.record audit row; no record, no file. A publication replaced while the PDF was drawn is 409 export-parts-changed (export again). A story whose readable parts and the caller's groups do not fit one grant is 413 render-scope-too-large, never a partial file. Without a configured render service the answer is 503 render-unavailable; the service busy is 429 capacity-exceeded and its outage or deadline 503, both with Retry-After; a page the service could not draw is 422 (render-failed, render-no-pages, render-too-large). Web readiness never depends on the render service. There is no interactive offline HTML export."
+        "description": "DG-226 milestone 3: the PDF of one route of the story (owner decision 2026-11-20: any route, in the version the caller is viewing): the route the body's route names (a story id), else the default route; of the story's current publication (publication-live, the view the print page reads) or, with revisionId, of the story's head draft (revision-live, the print page's &draft), which only the story's authors may read (anyone else, a publication reader included, is the same 404 as an unknown story) and which must still be revisionId, else 409 conflict (the draft changed: reload and export again; the job then runs under a render grant sealing that revision). A route the story does not list is 422 unknown-route, before anything is drawn. The page is drawn by the private render service from the hosted print page, which reads as the caller through a one-job render grant (never a service identity). A scene the caller may not read is its placeholder page; a readable scene without the show capability is a restricted placeholder; a malformed scene is a missing placeholder. Browser session only, with the exact Origin and the session's X-CSRF-Token; a personal API key, an unknown, unpublished or unreadable story are the same 404 not-found. The body is {acknowledgeUngoverned: true} with optional route and revisionId (CreateStoryPdfRequest); any other key or value, or any query, is 400. Before the file is sent the server writes an export record (export.create acknowledged as ungoverned: on the publication's revision through the publication, or for a draft on the revision directly) with the route's id, the story's revision and, for a publication, the publication, and one part per page, and one export.record audit row; no record, no file. A publication replaced while the PDF was drawn is 409 export-parts-changed (export again). A story whose readable parts and the caller's groups do not fit one grant is 413 render-scope-too-large, never a partial file. Without a configured render service the answer is 503 render-unavailable; the service busy is 429 capacity-exceeded and its outage or deadline 503, both with Retry-After; a page the service could not draw is 422 (render-failed, render-no-pages, render-too-large); a story without a default route asked for no route is 422 render-failed. Web readiness never depends on the render service. There is no interactive offline HTML export."
       }
     },
     "/api/v1/stories/{documentId}/thumbnail": {
@@ -24203,7 +24203,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments).",
             "maxLength": 4096
           },
           "requestId": {
@@ -39529,8 +39529,21 @@
       },
       "CreateStoryPdfRequest": {
         "type": "object",
-        "description": "DG-226: the body of createStoryPdf. The caller acknowledges that the downloaded file is ungoverned.",
-        "properties": { "acknowledgeUngoverned": { "const": true } },
+        "description": "DG-226: the body of createStoryPdf. The caller acknowledges that the downloaded file is ungoverned. Owner decision 2026-11-20 (contract 1.9.0): route names the route to draw (its id; the default route without it) and revisionId the story's head draft to draw instead of its current publication.",
+        "properties": {
+          "acknowledgeUngoverned": { "const": true },
+          "route": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,63}$",
+            "description": "The id of the story route to draw. Absent: the default route. A route the story does not list is 422 unknown-route."
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The story's head revision, lowercase: draws the head draft (revision-live) instead of the current publication. A head that is no longer this revision is 409 conflict."
+          }
+        },
         "required": ["acknowledgeUngoverned"],
         "additionalProperties": false
       },
@@ -39564,8 +39577,8 @@
           },
           "route": {
             "type": "string",
-            "enum": ["default"],
-            "description": "DG-226: present only on a story PDF's record (createStoryPdf): the story route the PDF drew, always its default route."
+            "pattern": "^[a-z][a-z0-9-]{0,63}$",
+            "description": "DG-226: present only on a story PDF's record (createStoryPdf): the id of the story route the PDF drew (the default route's own id when the request named none; owner decision 2026-11-20, contract 1.9.0)."
           },
           "revisionId": {
             "type": "string",

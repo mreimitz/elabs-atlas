@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { logSafely } from "./http.mjs";
+import { STORY_ID } from "./story-envelope.mjs";
 import {
   DEFAULT_PNG_WIDTH,
   DEFAULT_RENDER_DEADLINE_MS,
@@ -22,10 +23,18 @@ import {
  * the pages are planned from it (`planRenderPages`, the print page's own plan), and the service's
  * answer is checked against that plan page by page.
  *
- * - `pdf({ actor, storyId, requestId, signal })` → `{ pdf, pageCount, filename, record }`: the
- *   default route of the story's current publication (`publication-live`, the print page's
- *   view), one page per planned page, after the export record (`records.recordStoryPdf`) is
- *   written. No record, no file. A personal API key is `not-found` (browser sessions only).
+ * - `pdf({ actor, storyId, requestId, signal, route?, revisionId? })` →
+ *   `{ pdf, pageCount, filename, record }` (owner decision 2026-11-20: any route, in the version
+ *   the person is viewing): the route `route` names (a story id; the print page's `&route=`),
+ *   else the default route, of the story's current publication (`publication-live`, the print
+ *   page's view), or with `revisionId` of the story's head draft (`revision-live`, the print
+ *   page's `&draft`), read as the head read reads it (the story's authors only, anyone else
+ *   `not-found`). The head must still be `revisionId`, else 409 `conflict` (the draft moved:
+ *   reload and export again); the job runs under a revision grant sealing it. A route the
+ *   manifest does not list is 422 `unknown-route`, before any job. One page per planned page,
+ *   after the export record (`records.recordStoryPdf`, naming the route's id and, for a draft,
+ *   the revision) is written. No record, no file. A personal API key is `not-found` (browser
+ *   sessions only).
  * - `thumbnail({ actor, storyId, scene, width })` → `{ png, kind, width, height }`: one
  *   scene's page; a scene the requester may not read is its placeholder page. An unknown scene
  *   key (or a section's key off the route) is `not-found`. A scene off the default route
@@ -85,17 +94,29 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
 
 /**
- * The print page the service loads: a story's default route, or with `scene` that one scene's
+ * The print page the service loads: a story's default route, with `route` that route
+ * (`&route=<id>`, before `&print-pdf` as the client writes it), or with `scene` that one scene's
  * page only (`&scene=<key>`, an off-route scene's thumbnail; src/routes/use-hash.ts). A `scene`
- * that is not a runtime scene key throws, so nothing can add a part (`&`) or a fragment (`#`).
+ * that is not a runtime scene key, or a `route` that is not a story id, throws, so nothing can
+ * add a part (`&`) or a fragment (`#`).
  */
-export const storyPrintPageUrl = (storyId, { draft = false, scene } = {}) => {
+export const storyPrintPageUrl = (
+  storyId,
+  { draft = false, scene, route } = {},
+) => {
   if (
     scene !== undefined &&
     (typeof scene !== "string" || !SCENE_KEY.test(scene))
   )
     throw new TypeError("A print page scene is a runtime scene key.");
-  return `/#story/${storyId}&print-pdf&render${draft ? "&draft" : ""}${
+  if (
+    route !== undefined &&
+    (typeof route !== "string" || !STORY_ID.test(route))
+  )
+    throw new TypeError("A print page route is a story id.");
+  return `/#story/${storyId}${
+    route === undefined ? "" : `&route=${route}`
+  }&print-pdf&render${draft ? "&draft" : ""}${
     scene === undefined ? "" : `&scene=${scene}`
   }`;
 };
@@ -110,6 +131,11 @@ export const STORY_REVISION_VIEW = "revision-live";
 const unavailable = () =>
   new RenderJobError("render-unavailable", 503, { retryable: true });
 const notFound = () => new RenderJobError("not-found", 404);
+/** The draft asked for is no longer the story's head (createStoryPdf `revisionId`). */
+const headMoved = () => new RenderJobError("revision-changed", 409);
+/** A lowercase canonical UUID (a route's `revisionId`). */
+const CANONICAL_UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const mismatch = () => new RenderJobError("render-failed", 500);
 
 /** The service's page kind for a planned page. */
@@ -175,6 +201,8 @@ export function createStoryExports({
       apiKey = false,
       revisionId,
       routeOptional = false,
+      route,
+      head,
     } = {},
   ) {
     if (actor?.credential !== undefined && !apiKey) throw notFound();
@@ -196,6 +224,12 @@ export function createStoryExports({
       String(manifest?.revisionId ?? "").toLowerCase() !== revisionId
     )
       throw notFound();
+    // `head` (a draft's PDF): the head read must still be the revision the person is viewing.
+    if (
+      head !== undefined &&
+      String(manifest?.revisionId ?? "").toLowerCase() !== head
+    )
+      throw headMoved();
     // `routeOptional` (thumbnails): a manifest without exactly one default route (a draft
     // with none or several) plans no route; each of its scenes is drawn alone.
     if (
@@ -204,7 +238,13 @@ export function createStoryExports({
         .length !== 1
     )
       return { manifest, plan: [] };
-    return { manifest, plan: planRenderPages(manifest, { scenes: null }) };
+    return {
+      manifest,
+      plan: planRenderPages(manifest, {
+        scenes: null,
+        ...(route === undefined ? {} : { route }),
+      }),
+    };
   }
 
   /** One service job for `manifest`, under its own grant, ended when the answer is in. */
@@ -217,6 +257,7 @@ export function createStoryExports({
     view,
     revisionId,
     scene,
+    route,
   }) {
     const jobId = randomUUID();
     const { grant } = renderGrants.mint({
@@ -235,6 +276,7 @@ export function createStoryExports({
           pageUrl: storyPrintPageUrl(manifest.story, {
             draft: view === "revision-live",
             ...(scene === undefined ? {} : { scene }),
+            ...(route === undefined ? {} : { route }),
           }),
           grant,
           ...(width ? { width } : {}),
@@ -388,16 +430,42 @@ export function createStoryExports({
   return Object.freeze({
     configured,
 
-    async pdf({ actor, storyId, requestId, signal } = {}) {
+    async pdf({ actor, storyId, requestId, signal, route, revisionId } = {}) {
       requireRender();
       if (typeof records?.recordStoryPdf !== "function") throw unavailable();
       const started = clock();
       let outcome = "failed";
       let pages = 0;
       try {
-        const { manifest, plan } = await readPlan(actor, storyId);
+        if (
+          (route !== undefined &&
+            (typeof route !== "string" || !STORY_ID.test(route))) ||
+          (revisionId !== undefined &&
+            (typeof revisionId !== "string" ||
+              !CANONICAL_UUID.test(revisionId)))
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const view =
+          revisionId === undefined ? STORY_PRINT_VIEW : STORY_REVISION_VIEW;
+        // A draft is the head read (`revision-live`), which must still be `revisionId`; the job
+        // then runs under a grant sealing that revision, so the page draws exactly it.
+        const { manifest, plan } = await readPlan(actor, storyId, {
+          view,
+          route,
+          head: revisionId,
+        });
         pages = plan.length;
-        const result = await runJob({ actor, manifest, kind: "pdf", signal });
+        const routeId =
+          route ?? manifest.routes.find((entry) => entry.default === true).id;
+        const result = await runJob({
+          actor,
+          manifest,
+          kind: "pdf",
+          signal,
+          view,
+          revisionId,
+          route,
+        });
         // The print page draws exactly one page per planned page.
         if (result.pageCount !== plan.length) throw mismatch();
         const record = await records.recordStoryPdf({
@@ -406,6 +474,8 @@ export function createStoryExports({
           manifest,
           plan,
           requestId,
+          route: routeId,
+          ...(revisionId === undefined ? {} : { revisionId }),
         });
         outcome = "ok";
         return Object.freeze({

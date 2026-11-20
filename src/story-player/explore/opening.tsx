@@ -32,6 +32,7 @@ import {
 import {
   ArrowRight,
   Ellipsis,
+  FileDown,
   Image as ImageIcon,
   Pencil,
   Plus,
@@ -55,6 +56,7 @@ import {
   SceneInspector,
   type PageEditActions,
 } from "./page-edit-tools";
+import { STORY_PDF_LABELS } from "../export/story-pdf";
 import { RouteChooser } from "./route-chooser";
 import { RouteStops } from "./route-stops";
 import {
@@ -457,6 +459,11 @@ export interface ExploreOpeningProps {
   readonly resumeAt?: ReadonlyMap<string, SceneKey>;
   /** Starts a route at its first scene. */
   onStart(routeId?: string): void;
+  /**
+   * DG-226 (owner decision 2026-11-20): exports the chosen route as a PDF, no question asked.
+   * Without it no download button shows (harnesses, the offline viewer).
+   */
+  onDownloadPdf?(routeId: string): void;
   /** Opens a route's visual story map (DG-360). */
   onRoute(routeId: string): void;
   /** Opens a scene: on `routeId` when given, else on its own (only Back to story). */
@@ -615,6 +622,7 @@ export function ExploreOpening({
   visited = NO_SCENES,
   resumeAt = NO_RESUME,
   onStart,
+  onDownloadPdf,
   onRoute,
   onScene,
   onDetour,
@@ -772,6 +780,21 @@ export function ExploreOpening({
                     : ROUTE_PAGE_LABELS.start(route.title)}
                   <ArrowRight aria-hidden="true" />
                 </Button>
+                {onDownloadPdf ? (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    data-explore="download-pdf"
+                    data-route={route.id}
+                    aria-label={STORY_PDF_LABELS.downloadRoute(route.title)}
+                    onClick={() => onDownloadPdf(route.id)}
+                  >
+                    <FileDown aria-hidden="true" />
+                    {STORY_PDF_LABELS.download}
+                  </Button>
+                ) : null}
                 <span
                   data-explore="story-length"
                   className="inline-flex items-center gap-2 text-meta text-muted-foreground"

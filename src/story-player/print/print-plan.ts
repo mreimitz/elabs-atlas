@@ -1,9 +1,10 @@
 /**
- * DG-226: the pages of a story's print page (`#story/<uuid>&print-pdf`), the handout of its
- * default route (amendment 2026-10-31, owner decisions S18, S21). Pure: no DOM, no React.
+ * DG-226: the pages of a story's print page (`#story/<uuid>&print-pdf`), the handout of one
+ * route. Pure: no DOM, no React.
  *
- * - Default route only: the route marked `default`; a manifest without one has nothing to print
- *   (`PrintPlanError`). Named routes other than the default are never printed.
+ * - Route: the one named by `route` (the print page's `&route=<id>`, owner decision 2026-11-20:
+ *   any route may be exported), else the route marked `default`. A named route the manifest does
+ *   not list, or a manifest without a default route, has nothing to print (`PrintPlanError`).
  * - Order: the route's stops, a readable linked-section instance expanded into its main
  *   continuation (depth first), each key once. This is the render job's own page plan
  *   (`planRenderPages`, server/managed/render-jobs.mjs, DG-226 base) so the browser fallback and
@@ -80,7 +81,7 @@ export type PrintPage =
 
 export class PrintPlanError extends Error {
   constructor(
-    readonly code: "no-default-route",
+    readonly code: "no-default-route" | "unknown-route",
     message: string,
   ) {
     super(message);
@@ -90,6 +91,7 @@ export class PrintPlanError extends Error {
 
 export const PRINT_PLAN_MESSAGES = {
   "no-default-route": "This story has no default route to print.",
+  "unknown-route": "This story has no such route to print.",
 } as const;
 
 /** The deepest heading level HTML has; deeper sections and scenes stay at this level. */
@@ -148,12 +150,15 @@ function instancesOf(key: SceneKey): SceneKey[] {
 }
 
 /**
- * The print page's plan for `manifest`: its default route, in order, or with `scenes` those
- * scenes' pages only.
+ * The print page's plan for `manifest`: the route `route` names (its default route without one),
+ * in order, or with `scenes` those scenes' pages only.
  */
 export function planPrintPages(
   manifest: StoryManifest,
-  { scenes: only }: { scenes?: readonly SceneKey[] } = {},
+  {
+    scenes: only,
+    route: routeId,
+  }: { scenes?: readonly SceneKey[]; route?: string } = {},
 ): PrintPage[] {
   const scenes = new Map<SceneKey, ManifestScene>(
     manifest.scenes.map((s) => [s.id, s]),
@@ -165,12 +170,14 @@ export function planPrintPages(
   if (only) {
     for (const key of only) if (!keys.includes(key)) keys.push(key);
   } else {
-    const route = manifest.routes.find((r) => r.default === true);
-    if (!route)
-      throw new PrintPlanError(
-        "no-default-route",
-        PRINT_PLAN_MESSAGES["no-default-route"],
-      );
+    const route =
+      routeId === undefined
+        ? manifest.routes.find((r) => r.default === true)
+        : manifest.routes.find((r) => r.id === routeId);
+    if (!route) {
+      const code = routeId === undefined ? "no-default-route" : "unknown-route";
+      throw new PrintPlanError(code, PRINT_PLAN_MESSAGES[code]);
+    }
     const seen = new Set<SceneKey>();
     const visit = (key: SceneKey) => {
       if (seen.has(key)) return;

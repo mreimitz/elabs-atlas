@@ -103,8 +103,10 @@ export interface StoryPrintProps {
   readonly sources: PrintSources;
   /** The render service's load: no toolbar, no dialog, `window.__atlasRender` offered. */
   readonly render?: boolean;
-  /** Print this scene's page only, not the default route (`&scene=<key>`). */
+  /** Print this scene's page only, not a route (`&scene=<key>`). */
   readonly scene?: string;
+  /** Print this route (`&route=<id>`, owner decision 2026-11-20); the default route without it. */
+  readonly route?: string;
   /** Opens the browser's print dialog (default `window.print`); called once when ready. */
   readonly onPrint?: () => void;
   readonly onRetry?: () => void;
@@ -490,6 +492,7 @@ export function StoryPrint({
   sources,
   render = false,
   scene,
+  route,
   onPrint,
   onRetry,
 }: StoryPrintProps) {
@@ -498,7 +501,11 @@ export function StoryPrint({
       return {
         pages: planPrintPages(
           manifest,
-          scene === undefined ? {} : { scenes: [scene] },
+          scene !== undefined
+            ? { scenes: [scene] }
+            : route !== undefined
+              ? { route }
+              : {},
         ),
       };
     } catch (error) {
@@ -509,7 +516,7 @@ export function StoryPrint({
             : STORY_PRINT_LABELS.failed,
       };
     }
-  }, [manifest, scene]);
+  }, [manifest, scene, route]);
   const pages = "pages" in planned ? planned.pages : null;
   const [load, setLoad] = useState<Load>(
     "error" in planned

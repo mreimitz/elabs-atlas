@@ -1,6 +1,6 @@
 /**
  * DG-226: the print page's plan (`src/story-player/print/print-plan.ts`), a pure function of the
- * session manifest: the default route only, in order, shared sections expanded, hidden scenes
+ * session manifest: one route (the default unless `route` names another), in order, shared sections expanded, hidden scenes
  * (off the default route) excluded, slides at their last beat (fragments collapsed), native scenes
  * as static fallbacks, unreadable scenes as placeholders without a title, and the headings the
  * PDF's bookmarks come from.
@@ -195,6 +195,39 @@ test("each key prints once, and a story without a default route has nothing to p
     () => planPrintPages(none),
     (error) =>
       error instanceof PrintPlanError && error.code === "no-default-route",
+  );
+});
+
+test("a named route prints that route's stops, in its order; an unknown route has nothing to print (owner decision 2026-11-20)", () => {
+  const pages = planPrintPages(manifest(), { route: "rt-short" });
+  assert.deepEqual(
+    pages.map((p) => [p.key, p.kind]),
+    [
+      ["s-alt", "slide"],
+      ["s-hidden", "slide"],
+      ["s-cover", "slide"],
+    ],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.index),
+    [0, 1, 2],
+  );
+  // Naming the default route gives the same pages as naming none.
+  assert.deepEqual(
+    planPrintPages(manifest(), { route: "default" }).map((p) => p.key),
+    planPrintPages(manifest()).map((p) => p.key),
+  );
+  // A named route needs no default route.
+  const routeless = manifest();
+  routeless.routes = routeless.routes.map((r) => ({ ...r, default: false }));
+  assert.deepEqual(
+    planPrintPages(routeless, { route: "rt-short" }).map((p) => p.key),
+    ["s-alt", "s-hidden", "s-cover"],
+  );
+  assert.throws(
+    () => planPrintPages(manifest(), { route: "rt-nowhere" }),
+    (error) =>
+      error instanceof PrintPlanError && error.code === "unknown-route",
   );
 });
 

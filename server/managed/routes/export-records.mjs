@@ -45,13 +45,23 @@ export function exportRecordsAdapter({ records } = {}) {
     // DG-226: the story PDF's record, written by routes/story-exports.mjs (no route of its own).
     ...(typeof records.recordStoryPdf === "function"
       ? {
-          recordStoryPdf: ({ actor, storyId, manifest, plan, requestId }) =>
+          recordStoryPdf: ({
+            actor,
+            storyId,
+            manifest,
+            plan,
+            requestId,
+            route,
+            revisionId,
+          }) =>
             records.recordStoryPdf({
               actor,
               storyId,
               manifest,
               plan,
               requestId,
+              route,
+              ...(revisionId === undefined ? {} : { revisionId }),
             }),
         }
       : {}),

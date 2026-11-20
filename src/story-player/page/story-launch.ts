@@ -63,6 +63,17 @@ export function registerStoryPreparation(
     if (preparations.get(storyId) === prepare) preparations.delete(storyId);
   };
 }
+/**
+ * DG-226 (owner decision 2026-11-20): the version the story's open page or studio shows, as a
+ * launch would read it (the studio saves its edits first, and refuses while they cannot be
+ * saved); `null` when neither has the story open. The PDF export prints this version.
+ */
+export async function storyShownVersion(
+  storyId: string,
+): Promise<StoryPreparation | null> {
+  const prepare = preparations.get(storyId);
+  return prepare ? await prepare() : null;
+}
 export function storyViewFromHash(hash: string): ManifestView | undefined {
   const view = new URLSearchParams(hash.split("&").slice(1).join("&")).get(
     "view",

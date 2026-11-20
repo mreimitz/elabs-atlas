@@ -171,8 +171,11 @@ const isShowable = (entry) =>
   entry.revisionId !== "";
 
 /**
- * The pages a job draws, in order: the default route's stops (linked-section instances expanded
- * to their main continuation, depth first, each key once), or the request's `scenes`. Each page
+ * The pages a job draws, in order: the stops of the route `request.route` names, else of the
+ * default route (linked-section instances expanded to their main continuation, depth first, each
+ * key once), or the request's `scenes`. A named route the manifest does not list is 422
+ * `unknown-route` (owner decision 2026-11-20: any route may be exported); without one, a manifest
+ * without a default route is 422 `no-default-route`. Each page
  * is `{ key, page: "slide" | "native" | "placeholder" }`; a readable scene also carries the
  * entry. A placeholder carries only its key, status and the consuming author's fallback.
  *
@@ -193,8 +196,18 @@ export function planRenderPages(manifest, request) {
       keys.push(key);
     }
   } else {
-    const route = manifest.routes.find((r) => r.default === true);
-    if (!route) throw new RenderJobError("no-default-route", 422);
+    const named = request.route;
+    const route =
+      named === undefined || named === null
+        ? manifest.routes.find((r) => r.default === true)
+        : manifest.routes.find((r) => r.id === named);
+    if (!route)
+      throw new RenderJobError(
+        named === undefined || named === null
+          ? "no-default-route"
+          : "unknown-route",
+        422,
+      );
     const seen = new Set();
     const visit = (key) => {
       if (seen.has(key)) return;
@@ -381,7 +394,8 @@ export async function runRenderJob({
     } catch (error) {
       throw renderReadError(error);
     }
-    const plan = planRenderPages(manifest, request);
+    // The job contract draws the default route only (its `route` is always "default").
+    const plan = planRenderPages(manifest, { scenes: request.scenes });
     const slidePages = plan.filter((p) => p.page === "slide").length;
     if (slidePages > MAX_RENDER_PAGES)
       throw new RenderJobError("too-many-pages", 400);

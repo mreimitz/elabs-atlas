@@ -521,6 +521,20 @@ export type CreateExportRecordInput = {
   | { publicationId: string; partsView?: "live" | "approved" }
 );
 
+/** DG-226: what `createStoryPdf` prints; both optional (owner decision 2026-11-20). */
+export interface CreateStoryPdfInput {
+  /** The route's id (`manifest.routes[].id`); the default route without it. */
+  readonly route?: string;
+  /** The head revision, for a draft; the publication without it. */
+  readonly revisionId?: string;
+}
+
+/** DG-226: a story's PDF and the name the server gave it. */
+export interface StoryPdf {
+  readonly blob: Blob;
+  readonly filename: string;
+}
+
 /** DG-58: one diagram download (the picture, Copy as PNG, the interactive page). */
 export type CreateDownloadRecordInput = {
   format: "png" | "svg" | "html";
@@ -774,6 +788,17 @@ export interface ManagedClient {
     documentId: string,
     input: CreateExportRecordInput,
   ): Promise<ExportRecord>;
+  /**
+   * `POST /stories/{id}/pdf` (DG-226): the story's handout PDF, drawn by the render service.
+   * `route` names the route to print (the default route without it) and `revisionId` the head
+   * revision for a draft (the publication without it); owner decision 2026-11-20. The server
+   * records the export before it answers. Not retried: each call writes a new record.
+   */
+  createStoryPdf(
+    storyId: string,
+    input?: CreateStoryPdfInput,
+    signal?: AbortSignal,
+  ): Promise<StoryPdf>;
   /**
    * The same route for a diagram download (DG-58): `internal`, no parts. The browser never
    * waits for it; a failed record does not hold the download back (owner decision 2026-10-27).
@@ -1634,6 +1659,12 @@ function mediaPatch(
   return body;
 }
 
+/** The file name the server gave the PDF (`Content-Disposition`), else a plain one. */
+export function pdfFileName(disposition: string | null): string {
+  const name = /filename="([^"\\/]+)"/.exec(disposition ?? "")?.[1]?.trim();
+  return name && name.toLowerCase().endsWith(".pdf") ? name : "story.pdf";
+}
+
 /** A path segment is a canonical UUID or the request is never sent. */
 function id(value: string): string {
   if (!isCanonicalUuid(value))
@@ -1854,10 +1885,13 @@ export function createManagedClient(
       etag,
       extra = {},
       form,
+      signal,
     }: {
       body?: unknown;
       etag?: string;
       extra?: Record<string, string>;
+      /** Aborts the request (a long render the person cancelled). */
+      signal?: AbortSignal;
       /** A multipart body: the browser sets the boundary, so no Content-Type is written. */
       form?: FormData;
     } = {},
@@ -1882,6 +1916,7 @@ export function createManagedClient(
         headers,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         ...(form !== undefined ? { body: form } : {}),
+        ...(signal ? { signal } : {}),
       });
     };
     try {
@@ -2112,6 +2147,31 @@ export function createManagedClient(
         ),
         parseExportRecord,
       ),
+    createStoryPdf: async (storyId, input = {}, signal) => {
+      const response = await command(
+        "POST",
+        `${V1}/stories/${id(storyId)}/pdf`,
+        {
+          body: {
+            acknowledgeUngoverned: true,
+            ...(input.route !== undefined ? { route: input.route } : {}),
+            ...(input.revisionId !== undefined
+              ? { revisionId: id(input.revisionId) }
+              : {}),
+          },
+          extra: { Accept: "application/pdf, application/json" },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      const blob = await response.blob().catch(() => {
+        throw invalid();
+      });
+      if (blob.size === 0) throw invalid();
+      return {
+        blob: blob.type ? blob : new Blob([blob], { type: "application/pdf" }),
+        filename: pdfFileName(response.headers.get("Content-Disposition")),
+      };
+    },
     createDownloadRecord: async (documentId, input) =>
       json(
         await command(

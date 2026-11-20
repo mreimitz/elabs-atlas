@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Export and visual gate: server-side PDF and thumbnails, measured rules"
 description: "PDF of the pilot reviewed by the owner; fixture runner includes the measured rules; render cache hit rate visible in the ops log."
 tags: ["roadmap", "DG-226"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-20T12:30:00Z"
 status: "active"
 depends_on: ["DG-223"]
 effort: "M (3 days)"
@@ -98,4 +98,25 @@ service reads the manifest with that person's rights and never as a service iden
 grant needs a security review before it ships. `docs/managed-platform-contract.md` ("Browser export
 materialization", which today says there is no server-side browser and no PDF) is updated in the
 same change that adds the service.
+
+## Owner decision 2026-11-20: every route, the version being read
+
+User requests asked for a PDF of every story. The owner extends the export and replaces the
+default-route-only line of the 2026-10-31 amendment (S18, S21: "Named routes other than the default
+are not exported in the first release"):
+
+- **Any route can be exported.** `POST /api/v1/stories/{id}/pdf` takes an optional `route`; without
+  one it prints the default route, as before. An unknown route is refused.
+- **Two ways in.** The top bar's Export menu on a story asks which route (the main route listed
+  first and chosen). "Download PDF" beside a route the person has already chosen on the story page
+  (its opening and its route map) exports that route with no question.
+- **The version the person is reading.** A reader of the published story gets the publication; an
+  author on the draft (the story page's `revision-live` view or the studio, which saves first) gets
+  the head revision, sent as `revisionId`.
+- **Not exported:** an approved publication that is not live and a pinned older revision. The
+  dialog says so and the story page shows no Download PDF button there; the server renders only
+  the live publication and the head revision.
+- **MCP:** unchanged. The story PDF (`createStoryPdf`) stays in the contract's `exports` exclusion
+  (owner decision 2026-11-12, DG-343): exported files are made and downloaded in the browser, and
+  an MCP client reads the source instead. The new `route` field adds no MCP tool.
 

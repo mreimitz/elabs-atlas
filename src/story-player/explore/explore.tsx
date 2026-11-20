@@ -54,6 +54,11 @@ export interface ExploreModeProps {
   readonly picture?: ScenePicture;
   /** DG-360: the story's source grouping for the route map (owned sections, layout). */
   readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
+  /**
+   * DG-226 (owner decision 2026-11-20): "Download PDF" beside the chosen route on the opening
+   * and the route map exports that route; no button without it.
+   */
+  onDownloadPdf?(routeId: string): void;
 }
 
 /** Explore over an existing session (the host owns the session's lifetime). */
@@ -64,6 +69,7 @@ export function ExploreMode({
   saveFollowUp,
   picture,
   readStructure,
+  onDownloadPdf,
 }: ExploreModeProps) {
   const snapshot = useSyncExternalStore(
     session.subscribe,
@@ -160,6 +166,7 @@ export function ExploreMode({
             readStructure={readStructure}
             onBack={() => session.openOpening()}
             onStart={(routeId) => void session.start(routeId)}
+            {...(onDownloadPdf ? { onDownloadPdf } : {})}
             onScene={(key, routeId) => void session.enterScene(key, routeId)}
           />
         </div>
@@ -191,6 +198,7 @@ export function ExploreMode({
           studioHref={studioHref}
           picture={picture}
           onStart={(routeId) => void session.start(routeId)}
+          {...(onDownloadPdf ? { onDownloadPdf } : {})}
         />
       ) : null}
       <ExploreMap

@@ -75837,6 +75837,142 @@ async function storyStudioGroupsWalk(origin, { admin }) {
 }
 
 /**
+ * DG-226 (owner decision 2026-11-20): the story's PDF from the hosted UI, as the person sees it.
+ * The top bar's Export menu asks which route (main route first and chosen), and "Export PDF"
+ * sends the chosen one. "Download PDF" beside the route the story page has chosen (its opening
+ * and its route map) sends that route with no question. The main route is sent without a
+ * `route` (the server prints it when none is named); every other route by its id. Each press
+ * ends in one toast: the saved file with a render service, the documented refusal without.
+ */
+async function storyExportButtons(origin, admin, { id, who, configured }) {
+  const pdfPath = `/api/v1/stories/${id}/pdf`;
+  const dialog = admin.getByRole("dialog", { name: "Export story as PDF" });
+  // One press: the request it sends, the toast it ends in, and the file when there is one.
+  const press = async (control) => {
+    const download = configured
+      ? admin.waitForEvent("download", { timeout: 180000 })
+      : null;
+    const request = admin.waitForRequest(
+      (r) => r.method() === "POST" && new URL(r.url()).pathname === pdfPath,
+      { timeout: 30000 },
+    );
+    const response = admin.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        new URL(r.url()).pathname === pdfPath,
+      { timeout: 180000 },
+    );
+    await control.click();
+    const sent = (await request).postDataJSON();
+    const answered = await response;
+    const toast = admin
+      .locator("[data-sonner-toast]")
+      .filter({
+        hasText: configured ? /^Saved .+\.pdf/ : "Could not export the story",
+      })
+      .last();
+    await expect(toast).toBeVisible({ timeout: 30000 });
+    const file = download ? (await download).suggestedFilename() : null;
+    return { sent, status: answered.status(), file };
+  };
+  const ended = (answer) =>
+    configured
+      ? answer.status === 200 && /\.pdf$/.test(answer.file ?? "")
+      : answer.status === 503;
+  const said = (answer) =>
+    `${answer.status} ${JSON.stringify(answer.sent)} ${answer.file ?? ""}`;
+
+  await admin.goto(`${origin}/#story/${id}`, { waitUntil: "domcontentloaded" });
+  const opening = admin.locator('[data-slot="explore-opening"]');
+  await expect(opening).toBeVisible({ timeout: 60000 });
+
+  // The top bar's Export menu asks which route.
+  const exportButton = admin.locator('[data-slot="story-export"]');
+  await expect(exportButton).toBeVisible({ timeout: 30000 });
+  await exportButton.click();
+  await admin.locator('[data-slot="story-pdf-item"]').click();
+  await expect(dialog).toBeVisible();
+  const rows = dialog.locator('[data-slot="story-pdf-route"]');
+  await expect(rows).toHaveCount(2, { timeout: 30000 });
+  const order = await rows.evaluateAll((all) =>
+    all.map((row) => `${row.dataset.route}:${row.dataset.state}`),
+  );
+  const version = await dialog
+    .locator('[data-slot="story-pdf-version"]')
+    .textContent();
+  check(
+    `${who}: Export on a story asks which route — main route first and chosen, then Short tour`,
+    order.join(",") === "rt-exec:checked,rt-short:unchecked" &&
+      /^Version: /.test(version ?? ""),
+    `${order.join(",")} ${version}`,
+  );
+  await rows.filter({ hasText: "Short tour" }).click();
+  await expect(rows.nth(1)).toHaveAttribute("data-state", "checked");
+  const chosen = await press(dialog.locator('[data-slot="story-pdf-confirm"]'));
+  // The dialog closes as the export starts; its fade can outlast a quick refusal.
+  await expect(dialog).toHaveCount(0, { timeout: 10000 });
+  check(
+    `${who}: Export PDF in the dialog sends the chosen route (rt-short), and the dialog closes`,
+    chosen.sent?.acknowledgeUngoverned === true &&
+      chosen.sent?.route === "rt-short" &&
+      ended(chosen) &&
+      (await dialog.count()) === 0,
+    said(chosen),
+  );
+  await expect(exportButton).toBeFocused();
+  check(`${who}: closing the dialog returns focus to Export`, true);
+
+  // Beside the route already chosen on the story page: no question.
+  const dialogs = [];
+  const watch = admin.locator('[role="dialog"]');
+  const main = await press(
+    opening.locator('[data-explore="download-pdf"][data-route="rt-exec"]'),
+  );
+  dialogs.push(await watch.count());
+  check(
+    `${who}: Download PDF beside the main route sends no route and asks nothing`,
+    main.sent?.acknowledgeUngoverned === true &&
+      !("route" in (main.sent ?? {})) &&
+      ended(main),
+    said(main),
+  );
+  await opening
+    .locator('[data-explore="route-choice"][data-route="rt-short"]')
+    .click();
+  const short = await press(
+    opening.locator('[data-explore="download-pdf"][data-route="rt-short"]'),
+  );
+  dialogs.push(await watch.count());
+  check(
+    `${who}: after choosing Short tour on the story page, Download PDF sends rt-short and asks nothing`,
+    short.sent?.route === "rt-short" && ended(short),
+    said(short),
+  );
+
+  // The route map's header carries the same button for its route.
+  await opening
+    .locator('[data-explore="route"][data-route="rt-short"]')
+    .first()
+    .click();
+  const routeMap = admin.locator('[data-slot="explore-route-map"]');
+  await expect(routeMap).toBeVisible({ timeout: 30000 });
+  const fromMap = await press(
+    routeMap.locator('[data-explore="download-pdf"][data-route="rt-short"]'),
+  );
+  dialogs.push(await watch.count());
+  check(
+    `${who}: Download PDF on the route map sends its route (rt-short) and asks nothing`,
+    fromMap.sent?.route === "rt-short" && ended(fromMap),
+    said(fromMap),
+  );
+  check(
+    `${who}: no dialog opened for the buttons beside a chosen route`,
+    dialogs.every((count) => count === 0),
+    dialogs.join(","),
+  );
+}
+
+/**
  * DG-226 (hosted story PDF through the private render service): the administrator downloads the
  * PDF of a published story with `POST /api/v1/stories/{id}/pdf` and `{"acknowledgeUngoverned":
  * true}` (session cookie, CSRF token and same-origin header as the browser sends them). The file
@@ -75861,9 +75997,21 @@ async function storyExportWalk(origin, { admin, adminName }) {
   const folderId = publicArea.body?.children?.items?.find(
     (folder) => folder.slot === "public-documents",
   )?.id;
-  const source = readFileSync(
+  // The fixture's one route, plus a short second route the person can choose to export
+  // (owner decision 2026-11-20: any route is exported).
+  const MAIN_STOP_LINE =
+    "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]\n";
+  const fixture = readFileSync(
     join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
     "utf8",
+  );
+  const source = fixture.replace(
+    MAIN_STOP_LINE,
+    `${MAIN_STOP_LINE}    - title: Short tour\n      id: rt-short\n      stops: [s-open, s-next]\n`,
+  );
+  check(
+    `Setup: ${who} — the story has a second route, rt-short`,
+    source !== fixture,
   );
   // In Public a save publishes its revision on commit (DG-315): the PDF is of the publication.
   const created = await api(admin, "POST", "/api/v1/stories", {
@@ -75917,6 +76065,8 @@ async function storyExportWalk(origin, { admin, adminName }) {
     wrong.status === 400,
     `${wrong.status} ${text(wrong).toString("utf8").slice(0, 200)}`,
   );
+
+  await storyExportButtons(origin, admin, { id, who, configured });
 
   const answer = await post({ acknowledgeUngoverned: true });
   if (!configured) {
@@ -75996,6 +76146,14 @@ async function storyExportWalk(origin, { admin, adminName }) {
     `${who}: the PDF has a document outline with at least one bookmark`,
     /\/Outlines\b/.test(latin1) && /\/First\s+\d+\s+\d+\s+R/.test(latin1),
     `outlines ${/\/Outlines\b/.test(latin1)}, first entry ${/\/First\s+\d+\s+\d+\s+R/.test(latin1)}`,
+  );
+  // Owner decision 2026-11-20: a named route prints that route's stops (rt-short: two scenes).
+  const short = await post({ acknowledgeUngoverned: true, route: "rt-short" });
+  const shortPages = short.status === 200 ? pdfPageCount(text(short)) : -1;
+  check(
+    `${who}: the PDF of the route rt-short has its two pages`,
+    shortPages === 2,
+    `${short.status} ${shortPages} pages`,
   );
 }
 
@@ -77105,8 +77263,9 @@ function walkSteps(origin) {
     // DG-293 (groups round 2): group in the outline, collapse, drag the stack, Undo.
     admin(storyStudioGroupsWalk, starter),
     // DG-226: the published story's PDF through the private render service (one page per
-    // default-route page, an outline, the export record); without a render service only the
-    // documented 503 render-unavailable is proven and the step says so (see its comment).
+    // default-route page, an outline, the export record; a named route's pages); without a
+    // render service only the documented 503 render-unavailable is proven and the step says so
+    // (see its comment). The route picker and the Download PDF buttons run in both cases.
     admin(storyExportWalk, async (w) => {
       await starter(w);
       await publicArea(w);

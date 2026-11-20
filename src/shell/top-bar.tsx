@@ -873,7 +873,12 @@ export function TopBar() {
             (documentKind === "image" || documentKind === "doc") ? (
               <CommentsToggle />
             ) : null}
-            {onDoc && bar.export ? <ExportMenu compact={compact} /> : null}
+            {onDoc && bar.export ? (
+              <ExportMenu
+                compact={compact}
+                {...(presentStoryId ? { story: presentStoryId } : {})}
+              />
+            ) : null}
             {documentExport ? (
               <ExportMenu compact={compact} document={managedPath} />
             ) : null}
@@ -2357,7 +2362,9 @@ function DiagramOptionsMenu({
         ) : null}
         {/* ExportMenuItems/InteractionMenuItems each open with their own separator — no
             separator here in view mode (doubled up, right above Export, otherwise). */}
-        <ExportMenuItems />
+        <ExportMenuItems
+          {...(presentStoryId ? { story: presentStoryId } : {})}
+        />
 
         <InteractionMenuItems storyId={presentStoryId} />
       </DropdownMenuContent>

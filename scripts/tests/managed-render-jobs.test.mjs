@@ -552,6 +552,41 @@ test("the plan follows the default route and refuses what it cannot place", asyn
       ),
     (e) => e.code === "no-default-route" && e.status === 422,
   );
+  // Owner decision 2026-11-20: `route` plans that route's stops, expanded as the default's.
+  assert.deepEqual(keys({ scenes: null, route: "short" }), ["s-end:slide"]);
+  assert.deepEqual(keys({ scenes: null, route: "main" }), [
+    "s-open:slide",
+    "s-map:native",
+    "in-sec/s-plan:slide",
+    "s-end:slide",
+  ]);
+  manifest.routes.push({
+    id: "back",
+    title: "",
+    default: false,
+    stops: ["s-end", "in-sec", "s-end"],
+  });
+  assert.deepEqual(keys({ scenes: null, route: "back" }), [
+    "s-end:slide",
+    "in-sec/s-plan:slide",
+  ]);
+  for (const route of ["nope", "default"])
+    assert.throws(
+      () => planRenderPages(manifest, { scenes: null, route }),
+      (e) => e.code === "unknown-route" && e.status === 422,
+      route,
+    );
+  // A named route needs no default route.
+  assert.deepEqual(
+    planRenderPages(
+      {
+        ...manifest,
+        routes: manifest.routes.map((r) => ({ ...r, default: false })),
+      },
+      { scenes: null, route: "short" },
+    ).map((p) => p.key),
+    ["s-end"],
+  );
   assert.deepEqual(stepBeats(3, "all"), [0, 1, 2]);
   assert.deepEqual(stepBeats(3, "last"), [2]);
   assert.deepEqual(stepBeats(undefined, "last"), [0]);

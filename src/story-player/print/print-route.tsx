@@ -1,6 +1,6 @@
 /**
  * DG-226: the app route of the story's print page,
- * `#story/<uuid>&print-pdf[&render][&draft][&scene=<key>]`
+ * `#story/<uuid>[&route=<id>]&print-pdf[&render][&draft][&scene=<key>]`
  * (`src/routes/use-hash.ts`). Hosted only. It reads the story's session manifest (DG-288; with
  * `&draft`, DG-227, the head revision's, view `revision-live`) and the envelope entries the
  * scenes need (`scene-sources.ts`, as the story route does), then mounts the print view (`story-print.tsx`) with the app's adapter registry in render mode.
@@ -108,6 +108,7 @@ export function StoryPrintRoute({ route }: StoryPrintRouteProps) {
         sources={sources}
         render={route.render === true}
         {...(route.scene === undefined ? {} : { scene: route.scene })}
+        {...(route.route === undefined ? {} : { route: route.route })}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     );

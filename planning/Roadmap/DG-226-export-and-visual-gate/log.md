@@ -1,5 +1,9 @@
 # Export and visual gate: server-side PDF and thumbnails, measured rules Update Log
 
+## 2026-11-20
+
+* **Owner decision** (story PDF of any route, the version being read): recorded in [item.md](item.md). Replaces the default-route-only line of the 2026-10-31 amendment. Built on `wp/story-pdf-routes`: the route picker in the top bar's Export menu, Download PDF beside a chosen route on the story page and its route map, the `route` and `revisionId` request fields, the client print plan for a named route, and walk checks in `storyExportWalk`. Approved publications that are not live and pinned revisions are not exported (stated in the dialog). MCP unchanged: the story PDF stays in the contract's `exports` exclusion (owner decision 2026-11-12).
+
 ## 2026-11-07
 
 * **Map pictures** (merged into `wp/story` as 6ff7cb658, branch `wp/DG-226-map-thumbs` at 20d06471c). This is the third thumbnail consumer: the studio map is the slide sorter of the DG-225 amendment.

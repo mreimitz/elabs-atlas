@@ -11,6 +11,7 @@ import {
 import { UUID, invalid, parseQuery } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { RenderJobError } from "../render-jobs.mjs";
+import { STORY_ID } from "../story-envelope.mjs";
 import { exportRecordError } from "./export-records.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
 import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
@@ -18,9 +19,13 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
 /**
  * DG-226 milestones 3 and 5 (server/managed/story-exports.mjs):
  *
- * - `POST /api/v1/stories/{documentId}/pdf` (createStoryPdf) with exactly
- *   `{acknowledgeUngoverned: true}` → 200 `application/pdf`, the default
- *   route of the story's current publication, sent only after its export
+ * - `POST /api/v1/stories/{documentId}/pdf` (createStoryPdf) with
+ *   `{acknowledgeUngoverned: true, route?, revisionId?}` and no other key →
+ *   200 `application/pdf`, the route `route` names (a story id, else the
+ *   default route) of the story's current publication, or with `revisionId`
+ *   (a lowercase canonical UUID) of its head draft, which must still be that
+ *   revision (else 409 `conflict`); owner decision 2026-11-20. A route the
+ *   story does not list is 422 `unknown-route`. Sent only after its export
  *   record is written (`X-Atlas-Export-Record` names it). Browser session
  *   only: the session cookie (401), exact Origin plus the session-bound
  *   `X-CSRF-Token` (403), identity recheck, canonical UUID path parameter
@@ -59,6 +64,8 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
 const RETRY_AFTER_SECONDS = 5;
 const MAX_BODY_BYTES = 1024;
 const SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
+/** The createStoryPdf body's keys; `acknowledgeUngoverned` is required. */
+const PDF_KEYS = new Set(["acknowledgeUngoverned", "route", "revisionId"]);
 
 const anonymous = () =>
   new TransportError(
@@ -121,6 +128,12 @@ const RENDER_MESSAGES = Object.freeze({
     "render-unavailable",
     "The render service is unavailable.",
   ],
+  "unknown-route": [422, "unknown-route", "The story has no such route."],
+  "revision-changed": [
+    409,
+    "conflict",
+    "The draft changed since it was opened. Reload it and export again.",
+  ],
 });
 
 /** A render job error as the public error; a retryable one sets Retry-After. */
@@ -179,8 +192,12 @@ async function createStoryPdf({
       input === null ||
       typeof input !== "object" ||
       Array.isArray(input) ||
-      Object.keys(input).length !== 1 ||
-      input.acknowledgeUngoverned !== true
+      Object.keys(input).some((key) => !PDF_KEYS.has(key)) ||
+      input.acknowledgeUngoverned !== true ||
+      (Object.hasOwn(input, "route") &&
+        (typeof input.route !== "string" || !STORY_ID.test(input.route))) ||
+      (Object.hasOwn(input, "revisionId") &&
+        (typeof input.revisionId !== "string" || !UUID.test(input.revisionId)))
     )
       throw invalid();
     const exports = dependencies.storyExports;
@@ -190,6 +207,10 @@ async function createStoryPdf({
       actor,
       storyId: params.documentId.toLowerCase(),
       requestId: auditRequestId,
+      ...(Object.hasOwn(input, "route") ? { route: input.route } : {}),
+      ...(Object.hasOwn(input, "revisionId")
+        ? { revisionId: input.revisionId }
+        : {}),
     });
     if (logger)
       logSafely(logger, {

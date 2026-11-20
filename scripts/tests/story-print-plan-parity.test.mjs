@@ -4,7 +4,8 @@
  * same manifest: the render service's pages are the print page's, and the server checks them
  * against its own plan one to one (story-exports.mjs). The fixture covers the scene `show`
  * capability, a scene without a type (malformed: a `missing` placeholder), placeholders of every
- * kind, a shared section, a repeated and an unknown stop and a second named route.
+ * kind, a shared section, a repeated and an unknown stop and a second named route, which `route`
+ * plans (owner decision 2026-11-20: any route may be exported).
  *
  * Run: node --test scripts/tests/story-print-plan-parity.test.mjs
  */
@@ -162,4 +163,82 @@ test("with `scenes` both plan only those scenes' pages, off the route too (an of
     planPrintPages(manifest).map((page) => page.key),
     fixture.pages.map((page) => page.key),
   );
+});
+
+test("with `route` both plan that named route's stops, and refuse a route the story does not list", () => {
+  // Owner decision 2026-11-20: any route may be exported. A named route expands its stops
+  // exactly as the default route does (a readable section to its scenes, a repeated stop once,
+  // a placeholder kept), so the service's pages still line up with the print page's.
+  const manifest = structuredClone(fixture.manifest);
+  manifest.routes.push({
+    id: "detour",
+    title: "Detour",
+    default: false,
+    stops: ["s-end", "lib", "s-secret", "closed", "s-end", "s-nowhere"],
+  });
+  const client = (route) =>
+    planPrintPages(manifest, { route }).map((page) =>
+      page.kind === "placeholder"
+        ? {
+            key: page.key,
+            kind: page.kind,
+            status: page.placeholder.status,
+            fallback: page.placeholder.fallback,
+          }
+        : { key: page.key, kind: page.kind },
+    );
+  const server = (route) =>
+    planRenderPages(manifest, { scenes: null, route }).map((page) =>
+      page.page === "placeholder"
+        ? {
+            key: page.key,
+            kind: "placeholder",
+            status: page.status,
+            fallback: page.fallback,
+          }
+        : {
+            key: page.key,
+            kind: page.page === "native" ? "static-fallback" : page.page,
+          },
+    );
+  const page = (key) => fixture.pages.find((entry) => entry.key === key);
+  const detour = [
+    page("s-end"),
+    page("lib/s-a"),
+    page("lib/s-b"),
+    page("s-secret"),
+    page("closed"),
+    page("s-nowhere"),
+  ];
+  assert.deepEqual(client("detour"), detour);
+  assert.deepEqual(server("detour"), detour);
+  // The fixture's own named route, and the default route asked for by its id.
+  assert.deepEqual(client("short"), [page("s-end")]);
+  assert.deepEqual(server("short"), [page("s-end")]);
+  assert.deepEqual(client("main"), fixture.pages);
+  assert.deepEqual(server("main"), fixture.pages);
+  // A named route does not need a default route.
+  const routeless = {
+    ...manifest,
+    routes: manifest.routes.map((r) => ({ ...r, default: false })),
+  };
+  assert.deepEqual(
+    planPrintPages(routeless, { route: "short" }).map((p) => p.key),
+    ["s-end"],
+  );
+  assert.deepEqual(
+    planRenderPages(routeless, { scenes: null, route: "short" }).map(
+      (p) => p.key,
+    ),
+    ["s-end"],
+  );
+  for (const unknown of ["nope", "default"]) {
+    assert.throws(() => planPrintPages(manifest, { route: unknown }), {
+      code: "unknown-route",
+    });
+    assert.throws(
+      () => planRenderPages(manifest, { scenes: null, route: unknown }),
+      (error) => error.code === "unknown-route" && error.status === 422,
+    );
+  }
 });

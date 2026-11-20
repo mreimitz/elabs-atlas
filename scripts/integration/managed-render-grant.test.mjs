@@ -694,12 +694,12 @@ story:
       assert.equal(body.contractVersion, 1);
       assert.equal(body.origin, ORIGIN);
       const page =
-        /^\/#story\/([0-9a-f-]{36})&print-pdf&render(&draft)?(?:&scene=([a-z0-9/-]+))?$/.exec(
+        /^\/#story\/([0-9a-f-]{36})(?:&route=([a-z][a-z0-9-]*))?&print-pdf&render(&draft)?(?:&scene=([a-z0-9/-]+))?$/.exec(
           body.pageUrl,
         );
       assert.ok(page, body.pageUrl);
       // `&draft` is the story's head (story_render's `revision-live`).
-      const view = page[2] ? "revision-live" : "publication-live";
+      const view = page[3] ? "revision-live" : "publication-live";
       const { actor, claims } = await grants.verify({
         grant: body.grant,
         method: "GET",
@@ -718,9 +718,11 @@ story:
         documentId: page[1],
         view,
       });
-      // `&scene=<key>`: the print page draws that one scene (an off-route thumbnail).
+      // `&scene=<key>`: the print page draws that one scene (an off-route thumbnail);
+      // `&route=<id>`: that route's pages, else the default route's.
       const plan = planRenderPages(manifest, {
-        scenes: page[3] === undefined ? null : [page[3]],
+        scenes: page[4] === undefined ? null : [page[4]],
+        ...(page[2] === undefined ? {} : { route: page[2] }),
       });
       jobs.push({ body, actor, claims, manifest, plan });
       const base = {
@@ -860,10 +862,10 @@ story:
       req.on("error", reject);
       req.end(body);
     });
-  const pdf = (id, actor) =>
+  const pdf = (id, actor, extra = {}) =>
     call(`/api/v1/stories/${id}/pdf`, actor, {
       method: "POST",
-      body: JSON.stringify({ acknowledgeUngoverned: true }),
+      body: JSON.stringify({ acknowledgeUngoverned: true, ...extra }),
     });
   const thumbnail = (id, actor, scene, revision) =>
     call(
@@ -952,7 +954,7 @@ story:
       const audit = await auditOf(exportId);
       assert.equal(audit.length, 1);
       assert.equal(audit[0].action, "export.record");
-      assert.equal(audit[0].details.route, "default");
+      assert.equal(audit[0].details.route, "rt-main");
       assert.equal(
         audit[0].details.revisionId,
         storyPublication.headRevisionId,
@@ -1018,7 +1020,7 @@ story:
         ],
       );
       const audit = await auditOf(exportId);
-      assert.equal(audit[0].details.route, "default");
+      assert.equal(audit[0].details.route, "rt-main");
       assert.equal(
         audit[0].details.revisionId,
         storyPublication.headRevisionId,
@@ -1383,6 +1385,193 @@ story:
         (await thumbnail(storyId, carol, "s-open")).status,
         200,
         "the publication is still hers",
+      );
+    },
+  );
+
+  await t.test(
+    "PDF of a named route and of the head draft: recorded by route id, 409 once the head moves, 404 for a publication reader",
+    async () => {
+      // Alice saves a new head with a second route over the draft's off-route scene.
+      const appendHead = (text) =>
+        store.transaction(async (tx) => {
+          const d = await tx.documents.get(storyId);
+          return tx.documents.append({
+            documentId: storyId,
+            expectedHeadRevisionId: d.headRevisionId,
+            expectedVersion: d.version,
+            revision: {
+              sourceBytes: Buffer.from(valid(text)),
+              actorId: alice.id,
+              valid: true,
+              schemaVersion: "1",
+              rendererVersion: CONTENT_RENDERER,
+            },
+            audit: {
+              actorId: alice.id,
+              action: "render-export.fixture",
+              requestId: randomUUID(),
+            },
+          });
+        });
+      const draftText = `${storyText.replace(
+        "stops: [s-open, in-1]",
+        "stops: [s-open, s-draft, in-1]\n    - title: Extra\n      id: rt-extra\n      stops: [s-extra, s-open]",
+      )}\n--- {#s-draft}\n# Draft\n\n--- {#s-extra}\n# Extra\n`;
+      const head = (await appendHead(draftText)).headRevisionId;
+
+      // The draft's named route, drawn from the head under a grant sealing it.
+      const named = await pdf(storyId, alice, {
+        route: "rt-extra",
+        revisionId: head,
+      });
+      assert.equal(named.status, 200, named.body.toString("utf8"));
+      assert.equal(named.headers["content-type"], "application/pdf");
+      assert.equal(named.headers["cache-control"], "no-store");
+      const job = lastJob(alice, "pdf");
+      assert.equal(
+        job.body.pageUrl,
+        `/#story/${storyId}&route=rt-extra&print-pdf&render&draft`,
+      );
+      assert.equal(job.claims.rev, head);
+      assert.equal(job.manifest.revisionId, head);
+      assert.deepEqual(
+        job.plan.map((p) => [p.key, p.page]),
+        [
+          ["s-extra", "slide"],
+          ["s-open", "slide"],
+        ],
+      );
+      const draftExport = named.headers["x-atlas-export-record"];
+      assert.deepEqual(
+        (
+          await db.query(
+            `SELECT document_id, revision_id, publication_id, publication_document_id,
+                    source_kind, parts_view, format
+               FROM exports WHERE id=$1`,
+            [draftExport],
+          )
+        ).rows,
+        [
+          {
+            document_id: storyId,
+            revision_id: head,
+            publication_id: null,
+            publication_document_id: null,
+            source_kind: "revision",
+            parts_view: "live",
+            format: "pdf",
+          },
+        ],
+      );
+      const parts = await exportParts(draftExport);
+      assert.deepEqual(
+        parts.map((p) => [
+          p.status,
+          p.document_id,
+          p.revision_id,
+          p.publication_id,
+        ]),
+        [
+          ["draft", storyId, head, null],
+          ["draft", storyId, head, null],
+        ],
+      );
+      const audit = await auditOf(draftExport);
+      assert.equal(audit.length, 1);
+      assert.equal(audit[0].action, "export.record");
+      assert.equal(audit[0].details.route, "rt-extra");
+      assert.equal(audit[0].details.revisionId, head);
+      assert.equal(audit[0].details.publicationId ?? null, null);
+
+      // The draft's default route: recorded by its id, the page URL without `&route=`.
+      const plain = await pdf(storyId, alice, { revisionId: head });
+      assert.equal(plain.status, 200, plain.body.toString("utf8"));
+      assert.equal(
+        lastJob(alice, "pdf").body.pageUrl,
+        `/#story/${storyId}&print-pdf&render&draft`,
+      );
+      assert.deepEqual(
+        lastJob(alice, "pdf").plan.map((p) => p.key),
+        ["s-open", "s-draft", "in-1/s-why", "in-1/s-how"],
+      );
+      assert.equal(
+        (await auditOf(plain.headers["x-atlas-export-record"]))[0].details
+          .route,
+        "rt-main",
+      );
+
+      // The publication's own default route, named: a publication record, route rt-main.
+      const published = await pdf(storyId, alice, { route: "rt-main" });
+      assert.equal(published.status, 200, published.body.toString("utf8"));
+      assert.equal(
+        lastJob(alice, "pdf").body.pageUrl,
+        `/#story/${storyId}&route=rt-main&print-pdf&render`,
+      );
+      const publishedExport = published.headers["x-atlas-export-record"];
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT revision_id, publication_id, source_kind FROM exports WHERE id=$1",
+            [publishedExport],
+          )
+        ).rows,
+        [
+          {
+            revision_id: storyPublication.headRevisionId,
+            publication_id: storyPublication.publicationId,
+            source_kind: "publication",
+          },
+        ],
+      );
+      assert.equal(
+        (await auditOf(publishedExport))[0].details.route,
+        "rt-main",
+      );
+
+      const count = jobs.length;
+      const recorded = async () =>
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) AS n FROM exports WHERE document_id=$1",
+              [storyId],
+            )
+          ).rows[0].n,
+        );
+      const records = await recorded();
+      // A route only the draft has is not a route of the publication; nor is an unknown one.
+      for (const extra of [
+        { route: "rt-extra" },
+        { route: "nope", revisionId: head },
+      ]) {
+        const unknown = await pdf(storyId, alice, extra);
+        assert.equal(unknown.status, 422, JSON.stringify(extra));
+        assert.equal(errorCode(unknown), "unknown-route");
+      }
+      // Carol reads the publication, not the draft: the unknown story's 404, no leak.
+      const unknownStory = await pdf(randomUUID(), carol);
+      for (const [actor, revisionId] of [
+        [carol, head],
+        [frank, head],
+      ]) {
+        const refused = await pdf(storyId, actor, { revisionId });
+        assert.equal(refused.status, 404);
+        assert.equal(errorCode(refused), errorCode(unknownStory));
+        const text = refused.body.toString("utf8");
+        for (const leak of [head, storyId, "Quarterly review", "rt-extra"])
+          assert.ok(!text.includes(leak), `no ${leak} in the refusal`);
+      }
+      // Someone saves again: the draft Alice opened is no longer the head.
+      await appendHead(`${draftText}\n--- {#s-later}\n# Later\n`);
+      const moved = await pdf(storyId, alice, { revisionId: head });
+      assert.equal(moved.status, 409, moved.body.toString("utf8"));
+      assert.equal(errorCode(moved), "conflict");
+      assert.equal(jobs.length, count, "no render job for a refused request");
+      assert.equal(
+        await recorded(),
+        records,
+        "no record for a refused request",
       );
     },
   );

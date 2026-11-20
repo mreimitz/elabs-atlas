@@ -73,6 +73,8 @@ import { StoryMarkdown } from "../../story/story-markdown";
 import type { LoadedSlide } from "../slide/slide-adapter";
 import type { SceneAdapter, SceneSignals } from "../adapter";
 import { ExploreMode } from "../explore/explore";
+import { downloadStoryPdf, storyPdfVersion } from "../export/story-pdf";
+import { liveStoryPdfDeps } from "../export/story-pdf-dialog";
 import { hostedScenePicture, openingScenePicture } from "./scene-picture";
 import type { FigureLens } from "../../managed/figures/figure-renderer";
 import { presenterScenePicture } from "../../managed/studio-scene-render";
@@ -495,6 +497,28 @@ function HostedExplore(props: StorySurfaceProps) {
     () => openingScenePicture(opened.manifest, adapterFor, lenses),
     [opened, adapterFor, lenses],
   );
+  // DG-226 (owner decision 2026-11-20): "Download PDF" beside a chosen route prints that route
+  // of the version this page reads. The server prints only the live publication and the head
+  // revision, so an approved publication or a pinned revision shows no button.
+  const downloadPdf = useMemo(() => {
+    const version = storyPdfVersion(
+      opened.view ?? "publication-live",
+      opened.manifest.revisionId,
+    );
+    if (version.kind === "unsupported") return undefined;
+    return (routeId: string) =>
+      void downloadStoryPdf(
+        opened.storyId,
+        version,
+        {
+          id: routeId,
+          main:
+            opened.manifest.routes.find((r) => r.id === routeId)?.default ===
+            true,
+        },
+        liveStoryPdfDeps(),
+      );
+  }, [opened]);
   return (
     <PageFrame
       mode="explore"
@@ -529,6 +553,7 @@ function HostedExplore(props: StorySurfaceProps) {
             picture={picture}
             info={info}
             readStructure={opened.readStructure}
+            {...(downloadPdf ? { onDownloadPdf: downloadPdf } : {})}
           />
         ) : null}
       </div>

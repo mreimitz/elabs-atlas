@@ -15,6 +15,7 @@
 import { managedPath } from "../state/managed-path";
 import { modeStore } from "../shell/mode-store";
 import type { OpenedDocument } from "./document-open";
+import type { EditingState } from "./editing/managed-editing";
 
 /** How many documents are kept at most; more open tabs re-read the oldest. */
 export const REMEMBERED_DOCUMENTS_LIMIT = 24;
@@ -100,6 +101,24 @@ export function createDocumentMemory({
       owner = null;
     },
   };
+}
+
+/**
+ * What a page shows for document `id`: `kept` with this editor's own saves on top. The page's
+ * copy is the head it read when it opened; the editor's acknowledged saves move the head on
+ * without the page re-reading. A copy recalled or kept without them is older than the server's
+ * head, so a story read right after Done would refuse it as changed (DG-361). A publication
+ * shown to a reader never takes the draft editor's state.
+ */
+export function withOwnSaves(
+  kept: OpenedDocument,
+  editor: Pick<EditingState, "documentId" | "loaded">,
+): OpenedDocument {
+  return !kept.published &&
+    editor.documentId === kept.document.id &&
+    editor.loaded
+    ? { ...kept, ...editor.loaded }
+    : kept;
 }
 
 /** The app's memory, pruned against the tab strip. */

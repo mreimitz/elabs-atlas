@@ -237,7 +237,9 @@ bytes, and a slides-only story's implicit route is written out as the explicit d
 that title. Deleting a route (`deleteRoute`, owner decision 2026-11-19, "Scenes stay") removes only
 the route's entry: its scenes, connections and layout stay, and a scene no other route reaches is
 the warning L-405. The default route cannot be deleted (`in-use`); make another route the default
-first.
+first. Setting a route's audience (`setRouteAudience`, DG-361) changes only its `audience`; `null`
+or an empty text removes the key, and a slides-only story's implicit route has none to set
+(`implicit-route`).
 
 **Description.** Beside the envelope, the front matter may hold a top-level `description` (DG-360,
 owner decision 2026-11-19): one paragraph of plain text, without line breaks and at most 600

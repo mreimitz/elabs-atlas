@@ -1289,3 +1289,17 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
 [data-slot="tree-item-accessory"]:has(> [data-row-detail]:only-child) {
   pointer-events: none;
 }
+
+/* Study 8 (N4), DG-361: the tokens' reduced-motion backstop gives every element
+   `transition-duration: 0.01ms`, so an element with no transition of its own gets
+   `transition: all 0.01ms`, and each restyle compares every animatable property of every element.
+   On the 40-scene story a route switch restyles about 750 elements: 90 ms under an OS
+   reduce request, 5 ms without it. The backstop exists for third-party engines (Monaco, the flow
+   canvas, streamed Markdown); Explore has none, and its own transitions name their properties. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-pref="full"])
+    :is([data-slot="explore-mode"], [data-slot="explore-opening"])
+    *:not([class*="transition"]):not([class*="animate"]) {
+    transition-property: none;
+  }
+}

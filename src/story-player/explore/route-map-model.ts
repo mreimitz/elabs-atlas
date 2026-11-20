@@ -192,6 +192,43 @@ export function routeSummary(line: RouteLine, map: RouteMapModel): string {
   return parts.join(" · ");
 }
 
+/** One scene a detour from the picked scene may lead to; `index` is its map column, else null. */
+export interface DetourTarget {
+  readonly key: SceneKey;
+  readonly title: string;
+  readonly index: number | null;
+}
+
+/**
+ * What Add detour offers from scene `from`: the map's columns in order, then the story's scenes
+ * that no route stops at (a scene only a detour reaches, or one on no route at all), in story
+ * order. Never `from` itself, a scene the reader may not read, a scene inside a linked section,
+ * or a scene `from` already has a detour to.
+ */
+export function detourTargets(
+  map: RouteMapModel,
+  scenes: readonly { readonly key: SceneKey; readonly title: string | null }[],
+  from: SceneKey,
+): readonly DetourTarget[] {
+  const taken = new Set(
+    map.detours.filter((d) => d.from === from).map((d) => d.to),
+  );
+  const open = (key: SceneKey, title: string | null): title is string =>
+    key !== from && title !== null && !taken.has(key);
+  const onMap = new Set(map.columns.map((c) => c.key));
+  return [
+    ...map.columns
+      .filter((c) => !c.restricted && open(c.key, c.title))
+      .map((c) => ({ key: c.key, title: c.title!, index: c.index })),
+    ...scenes
+      .filter(
+        (s) =>
+          !onMap.has(s.key) && !s.key.includes("/") && open(s.key, s.title),
+      )
+      .map((s) => ({ key: s.key, title: s.title!, index: null })),
+  ];
+}
+
 const cache = new WeakMap<StoryManifest, WeakMap<object, RouteMapModel>>();
 const NO_INFO: ExploreStoryInfo = {};
 

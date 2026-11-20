@@ -3,11 +3,21 @@
  * go on the route. The route's authored takeaway and next action, the optional topics of the
  * route the reader has not opened (each one a way in), and the way back to the opening. A
  * detail branch never ends here: its Continue is the controller's "Return to <origin>".
+ *
+ * DG-361: then every other route, with the scenes of it not seen in this tab and Start (or
+ * Replay, when every scene was seen), which starts that route from its first scene.
  */
 import { Button, Heading } from "@elabs-ai/components-ui";
-import { ArrowRight, CornerDownRight, Flag } from "lucide-react";
+import {
+  ArrowRight,
+  CornerDownRight,
+  Flag,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS, type EndingModel } from "./explore-model";
+import { READER_LABELS, type OtherRoute } from "./reader-model";
 import type { ReactNode } from "react";
 
 export interface ExploreEndingProps {
@@ -16,6 +26,9 @@ export interface ExploreEndingProps {
   onOpening(): void;
   /** DG-296: "Review follow-up" for the reader's own path, beside Back to the opening. */
   readonly followUp?: ReactNode;
+  /** DG-361: the story's other routes, each with what the reader has not seen of it. */
+  readonly otherRoutes?: readonly OtherRoute[];
+  onRoute?(id: string): void;
 }
 
 export function ExploreEnding({
@@ -23,6 +36,8 @@ export function ExploreEnding({
   onTopic,
   onOpening,
   followUp,
+  otherRoutes = [],
+  onRoute,
 }: ExploreEndingProps) {
   return (
     <section
@@ -100,6 +115,57 @@ export function ExploreEnding({
                     {topic.label}
                   </span>
                 </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {otherRoutes.length && onRoute ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-meta font-medium text-muted-foreground">
+            {READER_LABELS.otherRoutes}
+          </p>
+          <ul className="flex flex-col gap-2" data-explore="other-routes">
+            {otherRoutes.map((route) => (
+              <li
+                key={route.id}
+                data-explore="other-route"
+                data-route={route.id}
+                className="flex min-w-0 items-start gap-2"
+              >
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="break-words text-body font-medium">
+                    {route.title}
+                  </span>
+                  <span
+                    className="break-words text-meta text-muted-foreground"
+                    data-explore="other-route-unseen"
+                  >
+                    {route.summary}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-explore="other-route-start"
+                  data-action={route.action}
+                  aria-label={
+                    route.action === "start"
+                      ? READER_LABELS.startRoute(route.title)
+                      : READER_LABELS.replayRoute(route.title)
+                  }
+                  onClick={() => onRoute(route.id)}
+                >
+                  {route.action === "start" ? (
+                    <Play aria-hidden="true" />
+                  ) : (
+                    <RotateCcw aria-hidden="true" />
+                  )}
+                  {route.action === "start"
+                    ? READER_LABELS.start
+                    : READER_LABELS.replay}
+                </Button>
               </li>
             ))}
           </ul>

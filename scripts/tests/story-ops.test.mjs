@@ -38,6 +38,7 @@ import {
   retargetConnection,
   sectionBoundary,
   setDefaultRoute,
+  setRouteAudience,
   ungroupSection,
 } from "../../src/spec/story-ops/story-ops.ts";
 
@@ -837,4 +838,60 @@ test("DG-360: deleting a route removes only its entry; the main route is refused
     deleteRoute(mixed, { route: "rt-nope" }).reason,
     "unknown-route",
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-361: a route's audience, edited on the story page
+
+test("DG-361: setting a route's audience changes only its audience line; null removes it", async () => {
+  const set = setRouteAudience(mixed, { route: "rt-exec", audience: "Board" });
+  assert.equal(set.ok, true, set.message);
+  assert.deepEqual(lineDiff(mixed, set.text), {
+    removed: [69],
+    added: ['      audience: "Board"\n'],
+  });
+  assert.equal(
+    set.preview,
+    'Route "Executive" (rt-exec): the audience changes from "Executives" to "Board".',
+  );
+  const removed = setRouteAudience(mixed, { route: "rt-exec", audience: null });
+  assert.equal(removed.ok, true, removed.message);
+  assert.deepEqual(lineDiff(mixed, removed.text), { removed: [69], added: [] });
+  assert.equal(storyOf(removed.text).story.routes[1].audience ?? null, null);
+  // A route without an audience gets one after its title.
+  const back = setRouteAudience(removed.text, {
+    route: "rt-exec",
+    audience: "Investors",
+  });
+  assert.equal(back.ok, true, back.message);
+  assert.equal(storyOf(back.text).story.routes[1].audience, "Investors");
+  assert.deepEqual(topology(back.text), topology(mixed));
+  // Through the dispatch table, as story_write sends it.
+  assert.ok(STORY_OPERATIONS.includes("setRouteAudience"));
+  const viaTable = applyStoryOperation(mixed, {
+    op: "setRouteAudience",
+    route: "rt-tech",
+    audience: "",
+  });
+  assert.equal(viaTable.ok, true, viaTable.message);
+  assert.equal(storyOf(viaTable.text).story.routes[0].audience ?? null, null);
+});
+
+test("DG-361: an audience with a line break, an unknown route or the implicit route is refused", async () => {
+  for (const [args, reason] of [
+    [{ route: "rt-exec", audience: "a\nb" }, "invalid-value"],
+    [{ route: "rt-exec", audience: 3 }, "invalid-value"],
+    [{ route: "rt-nope", audience: "X" }, "unknown-route"],
+  ]) {
+    const result = setRouteAudience(mixed, args);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, reason);
+  }
+  const slidesOnly = await read("tests/fixtures/stories/slides-only.md");
+  const implicit = setRouteAudience(slidesOnly, {
+    route: "rt-default",
+    audience: "X",
+  });
+  assert.equal(implicit.ok, false);
+  assert.equal(implicit.reason, "implicit-route");
 });

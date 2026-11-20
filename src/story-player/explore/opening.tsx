@@ -5,26 +5,20 @@
  * restricted scene shows neither its title nor a picture.
  *
  * DG-360 (owner decision 2026-11-19, "On the story page"): in Edit the same page is editable.
- * With `edit`, the title and description are changed in place, the Routes tab ends with a New
- * route card and each route card has a menu (Rename, Make main route, Delete; the main route
- * cannot be deleted), and the Scenes tab ends with an Add scene card and each of the story's own
- * scenes has a menu (Rename, Delete); the cover picture has a Change cover menu (the main route's
- * first scene, or any readable scene of the story's own). The host turns each callback into one
- * story operation.
+ * With `edit`, the title and description are changed in place, the Scenes tab ends with an Add
+ * scene card and each of the story's own scenes has a menu (Rename, Delete); the cover picture has
+ * a Change cover menu (the main route's first scene, or any readable scene of the story's own).
+ *
+ * DG-361 package 4: the routes are edited on the route map. The chosen route's tools sit under the
+ * route chooser (`RouteTools`), the map adds and removes its stops and "+" adds a scene between
+ * two columns, a column picked on the map opens the scene inspector (`SceneInspector`), and the
+ * edit bar has Undo, Redo and Arrange in map. Deletes are immediate (Undo brings them back). The
+ * host turns each callback into one studio apply, so one Undo.
  */
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
-import {
-  Badge,
   Button,
   Card,
-  ConfirmDialog,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -33,9 +27,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Input,
   StatePanel,
-  Textarea,
 } from "@elabs-ai/components-ui";
 import {
   ArrowRight,
@@ -43,7 +35,6 @@ import {
   Image as ImageIcon,
   Pencil,
   Plus,
-  Star,
   Trash2,
   Users,
 } from "lucide-react";
@@ -55,8 +46,17 @@ import {
   type RouteEntrance,
 } from "./explore-model";
 import type { OpeningTab } from "./explore-session";
-import { LineMap } from "./line-map";
+import { InlineField } from "./inline-field";
+import { LineMap, type LineMapEdit } from "./line-map";
+import {
+  PAGE_EDIT_LABELS,
+  PageEditBar,
+  RouteTools,
+  SceneInspector,
+  type PageEditActions,
+} from "./page-edit-tools";
 import { RouteChooser } from "./route-chooser";
+import { RouteStops } from "./route-stops";
 import {
   ROUTE_PAGE_LABELS,
   type Detour,
@@ -75,124 +75,33 @@ export const STORY_PAGE_EDIT_LABELS = {
   editDescription: "Edit the story description",
   addDescription: "Add a description",
   descriptionHelp: "One short paragraph, shown under the title and in search.",
-  newRoute: "New route",
-  newRouteHelp: "A new route starts at the main route's first scene.",
-  newRouteNeedsScene: "Add a scene first: a route needs at least one scene.",
   addScene: "Add scene",
   addSceneHelp: "A new slide at the end of the main route.",
-  routeMenu: (title: string) => `Route actions: ${title}`,
   sceneMenu: (title: string) => `Scene actions: ${title}`,
   rename: "Rename",
-  makeMain: "Make main route",
   delete: "Delete",
-  mainCannotGo:
-    "The main route cannot be deleted. Make another route main first.",
-  routeName: (title: string) => `Name of route ${title}`,
   sceneName: (title: string) => `Name of scene ${title}`,
-  deleteRouteTitle: (title: string) => `Delete route "${title}"?`,
-  deleteRouteWhy:
-    "Only the route goes. Its scenes stay in the story and are listed under Scenes.",
-  deleteRoute: "Delete route",
-  deleteSceneTitle: (title: string) => `Delete scene "${title}"?`,
-  deleteSceneWhy:
-    "The scene leaves every route and the story, with the links to and from it. Undo in the story map brings it back.",
-  deleteScene: "Delete scene",
   cover: "Change cover",
   coverHelp: "The picture at the top of the story page",
   coverDefault: "Main route's first scene",
 } as const;
 
-/** DG-360: what the editable story page asks its host to change. */
-export interface StoryPageEdit {
+/** DG-360 and DG-361: what the editable story page asks its host to change. */
+export interface StoryPageEdit extends PageEditActions {
   /** The story's own description, as written (the header shows the model's promise). */
   readonly description: string | null;
   onTitle(title: string): void;
   /** A null or empty description removes it. */
   onDescription(description: string | null): void;
-  /** False: the story has no scene a new route could start at. */
-  readonly canAddRoute: boolean;
-  onNewRoute(): void;
-  onRenameRoute(routeId: string, title: string): void;
-  onMainRoute(routeId: string): void;
-  onDeleteRoute(routeId: string): void;
   onAddScene(): void;
-  /** The scenes the story itself holds (not a shared section's): these have a menu. */
-  readonly ownScenes: ReadonlySet<SceneKey>;
-  onRenameScene(key: SceneKey, title: string): void;
-  onDeleteScene(key: SceneKey): void;
   /** The authored cover scene, or null for the default (the main route's first scene). */
   readonly cover: SceneKey | null;
-  /** A null cover returns to the default. */
-  onCover(key: SceneKey | null): void;
-  /** A route whose name field opens (a route just made). */
-  readonly renameRoute?: string | null;
-  onRenameShown?(): void;
-}
-
-/**
- * One line (or, `multiline`, one paragraph) changed in place: Enter or leaving the field keeps
- * it, Escape gives it back. Line breaks typed or pasted into a paragraph become spaces.
- */
-function InlineField({
-  value,
-  label,
-  multiline = false,
-  slot,
-  className,
-  onDone,
-}: {
-  value: string;
-  label: string;
-  multiline?: boolean;
-  slot: string;
-  className?: string;
-  /** The kept text, or null when the edit was given back. */
-  onDone(text: string | null): void;
-}) {
-  const [text, setText] = useState(value);
-  const settled = useRef(false);
-  const finish = (next: string | null) => {
-    if (settled.current) return;
-    settled.current = true;
-    onDone(next === null ? null : next.replace(/\s*[\r\n]+\s*/g, " ").trim());
-  };
-  const onKeyDown = (
-    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      finish(null);
-    } else if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      finish(text);
-    }
-  };
-  const shared = {
-    autoFocus: true,
-    "aria-label": label,
-    "data-explore-edit": slot,
-    value: text,
-    onKeyDown,
-    onBlur: () => finish(text),
-    onFocus: (event: {
-      currentTarget: HTMLInputElement | HTMLTextAreaElement;
-    }) => event.currentTarget.select(),
-  };
-  return multiline ? (
-    <Textarea
-      {...shared}
-      rows={3}
-      className={className}
-      onChange={(event) => setText(event.currentTarget.value)}
-    />
-  ) : (
-    <Input
-      {...shared}
-      className={className}
-      onChange={(event) => setText(event.currentTarget.value)}
-    />
-  );
+  /** Whether `routeId` may take the map column `key` as a stop. */
+  canStop(key: SceneKey, routeId: string): boolean;
+  onAddStop(key: SceneKey, routeId: string, column: number): void;
+  onRemoveStop(key: SceneKey, routeId: string): void;
+  /** "+" between columns: a new scene there on `routeId` (0 before the first column). */
+  onInsert(boundary: number, routeId: string): void;
 }
 
 /**
@@ -449,8 +358,8 @@ function SceneCard({
   const title = scene.title ?? EXPLORE_LABELS.restricted;
   const face = scene.type ? TYPE_FACES[scene.type] : null;
   const [renaming, setRenaming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const own = edit?.ownScenes.has(scene.key) ?? false;
+  const only = own && edit ? edit.onlyStopOf(scene.key) : null;
   if (renaming && edit)
     return (
       <Card
@@ -517,164 +426,14 @@ function SceneCard({
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
               data-explore-edit="delete"
-              onSelect={() => setDeleting(true)}
+              disabled={only !== null}
+              title={only ? PAGE_EDIT_LABELS.onlyStop(only) : undefined}
+              onSelect={() => edit.onDeleteScene(scene.key)}
             >
               <Trash2 aria-hidden="true" />
               {STORY_PAGE_EDIT_LABELS.delete}
             </DropdownMenuItem>
           </CardMenu>
-          <ConfirmDialog
-            open={deleting}
-            onOpenChange={setDeleting}
-            title={STORY_PAGE_EDIT_LABELS.deleteSceneTitle(title)}
-            description={STORY_PAGE_EDIT_LABELS.deleteSceneWhy}
-            confirmLabel={STORY_PAGE_EDIT_LABELS.deleteScene}
-            tone="destructive"
-            onConfirm={() => {
-              setDeleting(false);
-              edit.onDeleteScene(scene.key);
-            }}
-          />
-        </>
-      ) : null}
-    </Card>
-  );
-}
-
-function RouteCard({
-  route,
-  picture,
-  onOpen,
-  edit,
-}: {
-  route: RouteEntrance;
-  picture?: ScenePicture;
-  onOpen(): void;
-  edit?: StoryPageEdit;
-}) {
-  const outline = route.outline.filter((title): title is string => !!title);
-  const asked = edit?.renameRoute === route.id;
-  const [renaming, setRenaming] = useState(asked);
-  const [deleting, setDeleting] = useState(false);
-  const onRenameShown = edit?.onRenameShown;
-  useEffect(() => {
-    if (!asked) return;
-    setRenaming(true);
-    onRenameShown?.();
-  }, [asked, onRenameShown]);
-  if (renaming && edit)
-    return (
-      <Card
-        data-slot="story-route-card"
-        data-route={route.id}
-        className="min-w-0 gap-0 overflow-hidden py-0"
-      >
-        {route.preview ? (
-          <ScenePreview scene={route.preview} picture={picture} />
-        ) : null}
-        <span className="flex min-w-0 flex-col gap-2 p-4">
-          <InlineField
-            value={route.title}
-            label={STORY_PAGE_EDIT_LABELS.routeName(route.title)}
-            slot="route-name"
-            onDone={(next) => {
-              setRenaming(false);
-              if (next && next !== route.title)
-                edit.onRenameRoute(route.id, next);
-            }}
-          />
-        </span>
-      </Card>
-    );
-  return (
-    <Card
-      interactive
-      data-slot="story-route-card"
-      data-route={route.id}
-      className="relative min-w-0 gap-0 overflow-hidden py-0"
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        data-explore="route"
-        data-route={route.id}
-        aria-label={`${EXPLORE_LABELS.routeCardHelp}: ${route.title}`}
-        onClick={onOpen}
-        className="h-auto w-full min-w-0 flex-col items-stretch gap-0 rounded-none p-0 text-left whitespace-normal hover:bg-transparent hover:text-inherit"
-      >
-        {route.preview ? (
-          <ScenePreview scene={route.preview} picture={picture} />
-        ) : null}
-        <span className="flex min-w-0 flex-col gap-2 p-4">
-          <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="min-w-0 text-body font-semibold break-words">
-              {route.title}
-            </span>
-            {route.isDefault ? (
-              <Badge variant="secondary">{EXPLORE_LABELS.mainRoute}</Badge>
-            ) : null}
-          </span>
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
-            <span>{EXPLORE_LABELS.sceneCount(route.stops)}</span>
-            {route.audience ? (
-              <span className="inline-flex min-w-0 items-center gap-1.5 break-words">
-                <Users aria-hidden="true" className="size-3.5 shrink-0" />
-                {route.audience}
-              </span>
-            ) : null}
-          </span>
-          {outline.length ? (
-            <span className="line-clamp-2 text-caption text-muted-foreground break-words">
-              {outline.join(" · ")}
-              {route.stops > outline.length ? " · …" : ""}
-            </span>
-          ) : null}
-        </span>
-      </Button>
-      {edit ? (
-        <>
-          <CardMenu
-            label={STORY_PAGE_EDIT_LABELS.routeMenu(route.title)}
-            slot="route-menu"
-            onRename={() => setRenaming(true)}
-          >
-            {route.isDefault ? null : (
-              <DropdownMenuItem
-                data-explore-edit="make-main"
-                onSelect={() => edit.onMainRoute(route.id)}
-              >
-                <Star aria-hidden="true" />
-                {STORY_PAGE_EDIT_LABELS.makeMain}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
-              data-explore-edit="delete"
-              disabled={route.isDefault}
-              title={
-                route.isDefault
-                  ? STORY_PAGE_EDIT_LABELS.mainCannotGo
-                  : undefined
-              }
-              onSelect={() => setDeleting(true)}
-            >
-              <Trash2 aria-hidden="true" />
-              {STORY_PAGE_EDIT_LABELS.delete}
-            </DropdownMenuItem>
-          </CardMenu>
-          <ConfirmDialog
-            open={deleting}
-            onOpenChange={setDeleting}
-            title={STORY_PAGE_EDIT_LABELS.deleteRouteTitle(route.title)}
-            description={STORY_PAGE_EDIT_LABELS.deleteRouteWhy}
-            confirmLabel={STORY_PAGE_EDIT_LABELS.deleteRoute}
-            tone="destructive"
-            onConfirm={() => {
-              setDeleting(false);
-              edit.onDeleteRoute(route.id);
-            }}
-          />
         </>
       ) : null}
     </Card>
@@ -803,6 +562,46 @@ function PreviewStage({
   );
 }
 
+/**
+ * Study 8 (N4): below `md` the phone stop list stands in for the wide map. Only the one that
+ * shows is drawn; where the viewport cannot be asked (no `matchMedia`) both are, and CSS picks.
+ */
+const WIDE_QUERY = "(min-width: 768px)";
+function askWide(): boolean | null {
+  return typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+    ? null
+    : window.matchMedia(WIDE_QUERY).matches;
+}
+function useWideLayout(): boolean | null {
+  const [wide, setWide] = useState(askWide);
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    )
+      return;
+    const list = window.matchMedia(WIDE_QUERY);
+    const update = () => setWide(list.matches);
+    update();
+    list.addEventListener?.("change", update);
+    return () => list.removeEventListener?.("change", update);
+  }, []);
+  return wide;
+}
+/** Study 8 (N4): true from the frame after the first; the scene film below the fold waits for it. */
+function useAfterFirstFrame(): boolean {
+  const [ready, setReady] = useState(
+    () => typeof requestAnimationFrame !== "function",
+  );
+  useEffect(() => {
+    if (ready) return;
+    const id = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(id);
+  }, [ready]);
+  return ready;
+}
+
 export function ExploreOpening({
   model,
   map,
@@ -821,6 +620,8 @@ export function ExploreOpening({
   edit,
 }: ExploreOpeningProps) {
   const [localTab, setLocalTab] = useState<OpeningTab>("routes");
+  const wide = useWideLayout();
+  const filmReady = useAfterFirstFrame();
   const current = tab ?? localTab;
   const main =
     model.routes.find((route) => route.isDefault) ?? model.routes[0] ?? null;
@@ -828,6 +629,11 @@ export function ExploreOpening({
   const wanted = selectedRoute ?? localRoute;
   const route = model.routes.find((r) => r.id === wanted) ?? main;
   const [pointed, setPointed] = useState<SceneKey | null>(null);
+  // DG-361: the scene picked on the map in Edit (the inspector's).
+  const [picked, setPicked] = useState<SceneKey | null>(null);
+  const pickedColumn = edit
+    ? (map.columns.find((c) => c.key === picked) ?? null)
+    : null;
   const detourTargets = useMemo(
     () =>
       new Set(
@@ -849,6 +655,13 @@ export function ExploreOpening({
     setLocalRoute(routeId);
     onSelectRoute?.(routeId);
   };
+  // DG-361: a route just made (New route, Duplicate) becomes the chosen one, its name open.
+  const made = edit?.renameRoute ?? null;
+  const madeKnown = made !== null && model.routes.some((r) => r.id === made);
+  useEffect(() => {
+    if (made && madeKnown) select(made);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per new route
+  }, [made, madeKnown]);
 
   const order = route?.scenes.map((s) => s.key) ?? [];
   const resume = route ? (resumeAt.get(route.id) ?? null) : null;
@@ -865,10 +678,28 @@ export function ExploreOpening({
     onDetour?.(d, line?.id ?? null);
   };
   const column = (key: SceneKey) => {
+    if (edit) {
+      setPicked((was) => (was === key ? null : key));
+      return;
+    }
     const line = map.routes.find((l) => l.id === route?.id);
     if (line && line.stops.includes(key)) onScene(key, line.id);
     else onScene(key);
   };
+
+  const mapEdit = useMemo<LineMapEdit | undefined>(
+    () =>
+      edit && route
+        ? {
+            canStop: (key) => edit.canStop(key, route.id),
+            onAddStop: edit.onAddStop,
+            onRemoveStop: edit.onRemoveStop,
+            onInsert: (boundary) => edit.onInsert(boundary, route.id),
+            scene: picked,
+          }
+        : undefined,
+    [edit, route, picked],
+  );
 
   const routeCount = map.routes.length;
   const eyebrow = [
@@ -889,6 +720,7 @@ export function ExploreOpening({
           className="grid min-w-0 grid-cols-1 items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]"
         >
           <div className="flex min-w-0 flex-col gap-4">
+            {edit ? <PageEditBar edit={edit} /> : null}
             <span
               data-explore="story-eyebrow"
               className="font-mono text-eyebrow font-semibold text-muted-foreground uppercase"
@@ -909,12 +741,16 @@ export function ExploreOpening({
             {route && !model.empty ? (
               <RouteChooser map={map} selected={route.id} onSelect={select} />
             ) : null}
+            {edit && route ? (
+              <RouteTools route={route} routes={model.routes} edit={edit} />
+            ) : null}
             {/* In Edit the bar's Page / Map switch opens the map (owner 2026-11-19): no Start. */}
             {!edit && route && !model.empty ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button
                   type="button"
                   size="lg"
+                  className="w-full sm:w-auto"
                   data-explore="start"
                   data-state={continuing ? "continue" : "start"}
                   data-route={route.id}
@@ -972,20 +808,46 @@ export function ExploreOpening({
             }
           />
         ) : null}
-        {route && map.columns.length ? (
-          <LineMap
+        {route && map.columns.length && wide !== true ? (
+          <RouteStops
             map={map}
             selected={route.id}
             visited={visited}
             resumeAt={resumeAt}
-            onPreview={setPointed}
-            onColumn={column}
-            onStop={(key, routeId) => onScene(key, routeId)}
+            onStop={(key, routeId) =>
+              edit ? column(key) : onScene(key, routeId)
+            }
             onDetour={detour}
-            onSelectRoute={select}
+            picked={edit ? picked : undefined}
           />
         ) : null}
-        {route ? (
+        {/* The wide route map; below md the vertical stop list above stands in for it. */}
+        {route && map.columns.length && wide !== false ? (
+          <div className="hidden min-w-0 md:block">
+            <LineMap
+              map={map}
+              selected={route.id}
+              visited={visited}
+              resumeAt={resumeAt}
+              onPreview={setPointed}
+              onColumn={column}
+              onStop={(key, routeId) => onScene(key, routeId)}
+              onDetour={detour}
+              onSelectRoute={select}
+              edit={mapEdit}
+            />
+          </div>
+        ) : null}
+        {edit && pickedColumn ? (
+          <SceneInspector
+            column={pickedColumn}
+            map={map}
+            scenes={model.scenes}
+            edit={edit}
+            onClose={() => setPicked(null)}
+          />
+        ) : null}
+        {route && filmReady ? (
           <SceneFilm
             model={model}
             map={map}
@@ -1028,45 +890,6 @@ export function ExploreOpening({
               ) : undefined
             }
           />
-        ) : null}
-        {/* Edit keeps the DG-360 route cards until the edit flow moves onto the map. */}
-        {edit ? (
-          <section
-            aria-label={EXPLORE_LABELS.routes}
-            className="flex flex-col gap-4"
-          >
-            <h2 className="text-subtitle font-semibold">
-              {EXPLORE_LABELS.routes}
-            </h2>
-            <ul
-              aria-label={EXPLORE_LABELS.routes}
-              className="m-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
-            >
-              {model.routes.map((r) => (
-                <li key={r.id} className="min-w-0">
-                  <RouteCard
-                    route={r}
-                    picture={picture}
-                    onOpen={() => onRoute(r.id)}
-                    edit={edit}
-                  />
-                </li>
-              ))}
-              <li className="min-w-0">
-                <AddCard
-                  label={STORY_PAGE_EDIT_LABELS.newRoute}
-                  help={
-                    edit.canAddRoute
-                      ? STORY_PAGE_EDIT_LABELS.newRouteHelp
-                      : STORY_PAGE_EDIT_LABELS.newRouteNeedsScene
-                  }
-                  slot="new-route"
-                  disabled={!edit.canAddRoute}
-                  onAdd={edit.onNewRoute}
-                />
-              </li>
-            </ul>
-          </section>
         ) : null}
       </div>
     </div>

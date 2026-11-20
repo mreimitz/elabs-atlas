@@ -100,7 +100,7 @@ import {
 } from "./document-refresh";
 import { tabChangeStream } from "./tab-change-stream";
 import { openManagedDocument, type OpenedDocument } from "./document-open";
-import { rememberedDocuments } from "./remembered-documents"; // DG-310
+import { rememberedDocuments, withOwnSaves } from "./remembered-documents"; // DG-310
 import { forgetRememberedPages } from "./remembered-pages";
 import { isAbort, isManagedApiError, managedErrorMessage } from "./client";
 import type { DocumentKind, ManagedDocument } from "./guards";
@@ -552,8 +552,11 @@ export function ManagedDocumentPage({
       // The reads start as early as each can (`document-open.ts`). DG-310: a tab shown again
       // takes what its page last showed; the follower reads a newer head in the background.
       // A retry, a move, a restore or "Discard changes" (`attempt`) always reads.
+      // DG-361: the remembered copy predates this editor's own saves (Done after editing).
       const loaded: Loaded =
-        (remembered && attempt === 0 ? remembered : null) ??
+        (remembered && attempt === 0
+          ? withOwnSaves(remembered, managedEditing().store.get())
+          : null) ??
         (await openManagedDocument(managedClient(), id, controller.signal, {
           markdown: isMarkdown,
           ...(storySource ? { source: storySource } : {}),
@@ -654,12 +657,9 @@ export function ManagedDocumentPage({
     () => () => {
       const page = latest.current;
       if (page.kind !== "ready" || page.loaded.document.id !== id) return;
-      const editor = managedEditing().store.get();
       rememberedDocuments.remember(
         subjectId,
-        !page.loaded.published && editor.documentId === id && editor.loaded
-          ? { ...page.loaded, ...editor.loaded }
-          : page.loaded,
+        withOwnSaves(page.loaded, managedEditing().store.get()),
       );
       const shown = diagramStore.get();
       rememberedDocuments.rememberSelection(

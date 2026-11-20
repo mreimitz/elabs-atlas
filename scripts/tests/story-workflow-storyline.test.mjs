@@ -27,7 +27,23 @@ const { createRoot } = await import("react-dom/client");
 const { ThemeProvider } = await import("@elabs-ai/components-tokens");
 const manifest = pilotManifest();
 
-async function render(props) {
+// The page draws only the map that fits the screen (study 8, N4): a desktop by default, or a
+// phone width, answered through `matchMedia` as a browser would.
+const atWidth = (width) => (query) => {
+  const min = /min-width:\s*(\d+)px/.exec(query);
+  return {
+    matches: min ? width >= Number(min[1]) : false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  };
+};
+
+async function render(props, { width = 1280 } = {}) {
+  const matchMedia = window.matchMedia;
+  window.matchMedia = atWidth(width);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -36,11 +52,14 @@ async function render(props) {
       h(ThemeProvider, { storageKey: null }, h(ExploreOpening, props)),
     ),
   );
+  // The scene film below the fold is drawn from the frame after the first (study 8, N4).
+  await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   return {
     host,
     close: async () => {
       await act(async () => root.unmount());
       host.remove();
+      window.matchMedia = matchMedia;
     },
   };
 }
@@ -148,8 +167,30 @@ test("DG-361 story page: route chooser, Start, line map and scene cards on the c
       "For architects · Adds Architecture and Security detail, skips 7 scenes",
     );
     assert.equal(
-      q('[role="radiogroup"]').getAttribute("aria-label"),
+      q('[data-explore="route-chooser"]').getAttribute("role"),
+      "radiogroup",
+    );
+    assert.equal(
+      q('[data-explore="route-chooser"]').getAttribute("aria-label"),
       "Choose a route",
+    );
+    // Phone (below md): the same choice as a segmented control, one segment per route, the
+    // chosen route's summary under it (DG-361 phone layout).
+    const segments = qa('[data-explore="route-segment"]');
+    assert.deepEqual(
+      segments.map((s) => [
+        s.dataset.route,
+        s.closest('[role="radio"]')?.getAttribute("aria-checked"),
+      ]),
+      [
+        ["rt-main", "true"],
+        ["rt-tech", "false"],
+      ],
+    );
+    assert.match(segments[1].textContent, /Technical deep dive/);
+    assert.match(
+      q('[data-explore="route-segment-summary"]').textContent,
+      /^Main route · For business leads · 9 scenes$/,
     );
     // Start reads the chosen route; choosing a route starts nothing.
     const start = q('[data-explore="start"]');
@@ -170,6 +211,8 @@ test("DG-361 story page: route chooser, Start, line map and scene cards on the c
       qa('[data-explore="map-stop"][data-route="rt-tech"]').length,
       4,
     );
+    // A desktop draws the wide map and not the phone's stop list.
+    assert.equal(q('[data-explore="route-stops"]'), null);
     // This route: the main route's scenes in reading order, each opening on that route.
     const cards = qa('[data-explore="scene"]');
     assert.deepEqual(
@@ -214,6 +257,54 @@ test("DG-361 story page: route chooser, Start, line map and scene cards on the c
   } finally {
     await ui.close();
   }
+  // Phone: the chosen route as a vertical line of stops, in the route's own order, each
+  // opening on that route; its detours are rows under the stop they leave from. The wide map
+  // is not drawn at all.
+  ui = await render(props(), { width: 390 });
+  try {
+    const q = (s) => ui.host.querySelector(s);
+    const qa = (s) => [...ui.host.querySelectorAll(s)];
+    assert.equal(q('[data-explore="route-line-map"]'), null);
+    const main = map.routes.find((r) => r.id === "rt-main");
+    const phoneStops = qa(
+      '[data-explore="route-stops"] [data-explore="route-stop"]',
+    );
+    assert.equal(q('[data-explore="route-stops"]').dataset.route, "rt-main");
+    assert.deepEqual(
+      phoneStops.map((b) => b.dataset.scene),
+      [...main.stops],
+    );
+    assert.match(
+      phoneStops[0].getAttribute("aria-label"),
+      new RegExp(`^Main story, stop 1 of ${main.stops.length}: `),
+    );
+    await click(phoneStops[1]);
+    assert.deepEqual(opens.at(-1), [main.stops[1], "rt-main"]);
+    const phoneDetours = qa('[data-explore="route-stop-detour"]');
+    assert.deepEqual(
+      phoneDetours.map((d) => d.dataset.connection),
+      map.detours
+        .filter((d) => main.stops.includes(d.from))
+        .map((d) => d.connection),
+    );
+    assert.ok(phoneDetours.length > 0, "the main route has a detour row");
+    for (const row of phoneDetours) {
+      const detour = map.detours.find(
+        (d) => d.connection === row.dataset.connection,
+      );
+      assert.ok(
+        row
+          .closest("li")
+          .parentElement.closest("li")
+          .querySelector(
+            `[data-explore="route-stop"][data-scene="${detour.from}"]`,
+          ),
+        "a detour row sits under the stop it leaves from",
+      );
+    }
+  } finally {
+    await ui.close();
+  }
   // The technical route chosen: Start, the lanes and the cards follow it.
   selectedRoute = "rt-tech";
   ui = await render(props());
@@ -223,6 +314,12 @@ test("DG-361 story page: route chooser, Start, line map and scene cards on the c
     assert.equal(start.dataset.route, "rt-tech");
     assert.match(start.textContent, /Start Technical deep dive/);
     assert.match(q('[data-explore="story-length"]').textContent, /architects/);
+    assert.equal(
+      q('[data-explore="route-segment"][data-route="rt-tech"]')
+        .closest('[role="radio"]')
+        .getAttribute("aria-checked"),
+      "true",
+    );
     assert.equal(
       q('[data-explore="map-lane"][aria-pressed="true"]').dataset.route,
       "rt-tech",
@@ -236,6 +333,15 @@ test("DG-361 story page: route chooser, Start, line map and scene cards on the c
         (c) => c.dataset.scene,
       ),
       ["s-overview", "s-arch", "s-security", "s-next"],
+    );
+  } finally {
+    await ui.close();
+  }
+  ui = await render(props(), { width: 390 });
+  try {
+    assert.equal(
+      ui.host.querySelector('[data-explore="route-stops"]').dataset.route,
+      "rt-tech",
     );
   } finally {
     await ui.close();
@@ -721,5 +827,197 @@ test("DG-361 the session keeps, per route, where the reader left off; a scene re
   } finally {
     session.dispose();
     stage.remove();
+  }
+});
+
+test("DG-361 reader: the route's rail jumps, Next names its scene, the panel only with an explanation, the ending offers the other routes", async () => {
+  const { ExploreSceneView } = await load(
+    "src/story-player/explore/scene-view.tsx",
+  );
+  // The demo scene without an explanation: its panel is not drawn.
+  const authored = {
+    ...manifest,
+    scenes: manifest.scenes.map((scene) =>
+      scene.id === "s-demo" ? { ...scene, explanation: "" } : scene,
+    ),
+  };
+  const session = createExploreSession({
+    manifest: authored,
+    persist: false,
+    hash: `#story/${authored.story}`,
+    adapterFor: adapter,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const draw = () =>
+    act(async () =>
+      root.render(
+        h(
+          ThemeProvider,
+          { storageKey: null },
+          h(ExploreSceneView, {
+            session,
+            snapshot: session.snapshot(),
+            info: pilotInfo,
+            saveFollowUp: async () => ({ ok: true }),
+          }),
+        ),
+      ),
+    );
+  const q = (s) => host.querySelector(s);
+  const qa = (s) => [...host.querySelectorAll(s)];
+  const click = async (el) => {
+    await act(async () => el.click());
+    await session.idle();
+    await draw();
+  };
+  try {
+    await session.start("rt-main");
+    await draw();
+    // The rail: every scene of the route, the first current, the mark in each stop's name.
+    const stops = qa('[data-explore="rail-stop"]');
+    assert.equal(stops.length, 9);
+    assert.equal(
+      q('[data-explore="rail"]').getAttribute("aria-label"),
+      "Your place on this route",
+    );
+    assert.equal(stops[0].getAttribute("aria-current"), "step");
+    assert.equal(stops[0].tabIndex, 0);
+    assert.equal(stops.filter((s) => s.tabIndex === 0).length, 1);
+    assert.match(
+      stops[6].getAttribute("aria-label"),
+      /^Go to stop 7 of 9: Content unavailable, not visited$/,
+    );
+    // Title and position in the top bar; the explanation in its panel.
+    assert.equal(
+      q('[data-explore="scene-title"]').textContent,
+      "Why decisions wait for data",
+    );
+    assert.equal(
+      q('[data-explore="route-position"]').textContent,
+      "1 of 9 on this route",
+    );
+    assert.ok(q('[data-explore="panel"] [data-explore="explanation"]'));
+    // Next names the next scene.
+    const next = q('[data-story-control="continue"]');
+    assert.equal(next.getAttribute("aria-label"), "Next: Platform overview");
+    // A click on the rail jumps there; the earlier stops read as visited.
+    await click(stops[4]);
+    assert.equal(session.snapshot().state.node, "s-demo");
+    const after = qa('[data-explore="rail-stop"]');
+    assert.equal(after[4].dataset.mark, "current");
+    assert.equal(after[0].dataset.mark, "visited");
+    assert.match(after[0].getAttribute("aria-label"), /, visited$/);
+    assert.equal(after[1].dataset.mark, "not-visited");
+    // No explanation: no panel; the stage has the width.
+    assert.equal(q('[data-explore="panel"]'), null);
+    assert.equal(
+      q('[data-explore="route-position"]').textContent,
+      "5 of 9 on this route",
+    );
+    // The route's end: the ending lists the other route and what of it was not seen.
+    await act(async () => session.jump("s-next"));
+    await session.idle();
+    await draw();
+    const ending = q('[data-slot="explore-ending"]');
+    assert.ok(ending, "the ending at the route's last scene");
+    const other = ending.querySelector(
+      '[data-explore="other-route"][data-route="rt-tech"]',
+    );
+    assert.ok(other);
+    assert.equal(
+      other.querySelector('[data-explore="other-route-unseen"]').textContent,
+      // The jump from the first stop to the fifth passed Platform overview by.
+      "3 scenes you have not seen: Platform overview, Architecture and Security detail",
+    );
+    const start = other.querySelector('[data-explore="other-route-start"]');
+    assert.equal(start.dataset.action, "start");
+    assert.equal(start.getAttribute("aria-label"), "Start Technical deep dive");
+    await click(start);
+    assert.equal(session.snapshot().state.route, "rt-tech");
+    assert.equal(session.snapshot().state.node, "s-overview");
+    assert.equal(qa('[data-explore="rail-stop"]').length, 4);
+    // A scene opened on its own: Back to story only; no rail, no controls, no ending.
+    await act(async () => session.enterAlone("s-appendix"));
+    await session.idle();
+    await draw();
+    assert.ok(q('[data-explore="back-to-story"]'));
+    assert.equal(q('[data-explore="rail"]'), null);
+    assert.equal(q('[data-explore="route-position"]'), null);
+    assert.equal(q('[data-story-control="continue"]'), null);
+    assert.equal(q('[data-slot="explore-ending"]'), null);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    session.dispose();
+  }
+});
+
+test("DG-361 reader: on a detour, Return and Continue route name where they lead; the rail keeps the stop it left from", async () => {
+  const { ExploreSceneView } = await load(
+    "src/story-player/explore/scene-view.tsx",
+  );
+  const session = createExploreSession({
+    manifest,
+    persist: false,
+    hash: `#story/${manifest.story}`,
+    adapterFor: adapter,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const draw = () =>
+    act(async () =>
+      root.render(
+        h(
+          ThemeProvider,
+          { storageKey: null },
+          h(ExploreSceneView, {
+            session,
+            snapshot: session.snapshot(),
+            info: pilotInfo,
+          }),
+        ),
+      ),
+    );
+  const q = (s) => host.querySelector(s);
+  // A wide screen: the strip shows Return and Continue route side by side (a phone keeps
+  // Continue route behind More).
+  const matchMedia = window.matchMedia;
+  window.matchMedia = (query) => ({
+    matches: true,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  try {
+    await session.enterBranch("s-overview", "cn-engine", "rt-main");
+    await draw();
+    assert.equal(session.snapshot().state.node, "s-engine");
+    const rail = [...host.querySelectorAll('[data-explore="rail-stop"]')];
+    assert.equal(rail[1].dataset.mark, "current");
+    assert.equal(rail[1].dataset.scene, "s-overview");
+    assert.equal(
+      q('[data-explore="route-position"]').textContent,
+      "Optional detail · Detour from Platform overview",
+    );
+    const labels = [...host.querySelectorAll("[data-story-control]")].map(
+      (el) => el.getAttribute("aria-label"),
+    );
+    assert.ok(
+      labels.includes("Return to Platform overview"),
+      labels.join(" | "),
+    );
+    assert.ok(
+      labels.includes("Continue route: Why governance"),
+      labels.join(" | "),
+    );
+    assert.ok(!labels.includes("Continue main story"));
+  } finally {
+    window.matchMedia = matchMedia;
+    await act(async () => root.unmount());
+    host.remove();
+    session.dispose();
   }
 });

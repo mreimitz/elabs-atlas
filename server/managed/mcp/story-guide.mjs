@@ -278,6 +278,8 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
   setDefaultRoute: "route. Exactly one route is the default.",
   renameRoute:
     "route, title (one line). Renames a route; its id and stops stay. A slides-only story's implicit route becomes the explicit default route with that title.",
+  setRouteAudience:
+    "route, audience (one line, or null to remove it). Says who a route is for; its id, title and stops stay. Refused for a slides-only story's implicit route.",
   deleteRoute:
     "route. Deletes a route; its scenes, connections and layout stay (a scene no route reaches is the warning L-405). Refused for the default route: make another route the default first.",
   markStopOptional: "route, stop. A presenter may skip it.",
@@ -405,7 +407,7 @@ export const STORY_GUIDE = Object.freeze({
   }),
   routes: Object.freeze({
     summary:
-      "A route is {id, title, audience?, stops, optional?}: the ids a presenter visits in order. Exactly one route is the default (default: true); a new story starts with a route titled Main as its default. optional lists stops a presenter may skip and must be a subset of stops. A source without an envelope is a slides-only story with one implicit route of its visible slides. Make routes with createRoute and addStop, removeStop, moveStop, markStopOptional, markStopEssential and setDefaultRoute; rename one with renameRoute and delete one with deleteRoute (its scenes stay; the default route cannot be deleted). A scene no route reaches is the warning L-405.",
+      "A route is {id, title, audience?, stops, optional?}: the ids a presenter visits in order. Exactly one route is the default (default: true); a new story starts with a route titled Main as its default. optional lists stops a presenter may skip and must be a subset of stops. A source without an envelope is a slides-only story with one implicit route of its visible slides. Make routes with createRoute and addStop, removeStop, moveStop, markStopOptional, markStopEssential and setDefaultRoute; rename one with renameRoute, say who it is for with setRouteAudience and delete one with deleteRoute (its scenes stay; the default route cannot be deleted). A scene no route reaches is the warning L-405.",
   }),
   operations: STORY_GUIDE_OPERATIONS,
   operationsExample: Object.freeze({

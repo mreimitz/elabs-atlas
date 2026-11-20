@@ -114,6 +114,16 @@ async function press(page, slot) {
   await control(page, slot).click();
   await idle(page);
 }
+/** Choose a route on the story page (desktop: its radio) and start reading it. */
+async function startRoute(page, routeId) {
+  await page
+    .locator(
+      `[data-explore='route-choice'][data-route='${routeId}'] [role='radio']`,
+    )
+    .click();
+  await page.locator(`[data-explore='start'][data-route='${routeId}']`).click();
+  await idle(page);
+}
 const shot = (page, name) => page.screenshot({ path: `${out}${name}.png` });
 
 async function noHorizontalScroll(page, what) {
@@ -143,33 +153,58 @@ async function test(name, fn) {
   }
 }
 
-// 1. Opening and the empty state.
-await test("opening: title, promise, audience, about N min, route and section entrances", async () => {
+// 1. The story page (DG-361) and the empty state.
+await test("opening: title, promise, audience, scene counts, route choices and the section stop", async () => {
   const { page, context, errors } = await open();
   assert.equal((await view(page)).view, "opening");
   assert.equal(
-    await page.locator("[data-explore='title']").textContent(),
+    await page.locator("[data-slot='story-header'] h1").textContent(),
     "From data to decisions",
   );
   assert.match(
     await page.locator("[data-explore='promise']").textContent(),
     /In ten minutes/,
   );
+  // Scene counts, not minutes (owner 2026-11-19).
   assert.equal(
-    await page.locator("[data-explore='audience']").textContent(),
-    "For business leads",
+    await page.locator("[data-explore='story-eyebrow']").textContent(),
+    "Story · 2 routes · 14 scenes",
+  );
+  // The chosen route's audience, beside Start and on its choice.
+  assert.equal(
+    await page.locator("[data-explore='story-length']").textContent(),
+    "9 scenes · for business leads",
+  );
+  assert.match(
+    await page
+      .locator("[data-explore='route-choice'][data-route='rt-main']")
+      .innerText(),
+    /For business leads/,
   );
   assert.deepEqual(
     await page
-      .locator("[data-explore='route']")
+      .locator("[data-explore='route-choice']")
       .evaluateAll((els) => els.map((e) => e.dataset.route)),
     ["rt-main", "rt-tech"],
   );
-  assert.deepEqual(
+  assert.equal(
     await page
-      .locator("[data-explore='section'] [data-explore-title]")
-      .evaluateAll((els) => els.map((e) => e.textContent)),
-    ["Governance essentials"],
+      .locator(
+        "[data-explore='route-choice'][data-route='rt-main'] [role='radio']",
+      )
+      .getAttribute("aria-checked"),
+    "true",
+  );
+  assert.equal(
+    await page.locator("[data-explore='start']").textContent(),
+    "Start Main story",
+  );
+  // The linked section is one stop on the map, named with its scene count.
+  assert.match(
+    await page
+      .locator("[data-explore='map-column'][data-scene='in-gov']")
+      .innerText(),
+    /Governance essentials[\s\S]*2 scenes/,
   );
   assert.equal(
     await page.locator("[data-explore='open-in-studio']").count(),
@@ -193,10 +228,10 @@ await test("opening: title, promise, audience, about N min, route and section en
   await empty.context.close();
 });
 
-// Rescore 1, fix 6: the opening shows the story's opening scene beside its title, and every
-// route and section is one card (a 16:9 picture of its first scene, title, facts, an action row),
-// in light and dark, on desktop and phone; a plain card names the scene when no picture comes.
-await test("opening anatomy (rescore fix 6): a cover beside the title, one picture card per route and section", async () => {
+// The story page's anatomy (DG-361; was rescore fix 6's opening cards): a 16:9 cover of the
+// route's first scene beside the title (below Start on a phone), the route choices, and one
+// bordered picture card per scene of the chosen route, in light and dark, desktop and phone.
+await test("opening anatomy: a cover beside the title, route choices, one picture card per scene on the route", async () => {
   for (const theme of ["light", "dark"])
     for (const width of [1280, 390]) {
       const at = `${theme} ${width}`;
@@ -205,126 +240,89 @@ await test("opening anatomy (rescore fix 6): a cover beside the title, one pictu
         height: width === 390 ? 844 : 800,
         theme,
       });
+      await page.locator("[data-explore='scene']").first().waitFor();
       const m = await page.evaluate(() => {
         const box = (el) => {
           if (!el) return null;
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, w: r.width, h: r.height };
         };
-        // A band's designed face (rescore 2, fix 4): a glyph chip on a primary tint, the title
-        // at subtitle size or larger, laid out from the start edge, over the band's ground.
-        const face = (band) => {
-          const card = band?.querySelector(
-            "[data-slot='explore-picture-card']",
-          );
-          if (!card) return null;
-          const glyph = card.querySelector(
-            "[data-slot='explore-picture-glyph']",
-          );
-          const title = card.querySelector(
-            "[data-slot='explore-picture-title']",
-          );
-          const g = glyph && glyph.getBoundingClientRect();
-          return {
-            glyph: Boolean(g && g.width >= 24 && g.height >= 24),
-            tint:
-              glyph &&
-              getComputedStyle(glyph).backgroundColor !==
-                getComputedStyle(card).backgroundColor,
-            titlePx: title ? parseFloat(getComputedStyle(title).fontSize) : 0,
-            start: getComputedStyle(card).alignItems === "flex-start",
-          };
-        };
-        const title = document.querySelector("[data-explore='title']");
-        const cover = document.querySelector("[data-explore='cover']");
-        const cards = [
-          ...document.querySelectorAll(
-            "[data-explore='route'], [data-explore='section']",
-          ),
-        ].map((card) => {
-          const band = card.querySelector("[data-slot='explore-picture']");
-          const style = getComputedStyle(card);
-          const outline = band?.querySelector(
-            "[data-slot='explore-route-outline']",
-          );
-          return {
-            kind: card.dataset.explore,
-            box: box(card),
-            band: box(band),
-            face: face(band),
-            outline: outline
-              ? [
-                  ...outline.querySelectorAll(
-                    "[data-slot='explore-route-outline-stop']",
-                  ),
-                ].map((li) => li.textContent.trim())
-              : null,
-            plain: (
-              outline ??
-              band?.querySelector("[data-slot='explore-picture-title']")
-            )?.textContent.trim(),
-            title: card.querySelector("[data-explore-title]")?.textContent,
-            facts: card.querySelector("[data-explore-facts]")?.textContent,
-            action: card.querySelector("[data-explore-action]")?.textContent,
-            border: parseFloat(style.borderTopWidth),
-            surface: style.backgroundColor,
-          };
-        });
+        const shown = (el) => Boolean(el && el.getBoundingClientRect().width);
+        const cover = document.querySelector("[data-slot='explore-cover']");
         return {
-          title: box(title),
+          title: box(document.querySelector("[data-slot='story-header'] h1")),
+          start: box(document.querySelector("[data-explore='start']")),
           cover: box(cover),
-          coverBand: box(cover?.querySelector("[data-slot='explore-picture']")),
-          coverLabel: cover?.getAttribute("aria-label"),
-          coverPlain: cover
-            ?.querySelector("[data-slot='explore-picture-title']")
+          coverScene: cover?.dataset.scene,
+          coverStage: cover?.dataset.stage,
+          coverBand: box(
+            cover?.querySelector("[data-slot='explore-scene-preview']"),
+          ),
+          caption: cover
+            ?.querySelector("[data-explore='stage-caption']")
             ?.textContent.trim(),
-          coverFace: face(
-            cover?.querySelector("[data-slot='explore-picture']"),
-          ),
-          routeList: box(
-            document.querySelector("[aria-labelledby='explore-routes'] ul"),
-          ),
+          choices: [
+            ...document.querySelectorAll("[data-explore='route-choice']"),
+          ]
+            .filter(shown)
+            .map((e) => e.dataset.route),
+          segments: [
+            ...document.querySelectorAll("[data-explore='route-segment']"),
+          ]
+            .filter(shown)
+            .map((e) => e.dataset.route),
           page: getComputedStyle(document.body).backgroundColor,
-          cards,
+          cards: [
+            ...document.querySelectorAll("[data-slot='storyline-scene']"),
+          ].map((card) => {
+            const style = getComputedStyle(card);
+            return {
+              scene: card.dataset.scene,
+              box: box(card),
+              band: box(
+                card.querySelector("[data-slot='explore-scene-preview']"),
+              ),
+              text: card.innerText,
+              border: parseFloat(style.borderTopWidth),
+              surface: style.backgroundColor,
+            };
+          }),
         };
       });
-      assert.ok(m.cover, `${at}: the opening shows a cover`);
-      assert.equal(m.coverLabel, "Opening scene: Why decisions wait for data");
-      assert.equal(
-        m.coverPlain,
-        "Why decisions wait for data",
-        `${at}: cover card`,
+      assert.ok(m.cover, `${at}: the page shows a cover`);
+      assert.equal(m.coverScene, "s-open", `${at}: cover scene`);
+      assert.equal(m.coverStage, "cover", `${at}: cover stage`);
+      assert.match(
+        m.caption,
+        /^01 \/ 09.*Why decisions wait for data.*Story cover$/,
+        `${at}: cover caption`,
       );
       assert.ok(
         Math.abs(m.coverBand.w / m.coverBand.h - 16 / 9) < 0.02,
         `${at}: the cover is 16:9`,
       );
-      assert.deepEqual(
-        m.coverFace,
-        { glyph: true, tint: true, titlePx: m.coverFace.titlePx, start: true },
-        `${at}: the cover's face without a picture is designed`,
-      );
-      assert.ok(m.coverFace.titlePx >= 20, `${at}: cover face title size`);
-      if (width === 1280)
+      if (width === 1280) {
         assert.ok(
           m.cover.x >= m.title.x + m.title.w - 1 && m.cover.w >= 400,
           `${at}: the cover sits beside the title`,
         );
-      else
+        assert.deepEqual(m.choices, ["rt-main", "rt-tech"], `${at}: choices`);
+        assert.deepEqual(m.segments, [], `${at}: no phone segments`);
+      } else {
         assert.ok(
-          m.cover.y + m.cover.h <= m.title.y + 1 && m.cover.w >= 340,
-          `${at}: the cover sits above the title`,
+          m.cover.y >= m.start.y + m.start.h - 1 && m.cover.w >= 340,
+          `${at}: the cover sits below Start`,
         );
+        assert.deepEqual(m.segments, ["rt-main", "rt-tech"], `${at}: segments`);
+        assert.deepEqual(m.choices, [], `${at}: no desktop list`);
+      }
       assert.deepEqual(
-        m.cards.map((c) => [c.kind, c.title]),
-        [
-          ["route", "Main story"],
-          ["route", "Technical deep dive"],
-          ["section", "Governance essentials"],
-        ],
+        m.cards.map((c) => c.scene),
+        MAIN_ORDER,
+        `${at}: one card per scene of the main route, in order`,
       );
-      for (const c of m.cards) {
-        const what = `${at} ${c.title}`;
+      for (const [index, c] of m.cards.entries()) {
+        const what = `${at} ${c.scene}`;
         assert.ok(
           Math.abs(c.band.w / c.band.h - 16 / 9) < 0.02,
           `${what}: a 16:9 picture band`,
@@ -332,89 +330,64 @@ await test("opening anatomy (rescore fix 6): a cover beside the title, one pictu
         assert.ok(c.band.w >= c.box.w - 2, `${what}: the band fills the card`);
         assert.ok(c.border > 0, `${what}: a bordered card`);
         assert.notEqual(c.surface, m.page, `${what}: a card surface`);
-        assert.ok(c.plain, `${what}: the plain card names its scene`);
-        if (!c.outline) {
-          assert.ok(
-            c.face.glyph && c.face.tint && c.face.start,
-            `${what}: a designed face (glyph chip, start-aligned)`,
-          );
-          assert.ok(c.face.titlePx >= 16, `${what}: face title size`);
-        }
-        assert.match(c.facts, /\d+ scenes/, `${what}: facts`);
-        assert.ok(c.action, `${what}: an action row`);
+        assert.match(
+          c.text,
+          new RegExp(`${String(index + 1).padStart(2, "0")} · `),
+          `${what}: its number and kind`,
+        );
       }
-      // Rescore 2, fix 3: the cover shows the main route's first scene, so the main route's
-      // card shows its outline (its first three scenes, numbered), not that scene again.
-      assert.equal(m.cards[0].outline?.length, 3, `${at}: main route outline`);
-      assert.match(m.cards[0].outline[0], /^1Why decisions wait for data$/);
-      assert.equal(
-        m.cards[1].outline,
-        null,
-        `${at}: other routes show a scene`,
-      );
-      assert.equal(m.cards[2].outline, null);
-      assert.match(m.cards[0].facts, /about 10 min/);
-      assert.match(m.cards[2].plain, /Why governance/);
       if (width === 390)
         assert.ok(
-          m.cards.every((c) => Math.abs(c.box.w - m.cards[0].box.w) < 1),
+          m.cards.every((c) => Math.abs(c.box.w - m.cards[0].box.w) < 1) &&
+            m.cards[1].box.y > m.cards[0].box.y,
           `${at}: one card per row`,
         );
-      else {
+      else
         assert.ok(
           m.cards[1].box.y === m.cards[0].box.y,
           `${at}: cards share a row`,
         );
-        // Rescore 2 (note): two routes fill their row, no empty third column beside them.
-        assert.ok(
-          Math.abs(
-            m.cards[1].box.x +
-              m.cards[1].box.w -
-              (m.routeList.x + m.routeList.w),
-          ) < 1,
-          `${at}: the routes fill their row`,
-        );
-      }
       await noHorizontalScroll(page, at);
       await shot(page, `opening-${width}-${theme}`);
       assert.deepEqual(errors, []);
       await context.close();
     }
-  // With a picture source (hosted: the thumbnail service) the picture fills each band.
+  // With a picture source (hosted: the thumbnail service) the picture fills the cover and each
+  // card it is drawn in (cards load their picture when they near the viewport).
   const { page, context, errors } = await open({ query: "picture=1" });
+  await page.locator("[data-explore='scene']").first().scrollIntoViewIfNeeded();
+  await page
+    .locator("[data-explore='scene'] img[data-harness-picture]")
+    .first()
+    .waitFor();
+  await idle(page);
   const pictures = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll(
-        "[data-slot='explore-picture'] img[data-harness-picture]",
-      ),
-    ].map((img) => {
-      // The band's inside (a card's band carries a bottom border).
-      const holder = img.closest("[data-slot='explore-picture']");
-      const band = { width: holder.clientWidth, height: holder.clientHeight };
+    [...document.querySelectorAll("img[data-harness-picture]")].map((img) => {
+      const holder = img.closest("[data-slot='explore-scene-preview']");
       const r = img.getBoundingClientRect();
+      const h = holder.getBoundingClientRect();
       return [
+        img.closest("[data-slot='explore-cover']")
+          ? "cover"
+          : img.closest("[data-slot='storyline-scene']").dataset.scene,
         img.dataset.harnessPicture,
-        Math.abs(r.width - band.width) < 1 &&
-          Math.abs(r.height - band.height) < 1,
+        Math.abs(r.width - h.width) < 2 && Math.abs(r.height - h.height) < 2,
       ];
     }),
   );
-  // Each picture once (rescore 2, fix 3): the cover's, then one per entrance but the main
-  // route's, whose first scene the cover already shows.
   assert.deepEqual(
-    pictures,
-    [
-      ["s-open", true],
-      ["s-overview", true],
-      ["in-gov/s-why", true],
-    ],
+    pictures[0],
+    ["cover", "s-open", true],
     JSON.stringify(pictures),
   );
-  assert.equal(
-    new Set(pictures.map(([key]) => key)).size,
-    pictures.length,
-    "no scene picture shows twice",
+  assert.ok(
+    pictures.length >= 2,
+    `cards draw pictures: ${JSON.stringify(pictures)}`,
   );
+  for (const [where, key, fills] of pictures.slice(1)) {
+    assert.equal(where, key, `card ${where} shows its own scene`);
+    assert.ok(fills, `card ${where}: the picture fills its band`);
+  }
   await shot(page, "opening-1280-light-picture");
   assert.deepEqual(errors, []);
   await context.close();
@@ -522,8 +495,7 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
 
 await test("ending: the second named route ends with its own takeaway; a detail branch offers Return to its origin", async () => {
   const { page, context } = await open();
-  await page.locator("[data-explore='route'][data-route='rt-tech']").click();
-  await idle(page);
+  await startRoute(page, "rt-tech");
   for (
     let n = 0;
     n < 6 && !(await page.locator("[data-slot='explore-ending']").count());
@@ -545,8 +517,7 @@ await test("ending: the second named route ends with its own takeaway; a detail 
   // A detail branch: no ending; Return names its origin.
   await page.locator("[data-explore='back-to-opening']").click();
   await idle(page);
-  await page.locator("[data-explore='start']").click();
-  await idle(page);
+  await startRoute(page, "rt-main");
   await press(page, "continue");
   await control(page, "explore").click();
   await page.getByRole("menuitem", { name: "How the engine works" }).click();
@@ -560,7 +531,8 @@ await test("ending: the second named route ends with its own takeaway; a detail 
   );
   assert.equal(
     await page.locator("[data-explore='route-position']").textContent(),
-    "Optional detail",
+    // DG-361: off the route the position names the stop the detour left from.
+    "Optional detail · Detour from Platform overview",
   );
   await context.close();
 });
@@ -663,8 +635,7 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
     await page.evaluate(() => window.exploreHarness.manifestHasNotes()),
     false,
   );
-  await page.locator("[data-explore='route'][data-route='rt-tech']").click();
-  await idle(page);
+  await startRoute(page, "rt-tech");
   assert.equal(
     await page.locator("[data-explore='explanation']").textContent(),
     "Sources feed one engine; apps read from it. Two optional detours explain the parts.",
@@ -971,9 +942,14 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
         )
         .click(),
     );
+    // A desktop draws the wide map (its chosen lane); a phone only the chosen route's stop list.
     assert.equal(
       await page
-        .locator("[data-explore='map-lane'][aria-pressed='true']")
+        .locator(
+          label === "desktop"
+            ? "[data-explore='map-lane'][aria-pressed='true']"
+            : "[data-explore='route-stops']",
+        )
         .getAttribute("data-route"),
       "technical",
       "the page follows the chosen route",
@@ -1047,10 +1023,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
       less(routeSwitch) <= 45,
       `${label} route switch ${routeSwitch} ms`,
     );
-    assert.ok(
-      less(routeStart) <= 45,
-      `${label} route start ${routeStart} ms`,
-    );
+    assert.ok(less(routeStart) <= 45, `${label} route start ${routeStart} ms`);
     assert.ok(
       less(Math.max(...switches)) <= 45,
       `${label} scene switch ${switches}`,

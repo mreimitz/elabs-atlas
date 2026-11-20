@@ -126,7 +126,7 @@ test("the guide names every dispatched operation and none outside them", () => {
     Object.keys(STORY_GUIDE.operations).sort(),
     [...DISPATCHED_OPERATIONS].sort(),
   );
-  assert.equal(DISPATCHED_OPERATIONS.length, 46);
+  assert.equal(DISPATCHED_OPERATIONS.length, 47);
   for (const op of DISPATCHED_OPERATIONS) assert.ok(guideText.includes(op), op);
   for (const { op } of STORY_GUIDE_OPERATIONS_EXAMPLE)
     assert.ok(DISPATCHED_OPERATIONS.includes(op), op);

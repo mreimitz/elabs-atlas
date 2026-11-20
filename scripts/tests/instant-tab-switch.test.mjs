@@ -19,7 +19,7 @@ globalThis.window = {
   addEventListener() {},
   matchMedia: () => ({ matches: false }),
 };
-const { createDocumentMemory } = await load(
+const { createDocumentMemory, withOwnSaves } = await load(
   "src/managed/remembered-documents.ts",
 );
 const { managedPath } = await load("src/state/managed-path.ts");
@@ -139,4 +139,28 @@ test("selecting another tab disarms the previous one, and the oldest camera goes
   cameras.leave("technical", { path: "c.yaml" }, at(3));
   cameras.arm("a.yaml");
   assert.equal(cameras.arrive("technical", { path: "a.yaml" }), null);
+});
+
+// DG-361: Done after editing a story re-read the page from memory, which still held the head it
+// opened with; the reader then refused the newer head as "This story changed since you opened it".
+test("a remembered document carries the editor's own saves, never onto a publication", () => {
+  const kept = opened(A);
+  const saved = {
+    document: { id: A, title: "Renamed" },
+    etag: '"saved"',
+    head: { id: "head-saved", yaml: "title: Renamed" },
+  };
+  const shown = withOwnSaves(kept, { documentId: A, loaded: saved });
+  assert.equal(shown.head.id, "head-saved");
+  assert.equal(shown.etag, '"saved"');
+  assert.equal(shown.document.title, "Renamed");
+  assert.equal(shown.components, kept.components);
+  // Another document's editor, no editor, and a publication keep what was remembered.
+  assert.equal(withOwnSaves(kept, { documentId: B, loaded: saved }), kept);
+  assert.equal(withOwnSaves(kept, { documentId: A, loaded: null }), kept);
+  const publication = opened(A, { published: { id: "pub" } });
+  assert.equal(
+    withOwnSaves(publication, { documentId: A, loaded: saved }),
+    publication,
+  );
 });

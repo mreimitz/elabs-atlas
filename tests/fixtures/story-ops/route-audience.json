@@ -1,0 +1,23 @@
+{
+  "description": "DG-361: a route's audience changed (quoted when it needs it), another route's audience removed; ids, titles and stops keep their bytes.",
+  "before": "tests/fixtures/stories/minimal-mixed.md",
+  "operations": [
+    {
+      "op": "setRouteAudience",
+      "route": "rt-tech",
+      "audience": "Architects: platform and security"
+    },
+    {
+      "op": "setRouteAudience",
+      "route": "rt-exec",
+      "audience": null
+    }
+  ],
+  "after": "tests/fixtures/story-ops/route-audience.after.md",
+  "previews": [
+    "Route \"Technical\" (rt-tech): the audience changes from \"Architects\" to \"Architects: platform and security\".",
+    "Route \"Executive\" (rt-exec): the audience changes from \"Executives\" to no audience."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op"
+}

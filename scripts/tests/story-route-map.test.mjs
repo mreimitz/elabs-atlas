@@ -21,8 +21,11 @@ const load = async (path) =>
 const { mergeRouteOrder, storyWideMove } = await load(
   "src/story-player/explore/route-order.ts",
 );
-const { routeMapModel, routeSummary, routeMark } = await load(
+const { routeMapModel, routeSummary, routeMark, detourTargets } = await load(
   "src/story-player/explore/route-map-model.ts",
+);
+const { openingModel } = await load(
+  "src/story-player/explore/explore-model.ts",
 );
 const { pilotManifest, pilotInfo, revokedPilot, stressManifest } = await load(
   "tests/story-player/explore-harness/pilot.ts",
@@ -209,6 +212,33 @@ test("detours are the Explore connections, stacked when they overlap; Go to is n
   assert.equal(map.detourRows, Math.max(...map.detours.map((d) => d.row)) + 1);
   // The appendix is reached only by Go to: listed, not drawn.
   assert.deepEqual(map.unplaced, ["s-appendix"]);
+});
+
+test("Add detour offers the route columns, then the scenes no route stops at", () => {
+  const manifest = pilotManifest();
+  const map = routeMapModel(manifest);
+  const { scenes } = openingModel(manifest);
+  const targets = detourTargets(map, scenes, "s-demo");
+  const keys = targets.map((t) => t.key);
+  // Off the routes: the engine (only a detour reaches it) and the appendix (only Go to).
+  const off = targets.filter((t) => t.index === null).map((t) => t.key);
+  assert.ok(off.includes("s-engine"), keys.join(","));
+  assert.ok(off.includes("s-appendix"), keys.join(","));
+  // Columns come first, in map order, then the off-route scenes.
+  const firstOff = targets.findIndex((t) => t.index === null);
+  assert.ok(targets.slice(0, firstOff).every((t) => t.index !== null));
+  assert.ok(targets.slice(firstOff).every((t) => t.index === null));
+  // Never the scene itself, a locked scene or a scene inside a linked section.
+  assert.ok(!keys.includes("s-demo"));
+  assert.ok(!keys.some((k) => k.includes("/")));
+  for (const key of ["s-locked", "s-gone"]) assert.ok(!keys.includes(key));
+  // A scene the overview already has a detour to is not offered again.
+  const fromOverview = detourTargets(map, scenes, "s-overview").map(
+    (t) => t.key,
+  );
+  assert.ok(!fromOverview.includes("s-arch"));
+  assert.ok(!fromOverview.includes("s-engine"));
+  assert.ok(fromOverview.includes("s-appendix"));
 });
 
 test("a restricted scene has no title, no type and no picture anywhere on the map", () => {

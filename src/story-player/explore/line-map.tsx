@@ -14,6 +14,9 @@
  * - About 40 scenes: each column keeps at least 32 px, the map scrolls sideways with the route
  *   labels held at the left, and below 72 px a column shows its number only (the title stays in
  *   the stop's name and the preview).
+ * - Edit (`edit`, the story page's Edit surface): the chosen route's empty places carry a dashed
+ *   "add stop" circle, clicking one of its stops takes it off (a route's only stop stays), and a
+ *   "+" between two column heads adds a new scene there. Same roving focus, one tab stop.
  */
 import {
   useEffect,
@@ -23,7 +26,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
-import { CornerDownRight, Lock, RotateCcw } from "lucide-react";
+import { CornerDownRight, Lock, Plus, RotateCcw, X } from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS } from "./explore-model";
 import {
@@ -54,11 +57,41 @@ export interface LineMapProps {
   onStop(key: SceneKey, routeId: string): void;
   onDetour(detour: Detour): void;
   onSelectRoute(routeId: string): void;
+  readonly edit?: LineMapEdit;
 }
 
 interface Item {
   readonly id: string;
   readonly col: number;
+}
+
+export const LINE_MAP_EDIT_LABELS = {
+  help: "Click an empty circle on the chosen route to add that scene as a stop, a stop to take it off, and + between two scenes to add a new one there.",
+  addStop: (scene: string, route: string) => `Add ${scene} to ${route}`,
+  removeStop: (scene: string, route: string) => `Remove ${scene} from ${route}`,
+  onlyStop: "the route's only stop, it stays",
+  insertAt: (before: string | null, after: string | null) =>
+    before && after
+      ? `Add a scene between ${before} and ${after}`
+      : after
+        ? `Add a scene before ${after}`
+        : before
+          ? `Add a scene after ${before}`
+          : "Add a scene",
+  legendAdd: "Add stop",
+} as const;
+
+/** The story page's edits on the map. */
+export interface LineMapEdit {
+  /** Whether the chosen route may take this column as a stop. */
+  canStop(key: SceneKey): boolean;
+  /** Add the column at `column` to `routeId`, at its place in the story order. */
+  onAddStop(key: SceneKey, routeId: string, column: number): void;
+  onRemoveStop(key: SceneKey, routeId: string): void;
+  /** "+" at a boundary: 0 is before the first column, `n` after the last. */
+  onInsert(boundary: number): void;
+  /** The scene the inspector shows, marked on its column head. */
+  readonly scene: SceneKey | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -79,6 +112,7 @@ export function LineMap({
   onStop,
   onDetour,
   onSelectRoute,
+  edit,
 }: LineMapProps) {
   const n = map.columns.length;
   const track = useRef<HTMLDivElement>(null);
@@ -101,10 +135,20 @@ export function LineMap({
       id: `h:${c.index}`,
       col: c.index,
     }));
+    const gaps = edit
+      ? Array.from({ length: map.columns.length + 1 }, (_, b) => ({
+          id: `g:${b}`,
+          col: b - 0.5,
+        }))
+      : [];
     const lines = map.routes.map((line, r) => [
       { id: `l:${r}`, col: -1 },
       ...line.cells.flatMap((cell, col) =>
-        cell.kind === "stop" ? [{ id: `s:${r}:${col}`, col }] : [],
+        cell.kind === "stop"
+          ? [{ id: `s:${r}:${col}`, col }]
+          : edit && line.id === selected && edit.canStop(map.columns[col]!.key)
+            ? [{ id: `a:${r}:${col}`, col }]
+            : [],
       ),
     ]);
     const detours = Array.from({ length: map.detourRows }, (_, row) =>
@@ -114,8 +158,8 @@ export function LineMap({
         .sort((x, y) => x.d.fromColumn - y.d.fromColumn)
         .map(({ d, j }) => ({ id: `d:${j}`, col: d.fromColumn })),
     );
-    return [heads, ...lines, ...detours].filter((row) => row.length);
-  }, [map]);
+    return [heads, gaps, ...lines, ...detours].filter((row) => row.length);
+  }, [map, edit, selected]);
 
   const selectedIndex = Math.max(
     0,
@@ -224,7 +268,7 @@ export function LineMap({
             id="route-line-map-help"
             className="text-caption text-muted-foreground"
           >
-            {ROUTE_PAGE_LABELS.mapHelp}
+            {edit ? LINE_MAP_EDIT_LABELS.help : ROUTE_PAGE_LABELS.mapHelp}
           </p>
         </div>
         <ul
@@ -252,6 +296,15 @@ export function LineMap({
             />
             {ROUTE_PAGE_LABELS.legendDetour}
           </li>
+          {edit ? (
+            <li className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-3 rounded-full border-2 border-dashed border-muted-foreground"
+              />
+              {LINE_MAP_EDIT_LABELS.legendAdd}
+            </li>
+          ) : null}
         </ul>
       </div>
       <div
@@ -303,9 +356,18 @@ export function LineMap({
                   {...roving(`h:${column.index}`, column.key, column.index)}
                   data-explore="map-column"
                   data-scene={column.key}
+                  data-state={
+                    edit?.scene === column.key ? "selected" : undefined
+                  }
                   aria-label={described}
+                  aria-pressed={edit ? edit.scene === column.key : undefined}
                   onClick={() => onColumn(column.key)}
-                  className="absolute top-0 flex h-full -translate-x-1/2 flex-col items-center justify-start gap-0.5 rounded-md px-1 pt-2 text-center focus-ring"
+                  className={
+                    "absolute top-0 flex h-full -translate-x-1/2 flex-col items-center justify-start gap-0.5 rounded-md px-1 pt-2 text-center focus-ring " +
+                    (edit?.scene === column.key
+                      ? "bg-muted font-semibold ring-2 ring-foreground ring-inset"
+                      : "")
+                  }
                   style={{ left: at(column.index, n), width: `${100 / n}%` }}
                 >
                   <span className="inline-flex items-center gap-1 font-mono text-caption text-muted-foreground tabular-nums">
@@ -327,6 +389,34 @@ export function LineMap({
                 </button>
               );
             })}
+            {edit
+              ? Array.from({ length: n + 1 }, (_, b) => {
+                  const left = b > 0 ? columnName(map.columns[b - 1]!) : null;
+                  const right = b < n ? columnName(map.columns[b]!) : null;
+                  const name = LINE_MAP_EDIT_LABELS.insertAt(left, right);
+                  return (
+                    <button
+                      key={`gap:${b}`}
+                      type="button"
+                      data-map-item={`g:${b}`}
+                      tabIndex={`g:${b}` === current ? 0 : -1}
+                      onFocus={() => {
+                        setActive(`g:${b}`);
+                        point(null, null);
+                      }}
+                      data-explore="map-insert"
+                      data-boundary={b}
+                      aria-label={name}
+                      title={name}
+                      onClick={() => edit.onInsert(b)}
+                      className="absolute bottom-0 z-10 grid size-5 -translate-x-1/2 translate-y-1/2 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:border-foreground hover:text-foreground focus-ring"
+                      style={{ left: `${(b / Math.max(n, 1)) * 100}%` }}
+                    >
+                      <Plus aria-hidden="true" className="size-3" />
+                    </button>
+                  );
+                })
+              : null}
           </div>
 
           {/* One lane per route. */}
@@ -400,8 +490,39 @@ export function LineMap({
                   />
                 ) : null}
                 {line.cells.map((cell, col) => {
-                  if (cell.kind !== "stop") return null;
                   const column = map.columns[col]!;
+                  if (cell.kind !== "stop") {
+                    if (!edit || !chosen || !edit.canStop(column.key))
+                      return null;
+                    const adding = LINE_MAP_EDIT_LABELS.addStop(
+                      columnName(column),
+                      line.title,
+                    );
+                    return (
+                      <button
+                        key={column.key}
+                        type="button"
+                        {...roving(`a:${r}:${col}`, column.key, col)}
+                        data-explore="map-add-stop"
+                        data-route={line.id}
+                        data-scene={column.key}
+                        aria-label={adding}
+                        title={adding}
+                        onClick={() => edit.onAddStop(column.key, line.id, col)}
+                        className="group absolute top-1/2 z-10 grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-ring"
+                        style={{ left: at(col, n) }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="grid size-3.5 place-items-center rounded-full border-2 border-dashed border-muted-foreground bg-background transition-transform group-hover:scale-125 group-hover:border-foreground group-focus-visible:scale-125"
+                        >
+                          <Plus className="size-2.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
+                        </span>
+                      </button>
+                    );
+                  }
+                  const removing = Boolean(edit && chosen);
+                  const only = removing && line.stops.length <= 1;
                   const isSeen = seen(column.key);
                   const here =
                     resume !== null &&
@@ -418,6 +539,11 @@ export function LineMap({
                   ]
                     .filter(Boolean)
                     .join(", ");
+                  const editName = removing
+                    ? only
+                      ? `${name}, ${LINE_MAP_EDIT_LABELS.onlyStop}`
+                      : `${LINE_MAP_EDIT_LABELS.removeStop(columnName(column), line.title)}, ${name}`
+                    : name;
                   return (
                     <button
                       key={column.key}
@@ -428,8 +554,14 @@ export function LineMap({
                       data-scene={column.key}
                       data-visited={isSeen ? "" : undefined}
                       data-here={here ? "" : undefined}
-                      aria-label={name}
-                      onClick={() => onStop(column.key, line.id)}
+                      data-only={only ? "" : undefined}
+                      aria-label={editName}
+                      aria-disabled={only || undefined}
+                      title={removing ? editName : undefined}
+                      onClick={() => {
+                        if (!removing) onStop(column.key, line.id);
+                        else if (!only) edit!.onRemoveStop(column.key, line.id);
+                      }}
                       className="group absolute top-1/2 z-10 grid size-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full focus-ring"
                       style={{ left: at(col, n) }}
                     >
@@ -444,7 +576,7 @@ export function LineMap({
                         className={[
                           "block border-2 transition-transform group-hover:scale-125 group-hover:border-primary group-hover:bg-primary group-focus-visible:scale-125 group-focus-visible:border-primary group-focus-visible:bg-primary",
                           column.kind === "linked-section"
-                            ? "rounded-[3px]"
+                            ? "rounded-sm"
                             : "rounded-full",
                           here || chosen ? "size-4" : "size-3.5",
                           here
@@ -456,6 +588,12 @@ export function LineMap({
                                 : "border-muted-foreground bg-background",
                         ].join(" ")}
                       />
+                      {removing && !only ? (
+                        <X
+                          aria-hidden="true"
+                          className="absolute size-3 text-background opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        />
+                      ) : null}
                     </button>
                   );
                 })}
@@ -500,7 +638,7 @@ export function LineMap({
                   <span
                     key={`${detour.connection}:riser`}
                     aria-hidden="true"
-                    className="absolute w-0 border-l-2 border-dashed border-muted-foreground"
+                    className="absolute w-0 border-x border-dashed border-muted-foreground"
                     style={{ ...riser, left: at(detour.fromColumn, n) }}
                   />,
                   detour.toColumn !== null ? (
@@ -521,7 +659,7 @@ export function LineMap({
                     <span
                       key={`${detour.connection}:rejoin`}
                       aria-hidden="true"
-                      className="absolute w-0 border-l-2 border-dashed border-muted-foreground"
+                      className="absolute w-0 border-x border-dashed border-muted-foreground"
                       style={{ ...riser, left: at(detour.toColumn, n) }}
                     />
                   ) : null,

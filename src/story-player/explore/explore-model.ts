@@ -85,7 +85,7 @@ export const EXPLORE_LABELS = {
   endOfRoute: "End of this route",
   takeaway: "Takeaway",
   nextAction: "Next",
-  notVisitedTopics: "Topics you have not opened",
+  notVisitedTopics: "Detours you have not opened",
   backToOpening: "Back to Storyline",
   backToStory: "Back to story",
   scenes: "Scenes",

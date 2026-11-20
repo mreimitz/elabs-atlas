@@ -227,6 +227,7 @@ export type StoryOperation =
   | { op: "removeStop"; route: string; stop: string }
   | { op: "setDefaultRoute"; route: string }
   | { op: "renameRoute"; route: string; title: string }
+  | { op: "setRouteAudience"; route: string; audience: string | null }
   | { op: "deleteRoute"; route: string }
   | { op: "markStopOptional"; route: string; stop: string }
   | { op: "markStopEssential"; route: string; stop: string }
@@ -1461,6 +1462,49 @@ export function renameRoute(
 }
 
 /**
+ * DG-361: sets or removes a route's `audience` (who the route is for); the id, title and stops
+ * keep their bytes. null or an empty text removes the key. A slides-only story's implicit route
+ * has no audience to set: it is refused until the story has a route of its own.
+ */
+export function setRouteAudience(
+  text: string,
+  args: { route: string; audience: string | null },
+): StoryOpResult {
+  const ctx = read(text);
+  if ("ok" in ctx) return ctx;
+  const raw = args?.audience ?? "";
+  if (typeof raw !== "string" || /[\r\n]/.test(raw))
+    return refuse("invalid-value", "A route's audience is one line of text.");
+  const audience = raw.trim();
+  const route = ctx.story.routes.find((r) => r.id === args?.route);
+  if (!route)
+    return refuse(
+      "unknown-route",
+      `The story has no route ${String(args?.route)}.`,
+    );
+  if (route.implicit)
+    return refuse(
+      "implicit-route",
+      "A slides-only story's route has no audience; create a route first.",
+    );
+  const found = namedRoute(ctx, route.id!);
+  if ("ok" in found) return found;
+  const old = route.audience ? `"${route.audience}"` : "no audience";
+  const preview = `Route ${routeName(route)}: the audience changes from ${old} to ${audience ? `"${audience}"` : "no audience"}.`;
+  if (!audience) {
+    const edit = removeKey(ctx, found.map, "audience");
+    if (edit && "ok" in edit) return edit;
+    return applyEdits(text, edit ? [edit] : [], preview);
+  }
+  if (route.audience === audience) return applyEdits(text, [], preview);
+  const edit = setScalar(ctx, found.map, "audience", textValue(audience), [
+    "id",
+    "title",
+  ]);
+  return "ok" in edit ? edit : applyEdits(text, [edit], preview);
+}
+
+/**
  * DG-360 (owner decision 2026-11-19, "Scenes stay"): deletes a route. Only the route's entry
  * goes; its scenes, connections and layout stay, and a scene no other route reaches is the
  * warning L-405. The main (default) route is refused until another route is made main.
@@ -2296,6 +2340,7 @@ const OPERATIONS: Record<string, (text: string, args: any) => StoryOpResult> = {
   removeStop,
   setDefaultRoute,
   renameRoute,
+  setRouteAudience,
   deleteRoute,
   markStopOptional,
   markStopEssential,

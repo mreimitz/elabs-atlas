@@ -20,7 +20,9 @@
 // stamp instead of running again. Whole-suite runs, DB suites and the walk take a machine-wide
 // lock so two of them never compete for the CPU and flake each other, and at most two
 // affected-test runs go at once (ATLAS_GATE_UNIT_SLOTS changes that): six parallel ones made
-// each five to eight times slower. Each step prints one line; a failing step prints the end
+// each five to eight times slower. Each run starts only a few test files at once
+// (testConcurrency in scripts/gate-plan.mjs), so the slots together use at most half the
+// cores. Each step prints one line; a failing step prints the end
 // of its log and the log's path.
 //
 // A failed `--full`, `--db` or `--walk` run is remembered for its tree too: the same command
@@ -41,6 +43,7 @@ import {
   acquireSlot,
   buildGraph,
   planGate,
+  testConcurrency,
   treeHash,
   walkRerun,
 } from "./gate-plan.mjs";
@@ -282,6 +285,12 @@ function fastSteps(plan) {
         "--import",
         "./scripts/register-css-test-loader.mjs",
         "--test",
+        `--test-concurrency=${testConcurrency({
+          cores: availableParallelism(),
+          slots: unitSlots.length,
+          heavy: plan.unit.mode === "full",
+          override: process.env.ATLAS_GATE_TEST_CONCURRENCY,
+        })}`,
         ...plan.unit.files,
       ],
     });

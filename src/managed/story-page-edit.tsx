@@ -5,11 +5,17 @@
  * studio's `apply`, so it lands on the same undo stack as the story map's and a refusal says why.
  *
  * What the page changes: the title (front matter, and the story's name in the library) and
- * description (front matter), routes (new, rename, make
- * main, delete; the main route cannot be deleted) and the story's own scenes (add a slide,
- * rename, delete). Stops, links, sections and other scene kinds stay on the story map.
+ * description (front matter), and the story's own scenes (add a slide, rename, delete).
+ *
+ * DG-361 package 4: the route map is edited too. Routes (New, Blank or a Copy; Duplicate,
+ * Rename, audience, Make main route, Delete; the main route cannot be deleted), stops (added on an
+ * empty position of the chosen route's line, removed by clicking; a route's only stop stays), a
+ * new scene through "+" between columns (the studio chooser, at that position on the route), and
+ * the scene picked on the map (Earlier and Later story-wide, cover, detours, delete). Each change
+ * is one studio apply, so one Undo; the plans live in `page-plans.ts`. Dragging stays on the
+ * story map ("Arrange in map").
  */
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import type { Story } from "../../server/managed/story-envelope.mjs";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
@@ -29,9 +35,30 @@ import type {
   StoryManifest,
 } from "../story-player/manifest";
 import { hostedScenePicture } from "../story-player/page/scene-picture";
+import type { StudioContext } from "../story-studio/extensions";
 import { followMainLine } from "../story-studio/map-drop";
-import { freshId, readStudio } from "../story-studio/studio-model";
-import { studioActions } from "../story-studio/studio-store";
+import {
+  addStopAtPlan,
+  audiencePlan,
+  blankRoutePlan,
+  canStop,
+  copyRoutePlan,
+  PAGE_PLAN_LABELS,
+  detourPlan,
+  gapInsertPoint,
+  onlyStopOf,
+  removeStopAtPlan,
+  storyWidePlan,
+  topLevelOf,
+} from "../story-studio/page-plans";
+import type { Plan } from "../story-studio/route-model";
+import {
+  StudioChooser,
+  useStudioChooser,
+  type ChooserAsset,
+} from "../story-studio/studio-chooser";
+import { freshId, readStudio, titleOf } from "../story-studio/studio-model";
+import { studioActions, useStudioState } from "../story-studio/studio-store";
 import { studioRefusedToast } from "../story-studio/studio-toast";
 import { managedPath } from "../state/managed-path";
 import {
@@ -41,6 +68,7 @@ import {
 import { applyManagedDocumentRename } from "./rename-effects";
 import { managedClient, managedNavActions } from "./store";
 import { renameStoryInLibrary } from "./story-library-title";
+import { documentHref, findStudioAssets } from "./story-section-library";
 import {
   chooserLayouts,
   readsSources,
@@ -64,7 +92,16 @@ export const STORY_PAGE_LABELS = {
   addScene: "Add a scene",
   renameScene: "Rename a scene",
   deleteScene: "Delete a scene",
+  addStop: "Add a stop",
+  removeStop: "Remove a stop",
+  audience: "Change a route's audience",
+  moveScene: "Move a scene",
+  addDetour: "Add a detour",
+  relabelDetour: "Rename a detour",
+  removeDetour: "Remove a detour",
 } as const;
+
+const assetHref = (asset: ChooserAsset) => documentHref(asset.id);
 
 /** A string front-matter value, or null. */
 function frontString(data: unknown, key: string): string | null {
@@ -234,16 +271,16 @@ export function StoryPageEditor({
   );
   const info = useMemo(
     () => ({
-        ...(description ? { promise: description } : {}),
-        ...(cover ? { cover } : {}),
-        routes: Object.fromEntries(
-          (studio.story?.routes ?? []).flatMap((route) =>
-            route.id && route.audience
-              ? [[route.id, { audience: route.audience }]]
-              : [],
-          ),
+      ...(description ? { promise: description } : {}),
+      ...(cover ? { cover } : {}),
+      routes: Object.fromEntries(
+        (studio.story?.routes ?? []).flatMap((route) =>
+          route.id && route.audience
+            ? [[route.id, { audience: route.audience }]]
+            : [],
         ),
-      }),
+      ),
+    }),
     [description, cover, studio],
   );
   const model = useMemo(() => openingModel(manifest, info), [manifest, info]);
@@ -280,18 +317,47 @@ export function StoryPageEditor({
     [path],
   );
   const apply = useCallback(
-    (operations: AnyStoryOperation[], label: string): boolean => {
+    (
+      operations: AnyStoryOperation[],
+      label: string,
+      done?: string,
+      refused?: (reason: string) => void,
+    ): boolean => {
       const result = studioActions.apply(
         path,
         text,
         operations,
         label,
         onSourceEdit,
+        done,
       );
-      if (!result.ok) refuse(result.message);
+      if (!result.ok) (refused ?? refuse)(result.message);
       return result.ok;
     },
     [path, text, onSourceEdit, refuse],
+  );
+  /** Runs a page plan as one apply; a plain-words reason is said instead; null does nothing. */
+  const run = useCallback(
+    (plan: Plan | string | null, label: string): boolean => {
+      if (plan === null) return false;
+      if (typeof plan === "string") {
+        refuse(plan);
+        return false;
+      }
+      return apply(plan.operations, label, plan.done);
+    },
+    [apply, refuse],
+  );
+  const { undo, redo } = useStudioState(path);
+
+  // "+" between columns opens the studio's chooser at that position on the route.
+  const chooser = useStudioChooser();
+  const { onInsert: chooserInsert } = chooser;
+  const reads = useRef(managedClient());
+  const findAssets = useCallback(
+    (query: string, signal: AbortSignal) =>
+      findStudioAssets(reads.current, query, signal),
+    [],
   );
 
   const [renameRoute, setRenameRoute] = useState<string | null>(null);
@@ -299,6 +365,24 @@ export function StoryPageEditor({
     template.status === "ready" ? template.template.contract : null;
   const main = studio.route;
   const openMap = useCallback(() => storyEditorActions.setSurface("map"), []);
+  const layouts = useMemo(
+    () => chooserLayouts(contract, text),
+    [contract, text],
+  );
+  const restricted = useMemo(
+    () => new Set(lines.columns.flatMap((c) => (c.restricted ? [c.key] : []))),
+    [lines],
+  );
+  /** The top-level places of the map's columns left of `column`. */
+  const leftOf = useCallback(
+    (column: number) =>
+      new Set(
+        lines.columns
+          .slice(0, Math.max(0, column))
+          .map((c) => topLevelOf(studio, c.key)),
+      ),
+    [lines, studio],
+  );
 
   const edit = useMemo<StoryPageEdit>(
     () => ({
@@ -345,26 +429,26 @@ export function StoryPageEditor({
           ],
           STORY_PAGE_LABELS.cover,
         ),
+      canUndo: undo.length > 0,
+      canRedo: redo.length > 0,
+      onUndo: () => void studioActions.undo(path, text, onSourceEdit),
+      onRedo: () => void studioActions.redo(path, text, onSourceEdit),
+      onArrange: openMap,
       canAddRoute: Boolean(main?.stops.length),
-      onNewRoute: () => {
-        const first = main?.stops[0];
-        if (!first) return;
-        const id = freshId(text, "rt-");
-        if (
-          apply(
-            [
-              {
-                op: "createRoute",
-                id,
-                title: STORY_PAGE_LABELS.newRouteTitle,
-                stops: [first],
-              },
-            ],
-            STORY_PAGE_LABELS.addRoute,
-          )
-        )
-          setRenameRoute(id);
+      onNewRoute: (copyOf) => {
+        const plan = copyOf
+          ? copyRoutePlan(text, studio, copyOf)
+          : blankRoutePlan(text, studio);
+        if (plan === null) return;
+        if (typeof plan === "string") return void refuse(plan);
+        if (apply(plan.operations, STORY_PAGE_LABELS.addRoute, plan.done))
+          setRenameRoute(plan.route);
       },
+      onRouteAudience: (route, audience) =>
+        void run(
+          audiencePlan(studio, route, audience),
+          STORY_PAGE_LABELS.audience,
+        ),
       onRenameRoute: (route, next) =>
         apply(
           [{ op: "renameRoute", route, title: next }],
@@ -406,11 +490,68 @@ export function StoryPageEditor({
           [{ op: "renameScene", id, title: next }],
           STORY_PAGE_LABELS.renameScene,
         ),
-      onDeleteScene: (id) =>
+      onDeleteScene: (id) => {
+        const only = onlyStopOf(studio, id);
+        if (only) return void refuse(PAGE_ONLY_STOP(studio, id, only));
         apply(
           followMainLine(text, [{ op: "removeScene", id }]),
           STORY_PAGE_LABELS.deleteScene,
+        );
+      },
+      canMove: (key, by) => storyWidePlan(text, studio, key, by) !== null,
+      onMove: (key, by) =>
+        void run(
+          storyWidePlan(text, studio, key, by),
+          STORY_PAGE_LABELS.moveScene,
         ),
+      onlyStopOf: (key) => {
+        const only = onlyStopOf(studio, key);
+        return only ? only.title?.trim() || only.id || "" : null;
+      },
+      onAddDetour: (from, to) =>
+        void run(
+          detourPlan(text, studio, from, to),
+          STORY_PAGE_LABELS.addDetour,
+        ),
+      onRelabelDetour: (id, label) =>
+        void apply(
+          [{ op: "relabelConnection", id, label: label.trim() || null }],
+          STORY_PAGE_LABELS.relabelDetour,
+        ),
+      onRemoveDetour: (id) =>
+        void apply(
+          [{ op: "deleteConnection", id }],
+          STORY_PAGE_LABELS.removeDetour,
+        ),
+      canStop: (key) => !restricted.has(key) && canStop(studio, key),
+      onAddStop: (key, route, column) =>
+        void run(
+          addStopAtPlan(text, studio, route, key, leftOf(column)),
+          STORY_PAGE_LABELS.addStop,
+        ),
+      onRemoveStop: (key, route) =>
+        void run(
+          removeStopAtPlan(text, studio, route, topLevelOf(studio, key)),
+          STORY_PAGE_LABELS.removeStop,
+        ),
+      onInsert: (boundary, route) => {
+        const at = gapInsertPoint(studio, route, leftOf(boundary));
+        if (!at) return;
+        const context: StudioContext = {
+          path,
+          text,
+          model: studio,
+          editable: true,
+          selection: null,
+          apply: (operations, label, refused) =>
+            apply(operations, label, undefined, refused),
+          propose: () => false,
+          select: (id) => studioActions.select(path, id, "gentle"),
+          open: () => {},
+          announce: (message) => studioActions.announce(path, message),
+        };
+        chooserInsert({ ...at, origin: "edge" }, context);
+      },
       renameRoute,
       onRenameShown: () => setRenameRoute(null),
     }),
@@ -418,6 +559,7 @@ export function StoryPageEditor({
       description,
       cover,
       apply,
+      run,
       refuse,
       documentId,
       documentTitle,
@@ -426,22 +568,51 @@ export function StoryPageEditor({
       contract,
       studio,
       renameRoute,
+      undo.length,
+      redo.length,
+      path,
+      onSourceEdit,
+      openMap,
+      restricted,
+      leftOf,
+      chooserInsert,
     ],
   );
 
   return (
-    <ExploreOpening
-      model={model}
-      map={lines}
-      picture={picture}
-      edit={edit}
-      onStart={openMap}
-      onRoute={openMap}
-      onScene={(key) => {
-        // The scene's card on the map, selected and brought into view.
-        studioActions.select(path, key, "focus");
-        openMap();
-      }}
-    />
+    <>
+      <ExploreOpening
+        model={model}
+        map={lines}
+        picture={picture}
+        edit={edit}
+        onStart={openMap}
+        onRoute={openMap}
+        onScene={(key) => {
+          // The scene's card on the map, selected and brought into view.
+          studioActions.select(path, key, "focus");
+          openMap();
+        }}
+      />
+      <StudioChooser
+        request={chooser.request}
+        onClose={chooser.close}
+        layouts={layouts}
+        findAssets={findAssets}
+        assetHref={assetHref}
+      />
+    </>
+  );
+}
+
+/** The refusal for deleting a route's only stop, in the plans' words. */
+function PAGE_ONLY_STOP(
+  model: ReturnType<typeof readStudio>,
+  key: string,
+  route: { title?: string | null; id?: string | null },
+): string {
+  return PAGE_PLAN_LABELS.onlyStop(
+    titleOf(model, key),
+    route.title?.trim() || route.id || "",
   );
 }

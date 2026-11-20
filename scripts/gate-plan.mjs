@@ -326,6 +326,22 @@ function alive(pid) {
 }
 
 /**
+ * How many test files one unit-test run starts at once (`node --test --test-concurrency`).
+ * Node's default is one per core but one, so two affected runs of a few hundred files each
+ * started 30 test processes (each with its own esbuild) on 16 cores, next to the walk and
+ * another session's dev server: load 60, timing tests failing, the machine unusable
+ * (2026-11-19). All the slot runs together get at most half the cores; the whole suite, which
+ * runs alone under the machine-wide lock, gets half. `ATLAS_GATE_TEST_CONCURRENCY` overrides.
+ * @param {{ cores: number, slots: number, heavy: boolean, override?: string }} input
+ */
+export function testConcurrency({ cores, slots, heavy, override }) {
+  const forced = Math.floor(Number(override));
+  if (forced >= 1) return forced;
+  const share = heavy ? 2 : 2 * Math.max(1, slots);
+  return Math.max(1, Math.floor(cores / share));
+}
+
+/**
  * Take the lock file, waiting while a live process holds it; a dead holder's lock is taken
  * over. Returns the release function, which is also run when this process exits.
  */

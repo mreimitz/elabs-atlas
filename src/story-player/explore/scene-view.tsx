@@ -4,8 +4,13 @@
  * `md` up and below it on a phone, and the shared DG-289 control strip. The strip comes first in
  * the DOM (it is the story's own control, reached before the stage) and is drawn last.
  *
- * - Progress is the route position only ("3 of 8 on this route", or "Optional detail"), shown in
- *   the panel; the strip's own progress text is not used (it counts main scenes visited).
+ * - Progress is the route position ("3 of 8 on this route", or "Optional detail") in the top bar
+ *   beside the scene title, and the route's progress rail (DG-361) above the strip; the strip's
+ *   own progress text is not used (it counts main scenes visited).
+ * - DG-361: the explanation panel is drawn only when it has something to say: the scene's
+ *   explanation, an unreadable scene's fallback, or the route ending. Continue names its
+ *   destination and Continue main story reads "Continue route: …" (`readerOperations`).
+ * - A scene opened on its own keeps only Back to story: no rail, no controls, no ending.
  * - Escape closes, in this order, the map (its dialog), the full-screen viewer, then the
  *   explanation panel when the reader opened it with its toggle; focus goes back to the control
  *   that opened it.
@@ -45,6 +50,13 @@ import {
   type ExploreStoryInfo,
 } from "./explore-model";
 import type { ExploreSession, ExploreSnapshot } from "./explore-session";
+import { ProgressRail } from "./progress-rail";
+import {
+  READER_LABELS,
+  otherRoutes,
+  railModel,
+  readerOperations,
+} from "./reader-model";
 
 /** The account-storage name of the explanation panel's collapsed state (a convenience, S16). */
 export const EXPLANATION_COLLAPSED_KEY = "story.explore.explanation-collapsed";
@@ -211,6 +223,20 @@ export function ExploreSceneView({
     [manifest, nav, state, visited, info, alone],
   );
 
+  const rail = useMemo(
+    () => (state && !alone ? railModel(manifest, nav, state, visited) : null),
+    [manifest, nav, state, visited, alone],
+  );
+  const operations = useMemo(
+    () => (state && !alone ? readerOperations(manifest, nav, state) : []),
+    [manifest, nav, state, alone],
+  );
+  const others = useMemo(
+    () =>
+      ending && state ? otherRoutes(manifest, nav, state.route, visited) : [],
+    [ending, manifest, nav, state, visited],
+  );
+
   if (!state || !position) return null;
   const eyebrowTitle =
     [
@@ -239,6 +265,9 @@ export function ExploreSceneView({
     "type" in scene &&
     (scene.type === "diagram" || scene.type === "illustration");
   const runtimeCaps = sessionCapabilities(session, state.node);
+  const hasPanel = Boolean(
+    (unavailable ? placeholder?.fallback : explanation) || ending,
+  );
 
   return (
     <div
@@ -271,13 +300,45 @@ export function ExploreSceneView({
             {EXPLORE_LABELS.overview}
           </Button>
         )}
-        <span className="min-w-0 truncate text-meta text-muted-foreground">
-          {title}
-        </span>
+        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+          <h1
+            className={cn(
+              "min-w-0 truncate text-body font-medium",
+              unavailable && "text-muted-foreground",
+            )}
+            data-explore="scene-title"
+            title={title}
+          >
+            {title}
+          </h1>
+          <p
+            className="flex min-w-0 gap-x-2 text-meta text-muted-foreground"
+            data-explore="position"
+            title={eyebrowTitle}
+          >
+            {position.sectionTitle ? (
+              <span className="min-w-0 truncate" data-explore="section-title">
+                {EXPLORE_LABELS.section}: {position.sectionTitle}
+              </span>
+            ) : null}
+            {!alone && position.onRoute && position.routeTitle ? (
+              <span className="hidden min-w-0 truncate sm:inline">
+                {position.routeTitle}
+              </span>
+            ) : null}
+            {alone ? null : (
+              <span className="shrink-0" data-explore="route-position">
+                {rail?.detourFrom && !position.onRoute
+                  ? `${position.position} · ${READER_LABELS.leftAt(rail.detourFrom)}`
+                  : position.position}
+              </span>
+            )}
+          </p>
+        </div>
       </div>
       <div ref={stripRef} className="order-last shrink-0">
         <ControlStrip
-          operations={alone ? [] : nav.available(state)}
+          operations={operations}
           routeless={alone}
           sceneTitle={title}
           progress={null}
@@ -353,116 +414,95 @@ export function ExploreSceneView({
             </Button>
           ) : null}
         </div>
-        <aside
-          aria-label={EXPLORE_LABELS.explanation}
-          data-explore="panel"
-          data-collapsed={collapsed ? "true" : "false"}
-          className={cn(
-            "flex min-w-0 flex-col border-border md:border-l",
-            collapsed ? "md:w-12" : "md:w-80 lg:w-96",
-          )}
-        >
-          <div className="hidden shrink-0 justify-end p-2 md:flex">
-            <Button
-              ref={panelToggle}
-              type="button"
-              variant="ghost"
-              size="icon"
-              data-explore="panel-toggle"
-              aria-expanded={!collapsed}
-              aria-label={
-                collapsed
-                  ? EXPLORE_LABELS.showExplanation
-                  : EXPLORE_LABELS.hideExplanation
-              }
-              title={
-                collapsed
-                  ? EXPLORE_LABELS.showExplanation
-                  : EXPLORE_LABELS.hideExplanation
-              }
-              onClick={() => setPanel(!collapsed, collapsed)}
-            >
-              {collapsed ? (
-                <PanelRightOpen aria-hidden="true" />
-              ) : (
-                <PanelRightClose aria-hidden="true" />
-              )}
-            </Button>
-          </div>
-          <div
-            data-story-scroll="explanation"
+        {hasPanel ? (
+          <aside
+            aria-label={EXPLORE_LABELS.explanation}
+            data-explore="panel"
+            data-collapsed={collapsed ? "true" : "false"}
             className={cn(
-              "flex min-h-0 flex-1 flex-col gap-4 px-4 pt-4 pb-6 md:overflow-y-auto md:pt-0",
-              collapsed && "md:hidden",
+              "flex min-w-0 flex-col border-border md:border-l",
+              collapsed ? "md:w-12" : "md:w-80 lg:w-96",
             )}
           >
-            <div className="flex flex-col gap-1">
-              <p
-                className="flex flex-wrap gap-x-2 text-meta text-muted-foreground"
-                data-explore="position"
-                title={eyebrowTitle}
-              >
-                {position.sectionTitle ? (
-                  <span
-                    className="line-clamp-2 break-words"
-                    data-explore="section-title"
-                  >
-                    {EXPLORE_LABELS.section}: {position.sectionTitle}
-                  </span>
-                ) : null}
-                {!alone && position.onRoute && position.routeTitle ? (
-                  <span className="line-clamp-2 break-words">
-                    {position.routeTitle}
-                  </span>
-                ) : null}
-                {alone ? null : (
-                  <span data-explore="route-position">{position.position}</span>
-                )}
-              </p>
-              <h2
-                className={cn(
-                  "break-words text-title",
-                  unavailable && "text-muted-foreground",
-                )}
-                data-explore="scene-title"
-              >
-                {title}
-              </h2>
-            </div>
-            {unavailable ? (
-              placeholder?.fallback ? (
-                <p
-                  className="break-words whitespace-pre-line text-body text-muted-foreground"
-                  data-explore="unavailable"
-                >
-                  {placeholder.fallback}
-                </p>
-              ) : null
-            ) : explanation ? (
-              <p
-                className="break-words whitespace-pre-line text-body"
-                data-explore="explanation"
-              >
-                {explanation}
-              </p>
-            ) : null}
-            {ending ? (
-              <ExploreEnding
-                model={ending}
-                onTopic={(key) => void session.jump(key)}
-                onOpening={() => session.openOpening()}
-                followUp={
-                  <FollowUpAction
-                    manifest={manifest}
-                    coverage={session.coverage}
-                    {...(saveFollowUp ? { save: saveFollowUp } : {})}
-                  />
+            <div className="hidden shrink-0 justify-end p-2 md:flex">
+              <Button
+                ref={panelToggle}
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-explore="panel-toggle"
+                aria-expanded={!collapsed}
+                aria-label={
+                  collapsed
+                    ? EXPLORE_LABELS.showExplanation
+                    : EXPLORE_LABELS.hideExplanation
                 }
-              />
-            ) : null}
-          </div>
-        </aside>
+                title={
+                  collapsed
+                    ? EXPLORE_LABELS.showExplanation
+                    : EXPLORE_LABELS.hideExplanation
+                }
+                onClick={() => setPanel(!collapsed, collapsed)}
+              >
+                {collapsed ? (
+                  <PanelRightOpen aria-hidden="true" />
+                ) : (
+                  <PanelRightClose aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+            <div
+              data-story-scroll="explanation"
+              className={cn(
+                "flex min-h-0 flex-1 flex-col gap-4 px-4 pt-4 pb-6 md:overflow-y-auto md:pt-0",
+                collapsed && "md:hidden",
+              )}
+            >
+              {(unavailable ? placeholder?.fallback : explanation) ? (
+                <h2 className="text-meta font-medium text-muted-foreground">
+                  {EXPLORE_LABELS.explanation}
+                </h2>
+              ) : null}
+              {unavailable ? (
+                placeholder?.fallback ? (
+                  <p
+                    className="break-words whitespace-pre-line text-body text-muted-foreground"
+                    data-explore="unavailable"
+                  >
+                    {placeholder.fallback}
+                  </p>
+                ) : null
+              ) : explanation ? (
+                <p
+                  className="break-words whitespace-pre-line text-body"
+                  data-explore="explanation"
+                >
+                  {explanation}
+                </p>
+              ) : null}
+              {ending ? (
+                <ExploreEnding
+                  model={ending}
+                  onTopic={(key) => void session.jump(key)}
+                  onOpening={() => session.openOpening()}
+                  otherRoutes={others}
+                  onRoute={(id) => void session.start(id)}
+                  followUp={
+                    <FollowUpAction
+                      manifest={manifest}
+                      coverage={session.coverage}
+                      {...(saveFollowUp ? { save: saveFollowUp } : {})}
+                    />
+                  }
+                />
+              ) : null}
+            </div>
+          </aside>
+        ) : null}
       </div>
+      {rail ? (
+        <ProgressRail model={rail} onStop={(key) => void session.jump(key)} />
+      ) : null}
       <p className="sr-only" aria-live="polite" data-explore="live">
         {snapshot.spoken}
       </p>

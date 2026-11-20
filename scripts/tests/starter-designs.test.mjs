@@ -60,10 +60,15 @@ test("DG-323: a release root without designs seeds none, and the delivery check 
 test("DG-323: the delivery waits for the designs while any default kind has no row", async (t) => {
   const out = await staged(t);
   const designs = await readStarterDesigns(out);
-  const tx = (kinds, folded = true) => ({
+  const asked = [];
+  const tx = (kinds, folded = true, layoutsPending = false) => ({
     designRecords: { defaultKinds: async () => new Set(kinds) },
     designChanges: {
       fold: async () => (folded ? { themeDocumentId: "d" } : null),
+      layoutFoldPending: async (input) => {
+        asked.push(input);
+        return layoutsPending;
+      },
     },
   });
   assert.equal(
@@ -92,6 +97,18 @@ test("DG-323: the delivery waits for the designs while any default kind has no r
     ),
     true,
   );
+  // DG-328 F: folded, but a document design's frozen page layout not folded yet.
+  asked.length = 0;
+  assert.equal(
+    await starterDesignsWaiting(
+      tx(["theme", "document-design", "story-template"], true, true),
+      { tenantId: "t", designs },
+    ),
+    true,
+  );
+  assert.deepEqual(asked, [
+    { tenantId: "t", designIds: ["plain", "whitepaper"] },
+  ]);
 });
 
 test("DG-323: design names are read from each kind's own key; the published list is null when none names a design", () => {

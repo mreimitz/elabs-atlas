@@ -21,6 +21,7 @@ import {
   BACKUP_SCOPE,
   BACKUP_DOCUMENT_IMAGES_SCOPE,
   BACKUP_MAX_TAG_BYTES,
+  BACKUP_THEME_ARTWORK_SCOPE,
   allocatePersonalAreas,
   backupManifestFiles,
   buildBackupManifest,
@@ -28,6 +29,7 @@ import {
   createBackupExportServices,
   manifestBytes,
   planBackup,
+  planThemeArtwork,
   resolveBackupLimits,
 } from "../../server/managed/backup-export-services.mjs";
 import { backupStoreError } from "../../server/managed/backup-store.mjs";
@@ -512,6 +514,43 @@ function fakeStore(
             })),
         };
       }
+      // Theme pictures (DG-328): the store and the two frozen DG-178 tables,
+      // listed by hash in pages, fetched by hash. Rows of another tenant
+      // never match the statements' tenant_id filter.
+      for (const [table, source] of [
+        ["theme_artwork", "theme-artwork"],
+        ["hosted_design_art", "design-art"],
+        ["hosted_design_pieces", "design-pieces"],
+      ])
+        if (sql.includes(`FROM ${table} WHERE`)) {
+          const rows = (w.themeArtwork?.[source] ?? []).filter(
+            (r) => (r.tenantId ?? w.tenantId ?? values[0]) === values[0],
+          );
+          if (sql.includes("=ANY(")) {
+            calls.push(["theme-artwork", source, values[1].length]);
+            return {
+              rows: rows
+                .filter((r) => values[1].includes(r.hash) && !r.noBytes)
+                .map((r) => ({
+                  hash: r.hash,
+                  bytes:
+                    tamper?.(r.hash, Buffer.from(r.bytes)) ??
+                    Buffer.from(r.bytes),
+                })),
+            };
+          }
+          return {
+            rows: rows
+              .filter((r) => values[1] === null || r.hash > values[1])
+              .sort((a, b) => (a.hash < b.hash ? -1 : 1))
+              .slice(0, values[2])
+              .map((r) => ({
+                hash: r.hash,
+                type: r.type,
+                size: String(r.size ?? Buffer.from(r.bytes).length),
+              })),
+          };
+        }
       if (sql.includes("WHERE s.marker_color IS NOT NULL"))
         return {
           rows: page(
@@ -2283,4 +2322,234 @@ test("the backup CLI writer stores document images in one directory per document
   } finally {
     await rm(base, { recursive: true, force: true });
   }
+});
+
+// Theme pictures (DG-328, lead decision 2026-11-19): every picture of the
+// theme artwork store and the frozen DG-178 pictures, once per hash.
+const hex = (b) => createHash("sha256").update(b).digest("hex");
+function withThemeArtwork(w) {
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+  );
+  const png = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    Buffer.from("theme picture bytes"),
+  ]);
+  const frozen = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const row = (bytes, type, extra = {}) => ({
+    hash: hex(bytes),
+    type,
+    bytes,
+    ...extra,
+  });
+  w.themeArtwork = {
+    "theme-artwork": [
+      row(svg, "image/svg+xml"),
+      row(png, "image/png"),
+      // Another tenant's picture never reaches this backup.
+      row(Buffer.from("<svg>other tenant</svg>"), "image/svg+xml", {
+        tenantId: "44444444-4444-4444-8444-444444444444",
+      }),
+    ],
+    // The same picture in the store and in the frozen table is written once.
+    "design-art": [row(svg, "image/svg+xml"), row(frozen, "image/svg+xml")],
+    "design-pieces": [row(frozen, "image/svg+xml")],
+  };
+  return { w, svg, png, frozen };
+}
+
+test("theme pictures plan once per hash, in path order, first store first", () => {
+  assert.equal(planThemeArtwork({ pictures: [] }), null);
+  const a = "a".repeat(64),
+    b = "b".repeat(64);
+  const plan = planThemeArtwork({
+    pictures: [
+      {
+        source: "design-pieces",
+        hash: b,
+        contentType: "image/svg+xml",
+        byteLength: 4,
+      },
+      {
+        source: "theme-artwork",
+        hash: b,
+        contentType: "image/png",
+        byteLength: 4,
+      },
+      {
+        source: "design-art",
+        hash: a,
+        contentType: "image/svg+xml",
+        byteLength: 3,
+      },
+    ],
+  });
+  assert.deepEqual(plan.files, [
+    {
+      path: `theme-artwork/${a}.svg`,
+      hash: a,
+      contentType: "image/svg+xml",
+      contentHash: `sha256:${a}`,
+      byteLength: 3,
+      sources: ["design-art"],
+    },
+    {
+      path: `theme-artwork/${b}.png`,
+      hash: b,
+      contentType: "image/png",
+      contentHash: `sha256:${b}`,
+      byteLength: 4,
+      sources: ["theme-artwork", "design-pieces"],
+    },
+  ]);
+  // One hash with two lengths, or an unknown store, is inconsistent.
+  assert.throws(
+    () =>
+      planThemeArtwork({
+        pictures: [
+          {
+            source: "theme-artwork",
+            hash: a,
+            contentType: "image/png",
+            byteLength: 4,
+          },
+          {
+            source: "design-art",
+            hash: a,
+            contentType: "image/png",
+            byteLength: 5,
+          },
+        ],
+      }),
+    code("backup-inconsistent"),
+  );
+  assert.throws(
+    () =>
+      planThemeArtwork({
+        pictures: [
+          {
+            source: "elsewhere",
+            hash: a,
+            contentType: "image/png",
+            byteLength: 4,
+          },
+        ],
+      }),
+    code("backup-inconsistent"),
+  );
+});
+
+test("theme pictures export under theme-artwork/ with their exact bytes, listed in the manifest", async () => {
+  const { w, svg, png, frozen } = withThemeArtwork(world());
+  const files = new Map();
+  const store = fakeStore(w);
+  const exported = await createBackupExportServices({
+    store,
+    tenantId: tenant,
+    idFactory: () => id(500),
+  }).exportBackup({ writer: capture(files) });
+  const verified = files.get("<verify>");
+  const paths = [...files.keys()]
+    .filter((p) => p.startsWith("theme-artwork/"))
+    .sort();
+  const expected = [
+    [svg, "svg"],
+    [png, "png"],
+    [frozen, "svg"],
+  ]
+    .map(([bytes, ext]) => [`theme-artwork/${hex(bytes)}.${ext}`, bytes])
+    .sort(([x], [y]) => (x < y ? -1 : 1));
+  assert.deepEqual(
+    paths,
+    expected.map(([p]) => p),
+  );
+  for (const [path, bytes] of expected)
+    assert.ok(files.get(path).equals(bytes), path);
+  // Each hash is fetched once, from the first store that lists it.
+  assert.deepEqual(
+    store.calls.filter((c) => c[0] === "theme-artwork"),
+    [
+      ["theme-artwork", "theme-artwork", 2],
+      ["theme-artwork", "design-art", 1],
+    ],
+  );
+  const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.themeArtwork.scope, BACKUP_THEME_ARTWORK_SCOPE);
+  assert.equal(manifest.themeArtwork.scope.restore, "not-supported");
+  assert.equal(manifest.themeArtwork.imageCount, 3);
+  for (const f of manifest.themeArtwork.files) {
+    assert.equal(sha(files.get(f.path)), f.contentHash);
+    assert.equal(files.get(f.path).byteLength, f.byteLength);
+  }
+  assert.deepEqual(
+    manifest.themeArtwork.files.find((f) => f.contentHash === sha(svg)).sources,
+    ["theme-artwork", "design-art"],
+  );
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME && p !== "<verify>")
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(exported.totalBytes, sum);
+  assert.equal(exported.themeArtworkCount, 3);
+  // Without theme pictures the manifest has no section.
+  const bare = new Map();
+  const plain = await createBackupExportServices({
+    store: fakeStore(world()),
+    tenantId: tenant,
+    idFactory: () => id(500),
+  }).exportBackup({ writer: capture(bare) });
+  assert.equal(
+    Object.hasOwn(JSON.parse(bare.get(BACKUP_MANIFEST_NAME)), "themeArtwork"),
+    false,
+  );
+  assert.equal(Object.hasOwn(plain, "themeArtworkCount"), false);
+});
+
+test("theme picture rows, bytes and limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const { w } = withThemeArtwork(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  const { png } = withThemeArtwork(world());
+  await fails(() => {}, "backup-integrity-failed", {
+    tamper: (hash, bytes) =>
+      hash === hex(png) ? Buffer.concat([bytes, bytes]) : null,
+  });
+  await fails((w) => {
+    w.themeArtwork["theme-artwork"][1].noBytes = true;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.themeArtwork["design-art"][1].type = "image/gif";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.themeArtwork["design-pieces"][0].hash = "nope";
+  }, "backup-inconsistent");
+  // Theme pictures count towards the document limit (11 documents + 3) and
+  // the byte limit.
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: { maxDocuments: 13 },
+  });
+  const w = world();
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: {
+      maxTotalBytes: w.documents.reduce((n, d) => n + d.byteLength, 0) + 10,
+    },
+  });
 });

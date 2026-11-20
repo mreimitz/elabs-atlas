@@ -228,7 +228,7 @@ test("page art: the registered resolver draws design pieces; null restores the r
   assert.equal(M.resolveArtSource("design/swoosh"), "/icons/design/swoosh.svg");
 });
 
-test("edit layer: a picture's centre as page shares, moved and removed rules", () => {
+test("edit layer: a picture's centre as page shares, and the arrow-key step", () => {
   const page = { left: 100, top: 50, width: 800, height: 1000 };
   assert.deepEqual(
     M.centreShare({ left: 500, top: 550, width: 200, height: 100 }, page),
@@ -247,23 +247,123 @@ test("edit layer: a picture's centre as page shares, moved and removed rules", (
     { x: 0.5, y: 0.5 },
   );
 
-  const placements = [rule(), { ...rule(), on: "cover", at: "top" }];
-  const moved = M.movedPlacements(placements, 0, { x: 0.123456, y: 0.5 });
-  assert.deepEqual(moved[0], { ...rule(), x: 0.1235, y: 0.5 });
-  assert.deepEqual(moved[1], placements[1]);
-  assert.equal(designLayoutProblem(moved), null);
-  // A picture drawn on an alternate turn moves its rule mirrored back.
-  assert.deepEqual(
-    M.movedPlacements(placements, 0, { x: 0.2, y: 0.5 }, true)[0].x,
-    0.8,
-  );
-  // The source list is left as it was.
-  assert.equal(placements[0].x, undefined);
-
-  assert.deepEqual(M.removedPlacements(placements, 0), [placements[1]]);
-  assert.deepEqual(M.removedPlacements(placements, 5), placements);
   assert.equal(M.nudgeStep(false), 0.01);
   assert.equal(M.nudgeStep(true), 0.05);
+});
+
+test("DG-328: the edit layer's design arithmetic is gone; a design picture is changed in Design", async () => {
+  const edit = await import("node:fs").then(({ readFileSync }) =>
+    readFileSync(`${root}/src/managed/design-edit.ts`, "utf8"),
+  );
+  assert.doesNotMatch(
+    edit,
+    /export function (movedPlacements|removedPlacements)/,
+  );
+  const read = (file) =>
+    import("node:fs").then(({ readFileSync }) =>
+      readFileSync(`${root}/${file}`, "utf8"),
+    );
+  // Neither the layer nor the design state client has a design write left to call.
+  assert.doesNotMatch(
+    await read("src/managed/design-edit-layer.tsx"),
+    /designOverrides|saveLayout|undoLayout|restoreLayout/,
+  );
+  assert.doesNotMatch(
+    await read("src/catalog/design-overrides.ts"),
+    /method: "(PUT|POST)"|\b(saveLayout|undoLayout|restoreLayout|replaceArt|restoreArt|undoArt|addPiece|retirePiece|undoPiece)\b/,
+  );
+
+  // documentDesignHome: the Design area's viewer hint, then the listed design named `name`.
+  const FOLDER = "11111111-1111-4111-8111-111111111111";
+  const WHITEPAPER = "22222222-2222-4222-8222-222222222222";
+  const OTHER = "33333333-3333-4333-8333-333333333333";
+  const reads = [];
+  const fake = ({ changes = true, missing = false, broken = false } = {}) => ({
+    async getDesignArea() {
+      reads.push("area");
+      if (missing)
+        throw Object.assign(new Error("gone"), {
+          name: "ManagedApiError",
+          code: "not-found",
+          status: 404,
+        });
+      return {
+        value: {
+          children: { items: [{ id: FOLDER, slot: "design-documents" }] },
+          viewer: {
+            administrator: false,
+            sections: [{ folderId: FOLDER, changes, owners: [] }],
+          },
+        },
+      };
+    },
+    async listLibrary({ folderId }) {
+      reads.push(`list ${folderId}`);
+      return {
+        items: [
+          { id: OTHER, kind: "document-design" },
+          { id: WHITEPAPER, kind: "document-design" },
+          { id: "not-a-design", kind: "doc" },
+        ],
+      };
+    },
+    async getPublishedDocument(id) {
+      reads.push(`read ${id}`);
+      if (broken && id === OTHER) throw new Error("unreadable");
+      const design = id === WHITEPAPER ? "whitepaper" : "brochure";
+      return {
+        document: { id },
+        publication: { id: `pub-${id}`, createdAt: "2026-11-19T00:00:00Z" },
+        snapshot: { root: { yaml: `design: ${design}\nversion: 1.0.0\n` } },
+      };
+    },
+  });
+  assert.deepEqual(await M.documentDesignHome(fake(), "whitepaper"), {
+    documentId: WHITEPAPER,
+  });
+  assert.deepEqual(
+    reads,
+    ["area", `list ${FOLDER}`, `read ${OTHER}`, `read ${WHITEPAPER}`],
+    "a document that is not a design is never read",
+  );
+  // One unreadable design does not hide the others.
+  assert.deepEqual(
+    await M.documentDesignHome(fake({ broken: true }), "whitepaper"),
+    { documentId: WHITEPAPER },
+  );
+  // A design Design does not list: its section is the place.
+  assert.deepEqual(await M.documentDesignHome(fake(), "report"), {
+    documentId: null,
+  });
+  // Someone who may not change document designs: nothing, and no listing is read.
+  reads.length = 0;
+  assert.equal(
+    await M.documentDesignHome(fake({ changes: false }), "whitepaper"),
+    null,
+  );
+  assert.deepEqual(reads, ["area"]);
+  // No Design area yet: nothing.
+  assert.equal(
+    await M.documentDesignHome(fake({ missing: true }), "whitepaper"),
+    null,
+  );
+  // The design loader and this lookup share one read of the section and its listing (kept a
+  // minute per client): opening artwork editing on a paged view reads nothing again.
+  const shared = fake();
+  reads.length = 0;
+  assert.equal(
+    (await M.loadPublishedDocumentDesign(shared, "whitepaper")).publicationId,
+    `pub-${WHITEPAPER}`,
+  );
+  const loaderReads = reads.length;
+  assert.deepEqual(await M.documentDesignHome(shared, "whitepaper"), {
+    documentId: WHITEPAPER,
+  });
+  assert.equal(reads.length, loaderReads, "the lookup reads nothing again");
+  assert.deepEqual(
+    reads.filter((read) => read === "area"),
+    ["area"],
+  );
 });
 
 test("owner 2026-10-19: a document's own decoration moves and goes by its text", async () => {
@@ -624,8 +724,9 @@ test("the document body's extensions are built again once an administrator adds 
   M.setCatalogHosted(true);
   const install = async (added, retired) => {
     body = { pieces: [], layouts: {}, added, retired, editable: true };
-    // Every change's answer is the new state, installed at once (as the shelf's buttons do).
-    await M.designOverrides.undoPiece("night-sky");
+    // DG-328: the state is read again and installed when it changed (the poll's step); the
+    // live writes that used to answer with it are gone.
+    await M.designOverrides.refresh();
     return M.designOverrides.state.version;
   };
   const text = [

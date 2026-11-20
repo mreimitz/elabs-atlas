@@ -1,0 +1,235 @@
+/**
+ * DG-328 E1: a document that names a retired artwork piece is flagged in its problems, naming
+ * the piece. A piece is retired when the tenant's default theme, as approved and published, sets
+ * `artwork.<slug>: null` (Design › Artwork, a theme draft's Retire); the design state
+ * (`GET /api/catalog/design`, `design-overrides.ts`) lists it among `retired` from then on and
+ * nothing draws it. A document names a piece in two places, and each is flagged:
+ *
+ * - its own `::decoration` lines: the server and the client already warn about a decoration that
+ *   names no current piece (`decorationDiagnostics`, `bad-ref`); for a retired piece the client's
+ *   copy says so and names it (`withRetiredNames`). Code, severity and range stay the server's,
+ *   so `computedByClient` still leaves the server's copy out and the warning shows once.
+ * - the art zones of the document design it draws with (the published version's, D1), or that
+ *   design's frozen layout or code placements while it has none (`designPlacementsOf`): one
+ *   warning per retired piece and page (`designArtIssues`), on the front matter's `design:` line
+ *   when it is written. The document's owner cannot change the design; the message says who can.
+ *
+ * The design state lists a retired added piece too, but the theme keeps no label for it: such a
+ * piece is named by its reference, in quotes (`pieceName`).
+ */
+import { useEffect, useState } from "react";
+import { designSlugOf } from "../../server/managed/design-catalog.mjs";
+import { documentChosenDesign } from "../../server/managed/document-kinds.mjs";
+import { contentLinks } from "../spec/theme-resolution.mjs";
+import { DESIGN_PIECES } from "../catalog/design-catalog";
+import {
+  designOverrides,
+  designPlacementsOf,
+} from "../catalog/design-overrides";
+import { catalogHosted } from "../catalog/catalog-source";
+import type { DesignPlacement } from "./document-export/designs/types";
+import type { DocumentDesignReader } from "./document-export/designs/zones";
+import type { defaultDesignName } from "./design-default";
+import {
+  frontMatterRange,
+  lineOfField,
+  readFrontMatter,
+} from "./document-front-matter";
+
+/** The code of a design zone's flag (a decoration's keeps the server's `bad-ref`). */
+export const RETIRED_ART_CODE = "retired-art";
+
+/** The slugs the design state lists as retired (none until it loads, and in local mode). */
+export function retiredSlugs(): ReadonlySet<string> {
+  return new Set(designOverrides.state.retired.keys());
+}
+
+/**
+ * A piece's name for people: the release's label, else the label the design state keeps for it,
+ * else its slug in quotes (a retired added piece, whose label the theme no longer holds).
+ */
+export function pieceName(slug: string): string {
+  return (
+    DESIGN_PIECES.find((piece) => piece.slug === slug)?.label ??
+    designOverrides.state.retired.get(slug)?.label ??
+    `“${slug}”`
+  );
+}
+
+/** What a decoration naming retired `name` says. */
+export function retiredDecorationMessage(name: string): string {
+  return `${name} is retired from the theme's artwork, so nothing is drawn here. Choose another piece in Design › Artwork or remove this decoration.`;
+}
+
+/** What a design zone placing retired `name` says. */
+export function retiredZoneMessage(
+  design: string,
+  name: string,
+  on: DesignPlacement["on"],
+): string {
+  const where = on === "cover" ? "on the cover" : "on chapter openers";
+  return `The ${design} design places ${name} ${where}, but ${name} is retired, so nothing is drawn there. A design owner can place another piece in Design, or choose another design for this document.`;
+}
+
+interface RangedDiagnostic {
+  message: string;
+  range: readonly [number, number] | [number, number];
+}
+
+/**
+ * The decoration warnings of `text` (`savedDecorationDiagnostics`) with each one about a retired
+ * piece worded for it, naming the piece. Every other field is kept as it is.
+ */
+export function withRetiredNames<T extends RangedDiagnostic>(
+  text: string,
+  diagnostics: readonly T[],
+  retired: ReadonlySet<string> = retiredSlugs(),
+  nameOf: (slug: string) => string = pieceName,
+): T[] {
+  if (!retired.size) return [...diagnostics];
+  return diagnostics.map((diagnostic) => {
+    const ref = text.slice(diagnostic.range[0], diagnostic.range[1]);
+    const slug = designSlugOf(ref.replace(/^["']|["']$/g, ""));
+    return slug && retired.has(slug)
+      ? { ...diagnostic, message: retiredDecorationMessage(nameOf(slug)) }
+      : diagnostic;
+  });
+}
+
+/** The art a document design draws with, as `useDocumentDesignArt` resolves it. */
+export interface DocumentDesignArt {
+  /** The design's name for people, such as "Whitepaper". */
+  label: string;
+  placements: readonly DesignPlacement[];
+}
+
+/** The offsets of the front matter's top-level `field` line, or null when it is not written. */
+function fieldRange(text: string, field: string): [number, number] | null {
+  const range = frontMatterRange(text);
+  if (!range?.closed) return null;
+  const line = lineOfField(text, range, field);
+  if (line === undefined) return null;
+  let start = 0;
+  for (let at = 1; at < line; at++) start = text.indexOf("\n", start) + 1;
+  const stop = text.indexOf("\n", start);
+  const end = stop === -1 ? text.length : stop;
+  return [start, text[end - 1] === "\r" ? end - 1 : end];
+}
+
+/**
+ * One warning per retired piece and page (`on`) the design's placements name, in their order,
+ * on the front matter's `design:` line when it is written.
+ */
+export function designArtIssues(
+  text: string,
+  art: DocumentDesignArt | null,
+  retired: ReadonlySet<string> = retiredSlugs(),
+  nameOf: (slug: string) => string = pieceName,
+): {
+  stage: "dialect";
+  code: typeof RETIRED_ART_CODE;
+  severity: "warning";
+  message: string;
+  range?: [number, number];
+}[] {
+  if (!art || !retired.size) return [];
+  const seen = new Set<string>();
+  const range = fieldRange(text, "design");
+  const out = [];
+  for (const placement of art.placements) {
+    const slug = designSlugOf(placement.art);
+    const key = `${slug}\u0000${placement.on}`;
+    if (!slug || !retired.has(slug) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      stage: "dialect" as const,
+      code: RETIRED_ART_CODE as typeof RETIRED_ART_CODE,
+      severity: "warning" as const,
+      message: retiredZoneMessage(art.label, nameOf(slug), placement.on),
+      ...(range ? { range } : {}),
+    });
+  }
+  return out;
+}
+
+/** The reads `loadDocumentDesignArt` makes: the tenant default's and the publication reads. */
+export type DocumentDesignArtReader = DocumentDesignReader &
+  Parameters<typeof defaultDesignName>[0];
+
+/**
+ * The document design `text` draws with and its placements, as the print view resolves them
+ * (`print-document.tsx`): the front matter's design, else the tenant's default; its published
+ * version's zones (pinned by `design-version:` when the document names it), else its frozen
+ * layout or code placements (`designPlacementsOf`). The reads are the print view's own, kept for
+ * a minute per client and name, so the two share them. A failed design read places as though
+ * there were no published design, as the print view does.
+ */
+export async function loadDocumentDesignArt(
+  text: string,
+  client: DocumentDesignArtReader,
+): Promise<DocumentDesignArt> {
+  const read = readFrontMatter(text);
+  const frontMatter = read.ok ? read.value : null;
+  const [design, designs, zones, cover] = await Promise.all([
+    import("./design-default"),
+    import("./document-export/designs"),
+    import("./document-export/designs/zones"),
+    import("./document-export/cover-fields"),
+  ]);
+  const tenantDefault = documentChosenDesign(frontMatter)
+    ? null
+    : await design.defaultDesignName(client, "document-design");
+  const chosen = designs.documentDesign(
+    cover.designOf(frontMatter, tenantDefault),
+  );
+  const link = contentLinks("document", frontMatter).design;
+  const pin = link?.name === chosen.id ? link.pin : null;
+  const published = await zones
+    .loadPublishedDocumentDesign(client, chosen.id, pin)
+    .catch(() => null);
+  return {
+    label: chosen.label,
+    placements: designPlacementsOf(
+      chosen.id,
+      chosen.placements,
+      published?.placements ?? null,
+    ),
+  };
+}
+
+/**
+ * `loadDocumentDesignArt` for the text being edited, hosted only and only while `active`; null
+ * until read. It reads again when the front matter's design or pin changes.
+ */
+export function useDocumentDesignArt(
+  text: string,
+  active: boolean,
+): DocumentDesignArt | null {
+  const read = readFrontMatter(text);
+  const frontMatter = read.ok ? read.value : null;
+  const own = documentChosenDesign(frontMatter);
+  const link = contentLinks("document", frontMatter).design;
+  const key = active
+    ? `${own ?? ""}\u0000${link?.name ?? ""}\u0000${link?.pin ?? ""}`
+    : null;
+  const [art, setArt] = useState<{
+    key: string;
+    art: DocumentDesignArt;
+  } | null>(null);
+  useEffect(() => {
+    if (key === null || !catalogHosted()) return;
+    let live = true;
+    void import("./store")
+      .then(({ managedClient }) => loadDocumentDesignArt(text, managedClient()))
+      .then((next) => {
+        if (live) setArt({ key, art: next });
+      })
+      // Nothing to flag from a design that cannot be read; the view draws the release's.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds what the read uses
+  }, [key]);
+  return art && art.key === key ? art.art : null;
+}

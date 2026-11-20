@@ -177,6 +177,7 @@ import {
 import { PROJECT_PROFILE } from "./project/project-profile";
 import { PRODUCT_PROFILE } from "./product/product-profile";
 import {
+  DOCUMENT_DESIGN_DRAFT_PROFILE,
   DOCUMENT_DESIGN_FILE_PROFILE,
   STORY_DESIGN_DRAFT_PROFILE,
   THEME_DRAFT_PROFILE,
@@ -718,7 +719,8 @@ export function ManagedDocumentPage({
   const inPersonal = useManagedNav((s) =>
     folderId === null ? false : inPersonalTree(s, folderId),
   );
-  // DG-327: a theme or story design draft in Personal is edited with the Design area's editor.
+  // DG-327: a theme, story design or (DG-328) document design draft in Personal is edited with
+  // the Design area's editor.
   const designDraft = isDesignDraftPage({
     kind: document?.kind,
     inPersonal,
@@ -1347,7 +1349,9 @@ export function ManagedDocumentPage({
                       : document.kind === "story-template" && designDraft
                         ? STORY_DESIGN_DRAFT_PROFILE
                         : document.kind === "document-design"
-                          ? DOCUMENT_DESIGN_FILE_PROFILE
+                          ? designDraft
+                            ? DOCUMENT_DESIGN_DRAFT_PROFILE
+                            : DOCUMENT_DESIGN_FILE_PROFILE
                           : null
               }
               picture={

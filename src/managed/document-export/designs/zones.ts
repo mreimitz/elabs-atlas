@@ -1,0 +1,621 @@
+/**
+ * DG-328 D1: a published document design's art zones are where the paged view and the PDF put
+ * a document's artwork. Two parts:
+ *
+ * 1. `zonePlacements(zones)` (pure): a document design's `zones` (schema/document-design.v1.json,
+ *    `$defs/zone`) as the placement rules `page-art.ts` paints (`DesignPlacement`, in the zones'
+ *    order, so a rule's index is its position here). Only art zones convert:
+ *    - `content: { art: <slug> }` is `design/<slug>`; a `logo` zone is the cover's logo, which the
+ *      covers draw themselves (`CoverLogo`), and a `text` zone has nothing that draws it yet, so
+ *      both are left out.
+ *    - `on: cover` and `on: chapter` are the cover and the chapter openers. `on: every` and
+ *      `on: layout:<name>` are left out: the page art places artwork on those two only, and a
+ *      document has no layouts (the document validator refuses `layout:`).
+ *    - An `anchor` that is a page-art anchor (the eight corners and sides, and `behind-next`:
+ *      full page width behind the next figure or card, a band's middle) is `at` as it is, with
+ *      `size` (default 0.5, the page art's own default for a marker without one), `bleed`
+ *      (default false), `every` and `alternate`. `center` and `full` have no page-art anchor:
+ *      they sit at the page centre (`x`, `y` 0.5), `full` at the whole page width.
+ *    - A `rect` (page shares) places the picture by its centre (`x`, `y`, to 6 decimals) at the
+ *      rect's width (`size`, kept within 0.05 to 1); the picture keeps its own proportions, so
+ *      `h` only moves the centre. The centre may lie off the page (-0.5 to 1.5, what a DG-178
+ *      layout could hold), and the picture is drawn there as such a layout drew it. With both,
+ *      the rect places and the anchor names the side `alternate` mirrors (as a DG-178 hand-moved
+ *      placement); without an anchor that side is `top-left`.
+ *    - `content.art` is any Design piece slug, a digit first included (an added "3D wave").
+ *    - `flip` mirrors the picture (`ZonePlacement.flip`, `data-flip`).
+ *
+ * 2. `loadPublishedDocumentDesign(client, name, pin)`: the published document design a document
+ *    resolves to, read only through the publication reads (`GET /design-area`, the Document
+ *    designs section's library listing, `GET /documents/{id}/published` and, for a pinned
+ *    version, `GET /documents/{id}/publications` and `GET /publications/{id}/snapshot`); never a
+ *    draft, so a draft's change reaches no document until it is approved and published. The
+ *    version follows src/spec/theme-resolution.mjs `selectPublication`: the pin
+ *    (`design-version:`) exactly, else the highest published version. Kept for a minute per
+ *    client and name (as `design-default.ts` keeps the tenant default), counted from when the
+ *    Document designs listing it reads was read, so it is never older than a minute; a failed
+ *    read is not kept.
+ */
+import { parse } from "yaml";
+import {
+  createDesignIndex,
+  resolveTheme,
+  selectPublication,
+  type DesignRecord,
+} from "../../../spec/theme-resolution.mjs";
+import { isManagedApiError, type ManagedClient } from "../../client";
+import {
+  coverLogoArt,
+  type DocumentCoverMark,
+  type ZoneRect,
+} from "./cover-logo";
+import type { ZonePlacement } from "./page-art";
+import type { DecorationAnchor, DesignArt } from "./types";
+
+/** The page-art anchors a zone anchor maps to as it is. */
+const PAGE_ANCHORS: ReadonlySet<string> = new Set<DecorationAnchor>([
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+  "left-middle",
+  "right-middle",
+  "top",
+  "bottom",
+  "behind-next",
+]);
+/** A zone without `size`: the page art's default share (`decorationSize`). */
+export const ZONE_DEFAULT_SIZE = 0.5;
+/** A Design piece slug (schema/document-design.v1.json `$defs/zone` `content.art`). */
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+const share = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+const clampSize = (value: number) => Math.min(1, Math.max(0.05, value));
+/**
+ * A centre to 6 decimals: a DG-178 centre has at most 4 and its rect edge 6
+ * (design-fold.mjs `layoutZone`), so a folded one reads back to exactly the stored centre.
+ */
+const round6 = (value: number) => Math.round(value * 1e6) / 1e6;
+
+/** One zone as a placement rule; null for a zone the page art does not draw (module comment). */
+export function zonePlacement(value: unknown): ZonePlacement | null {
+  const zone = record(value);
+  const art = record(zone.content).art;
+  if (typeof art !== "string" || !SLUG.test(art)) return null;
+  if (zone.on !== "cover" && zone.on !== "chapter") return null;
+  const anchor = typeof zone.anchor === "string" ? zone.anchor : null;
+  const rect = record(zone.rect);
+  const [x, y, w, h] = [rect.x, rect.y, rect.w, rect.h].map(share);
+  const byRect =
+    x !== undefined && y !== undefined && w !== undefined && h !== undefined;
+  if (!byRect && anchor === null) return null;
+  const size = share(zone.size);
+  const at: DecorationAnchor =
+    anchor !== null && PAGE_ANCHORS.has(anchor)
+      ? (anchor as DecorationAnchor)
+      : byRect
+        ? "top-left"
+        : "top";
+  const placement: ZonePlacement = {
+    on: zone.on,
+    art: `design/${art}` as DesignArt,
+    at,
+    size: byRect
+      ? clampSize(w)
+      : anchor === "full"
+        ? 1
+        : clampSize(size ?? ZONE_DEFAULT_SIZE),
+    bleed: zone.bleed === true,
+  };
+  if (typeof zone.every === "number" && Number.isInteger(zone.every))
+    placement.every = zone.every;
+  if (zone.alternate === true) placement.alternate = true;
+  if (byRect) {
+    placement.x = round6(x + w / 2);
+    placement.y = round6(y + h / 2);
+  } else if (!PAGE_ANCHORS.has(anchor!)) {
+    // `center` or `full`: the page centre.
+    placement.x = 0.5;
+    placement.y = 0.5;
+  }
+  if (zone.flip === true) placement.flip = true;
+  return placement;
+}
+
+/** A document design's `zones` as the placement rules the page art paints, in their order. */
+export function zonePlacements(zones: unknown): ZonePlacement[] {
+  return Object.values(record(zones)).flatMap((zone) => {
+    const placement = zonePlacement(zone);
+    return placement ? [placement] : [];
+  });
+}
+
+/** A published document design, as one document resolves to it. */
+export interface PublishedDocumentDesign {
+  /** Its `design:` name. */
+  name: string;
+  version: string;
+  publicationId: string;
+  /** Its art zones as placement rules (`zonePlacements`). */
+  placements: ZonePlacement[];
+  /** DG-328 G: its cover logo zone and logo override (`coverLogoSetting`). */
+  logo: CoverLogoSetting;
+  /** DG-328 G: its manifest, which the theme's logo is resolved for (`loadDocumentCoverMark`). */
+  manifest: Record<string, unknown>;
+}
+
+/** The publication reads the loader uses (no draft read among them). */
+export type DocumentDesignReader = Pick<
+  ManagedClient,
+  | "getDesignArea"
+  | "listLibrary"
+  | "getPublishedDocument"
+  | "listPublications"
+  | "getPublicationSnapshot"
+>;
+
+/** The Design area's Document designs section (`design-source.ts` `SECTION_SLOTS`). */
+const DOCUMENTS_SLOT = "design-documents";
+const LIST_LIMIT = 100;
+const KEPT_FOR_MS = 60_000;
+
+function manifestOf(text: string): Record<string, unknown> {
+  try {
+    return record(parse(text));
+  } catch {
+    return {};
+  }
+}
+
+interface Candidate {
+  publicationId: string;
+  version: string;
+  createdAt: string;
+  manifest: Record<string, unknown>;
+}
+
+const candidateOf = (
+  publication: { id: string; createdAt: string },
+  text: string,
+): Candidate | null => {
+  const manifest = manifestOf(text);
+  return typeof manifest.version === "string"
+    ? {
+        publicationId: publication.id,
+        version: manifest.version,
+        createdAt: publication.createdAt,
+        manifest,
+      }
+    : null;
+};
+
+/** The reads the Document designs section lookup makes (`readDocumentDesignsSection`). */
+export type DocumentDesignsSectionReader = Pick<
+  ManagedClient,
+  "getDesignArea" | "listLibrary" | "getPublishedDocument"
+>;
+
+type PublishedRead = Awaited<ReturnType<ManagedClient["getPublishedDocument"]>>;
+
+/** One current published document design in the section, with its parsed manifest. */
+export interface CurrentDocumentDesign {
+  read: PublishedRead;
+  manifest: Record<string, unknown>;
+}
+
+/**
+ * The Design area's Document designs section as the reader sees it: its folder, whether the
+ * viewer hint says this person may change its designs (the server checks every write again),
+ * and its current published designs, read on first ask. `failed` holds the designs whose read
+ * failed; a listing with one is not kept, so the next ask reads again.
+ */
+export interface DocumentDesignsSection {
+  folderId: string;
+  mayChange: boolean;
+  designs(): Promise<{ current: CurrentDocumentDesign[]; failed: unknown[] }>;
+}
+
+const sections = new WeakMap<
+  object,
+  { at: number; read: Promise<DocumentDesignsSection | null> }
+>();
+
+async function readSection(
+  client: DocumentDesignsSectionReader,
+): Promise<DocumentDesignsSection | null> {
+  let area: Awaited<
+    ReturnType<DocumentDesignsSectionReader["getDesignArea"]>
+  >["value"];
+  try {
+    area = (await client.getDesignArea({ limit: LIST_LIMIT })).value;
+  } catch (error) {
+    // No administrator has opened the Design area yet: no stored design at all.
+    if (isManagedApiError(error) && error.status === 404) return null;
+    throw error;
+  }
+  const folder = area.children.items.find(
+    (item) => item.slot === DOCUMENTS_SLOT,
+  );
+  if (!folder) return null;
+  let listing: ReturnType<DocumentDesignsSection["designs"]> | null = null;
+  const list = async () => {
+    const listed = await client.listLibrary({
+      folderId: folder.id,
+      limit: LIST_LIMIT,
+    });
+    const reads = await Promise.allSettled(
+      listed.items
+        .filter((item) => item.kind === "document-design")
+        .map((item) => client.getPublishedDocument(item.id)),
+    );
+    const current: CurrentDocumentDesign[] = [];
+    const failed: unknown[] = [];
+    for (const read of reads)
+      if (read.status === "fulfilled")
+        current.push({
+          read: read.value,
+          manifest: manifestOf(read.value.snapshot.root.yaml),
+        });
+      else failed.push(read.reason);
+    return { current, failed };
+  };
+  return {
+    folderId: folder.id,
+    mayChange: Boolean(
+      area.viewer?.sections.some(
+        (section) => section.folderId === folder.id && section.changes,
+      ),
+    ),
+    designs() {
+      if (listing) return listing;
+      const read = list();
+      listing = read;
+      // A failed listing, or one with a failed design read, is not kept.
+      read.then(
+        ({ failed }) => {
+          if (failed.length && listing === read) listing = null;
+        },
+        () => {
+          if (listing === read) listing = null;
+        },
+      );
+      return read;
+    },
+  };
+}
+
+/**
+ * The Document designs section (null: no Design area yet, or no such section), shared by the
+ * design loader below and the paged view's "where is this design changed" link
+ * (`design-edit.ts` `documentDesignHome`). Kept for a minute per client, its listing too; a
+ * failed read is not kept.
+ */
+export function readDocumentDesignsSection(
+  client: DocumentDesignsSectionReader,
+): Promise<DocumentDesignsSection | null> {
+  return sectionEntry(client).read;
+}
+
+/** The held section read and when it was read (its listing is no older than that). */
+function sectionEntry(client: DocumentDesignsSectionReader): {
+  at: number;
+  read: Promise<DocumentDesignsSection | null>;
+} {
+  const held = sections.get(client);
+  if (held && Date.now() - held.at < KEPT_FOR_MS) return held;
+  const read = readSection(client);
+  const entry = { at: Date.now(), read };
+  sections.set(client, entry);
+  read.catch(() => {
+    if (sections.get(client) === entry) sections.delete(client);
+  });
+  return entry;
+}
+
+async function readDesign(
+  client: DocumentDesignReader,
+  name: string,
+  pin: string | null,
+  sectionRead: Promise<DocumentDesignsSection | null>,
+): Promise<PublishedDocumentDesign | null> {
+  const section = await sectionRead;
+  if (!section) return null;
+  const { current, failed } = await section.designs();
+  // The loader needs every design: one that cannot be read fails the whole read.
+  if (failed.length) throw failed[0];
+  const named = current
+    .filter(({ manifest }) => manifest.design === name)
+    .map(({ read }) => read);
+  if (!named.length) return null;
+  let candidates: Candidate[];
+  if (pin === null) {
+    // Each document's current publication is its highest version (a design approval must step
+    // the version up, server/managed/design-versions.mjs).
+    candidates = named.flatMap((read) => {
+      const one = candidateOf(read.publication, read.snapshot.root.yaml);
+      return one ? [one] : [];
+    });
+  } else {
+    const lists = await Promise.all(
+      named.map((read) =>
+        client.listPublications(read.document.id, { limit: LIST_LIMIT }),
+      ),
+    );
+    const snapshots = await Promise.all(
+      lists
+        .flatMap((page) => page.items)
+        .map((publication) => client.getPublicationSnapshot(publication.id)),
+    );
+    candidates = snapshots.flatMap((read) => {
+      const one = candidateOf(read.publication, read.snapshot.root.yaml);
+      return one && one.manifest.design === name ? [one] : [];
+    });
+  }
+  const chosen = selectPublication(candidates, { pin }).publication;
+  if (!chosen) return null;
+  return {
+    name,
+    version: chosen.version,
+    publicationId: chosen.publicationId,
+    placements: zonePlacements(chosen.manifest.zones),
+    logo: coverLogoSetting(chosen.manifest),
+    manifest: chosen.manifest,
+  };
+}
+
+const kept = new WeakMap<
+  object,
+  Map<string, { at: number; read: Promise<PublishedDocumentDesign | null> }>
+>();
+
+/**
+ * The published document design `name` (pinned to `pin` when the document names a
+ * `design-version:`), or null when there is none the reader may read: the Design area not
+ * opened, no design of that name, no publication of the pinned version. A read that fails
+ * rejects, and is not kept.
+ */
+export function loadPublishedDocumentDesign(
+  client: DocumentDesignReader,
+  name: string,
+  pin: string | null = null,
+): Promise<PublishedDocumentDesign | null> {
+  let reads = kept.get(client);
+  if (!reads) {
+    reads = new Map();
+    kept.set(client, reads);
+  }
+  const key = `${name}\u0000${pin ?? ""}`;
+  const held = reads.get(key);
+  if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
+  // The design is read from the held section's listing, so it expires when that listing does
+  // (review 2026-11-20, D2-2): never held past a minute after the listing was read.
+  const section = sectionEntry(client);
+  const read = readDesign(client, name, pin, section.read);
+  const entry = { at: Math.min(Date.now(), section.at), read };
+  reads.set(key, entry);
+  read.catch(() => {
+    if (reads.get(key) === entry) reads.delete(key);
+  });
+  return read;
+}
+
+// ── DG-328 G: the cover logo ─────────────────────────────────────────────────
+
+/** A logo role a zone may name (schema/document-design.v1.json `$defs/zone` `content.logo`). */
+export type LogoRole = "primary" | "inverse";
+
+/** What a document design says of its cover logo, read from its manifest alone. */
+export interface CoverLogoSetting {
+  /** The role the cover's logo zone shows (`primary` without a logo zone). */
+  role: LogoRole;
+  /** Where the logo zone places it; null keeps the family's own place. */
+  rect: ZoneRect | null;
+  /** The design's own logo (`overrides.logos.<role>`, an artwork slug); null: the theme's. */
+  override: string | null;
+}
+
+/** No design, or a design that says nothing: the theme's logo (none read: the lockup), in place. */
+export const DEFAULT_COVER_LOGO: DocumentCoverMark = Object.freeze({
+  art: null,
+  rect: null,
+});
+export type { DocumentCoverMark, ZoneRect };
+
+const slugOf = (value: unknown): string | null =>
+  typeof value === "string" && SLUG.test(value) ? value : null;
+
+/**
+ * A zone `rect` with four finite shares and no negative size; null otherwise. Its size is kept
+ * as stored (the schema allows a `zone-length` above 1, and 0): the centre is `x + w/2`,
+ * `y + h/2` of the stored rect, as an art zone's (`zonePlacement`) and the editor's
+ * (`rectPlacement`), and the drawn width is clamped where it is painted (`coverLogoMarker`).
+ */
+function zoneRect(value: unknown): ZoneRect | null {
+  const rect = record(value);
+  const [x, y, w, h] = [rect.x, rect.y, rect.w, rect.h].map(share);
+  if (x === undefined || y === undefined || w === undefined || h === undefined)
+    return null;
+  if (w < 0 || h < 0) return null;
+  return { x, y, w, h };
+}
+
+/**
+ * The cover logo setting of a document design manifest: the first cover zone showing a logo
+ * names its role and, with a `rect`, its place; `overrides.logos.<role>` is the design's own
+ * logo artwork.
+ */
+export function coverLogoSetting(manifest: unknown): CoverLogoSetting {
+  const data = record(manifest);
+  const zone = Object.values(record(data.zones))
+    .map(record)
+    .find(
+      (one) =>
+        one.on === "cover" &&
+        (record(one.content).logo === "primary" ||
+          record(one.content).logo === "inverse"),
+    );
+  const role: LogoRole =
+    zone && record(zone.content).logo === "inverse" ? "inverse" : "primary";
+  return {
+    role,
+    rect: zone ? zoneRect(zone.rect) : null,
+    override: slugOf(record(record(data.overrides).logos)[role]),
+  };
+}
+
+/**
+ * The cover logo of `setting`, first match: the design's own logo, the theme's logo of that role
+ * (`themeLogos`, the effective theme's `logos`), else null, the base lockup.
+ */
+export function coverLogoOf(
+  setting: CoverLogoSetting,
+  themeLogos: Readonly<Record<string, string | null>> | null,
+): DocumentCoverMark {
+  return {
+    art: coverLogoArt(setting.override, themeLogos?.[setting.role]),
+    rect: setting.rect,
+    ...(setting.role === "inverse" ? { inverse: true as const } : {}),
+  };
+}
+
+/** The publication reads the theme logo uses (no draft read among them). */
+export type ThemeLogoReader = DocumentDesignReader;
+
+/** The Design area's Themes section (`design-source.ts` `SECTION_SLOTS`). */
+const THEMES_SLOT = "design-themes";
+
+async function readThemeLogos(
+  client: ThemeLogoReader,
+  manifest: Record<string, unknown>,
+): Promise<Record<string, string | null> | null> {
+  let area: Awaited<ReturnType<ThemeLogoReader["getDesignArea"]>>["value"];
+  try {
+    area = (await client.getDesignArea({ limit: LIST_LIMIT })).value;
+  } catch (error) {
+    if (isManagedApiError(error) && error.status === 404) return null;
+    throw error;
+  }
+  const folder = area.children.items.find((item) => item.slot === THEMES_SLOT);
+  const records: DesignRecord[] = [];
+  let defaultTheme: string | null = null;
+  if (folder) {
+    const listed = await client.listLibrary({
+      folderId: folder.id,
+      limit: LIST_LIMIT,
+    });
+    const current = await Promise.all(
+      listed.items
+        .filter((item) => item.kind === "theme")
+        .map((item) => client.getPublishedDocument(item.id)),
+    );
+    for (const read of current) {
+      const theme = manifestOf(read.snapshot.root.yaml);
+      records.push({
+        publicationId: read.publication.id,
+        createdAt: read.publication.createdAt,
+        manifest: theme,
+      });
+      if (
+        read.document.id === area.defaults?.theme &&
+        typeof theme.theme === "string"
+      )
+        defaultTheme = theme.theme;
+    }
+    // A pinned `theme-version` that is not a theme's current version: that theme's publications.
+    const pin = manifest["theme-version"];
+    const named = typeof manifest.theme === "string" ? manifest.theme : null;
+    if (
+      named !== null &&
+      (typeof pin === "string" || typeof pin === "number") &&
+      !records.some(
+        (one) =>
+          one.manifest.theme === named && one.manifest.version === String(pin),
+      )
+    ) {
+      const holders = current.filter(
+        (read) => manifestOf(read.snapshot.root.yaml).theme === named,
+      );
+      const lists = await Promise.all(
+        holders.map((read) =>
+          client.listPublications(read.document.id, { limit: LIST_LIMIT }),
+        ),
+      );
+      const snapshots = await Promise.all(
+        lists
+          .flatMap((page) => page.items)
+          .filter(
+            (one) => !records.some((held) => held.publicationId === one.id),
+          )
+          .map((one) => client.getPublicationSnapshot(one.id)),
+      );
+      for (const read of snapshots)
+        records.push({
+          publicationId: read.publication.id,
+          createdAt: read.publication.createdAt,
+          manifest: manifestOf(read.snapshot.root.yaml),
+        });
+    }
+  }
+  const resolution = resolveTheme(
+    { kind: "document-design", data: manifest },
+    createDesignIndex({ themes: records }),
+    { defaultTheme },
+  );
+  return resolution.effective.logos;
+}
+
+const keptLogos = new WeakMap<
+  object,
+  Map<
+    string,
+    { at: number; read: Promise<Record<string, string | null> | null> }
+  >
+>();
+
+/**
+ * The effective `logos` of the theme a published document design takes (its `theme:`, pinned by
+ * `theme-version:`, else the tenant's default theme, else base), resolved by the shared resolver
+ * (src/spec/theme-resolution.mjs `resolveTheme`) over the published themes only: a theme draft's
+ * logo reaches no document until it is approved. Null when the Design area is not opened yet; a
+ * read that fails rejects and is not kept. Kept for a minute per client and design publication.
+ */
+export function loadThemeLogos(
+  client: ThemeLogoReader,
+  design: Pick<PublishedDocumentDesign, "publicationId" | "manifest">,
+): Promise<Record<string, string | null> | null> {
+  let reads = keptLogos.get(client);
+  if (!reads) {
+    reads = new Map();
+    keptLogos.set(client, reads);
+  }
+  const key = design.publicationId;
+  const held = reads.get(key);
+  if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
+  const read = readThemeLogos(client, design.manifest);
+  const entry = { at: Date.now(), read };
+  reads.set(key, entry);
+  read.catch(() => {
+    if (reads.get(key) === entry) reads.delete(key);
+  });
+  return read;
+}
+
+/**
+ * The cover logo a document of the published document design `design` draws (`coverLogoOf`):
+ * the design's own logo without a theme read; else its theme's, the lockup when the theme has
+ * none or cannot be read. Null `design` (no published design): `DEFAULT_COVER_LOGO`.
+ */
+export async function loadDocumentCoverMark(
+  client: ThemeLogoReader,
+  design: PublishedDocumentDesign | null,
+): Promise<DocumentCoverMark> {
+  if (!design) return DEFAULT_COVER_LOGO;
+  if (design.logo.override !== null) return coverLogoOf(design.logo, null);
+  const logos = await loadThemeLogos(client, design).catch(() => null);
+  return coverLogoOf(design.logo, logos);
+}

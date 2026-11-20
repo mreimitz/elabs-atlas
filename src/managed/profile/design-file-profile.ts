@@ -37,3 +37,13 @@ export const STORY_DESIGN_DRAFT_PROFILE: ProfileWorkspace = Object.freeze({
   ),
   sourceLabel: "Story design file (YAML)",
 });
+
+/** DG-328: a document design draft in Personal, edited with the document design editor. */
+export const DOCUMENT_DESIGN_DRAFT_PROFILE: ProfileWorkspace = Object.freeze({
+  Page: lazy(() =>
+    import("./design-draft-page").then((module) => ({
+      default: module.DocumentDesignDraftPage,
+    })),
+  ),
+  sourceLabel: "Document design file (YAML)",
+});

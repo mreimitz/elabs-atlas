@@ -353,7 +353,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, parseDocument } from "yaml";
 import { SEED_PUBLISHED_TITLE, seedImportFiles } from "../dev-managed.mjs";
 import { rerunArgs, WALK_FAILED_STEPS } from "../gate-plan.mjs";
 import { holdHeavyLock, refuseProofRun } from "../heavy-lock.mjs";
@@ -34823,12 +34823,71 @@ async function whitepaperWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * DG-328: the library ID of the published document design in Design › Document designs whose
+ * `design:` is `name` (null when none is listed), and how many document designs are listed.
+ */
+async function publishedDocumentDesignId(page, name) {
+  const area = await apiAgain(page, "GET", "/api/v1/design-area?limit=50");
+  const folder = (area.body?.children?.items ?? []).find(
+    (item) => item.slot === "design-documents",
+  );
+  if (!folder) return { id: null, listed: 0 };
+  const listed = await allItems(
+    page,
+    `/api/v1/library?folderId=${encodeURIComponent(folder.id)}&limit=100`,
+  );
+  const designs = listed.items.filter(
+    (item) => item.kind === "document-design",
+  );
+  for (const item of designs) {
+    const published = await apiAgain(
+      page,
+      "GET",
+      `/api/v1/documents/${item.id}/published`,
+    );
+    let manifest = null;
+    try {
+      manifest = parseYaml(published.body?.snapshot?.root?.yaml ?? "");
+    } catch {
+      manifest = null;
+    }
+    if (manifest?.design === name)
+      return { id: item.id, listed: designs.length };
+  }
+  return { id: null, listed: designs.length };
+}
+
+/**
+ * What `page`'s person has started for document design `designId`: their document design drafts
+ * (`/documents?view=mine`, kind `document-design`) and their proposals onto it.
+ */
+async function designDraftsAndProposals(page, designId) {
+  const drafts = await allItems(page, "/api/v1/documents?view=mine");
+  const proposals = await allItems(page, "/api/v1/proposals?view=mine");
+  return {
+    status: `${drafts.status}/${proposals.status}`,
+    drafts: drafts.items
+      .filter((item) => item.kind === "document-design")
+      .map((item) => item.id)
+      .sort(),
+    proposals: proposals.items
+      .filter((item) => item.targetDocumentId === designId)
+      .map((item) => item.id)
+      .sort(),
+  };
+}
+
+/**
  * Step 21s2 (DG-323, formerly DG-178): design changes moved to Design. The DG-178 design change
  * writes are frozen: `admin`, an administrator, and `reader` both read the design as not
  * editable (no Undo anywhere), and every write route (picture, layout, add, retire, undo)
  * refuses each of them with 409 `design-moved` and the exact message "Design changes now go
- * through Design". In a whitepaper's paged view `admin` turns on "Edit artwork" and presses a
- * design picture: nothing moves and the layer shows the same message. The Catalog shows no
+ * through Design". In a whitepaper's paged view `admin` turns on "Edit artwork": the bar says, in
+ * a polite live region, "Design changes now go through Design." with a link to the published
+ * Whitepaper document design in Design (DG-328 D2); pressing a design picture moves nothing and
+ * adds no alert, and following the link opens that design and starts no draft or proposal.
+ * `reader`, who may not change designs, presses a picture in his own whitepaper and gets the
+ * alert with exactly that message, and no sentence or link. The Catalog shows no
  * Document artwork (no shelf, no tree folder) and that folder's old address opens Design ›
  * Artwork (owner decision 2026-11-19). No page error and no server error (5xx).
  */
@@ -34971,16 +35030,48 @@ async function designChangesWalk(
   const box = await designArt.boundingBox();
   const x = box.x + box.width / 2,
     y = box.y + box.height / 2;
+  // DG-328 (D2): `admin` may change document designs, so the bar says where design changes go,
+  // in a polite live region, with a link to this design in Design (looked up, never hard-coded).
+  const whitepaperDesign = await publishedDocumentDesignId(admin, "whitepaper");
+  const homeHref = whitepaperDesign.id
+    ? `#m/design/documents/${whitepaperDesign.id}`
+    : "#m/design/documents";
+  const homeStatus = layer.locator('[data-slot="design-edit-home-status"]');
+  const home = homeStatus.locator('[data-slot="design-edit-home"]');
+  const homeLink = home.getByRole("link", {
+    name: "Open the Whitepaper design",
+    exact: true,
+  });
+  await verify(
+    `${who}: the bar says where design changes go, in a polite live region, with a link to the Whitepaper design (${homeHref}; ${whitepaperDesign.listed} document designs listed)`,
+    async () => {
+      await expect(homeStatus).toHaveAttribute("role", "status");
+      await expect(homeStatus).toHaveAttribute("aria-live", "polite");
+      await expect(home).toBeVisible({ timeout: 30000 });
+      await expect(home).toHaveText(/^Design changes now go through Design\./);
+      await expect(homeLink).toHaveCount(1);
+      await expect(homeLink).toHaveAttribute("href", homeHref);
+      // The starter seed lists Whitepaper: the link names its library document.
+      expect(whitepaperDesign.id).toBeTruthy();
+    },
+  );
   await admin.mouse.move(x, y);
   await admin.mouse.down();
   await admin.mouse.move(x + 40, y - 30, { steps: 6 });
   await admin.mouse.up();
-  await verify(
-    `${who}: pressing a design picture shows "${MOVED_MESSAGE}"`,
+  // The press is a discrete event React commits before the next frame: two frames, then look.
+  await admin.evaluate(
     () =>
-      expect(layer.getByRole("alert")).toHaveText(MOVED_MESSAGE, {
-        timeout: 10000,
-      }),
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  await verify(
+    `${who}: pressing a design picture adds no alert, the sentence already says it`,
+    async () => {
+      await expect(layer.getByRole("alert")).toHaveCount(0);
+      await expect(home).toBeVisible();
+    },
   );
   const after = await designArt.boundingBox();
   check(
@@ -34994,6 +35085,142 @@ async function designChangesWalk(
     layout.status === 200 && layout.body?.editable === false,
     `${layout.status} editable=${layout.body?.editable}`,
   );
+
+  // c2. DG-328 (D2): the link opens the design in Design and starts nothing (no draft, no
+  // proposal for it, no draft or proposal request on the way).
+  const startedBefore = await designDraftsAndProposals(
+    admin,
+    whitepaperDesign.id,
+  );
+  const starts = [];
+  const watchStarts = (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      (path === "/api/v1/design-drafts" || path === "/api/v1/proposals")
+    )
+      starts.push(`${request.method()} ${path}`);
+  };
+  admin.on("request", watchStarts);
+  try {
+    await homeLink.click();
+    await verify(
+      `${who}: the link opens the Whitepaper design in Design`,
+      async () => {
+        await admin.waitForFunction(
+          (hash) => location.hash === hash,
+          homeHref,
+          { timeout: 30000 },
+        );
+        await expect(
+          admin.locator('[data-surface="document-design-editor"]'),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+  } finally {
+    admin.off("request", watchStarts);
+  }
+  const startedAfter = await designDraftsAndProposals(
+    admin,
+    whitepaperDesign.id,
+  );
+  check(
+    `${who}: following the link starts no draft and no proposal for the design`,
+    startedBefore.status === "200/200" &&
+      startedAfter.status === "200/200" &&
+      JSON.stringify(startedAfter) === JSON.stringify(startedBefore) &&
+      starts.length === 0,
+    `drafts ${startedBefore.drafts.length} -> ${startedAfter.drafts.length}, proposals ${startedBefore.proposals.length} -> ${startedAfter.proposals.length}, requests ${starts.join(", ") || "none"}`,
+  );
+  await shot(admin, "design-changes-home-link-opened");
+
+  // c3. A person without Design change rights (`reader`) gets the alert, and no sentence or link.
+  const readerPersonal = await apiAgain(
+    reader,
+    "GET",
+    "/api/v1/personal?limit=50",
+  );
+  const readerFolder = (readerPersonal.body?.children?.items ?? []).find(
+    (item) => item.slot === "personal-diagrams",
+  );
+  const readerTitle = `E2E design changes reader ${suffix}`;
+  const readerMade = await apiAgain(reader, "POST", "/api/v1/documents", {
+    folderId: readerFolder?.id,
+    title: readerTitle,
+    kind: "doc",
+    yaml: [
+      "---",
+      "design: whitepaper",
+      `title: "${readerTitle}"`,
+      "---",
+      "",
+      "# First chapter",
+      "",
+      "The reader's own whitepaper.",
+      "",
+    ].join("\n"),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${readerName} writes a whitepaper document of his own`,
+    readerMade.status === 201 && Boolean(readerMade.body?.id),
+    `${readerMade.status} ${readerMade.body?.code ?? ""}`,
+  );
+  await reader.goto(`${origin}/#m/doc/${readerMade.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await openDocumentEditor(reader);
+  await reader.getByRole("radio", { name: "Pages" }).click();
+  const readerPaged = reader.locator('[data-slot="paged-view"]');
+  await expect(readerPaged).toHaveAttribute("data-status", "ready", {
+    timeout: 60000,
+  });
+  const readerLayer = readerPaged.locator('[data-slot="design-edit-layer"]');
+  await readerLayer.getByRole("button", { name: "Edit artwork" }).click();
+  const readerArt = readerPaged
+    .locator(".pagedjs_page img.atlas-page-art[data-rule]")
+    .first();
+  await verify(
+    `${readerName}: his whitepaper's pages draw a design picture`,
+    () => expect(readerArt).toBeVisible({ timeout: 30000 }),
+  );
+  await readerArt.evaluate((image) =>
+    image.scrollIntoView({ block: "center", inline: "center" }),
+  );
+  const readerBox = await readerArt.boundingBox();
+  await reader.mouse.move(
+    readerBox.x + readerBox.width / 2,
+    readerBox.y + readerBox.height / 2,
+  );
+  await reader.mouse.down();
+  await reader.mouse.up();
+  await verify(
+    `${readerName}: pressing a design picture shows exactly "${MOVED_MESSAGE}"`,
+    () =>
+      expect(readerLayer.getByRole("alert")).toHaveText(MOVED_MESSAGE, {
+        timeout: 10000,
+      }),
+  );
+  await reader.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  await verify(
+    `${readerName}: who may not change designs sees no Design sentence and no link`,
+    async () => {
+      await expect(
+        readerLayer.locator('[data-slot="design-edit-home"]'),
+      ).toHaveCount(0);
+      await expect(
+        readerLayer.locator('[data-design-action="open-design"]'),
+      ).toHaveCount(0);
+      await expect(readerLayer.getByRole("alert")).toHaveText(MOVED_MESSAGE);
+    },
+  );
+  await shot(reader, "design-changes-reader-alert");
 
   // d. The Catalog no longer mirrors the artwork (owner decision 2026-11-19): no shelf on its page,
   // no folder in its tree, and the folder's old address opens Design › Artwork.
@@ -76399,8 +76626,15 @@ function walkSteps(origin) {
     // the catalog's Design family and the Whitepaper template.
     admin(whitepaperWalk, starter),
     // Step 21s2 (DG-323, formerly DG-178): design change writes refused with design-moved for an
-    // administrator and a reader; the design reads from the default theme, not editable.
-    adminAndReader(designChangesWalk),
+    // administrator and a reader; the design reads from the default theme, not editable. DG-328:
+    // the administrator's bar links to the design in Design, so the seeded designs must exist.
+    step(designChangesWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designChangesWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
     // Step 21t (DG-162): a hero, a chart and a data table inserted and edited in both themes.
     admin(brandBlocksWalk),
     // Step 21t3 (DG-247): the Web view's grid, wide diagram and full band, both themes, phone.
@@ -76910,6 +77144,10 @@ function walkSteps(origin) {
     step(storyDesignEditorWalk, async (w) => {
       await w.ensureStarterContent();
       return storyDesignEditorWalk(origin, await w.admin());
+    }),
+    step(documentDesignEditorWalk, async (w) => {
+      await w.ensureStarterContent();
+      return documentDesignEditorWalk(origin, await w.admin());
     }),
     // Keep the fresh-account checks above intact; these fixtures deliberately create content.
     admin(enterpriseUxWalk),
@@ -79401,6 +79639,1057 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
       `Cleanup: ${who}: the draft is deleted`,
       removed.every((code) => code === 204 || code === 404),
       removed.join(" "),
+    );
+  }
+  const fresh = admin.errors.slice(errorsBefore);
+  check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${who}: no server error (5xx)`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * documentDesignEditorWalk (DG-328): the document design editor on a document design draft's
+ * page in Personal. As the administrator, New draft of Whitepaper in Design › Document designs
+ * lands on the draft's page with the document design editor. In the Form, on the cover, the cover
+ * art is selected from the list and dragged: the autosave writes exactly one line of the draft's
+ * text (the art's new `rect:`), every other line and comment as it was. The published Whitepaper
+ * (its publication and its YAML, which every document using it resolves) stays as it was through
+ * the move and through Suggest changes; only approving the proposal publishes the `rect`. The
+ * walk then publishes the version it started from again (a draft of that version, its version
+ * stepped past the approved one) so later steps draw the shipped Whitepaper. Approval goes
+ * through the API (the proposal's approve request), not the review screen. "Reaches documents" is
+ * checked twice: on what the design's publication reads (`/documents/<id>/published`, the YAML
+ * every document using it resolves), and on a whitepaper document drawn in its paged view (DG-328
+ * G). The proposal also gives the cover logo a rect and the design its own logo (swoosh); while
+ * the proposal waits the document's cover draws the art where the shipped design puts it and no
+ * placed logo, and after approval (the page read afresh) the art's centre sits at the moved rect's
+ * centre and the swoosh logo's at the logo rect's, within 1% of the page box. Cleanup: a draft whose proposal
+ * was approved is kept by the retained-publication rule (docs/managed-storage.md), so its delete
+ * is refused in its own words and its owner still reads it; a draft that did not publish is
+ * deleted. Calls its own setup, so `--only documentDesignEditorWalk` runs.
+ *
+ * Screenshots (fix round 1, for the design critic; no check rests on them): after the move, the
+ * draft's page at 1280 and 390 px, light and dark. At 1280: the page to read with its note
+ * ("Choose Edit to change settings."), the Form filled, Source with its note ("Choose Form to
+ * change settings here."), Source with text that does not read, and the page to read over that
+ * text ("The Form cannot show this draft"); the text is then put back through the API. At 390:
+ * the page to read only, with its note; a phone has no Edit. Not shot: a reader looking
+ * at someone else's draft (a draft is private to the person who started it, so nobody else can
+ * open it) and the editor's conflict banner (the hosted draft page never draws that state).
+ */
+async function documentDesignEditorWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: document design editor (DG-328)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const editor = admin.locator('[data-design-draft="document-design"]');
+  const made = [];
+  // The drafts an approval published from, marked when the server answers that approval.
+  const publishedDrafts = new Set();
+  const viewportBefore = admin.viewportSize() ?? VIEWPORT;
+  const themeBefore = await keepTheme(admin);
+  const openDraft = async (id) => {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "document-design");
+  };
+  const editButton = () =>
+    admin.locator('button[aria-keyshortcuts="E"]').first();
+  /** Done on the bar when the page is in Edit, so the page to read shows (a phone has no E). */
+  const toView = async () => {
+    if (!(await editButton().isVisible())) return;
+    if ((await editButton().getAttribute("aria-label")) === "Done") {
+      await editButton().click();
+      await expect(editButton()).toHaveAttribute("aria-label", "Edit", {
+        timeout: 15000,
+      });
+    }
+  };
+  const sourceToggle = () =>
+    admin
+      .locator('[data-slot="profile-editor-toggle"] [data-editor="source"]')
+      .first();
+  /** Replaces the whole text in the page's Source (Monaco): select all, then the new text. */
+  const replaceSource = async (text) => {
+    await expect(admin.locator(".monaco-editor").first()).toBeVisible({
+      timeout: 30000,
+    });
+    await admin.locator(".monaco-editor textarea").first().focus();
+    await admin.keyboard.press(
+      process.platform === "darwin" ? "Meta+KeyA" : "Control+KeyA",
+    );
+    await admin.keyboard.insertText(text);
+  };
+  /** The draft's page at 1280 and 390 px, light and dark (this step's doc comment). */
+  const draftShots = async (id, text) => {
+    for (const [size, viewport] of [
+      ["1280", { width: 1280, height: 800 }],
+      ["390", PHONE],
+    ])
+      for (const [scheme, theme] of [
+        ["light", LIGHT],
+        ["dark", DARK],
+      ]) {
+        const tag = `${size}-${scheme}`;
+        await admin.setViewportSize(viewport);
+        await preferTheme(admin, theme);
+        await openDraft(id);
+        await expect
+          .poll(() => appliedTheme(admin), { timeout: 15000 })
+          .toBe(theme);
+        await toView();
+        if (size === "390") {
+          // The prototype's phone page opens with where to change settings.
+          const note = editor.locator("[data-phone-note]").first();
+          await note.waitFor({ timeout: 15000 });
+          const said = ((await note.textContent()) ?? "").replace(/\s+/g, " ");
+          check(
+            `${who}: at 390 (${scheme}) the draft's page says where to change settings`,
+            said.includes(
+              "Change settings on a larger screen. Here you can look through them.",
+            ),
+            said,
+          );
+          await shot(admin, `document-design-draft-phone-view-${tag}`);
+          continue;
+        }
+        await shot(admin, `document-design-draft-view-note-${tag}`);
+        await designDraftForm(admin, "document-design");
+        await shot(admin, `document-design-draft-filled-${tag}`);
+        await sourceToggle().click();
+        await expect(admin.locator(".monaco-editor").first()).toBeVisible({
+          timeout: 30000,
+        });
+        await designDraftReady(admin, "document-design");
+        await shot(admin, `document-design-draft-source-note-${tag}`);
+        // Text that does not read: Source beside the editor, then the page to read over it.
+        // No brackets, so Monaco closes nothing: a nested mapping on one line does not parse.
+        const unread = "design: whitepaper\nfamily: plain: whitepaper\n";
+        await replaceSource(unread);
+        await shot(admin, `document-design-draft-source-broken-${tag}`);
+        // The autosave keeps it (a revision with problems) before the page to read opens.
+        await savedWhen(admin, id, (saved) => saved === unread);
+        await toView();
+        await admin
+          .locator('[data-source-broken="unread"]')
+          .waitFor({ timeout: 15000 });
+        const unreadSaid = (
+          (await admin
+            .locator('[data-source-broken="unread"]')
+            .first()
+            .textContent()) ?? ""
+        ).replace(/\s+/g, " ");
+        check(
+          `${who}: a draft the Form cannot read says so (${tag})`,
+          unreadSaid.includes("The Form cannot show this draft") &&
+            unreadSaid.includes("Fix it in Source; nothing was changed."),
+          unreadSaid,
+        );
+        await shot(admin, `document-design-draft-source-unread-${tag}`);
+        // Put the text back through the API (Monaco's typing would indent a pasted block),
+        // then the page to read draws the editor again.
+        const back = await saveText(id, text, "Back to the moved draft (walk)");
+        check(
+          `${who}: the moved text goes back through the API (${tag})`,
+          back.status === 200 || back.status === 201,
+          outcome(back),
+        );
+        await openDraft(id);
+        await toView();
+        await editor
+          .locator('[data-zone-row="cover-art"]')
+          .waitFor({ timeout: 15000 });
+      }
+    await admin.setViewportSize(viewportBefore);
+    await restoreTheme(admin, themeBefore);
+    await openDraft(id);
+  };
+  /** One line changed, or one line added, between `before` and `after`; else a description. */
+  const oneLine = (before, after) => {
+    const a = before.split("\n");
+    const b = after.split("\n");
+    if (a.length === b.length) {
+      const changed = a.filter((line, index) => line !== b[index]);
+      return changed.length === 1 ? true : `${changed.length} lines changed`;
+    }
+    if (b.length === a.length + 1) {
+      const at = b.findIndex((line, index) => line !== a[index]);
+      const rest = [...b.slice(0, at), ...b.slice(at + 1)];
+      return rest.join("\n") === before
+        ? true
+        : "more than the added line differs";
+    }
+    return `${a.length} lines became ${b.length}`;
+  };
+  /** The cover art's `rect` in a document design's text (`zones` is a map by zone id). */
+  const coverArtIn = (text) => {
+    try {
+      return parseYaml(text)?.zones?.["cover-art"]?.rect ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const stepVersion = (version) =>
+    version.replace(/(\d+)$/, (last) => String(Number(last) + 1));
+  const versionOf = (text) => /^version: (.+)$/m.exec(text)?.[1]?.trim() ?? "";
+  const publishedOf = async (documentId) => {
+    const document = await api(admin, "GET", `/api/v1/documents/${documentId}`);
+    const published = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${documentId}/published`,
+    );
+    return {
+      publicationId: document.body?.publicationId ?? null,
+      yaml: published.body?.snapshot?.root?.yaml ?? null,
+    };
+  };
+  const saveText = async (documentId, yaml, summary) => {
+    const current = await api(admin, "GET", `/api/v1/documents/${documentId}`);
+    return api(
+      admin,
+      "POST",
+      `/api/v1/documents/${documentId}/revisions`,
+      {
+        expectedRevisionId: current.body?.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary,
+      },
+      { "If-Match": current.etag },
+    );
+  };
+  /** Proposes `draftId`'s head onto `targetId` and approves it, as its owner may. */
+  const approveDraft = async (draftId, targetId, summary) => {
+    const head = (await api(admin, "GET", `/api/v1/documents/${draftId}`)).body
+      ?.headRevisionId;
+    const expected = (await publishedOf(targetId)).publicationId;
+    const proposal = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: targetId,
+      submittedDocumentId: draftId,
+      submittedRevisionId: head,
+      expectedPublicationId: expected,
+      summary,
+    });
+    return approveProposal(proposal.body?.id, head, expected);
+  };
+  /** Approves a proposal over the publication `expected` names (the design's current one). */
+  const approveProposal = async (proposalId, head, expected) => {
+    const review = await api(admin, "GET", `/api/v1/proposals/${proposalId}`);
+    return api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposalId}/approve`,
+      {
+        expectedPublicationId: expected,
+        submittedRevisionId: head ?? review.body?.submittedRevisionId,
+        comment: "Approved by its author (DG-328 walk).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+  };
+  // DG-328 G: the proposal's cover logo, a release piece named by the design itself (so the
+  // check does not rest on the theme's or the pack's logo), and its rect on the page box.
+  const LOGO_ART = "swoosh";
+  const LOGO_RECT = { x: 0.62, y: 0.06, w: 0.25, h: 0.08 };
+  const LOGO_CENTRE = {
+    x: LOGO_RECT.x + LOGO_RECT.w / 2,
+    y: LOGO_RECT.y + LOGO_RECT.h / 2,
+  };
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  let coverDocId = null;
+  /**
+   * The whitepaper document `coverDocId` drawn afresh in its paged view: the centre of the cover
+   * art (the Whitepaper's `cover-art`, streak-light) and of the design's own logo picture, as
+   * shares of the cover's page box, and how many placed logos the cover holds. `logoLoads`: wait
+   * for the logo picture to load (after approval); otherwise read the cover once it is drawn.
+   */
+  const coverMarks = async (logoLoads) => {
+    await admin.goto(`${origin}/#m/doc/${coverDocId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await openDocumentEditor(admin);
+    await admin.getByRole("radio", { name: "Pages" }).click();
+    const paged = admin.locator('[data-slot="paged-view"]');
+    await expect(paged).toHaveAttribute("data-status", "ready", {
+      timeout: 60000,
+    });
+    const art = paged
+      .locator('.pagedjs_page img[data-src="design/streak-light"]')
+      .first();
+    const loaded = (image) =>
+      image.evaluate((node) => node.complete && node.naturalWidth > 0);
+    await expect.poll(() => loaded(art), { timeout: 30000 }).toBe(true);
+    if (logoLoads)
+      await expect
+        .poll(
+          async () => {
+            const logo = paged
+              .locator(`.pagedjs_page img[data-src="design/${LOGO_ART}"]`)
+              .first();
+            return (await logo.count()) === 1 && loaded(logo);
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+    return art.evaluate((image, logoArt) => {
+      const page = image.closest(".pagedjs_page");
+      const box = page
+        .querySelector(".pagedjs_pagebox")
+        .getBoundingClientRect();
+      const centre = (node) => {
+        const rect = node.getBoundingClientRect();
+        return {
+          x: (rect.left + rect.width / 2 - box.left) / box.width,
+          y: (rect.top + rect.height / 2 - box.top) / box.height,
+        };
+      };
+      const logo = page.querySelector(`img[data-src="design/${logoArt}"]`);
+      return {
+        art: centre(image),
+        logoPlaces: page.querySelectorAll(
+          '[data-slot="document-print-logo-place"]',
+        ).length,
+        logo: logo ? centre(logo) : null,
+      };
+    }, LOGO_ART);
+  };
+  let designId = null;
+  let shipped = null;
+
+  try {
+    // 1. New draft of Whitepaper: the draft's page in Personal, the document design editor.
+    await designSection(admin, origin, "documents");
+    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    const dialog = admin.getByRole("dialog", {
+      name: "New document design draft",
+      exact: true,
+    });
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await dialog.getByRole("combobox").first().click();
+    await admin.getByRole("option", { name: /^whitepaper$/i }).click();
+    await expect(admin.getByRole("listbox")).toHaveCount(0);
+    const startDraft = dialog.getByRole("button", {
+      name: "Start draft",
+      exact: true,
+    });
+    await expect(startDraft).toBeEnabled({ timeout: 30000 });
+    const created = await responseTo(
+      admin,
+      answers("POST", (path) => path === "/api/v1/design-drafts"),
+      () => startDraft.click(),
+    );
+    const draftBody = await created.json().catch(() => ({}));
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    await designDraftReady(admin, "document-design");
+    const draftId = decodeURIComponent(admin.url().split("#m/doc/")[1] ?? "");
+    made.push(draftId);
+    designId = draftBody.lineage?.sourceDocumentId ?? null;
+    const start = await headOf(admin, draftId);
+    const personal = await personalRootId(admin);
+    await verify(
+      `${who}: New draft of Whitepaper lands on the draft's page in Personal with the document design editor`,
+      async () => {
+        await expect(
+          editor.getByRole("heading", { name: "Pages", exact: true }),
+        ).toBeVisible();
+        await expect(
+          editor.locator('[data-zone-row="cover-art"]'),
+        ).toBeVisible();
+        expect(start.document?.kind).toBe("document-design");
+        expect(start.document?.folderId).toBe(personal);
+        expect(start.yaml ?? "").toMatch(/^design: whitepaper$/m);
+        expect(designId).toBeTruthy();
+      },
+    );
+    const original = start.yaml ?? "";
+    shipped = await publishedOf(designId);
+    check(
+      `${who}: the published Whitepaper is read (a publication and its YAML)`,
+      Boolean(shipped.publicationId && shipped.yaml),
+      JSON.stringify({ publicationId: shipped.publicationId }),
+    );
+
+    // 2. The cover art, selected from the list and dragged: one line of the draft changes.
+    await designDraftForm(admin, "document-design");
+    await editor
+      .locator('[data-zone-row="cover-art"]')
+      .getByRole("button", { name: /^Select to move/ })
+      .click();
+    const frame = editor.locator('[data-box-frame][data-zone="cover-art"]');
+    await expect(frame).toBeVisible({ timeout: 15000 });
+    const box = await frame.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await admin.mouse.move(x, y);
+    await admin.mouse.down();
+    await admin.mouse.move(x - 40, y + 30, { steps: 20 });
+    await admin.mouse.up();
+    const movedText = await savedWhen(
+      admin,
+      draftId,
+      (text) => coverArtIn(text) !== null,
+    );
+    const shape =
+      movedText === null ? "not saved" : oneLine(original, movedText);
+    check(
+      `${who}: moving the cover art writes one line of the draft (its rect), nothing else`,
+      shape === true,
+      `${shape}; ${JSON.stringify(coverArtIn(movedText ?? ""))}`,
+    );
+    await shot(admin, "document-design-editor-moved");
+    if (movedText !== null) await draftShots(draftId, movedText);
+
+    // 3. Unchanged before approval: after the move, and after Suggest changes.
+    const afterMove = await publishedOf(designId);
+    check(
+      `${who}: the published Whitepaper is unchanged after the draft moves its art`,
+      afterMove.publicationId === shipped.publicationId &&
+        afterMove.yaml === shipped.yaml,
+      JSON.stringify({ publicationId: afterMove.publicationId }),
+    );
+    // A proposal has to go past the design's current version. DG-328 G: the proposal also
+    // places the cover logo (a rect) and gives the design its own logo (`overrides.logos`), so
+    // a document drawn with the design shows where approval moves the logo and what it draws.
+    const proposedDoc = parseDocument(
+      movedText.replace(
+        /^version: .*$/m,
+        `version: ${stepVersion(versionOf(movedText))}`,
+      ),
+    );
+    proposedDoc.setIn(["zones", "cover-logo", "rect"], LOGO_RECT);
+    proposedDoc.setIn(["overrides", "logos", "primary"], LOGO_ART);
+    const proposed = proposedDoc.toString();
+    const bumped = await saveText(draftId, proposed, "Next version (walk)");
+    check(
+      `${who}: the draft takes its next version (201)`,
+      bumped.status === 201,
+      outcome(bumped),
+    );
+    await admin.goto(`${origin}/#m/doc/${draftId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "document-design");
+    await fileMenu(admin, "Suggest changes…");
+    const submit = admin.locator('[data-slot="managed-submit"]');
+    await expect(submit).toBeVisible({ timeout: 15000 });
+    await submit
+      .locator("#managed-proposal-summary")
+      .fill("Cover art moved (DG-328 walk)");
+    const submitted = await responseTo(
+      admin,
+      answers("POST", (path) => path === "/api/v1/proposals"),
+      () => submit.getByRole("button", { name: "Submit", exact: true }).click(),
+    );
+    check(
+      `${who}: Suggest changes submits the draft (201)`,
+      submitted.status() === 201,
+      submitted.status(),
+    );
+    const proposalId = (await submitted.json().catch(() => ({}))).id;
+    const afterSuggest = await publishedOf(designId);
+    check(
+      `${who}: the published Whitepaper is unchanged while the proposal waits`,
+      afterSuggest.publicationId === shipped.publicationId &&
+        afterSuggest.yaml === shipped.yaml,
+      JSON.stringify({ publicationId: afterSuggest.publicationId }),
+    );
+    // A document drawn with Whitepaper, while the proposal waits: the cover draws neither the
+    // moved art place nor the proposed logo.
+    const movedRect = coverArtIn(movedText);
+    const movedCentre = movedRect
+      ? { x: movedRect.x + movedRect.w / 2, y: movedRect.y + movedRect.h / 2 }
+      : null;
+    const coverPersonal = await apiAgain(
+      admin,
+      "GET",
+      "/api/v1/personal?limit=50",
+    );
+    const coverTitle = `E2E document design cover ${randomUUID().slice(0, 8)}`;
+    const coverMade = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: (coverPersonal.body?.children?.items ?? []).find(
+        (item) => item.slot === "personal-diagrams",
+      )?.id,
+      title: coverTitle,
+      kind: "doc",
+      yaml: [
+        "---",
+        "design: whitepaper",
+        `title: "${coverTitle}"`,
+        "---",
+        "",
+        "# First chapter",
+        "",
+        "A document drawn with the Whitepaper design.",
+        "",
+      ].join("\n"),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    coverDocId = coverMade.body?.id ?? null;
+    check(
+      `Setup: ${who}: a whitepaper document to draw the design with (201)`,
+      coverMade.status === 201 && Boolean(coverDocId),
+      outcome(coverMade),
+    );
+    const pending = await coverMarks(false);
+    check(
+      `${who}: while the proposal waits, a whitepaper document's cover draws the art where the published design puts it, not at the moved place`,
+      Boolean(movedCentre) &&
+        pending.art !== null &&
+        distance(pending.art, movedCentre) > 0.02,
+      `art ${JSON.stringify(pending.art)}, moved place ${JSON.stringify(movedCentre)}`,
+    );
+    // DG-328 E2d: and positively at the shipped design's place (the after-approval tolerance).
+    // The expected centre from the shipped zone: its rect's centre, else its anchor and size as
+    // `decorationPlace` (src/managed/document-export/designs/page-art.ts) places them: a
+    // right-middle bleed piece is `size` of the page width wide, flush right, centred vertically.
+    // Any other anchor fails with its own detail rather than passing.
+    const shippedZone = (() => {
+      try {
+        return parseYaml(shipped.yaml ?? "")?.zones?.["cover-art"] ?? null;
+      } catch {
+        return null;
+      }
+    })();
+    let shippedCentre = null;
+    let shippedWhy = "";
+    if (shippedZone?.rect) {
+      const r = shippedZone.rect;
+      shippedCentre = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    } else if (
+      shippedZone?.anchor === "right-middle" &&
+      shippedZone.bleed === true &&
+      typeof shippedZone.size === "number"
+    ) {
+      shippedCentre = { x: 1 - shippedZone.size / 2, y: 0.5 };
+    } else {
+      shippedWhy = `unsupported shipped cover-art placement ${JSON.stringify(shippedZone)}`;
+    }
+    check(
+      `${who}: while the proposal waits, the cover's art is at the published design's place`,
+      Boolean(shippedCentre) &&
+        pending.art !== null &&
+        distance(pending.art, shippedCentre) <= 0.01,
+      `art ${JSON.stringify(pending.art)}, shipped place ${JSON.stringify(shippedCentre)}${shippedWhy ? `; ${shippedWhy}` : ""}`,
+    );
+    check(
+      `${who}: while the proposal waits, the cover draws no placed logo and not the proposed logo (${LOGO_ART})`,
+      pending.logoPlaces === 0 && pending.logo === null,
+      JSON.stringify(pending),
+    );
+    await shot(admin, "document-design-cover-pending");
+
+    // 4. Approval publishes the moved art.
+    const approved = await approveProposal(
+      proposalId,
+      null,
+      shipped.publicationId,
+    );
+    if (approved.status === 200 || approved.status === 201)
+      publishedDrafts.add(draftId);
+    const afterApproval = await publishedOf(designId);
+    check(
+      `${who}: approval publishes the draft's cover art place`,
+      (approved.status === 200 || approved.status === 201) &&
+        afterApproval.publicationId !== shipped.publicationId &&
+        JSON.stringify(coverArtIn(afterApproval.yaml ?? "")) ===
+          JSON.stringify(coverArtIn(movedText)),
+      `${outcome(approved)}; ${JSON.stringify(coverArtIn(afterApproval.yaml ?? ""))}`,
+    );
+    // The same document, drawn again after approval: the art at the moved place, the design's
+    // own logo at the logo rect.
+    const reached = await coverMarks(true);
+    check(
+      `${who}: after approval the whitepaper document's cover draws the art at the moved place`,
+      Boolean(movedCentre) &&
+        reached.art !== null &&
+        distance(reached.art, movedCentre) <= 0.01,
+      `art ${JSON.stringify(reached.art)}, moved place ${JSON.stringify(movedCentre)}`,
+    );
+    check(
+      `${who}: after approval the cover draws the design's own logo (${LOGO_ART}) centred on the logo rect`,
+      reached.logoPlaces === 1 &&
+        reached.logo !== null &&
+        typeof reached.logo === "object" &&
+        distance(reached.logo, LOGO_CENTRE) <= 0.01,
+      JSON.stringify(reached),
+    );
+    await shot(admin, "document-design-cover-approved");
+  } finally {
+    // Publish the version the walk started from again, past the approved one.
+    if (designId && shipped?.publicationId) {
+      const now = await publishedOf(designId);
+      if (now.publicationId !== shipped.publicationId) {
+        const restore = await api(admin, "POST", "/api/v1/design-drafts", {
+          sourcePublicationId: shipped.publicationId,
+        });
+        const restoreId = restore.body?.documentId ?? restore.body?.id;
+        if (restoreId) {
+          made.push(restoreId);
+          const text = (shipped.yaml ?? "").replace(
+            /^version: .*$/m,
+            `version: ${stepVersion(versionOf(now.yaml ?? ""))}`,
+          );
+          await saveText(restoreId, text, "The shipped Whitepaper (walk)");
+          const back = await approveDraft(
+            restoreId,
+            designId,
+            "Restore the shipped Whitepaper (DG-328 walk)",
+          );
+          if (back.status === 200 || back.status === 201)
+            publishedDrafts.add(restoreId);
+          const after = await publishedOf(designId);
+          check(
+            `Cleanup: ${who}: the shipped Whitepaper's cover art is published again`,
+            (back.status === 200 || back.status === 201) &&
+              coverArtIn(after.yaml ?? "") === null &&
+              JSON.stringify(
+                parseYaml(after.yaml ?? "")?.zones?.["cover-logo"] ?? null,
+              ) ===
+                JSON.stringify(
+                  parseYaml(shipped.yaml ?? "")?.zones?.["cover-logo"] ?? null,
+                ) &&
+              JSON.stringify(parseYaml(after.yaml ?? "")?.overrides ?? null) ===
+                JSON.stringify(
+                  parseYaml(shipped.yaml ?? "")?.overrides ?? null,
+                ),
+            outcome(back),
+          );
+        }
+      }
+    }
+    await admin.setViewportSize(viewportBefore);
+    await restoreTheme(admin, themeBefore);
+    // A published version keeps the draft it came from (the retained-publication rule,
+    // docs/managed-storage.md): its delete is refused in its own words and its owner still
+    // reads it. The DG-326 walk's cleanup does the same.
+    const refusals = [];
+    for (const id of made.filter((id) => publishedDrafts.has(id))) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const refused = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag ?? "" },
+      );
+      const after = await api(admin, "GET", `/api/v1/documents/${id}`);
+      refusals.push(
+        refused.status === 409 &&
+          refused.body?.code === "conflict" &&
+          refused.body?.error ===
+            "A published version came from this document, so it stays." &&
+          after.status === 200
+          ? "refused, still readable"
+          : `${refused.status} ${refused.body?.code ?? "no code"} "${refused.body?.error}", then ${after.status}`,
+      );
+    }
+    check(
+      `Cleanup: ${who}: each draft that published is refused in its own words and its owner still reads it`,
+      refusals.every((result) => result === "refused, still readable"),
+      refusals.join("; "),
+    );
+    const removed = await deleteDocuments(admin, [
+      ...made.filter((id) => !publishedDrafts.has(id)),
+      coverDocId,
+    ]);
+    check(
+      `Cleanup: ${who}: the drafts that did not publish and the whitepaper document are deleted`,
+      removed.every((code) => code === 204 || code === 404),
+      removed.join(" "),
+    );
+  }
+  // 5. DG-328 B2: in the Form of a draft of the default theme (Brand), a piece is added, its
+  // picture replaced and the piece retired. Each writes only its own lines of the draft's text;
+  // the published theme does not change.
+  const readYaml = (text) => {
+    try {
+      return parseYaml(text ?? "") ?? {};
+    } catch {
+      return {};
+    }
+  };
+  /** JSON with every mapping's keys sorted, so two texts compare by what they say. */
+  const sortedJson = (value) =>
+    JSON.stringify(value, (_key, item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(
+            Object.entries(item).sort(([a], [b]) =>
+              a < b ? -1 : a > b ? 1 : 0,
+            ),
+          )
+        : item,
+    );
+  const svg = (colour) =>
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><rect width="100" height="60" fill="${colour}"/><circle cx="50" cy="30" r="18" fill="#fff"/></svg>`,
+    );
+  const RETIRE = "streak-light";
+  const designState = async () => {
+    const read = await apiAgain(admin, "GET", "/api/catalog/design");
+    return {
+      status: read.status,
+      retired: (read.body?.retired ?? []).map((piece) => piece.slug),
+    };
+  };
+  const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+  const themeId = area.body?.defaults?.theme ?? null;
+  const themeShipped = themeId
+    ? await publishedOf(themeId)
+    : { publicationId: null, yaml: null };
+  check(
+    `Setup: ${who}: the default theme and its publication are read`,
+    Boolean(themeId && themeShipped.publicationId && themeShipped.yaml),
+    JSON.stringify({ themeId, publicationId: themeShipped.publicationId }),
+  );
+  const themeMade = [];
+  const themePublished = new Set();
+  let flagDocId = null;
+  try {
+    const formDraft = await api(admin, "POST", "/api/v1/design-drafts", {
+      sourcePublicationId: themeShipped.publicationId,
+    });
+    const formId = formDraft.body?.documentId ?? formDraft.body?.id ?? null;
+    if (formId) themeMade.push(formId);
+    check(
+      `Setup: ${who}: a draft of the default theme starts (201)`,
+      formDraft.status === 201 && Boolean(formId),
+      outcome(formDraft),
+    );
+    await admin.goto(`${origin}/#m/doc/${formId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "theme");
+    await designDraftForm(admin, "theme");
+    const brand = admin
+      .locator('[data-design-draft="theme"]')
+      .getByRole("tab", { name: "Brand", exact: true });
+    if ((await brand.getAttribute("aria-selected")) !== "true")
+      await brand.click();
+    const section = admin.locator("[data-artwork-section]");
+    const pieceDialog = admin.locator('[data-dialog="artwork-piece"]');
+    const fileInput = pieceDialog.locator("input[type=file]");
+    const formStart = readYaml((await headOf(admin, formId)).yaml);
+    const artBefore = formStart.artwork ?? {};
+    const newSlugs = (text) =>
+      Object.keys(readYaml(text).artwork ?? {}).filter(
+        (slug) => !Object.hasOwn(artBefore, slug),
+      );
+
+    // Add.
+    await section.getByRole("button", { name: "Add artwork" }).first().click();
+    await expect(pieceDialog).toBeVisible({ timeout: 15000 });
+    await pieceDialog
+      .getByLabel("Name")
+      .fill(`Walk piece ${randomUUID().slice(0, 6)}`);
+    await fileInput.setInputFiles({
+      name: "walk-piece.svg",
+      mimeType: "image/svg+xml",
+      buffer: svg("#00aa66"),
+    });
+    await pieceDialog.getByRole("button", { name: "Add to draft" }).click();
+    await expect(pieceDialog).toBeHidden({ timeout: 15000 });
+    const addedText = await savedWhen(
+      admin,
+      formId,
+      (text) => newSlugs(text).length > 0,
+    );
+    const [slug = ""] = newSlugs(addedText ?? "");
+    const added = readYaml(addedText);
+    const hashA = added.artwork?.[slug]?.image;
+    /** `data` without the new piece: every other line of the text. */
+    const withoutPiece = (data) => {
+      const artwork = { ...(data.artwork ?? {}) };
+      delete artwork[slug];
+      return { ...data, artwork };
+    };
+    check(
+      `${who}: adding a piece in the theme draft's Form writes one new artwork block with a sha256 image, nothing else`,
+      newSlugs(addedText ?? "").length === 1 &&
+        /^sha256:[a-f0-9]{64}$/.test(hashA ?? "") &&
+        sortedJson(withoutPiece(added)) ===
+          sortedJson({ ...formStart, artwork: artBefore }),
+      `${slug}: ${JSON.stringify(added.artwork?.[slug] ?? null)}`,
+    );
+
+    // Replace.
+    const card = section.locator(`[data-artwork="${slug}"]`);
+    await card.getByRole("button", { name: /Replace picture of/ }).click();
+    await expect(pieceDialog).toBeVisible({ timeout: 15000 });
+    await fileInput.setInputFiles({
+      name: "walk-piece-b.svg",
+      mimeType: "image/svg+xml",
+      buffer: svg("#aa0066"),
+    });
+    await pieceDialog.getByRole("button", { name: "Replace picture" }).click();
+    await expect(pieceDialog).toBeHidden({ timeout: 15000 });
+    const replacedText = await savedWhen(admin, formId, (text) => {
+      const image = readYaml(text).artwork?.[slug]?.image;
+      return typeof image === "string" && image !== hashA;
+    });
+    const replaced = readYaml(replacedText);
+    const hashB = replaced.artwork?.[slug]?.image;
+    /** `data` with the new piece's image blanked: everything but the picture. */
+    const imageless = (data) =>
+      sortedJson({
+        ...data,
+        artwork: {
+          ...(data.artwork ?? {}),
+          [slug]: { ...(data.artwork?.[slug] ?? {}), image: 0 },
+        },
+      });
+    check(
+      `${who}: replacing the piece's picture in the Form changes only its image`,
+      /^sha256:[a-f0-9]{64}$/.test(hashB ?? "") &&
+        hashB !== hashA &&
+        imageless(replaced) === imageless(added),
+      JSON.stringify(replaced.artwork?.[slug] ?? null),
+    );
+
+    // Retire.
+    await card.getByRole("button", { name: /^Retire/ }).click();
+    const confirm = admin.locator('[data-dialog="retire"]');
+    await expect(confirm).toBeVisible({ timeout: 15000 });
+    await confirm.getByRole("button", { name: "Retire piece" }).click();
+    const retiredText = await savedWhen(
+      admin,
+      formId,
+      (text) => readYaml(text).artwork?.[slug] === null,
+    );
+    const retiredData = readYaml(retiredText);
+    check(
+      `${who}: retiring the piece in the Form writes its name with null, nothing else`,
+      retiredText !== null &&
+        retiredData.artwork?.[slug] === null &&
+        sortedJson(withoutPiece(retiredData)) ===
+          sortedJson(withoutPiece(replaced)),
+      JSON.stringify(retiredData.artwork?.[slug]),
+    );
+    await verify(`${who}: the retired piece's card says Retired`, () =>
+      expect(
+        section.locator(`[data-artwork="${slug}"][data-retired]`),
+      ).toHaveCount(1, { timeout: 15000 }),
+    );
+    await shot(admin, "theme-draft-artwork-retired");
+    const themeAfterForm = await publishedOf(themeId);
+    check(
+      `${who}: the published default theme is unchanged by the draft's artwork changes`,
+      themeAfterForm.publicationId === themeShipped.publicationId &&
+        themeAfterForm.yaml === themeShipped.yaml,
+      JSON.stringify({ publicationId: themeAfterForm.publicationId }),
+    );
+
+    // 6. DG-328 E1: a theme version that retires streak-light, approved, flags a whitepaper
+    // document naming it, both its own decoration and the Whitepaper's cover art; not before.
+    const stateBefore = await designState();
+    check(
+      `Setup: ${who}: ${RETIRE} is not retired before the theme version`,
+      stateBefore.status === 200 && !stateBefore.retired.includes(RETIRE),
+      JSON.stringify(stateBefore),
+    );
+    const retireDraft = await api(admin, "POST", "/api/v1/design-drafts", {
+      sourcePublicationId: themeShipped.publicationId,
+    });
+    const retireId =
+      retireDraft.body?.documentId ?? retireDraft.body?.id ?? null;
+    if (retireId) themeMade.push(retireId);
+    const retireText = parseDocument(
+      ((await headOf(admin, retireId)).yaml ?? "").replace(
+        /^version: .*$/m,
+        `version: ${stepVersion(versionOf(themeShipped.yaml ?? ""))}`,
+      ),
+    );
+    retireText.setIn(["artwork", RETIRE], null);
+    const retireSaved = await saveText(
+      retireId,
+      retireText.toString(),
+      `Retire ${RETIRE} (walk)`,
+    );
+    check(
+      `Setup: ${who}: a theme draft retires ${RETIRE} in its text (201)`,
+      retireDraft.status === 201 && retireSaved.status === 201,
+      `${outcome(retireDraft)}; ${outcome(retireSaved)}`,
+    );
+    const flagPersonal = await apiAgain(
+      admin,
+      "GET",
+      "/api/v1/personal?limit=50",
+    );
+    const flagTitle = `E2E retired artwork ${randomUUID().slice(0, 8)}`;
+    const flagMade = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: (flagPersonal.body?.children?.items ?? []).find(
+        (item) => item.slot === "personal-diagrams",
+      )?.id,
+      title: flagTitle,
+      kind: "doc",
+      yaml: [
+        "---",
+        "design: whitepaper",
+        `title: "${flagTitle}"`,
+        "---",
+        "",
+        "# First chapter",
+        "",
+        `::decoration{ref="design/${RETIRE}" at="bottom-right"}`,
+        "",
+        "Names the streak.",
+        "",
+        '::decoration{ref="design/data-lines" at="bottom-left"}',
+        "",
+        "Names the data lines.",
+        "",
+        // A ref that names no piece: a problem that shows either way, so the list is drawn
+        // before the walk reads which rows it holds.
+        '::decoration{ref="design/no-such-piece-walk" at="top-right"}',
+        "",
+      ].join("\n"),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    flagDocId = flagMade.body?.id ?? null;
+    check(
+      `Setup: ${who}: a whitepaper document naming ${RETIRE} and data-lines (201)`,
+      flagMade.status === 201 && Boolean(flagDocId),
+      outcome(flagMade),
+    );
+    const problemsOf = async () => {
+      await admin.goto(`${origin}/#m/doc/${flagDocId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await openDocumentEditor(admin);
+      return hoverProblems(admin);
+    };
+    const RETIRED_ROW = /retired/i;
+    // The problems list sets prose apostrophes curly (IssueMessage), the chip keeps them straight.
+    const DECORATION_ROW =
+      /is retired from the theme’s artwork, so nothing is drawn here/;
+    const ZONE_ROW =
+      /The whitepaper design places .+ on the cover, but .+ is retired/i;
+    let problems = await problemsOf();
+    await verify(
+      `${who}: before the theme version is approved, the document's problems name no retired piece`,
+      async () => {
+        await expect(problems.getByRole("button")).not.toHaveCount(0, {
+          timeout: 30000,
+        });
+        await expect(
+          problems.getByRole("button").filter({ hasText: RETIRED_ROW }),
+        ).toHaveCount(0);
+      },
+    );
+    const retireApproved = await approveDraft(
+      retireId,
+      themeId,
+      `Retire ${RETIRE} (DG-328 walk)`,
+    );
+    if (retireApproved.status === 200 || retireApproved.status === 201)
+      themePublished.add(retireId);
+    const stateAfter = await designState();
+    check(
+      `${who}: approving the theme version retires ${RETIRE} (the design state lists it)`,
+      (retireApproved.status === 200 || retireApproved.status === 201) &&
+        stateAfter.retired.includes(RETIRE),
+      `${outcome(retireApproved)}; ${JSON.stringify(stateAfter)}`,
+    );
+    problems = await problemsOf();
+    await verify(
+      `${who}: after approval the document's problems flag its ${RETIRE} decoration and the Whitepaper's cover art, and nothing for data-lines`,
+      async () => {
+        const rows = problems.getByRole("button");
+        await expect(rows.filter({ hasText: DECORATION_ROW })).toHaveCount(1, {
+          timeout: 30000,
+        });
+        await expect(rows.filter({ hasText: ZONE_ROW })).toHaveCount(1);
+        await expect(rows.filter({ hasText: RETIRED_ROW })).toHaveCount(2);
+      },
+    );
+    // DG-328 E2d: the editor's decoration naming the retired piece says it is retired.
+    await verify(
+      `${who}: after approval the editor's ${RETIRE} decoration says it is retired, not that no piece has the name`,
+      async () => {
+        const decorations = admin.locator('[data-directive="decoration"]');
+        await expect(decorations.first()).toContainText(
+          /is retired from the theme's artwork: nothing is drawn/,
+          { timeout: 30000 },
+        );
+        await expect(decorations.first()).not.toContainText(
+          "No design piece by this name",
+        );
+        await expect(
+          decorations.filter({
+            hasText: /is retired from the theme's artwork: nothing is drawn/,
+          }),
+        ).toHaveCount(1);
+        // A ref that names no piece at all keeps its own wording.
+        await expect(
+          decorations.filter({ hasText: "No design piece by this name" }),
+        ).toHaveCount(1);
+      },
+    );
+    await shot(admin, "retired-artwork-flagged");
+  } finally {
+    // Publish the default theme the walk started from again, past the retiring version.
+    if (themeId && themeShipped.publicationId) {
+      const now = await publishedOf(themeId);
+      if (now.publicationId !== themeShipped.publicationId) {
+        const restore = await api(admin, "POST", "/api/v1/design-drafts", {
+          sourcePublicationId: themeShipped.publicationId,
+        });
+        const restoreId = restore.body?.documentId ?? restore.body?.id;
+        if (restoreId) {
+          themeMade.push(restoreId);
+          await saveText(
+            restoreId,
+            (themeShipped.yaml ?? "").replace(
+              /^version: .*$/m,
+              `version: ${stepVersion(versionOf(now.yaml ?? ""))}`,
+            ),
+            "The default theme as it was (walk)",
+          );
+          const back = await approveDraft(
+            restoreId,
+            themeId,
+            "Restore the default theme (DG-328 walk)",
+          );
+          if (back.status === 200 || back.status === 201)
+            themePublished.add(restoreId);
+          const stateBack = await designState();
+          check(
+            `Cleanup: ${who}: the default theme is published again and ${RETIRE} is not retired`,
+            (back.status === 200 || back.status === 201) &&
+              !stateBack.retired.includes(RETIRE),
+            `${outcome(back)}; ${JSON.stringify(stateBack)}`,
+          );
+          const restored = await publishedOf(themeId);
+          const unversioned = (text) =>
+            (text ?? "").replace(/^version: .*$/m, "");
+          check(
+            `Cleanup: ${who}: the restored published theme equals the shipped one, ignoring its version line`,
+            unversioned(restored.yaml) === unversioned(themeShipped.yaml),
+            `restored ${(restored.yaml ?? "").length} chars, shipped ${(themeShipped.yaml ?? "").length} chars`,
+          );
+        }
+      }
+    }
+    // A theme draft that published stays (the retained-publication rule); the rest goes.
+    const themeRemoved = await deleteDocuments(admin, [
+      ...themeMade.filter((id) => !themePublished.has(id)),
+      flagDocId,
+    ]);
+    check(
+      `Cleanup: ${who}: the theme drafts that did not publish and the flagged document are deleted`,
+      themeRemoved.every((code) => code === 204 || code === 404),
+      themeRemoved.join(" "),
     );
   }
   const fresh = admin.errors.slice(errorsBefore);

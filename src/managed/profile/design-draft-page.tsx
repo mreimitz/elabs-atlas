@@ -1,7 +1,7 @@
 /**
  * DG-327 step 1b (owner decision 2026-11-10): a design draft's document page draws the Design
  * area's own editor, never a look-alike: a theme draft the theme editor, a story design draft the
- * story design editor. The page keeps everything a text document has: its editing session holds
+ * story design editor, a document design draft (DG-328) the document design editor. The page keeps everything a text document has: its editing session holds
  * the draft's text (autosave, If-Match, the conflict and save-problem banners), its top bar is
  * the editor's bar (the name, the save state, the Form/Source switch) and Suggest changes in the
  * File menu proposes it. The editor's own bar, Propose, Discard draft, Undo/Redo and Source
@@ -12,16 +12,22 @@
  * editor draws no editing control (§6), and a reader of someone else's draft reads only too.
  *
  * The published designs the draft builds on (its parent theme, the artwork, a story design's
- * versions) come from the Design area's read (`loadHostedDesign`), once per page.
+ * versions) come from the Design area's read (`loadHostedDesign`), once per page. A document
+ * design draft also reads the published version of its design once (what it overrides, which
+ * the Design area's read leaves out), so the editor marks what the draft changed.
  */
 import { useIsMobile } from "@elabs-ai/components-ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { parse } from "yaml";
 import { designPieces } from "../../catalog/design-catalog";
 import {
   DesignDataProvider,
+  type DesignData,
   type DesignSectionKey,
 } from "../../design/design-data";
 import type { DesignDraftSource } from "../../design/design-draft";
+import { DocumentDesignEditor } from "../../design/document-design-editor";
+import { documentOverridesOf } from "../../design/document-design-text.mjs";
 import {
   DesignViewProvider,
   type DesignRoute,
@@ -47,7 +53,7 @@ import {
 import { managedClient } from "../store";
 import type { ProfilePageProps } from "./profile-area";
 
-type DraftKind = "theme" | "story-template";
+type DraftKind = "theme" | "story-template" | "document-design";
 
 /**
  * The published designs as last read. The page to read and the Form are separate mounts of the
@@ -83,7 +89,9 @@ function DesignDraftPage({
 }: ProfilePageProps & { kind: DraftKind }) {
   const text = useMarkdownText();
   const status = useManagedEditing((state) => state.status.kind);
-  const title = useShownManagedDocument(path)?.document.title ?? "";
+  const shown = useShownManagedDocument(path)?.document;
+  const title = shown?.title ?? "";
+  const documentId = shown?.id;
   const phone = useIsMobile();
   const [hosted, setHosted] = useState<HostedDesign | null>(lastHosted);
   const [attempt, setAttempt] = useState(0);
@@ -115,13 +123,14 @@ function DesignDraftPage({
       text,
       apply: markdownTextActions.setText,
       status,
+      documentId,
       editable: formEdits,
       mayEdit,
       // A change the Form cannot write is made in the page's Source, at its place.
       reveal: (at) => revealDocumentSource(path, at),
       inSource: toggle && !form,
     }),
-    [text, status, formEdits, mayEdit, path, toggle, form],
+    [text, status, documentId, formEdits, mayEdit, path, toggle, form],
   );
   const retry = useCallback(() => {
     lastHosted = null;
@@ -144,10 +153,34 @@ function DesignDraftPage({
     }),
     [hosted, phone, formEdits, retry],
   );
-  const data = useMemo(
-    () => (hosted ?? emptyHostedDesign(designPieces())).data,
-    [hosted],
+  const draftName = useMemo(() => {
+    if (kind !== "document-design") return null;
+    try {
+      const manifest: unknown = parse(text);
+      const name =
+        manifest && typeof manifest === "object"
+          ? (manifest as Record<string, unknown>).design
+          : null;
+      return typeof name === "string" ? name : null;
+    } catch {
+      return null;
+    }
+  }, [kind, text]);
+  const published = useMemo(
+    () => (draftName ? hosted?.entries.get(`documents:${draftName}`) : null),
+    [hosted, draftName],
   );
+  const overrides = usePublishedOverrides(published?.document.id ?? null);
+  const data = useMemo<DesignData>(() => {
+    const read = (hosted ?? emptyHostedDesign(designPieces())).data;
+    if (!overrides || !draftName) return read;
+    return {
+      ...read,
+      documentDesigns: read.documentDesigns.map((entry) =>
+        entry.name === draftName ? { ...entry, overrides } : entry,
+      ),
+    };
+  }, [hosted, overrides, draftName]);
 
   return (
     <DesignDataProvider value={data}>
@@ -160,6 +193,8 @@ function DesignDraftPage({
         >
           {kind === "theme" ? (
             <ThemeEditor name={title} draft={draft} />
+          ) : kind === "document-design" ? (
+            <DocumentDesignEditor name={title} draft={draft} />
           ) : (
             <StoryDesignEditor name={title} draft={draft} />
           )}
@@ -175,4 +210,41 @@ export function ThemeDraftPage(props: ProfilePageProps) {
 
 export function StoryDesignDraftPage(props: ProfilePageProps) {
   return <DesignDraftPage {...props} kind="story-template" />;
+}
+
+export function DocumentDesignDraftPage(props: ProfilePageProps) {
+  return <DesignDraftPage {...props} kind="document-design" />;
+}
+
+/**
+ * What the published version of a document design overrides (its colours, fonts and logo), read
+ * once per design: the baseline the editor marks the draft's changes against. `null` while it
+ * is read, or when it cannot be (the editor then marks against the design's pages alone).
+ */
+function usePublishedOverrides(documentId: string | null) {
+  const [read, setRead] = useState<{
+    id: string;
+    overrides: ReturnType<typeof documentOverridesOf>;
+  } | null>(null);
+  useEffect(() => {
+    if (!documentId) return;
+    const controller = new AbortController();
+    managedClient()
+      .getPublishedDocument(documentId, controller.signal)
+      .then(
+        (published) => {
+          if (controller.signal.aborted) return;
+          let manifest: unknown = null;
+          try {
+            manifest = parse(published.snapshot.root.yaml);
+          } catch {
+            return;
+          }
+          setRead({ id: documentId, overrides: documentOverridesOf(manifest) });
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [documentId]);
+  return read && read.id === documentId ? read.overrides : null;
 }

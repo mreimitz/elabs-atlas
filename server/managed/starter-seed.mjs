@@ -25,6 +25,7 @@ import { StoreError } from "./store-errors.mjs";
 import { createAdministratorAuthority } from "./facts.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { DESIGN_NAME, designNameOf } from "./design-names.mjs";
+import { DOCUMENT_DESIGN_IDS } from "./document-kinds.mjs";
 import { firstReleaseStarters } from "./organization.mjs";
 
 /**
@@ -1859,8 +1860,13 @@ export async function starterDesignsWaiting(tx, { tenantId, designs }) {
   if (!designs?.files?.length) return false;
   const kinds = await tx.designRecords.defaultKinds(tenantId);
   if (STARTER_DEFAULT_KINDS.some((kind) => !kinds.has(kind))) return true;
-  // DG-323 deliverable B: the DG-178 fold (design-fold.mjs) also waits for an administrator.
-  return !(await tx.designChanges.fold({ tenantId }));
+  // DG-323 deliverable B: the DG-178 fold (design-fold.mjs) also waits for an administrator,
+  // and so does DG-328 F's layout fold of a document design with frozen layout rows.
+  if (!(await tx.designChanges.fold({ tenantId }))) return true;
+  return tx.designChanges.layoutFoldPending({
+    tenantId,
+    designIds: DOCUMENT_DESIGN_IDS,
+  });
 }
 
 /**

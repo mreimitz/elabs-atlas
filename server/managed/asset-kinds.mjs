@@ -291,8 +291,11 @@ const ENTRIES = [
     // DG-320 (RS-27 concept §3.1): a theme, the brand basics: overrides of its
     // parent (`base`, the shipped theme, or one stored theme that extends it)
     // as one YAML text, validated by theme.mjs (schema/theme.v1.json). It
-    // carries no pins (its artwork pictures are linked assets, as an Image
-    // asset's are) and lives in Design › Themes or a Personal area; the
+    // carries no pins: its artwork pictures are named by content hash
+    // (`sha256:<hash>`) in the tenant's theme artwork store (DG-328,
+    // theme-artwork-services.mjs; a save naming a picture the tenant does not
+    // hold is refused there), not linked assets. It lives in Design › Themes
+    // or a Personal area; the
     // Catalog, Public and the other Design sections refuse it. DG-327: a new
     // one (New theme, an unlinked Personal draft) is proposed into Design ›
     // Themes, its one proposal section.

@@ -103,6 +103,12 @@ import {
 } from "./document-front-matter";
 import { designPieces } from "../catalog/design-catalog";
 import { useDesignOverrides } from "../catalog/design-overrides";
+import {
+  designArtIssues,
+  useDocumentDesignArt,
+  withRetiredNames,
+  type DocumentDesignArt,
+} from "./retired-artwork";
 import type { DocumentReferences, PublicationView } from "./document-embeds";
 import { ApprovalSummary } from "./document-embeds-extension";
 import {
@@ -701,13 +707,17 @@ function revealStoryLine(path: string, line: number) {
  * DG-178: the text's `::decoration` lines that name no current design piece (`designPieces()`:
  * the release's pieces with the tenant's added ones, without its retired ones), as the server
  * words them and against the same pieces the server checks (`currentDesignSlugs`); they follow
- * the text being edited, so `computedByClient` leaves out the server's copies of them.
+ * the text being edited, so `computedByClient` leaves out the server's copies of them. DG-328
+ * E1: one naming a piece the published default theme retired says so and names the piece.
  */
 export function decorationIssues(text: string): DiagramIssue[] {
   return diagnosticIssues(
-    savedDecorationDiagnostics(
+    withRetiredNames(
       text,
-      designPieces().map((piece) => piece.slug),
+      savedDecorationDiagnostics(
+        text,
+        designPieces().map((piece) => piece.slug),
+      ),
     ),
     text,
   );
@@ -738,13 +748,15 @@ function storyProblems(
  * following the text being edited, and the saved text's server diagnostics (`savedIssues`). An
  * Image asset's descriptor has no front matter or body: only the server's diagnostics apply. A
  * story (`story` holds its template's contract, or null while that is not known) has rules of its
- * own: `storyProblems`.
+ * own: `storyProblems`. DG-328 E1: `designArt`, the art the document's design draws with
+ * (`useDocumentDesignArt`), flags each retired piece it places (`designArtIssues`).
  */
 export function documentProblems(
   text: string,
   savedIssues: DiagramIssue[],
   image: boolean,
   story: { rules: StoryKindRules | null } | null = null,
+  designArt: DocumentDesignArt | null = null,
 ): DiagramIssue[] {
   if (story) return storyProblems(text, savedIssues, story.rules);
   return image
@@ -752,6 +764,7 @@ export function documentProblems(
     : [
         ...frontMatterLineIssues(text),
         ...decorationIssues(text),
+        ...diagnosticIssues(designArtIssues(text, designArt), text),
         ...savedIssues,
       ];
 }
@@ -813,6 +826,8 @@ function PublishedProblems({
   const text = useMarkdownText();
   // DG-178: an administrator's added or retired piece changes the decorations' problems.
   const designVersion = useDesignOverrides().version;
+  // DG-328 E1: the design's art, to flag a retired piece it places.
+  const designArt = useDocumentDesignArt(text, !descriptor && !story);
   const rules = useStoryKindRules(text, story);
   const refusal = useManagedEditing((s) =>
     story &&
@@ -832,10 +847,20 @@ function PublishedProblems({
         savedIssues,
         descriptor,
         story ? { rules } : null,
+        designArt,
       ),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-    [text, savedIssues, descriptor, story, rules, refusal, designVersion],
+    [
+      text,
+      savedIssues,
+      descriptor,
+      story,
+      rules,
+      refusal,
+      designVersion,
+      designArt,
+    ],
   );
   useEffect(
     () =>
@@ -877,6 +902,7 @@ function SourcePane({
   const shown = useShownManagedDocument(path);
   const story = shown?.document.kind === "story";
   const storyRules = useStoryKindRules(text, story);
+  const designArt = useDocumentDesignArt(text, !image && !story);
   const issues = useMemo(
     () =>
       documentProblems(
@@ -884,9 +910,10 @@ function SourcePane({
         savedIssues,
         image,
         story ? { rules: storyRules } : null,
+        designArt,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- designVersion: designPieces() changed
-    [text, savedIssues, image, story, storyRules, designVersion],
+    [text, savedIssues, image, story, storyRules, designVersion, designArt],
   );
   const loadCount = useMarkdownLoadCount();
   const hintId = useId();

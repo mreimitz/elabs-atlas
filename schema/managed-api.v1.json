@@ -12,6 +12,217 @@
     }
   ],
   "paths": {
+    "/api/v1/documents/{documentId}/theme-artwork": {
+      "post": {
+        "operationId": "uploadThemeArtwork",
+        "summary": "store a picture a theme draft's artwork names",
+        "description": "DG-328 (RS-27 concept §3.3): stores an SVG or PNG picture in the tenant's theme artwork store and answers the `image` value (`sha256:<hash>` of its bytes) a theme's `artwork.<slug>.image` names it by. Allowed to whoever may edit the theme: the `document.write` decision on that theme document (its owner while it is a Personal draft; a Themes section owner or an administrator inside Design, the design area policy of DG-320). Anyone else, an unknown document and a document that is not a theme are 404. The picture is checked with the catalog image rules (DG-178): another body shape is 400, more than 512 KiB is 413 request-too-large, an SVG with scripts, event handlers or outside references or a malformed PNG is 422 validation-failed. Idempotent: identical bytes are stored once, and uploading them again answers the same `image` with `created: false` and writes no audit. A new picture is audited (theme-artwork.upload on the theme document, with the image, its type and size). Stored pictures are immutable; a theme stops naming one through a new revision. No If-Match or Idempotency-Key (400). Browser session only; no MCP tool yet (DG-335).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-328",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeArtworkUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored picture, new or already there.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeArtwork"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/theme-artwork": {
+      "get": {
+        "operationId": "getThemeArtwork",
+        "summary": "read a stored theme artwork picture by its hash",
+        "description": "DG-328: the bytes of a picture in the tenant's theme artwork store, with its own type. Read rule: any signed-in person of the tenant (everyone signed in reads the Design tree, DG-320); the hash is the picture's content address. A picture named only by an unpublished theme draft is readable by anyone who learns its hash. Exactly one `image` query value `sha256:<64 lowercase hex>`; any other query is 400. A hash the tenant holds no picture under is 404. `no-store`, as every contract read. Served inert: `nosniff`, a sandboxing CSP and same-origin resource policy, so an SVG opened directly runs nothing. Theme pieces draw through GET /api/catalog/design-art/<slug>/<hash>.<ext> (DG-178, the catalog exception family), which serves these pictures too under any piece slug, with `Cache-Control: private, max-age=31536000, immutable` and the same inert headers. Browser session only; no MCP tool yet (DG-335).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-328",
+        "parameters": [
+          {
+            "name": "image",
+            "in": "query",
+            "required": true,
+            "description": "The picture's `sha256:<hash>`, as a theme's `artwork.<slug>.image` names it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "maxLength": 71
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture bytes.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong ETag of the picture's content hash. If-None-Match is ignored: there is no 304."
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "description": "The picture's stored byte length."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries. The drawing path GET /api/catalog/design-art/<slug>/<hash>.<ext> caches the same bytes privately for good."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                },
+                "description": "The browser uses the stored image type only."
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+                },
+                "description": "Opening the picture directly runs nothing (an SVG included)."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": {
+                  "const": "same-origin"
+                },
+                "description": "Only Atlas pages may embed the picture."
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              }
+            },
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/documents/{documentId}/tags": {
       "get": {
         "operationId": "getDocumentTags",
@@ -20089,6 +20300,48 @@
       }
     },
     "schemas": {
+      "ThemeArtworkUpload": {
+        "type": "object",
+        "description": "DG-328: a picture for a theme's artwork, as a base64 data URL of an SVG or PNG of at most 512 KiB.",
+        "properties": {
+          "data": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700000,
+            "pattern": "^data:image/(svg\\+xml|png);base64,[A-Za-z0-9+/]+={0,2}$"
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "ThemeArtwork": {
+        "type": "object",
+        "description": "DG-328: a stored theme artwork picture. `image` and `format` are the values a theme's `artwork.<slug>` takes.",
+        "properties": {
+          "image": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "maxLength": 71
+          },
+          "format": {
+            "enum": ["svg", "png"]
+          },
+          "mediaType": {
+            "enum": ["image/svg+xml", "image/png"]
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 524288
+          },
+          "created": {
+            "type": "boolean",
+            "description": "False when the same bytes were already stored."
+          }
+        },
+        "required": ["image", "format", "mediaType", "byteLength", "created"],
+        "additionalProperties": false
+      },
       "Tag": {
         "type": "string",
         "minLength": 1,
@@ -43510,6 +43763,12 @@
           "workItem": "DG-335",
           "operations": ["getStoryReadiness"],
           "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
+        },
+        {
+          "family": "theme-artwork",
+          "workItem": "DG-335",
+          "operations": ["uploadThemeArtwork", "getThemeArtwork"],
+          "note": "DG-328 (mcp: follow-up DG-335): the theme artwork picture upload and read reach MCP with the design area tools."
         }
       ],
       "unclassified": {

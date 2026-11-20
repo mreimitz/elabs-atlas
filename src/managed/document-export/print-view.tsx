@@ -202,7 +202,11 @@ export function PrintView({
             // root hid every decoration except in the margins).
             className="flex flex-col text-foreground"
           >
-            <Cover fields={cover} placements={design.placements} />
+            <Cover
+              fields={cover}
+              placements={design.placements}
+              logo={design.logo}
+            />
             {design.contents ? <PrintContents entries={contents} /> : null}
             <article
               data-slot="document-print-body"

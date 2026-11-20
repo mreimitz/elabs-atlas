@@ -67,6 +67,8 @@ import { feedbackAdapter } from "./routes/feedback.mjs";
 import { announcementAdapter } from "./routes/announcements.mjs";
 import { createAnnouncementServices } from "./announcement-services.mjs";
 import { tagsAdapter } from "./routes/tags.mjs";
+import { themeArtworkAdapter } from "./routes/theme-artwork.mjs";
+import { createThemeArtworkServices } from "./theme-artwork-services.mjs";
 import { createTagServices } from "./tag-services.mjs";
 import { createDailyJobs } from "./daily-jobs.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
@@ -1303,6 +1305,13 @@ function composeWith({
           tags: (seams.createTagServices ?? createTagServices)(serviceConfig),
           reads: readServices,
         });
+      // DG-328 theme artwork: the pictures a theme draft names, uploaded by
+      // whoever may write that theme and read by anyone signed in.
+      dependencies.themeArtwork = themeArtworkAdapter({
+        themeArtwork: (
+          seams.createThemeArtworkServices ?? createThemeArtworkServices
+        )(serviceConfig),
+      });
       // DG-143 "Used in": the documents that pin a document, filtered for
       // the caller, paged with the read adapter's cursor pagination.
       dependencies.usedIn = usedInAdapter({

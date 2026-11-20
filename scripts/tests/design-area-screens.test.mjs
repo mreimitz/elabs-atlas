@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
 
@@ -344,11 +344,23 @@ test("phone: a setting's label stays on one line and its value wraps beside it",
     hosted(),
     { phone: true, state: "readonly" },
   );
-  const labels = markup.match(/<dt[^>]*>/g) ?? [];
-  const values = markup.match(/<dd[^>]*>/g) ?? [];
-  assert.ok(labels.length >= 5, "every stored setting has a row");
-  for (const dt of labels) assert.match(dt, /whitespace-nowrap/);
-  for (const dd of values) assert.match(dd, /\bmin-w-0\b/);
+  // DG-328 replaced the old <dl> of stored settings with setting rows (family, colours, fonts,
+  // logo); the intent stays: a row's label keeps one line and the value beside it wraps.
+  const rows = markup.match(/data-setting-row=/g) ?? [];
+  const labels =
+    markup.match(/<span class="truncate text-body font-medium">/g) ?? [];
+  const heads =
+    markup.match(/<div class="flex min-w-0 items-baseline justify-between/g) ??
+    [];
+  assert.ok(rows.length >= 5, "every stored setting has a row");
+  assert.ok(labels.length >= 5, "every row has a one-line label");
+  // DG-328 C: every row, the logo's too, has the one-line label and the shrinkable head.
+  assert.equal(labels.length, rows.length, "every row has a one-line label");
+  assert.equal(
+    heads.length,
+    rows.length,
+    "its value sits beside it, shrinkable",
+  );
 });
 
 // DG-325 fix round 2.
@@ -671,4 +683,170 @@ test("DG-327 (critic round 6): a swatch's frame is the strong rule, so a swatch 
   );
   assert.match(markup, /border border-border-strong/);
   assert.doesNotMatch(markup, /border-border(\s|")/);
+});
+
+test("a draft whose text is no document design is the source's to fix, not a store that failed", () => {
+  // DG-328 fix round 1 (walk): `design: [x]` reads as YAML but names no design; the page said
+  // "This document design did not load … could not reach the design store".
+  const draw = (text) =>
+    render(
+      createElement(overview.DocumentDesignEditor, {
+        name: "Whitepaper (draft)",
+        draft: {
+          text,
+          apply: () => {},
+          status: "saved",
+          editable: false,
+          mayEdit: true,
+          reveal: () => {},
+          inSource: false,
+        },
+      }),
+      hosted(),
+      { embedded: true },
+    );
+  for (const text of [
+    "design: [the source does not read\n]\n",
+    "design: whitepaper\nfamily: plain: whitepaper\n",
+  ]) {
+    const markup = draw(text);
+    assert.match(markup, /data-source-broken="unread"/, JSON.stringify(text));
+    assert.match(markup, /The Form cannot show this draft/);
+    assert.match(
+      markup,
+      /Its text has a mistake or does not say which document design it is\. Fix it in Source; nothing was changed\./,
+    );
+    assert.match(markup, /Fix it in Source/);
+    assert.doesNotMatch(markup, /did not load/);
+  }
+});
+
+test("DG-328 (critic round 2): a phone's draft page opens with where to change settings", () => {
+  // A phone never enters Edit, so the draft is not `editable` there; the note follows whether
+  // this person may edit the draft at all (the theme editor's rule).
+  const text = stringify(WHITEPAPER_DOCUMENT_DESIGN);
+  const draw = (mayEdit, view = {}) =>
+    render(
+      createElement(overview.DocumentDesignEditor, {
+        name: "Whitepaper (draft)",
+        draft: {
+          text,
+          apply: () => {},
+          status: "saved",
+          editable: false,
+          mayEdit,
+          reveal: () => {},
+          inSource: false,
+        },
+      }),
+      hosted(),
+      { embedded: true, phone: true, ...view },
+    );
+  const note =
+    /<p[^>]*data-phone-note=""[^>]*>Change settings on a larger screen\. Here you can look through them\.<\/p>/;
+  const markup = draw(true);
+  assert.match(markup, note);
+  // First in the settings column, above Family.
+  const at = markup.search(note);
+  const family = markup.indexOf('data-setting="family"');
+  assert.ok(at > 0 && family > at);
+  // Nothing in the settings column comes before it.
+  assert.doesNotMatch(
+    markup.slice(0, at),
+    /data-refusal|data-design-notice|data-draft-view-note/,
+  );
+  // While loading, the skeleton keeps the note's place.
+  assert.match(draw(true, { state: "loading" }), /data-skeleton-phone-note/);
+  // Someone who may not edit the draft, and a wide screen, get no such note.
+  assert.doesNotMatch(draw(false), /data-phone-note/);
+  assert.doesNotMatch(
+    draw(false, { state: "loading" }),
+    /data-skeleton-phone-note/,
+  );
+  assert.doesNotMatch(draw(true, { phone: false }), /data-phone-note/);
+});
+
+test("a published document design read in Design draws its overrides as documents do (review F1)", async () => {
+  // Two published designs, read as the hosted area reads them: the whitepaper with its cover logo
+  // on dark (the inverse logo) and a copy with its logo on light (the primary), each setting its
+  // own colours, display font and logos.
+  const FOLDER = "11111111-1111-4111-8111-111111111111";
+  const overrides = {
+    brand: { accent: "#7C3AED", ink: "#222222" },
+    document: { band: "#0F2D4F" },
+    fonts: { display: "Inter" },
+    logos: { primary: "own-light", inverse: "own-dark" },
+  };
+  const dark = JSON.parse(JSON.stringify(WHITEPAPER_DOCUMENT_DESIGN));
+  dark.zones["cover-logo"].content = { logo: "inverse" };
+  dark.overrides = overrides;
+  const light = JSON.parse(JSON.stringify(WHITEPAPER_DOCUMENT_DESIGN));
+  light.design = "brochure";
+  light.label = "Brochure";
+  light.overrides = overrides;
+  const texts = { dark: stringify(dark), light: stringify(light) };
+  const client = {
+    async getDesignArea() {
+      return {
+        value: {
+          children: { items: [{ id: FOLDER, slot: "design-documents" }] },
+          viewer: {
+            administrator: false,
+            sections: [{ folderId: FOLDER, changes: false, owners: [] }],
+          },
+        },
+      };
+    },
+    async listLibrary() {
+      return {
+        items: ["dark", "light"].map((id, index) => ({
+          id,
+          kind: "document-design",
+          title: id,
+          publicationNumber: index + 1,
+          owner: { id: "o", displayName: "Owner" },
+          publishedAt: "2026-11-19T00:00:00Z",
+        })),
+      };
+    },
+    async getPublishedDocument(id) {
+      return { snapshot: { root: { yaml: texts[id] } } };
+    },
+  };
+  const read = await source.loadHostedDesign(client, []);
+  const designs = read.data.documentDesigns;
+  assert.deepEqual(
+    designs.map((design) => design.name),
+    ["whitepaper", "brochure"],
+  );
+  for (const design of designs)
+    assert.deepEqual(design.overrides, {
+      colours: {
+        "brand.accent": "#7C3AED",
+        "brand.ink": "#222222",
+        "document.band": "#0F2D4F",
+      },
+      fonts: { display: "Inter" },
+      logo: "own-light",
+      inverseLogo: "own-dark",
+    });
+  // The read-only page (no draft) draws them: the colours and font on the sample page, and the
+  // cover logo of the zone's role, as the document's cover draws it.
+  const value = hosted({ documentDesigns: designs });
+  const draw = (name) =>
+    render(createElement(overview.DocumentDesignEditor, { name }), value, {
+      state: "readonly",
+    });
+  const coverLogo = (markup) => {
+    const zone = markup.indexOf('data-document-zone="cover-logo"');
+    assert.ok(zone >= 0, "the sample cover draws the logo zone");
+    return /<img[^>]*src="([^"]+)"/.exec(markup.slice(zone))?.[1];
+  };
+  const whitepaper = draw("whitepaper");
+  assert.match(whitepaper, /--atlas-brand-accent:\s*#7C3AED/i);
+  assert.match(whitepaper, /--atlas-brand-ink:\s*#222222/i);
+  // The theme sets no font, so Inter (not the first shipped font) is the design's own.
+  assert.match(whitepaper, /--atlas-theme-font-display:(?:&quot;|[^;])*Inter/);
+  assert.equal(coverLogo(whitepaper), "/icons/design/own-dark.svg");
+  assert.equal(coverLogo(draw("brochure")), "/icons/design/own-light.svg");
 });

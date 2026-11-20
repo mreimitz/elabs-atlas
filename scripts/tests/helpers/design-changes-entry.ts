@@ -2,9 +2,8 @@
 export {
   EDITABLE_PICTURES,
   centreShare,
-  movedPlacements,
+  documentDesignHome,
   nudgeStep,
-  removedPlacements,
 } from "../../../src/managed/design-edit";
 export {
   movedDecorationText,
@@ -22,6 +21,7 @@ export {
   setDesignArtResolver,
 } from "../../../src/managed/document-export/designs/page-art";
 export { WHITEPAPER_PLACEMENTS } from "../../../src/managed/document-export/designs/whitepaper";
+export { loadPublishedDocumentDesign } from "../../../src/managed/document-export/designs/zones";
 export {
   currentDesignPieces,
   designArtUrl,

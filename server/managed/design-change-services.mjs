@@ -27,7 +27,7 @@ import { changeStack } from "./repositories/design-changes.mjs";
  * { placements, changedAt, canUndo } }, added: [{ slug, label, description, family, anchor,
  * size, bleed, tone, revision, mediaType, changedAt, canUndo }], retired: [{ slug, label,
  * revision, mediaType, changedAt, canUndo }], editable }` (a retired release piece has null
- * label and revision). Only changed keys are listed; a piece whose `revision` is
+ * label and revision; a retired added piece has null label). Only changed keys are listed; a piece whose `revision` is
  * null, or a layout whose `placements` is null, is the release's (or, for an added piece, the
  * picture it was added with) again. The latest row of a picture or layout always holds its
  * current state (an undo appends a copy of the version it returns to), so the stack is only
@@ -41,9 +41,13 @@ import { changeStack } from "./repositories/design-changes.mjs";
  * its default theme's `artwork` once (design-fold.mjs). Every write here is refused with
  * `DESIGN_MOVED_CODE` and `DESIGN_MOVED_MESSAGE` (409): design changes go through Design (a
  * theme revision, reviewed and published). The reads stay: once the tenant is folded they
- * answer from the default theme's effective artwork (a release slug null there is retired, one
+ * answer from the default theme's effective artwork (a slug null there is retired, an added one too, one
  * with a picture replaced, a slug the release does not ship added), before that from the
  * frozen rows; `editable` and every `canUndo` are false, and layouts are the frozen rows'.
+ * DG-328 F (owner decision 2026-11-19): the starter run copies a document design's frozen
+ * layout into the stored document design once (design-fold.mjs `foldDesignLayouts`); from its
+ * layout fold row on, that design's layout is no longer listed and the published document
+ * design alone places the art (src/catalog/design-overrides.ts `designPlacementsOf`).
  * The seed marker rows are no longer written: every release piece no row retired is live.
  */
 /** The stable code of the refusal every design change write answers (DG-323). */
@@ -145,7 +149,13 @@ async function tenantPieces(tx, tenantId, memo) {
   return artwork ? piecesOfTheme(artwork) : piecesOfRows(tx, tenantId);
 }
 
-function piecesOfTheme(artwork) {
+/**
+ * The pieces of a folded tenant's default theme artwork (`{ [slug]: piece | null }`). A slug the
+ * theme sets to null is retired, a release piece and an added one alike (DG-328 E1: a document
+ * naming either is flagged); the merged artwork keeps no label for it, so its label is null.
+ * Exported for its unit test.
+ */
+export function piecesOfTheme(artwork) {
   const live = new Map();
   const added = [];
   const retired = [];
@@ -155,15 +165,14 @@ function piecesOfTheme(artwork) {
   for (const [slug, piece] of Object.entries(artwork)) {
     const shipped = DESIGN_SLUGS.includes(slug);
     if (piece === null) {
-      if (shipped)
-        retired.push({
-          slug,
-          label: null,
-          revision: null,
-          mediaType: null,
-          changedAt: null,
-          canUndo: false,
-        });
+      retired.push({
+        slug,
+        label: null,
+        revision: null,
+        mediaType: null,
+        changedAt: null,
+        canUndo: false,
+      });
       continue;
     }
     const hash = HASH.exec(typeof piece?.image === "string" ? piece.image : "");
@@ -283,6 +292,11 @@ export function createDesignChangeOperations({ store, tenantId, context: c }) {
       await tx.designChanges.layoutRows({ tenantId }),
       "designId",
     );
+    // DG-328 F: a design whose frozen layout the starter run settled (a layout fold row) is
+    // placed by its published document design alone, so its frozen layout is no longer listed.
+    const settled = layouts.size
+      ? await tx.designChanges.layoutFolds({ tenantId })
+      : new Map();
     return {
       pieces: [...pieces.pictures].map(([slug, picture]) => ({
         slug,
@@ -290,7 +304,7 @@ export function createDesignChangeOperations({ store, tenantId, context: c }) {
       })),
       layouts: Object.fromEntries(
         [...layouts]
-          .filter(([id]) => isDocumentDesign(id))
+          .filter(([id]) => isDocumentDesign(id) && !settled.has(id))
           .map(([id, rows]) => {
             const latest = rows.at(-1);
             return [
@@ -410,11 +424,24 @@ export function createDesignChangeOperations({ store, tenantId, context: c }) {
           known = { generation, etag };
         return { etag, state: value };
       }),
-    /** GET /api/catalog/design-art/<slug>/<revision>.<ext>: a stored picture, or null. */
+    /**
+     * GET /api/catalog/design-art/<slug>/<revision>.<ext>: a stored picture, or null. A frozen
+     * DG-178 picture of that piece first; otherwise the theme artwork stored under that hash
+     * (DG-328), since the client draws a theme's pieces through this path whatever stored them.
+     */
     readDesignArt: ({ actor, slug, revision }) =>
       store.read(async (tx) => {
         await c.authenticate(tx, actor);
-        return tx.designChanges.artBytes({ tenantId, slug, revision });
+        const frozen = await tx.designChanges.artBytes({
+          tenantId,
+          slug,
+          revision,
+        });
+        if (frozen || !tx.themeArtwork) return frozen;
+        const stored = await tx.themeArtwork.get({ tenantId, hash: revision });
+        return stored
+          ? { mediaType: stored.mediaType, bytes: stored.bytes, revision }
+          : null;
       }),
     /** PUT /api/catalog/design/art: refused (DG-323). */
     writeDesignArt: ({ actor }) => moved(actor),

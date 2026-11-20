@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 24);
+    assert.equal(statements.length, 27);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -514,6 +514,33 @@ test("nightly backup of every live document as the atlas_backup role against act
       "INSERT INTO folder_tags(folder_id,label,position) VALUES($1,'Platform team',0),($2,'Ideas',0)",
       [platform.id, ideas.id],
     );
+    // --- Theme artwork (DG-328): a picture uploaded for a theme to name,
+    // stored the way the upload stores it, and another tenant's picture,
+    // which is not exported. ---
+    const themePicture = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg"><rect width="${randomBytes(4).readUInt32BE()}" height="1"/></svg>`,
+    );
+    const otherTenantPicture = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>',
+    );
+    await store.transaction((tx) =>
+      tx.themeArtwork.put({
+        tenantId,
+        mediaType: "image/svg+xml",
+        bytes: themePicture,
+        actorId: alice.id,
+        requestId: randomUUID(),
+      }),
+    );
+    await store.transaction((tx) =>
+      tx.themeArtwork.put({
+        tenantId: randomUUID(),
+        mediaType: "image/svg+xml",
+        bytes: otherTenantPicture,
+        actorId: alice.id,
+        requestId: randomUUID(),
+      }),
+    );
 
     const live = async () =>
       (
@@ -623,6 +650,14 @@ test("nightly backup of every live document as the atlas_backup role against act
       "hosted_catalog_sources.source_text",
       "hosted_catalog_sources.tenant_id",
       "hosted_catalog_sources.vendor",
+      "hosted_design_art.image_bytes",
+      "hosted_design_art.media_type",
+      "hosted_design_art.revision",
+      "hosted_design_art.tenant_id",
+      "hosted_design_pieces.image_bytes",
+      "hosted_design_pieces.media_type",
+      "hosted_design_pieces.revision",
+      "hosted_design_pieces.tenant_id",
       "revision_assets.asset_id",
       "revision_assets.revision_id",
       "revisions.actor_id",
@@ -651,6 +686,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       "subjects.id",
       "subjects.marker_color",
       "subjects.tenant_id",
+      "theme_artwork.content_hash",
+      "theme_artwork.image_bytes",
+      "theme_artwork.media_type",
+      "theme_artwork.tenant_id",
     ]);
     assert.equal(
       (
@@ -1050,6 +1089,29 @@ test("nightly backup of every live document as the atlas_backup role against act
       ).equals(lakeImage.bytes),
     );
     assert.equal(report.documentImageCount, 1);
+    // Theme artwork: the tenant's uploaded picture, byte-exact, once under
+    // its hash; nothing of another tenant's.
+    const themeHash = sha(themePicture);
+    assert.deepEqual(manifest.themeArtwork.files, [
+      {
+        path: `theme-artwork/${themeHash.slice(7)}.svg`,
+        contentType: "image/svg+xml",
+        contentHash: themeHash,
+        byteLength: themePicture.byteLength,
+        sources: ["theme-artwork"],
+      },
+    ]);
+    assert.equal(manifest.themeArtwork.scope.restore, "not-supported");
+    const themeFile = await commentFile(
+      `theme-artwork/${themeHash.slice(7)}.svg`,
+    );
+    assert.ok(themeFile.equals(themePicture));
+    assert.equal(sha(themeFile), themeHash);
+    assert.equal(report.themeArtworkCount, 1);
+    assert.equal(
+      JSON.stringify(manifest).includes(sha(otherTenantPicture).slice(7)),
+      false,
+    );
     assert.equal(JSON.stringify(manifest).includes(goneImage.id), false);
     assert.match(saved.headRevisionId, /^[0-9a-f-]{36}$/);
     assert.equal(at(docs.lake).revisionId, saved.headRevisionId);
@@ -1510,8 +1572,13 @@ test("nightly backup of every live document as the atlas_backup role against act
       // The live heads, the manifest, the comment files (the lake's thread
       // file, its picture and the people file; the secret draft's comments
       // left with the draft), Alice's and Bob's arrangement files, the
-      // image the lake's head links and the tags file (DG-319).
-      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1);
+      // image the lake's head links, the tags file (DG-319) and the
+      // tenant's one theme artwork picture (DG-328).
+      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1);
+      assert.deepEqual(
+        ls().filter((p) => p.startsWith("theme-artwork/")),
+        [`theme-artwork/${sha(themePicture).slice(7)}.svg`],
+      );
       assert.deepEqual(
         ls().filter((p) => p.startsWith("tags/")),
         ["tags/tags.json"],

@@ -24,7 +24,8 @@
  * missing file never breaks the layout.
  *
  * DG-178: a placement moved by hand carries `x` and `y` (`data-x`, `data-y`), the art's centre as
- * shares of the page box, and sits there instead of at its anchor. A design rule's marker also
+ * shares of the page box, and sits there instead of at its anchor. DG-328: a document design zone
+ * with `flip` (`zones.ts`) mirrors its picture (`data-flip="true"`, `scaleX(-1)`). A design rule's marker also
  * carries `data-rule` (its index in the design's list) and `data-mirrored` (an alternate turn), so
  * the paged view's edit layer knows which rule a painted picture came from; a document's own
  * decoration carries `data-offset` (its directive's start in the text) for the same reason.
@@ -101,6 +102,26 @@ export interface Decoration {
   /** DG-178: the art's centre as shares of the page box, when it was moved by hand. */
   x?: number;
   y?: number;
+  /** DG-328: the picture is mirrored (a zone's `flip`). */
+  flip?: boolean;
+}
+
+/**
+ * DG-328: a placement converted from a document design zone (`zones.ts`) may also mirror its
+ * picture; the frozen DG-178 layouts never do.
+ */
+export type ZonePlacement = DesignPlacement & { flip?: boolean };
+
+/** `style` with its picture mirrored when `flip` (after any translate it already has). */
+function flipped(
+  style: Record<string, string>,
+  flip: boolean | undefined,
+): Record<string, string> {
+  if (!flip) return style;
+  return {
+    ...style,
+    transform: style.transform ? `${style.transform} scaleX(-1)` : "scaleX(-1)",
+  };
 }
 
 /** A position share of -0.5 to 1.5, or undefined. */
@@ -132,6 +153,7 @@ export function readDecoration(attributes: {
   bleed?: string | null;
   x?: string | null;
   y?: string | null;
+  flip?: string | null;
 }): Decoration | null {
   const at = (attributes.at ?? "").trim() as DecorationAnchor;
   if (!DECORATION_ANCHORS.includes(at)) return null;
@@ -145,6 +167,7 @@ export function readDecoration(attributes: {
     size: decorationSize(attributes.size),
     bleed: (attributes.bleed ?? "").trim() === "true",
     ...(x !== undefined && y !== undefined ? { x, y } : {}),
+    ...((attributes.flip ?? "").trim() === "true" ? { flip: true } : {}),
   };
 }
 
@@ -157,6 +180,12 @@ const mm = (length: number) => `${Number(length.toFixed(3))}mm`;
  * of the page width as on a page, in millimetres, so a band and a page draw a piece alike).
  */
 export function bandArtStyle(
+  decoration: Pick<Decoration, "at" | "size" | "bleed" | "flip">,
+): Record<string, string> {
+  return flipped(bandArtPlace(decoration), decoration.flip);
+}
+
+function bandArtPlace(
   decoration: Pick<Decoration, "at" | "size" | "bleed">,
 ): Record<string, string> {
   const side = decoration.bleed ? mm(-MARGIN_MM.side) : "0";
@@ -198,6 +227,13 @@ export function bandArtStyle(
  * the middle of the page).
  */
 export function decorationStyle(
+  decoration: Pick<Decoration, "at" | "size" | "bleed" | "x" | "y" | "flip">,
+  nextCenter?: number | null,
+): Record<string, string> {
+  return flipped(decorationPlace(decoration, nextCenter), decoration.flip);
+}
+
+function decorationPlace(
   decoration: Pick<Decoration, "at" | "size" | "bleed" | "x" | "y">,
   nextCenter?: number | null,
 ): Record<string, string> {
@@ -287,6 +323,8 @@ export interface PlacedArt {
   rule?: number;
   /** DG-178: placed on an alternate turn (left and right swapped). */
   mirrored?: boolean;
+  /** DG-328: the picture is mirrored (a zone's `flip`). */
+  flip?: boolean;
 }
 
 /** A rule's art, mirrored (left and right swapped) on an alternate turn. */
@@ -304,6 +342,7 @@ function placed(
     ...(rule.x !== undefined && rule.y !== undefined
       ? { x: mirrored ? 1 - rule.x : rule.x, y: rule.y }
       : {}),
+    ...((rule as ZonePlacement).flip === true ? { flip: true } : {}),
     rule: index,
     mirrored,
   };
@@ -352,6 +391,7 @@ export function decorationMarker(art: PlacedArt): Record<string, string> {
       : {}),
     ...(art.rule !== undefined ? { "data-rule": String(art.rule) } : {}),
     ...(art.mirrored ? { "data-mirrored": "true" } : {}),
+    ...(art.flip ? { "data-flip": "true" } : {}),
     "aria-hidden": "true",
   };
 }
@@ -529,6 +569,7 @@ export function paintPageArt(page: HTMLElement): void {
       bleed: marker.getAttribute("data-bleed"),
       x: marker.getAttribute("data-x"),
       y: marker.getAttribute("data-y"),
+      flip: marker.getAttribute("data-flip"),
     });
     if (!decoration) continue;
     const band = marker.closest<HTMLElement>('[data-print-bleed="band"]');
@@ -557,7 +598,9 @@ export function paintPageArt(page: HTMLElement): void {
           if (value !== null) art.setAttribute(name, value);
         }
         art.decoding = "async";
-        art.addEventListener("error", () => art.remove(), { once: true });
+        art.addEventListener("error", () => pictureFailed(art, marker), {
+          once: true,
+        });
         for (const [name, value] of Object.entries(bandArtStyle(decoration)))
           art.style.setProperty(name, value);
         // A hand-placed centre is a share of the page box; the band is the containing block.
@@ -578,7 +621,12 @@ export function paintPageArt(page: HTMLElement): void {
             "top",
             `${(boxRect.top + decoration.y * boxRect.height - rect.top) / zoom}px`,
           );
-          art.style.setProperty("transform", "translate(-50%, -50%)");
+          art.style.setProperty(
+            "transform",
+            decoration.flip
+              ? "translate(-50%, -50%) scaleX(-1)"
+              : "translate(-50%, -50%)",
+          );
         }
         art.src = decoration.src;
         band.prepend(art);
@@ -608,8 +656,10 @@ export function paintPageArt(page: HTMLElement): void {
       if (value !== null) image.setAttribute(name, value);
     }
     image.decoding = "async";
-    // A missing file draws nothing and holds nothing up.
-    image.addEventListener("error", () => image.remove(), { once: true });
+    // A missing file draws nothing and holds nothing up; a cover logo draws its fallback.
+    image.addEventListener("error", () => pictureFailed(image, marker), {
+      once: true,
+    });
     // DG-179: a design rule's foot art yields to text (owner report 2026-10-19: the chapter
     // data-lines ran through a page of numbered steps); the document's own decorations stay
     // where the author put them.
@@ -629,6 +679,37 @@ export function paintPageArt(page: HTMLElement): void {
     image.src = decoration.src;
     box.append(image);
   }
+}
+
+/**
+ * A painted picture whose file did not load. A decoration is removed: it draws nothing and holds
+ * nothing up. A cover logo (DG-328 G, review G1: a marker with `data-logo`, `cover-logo.tsx`
+ * `coverLogoMarker`) is never left as an empty place: its pack piece (`data-fallback`) is swapped
+ * in once; when there is none, or it fails too, the picture goes and the base lockup its
+ * placeholder holds (`data-logo-fallback`) shows in the family's place. A picture swaps at most
+ * once (`data-logo-fell-back`), so a failing fallback cannot loop.
+ */
+function pictureFailed(image: HTMLImageElement, marker: HTMLElement): void {
+  if (marker.hasAttribute("data-logo")) {
+    const fallback = resolveArtSource(marker.getAttribute("data-fallback"));
+    if (
+      fallback &&
+      !image.hasAttribute("data-logo-fell-back") &&
+      image.getAttribute("src") !== fallback
+    ) {
+      image.setAttribute("data-logo-fell-back", "");
+      image.setAttribute("data-src", marker.getAttribute("data-fallback")!);
+      image.addEventListener("error", () => pictureFailed(image, marker), {
+        once: true,
+      });
+      image.src = fallback;
+      return;
+    }
+    marker.parentElement
+      ?.querySelector<HTMLElement>("[data-logo-fallback]")
+      ?.removeAttribute("hidden");
+  }
+  image.remove();
 }
 
 /** The lowest edge of the page's text and figures, in viewport pixels (0 for an empty page). */

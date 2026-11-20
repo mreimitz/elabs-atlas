@@ -364,13 +364,15 @@ export function designChangeRepositories(tx) {
        * - the count and newest time of their publications (append-only and immutable, with
        *   their sealed design records written in the same transaction, migrations 001/002/081);
        * - the count of the tenant's design_defaults rows (append-only and immutable, 081).
+       * - the count of the tenant's design_layout_folds rows (DG-328 F, append-only and
+       *   immutable, 095): a recorded layout fold stops the frozen layout being listed.
        * The frozen DG-178 tables (migrations 035, 050, 082) refuse every write, so they are
        * constant and not read. A SHA-256 hex text; only ever compared for equality in memory.
        */
       async generation({ tenantId }) {
         uuid(tenantId);
         const { rows } = await tx.query(
-          "SELECT encode(sha256(convert_to(concat_ws('|',coalesce((SELECT 'f:'||coalesce(theme_publication_id::text,'none') FROM design_artwork_folds WHERE tenant_id=$1),'f:unfolded'),(SELECT 'd:'||coalesce(string_agg(id::text||':'||kind||':'||version::text,',' ORDER BY id),'') FROM documents WHERE kind = ANY($2::text[])),(SELECT 'p:'||count(*)::text||':'||coalesce(max(p.created_at)::text,'') FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY($2::text[])),(SELECT 'x:'||count(*)::text FROM design_defaults WHERE tenant_id=$1)),'UTF8')),'hex') AS generation",
+          "SELECT encode(sha256(convert_to(concat_ws('|',coalesce((SELECT 'f:'||coalesce(theme_publication_id::text,'none') FROM design_artwork_folds WHERE tenant_id=$1),'f:unfolded'),(SELECT 'd:'||coalesce(string_agg(id::text||':'||kind||':'||version::text,',' ORDER BY id),'') FROM documents WHERE kind = ANY($2::text[])),(SELECT 'p:'||count(*)::text||':'||coalesce(max(p.created_at)::text,'') FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY($2::text[])),(SELECT 'x:'||count(*)::text FROM design_defaults WHERE tenant_id=$1),(SELECT 'l:'||count(*)::text FROM design_layout_folds WHERE tenant_id=$1)),'UTF8')),'hex') AS generation",
           [tenantId, DESIGN_RECORD_KINDS],
         );
         return rows[0].generation;
@@ -459,6 +461,106 @@ export function designChangeRepositories(tx) {
         const { rows } = await tx.query(
           "INSERT INTO design_artwork_folds(tenant_id,theme_document_id,theme_publication_id,actor_id,request_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT (tenant_id) DO NOTHING RETURNING tenant_id",
           [tenantId, themeDocumentId, themePublicationId, actorId, requestId],
+        );
+        return rows.length === 1;
+      },
+      /**
+       * DG-328 F: the tenant's layout fold markers (migration 095), a Map from document design
+       * id to `{ outcome, documentId, publicationId, createdAt }`.
+       */
+      async layoutFolds({ tenantId }) {
+        uuid(tenantId);
+        const { rows } = await tx.query(
+          "SELECT design_id,outcome,document_id,publication_id,created_at FROM design_layout_folds WHERE tenant_id=$1 ORDER BY design_id",
+          [tenantId],
+        );
+        return new Map(
+          rows.map((found) => [
+            found.design_id,
+            {
+              outcome: found.outcome,
+              documentId: found.document_id,
+              publicationId: found.publication_id,
+              createdAt: time(found.created_at),
+            },
+          ]),
+        );
+      },
+      /**
+       * DG-328 F: whether any of the document designs `designIds` has a frozen layout row of the
+       * tenant and no layout fold marker yet (one statement; the starter check asks it).
+       */
+      async layoutFoldPending({ tenantId, designIds }) {
+        uuid(tenantId);
+        if (!Array.isArray(designIds)) bad();
+        for (const id of designIds) design(id);
+        if (!designIds.length) return false;
+        const { rows } = await tx.query(
+          "SELECT EXISTS(SELECT 1 FROM hosted_design_layouts l WHERE l.tenant_id=$1 AND l.design_id = ANY($2::text[]) AND NOT EXISTS(SELECT 1 FROM design_layout_folds f WHERE f.tenant_id=$1 AND f.design_id=l.design_id)) AS pending",
+          [tenantId, designIds],
+        );
+        return rows[0].pending;
+      },
+      /**
+       * DG-328 F: the live document designs directly in the Design area's Document designs
+       * section (slot `design-documents`, where the paged view's loader reads them) that have a
+       * publication, oldest first: `[{ documentId, publicationId, revisionId, text, firstText }]`,
+       * `text` the current publication's exact text and `firstText` the document's first
+       * publication's. More than `limit` is `capacity-exceeded`, never a silent cut.
+       */
+      async layoutFoldTargets({ limit = 200 } = {}) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2000) bad();
+        const { rows } = await tx.query(
+          "SELECT d.id,d.publication_id,p.revision_id,convert_from(r.source_bytes,'UTF8') AS text,(SELECT convert_from(r1.source_bytes,'UTF8') FROM publications p1 JOIN revisions r1 ON r1.id=p1.revision_id WHERE p1.document_id=d.id ORDER BY p1.number,p1.created_at,p1.id LIMIT 1) AS first_text FROM documents d JOIN folders f ON f.id=d.folder_id AND f.slot='design-documents' JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL ORDER BY d.created_at,d.id LIMIT $1",
+          [limit + 1],
+        );
+        if (rows.length > limit) throw new StoreError("capacity-exceeded");
+        return rows.map((found) => ({
+          documentId: found.id,
+          publicationId: found.publication_id,
+          revisionId: found.revision_id,
+          text: found.text,
+          firstText: found.first_text,
+        }));
+      },
+      /**
+       * DG-328 F: records the layout fold of document design `designId` once (`outcome`, the
+       * stored design `documentId` it settled on, the publication it approved for `folded`);
+       * false when another run recorded it first.
+       */
+      async recordLayoutFold({
+        tenantId,
+        designId,
+        outcome,
+        documentId = null,
+        publicationId = null,
+        actorId,
+        requestId,
+      }) {
+        tx.write();
+        uuid(tenantId);
+        design(designId);
+        if (!["folded", "nothing", "kept", "declined"].includes(outcome)) bad();
+        optionalUuid(documentId);
+        optionalUuid(publicationId);
+        uuid(actorId);
+        if (
+          typeof requestId !== "string" ||
+          requestId.length < 1 ||
+          requestId.length > 200
+        )
+          bad();
+        const { rows } = await tx.query(
+          "INSERT INTO design_layout_folds(tenant_id,design_id,outcome,document_id,publication_id,actor_id,request_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (tenant_id,design_id) DO NOTHING RETURNING tenant_id",
+          [
+            tenantId,
+            designId,
+            outcome,
+            documentId,
+            publicationId,
+            actorId,
+            requestId,
+          ],
         );
         return rows.length === 1;
       },

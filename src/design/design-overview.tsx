@@ -5,9 +5,6 @@
  * layouts come later, owner decision H8).
  */
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
   Badge,
   Button,
   Card,
@@ -15,46 +12,17 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   EmptyState,
   Heading,
-  Label,
-  RadioGroup,
-  RadioGroupItem,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Skeleton,
-  Switch,
   Text,
   cardVariants,
   cn,
   toast,
 } from "@elabs-ai/components-ui";
-import {
-  CircleCheck,
-  FileText,
-  GitCompare,
-  Images,
-  Palette,
-  Plus,
-  Presentation,
-  TriangleAlert,
-} from "lucide-react";
+import { FileText, Images, Palette, Plus, Presentation } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import {
-  DOCUMENT_CONFLICT_THEIRS,
-  ROLES,
-  type ArtworkPiece,
-} from "./design-fixtures";
+import { ROLES, type ArtworkPiece } from "./design-fixtures";
 import {
   themeLabelIn,
   useDesignData,
@@ -63,41 +31,31 @@ import {
 } from "./design-data";
 import {
   artworkMosaic,
-  changeSummary,
-  draftVersions,
   plural,
   resolveRole,
   shortVersion,
   themeVariables,
 } from "./design-model";
 import {
-  BlockedAction,
   DesignBar,
   type DesignCrumb,
   DesignError,
   PartError,
   PersonLine,
-  PersonName,
-  PhoneReadOnlyNote,
-  ProposeDialog,
   RestrictedNotice,
-  SuggestDialog,
   TextSkeleton,
-  UndoRedoButtons,
   useDesignView,
-  useReturnFocus,
-  useUndoHistory,
   type DesignRoute,
 } from "./design-shared";
 import {
   DOCUMENT_PAGE_GRID,
-  DocumentLookPreview,
   DocumentThumbnail,
+  PieceImage,
 } from "./document-look";
 import { StoryCover } from "./story-design-editor";
-import { PagePreview, PageThumbnail } from "./theme-preview";
+import { PageThumbnail } from "./theme-preview";
 
-const GRID =
+export const GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-5";
 
 /** The theme labels of the screen's data (DG-325: hosted or fixture). */
@@ -314,7 +272,7 @@ const ART_PIN: Record<string, string> = {
  * its picture has no shape of its own and would stretch to any box it is given. A logo is drawn
  * centred, whatever its anchor, so its clear space stays even.
  */
-function ArtworkPicture({
+export function ArtworkPicture({
   piece,
   className,
   inset = "p-3",
@@ -349,9 +307,10 @@ function ArtworkPicture({
       style={{ background: ground }}
       data-artwork-ground={tone}
     >
-      <img
+      <PieceImage
         src={piece.src}
-        alt=""
+        name={piece.label}
+        fallbackClassName="absolute inset-3"
         style={share ? { width: `${share * 100}%` } : undefined}
         className={cn(
           "absolute inset-y-0 h-full object-contain",
@@ -393,7 +352,7 @@ function ThemeStrip({ theme }: { theme: string }) {
   );
 }
 
-function ListSkeleton() {
+export function ListSkeleton() {
   return (
     <ul className={GRID} aria-busy="true" aria-label="Loading">
       {Array.from({ length: 4 }, (_, index) => (
@@ -532,7 +491,15 @@ function SectionPage({
   const { state, canEdit, phone } = useDesignView();
   const editable =
     canEdit && !phone && state !== "restricted" && state !== "readonly";
-  const create = useCreate(section, editable, artwork);
+  const { artworkDraftTheme } = useDesignData();
+  const { navigate } = useDesignView();
+  // DG-328: artwork is edited in a theme draft; where a draft may start, "New draft" opens that
+  // page. Without a create handler (or its permission) there is no control, as in every section.
+  const startDraft = useCreate(section, editable, artwork);
+  const create =
+    artwork && startDraft && artworkDraftTheme
+      ? () => navigate({ surface: "theme-artwork", name: artworkDraftTheme })
+      : startDraft;
   const createTheme = useCreateTheme(section, editable, artwork);
   const newTheme = (size?: "sm") =>
     createTheme ? (
@@ -668,8 +635,8 @@ export function ArtworkList() {
       section="themes"
       artwork
       title="Artwork"
-      description="Covers, dividers, logos and line art the story designs place on their slides."
-      action="Add artwork"
+      description="Covers, dividers, logos and line art that story and document designs place on their slides and pages."
+      action="New draft"
       emptyTitle="No artwork yet"
       emptyText="Story designs draw without pictures until artwork is added here."
       emptyIcon={<Images aria-hidden="true" />}
@@ -830,18 +797,6 @@ export function DocumentDesignsList() {
   );
 }
 
-const SETTING_OPTIONS: Record<string, string[]> = {
-  Page: [
-    "A4, portrait",
-    "A4, landscape",
-    "Letter, portrait",
-    "Letter, landscape",
-  ],
-  Margins: ["18 mm", "22 mm", "25 mm", "30 mm"],
-  Header: ["None", "Logo, left", "Logo, right", "Title, left"],
-  Footer: ["None", "Page number", "Title and page number"],
-};
-
 const documentThemeNote = (label: string) =>
   `Colours and type come from the ${label} theme. Page layouts follow in a later release.`;
 
@@ -854,10 +809,16 @@ export function DocumentDesignEditorSkeleton({
   trail,
   rows,
   pages = 0,
+  sample = false,
+  phoneNote = false,
 }: {
   trail: DesignCrumb[];
   rows: number;
   pages?: number;
+  /** A phone shows the larger-screen note first; the skeleton keeps that order. */
+  phoneNote?: boolean;
+  /** The document design editor's own page: its heading, page toggle and capped page. */
+  sample?: boolean;
 }) {
   return (
     <div
@@ -867,7 +828,22 @@ export function DocumentDesignEditorSkeleton({
     >
       <DesignBar trail={trail} />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 md:flex-row md:p-6">
-        <div className="flex w-full flex-col gap-4 md:max-w-md">
+        <div className="flex w-full flex-col gap-4 md:max-w-lg md:shrink-0">
+          {sample && phoneNote ? (
+            <Skeleton className="h-10 w-full" data-skeleton-phone-note="" />
+          ) : null}
+          {sample ? (
+            <>
+              <Skeleton className="h-6 w-16" />
+              <Skeleton className="h-16 w-full" />
+              {/* The Contents page row (name, "Set in Source", On/Off) and the families' hint. */}
+              <Skeleton
+                className="h-[4.25rem] w-full"
+                data-skeleton-contents=""
+              />
+              <Skeleton className="h-6 w-20" />
+            </>
+          ) : null}
           <div
             className="flex flex-col divide-y divide-border rounded-sm border border-border"
             data-skeleton-first=""
@@ -882,7 +858,26 @@ export function DocumentDesignEditorSkeleton({
             {documentThemeNote("Corporate")}
           </TextSkeleton>
         </div>
-        {pages ? (
+        {sample ? (
+          <div
+            className="m-0 flex w-full min-w-0 flex-1 flex-col gap-3 md:self-start"
+            data-skeleton-sample=""
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Skeleton className="h-6 w-16" />
+              <Skeleton
+                className="hidden h-8 w-[11.5rem] md:block"
+                data-skeleton-toggle=""
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Skeleton
+                className="aspect-[210/297] w-full max-w-xl self-center md:max-w-80"
+                data-skeleton-page=""
+              />
+            </div>
+          </div>
+        ) : pages ? (
           <div className="m-0 flex w-full min-w-0 flex-none flex-col gap-1.5 md:flex-1 md:self-start">
             <Skeleton className="h-5 w-16" />
             <div className={DOCUMENT_PAGE_GRID}>
@@ -914,472 +909,7 @@ export function DocumentDesignEditorSkeleton({
   );
 }
 
-export function DocumentDesignEditor({ name }: { name: string }) {
-  const themeLabel = useThemeLabel();
-  const { documentDesigns: DOCUMENT_DESIGNS, conflictBy } = useDesignData();
-  const { state, canEdit, phone } = useDesignView();
-  const design = DOCUMENT_DESIGNS.find((entry) => entry.name === name);
-  const variables = useVariables(design?.theme ?? "corporate");
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const saved = Object.fromEntries(
-      (design?.settings ?? []).map((entry) => [entry.label, entry.value]),
-    );
-    // The part-failure and conflict states start from a draft already under way.
-    if ((state === "part-error" || state === "conflict") && saved.Margins)
-      saved.Margins = saved.Margins === "30 mm" ? "25 mm" : "30 mm";
-    return saved;
-  });
-  const [proposeOpen, setProposeOpen] = useState(false);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [compareOpen, setCompareOpen] = useState(false);
-  const [rebased, setRebased] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [sendFailed, setSendFailed] = useState(state === "part-error");
-  const focus = useReturnFocus();
-  const readOnly = state === "readonly";
-  // §6: a phone reads and reviews; it never shows editing controls.
-  const editable = canEdit && !phone && state !== "restricted" && !readOnly;
-  // Undo (§6): each setting change and Discard draft is one step.
-  const history = useUndoHistory<Record<string, string>>({
-    snapshot: () => values,
-    restore: (next) => {
-      setValues(next);
-      setSent(false);
-    },
-    enabled: editable,
-  });
-  const change = (next: Record<string, string>) => {
-    history.record();
-    setValues(next);
-    setSent(false);
-  };
-  if (!design) return <DesignError what="This document design" />;
-  const changed = design.settings.filter(
-    (entry) => values[entry.label] !== entry.value,
-  );
-  // Once a colleague has published the next number (the conflict state), the draft proposes the
-  // one after.
-  const versions = draftVersions(design.version, state === "conflict");
-  const proposed = shortVersion(versions.proposed);
-  const theirs = versions.theirs ? shortVersion(versions.theirs) : proposed;
-  const blocked = state === "conflict" && !rebased;
-  const trail = [
-    { label: "Design", route: { surface: "overview" as const } },
-    { label: "Document designs", route: { surface: "documents" as const } },
-    { label: design.label },
-  ];
-  const openDialog = (open: (value: boolean) => void) => {
-    focus.remember();
-    open(true);
-  };
-  const propose = (
-    <Button
-      size="sm"
-      disabled={blocked}
-      onClick={() => openDialog(setProposeOpen)}
-    >
-      Propose version {proposed}
-    </Button>
-  );
-
-  // The story and theme editors' rule: while nothing has loaded, only the trail is known.
-  if (state === "loading")
-    return (
-      <DocumentDesignEditorSkeleton
-        trail={trail}
-        rows={design.settings.length}
-      />
-    );
-  if (state === "error")
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DesignBar trail={trail} />
-        <DesignError what={design.label} />
-      </div>
-    );
-
-  return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      data-surface="document-design-editor"
-    >
-      <DesignBar
-        trail={trail}
-        status={
-          readOnly ? (
-            <Badge variant="outline">
-              Published {shortVersion(design.version)}
-            </Badge>
-          ) : sent ? (
-            <Badge variant="info">In review · {proposed}</Badge>
-          ) : editable ? (
-            <Badge variant="outline" data-draft-badge="">
-              Draft {proposed} · {changeSummary(changed.length)}
-            </Badge>
-          ) : (
-            <Badge variant="outline">
-              Version {shortVersion(design.version)}
-            </Badge>
-          )
-        }
-        actions={
-          editable ? (
-            <>
-              <UndoRedoButtons controls={history} />
-              {changed.length && !sent ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      change(
-                        Object.fromEntries(
-                          design.settings.map((entry) => [
-                            entry.label,
-                            entry.value,
-                          ]),
-                        ),
-                      )
-                    }
-                  >
-                    Discard draft
-                  </Button>
-                  {blocked ? (
-                    <BlockedAction
-                      reason={`Compare your draft with version ${theirs} first`}
-                    >
-                      {propose}
-                    </BlockedAction>
-                  ) : (
-                    propose
-                  )}
-                </>
-              ) : null}
-            </>
-          ) : null
-        }
-      />
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 md:flex-row md:p-6">
-        <div className="flex w-full flex-col gap-4 md:max-w-md">
-          {state === "restricted" ? (
-            <RestrictedNotice onPropose={() => openDialog(setSuggestOpen)} />
-          ) : null}
-          {blocked ? (
-            <Alert variant="warning" data-design-notice="conflict">
-              <TriangleAlert aria-hidden="true" />
-              <AlertTitle>
-                {conflictBy?.documents ? (
-                  <>
-                    <PersonName person={conflictBy.documents} /> published
-                    version {theirs} while you were editing
-                  </>
-                ) : (
-                  <>Version {theirs} was published while you were editing</>
-                )}
-              </AlertTitle>
-              <AlertDescription>
-                <p>
-                  Your changes will be proposed as {proposed}. Your draft is
-                  kept; compare both versions and choose, setting by setting,
-                  what to keep before you propose.
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-2"
-                  onClick={() => openDialog(setCompareOpen)}
-                >
-                  <GitCompare aria-hidden="true" />
-                  Compare versions
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {state === "conflict" && rebased ? (
-            <Alert variant="success">
-              <CircleCheck aria-hidden="true" />
-              <AlertTitle>Your draft now builds on version {theirs}</AlertTitle>
-              <AlertDescription>
-                Nothing was overwritten. Propose when you are ready.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {sendFailed && !sent ? (
-            <PartError
-              title={`Version ${proposed} was not sent for review`}
-              description="Atlas could not reach the design store. Your settings are kept here; nothing was lost."
-              onRetry={() => {
-                setSendFailed(false);
-                setSent(true);
-              }}
-            />
-          ) : null}
-          {sent ? (
-            <Alert variant="success">
-              <CircleCheck aria-hidden="true" />
-              <AlertTitle>Version {proposed} is waiting for review</AlertTitle>
-              <AlertDescription>
-                Nothing changes for documents until it is published.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {phone && canEdit && !readOnly ? (
-            <PhoneReadOnlyNote>
-              Change settings on a larger screen. Here you can look through
-              them.
-            </PhoneReadOnlyNote>
-          ) : null}
-          <dl className="flex flex-col divide-y divide-border rounded-sm border border-border">
-            {design.settings.map((entry) => {
-              const id = `setting-${entry.label.toLowerCase().replace(/\s+/g, "-")}`;
-              const options = SETTING_OPTIONS[entry.label];
-              const value = values[entry.label] ?? entry.value;
-              return (
-                <div
-                  key={entry.label}
-                  className="flex min-h-12 items-center justify-between gap-4 px-3 py-2"
-                >
-                  <dt className="shrink-0 whitespace-nowrap">
-                    <Label htmlFor={id} className="text-body font-normal">
-                      {entry.label}
-                    </Label>
-                  </dt>
-                  <dd className="m-0 min-w-0 text-end text-pretty">
-                    {!editable ? (
-                      <span id={id} className="text-body text-muted-foreground">
-                        {value}
-                      </span>
-                    ) : options ? (
-                      <Select
-                        value={value}
-                        onValueChange={(next) => {
-                          if (next !== value)
-                            change({ ...values, [entry.label]: next });
-                        }}
-                      >
-                        <SelectTrigger id={id} size="sm" className="w-48">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map((option) => (
-                            <SelectItem key={option} value={option}>
-                              {option}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Switch
-                        id={id}
-                        checked={value === "On"}
-                        onCheckedChange={(checked) =>
-                          change({
-                            ...values,
-                            [entry.label]: checked ? "On" : "Off",
-                          })
-                        }
-                      />
-                    )}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
-          <p className="text-pretty text-caption text-muted-foreground">
-            {documentThemeNote(themeLabel(design.theme))}
-          </p>
-        </div>
-        <figure
-          className={
-            design.look
-              ? "m-0 flex w-full min-w-0 flex-none flex-col gap-1.5 md:flex-1 md:self-start"
-              : "m-0 flex min-h-0 w-full min-w-0 flex-1 flex-col gap-1.5"
-          }
-          data-document-preview=""
-        >
-          <figcaption className="text-caption text-muted-foreground">
-            Preview
-          </figcaption>
-          {design.look ? (
-            <DocumentLookPreview look={design.look} variables={variables} />
-          ) : (
-            <PagePreview
-              variables={variables}
-              landscape={(values.Page ?? "").includes("landscape")}
-            />
-          )}
-        </figure>
-      </div>
-      <ProposeDialog
-        open={proposeOpen}
-        onOpenChange={setProposeOpen}
-        onCloseAutoFocus={focus.onCloseAutoFocus}
-        version={proposed}
-        placeholder="Wider margins so the event pages breathe."
-        changes={changed.map((entry) => (
-          <li
-            key={entry.label}
-            className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
-          >
-            <span className="text-body">{entry.label}</span>
-            <span className="text-caption text-muted-foreground">
-              {entry.value} to {values[entry.label]}
-            </span>
-          </li>
-        ))}
-        onSend={() => {
-          setSent(true);
-          setSendFailed(false);
-          setProposeOpen(false);
-        }}
-      />
-      <SuggestDialog
-        open={suggestOpen}
-        onOpenChange={setSuggestOpen}
-        subject={design.label}
-        noun="document design"
-        placeholder="The margins feel tight on the printed handbook."
-        onCloseAutoFocus={focus.onCloseAutoFocus}
-      />
-      <DocumentCompareDialog
-        open={compareOpen}
-        onOpenChange={setCompareOpen}
-        settings={design.settings}
-        values={values}
-        theirsVersion={theirs}
-        onCloseAutoFocus={focus.onCloseAutoFocus}
-        onApply={(next) => {
-          change(next);
-          setRebased(true);
-          setCompareOpen(false);
-        }}
-      />
-    </div>
-  );
-}
-
-/** The conflict's compare, setting by setting: the theme editor's dialog for a document. */
-function DocumentCompareDialog({
-  open,
-  onOpenChange,
-  settings,
-  values,
-  theirsVersion,
-  onCloseAutoFocus,
-  onApply,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  settings: readonly { label: string; value: string }[];
-  values: Record<string, string>;
-  theirsVersion: string;
-  onCloseAutoFocus: (event: Event) => void;
-  onApply: (next: Record<string, string>) => void;
-}) {
-  const { conflictBy } = useDesignData();
-  const [choice, setChoice] = useState<Record<string, "mine" | "theirs">>({});
-  const theirsOf = (entry: { label: string; value: string }) =>
-    DOCUMENT_CONFLICT_THEIRS[entry.label] ?? entry.value;
-  const differing = settings.filter(
-    (entry) => theirsOf(entry) !== (values[entry.label] ?? entry.value),
-  );
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="sm:max-w-2xl"
-        onCloseAutoFocus={onCloseAutoFocus}
-        data-dialog="document-compare"
-      >
-        <DialogHeader>
-          <DialogTitle>
-            Compare your draft with version {theirsVersion}
-          </DialogTitle>
-          <DialogDescription>
-            {conflictBy?.documents ? (
-              <>
-                <PersonName person={conflictBy.documents} /> published{" "}
-                {theirsVersion} while you edited.
-              </>
-            ) : (
-              <>Version {theirsVersion} was published while you edited.</>
-            )}{" "}
-            Choose what to keep for each setting; nothing is overwritten until
-            you apply.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <ul className="flex flex-col divide-y divide-border rounded-sm border border-border">
-            {differing.map((entry) => {
-              const picked = choice[entry.label] ?? "mine";
-              const id = entry.label.toLowerCase().replace(/\s+/g, "-");
-              return (
-                <li
-                  key={entry.label}
-                  className="flex flex-wrap items-center gap-4 px-3 py-3"
-                  data-compare-setting={entry.label}
-                >
-                  <span className="min-w-28 flex-1 text-body font-medium">
-                    {entry.label}
-                  </span>
-                  <RadioGroup
-                    value={picked}
-                    onValueChange={(value) =>
-                      setChoice((current) => ({
-                        ...current,
-                        [entry.label]: value as "mine" | "theirs",
-                      }))
-                    }
-                    className="flex flex-wrap gap-4"
-                    aria-label={`${entry.label}: which value to keep`}
-                  >
-                    {(
-                      [
-                        ["mine", "Yours", values[entry.label] ?? entry.value],
-                        ["theirs", `Version ${theirsVersion}`, theirsOf(entry)],
-                      ] as const
-                    ).map(([value, label, setting]) => (
-                      <div key={value} className="flex items-center gap-2">
-                        <RadioGroupItem value={value} id={`${id}-${value}`} />
-                        <Label
-                          htmlFor={`${id}-${value}`}
-                          className="flex items-center gap-2 font-normal"
-                        >
-                          <span>{label}</span>
-                          <span className="text-caption tabular-nums text-muted-foreground">
-                            {setting}
-                          </span>
-                        </Label>
-                      </div>
-                    ))}
-                  </RadioGroup>
-                </li>
-              );
-            })}
-          </ul>
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Decide later
-          </Button>
-          <Button
-            onClick={() =>
-              onApply({
-                ...values,
-                ...Object.fromEntries(
-                  differing
-                    .filter((entry) => choice[entry.label] === "theirs")
-                    .map((entry) => [entry.label, theirsOf(entry)]),
-                ),
-              })
-            }
-          >
-            Apply choices
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+export { DocumentDesignEditor } from "./document-design-editor";
 
 const SECTIONS = [
   {

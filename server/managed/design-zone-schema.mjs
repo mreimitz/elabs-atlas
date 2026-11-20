@@ -2,8 +2,9 @@
 // the story-design (`story-template`) and document-design schemas, spread into each schema's
 // `$defs` so `#/$defs/zone` resolves in both: `content` (`{ art }`, `{ logo }` or `{ text }`),
 // `on` (`cover`, `chapter`, `every`, `layout:<name>`), `rect` (canvas px for a slide at
-// 1920 x 1080, page shares 0 to 1 for a document page; the document validator checks the
-// shares), `anchor` (nine anchors plus `full`) and `size`, `bleed`, `flip`, `every`,
+// 1920 x 1080, page shares for a document page; the document validator checks the shares),
+// `anchor` (nine anchors plus `full`; a document zone also `behind-next`) and `size`, `bleed`,
+// `flip`, `every`,
 // `alternate`. A zone places by `rect`, by `anchor`, or both. Reading zones (one src/spec module
 // for editor, preview, PDF and viewer) is DG-321's.
 
@@ -109,4 +110,73 @@ export const ZONE_DEFS = Object.freeze({
     additionalProperties: { $ref: "#/$defs/zone" },
   },
   "zone-length": { type: "number", minimum: 0, maximum: 1920 },
+});
+
+/**
+ * A document zone's anchors: the shared ones plus DG-178's `behind-next` (full page width,
+ * centred on the next figure or card; in a band, the band's middle), so every frozen DG-178 page
+ * layout folds into a document design exactly (DG-328 F, owner decision 2026-11-19 "Keep exact
+ * position"). A story design has no next figure, so its zones keep ZONE_ANCHORS.
+ */
+export const DOCUMENT_ZONE_ANCHORS = Object.freeze([
+  ...ZONE_ANCHORS,
+  "behind-next",
+]);
+
+/**
+ * The lowest a document zone rect's `x` or `y` may be, in page shares. DG-178 stored a hand-moved
+ * picture's centre from -0.5 to 1.5 of the page and its width up to 1, so its left or top edge
+ * reached -1; a zone holds every such position (owner decision 2026-11-19). The document
+ * validator checks the upper bounds and the centre.
+ */
+export const DOCUMENT_ZONE_OFFSET_MIN = -1;
+
+/**
+ * A document zone's `content.art`: a Design piece slug as the theme's artwork keys take it
+ * (theme-schema.mjs `piece-slug`), so a piece an administrator added whose name starts with a
+ * digit ("3D wave", `3d-wave`) is a zone's art too and its frozen DG-178 placement folds.
+ */
+export const DOCUMENT_ZONE_ART_PATTERN = "^[a-z0-9][a-z0-9-]{0,63}$";
+
+const [artContent, ...otherContents] = ZONE_DEFS.zone.properties.content.oneOf;
+
+/**
+ * The document design's `$defs` zone entries: ZONE_DEFS with the three documented differences:
+ * the `behind-next` anchor, a rect whose `x` and `y` may be negative (`zone-offset`; a picture
+ * may hang off the page's left or top edge, as it could off the right or bottom), and art named
+ * by any Design piece slug (`DOCUMENT_ZONE_ART_PATTERN`).
+ */
+export const DOCUMENT_ZONE_DEFS = Object.freeze({
+  ...ZONE_DEFS,
+  zone: {
+    ...ZONE_DEFS.zone,
+    properties: {
+      ...ZONE_DEFS.zone.properties,
+      content: {
+        oneOf: [
+          {
+            ...artContent,
+            properties: {
+              art: { type: "string", pattern: DOCUMENT_ZONE_ART_PATTERN },
+            },
+          },
+          ...otherContents,
+        ],
+      },
+      rect: {
+        ...ZONE_DEFS.zone.properties.rect,
+        properties: {
+          ...ZONE_DEFS.zone.properties.rect.properties,
+          x: { $ref: "#/$defs/zone-offset" },
+          y: { $ref: "#/$defs/zone-offset" },
+        },
+      },
+      anchor: { enum: [...DOCUMENT_ZONE_ANCHORS] },
+    },
+  },
+  "zone-offset": {
+    type: "number",
+    minimum: DOCUMENT_ZONE_OFFSET_MIN,
+    maximum: 1920,
+  },
 });

@@ -129,8 +129,9 @@ test("each editor writes its own splices: no draft splice plug-in point is left"
   assert.equal("DRAFT_SPLICE" in draft, false);
 });
 
-test("only a theme or story design in Personal, shown as itself, is a draft page", () => {
-  for (const kind of ["theme", "story-template"]) {
+test("only a theme, story design or document design in Personal, shown as itself, is a draft page", () => {
+  // DG-328: a document design draft opens on its own page with the document design editor.
+  for (const kind of ["theme", "story-template", "document-design"]) {
     assert.equal(designDraftKind(kind), true);
     assert.equal(
       isDesignDraftPage({ kind, inPersonal: true, publication: false }),
@@ -146,7 +147,7 @@ test("only a theme or story design in Personal, shown as itself, is a draft page
       false,
     );
   }
-  for (const kind of ["document-design", "doc", "story", null, undefined])
+  for (const kind of ["doc", "story", null, undefined])
     assert.equal(
       isDesignDraftPage({ kind, inPersonal: true, publication: false }),
       false,

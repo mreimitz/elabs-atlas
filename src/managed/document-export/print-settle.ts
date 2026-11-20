@@ -140,6 +140,35 @@ async function illustrationsDecided(root: ParentNode): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
 }
 
+/**
+ * Resolves once `image` has loaded or failed. A failure can put another file in its place: a
+ * cover logo that does not load swaps in the pack's logo piece once (`page-art.ts`
+ * `pictureFailed`, registered before this wait, so it has run when this wait hears the error).
+ * So after an error the picture is looked at once more, on the next task (the browser has started
+ * the new request by then): still on the page and still loading, it is waited for `retries` more
+ * times (review 2026-11-20, F2). Taken off the page (the swap failed too and the lockup shows),
+ * it is settled. No timer of its own: the caller's bound (`within`) covers the second wait too.
+ */
+function imageSettled(image: HTMLImageElement, retries = 1): Promise<void> {
+  if (image.complete) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const heard = (event: Event) => {
+      image.removeEventListener("load", heard);
+      image.removeEventListener("error", heard);
+      if (event.type !== "error" || retries <= 0) return resolve();
+      setTimeout(
+        () =>
+          resolve(
+            image.isConnected ? imageSettled(image, retries - 1) : undefined,
+          ),
+        0,
+      );
+    };
+    image.addEventListener("load", heard);
+    image.addEventListener("error", heard);
+  });
+}
+
 /** Resolves once every image under `root` has loaded or failed (lazy ones are loaded now). */
 export async function imagesSettled(root: ParentNode): Promise<void> {
   // Lazy pictures start loading now, so deciding what they are does not wait on scrolling.
@@ -149,11 +178,7 @@ export async function imagesSettled(root: ParentNode): Promise<void> {
   await Promise.all(
     Array.from(root.querySelectorAll("img")).map((image) => {
       image.loading = "eager";
-      if (image.complete) return undefined;
-      return new Promise<void>((resolve) => {
-        image.addEventListener("load", () => resolve(), { once: true });
-        image.addEventListener("error", () => resolve(), { once: true });
-      });
+      return imageSettled(image);
     }),
   );
 }

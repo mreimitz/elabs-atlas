@@ -1,42 +1,36 @@
 /**
- * DG-178: the paged view's design edit layer (owner decisions 2026-10-19). An administrator turns
- * on "Edit design pictures", then drags a picture the page design placed to move it, or selects
- * it and removes it; Undo takes back the last change and Restore original returns the design's
- * own layout. There is no approval: every document using the design shows the change at once.
- * Anyone else sees no control.
- *
- * The pictures are the page handler's `img.atlas-page-art[data-rule]` and, inside a band,
- * `img.atlas-band-art[data-rule]` (`designs/page-art.ts`, `EDITABLE_PICTURES`);
- * in edit mode the sheets carry `data-design-editing` and the stylesheet lifts those pictures
- * over the text so they can be grabbed. A move is the picture's centre as shares of its page box
- * (`design-edit.ts`), so the zoom does not matter; a chapter picture moves on every chapter page
- * that rule places it on. The layer only edits; the view lays the pages out again once the
- * stored layout changes (`designOverrides` version).
- *
- * Owner decision 2026-10-19: the layer shows only while the document is in Edit mode.
- * Owner report 2026-10-19: the document's own `::decoration` pictures (`data-offset`, band
- * artwork included) are grabbed the same way by anyone who may edit the document: a move writes
- * `x`/`y` into the directive and a removal deletes it (`decoration-edit.ts`), through the
+ * DG-178: the paged view's artwork layer. Owner decision 2026-10-19: it shows only while the
+ * document is in Edit mode. Owner report 2026-10-19: the document's own `::decoration` pictures
+ * (`data-offset`, band artwork included) are grabbed by anyone who may edit the document: a move
+ * writes `x`/`y` into the directive and a removal deletes it (`decoration-edit.ts`), through the
  * document's own text path (`edit`), so the editor, the save and the pages all follow. Undo takes
- * back the last change of either kind, in order.
+ * back the last change, in order.
+ *
+ * DG-328 (RS-27 concept section 4.1, owner decision H2): the pictures a page design places
+ * (`img.atlas-page-art[data-rule]`, inside a band `img.atlas-band-art[data-rule]`) change only in
+ * a design draft that reaches documents after approval. They are no longer moved, removed,
+ * undone or restored here. In artwork editing they still rise over the text (`index.css`) so a
+ * press on one answers "Design changes now go through Design" (DG-323, the server's refusal) and
+ * nothing moves; a person who may change document designs (the Design area's viewer hint) also
+ * sees that sentence in the bar with a link to this document's design in Design, where a draft
+ * starts. Opening it starts nothing.
+ *
+ * A move is the picture's centre as shares of its page box (`design-edit.ts`), so the zoom does
+ * not matter.
  */
-import { Button, ConfirmDialog, Text, cn } from "@elabs-ai/components-ui";
-import { ImageOff, LocateFixed, Pencil, RotateCcw, Undo2 } from "lucide-react";
+import { Button, Text, cn } from "@elabs-ai/components-ui";
+import { ImageOff, LocateFixed, Pencil, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import {
-  designOverrides,
-  useDesignOverrides,
-} from "../catalog/design-overrides";
 import { designPieces } from "../catalog/design-catalog";
 import type { DocumentDesign } from "./document-export/designs/types";
 import {
   EDITABLE_PICTURES,
   centreShare,
   designEditKey,
-  movedPlacements,
-  removedPlacements,
+  documentDesignHome,
   type Box,
 } from "./design-edit";
+import { toHash } from "../routes/use-hash";
 import {
   movedDecorationText,
   removedDecorationText,
@@ -58,14 +52,9 @@ export const DESIGN_EDIT_LABELS = {
   /** A document picture moved by hand goes back to the place its directive names. */
   reset: "Reset position",
   undo: "Undo",
-  restore: "Restore original",
-  saving: "Saving…",
   hint: "Drag a picture to move it. Select one to remove it, or move it with the arrow keys.",
-  notice: (label: string) =>
-    `Changes apply at once to every document that uses the ${label} design.`,
   documentNotice:
-    "Pictures placed in this document (dashed) move in the document only; the design's own pictures move in every document that uses the design.",
-  selected: (name: string) => `Selected: ${name} (design, every document)`,
+    "Pictures placed in this document (dashed) move in this document only. The design's own pictures (dotted) change in Design.",
   selectedInDocument: (name: string) => `Selected: ${name} (this document)`,
   region: "Document artwork",
   /**
@@ -73,13 +62,25 @@ export const DESIGN_EDIT_LABELS = {
    * design change write with this message (design-change-services.mjs `DESIGN_MOVED_MESSAGE`).
    */
   moved: "Design changes now go through Design",
-  confirmRemoveTitle: (name: string) => `Remove ${name} from the design?`,
-  confirmRemoveBody: (label: string) =>
-    `The picture disappears from every document that uses the ${label} design, the templates included. Undo brings it back.`,
-  confirmRemove: "Remove from every document",
+  /** DG-328: the sentence a person who may change document designs reads in the bar. */
+  designHome: "Design changes now go through Design.",
+  /** Its link: this document's design in Design (the section when the design is not listed). */
+  openDesign: (label: string) => `Open the ${label} design`,
 } as const;
 
 const L = DESIGN_EDIT_LABELS;
+
+/** Where `name` is changed for the person reading (`documentDesignHome`); null: nowhere. */
+export type DesignHomeLookup = (
+  name: string,
+  signal: AbortSignal,
+) => Promise<{ documentId: string | null } | null>;
+
+/** The hosted lookup: the session's client, loaded only once artwork editing opens. */
+const hostedDesignHome: DesignHomeLookup = async (name) => {
+  const { managedClient } = await import("./store");
+  return documentDesignHome(managedClient(), name);
+};
 const PICTURE = EDITABLE_PICTURES;
 /** Whether a picture is the document's own decoration (else a design rule's). */
 const inDocument = (picture: Element) => picture.hasAttribute("data-offset");
@@ -143,52 +144,37 @@ export function DesignEditLayer({
   design,
   ready,
   edit = null,
+  designHome = hostedDesignHome,
 }: {
   sheets: RefObject<HTMLDivElement | null>;
-  /** The design the pages were laid out in, with the placements they were laid out with. */
-  design: Pick<DocumentDesign, "id" | "label" | "placements"> | null;
+  /** The design the pages were laid out in (its name and label for the Design link). */
+  design: Pick<DocumentDesign, "id" | "label"> | null;
   ready: boolean;
   /** The document's text path, when the reader may edit it; null shows no document controls. */
   edit?: DecorationTextEdit | null;
+  /** Where the design is changed (tests pass their own; hosted reads the Design area). */
+  designHome?: DesignHomeLookup;
 }) {
-  const overrides = useDesignOverrides();
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<HTMLImageElement | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const designRef = useRef(design);
-  designRef.current = design;
   const editRef = useRef(edit);
   editRef.current = edit;
-  // The changes made here, newest last: a layout change undoes through the stored layout, a
-  // text change by putting the text before it back.
-  const [history, setHistory] = useState<(() => Promise<void> | void)[]>([]);
-  // A design-level removal asks first (owner walk-through 2026-10-19).
-  const [confirming, setConfirming] = useState<HTMLImageElement | null>(null);
+  // The changes made here, newest last: each puts the document's text before it back.
+  const [history, setHistory] = useState<(() => void)[]>([]);
+  // DG-328: the design's place in Design, for a person who may change it; null shows nothing.
+  const [home, setHome] = useState<{
+    name: string;
+    documentId: string | null;
+  } | null>(null);
 
-  const layout = design ? overrides.layouts[design.id] : undefined;
-  // A new layout replaces the pictures; a selected picture that is gone counts as none.
+  // A selected picture that the pages no longer hold counts as none.
   const picked = selected?.isConnected ? selected : null;
-  const canEditDesign = overrides.editable && design !== null;
-  // The layer exists only while the document is in Edit mode (`edit` is its text path); an
-  // administrator then also moves the design's own pictures.
+  // The layer exists only while the document is in Edit mode (`edit` is its text path).
   const canEdit = edit !== null;
-  const canEditDesignRef = useRef(canEditDesign);
-  canEditDesignRef.current = canEditDesign;
-
-  const run = async (change: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await change();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const runRef = useRef(run);
-  runRef.current = run;
+  const designName = design?.id ?? null;
+  // The Design sentence shows only for this design, once the read says this person may change it.
+  const showsHome = Boolean(home && design && home.name === design.id);
 
   /** The document's text with `change` applied, stored; the text before it is undone to. */
   const writeText = (change: (text: string) => string | null): boolean => {
@@ -201,26 +187,12 @@ export function DesignEditLayer({
     setHistory((h) => [...h, () => editRef.current?.setText(before)]);
     return true;
   };
+  /** Stores a document picture's new centre; a design's picture is never written here. */
   const save = (picture: HTMLImageElement, at: { x: number; y: number }) => {
-    if (inDocument(picture)) {
-      const offset = Number(picture.getAttribute("data-offset"));
-      if (Number.isInteger(offset))
-        writeText((text) => movedDecorationText(text, offset, at));
-      return;
-    }
-    const current = designRef.current;
-    const rule = Number(picture.getAttribute("data-rule"));
-    if (!current || !Number.isInteger(rule)) return;
-    const placements = movedPlacements(
-      current.placements,
-      rule,
-      at,
-      picture.getAttribute("data-mirrored") === "true",
-    );
-    void runRef.current(() =>
-      designOverrides.saveLayout(current.id, placements),
-    );
-    setHistory((h) => [...h, () => designOverrides.undoLayout(current.id)]);
+    if (!inDocument(picture)) return;
+    const offset = Number(picture.getAttribute("data-offset"));
+    if (Number.isInteger(offset))
+      writeText((text) => movedDecorationText(text, offset, at));
   };
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -246,6 +218,25 @@ export function DesignEditLayer({
   }, [canEdit]);
   // DG-186: picture editing is a layer above the inspector and edit mode; Escape ends it alone.
   useLayer(editing, "picture-editing", () => setEditing(false));
+  // DG-328: while artwork editing is open, whether this person may change the design, and where.
+  useEffect(() => {
+    if (!editing || designName === null) {
+      setHome(null);
+      return;
+    }
+    const controller = new AbortController();
+    designHome(designName, controller.signal).then(
+      (found) => {
+        if (!controller.signal.aborted)
+          setHome(found ? { name: designName, ...found } : null);
+      },
+      // A failed read shows nothing: the press on a design picture still says where to go.
+      () => {
+        if (!controller.signal.aborted) setHome(null);
+      },
+    );
+    return () => controller.abort();
+  }, [editing, designName, designHome]);
 
   // Dragging: pointer events on the sheets, so every page's pictures are covered.
   useEffect(() => {
@@ -261,12 +252,13 @@ export function DesignEditLayer({
         if (!(event.target as Element).closest(PICTURE)) setSelected(null);
         return;
       }
-      // A design's picture is an administrator's; a document's, its editor's.
-      if (inDocument(picture) ? !editRef.current : !canEditDesignRef.current) {
+      // Only a document's own picture moves here, by its editor.
+      if (!inDocument(picture) || !editRef.current) {
         // DG-323: a design's own picture changes in Design, never live here.
         if (!inDocument(picture)) setError(DESIGN_EDIT_LABELS.moved);
         return;
       }
+      setError(null);
       const box = boxOf(picture);
       event.preventDefault();
       const r = rectOf(picture);
@@ -338,7 +330,8 @@ export function DesignEditLayer({
         return;
       }
       const picture = picked;
-      if (!picture) return;
+      // Only a document's own picture is ever selected; a design's is never written here.
+      if (!picture || !inDocument(picture)) return;
       if (action.kind === "remove") {
         event.preventDefault();
         remove(picture);
@@ -367,32 +360,15 @@ export function DesignEditLayer({
     };
   });
 
-  function remove(picture: HTMLImageElement, confirmed = false) {
-    if (!inDocument(picture) && !confirmed) {
-      setConfirming(picture);
-      return;
+  /** Takes a document picture's directive out of the text; a design's picture stays. */
+  function remove(picture: HTMLImageElement) {
+    if (!inDocument(picture)) return;
+    const offset = Number(picture.getAttribute("data-offset"));
+    if (!Number.isInteger(offset)) return;
+    if (writeText((text) => removedDecorationText(text, offset))) {
+      picture.remove();
+      setSelected(null);
     }
-    if (inDocument(picture)) {
-      const offset = Number(picture.getAttribute("data-offset"));
-      if (!Number.isInteger(offset)) return;
-      if (writeText((text) => removedDecorationText(text, offset))) {
-        picture.remove();
-        setSelected(null);
-      }
-      return;
-    }
-    const current = designRef.current;
-    const rule = Number(picture.getAttribute("data-rule"));
-    if (!current || !Number.isInteger(rule)) return;
-    picture.remove();
-    setSelected(null);
-    void run(() =>
-      designOverrides.saveLayout(
-        current.id,
-        removedPlacements(current.placements, rule),
-      ),
-    );
-    setHistory((h) => [...h, () => designOverrides.undoLayout(current.id)]);
   }
 
   /** The offset of a document picture that has a position of its own, else null. */
@@ -415,9 +391,8 @@ export function DesignEditLayer({
     const last = history[history.length - 1];
     if (!last) return;
     setHistory((h) => h.slice(0, -1));
-    void run(async () => {
-      await last();
-    });
+    setError(null);
+    last();
   }
 
   if (!canEdit) return null;
@@ -436,21 +411,6 @@ export function DesignEditLayer({
           : "bottom-4 left-4 flex-col opacity-80 transition-opacity duration-fast hover:opacity-100 focus-within:opacity-100",
       )}
     >
-      {confirming ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => !open && setConfirming(null)}
-          title={L.confirmRemoveTitle(pieceName(confirming))}
-          description={L.confirmRemoveBody(design?.label ?? "")}
-          confirmLabel={L.confirmRemove}
-          tone="destructive"
-          onConfirm={() => {
-            const picture = confirming;
-            setConfirming(null);
-            remove(picture, true);
-          }}
-        />
-      ) : null}
       {editing ? (
         <>
           <Text
@@ -459,23 +419,15 @@ export function DesignEditLayer({
             data-slot="design-edit-hint"
             // DG-285: the guidance wraps instead of being cut off; the notice stays its title.
             className="min-w-48 flex-1 text-pretty"
-            title={
-              canEditDesign && design
-                ? `${L.notice(design.label)} ${L.documentNotice}`
-                : L.documentNotice
-            }
+            title={L.documentNotice}
           >
-            {picked
-              ? inDocument(picked)
-                ? L.selectedInDocument(pieceName(picked))
-                : L.selected(pieceName(picked))
-              : L.hint}
+            {picked ? L.selectedInDocument(pieceName(picked)) : L.hint}
           </Text>
           <div className="flex flex-wrap items-center gap-1">
             <Button
               size="sm"
               variant="outline"
-              disabled={!picked || busy}
+              disabled={!picked}
               onClick={() => picked && remove(picked)}
               data-design-action="remove"
             >
@@ -486,7 +438,6 @@ export function DesignEditLayer({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busy}
                 onClick={() => picked && resetPosition(picked)}
                 data-design-action="reset"
               >
@@ -497,31 +448,13 @@ export function DesignEditLayer({
             <Button
               size="sm"
               variant="ghost"
-              disabled={(history.length === 0 && !layout?.canUndo) || busy}
-              onClick={() => {
-                if (history.length > 0) undo();
-                else if (design)
-                  void run(() => designOverrides.undoLayout(design.id));
-              }}
+              disabled={history.length === 0}
+              onClick={undo}
               data-design-action="undo"
             >
               <Undo2 aria-hidden="true" />
               {L.undo}
             </Button>
-            {canEditDesign && design ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!layout?.placements || busy}
-                onClick={() =>
-                  void run(() => designOverrides.restoreLayout(design.id))
-                }
-                data-design-action="restore"
-              >
-                <RotateCcw aria-hidden="true" />
-                {L.restore}
-              </Button>
-            ) : null}
             <Button
               size="sm"
               onClick={() => setEditing(false)}
@@ -531,12 +464,44 @@ export function DesignEditLayer({
               {L.done}
             </Button>
           </div>
-          {busy ? (
-            <Text variant="caption" tone="muted" role="status">
-              {L.saving}
-            </Text>
-          ) : null}
-          {error ? (
+          {/* A polite live region present from the start, so the sentence that arrives after the
+              Design read is announced; it holds nothing for a person who may not change the design. */}
+          <div
+            role="status"
+            aria-live="polite"
+            data-slot="design-edit-home-status"
+            className="basis-full empty:hidden"
+          >
+            {showsHome ? (
+              <Text
+                variant="caption"
+                data-slot="design-edit-home"
+                className="text-pretty"
+              >
+                {L.designHome}{" "}
+                <Button
+                  asChild
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0"
+                >
+                  <a
+                    href={toHash({
+                      kind: "managed",
+                      view: "design",
+                      section: "documents",
+                      ...(home?.documentId ? { id: home.documentId } : {}),
+                    })}
+                    data-design-action="open-design"
+                  >
+                    {L.openDesign(design?.label ?? "")}
+                  </a>
+                </Button>
+              </Text>
+            ) : null}
+          </div>
+          {/* The sentence above already says where design changes go: one message, not two. */}
+          {error && !(showsHome && error === L.moved) ? (
             <Text variant="caption" role="alert" className="text-destructive">
               {error}
             </Text>

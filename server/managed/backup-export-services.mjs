@@ -307,8 +307,10 @@ export function buildBackupManifest({
   comments = null,
   sharedArrangements = null,
   tags = null,
+  themeArtwork = null,
 }) {
   const imageFiles = documentImages?.files ?? [];
+  const artworkFiles = themeArtwork?.files ?? [];
   const commentFiles = comments
     ? [...comments.files, ...comments.pictures, comments.people]
     : [];
@@ -330,6 +332,7 @@ export function buildBackupManifest({
       ...commentFiles,
       ...arrangementFiles,
       ...tagFiles,
+      ...artworkFiles,
     ].reduce((n, i) => n + i.byteLength, 0),
     ...(catalogSources.length
       ? {
@@ -349,12 +352,15 @@ export function buildBackupManifest({
     ...(sharedArrangements ? { sharedArrangements } : {}),
     // Present only when an exported document or folder has a tag (DG-319).
     ...(tags ? { tags } : {}),
+    // Present only when the tenant holds a theme picture (DG-328).
+    ...(themeArtwork ? { themeArtwork } : {}),
   };
 }
 /**
  * Every file a parsed manifest lists besides itself, as `{path, contentHash}`:
  * the documents, the hosted catalog sources, the document images, the comment
- * files, the Shared with me arrangement files and the tag file. Readers
+ * files, the Shared with me arrangement files, the tag file and the theme
+ * pictures. Readers
  * that check a stored backup against its manifest use this one list.
  */
 export function backupManifestFiles(manifest) {
@@ -368,6 +374,7 @@ export function backupManifestFiles(manifest) {
       : []),
     ...(manifest?.sharedArrangements?.files ?? []),
     ...(manifest?.tags?.files ?? []),
+    ...(manifest?.themeArtwork?.files ?? []),
   ].map((f) => ({ path: f.path, contentHash: f.contentHash }));
 }
 export const manifestBytes = (manifest) =>
@@ -500,6 +507,118 @@ export function documentImagesManifest(plan) {
       contentType: f.contentType,
       contentHash: f.contentHash,
       byteLength: f.byteLength,
+    })),
+  };
+}
+
+// Theme artwork (DG-328, lead decision 2026-11-19: user data a published
+// theme depends on is never left out): every picture the tenant holds for
+// a theme to name by `sha256:<hash>`, written once per hash as
+// `theme-artwork/<hash>.<svg|png>`. That is the theme artwork store
+// (migration 094) and the frozen DG-178 pictures (migrations 035 and 050,
+// read only) a folded default theme names by the same hash, so every hash a
+// restored theme names has its bytes in the backup. Unnamed uploads are
+// included: the store does not know which drafts name them. Restore is out
+// of scope; the files are a readable record.
+export const BACKUP_THEME_ARTWORK_ROOT = "theme-artwork";
+export const BACKUP_THEME_ARTWORK_SCOPE = Object.freeze({
+  images: "every-stored-theme-picture",
+  frozenDesignPictures: "included",
+  restore: "not-supported",
+});
+const THEME_ARTWORK_SOURCES = Object.freeze([
+  "theme-artwork",
+  "design-art",
+  "design-pieces",
+]);
+
+/**
+ * Lists, inside the metadata snapshot, every theme picture of the tenant
+ * (hash, type, length) from the three stores, in bounded pages. The bytes
+ * are immutable rows, fetched after the snapshot by hash.
+ */
+async function readThemeArtwork(tx, { tenantId }) {
+  const listings = {
+    "theme-artwork":
+      "SELECT content_hash AS hash, media_type AS type, octet_length(image_bytes)::bigint AS size FROM theme_artwork WHERE tenant_id=$1 AND ($2::text IS NULL OR content_hash>$2) ORDER BY content_hash LIMIT $3",
+    "design-art":
+      "SELECT DISTINCT revision AS hash, media_type AS type, octet_length(image_bytes)::bigint AS size FROM hosted_design_art WHERE tenant_id=$1 AND revision IS NOT NULL AND ($2::text IS NULL OR revision>$2) ORDER BY 1 LIMIT $3",
+    "design-pieces":
+      "SELECT DISTINCT revision AS hash, media_type AS type, octet_length(image_bytes)::bigint AS size FROM hosted_design_pieces WHERE tenant_id=$1 AND revision IS NOT NULL AND ($2::text IS NULL OR revision>$2) ORDER BY 1 LIMIT $3",
+  };
+  const pictures = [];
+  for (const source of THEME_ARTWORK_SOURCES)
+    for (let after = null; ;) {
+      const rows = (
+        await tx.query(listings[source], [
+          tenantId,
+          after,
+          BACKUP_PAGE.metadataRows,
+        ])
+      ).rows;
+      for (const r of rows) {
+        if (
+          !/^[a-f0-9]{64}$/.test(r.hash ?? "") ||
+          !["image/svg+xml", "image/png"].includes(r.type)
+        )
+          throw inconsistent();
+        pictures.push({
+          source,
+          hash: r.hash,
+          contentType: r.type,
+          byteLength: asCount(r.size),
+        });
+      }
+      if (rows.length < BACKUP_PAGE.metadataRows) break;
+      after = rows.at(-1).hash;
+    }
+  return pictures;
+}
+
+/**
+ * The theme picture files of one backup, one per hash (the first store in
+ * THEME_ARTWORK_SOURCES order names its type). Deterministic: sorted, no run
+ * ID or time. Null when the tenant holds no theme picture.
+ */
+export function planThemeArtwork({ pictures }) {
+  if (!pictures?.length) return null;
+  const byHash = new Map();
+  for (const picture of [...pictures].sort(
+    (a, b) =>
+      THEME_ARTWORK_SOURCES.indexOf(a.source) -
+      THEME_ARTWORK_SOURCES.indexOf(b.source),
+  )) {
+    if (!THEME_ARTWORK_SOURCES.includes(picture.source)) throw inconsistent();
+    const known = byHash.get(picture.hash);
+    if (known) {
+      if (known.byteLength !== picture.byteLength) throw inconsistent();
+      if (!known.sources.includes(picture.source))
+        known.sources.push(picture.source);
+      continue;
+    }
+    byHash.set(picture.hash, {
+      path: `${BACKUP_THEME_ARTWORK_ROOT}/${picture.hash}.${PICTURE_EXTENSIONS[picture.contentType]}`,
+      hash: picture.hash,
+      contentType: picture.contentType,
+      contentHash: `sha256:${picture.hash}`,
+      byteLength: picture.byteLength,
+      sources: [picture.source],
+    });
+  }
+  return { files: [...byHash.values()].sort(byKey("path")) };
+}
+
+/** The manifest's `themeArtwork` section: file descriptors only. */
+export function themeArtworkManifest(plan) {
+  return {
+    scope: BACKUP_THEME_ARTWORK_SCOPE,
+    imageCount: plan.files.length,
+    files: plan.files.map((f) => ({
+      path: f.path,
+      contentType: f.contentType,
+      contentHash: f.contentHash,
+      byteLength: f.byteLength,
+      sources: [...f.sources],
     })),
   };
 }
@@ -1232,6 +1351,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   }
   if (documents.length !== asCount(totals.documents)) throw inconsistent();
   const documentImages = await readDocumentImages(tx, { documents });
+  const themeArtwork = await readThemeArtwork(tx, { tenantId });
   const comments = await readComments(tx, {
     liveDocumentIds: new Set(documents.map((d) => d.id)),
   });
@@ -1343,6 +1463,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   return {
     hostedCatalog,
     documentImages,
+    themeArtwork,
     comments,
     sharedArrangements,
     tags,
@@ -1431,15 +1552,20 @@ export function createBackupExportServices({
       const arrangementFiles = arrangementPlan?.files ?? [];
       const tagPlan = planTags({ tags: snapshot.tags });
       const tagFiles = tagPlan?.files ?? [];
-      // Image, comment, arrangement and tag files count towards the same
-      // limits, checked before any write.
+      const artworkPlan = planThemeArtwork({
+        pictures: snapshot.themeArtwork,
+      });
+      const artworkFiles = artworkPlan?.files ?? [];
+      // Image, comment, arrangement, tag and theme picture files count
+      // towards the same limits, checked before any write.
       if (
         items.length +
           snapshot.hostedCatalog.length +
           imageFiles.length +
           commentFiles.length +
           arrangementFiles.length +
-          tagFiles.length >
+          tagFiles.length +
+          artworkFiles.length >
           limits.maxDocuments ||
         [
           ...items,
@@ -1448,6 +1574,7 @@ export function createBackupExportServices({
           ...commentFiles,
           ...arrangementFiles,
           ...tagFiles,
+          ...artworkFiles,
         ].reduce((n, i) => n + i.byteLength, 0) > limits.maxTotalBytes
       )
         throw capacity();
@@ -1556,6 +1683,48 @@ export function createBackupExportServices({
         });
         totalBytes += file.byteLength;
       }
+      // Theme pictures are immutable rows: fetch them by hash in bounded
+      // pages after the snapshot, each from the store that listed it, and
+      // check them against the hash and length.
+      const fetches = {
+        "theme-artwork":
+          "SELECT content_hash AS hash, image_bytes AS bytes FROM theme_artwork WHERE tenant_id=$1 AND content_hash=ANY($2::text[])",
+        "design-art":
+          "SELECT revision AS hash, image_bytes AS bytes FROM hosted_design_art WHERE tenant_id=$1 AND revision=ANY($2::text[]) AND image_bytes IS NOT NULL",
+        "design-pieces":
+          "SELECT revision AS hash, image_bytes AS bytes FROM hosted_design_pieces WHERE tenant_id=$1 AND revision=ANY($2::text[]) AND image_bytes IS NOT NULL",
+      };
+      for (const batch of bytePages(artworkFiles, page)) {
+        const found = new Map();
+        for (const source of THEME_ARTWORK_SOURCES) {
+          const hashes = batch
+            .filter((f) => f.sources[0] === source)
+            .map((f) => f.hash);
+          if (!hashes.length) continue;
+          const rows = await store.read(
+            async (tx) =>
+              (await tx.query(fetches[source], [tenantId, hashes])).rows,
+          );
+          for (const r of rows)
+            if (!found.has(r.hash) && Buffer.isBuffer(r.bytes))
+              found.set(r.hash, r.bytes);
+        }
+        for (const file of batch) {
+          const bytes = found.get(file.hash);
+          if (!Buffer.isBuffer(bytes)) throw inconsistent();
+          if (
+            bytes.byteLength !== file.byteLength ||
+            sha256(bytes) !== file.contentHash
+          )
+            throw new StoreError("backup-integrity-failed");
+          await writer.writeDocument({
+            path: file.path,
+            bytes,
+            contentHash: file.contentHash,
+          });
+          totalBytes += file.byteLength;
+        }
+      }
       const manifest = buildBackupManifest({
         tenantId,
         sourceSchemaVersion: snapshot.sourceSchemaVersion,
@@ -1568,6 +1737,7 @@ export function createBackupExportServices({
           ? sharedArrangementsManifest(arrangementPlan)
           : null,
         tags: tagPlan ? tagsManifest(tagPlan) : null,
+        themeArtwork: artworkPlan ? themeArtworkManifest(artworkPlan) : null,
       });
       const bytes = manifestBytes(manifest),
         digest = sha256(bytes);
@@ -1580,6 +1750,7 @@ export function createBackupExportServices({
           ...commentFiles,
           ...arrangementFiles,
           ...tagFiles,
+          ...artworkFiles,
         ].map((i) => ({
           path: i.path,
           contentHash: i.contentHash,
@@ -1610,6 +1781,7 @@ export function createBackupExportServices({
           ? { arrangementFileCount: arrangementFiles.length }
           : {}),
         ...(tagPlan ? { tagFileCount: tagFiles.length } : {}),
+        ...(artworkPlan ? { themeArtworkCount: artworkFiles.length } : {}),
         totalBytes,
         privateDraftCount: manifest.privateDraftCount,
         teamDocumentCount:

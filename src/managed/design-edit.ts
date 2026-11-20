@@ -1,10 +1,16 @@
 /**
- * DG-178: the arithmetic of the paged view's design edit layer (`design-edit-layer.tsx`). An
- * administrator moves or removes the pictures a page design places; each change is the design's
- * whole placement list again, stored with `designOverrides.saveLayout`. Pure, so it is unit
- * tested without a browser.
+ * DG-178: the arithmetic of the paged view's artwork layer (`design-edit-layer.tsx`): where a
+ * dropped picture's centre sits on its page, and what a key does. Pure, so it is unit tested
+ * without a browser.
+ *
+ * DG-328 (RS-27 concept section 4.1): a page design's own pictures are no longer moved or removed
+ * here; the document's own decorations are (`decoration-edit.ts`). `documentDesignHome` finds
+ * where a person who may change document designs changes this one: its entry in Design.
  */
-import type { DesignPlacement } from "./document-export/designs/types";
+import {
+  readDocumentDesignsSection,
+  type DocumentDesignsSectionReader,
+} from "./document-export/designs/zones";
 import { escapeOwnedByOverlay } from "../shell/layer-stack"; // DG-186
 
 /**
@@ -59,34 +65,6 @@ export function centreShare(picture: Box, page: Box): { x: number; y: number } {
   };
 }
 
-/**
- * The placements with rule `rule` centred at `x`, `y` (shares of the page). A picture drawn on
- * an alternate turn (`mirrored`) was placed with left and right swapped, so its rule takes the
- * position mirrored back.
- */
-export function movedPlacements(
-  placements: readonly DesignPlacement[],
-  rule: number,
-  at: { x: number; y: number },
-  mirrored = false,
-): DesignPlacement[] {
-  const x = round(clamp(snapShare(mirrored ? 1 - at.x : at.x)));
-  const y = round(clamp(snapShare(at.y)));
-  return placements.map((placement, index) =>
-    index === rule ? { ...placement, x, y } : { ...placement },
-  );
-}
-
-/** The placements without rule `rule`. */
-export function removedPlacements(
-  placements: readonly DesignPlacement[],
-  rule: number,
-): DesignPlacement[] {
-  return placements
-    .filter((_, index) => index !== rule)
-    .map((placement) => ({ ...placement }));
-}
-
 /** One arrow-key step, as a share of the page: 1 %, or 5 % with Shift. */
 export function nudgeStep(shift: boolean): number {
   return shift ? 0.05 : 0.01;
@@ -134,4 +112,26 @@ export function designEditKey(
   };
   const at = delta[event.key];
   return at ? { kind: "nudge", dx: at[0], dy: at[1] } : null;
+}
+
+/** The reads `documentDesignHome` makes: the Design area, its section listing, publications. */
+export type DesignHomeReader = DocumentDesignsSectionReader;
+
+/**
+ * Where design `name` is changed, for the person reading: `null` when they may not change
+ * document designs (the Design area's viewer hint for its Document designs section, which the
+ * server checks again on every draft), else the library id of the published document design
+ * whose `design:` is `name` (`documentId`, null when none is listed, so the section itself is
+ * the place). One unreadable design does not hide the others. The reads are the design
+ * loader's own (`zones.ts` `readDocumentDesignsSection`), kept with it; a failed read rejects.
+ */
+export async function documentDesignHome(
+  client: DesignHomeReader,
+  name: string,
+): Promise<{ documentId: string | null } | null> {
+  const section = await readDocumentDesignsSection(client);
+  if (!section?.mayChange) return null;
+  const { current } = await section.designs();
+  const found = current.find(({ manifest }) => manifest.design === name);
+  return { documentId: found ? found.read.document.id : null };
 }

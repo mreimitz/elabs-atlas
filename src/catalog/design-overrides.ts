@@ -1,17 +1,18 @@
 /**
- * DG-178 — the tenant's changes to the design pieces and page designs (owner decisions
- * 2026-10-19): an administrator replaces or restores a piece's picture and moves, removes or
- * adds the pictures a page design places; every document using them shows the change at once,
- * and each change can be undone. Hosted only (`GET /api/catalog/design`); local mode has no
- * changes and draws the release's own pictures and layouts.
+ * DG-178 — the tenant's changes to the design pieces and page designs, read only. Since DG-323
+ * the server refuses every write to them (409 `design-moved`, "Design changes now go through
+ * Design"): artwork changes in a theme draft and a page design's pictures in a document design
+ * draft (DG-328), so this module only reads the state the server answers from (frozen layouts and
+ * the default theme's published artwork). Hosted only (`GET /api/catalog/design`); local mode has
+ * no changes and draws the release's own pictures and layouts.
  *
  * One instance for the app. The paged view and the PDF wait for it (`designOverrides.ready`)
- * before laying out, read a design's layout from it (`designPlacementsOf`) and draw each
+ * before laying out, read a design's layout from it (`designPlacementsOf`; DG-328: the published
+ * document design's zones come first) and draw each
  * `design/<slug>` from the URL it names (registered with the page art as the art resolver).
  *
- * An administrator also adds pieces (a name and a picture) and retires them; the tenant's
- * current pieces are installed as the catalog's piece list (`setDesignPieces`), and a retired
- * piece draws nothing anywhere (its URL is null) until an undo brings it back.
+ * The tenant's current pieces, the added ones included, are installed as the catalog's piece
+ * list (`setDesignPieces`), and a retired piece draws nothing anywhere (its URL is null).
  */
 import { useSyncExternalStore } from "react";
 import { designSrc } from "../../server/managed/design-files.mjs";
@@ -73,7 +74,7 @@ export interface DesignOverridesState {
   layouts: Readonly<Record<string, DesignLayoutChange>>;
   added: ReadonlyMap<string, DesignAddedPiece>;
   retired: ReadonlyMap<string, DesignRetiredPiece>;
-  /** The person may change the design (an administrator). */
+  /** The server's `editable`: false for everyone since DG-323 (who changes a design is Design's). */
   editable: boolean;
   /** Counts every change installed, so a laid-out view knows to lay out again. */
   version: number;
@@ -181,12 +182,29 @@ export function designArtUrl(slug: string): string | null {
 setDesignArtResolver(designArtUrl);
 
 /**
- * The placements design `id` uses: the stored layout when there is a valid one, else `fallback`.
- * A stored layout may name a retired piece (it draws nothing) or an added one.
+ * The placements design `id` uses, first match:
+ *
+ * 1. Its frozen DG-178 layout, when the design state lists a valid one (a stored layout may name
+ *    a retired piece, which draws nothing, or an added one). Since DG-328 E1 the retired slugs
+ *    include added pieces an approved theme version retired, so an unfolded frozen layout placing
+ *    one is still used and draws nothing there, as before E1 when the server listed that piece
+ *    among the added ones. DG-328 F (owner decision
+ *    2026-11-19): the server lists it only until the starter run has folded it into the stored
+ *    document design (`server/managed/design-fold.mjs`, `foldDesignLayouts`, its
+ *    `design_layout_folds` row), so a document keeps the look its administrator gave it while
+ *    the fold waits, whatever the published design holds (an empty zone list too). The frozen
+ *    tables refuse every write since DG-323 (migration 082), so nothing lists a new one.
+ * 2. DG-328 D1: `published`, the art zones of the published document design the document
+ *    resolves to (`designs/zones.ts`, `zonePlacements`), so only an approved, published version
+ *    reaches a document. An empty list is an answer: that design places no art.
+ * 3. `fallback` (the code family's placements), when there is neither (null `published`: a
+ *    tenant whose Design area holds no document design of that name, the read failed, or local
+ *    mode).
  */
 export function designPlacementsOf(
   id: string,
   fallback: readonly DesignPlacement[],
+  published: readonly DesignPlacement[] | null = null,
 ): readonly DesignPlacement[] {
   const stored = state.layouts[id]?.placements;
   const known = [
@@ -194,8 +212,9 @@ export function designPlacementsOf(
     ...state.added.keys(),
     ...state.retired.keys(),
   ];
-  if (!stored || designLayoutProblem(stored, known) !== null) return fallback;
-  return stored as DesignPlacement[];
+  if (stored && designLayoutProblem(stored, known) === null)
+    return stored as DesignPlacement[];
+  return published ?? fallback;
 }
 
 async function errorOf(res: Response): Promise<Error> {
@@ -302,31 +321,6 @@ function stopPolling(): void {
   window.removeEventListener("focus", pollNow);
 }
 
-async function send(path: string, method: string, body: unknown): Promise<void> {
-  const csrf = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "same-origin" });
-  const issued = (await csrf.json().catch(() => null)) as { token?: unknown } | null;
-  if (!csrf.ok || typeof issued?.token !== "string" || !issued.token)
-    throw new Error("The design could not confirm your session. Reload the page and try again.");
-  const res = await fetch(`${URL_BASE}${path}`, {
-    method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": issued.token },
-    credentials: "same-origin",
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw await errorOf(res);
-  // The write's answer is the new state; the next refresh learns its ETag.
-  installText(await res.text(), null);
-}
-
-function dataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("The file could not be read."));
-    reader.readAsDataURL(file);
-  });
-}
-
 export const designOverrides = {
   load,
   /** Reads the state again and installs it when it changed (the poll's step). */
@@ -338,25 +332,6 @@ export const designOverrides = {
   get state(): DesignOverridesState {
     return state;
   },
-  /** Replaces a piece's picture with an SVG or PNG file. */
-  async replaceArt(slug: string, file: Blob): Promise<void> {
-    await send("/design/art", "PUT", { slug, data: await dataUrl(file) });
-  },
-  /** The release's picture again (itself a change that can be undone). */
-  restoreArt: (slug: string) => send("/design/art", "PUT", { slug, data: null }),
-  undoArt: (slug: string) => send("/design/undo", "POST", { target: "art", key: slug }),
-  /** Stores design `id`'s whole picture list. */
-  saveLayout: (id: string, placements: readonly DesignPlacement[]) =>
-    send("/design/layout", "PUT", { design: id, placements }),
-  restoreLayout: (id: string) => send("/design/layout", "PUT", { design: id, placements: null }),
-  undoLayout: (id: string) => send("/design/undo", "POST", { target: "layout", key: id }),
-  /** Adds a piece named `name` with an SVG or PNG file as its picture. */
-  async addPiece(name: string, file: Blob): Promise<void> {
-    await send("/design/piece", "POST", { name, data: await dataUrl(file) });
-  },
-  /** Retires a piece: documents naming it draw nothing and are flagged; undo brings it back. */
-  retirePiece: (slug: string) => send("/design/retire", "POST", { slug }),
-  undoPiece: (slug: string) => send("/design/undo", "POST", { target: "piece", key: slug }),
   /** A view using the changes: while any is subscribed, the state is refreshed (hosted). */
   subscribe(fn: () => void): () => void {
     listeners.add(fn);

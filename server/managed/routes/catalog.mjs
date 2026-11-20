@@ -362,6 +362,8 @@ async function getDesignArt({ req, res, dependencies, params }) {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    // DG-328: theme artwork bytes, like their own read route, load only into Atlas pages.
+    "Cross-Origin-Resource-Policy": "same-origin",
   });
   res.end(image.bytes);
 }

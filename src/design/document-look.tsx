@@ -2,10 +2,15 @@
  * DG-325: a document design's pages as its stored settings draw them (schema/document-design.v1:
  * `family`, `contents`, `zones`), for the Document designs cards, the overview and the read
  * screen. Each zone sits where the paged export puts it: anchors, size and bleed go through the
- * export's own placement rule (`decorationStyle`, page-art.ts), an explicit `rect` is shares of
- * the page. Artwork is the catalog piece the zone names; the cover's logo is the organization
- * pack's logo piece for light pages (`designLogoSrc`), the picture the theme's primary logo falls
- * back to (none when the pack names no logo).
+ * export's own placement rule (`decorationStyle`, page-art.ts), an explicit `rect` places the
+ * piece by its centre at the rect's width (`rectPlacement`, as zones.ts does). Artwork is the
+ * catalog piece the zone names. The cover's logo is the one the document draws (DG-328 G): the
+ * page's `logos` are resolved by the same rule as the print path (`coverLogoArt`: the design's
+ * own logo, then the theme's logo of the zone's role); a zone's `piece` there is a role
+ * (`primary`, `inverse`), never a slug. Without one it is the organization pack's logo piece
+ * (`packLogoSrc`, for dark grounds on an `inverse` zone when the pack names one, placed or not,
+ * as the document draws it), the picture the base lockup stands for (none when the pack names
+ * no logo).
  *
  * What the stored designs do not hold is the document's own title, headings and text (the design
  * places no text of its own). The cards draw them as neutral sample bars, so a reader compares
@@ -15,15 +20,27 @@
  * Whitepaper's is in the heading role.
  */
 import { cn } from "@elabs-ai/components-ui";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
+import { designSrc } from "../../server/managed/design-files.mjs";
+import { packLogoSrc } from "../managed/document-export/designs/cover-logo";
 import {
-  designLogoSrc,
-  designSrc,
-} from "../../server/managed/design-files.mjs";
-import { decorationStyle } from "../managed/document-export/designs/page-art";
+  decorationStyle,
+  PAGE_MM,
+} from "../managed/document-export/designs/page-art";
 import type { DecorationAnchor } from "../managed/document-export/designs/types";
+import { BrandLogo as BaseLockup } from "../shell/brand-logo";
 import { useDesignData } from "./design-data";
 import type { DocumentLook, DocumentZoneLook } from "./design-fixtures";
+import { rectPlacement } from "./document-design-model";
+
+/**
+ * DG-328 G: the artwork logo the cover draws for each role (`coverLogoArt`); null or absent: the
+ * base lockup's picture.
+ */
+export type CoverLogos = Readonly<{
+  primary?: string | null;
+  inverse?: string | null;
+}>;
 
 export type DocumentPageKind = "cover" | "contents" | "chapter";
 
@@ -67,15 +84,18 @@ const onPage = (zone: DocumentZoneLook, page: DocumentPageKind) =>
   (zone.on === "every" && page !== "cover") ||
   (zone.on === "chapter" && page === "chapter");
 
-/** Where a zone sits on the page, in shares of the page box. */
+/**
+ * Where a zone sits on the page, in shares of the page box. A `rect` places the piece by its
+ * centre at the rect's width, keeping the piece's own proportions, exactly as the paged view does
+ * (zones.ts `zonePlacement`, then `decorationStyle`).
+ */
 function zoneStyle(zone: DocumentZoneLook, width: number): CSSProperties {
   if (zone.rect)
-    return {
-      left: `${zone.rect.x * 100}%`,
-      top: `${zone.rect.y * 100}%`,
-      width: `${zone.rect.w * 100}%`,
-      height: `${zone.rect.h * 100}%`,
-    };
+    return decorationStyle({
+      at: "top-left",
+      bleed: false,
+      ...rectPlacement(zone.rect),
+    }) as CSSProperties;
   const at = (
     zone.anchor && ANCHORS.has(zone.anchor) ? zone.anchor : "top-left"
   ) as DecorationAnchor;
@@ -189,8 +209,14 @@ function SamplePageText({
   page: DocumentPageKind;
   look: DocumentLook;
 }) {
-  const heading = { color: "var(--atlas-brand-document-heading-1)" };
-  const body = { color: "var(--atlas-brand-document-body)" };
+  const heading = {
+    color: "var(--atlas-brand-document-heading-1)",
+    fontFamily: "var(--atlas-theme-font-display, inherit)",
+  };
+  const body = {
+    color: "var(--atlas-brand-document-body)",
+    fontFamily: "var(--atlas-theme-font-body, inherit)",
+  };
   if (page === "cover")
     return (
       <span
@@ -273,17 +299,133 @@ function SamplePageText({
   );
 }
 
-/** The empty margin left of the mark in the logo piece (119 of 900), so its ink meets the text. */
+/**
+ * The stand-in sits on the always-white paper, so it takes paper-relative colours (the ink and
+ * the page of the draft theme), never the app theme: an edge at 3:1 and a quiet tint.
+ */
+const FALLBACK_STYLE: CSSProperties = {
+  borderColor: "color-mix(in srgb, var(--atlas-brand-ink) 75%, transparent)",
+  background:
+    "color-mix(in srgb, var(--atlas-brand-ink) 8%, var(--atlas-brand-document-page))",
+  color: "var(--atlas-brand-ink)",
+};
+
+/**
+ * A piece's picture, or, when there is none or it will not load, a plain tile with the piece's
+ * name: never the browser's broken-image icon.
+ */
+export function PieceImage({
+  src,
+  name,
+  className,
+  style,
+  fallbackClassName,
+}: {
+  src: string | null;
+  name: string;
+  className?: string;
+  style?: CSSProperties;
+  fallbackClassName?: string;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src)
+    return (
+      <span
+        className={cn(
+          "grid place-items-center overflow-hidden rounded-sm border border-dashed p-1 text-center text-caption leading-tight",
+          fallbackClassName,
+        )}
+        style={FALLBACK_STYLE}
+        data-picture-fallback=""
+      >
+        {name}
+      </span>
+    );
+  return (
+    <img
+      alt=""
+      src={src}
+      className={className}
+      style={style}
+      draggable={false}
+      onError={() => setFailed(src)}
+    />
+  );
+}
+
+/**
+ * The empty margin left of the mark in the logo piece (119 of 900), so its ink meets the text.
+ * A logo placed by `rect` is drawn as the document draws it, its box exactly the rect's place.
+ */
 const LOGO_CLEAR_SPACE = "-13.3%";
+
+/** One CSS pixel (96 per inch) as a share of the page width, in container-width units. */
+const PX_IN_CQW = 100 / ((PAGE_MM.width / 25.4) * 96);
+
+/**
+ * The organization's base lockup, the document's logo when no picture exists (`CoverLogo`'s
+ * `BaseLockup`), at the print's size on this scaled page: unplaced, the print's `h-10` (40 px) and
+ * its 16 px / 28 px text, each as the share of an A4 page it is there; placed by `rect`, the
+ * rect's box.
+ */
+function LockupSample({ rect }: { rect?: DocumentZoneLook["rect"] }) {
+  const height = rect
+    ? rect.h * (PAGE_MM.height / PAGE_MM.width) * 100
+    : 40 * PX_IN_CQW;
+  return (
+    <span
+      className="block"
+      style={{
+        height: `${height}cqw`,
+        fontSize: `${16 * PX_IN_CQW}cqw`,
+        lineHeight: `${28 * PX_IN_CQW}cqw`,
+        // The sample paper is always white: the lockup takes the paper's ink, never the app theme's.
+        color: "var(--atlas-brand-ink)",
+      }}
+      data-document-lockup=""
+    >
+      <BaseLockup className="h-full leading-[inherit] text-[color:var(--atlas-brand-ink)]" />
+    </span>
+  );
+}
 
 function ZonePicture({
   zone,
   artSrc,
+  logos,
+  bare = false,
 }: {
   zone: DocumentZoneLook;
   artSrc: (slug: string) => string | null;
+  logos?: CoverLogos | undefined;
+  /** A card's page draws no words, so a logo without a picture is a bare tile there. */
+  bare?: boolean;
 }) {
-  const logo = zone.content === "logo" ? designLogoSrc() : null;
+  const { artwork } = useDesignData();
+  const artName = (slug: string) =>
+    artwork.find((piece) => piece.id === slug)?.label ?? slug;
+  const inverse = zone.piece === "inverse";
+  const art = logos?.[inverse ? "inverse" : "primary"] ?? null;
+  const logo =
+    zone.content === "logo"
+      ? ((art ? artSrc(art) : null) ?? packLogoSrc(inverse))
+      : null;
+  if (zone.content === "logo" && !logo)
+    return (
+      <span
+        className="absolute"
+        // Unplaced, the zone hugs the lockup (the print draws it at its own width), so the
+        // editor's frame measures what prints; a rect keeps the rect's width.
+        style={{
+          ...zoneStyle(zone, 0.2),
+          ...(zone.rect ? {} : { width: "max-content" }),
+        }}
+        data-document-zone={zone.id}
+        data-anchor={zone.anchor ?? undefined}
+      >
+        <LockupSample rect={zone.rect} />
+      </span>
+    );
   if (zone.content === "logo")
     return (
       <span
@@ -292,15 +434,13 @@ function ZonePicture({
         data-document-zone={zone.id}
         data-anchor={zone.anchor ?? undefined}
       >
-        {logo ? (
-          <img
-            alt=""
-            src={logo}
-            className="block h-auto w-full"
-            style={{ marginLeft: LOGO_CLEAR_SPACE }}
-            draggable={false}
-          />
-        ) : null}
+        <PieceImage
+          src={logo}
+          name={bare ? "" : "Logo"}
+          className="block h-auto w-full"
+          style={zone.rect ? undefined : { marginLeft: LOGO_CLEAR_SPACE }}
+          fallbackClassName="aspect-[3/1] w-full"
+        />
       </span>
     );
   if (zone.content === "art" && zone.piece) {
@@ -314,11 +454,11 @@ function ZonePicture({
         data-anchor={zone.anchor ?? undefined}
         data-art={zone.piece}
       >
-        <img
-          alt=""
+        <PieceImage
           src={src}
+          name={artName(zone.piece)}
           className="block h-auto w-full"
-          draggable={false}
+          fallbackClassName="aspect-video w-full"
         />
       </span>
     );
@@ -345,12 +485,15 @@ export function DocumentPage({
   page,
   className,
   sample,
+  logos,
 }: {
   look: DocumentLook;
   page: DocumentPageKind;
   className?: string;
   /** Sample copy instead of bars: the read screen (module comment). */
   sample?: boolean;
+  /** The cover logo the document draws (module comment); absent: the pack's logo piece. */
+  logos?: CoverLogos | undefined;
 }) {
   const { artwork } = useDesignData();
   const artSrc = (slug: string) =>
@@ -377,7 +520,13 @@ export function DocumentPage({
       {look.zones
         .filter((zone) => zone.content !== "art" && onPage(zone, page))
         .map((zone) => (
-          <ZonePicture key={zone.id} zone={zone} artSrc={artSrc} />
+          <ZonePicture
+            key={zone.id}
+            zone={zone}
+            artSrc={artSrc}
+            logos={logos}
+            bare={!sample}
+          />
         ))}
     </span>
   );
@@ -422,9 +571,12 @@ export const DOCUMENT_PAGE_GRID =
 export function DocumentLookPreview({
   look,
   variables,
+  logos,
 }: {
   look: DocumentLook;
   variables: Record<string, string>;
+  /** The cover logo the document draws (`DocumentPage`). */
+  logos?: CoverLogos | undefined;
 }) {
   return (
     <ul
@@ -440,6 +592,7 @@ export function DocumentLookPreview({
             page={page}
             className="w-full rounded-sm border border-border shadow-sm"
             sample
+            logos={logos}
           />
           <span className="text-caption text-muted-foreground">
             {PAGE_LABELS[page]}

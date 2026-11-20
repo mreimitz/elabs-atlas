@@ -22,7 +22,7 @@ import {
   starterContentRoot,
 } from "./starter-seed.mjs";
 import { StoreError } from "./store-errors.mjs";
-import { foldDesignArtwork } from "./design-fold.mjs";
+import { foldDesignArtwork, foldDesignLayouts } from "./design-fold.mjs";
 import {
   moveStarterStoryDesigns,
   starterStoryDesignMoveWaiting,
@@ -236,6 +236,7 @@ export function createStarterContentServices(config) {
     // DG-323: the release design seed (a test makes it fail).
     designSeed = seedStarterDesigns,
     designFold = foldDesignArtwork,
+    layoutFold = foldDesignLayouts,
     // DG-323: the move of a tenant's release story design into Design › Story designs.
     storyDesignMove = moveStarterStoryDesigns,
     batchMs = STARTER_CONTENT_BATCH_MS,
@@ -617,7 +618,7 @@ export function createStarterContentServices(config) {
     // DG-323 deliverable B: the frozen DG-178 changes fold into the default theme once the
     // designs are seeded (design-fold.mjs; its marker makes it once per tenant). A failure is
     // logged and waits for the next start like the seed's.
-    if (summary)
+    if (summary) {
       await designFold({
         store,
         tenantId,
@@ -632,6 +633,23 @@ export function createStarterContentServices(config) {
           code: error?.code ?? "internal",
         });
       });
+      // DG-328 F: the frozen DG-178 page layouts fold into the stored document designs once per
+      // design (design-fold.mjs `foldDesignLayouts`, its marker per design), logged the same way.
+      await layoutFold({
+        store,
+        tenantId,
+        administratorEvidence,
+        actor,
+        logger,
+        clock,
+        shippedIcon,
+      }).catch((error) => {
+        logSafely(logger, {
+          event: "design-layout-fold-failed",
+          code: error?.code ?? "internal",
+        });
+      });
+    }
   }
   // DG-337 (owner decision 2026-11-11): how often a delivery started or ended in this
   // process. Facts read in another transaction (the Public page's own read) are used only

@@ -42,6 +42,7 @@ import { linkInfoRoutes } from "./link-info.mjs";
 import { feedbackRoutes } from "./feedback.mjs";
 import { announcementRoutes } from "./announcements.mjs";
 import { tagRoutes } from "./tags.mjs";
+import { themeArtworkRoutes } from "./theme-artwork.mjs";
 import { eventRoutes } from "./events.mjs";
 import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
 
@@ -141,6 +142,8 @@ const coreRoutes = defineRoutes([
  * composition provides `dependencies.announcements`.
  * `tagRoutes` (DG-319) read and change a document's or folder's tags and suggest tags in use;
  * 503 until the composition provides `dependencies.tags`.
+ * `themeArtworkRoutes` (DG-328) upload a picture a theme draft names and read a stored picture
+ * by its content hash; 503 until the composition provides `dependencies.themeArtwork`.
  * `eventRoutes` (DG-338) stream `document.changed` events the caller may read as server-sent
  * events; 503 `events-disabled` until the composition provides `dependencies.events` (the
  * server setting `ATLAS_EVENT_STREAM_ENABLED`).
@@ -190,6 +193,7 @@ const match = compileRoutes([
   feedbackRoutes,
   announcementRoutes,
   tagRoutes,
+  themeArtworkRoutes,
   eventRoutes,
 ]);
 

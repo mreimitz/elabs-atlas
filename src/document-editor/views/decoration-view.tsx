@@ -30,6 +30,12 @@ import {
   designPiece,
   designPieces,
 } from "../../catalog/design-catalog";
+import { designSlugOf } from "../../../server/managed/design-catalog.mjs";
+import {
+  pieceName,
+  retiredDecorationMessage,
+  retiredSlugs,
+} from "../../managed/retired-artwork";
 import { DECORATION_ANCHOR_LABELS } from "../../catalog/design-labels";
 import {
   designPictureUrl,
@@ -49,6 +55,26 @@ export const DECORATION_VIEW_LABELS = {
 } as const;
 
 const L = DECORATION_VIEW_LABELS;
+
+/**
+ * DG-328 E2d: what a decoration that names no current piece says. A ref naming a piece the
+ * design retired names it (the chip's short label, the form's full problems-list message); any
+ * other ref keeps "No design piece by this name".
+ */
+export function unknownPieceText(ref: string | undefined): {
+  chip: string;
+  message: string;
+} {
+  const slug = designSlugOf(ref);
+  if (slug && retiredSlugs().has(slug)) {
+    const name = pieceName(slug);
+    return {
+      chip: `${name} is retired from the theme's artwork: nothing is drawn`,
+      message: retiredDecorationMessage(name),
+    };
+  }
+  return { chip: L.unknown, message: L.unknown };
+}
 
 /** The attributes with `key` set to `value`, or without it when `value` is the default. */
 export function withAttribute(
@@ -83,7 +109,9 @@ export function DecorationForm({
   const id = useId();
   if (!piece || !marker)
     return fields.includes("piece") ? (
-      <p className="text-caption text-muted-foreground">{L.unknown}</p>
+      <p className="text-caption text-muted-foreground">
+        {unknownPieceText(attrs.ref).message}
+      </p>
     ) : null;
   const set = (key: string, value: string, fallback: string) =>
     onChange(withAttribute(attrs, key, value, fallback));
@@ -223,7 +251,7 @@ export function DecorationView() {
         {piece ? (
           <span className="truncate text-muted-foreground">{piece.label}</span>
         ) : (
-          <span className="truncate">{L.unknown}</span>
+          <span className="truncate">{unknownPieceText(attrs.ref).chip}</span>
         )}
       </div>
     </div>

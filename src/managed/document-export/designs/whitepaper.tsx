@@ -26,6 +26,7 @@ import type { CoverFields } from "../cover-fields";
 import cssText from "./whitepaper.css?raw";
 import { coverPlacements, decorationMarker } from "./page-art";
 import type { DesignPlacement, DocumentDesign } from "./types";
+import type { DocumentCoverMark } from "./cover-logo";
 
 export const WHITEPAPER_LABELS = {
   /** The organization's web address on the cover's foot (`organization.website`); none, no line. */
@@ -96,9 +97,12 @@ function withPlaceholders(value: string): ReactNode {
 export function WhitepaperCover({
   fields,
   placements = WHITEPAPER_PLACEMENTS,
+  logo,
 }: {
   fields: CoverFields;
   placements?: readonly DesignPlacement[];
+  /** DG-328 G: the published design's cover logo, its picture and place (`CoverLogo`). */
+  logo?: DocumentCoverMark;
 }) {
   return (
     <section data-slot="document-print-cover">
@@ -106,7 +110,7 @@ export function WhitepaperCover({
         <span key={`${art.rule}-${art.art}`} {...decorationMarker(art)} />
       ))}
       <div data-slot="document-print-cover-head">
-        <CoverLogo />
+        <CoverLogo logo={logo?.art} rect={logo?.rect} inverse={logo?.inverse} />
         {fields.type ? (
           <span data-slot="document-print-type">
             {withPlaceholders(fields.type)}

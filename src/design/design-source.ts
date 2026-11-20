@@ -47,6 +47,7 @@ import {
 } from "../../server/managed/story-look.mjs";
 import { versionWhen } from "./design-model";
 import { storedRole } from "./theme-edit.mjs";
+import { documentOverridesOf } from "./document-design-text.mjs";
 import type {
   ArtworkAnchor,
   PlacedArtwork,
@@ -782,6 +783,8 @@ export async function loadHostedDesign(
       isDefault: defaults?.["document-design"] === document.id,
       settings: documentSettingsOf(manifestOf(source)),
       look: documentLookOf(manifestOf(source)),
+      // What it sets over its theme: the published page draws it as documents do (F1).
+      overrides: documentOverridesOf(manifestOf(source)),
     }),
   );
 

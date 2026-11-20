@@ -64,6 +64,11 @@ const browser = await chromium.launch();
 let failed = false;
 
 const only = process.env.ATLAS_DESIGN_PROTO_ONLY ?? null;
+/**
+ * The design area's content column (it used to be a `<main>`; the area now draws a focusable
+ * `div` beside the rail, design-area.tsx). Every check that read `main` reads this.
+ */
+const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
 
 async function check(name, fn) {
   if (only && !name.includes(only)) return;
@@ -174,6 +179,7 @@ const SURFACES = [
   ["story", "corporate", "[data-surface=story-design-editor]"],
   ["documents", "", "[data-surface=section]"],
   ["document", "plain", "[data-surface=document-design-editor]"],
+  ["theme-artwork", "event", "[data-surface=artwork-editor]"],
   ["picker", "", "[data-surface=picker]"],
 ];
 const STATES = [
@@ -420,6 +426,64 @@ try {
     },
   );
 
+  // DG-328 deliverable C: the document design editor's sample page repaints within the same
+  // budget. Each edit is timed between performance marks, from the field's input to the frame
+  // after it, and the page's own background must show the new colour by then.
+  await check(
+    "DG-328: a colour edit repaints the document design's sample page in under 100 ms (p95)",
+    async () => {
+      const { page, errors, close } = await open({
+        query: "view=document&name=whitepaper&controls=0",
+      });
+      const input = "[data-hex-input='brand.surface:light']";
+      await page.waitForSelector(input);
+      const times = await page.evaluate(async (selector) => {
+        const field = document.querySelector(selector);
+        const sample = () =>
+          document.querySelector(
+            "[data-document-preview] [data-document-page]",
+          );
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        ).set;
+        const samples = [];
+        for (let index = 0; index < 20; index += 1) {
+          const hex = `#${(0xf0e8d0 + index * 0x000102).toString(16).padStart(6, "0").slice(-6)}`;
+          performance.mark(`dg328-edit-${index}`);
+          setter.call(field, hex);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => setTimeout(resolve, 0)),
+          );
+          const painted = getComputedStyle(sample()).backgroundColor;
+          const [r, g, b] = [1, 3, 5].map((at) =>
+            parseInt(hex.slice(at, at + 2), 16),
+          );
+          if (painted !== `rgb(${r}, ${g}, ${b})`)
+            throw new Error(`sample page shows ${painted}, not ${hex}`);
+          performance.mark(`dg328-painted-${index}`);
+          samples.push(
+            performance.measure(
+              `dg328-repaint-${index}`,
+              `dg328-edit-${index}`,
+              `dg328-painted-${index}`,
+            ).duration,
+          );
+        }
+        return samples;
+      }, input);
+      const sorted = [...times].sort((a, b) => a - b);
+      const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+      console.log(
+        `  document sample page repaint p95 ${p95.toFixed(1)} ms (median ${sorted[10].toFixed(1)} ms)`,
+      );
+      assert.ok(p95 < 100, `p95 ${p95} ms`);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
   await check(
     "the theme editor names inherited values, overrides and failing contrast",
     async () => {
@@ -507,7 +571,7 @@ try {
         .locator("[data-canvas-pane] > div")
         .boundingBox();
       const heading = await page
-        .locator("main h2.text-subtitle")
+        .locator(`${AREA_CONTENT} h2.text-subtitle`)
         .first()
         .boundingBox();
       assert.ok(
@@ -697,14 +761,15 @@ try {
       await theme.close();
 
       const doc = await open({ query: "view=document&name=plain&controls=0" });
-      const toggle = doc.page.getByRole("switch");
-      const on = await toggle.getAttribute("aria-checked");
-      await toggle.click();
-      assert.notEqual(await toggle.getAttribute("aria-checked"), on);
+      // DG-328: the family chooser replaces the removed Page, Margins, Header and Footer settings.
+      const family = doc.page.getByRole("radio", { name: /Whitepaper/ });
+      assert.equal(await family.getAttribute("aria-checked"), "false");
+      await family.click();
+      assert.equal(await family.getAttribute("aria-checked"), "true");
       await doc.page.locator("[data-undo]").click();
-      assert.equal(await toggle.getAttribute("aria-checked"), on);
+      assert.equal(await family.getAttribute("aria-checked"), "false");
       await doc.page.locator("[data-redo]").click();
-      assert.notEqual(await toggle.getAttribute("aria-checked"), on);
+      assert.equal(await family.getAttribute("aria-checked"), "true");
       assert.deepEqual(doc.errors, []);
       await doc.close();
     },
@@ -754,14 +819,14 @@ try {
       });
       const measure = () =>
         page.evaluate(() => {
-          const sheet = document.querySelector("[data-preview=document-page]");
-          const column = document.querySelector("[data-page-preview]");
+          // DG-328: the page is the real document page; its column is the box it sits in.
+          const sheet = document.querySelector("[data-document-page=cover]");
+          const column = sheet.parentElement;
           const s = sheet.getBoundingClientRect();
           const c = column.getBoundingClientRect();
           return {
             ratio: s.height / s.width,
             fill: Math.max(s.width / c.width, s.height / c.height),
-            standIn: sheet.getAttribute("data-stand-in"),
           };
         });
       for (const [width, query] of [
@@ -770,7 +835,7 @@ try {
       ]) {
         await page.setViewportSize({ width, height: width > 400 ? 820 : 844 });
         await page.goto(`${harness}?${query}`);
-        await page.waitForSelector("[data-preview=document-page]");
+        await page.waitForSelector("[data-document-page=cover]");
         const fit = await measure();
         assert.ok(
           Math.abs(fit.ratio - 297 / 210) < 0.01,
@@ -780,7 +845,6 @@ try {
           fit.fill > 0.97,
           `at ${width} the page fills ${fit.fill} of its column`,
         );
-        assert.equal(fit.standIn, "page");
       }
       await page.goto(`${harness}?view=overview&controls=0`);
       await page.waitForSelector("[data-artwork-mosaic]");
@@ -873,7 +937,8 @@ try {
             await input.fill("#123456");
             await input.press("Enter");
           },
-          document: () => page.getByRole("switch").first().click(),
+          document: () =>
+            page.getByRole("radio", { name: /Whitepaper/ }).click(),
         };
         for (const [view, name] of [
           ["story", "corporate"],
@@ -995,7 +1060,7 @@ try {
         await page.locator("[data-draft-badge]").innerText(),
         /no changes$/,
       );
-      await page.getByRole("switch").first().click();
+      await page.getByRole("radio", { name: /Whitepaper/ }).click();
       await propose.waitFor();
       assert.match(await propose.innerText(), /^Propose version \d+\.\d+$/);
       assert.equal(
@@ -1074,7 +1139,7 @@ try {
     ]) {
       await page.goto(`${harness}?view=${view}&controls=0`);
       await page.waitForSelector(ready);
-      const text = await page.locator("main").innerText();
+      const text = await page.locator(AREA_CONTENT).innerText();
       assert.doesNotMatch(
         text,
         /(^|\D)1 (documents|stories|themes|pieces|designs|layouts|parts)\b/,
@@ -1151,7 +1216,7 @@ try {
           `${harness}?phone=1&view=${view}&name=${name}&controls=0`,
         );
         await page.waitForSelector(ready);
-        const main = page.locator("main");
+        const main = page.locator(AREA_CONTENT);
         for (const [what, locator] of [
           ["hex field", main.locator("[data-hex-input]")],
           ["swatch trigger", main.locator("[data-swatch-trigger]")],
@@ -1278,7 +1343,7 @@ try {
           );
           await page.waitForSelector(
             state === "loading" || state === "error"
-              ? "[data-design-area] main > *"
+              ? `${AREA_CONTENT} > *`
               : ready,
           );
           const where = `${view} ${state}`;
@@ -1344,7 +1409,9 @@ try {
               `${where}: empty section cards`,
             );
             assert.equal(
-              await page.locator("main [data-open], main img").count(),
+              await page
+                .locator(`${AREA_CONTENT} [data-open], ${AREA_CONTENT} img`)
+                .count(),
               0,
               `${where}: no thumbnails`,
             );
@@ -1363,6 +1430,8 @@ try {
               "documents",
               "story",
               "theme",
+              "document",
+              "theme-artwork",
             ].includes(view)
           )
             assert.ok(
@@ -1409,11 +1478,13 @@ try {
             .evaluateAll((rows) =>
               rows.map((row) => row.dataset.compareSetting),
             ),
-          ["Margins", "Footer"],
+          ["Accent colour", "Cover art position"],
         );
-        const margins = dialog.locator("[data-compare-setting=Margins]");
-        assert.match(await margins.innerText(), /Yours\s*30 mm/);
-        assert.match(await margins.innerText(), /Version 1\.2\s*18 mm/);
+        const margins = dialog.locator(
+          "[data-compare-setting='Accent colour']",
+        );
+        assert.match(await margins.innerText(), /Yours\s*#7C3AED/);
+        assert.match(await margins.innerText(), /Version 1\.2\s*#0B6B3A/);
         await shot(page, `document-compare-${theme}-1280`);
         await margins.getByRole("radio").nth(1).click();
         await dialog.getByRole("button", { name: "Apply choices" }).click();
@@ -1423,11 +1494,12 @@ try {
         assert.equal(await propose.isEnabled(), true);
         assert.match(
           await page
-            .locator("[data-document-preview]")
-            .locator("..")
-            .innerText(),
-          /18 mm/,
-          "the chosen margin reaches the settings",
+            .locator(
+              "[data-setting-row='colour:brand.accent'] [data-hex-input]",
+            )
+            .inputValue(),
+          /#0B6B3A/i,
+          "the chosen colour reaches the settings",
         );
         assert.deepEqual(errors, []);
         await close();
@@ -1438,11 +1510,14 @@ try {
         });
         await phone.page.locator("[data-design-notice=conflict]").waitFor();
         await shot(phone.page, `document-conflict-${theme}-390`);
-        await phone.page
-          .getByRole("button", { name: "Compare versions" })
-          .click();
-        await phone.page.locator("[data-dialog=document-compare]").waitFor();
-        await shot(phone.page, `document-compare-${theme}-390`);
+        // Critic fix 4 (DG-328): a phone reads the conflict as text; comparing is for a larger screen.
+        assert.equal(
+          await phone.page
+            .getByRole("button", { name: "Compare versions" })
+            .count(),
+          0,
+          "a phone has no Compare button",
+        );
         const sideways = await phone.page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
@@ -1597,7 +1672,7 @@ try {
       const landed = await measure([
         ["master", "[data-rail-thumbnail]", 0],
         ["first layout", "[data-rail-thumbnail]", 1],
-        ["heading", "main h2.text-subtitle", 0],
+        ["heading", `${AREA_CONTENT} h2.text-subtitle`, 0],
         ["canvas", "[data-canvas-pane] > div", 0],
         ["inspector", "[data-inspector-slot]", 0],
       ]);
@@ -1790,7 +1865,7 @@ try {
       }
       await page.goto(`${harness}?view=overview&state=restricted&controls=0`);
       await page.locator("[data-surface=overview]").waitFor();
-      const main = page.locator("[data-design-area] main");
+      const main = page.locator(AREA_CONTENT);
       assert.equal(
         await main.getByRole("button", { name: "Review", exact: true }).count(),
         0,
@@ -2820,7 +2895,7 @@ try {
         const text = await note.innerText();
         assert.match(text, expected, `${state}: ${text}`);
         assert.doesNotMatch(
-          await page.locator("main").innerText(),
+          await page.locator(AREA_CONTENT).innerText(),
           /Select a part/,
           `${state}: asks the reader to select`,
         );
@@ -3055,6 +3130,1119 @@ try {
         );
       },
     );
+
+  // ---------------------------------------------------------------------------------------------
+  // DG-328: the document design editor and the artwork editor of a theme draft.
+  // ---------------------------------------------------------------------------------------------
+
+  /** A tiny valid SVG and PNG, for the artwork file field. */
+  const SVG = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#19416C"/></svg>',
+  );
+  const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const DOC = "view=document&name=plain&controls=0";
+  const ART = "view=theme-artwork&name=event&controls=0";
+  const DG328_STATES = [
+    "empty",
+    "loading",
+    "error",
+    "restricted",
+    "conflict",
+    "readonly",
+    "part-error",
+  ];
+
+  await check(
+    "DG-328 document editor: family, colours, fonts, logo and art positions replace the old settings",
+    async () => {
+      const { page, errors, close } = await open({ query: DOC });
+      await page.waitForSelector("[data-surface=document-design-editor]");
+      // The out-of-scope settings are gone (item DG-328: no page, margin, header or footer editing).
+      const main = await page.locator("[data-design-area]").innerText();
+      for (const word of ["Margins", "Heading numbers", "Footer", "Header"])
+        assert.ok(!main.includes(word), `${word} is not a setting any more`);
+      assert.deepEqual(
+        await page
+          .locator("[data-setting=family] [data-family]")
+          .evaluateAll((nodes) => nodes.map((n) => n.dataset.family)),
+        ["plain", "whitepaper"],
+      );
+      const accent = page.locator("[data-setting-row='colour:brand.accent']");
+      assert.match(await accent.innerText(), /Set here/);
+      const heading = page.locator(
+        "[data-setting-row='colour:brand.ink-strong']",
+      );
+      assert.match(await heading.innerText(), /Inherited from/);
+      assert.equal(
+        await heading.getByRole("button", { name: "Reset to theme" }).count(),
+        0,
+      );
+      await heading.locator("[data-hex-input]").fill("#0A5C36");
+      await heading.locator("[data-hex-input]").press("Enter");
+      assert.match(await heading.innerText(), /Set here/);
+      assert.match(
+        await page.locator("[data-draft-badge]").innerText(),
+        /1 changed$/,
+      );
+      await heading.getByRole("button", { name: "Reset to theme" }).click();
+      assert.match(await heading.innerText(), /Inherited from/);
+      assert.match(
+        await page.locator("[data-draft-badge]").innerText(),
+        /no changes$/,
+      );
+      await page.getByRole("combobox", { name: "Headings font" }).click();
+      await page.getByRole("option", { name: "Inter" }).click();
+      assert.match(
+        await page.locator("[data-setting-row='font:display']").innerText(),
+        /Set here/,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 document editor: art moves by keyboard and drag, Escape cancels, Reset position restores",
+    async () => {
+      const { page, errors, close } = await open({ query: DOC });
+      const frame = page.locator("[data-box-frame='cover-art']");
+      await frame.waitFor();
+      const row = page.locator("[data-zone-row='cover-art']");
+      const read = async () =>
+        ((await row.innerText()).match(/\d+% across[^\n]*/) ?? [""])[0];
+      const before = await read();
+      await frame.focus();
+      await page.keyboard.press("Shift+ArrowDown");
+      assert.notEqual(await read(), before);
+      assert.match(
+        await page.locator("[data-draft-badge]").innerText(),
+        /1 changed$/,
+        "moving one piece changes one setting",
+      );
+      await page.getByRole("button", { name: /^Undo/ }).click();
+      assert.equal(await read(), before);
+      const box = await frame.boundingBox();
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx - 60, cy + 40, { steps: 6 });
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.equal(await read(), before, "Escape cancels the drag");
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx - 60, cy + 40, { steps: 6 });
+      await page.mouse.up();
+      assert.notEqual(await read(), before);
+      await row.getByRole("button", { name: /^Reset position/ }).click();
+      assert.equal(await read(), before);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 document editor: every state; a phone and a reader see no editing controls",
+    async () => {
+      const { page, errors, close } = await open();
+      for (const state of DG328_STATES) {
+        await page.goto(`${harness}?${DOC}&state=${state}`);
+        await page.waitForSelector("[data-design-bar]");
+        if (state === "restricted" || state === "readonly") {
+          const main = page.locator("[data-design-area]");
+          for (const [what, locator] of [
+            ["radio", main.getByRole("radio")],
+            ["combobox", main.getByRole("combobox")],
+            ["hex", main.locator("[data-hex-input]")],
+            ["frame", main.locator("[data-box-frame]")],
+          ])
+            assert.equal(await locator.count(), 0, `${state}: ${what}`);
+        }
+      }
+      assert.deepEqual(errors, []);
+      await close();
+      const phone = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${DOC}`,
+      });
+      await phone.page.waitForSelector("[data-document-page=cover]");
+      for (const [what, locator] of [
+        ["radio", phone.page.locator("[data-design-area]").getByRole("radio")],
+        ["frame", phone.page.locator("[data-design-area] [data-box-frame]")],
+        [
+          "combobox",
+          phone.page.locator("[data-design-area]").getByRole("combobox"),
+        ],
+      ])
+        assert.equal(await locator.count(), 0, `phone: ${what}`);
+      assert.deepEqual(phone.errors, []);
+      await phone.close();
+    },
+  );
+
+  await check(
+    "DG-328 artwork editor: add, replace and retire in a theme draft",
+    async () => {
+      const { page, errors, close } = await open({ query: ART });
+      await page.waitForSelector("[data-surface=artwork-editor]");
+      const cards = () => page.locator("[data-artwork]").count();
+      const was = await cards();
+      await page.getByRole("button", { name: "Add artwork" }).click();
+      const dialog = page.locator("[data-dialog=artwork-piece]");
+      await dialog.waitFor();
+      await dialog.getByLabel("Name").fill("Harbour band");
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "band.svg",
+        mimeType: "image/svg+xml",
+        buffer: SVG,
+      });
+      await dialog.getByRole("button", { name: "Add to draft" }).click();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await cards(), was + 1);
+      await page
+        .getByRole("button", { name: /^Replace picture/ })
+        .first()
+        .click();
+      await dialog.waitFor();
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "new.png",
+        mimeType: "image/png",
+        buffer: PNG,
+      });
+      await dialog.getByRole("button", { name: /^Replace picture/ }).click();
+      await dialog.waitFor({ state: "detached" });
+      assert.match(
+        await page.locator("[data-change-badge]").first().innerText(),
+        /replaced/i,
+      );
+      await page
+        .getByRole("button", { name: /^Retire/ })
+        .first()
+        .click();
+      await page.locator("[data-dialog=retire]").waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("[data-dialog=retire]").waitFor({ state: "detached" });
+      assert.equal(await page.locator("[data-retired]").count(), 0);
+      await page
+        .getByRole("button", { name: /^Retire/ })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Retire piece" }).click();
+      assert.equal(await page.locator("[data-retired]").count(), 1);
+      assert.equal(await cards(), was + 1, "the retired card stays");
+      await page.getByRole("button", { name: /^Undo retire/ }).click();
+      assert.equal(await page.locator("[data-retired]").count(), 0);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 artwork editor: every state; a phone and a reader see no editing controls",
+    async () => {
+      const { page, errors, close } = await open();
+      for (const state of DG328_STATES) {
+        await page.goto(`${harness}?${ART}&state=${state}`);
+        await page.waitForSelector("[data-design-bar]");
+        if (state === "restricted" || state === "readonly")
+          for (const name of [/Add artwork/, /Replace/, /Retire/])
+            assert.equal(
+              await page.getByRole("button", { name }).count(),
+              0,
+              `${state}: ${name}`,
+            );
+      }
+      assert.deepEqual(errors, []);
+      await close();
+      const phone = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${ART}`,
+      });
+      await phone.page.waitForSelector("[data-surface=artwork-editor]");
+      for (const name of [/Add artwork/, /Replace/, /Retire/])
+        assert.equal(
+          await phone.page.getByRole("button", { name }).count(),
+          0,
+          `phone: ${name}`,
+        );
+      assert.deepEqual(phone.errors, []);
+      await phone.close();
+    },
+  );
+
+  // DG-328 fix round 1 (design critic): pictures, frames at rest, the empty page, phone conflict,
+  // the conflict's retired piece, the file field, and the polish items.
+
+  const brokenPictures = (page) =>
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll("[data-design-area] img")].filter(
+          (img) => img.complete && img.naturalWidth === 0,
+        ).length,
+    );
+
+  await check(
+    "DG-328 fix 1: the fixtures draw real pictures, and a picture that will not load becomes a named tile",
+    async () => {
+      for (const query of [
+        ART,
+        DOC,
+        "view=theme-artwork&name=event&controls=0&theme=dark",
+      ]) {
+        const { page, errors, close } = await open({ query });
+        await page.waitForSelector("[data-design-bar]");
+        await page.waitForTimeout(400);
+        assert.equal(await brokenPictures(page), 0, `${query}: broken images`);
+        // No tile at all: Plain's logo (its theme sets no logo) draws the base lockup now.
+        const tiles = await page
+          .locator("[data-picture-fallback]")
+          .evaluateAll((nodes) => nodes.length);
+        assert.equal(tiles, 0, `${query}: every fixture picture exists`);
+        assert.deepEqual(errors, []);
+        await close();
+      }
+      // Plain's cover has a logo zone and the theme sets no logo: the base lockup the print
+      // draws, never a tile and never nothing.
+      const { page, close } = await open({ query: DOC });
+      await page.waitForSelector("[data-document-page=cover]");
+      const logoZone =
+        "[data-document-page=cover] [data-document-zone=cover-logo]";
+      assert.ok(
+        await page
+          .locator(`${logoZone} [data-document-lockup]`)
+          .first()
+          .isVisible(),
+        "the logo zone draws the lockup",
+      );
+      assert.equal(
+        await page.locator(`${logoZone} [data-picture-fallback]`).count(),
+        0,
+        "the logo zone draws no stand-in tile",
+      );
+      await close();
+      // A picture that fails to load shows the piece's name.
+      const ctx = await browser.newContext({
+        viewport: { width: 1280, height: 820 },
+      });
+      const page2 = await ctx.newPage();
+      // The module that names the file loads; the picture itself (an image request) does not.
+      await page2.route("**/placeholder-cover-a.svg*", (route) =>
+        route.request().resourceType() === "image"
+          ? route.abort()
+          : route.continue(),
+      );
+      await page2.goto(`${harness}?${ART}`);
+      await page2.waitForSelector("[data-artwork=cover-a]");
+      const tile = page2.locator(
+        "[data-artwork=cover-a] [data-picture-fallback]",
+      );
+      await tile.waitFor();
+      assert.match(await tile.innerText(), /Cover, harbour/);
+      assert.equal(await brokenPictures(page2), 0);
+      await ctx.close();
+    },
+  );
+
+  await check(
+    "DG-328 fix 2: every movable piece has a labelled dashed frame at rest, and the list starts on screen",
+    async () => {
+      const { page, errors, close } = await open({ query: DOC });
+      await page.waitForSelector("[data-zone-frame]");
+      const frames = page.locator("[data-zone-frame]");
+      assert.ok(
+        (await frames.count()) >= 2,
+        "a frame for each piece on the cover",
+      );
+      for (const id of ["cover-art", "cover-logo"]) {
+        const frame = page.locator(`[data-zone-frame='${id}']`);
+        assert.equal(
+          await frame.evaluate((n) => getComputedStyle(n).borderTopStyle),
+          "dashed",
+        );
+        assert.ok(
+          (await frame.innerText()).trim().length > 0,
+          `${id} is labelled`,
+        );
+      }
+      const list = await page.locator("[data-zone-list]").boundingBox();
+      assert.ok(list.y + 60 < 820, `the list starts on screen (y ${list.y})`);
+      // Selecting a piece hands its frame to the editor's own handles.
+      await page.locator("[data-box-frame='cover-art']").click();
+      assert.equal(
+        await page.locator("[data-zone-frame='cover-art']").count(),
+        0,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 fix 3: the empty state keeps the sample page and says the rest as a note under it",
+    async () => {
+      const { page, errors, close } = await open({
+        query: `${DOC}&state=empty`,
+      });
+      await page.waitForSelector("[data-design-empty]");
+      assert.ok(await page.locator("[data-document-page=cover]").isVisible());
+      const pageBox = await page
+        .locator("[data-document-page=cover]")
+        .boundingBox();
+      const note = await page.locator("[data-design-empty]").boundingBox();
+      assert.ok(
+        note.y >= pageBox.y + pageBox.height - 1,
+        "the note sits under the page",
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 fix 4 and 5: a phone's conflict names the published number in its notice as text; the retired piece is marked",
+    async () => {
+      for (const [query, number] of [
+        [`phone=1&${DOC}&state=conflict`, "1.2"],
+        [`phone=1&${ART}&state=conflict`, "1.1"],
+      ]) {
+        const { page, errors, close } = await open({
+          width: 390,
+          height: 844,
+          query,
+        });
+        await page.locator("[data-design-notice=conflict]").waitFor();
+        assert.match(
+          await page.locator("[data-design-bar]").innerText(),
+          /Draft \d+\.\d+ · \d+ changed/,
+        );
+        assert.match(
+          await page.locator("[data-design-notice=conflict]").innerText(),
+          new RegExp(`version ${number.replace(".", "\\.")}`, "i"),
+        );
+        for (const name of [/Compare versions/, /Build on version/])
+          assert.equal(
+            await page.getByRole("button", { name }).count(),
+            0,
+            `${query}: ${name}`,
+          );
+        assert.deepEqual(errors, []);
+        await close();
+      }
+      const { page, errors, close } = await open({
+        query: `${ART}&state=conflict`,
+      });
+      const badge = page.locator(
+        "[data-artwork=streak] [data-change-badge=theirs]",
+      );
+      await badge.waitFor();
+      assert.match(await badge.innerText(), /Retired in 1\.1/);
+      await page.getByRole("button", { name: /^Build on version/ }).click();
+      assert.equal(await page.locator("[data-change-badge=theirs]").count(), 0);
+      assert.match(
+        await page.locator("[data-artwork=streak]").innerText(),
+        /Retired/,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 fix 6: the file field is a button with a preview, not the browser's Choose File input",
+    async () => {
+      const { page, errors, close } = await open({ query: ART });
+      await page.getByRole("button", { name: "Add artwork" }).click();
+      const dialog = page.locator("[data-dialog=artwork-piece]");
+      await dialog.waitFor();
+      assert.ok(
+        (await dialog.locator("input[type=file]").boundingBox()).width <= 1,
+        "the browser's own file input is not drawn",
+      );
+      await dialog.getByRole("button", { name: "Choose a file" }).focus();
+      assert.ok(
+        await dialog.getByRole("button", { name: "Choose a file" }).isVisible(),
+      );
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "band.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#19416C"/></svg>',
+        ),
+      });
+      assert.match(
+        await dialog.locator("[data-file-name]").innerText(),
+        /band\.svg/,
+      );
+      await dialog.locator("[data-file-preview] img").waitFor();
+      assert.ok(
+        await dialog
+          .locator("[data-file-preview] img")
+          .evaluate((img) => img.complete && img.naturalWidth > 0),
+      );
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      // It opens empty again.
+      await page.getByRole("button", { name: "Add artwork" }).click();
+      await dialog.waitFor();
+      assert.equal(await dialog.locator("[data-file-preview]").count(), 0);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 fix 7 and polish: hints, labels, skeleton, error title, restricted note, retired wording, no jump",
+    async () => {
+      const { page, errors, close } = await open({ query: DOC });
+      await page.waitForSelector("[data-surface=document-design-editor]");
+      assert.match(
+        await page
+          .locator("[data-setting-row='colour:brand.ink-strong']")
+          .innerText(),
+        /Section headings and the Whitepaper title/,
+      );
+      assert.ok(
+        (
+          await page
+            .locator("[data-setting-row^='colour:'] label")
+            .first()
+            .boundingBox()
+        ).width <= 1,
+        "no drawn Light label",
+      );
+      const loaded = await page.locator("[data-setting=family]").boundingBox();
+      await page.goto(`${harness}?${DOC}&state=loading`);
+      await page.waitForSelector("[data-skeleton-first]");
+      const skeleton = await page
+        .locator("[data-skeleton-first]")
+        .boundingBox();
+      assert.equal(
+        Math.round(skeleton.width),
+        Math.round(loaded.width),
+        "the loading column is as wide as the loaded one",
+      );
+      assert.equal(Math.round(skeleton.x), Math.round(loaded.x));
+      await page.goto(`${harness}?${DOC}&state=error`);
+      await page.getByText("The Plain document design did not load").waitFor();
+      await page.goto(`${harness}?${ART}&state=loading`);
+      await page.waitForSelector("[data-surface=artwork-editor]");
+      assert.equal(
+        await page.locator("[data-surface=artwork-editor] p.invisible").count(),
+        1,
+        "the artwork skeleton holds the intro line",
+      );
+      await page.goto(`${harness}?${ART}&state=restricted`);
+      await page.waitForSelector("[data-surface=artwork-editor]");
+      assert.doesNotMatch(
+        await page.locator("[data-design-area]").innerText(),
+        /Changes here are a draft/,
+      );
+      await page.goto(`${harness}?${ART}`);
+      assert.match(
+        await page.locator("[data-design-area]").innerText(),
+        /Changes here are a draft/,
+      );
+      // A badge on a card moves nothing under it; a retired piece says what happens to its layouts.
+      const button = page
+        .locator("[data-artwork=cover-a]")
+        .getByRole("button", { name: /^Replace picture/ });
+      const before = (await button.boundingBox()).y;
+      await button.click();
+      const dialog = page.locator("[data-dialog=artwork-piece]");
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "n.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+        ),
+      });
+      await dialog.getByRole("button", { name: /^Replace picture/ }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page
+        .locator("[data-artwork=cover-a] [data-change-badge]")
+        .waitFor();
+      assert.equal(
+        (await button.boundingBox()).y,
+        before,
+        "the badge moves nothing",
+      );
+      await page
+        .getByRole("button", { name: /^Retire/ })
+        .nth(1)
+        .click();
+      await page.getByRole("button", { name: "Retire piece" }).click();
+      assert.match(
+        await page.locator("[data-retired]").innerText(),
+        /layouts? will be flagged/,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // DG-328 fix round 2 (design critic): frames on paper, the tile caption, empty wording, wrapped
+  // hints, and the loading skeleton's page.
+
+  await check(
+    "DG-328 round 2: resting frames and the cover lockup are drawn against the paper in both themes",
+    async () => {
+      for (const theme of ["light", "dark"]) {
+        const { page, errors, close } = await open({
+          query: `${DOC}&theme=${theme}`,
+        });
+        await page.waitForSelector("[data-zone-frame]");
+        const read = await page.evaluate(() => {
+          const rgb = (c) =>
+            c
+              .match(/[\d.]+/g)
+              .slice(0, 3)
+              .map(Number);
+          const lum = (c) => {
+            const [r, g, b] = rgb(c).map((v) => {
+              const x = v / 255;
+              return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const ratio = (a, b) => {
+            const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+            return (hi + 0.05) / (lo + 0.05);
+          };
+          const paper = getComputedStyle(
+            document.querySelector("[data-document-page=cover]"),
+          ).backgroundColor;
+          const frame = document.querySelector("[data-zone-frame='cover-art']");
+          const label = frame.firstElementChild;
+          const cs = getComputedStyle(frame);
+          const ls = getComputedStyle(label);
+          const lockup = document.querySelector(
+            "[data-document-page=cover] [data-document-lockup]",
+          );
+          return {
+            frame: ratio(cs.borderTopColor, paper),
+            label: ratio(ls.color, ls.backgroundColor),
+            lockup: lockup
+              ? ratio(getComputedStyle(lockup).color, paper)
+              : null,
+            tiles: document.querySelectorAll(
+              "[data-document-page=cover] [data-picture-fallback]",
+            ).length,
+          };
+        });
+        assert.ok(
+          read.frame >= 3,
+          `${theme}: frame ${read.frame.toFixed(1)}:1 on the paper`,
+        );
+        assert.ok(
+          read.label >= 4.5,
+          `${theme}: label ${read.label.toFixed(1)}:1`,
+        );
+        assert.equal(
+          read.tiles,
+          0,
+          `${theme}: the cover draws no stand-in tile`,
+        );
+        assert.ok(
+          read.lockup !== null && read.lockup >= 4.5,
+          `${theme}: the lockup is ${read.lockup?.toFixed(1)}:1 on the paper`,
+        );
+        assert.deepEqual(errors, []);
+        await close();
+      }
+    },
+  );
+
+  await check(
+    "DG-328 round 2: the empty page has its own wording; hints wrap on a phone; both hints match the drawing",
+    async () => {
+      const { page, errors, close } = await open({
+        query: `${DOC}&state=empty`,
+      });
+      await page.waitForSelector("[data-design-empty]");
+      const note = await page.locator("[data-design-area]").innerText();
+      assert.doesNotMatch(note, /Choose a piece/);
+      assert.deepEqual(errors, []);
+      await close();
+      const phone = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${DOC}`,
+      });
+      await phone.page.waitForSelector(
+        "[data-setting-row='colour:brand.ink-strong']",
+      );
+      const cut = await phone.page.evaluate(() =>
+        [...document.querySelectorAll("[data-setting-row] span.text-caption")]
+          .filter((n) => getComputedStyle(n).textOverflow === "ellipsis")
+          .map((n) => n.textContent),
+      );
+      assert.deepEqual(cut, [], "no hint is cut with an ellipsis");
+      const rows = await phone.page.locator("[data-design-area]").innerText();
+      assert.match(rows, /Section headings and the Whitepaper title/);
+      assert.match(rows, /Body text and the Plain cover title/);
+      await phone.close();
+    },
+  );
+
+  await check(
+    "DG-328 round 2: the loading skeleton's page, toggle and column sit where the loaded ones land",
+    async () => {
+      const { page, errors, close } = await open({ query: DOC });
+      await page.waitForSelector("[data-document-page=cover]");
+      const loadedPage = await page.locator("[data-art-canvas]").boundingBox();
+      const loadedToggle = await page
+        .locator("[aria-label='Page to edit']")
+        .boundingBox();
+      await page.goto(`${harness}?${DOC}&state=loading`);
+      await page.waitForSelector("[data-skeleton-page]");
+      const sk = await page.locator("[data-skeleton-page]").boundingBox();
+      for (const key of ["x", "y", "width", "height"])
+        assert.ok(
+          Math.abs(sk[key] - loadedPage[key]) <= 2,
+          `page ${key}: ${sk[key]} vs ${loadedPage[key]}`,
+        );
+      const toggle = await page.locator("[data-skeleton-toggle]").boundingBox();
+      assert.ok(
+        toggle.y + toggle.height < sk.y,
+        "the toggle sits above the page",
+      );
+      for (const key of ["x", "y", "width", "height"])
+        assert.ok(
+          Math.abs(toggle[key] - loadedToggle[key]) <= 6,
+          `toggle ${key}: ${toggle[key]} vs ${loadedToggle[key]}`,
+        );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+  // DG-328 fix round 3 (design critic): paper-relative stand-in, the phone badge, phone wording,
+  // one empty explanation, and the phone loading order.
+
+  const rgbOf = (page, selector, prop) =>
+    page.evaluate(
+      ([sel, key]) => {
+        const node = document.querySelector(sel);
+        const probe = document.createElement("canvas");
+        probe.width = probe.height = 1;
+        const ctx = probe.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, 1, 1);
+        ctx.fillStyle = getComputedStyle(node)[key];
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        return [r, g, b];
+      },
+      [selector, prop],
+    );
+  const lum = ([r, g, b]) => {
+    const f = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  await check(
+    "DG-328 round 3: the cover lockup is drawn against the paper in dark mode",
+    async () => {
+      for (const theme of ["light", "dark"]) {
+        const { page, errors, close } = await open({
+          query: `theme=${theme}&${DOC}`,
+        });
+        const lockup = "[data-document-page=cover] [data-document-lockup]";
+        await page.waitForSelector(lockup);
+        const ink = await rgbOf(page, lockup, "color");
+        const paper = await rgbOf(
+          page,
+          "[data-document-page=cover]",
+          "backgroundColor",
+        );
+        assert.ok(lum(paper) > 0.6, `${theme}: the paper is light`);
+        assert.ok(
+          ratio(ink, paper) >= 4.5,
+          `${theme}: the lockup holds 4.5:1 on the paper (${ratio(ink, paper).toFixed(2)})`,
+        );
+        assert.deepEqual(errors, []);
+        await close();
+      }
+    },
+  );
+
+  await check(
+    "DG-328 E2g: the lockup's frame hugs the lockup, and no zone frame's label covers its piece",
+    async () => {
+      for (const theme of ["light", "dark"]) {
+        const { page, errors, close } = await open({
+          query: `theme=${theme}&${DOC}`,
+        });
+        await page.waitForSelector("[data-zone-frame=cover-logo]");
+        await page.waitForTimeout(400);
+        const read = await page.evaluate(() => {
+          const box = (el) => {
+            const r = el.getBoundingClientRect();
+            return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+          };
+          const lockup = document.querySelector(
+            "[data-document-page=cover] [data-document-lockup]",
+          );
+          const frame = document.querySelector("[data-zone-frame=cover-logo]");
+          const labels = [
+            ...document.querySelectorAll("[data-zone-frame]"),
+          ].map((f) => {
+            const zone = document.querySelector(
+              `[data-document-page=cover] [data-document-zone="${f.dataset.zoneFrame}"]`,
+            );
+            return {
+              id: f.dataset.zoneFrame,
+              label: box(f.firstElementChild),
+              piece: zone ? box(zone) : null,
+            };
+          });
+          return {
+            // The drawn ink's width (its contents), not the block the lockup sits in.
+            lockup: (() => {
+              const range = document.createRange();
+              range.selectNodeContents(lockup);
+              return range.getBoundingClientRect().width;
+            })(),
+            frame: frame.getBoundingClientRect().width,
+            labels,
+          };
+        });
+        assert.ok(
+          Math.abs(read.frame - read.lockup) <= 2,
+          `${theme}: the frame is ${read.frame.toFixed(1)} px wide, the lockup ${read.lockup.toFixed(1)} px`,
+        );
+        assert.ok(
+          read.labels.some((l) => l.id === "cover-logo" && l.piece),
+          `${theme}: the logo frame is checked`,
+        );
+        for (const { id, label, piece } of read.labels) {
+          if (!piece) continue;
+          const overlap =
+            label.l < piece.r &&
+            label.r > piece.l &&
+            label.t < piece.b &&
+            label.b > piece.t;
+          assert.ok(!overlap, `${theme}: the ${id} label covers its piece`);
+        }
+        const whole = await page.evaluate(() => {
+          const sheet = document
+            .querySelector("[data-document-page=cover]")
+            .getBoundingClientRect();
+          return [...document.querySelectorAll("[data-zone-label]")].map(
+            (label) => {
+              const r = label.getBoundingClientRect();
+              return {
+                id: label.dataset.zoneLabel,
+                text: label.textContent,
+                clipped: label.scrollWidth > label.clientWidth,
+                inside:
+                  r.left >= sheet.left - 0.5 &&
+                  r.right <= sheet.right + 0.5 &&
+                  r.top >= sheet.top - 0.5 &&
+                  r.bottom <= sheet.bottom + 0.5,
+              };
+            },
+          );
+        });
+        assert.ok(whole.length > 0, `${theme}: labels are drawn`);
+        assert.equal(
+          whole.find((l) => l.id === "cover-logo")?.text,
+          "Logo",
+          `${theme}: the logo label names the whole zone`,
+        );
+        for (const l of whole) {
+          assert.ok(
+            !l.clipped,
+            `${theme}: the ${l.id} label "${l.text}" is cut`,
+          );
+          assert.ok(l.inside, `${theme}: the ${l.id} label leaves the page`);
+        }
+        assert.deepEqual(errors, []);
+        await close();
+      }
+    },
+  );
+
+  await check(
+    "DG-328 round 3: the phone badge names the draft when there is one, as the desktop does; larger-screen wording is for phones only",
+    async () => {
+      for (const [view, name] of [
+        ["document", "plain"],
+        ["theme-artwork", "event"],
+      ]) {
+        const part = await open({
+          width: 390,
+          height: 844,
+          query: `phone=1&view=${view}&name=${name}&state=part-error&controls=0`,
+        });
+        await part.page.waitForSelector("[data-design-bar]");
+        assert.match(
+          await part.page.locator("[data-design-bar]").innerText(),
+          /Draft \d+\.\d+ · \d+ changed/,
+          `${view} part-error`,
+        );
+        await part.close();
+        const conflict = await open({
+          width: 390,
+          height: 844,
+          query: `phone=1&view=${view}&name=${name}&state=conflict&controls=0`,
+        });
+        await conflict.page.waitForSelector("[data-design-notice=conflict]");
+        const bar = await conflict.page
+          .locator("[data-design-bar]")
+          .innerText();
+        assert.match(bar, /Draft \d+\.\d+ · \d+ changed/, `${view} conflict`);
+        const text = await conflict.page
+          .locator("[data-design-notice=conflict]")
+          .innerText();
+        assert.match(text, /published version 1\.\d/i, `${view} names theirs`);
+        assert.match(
+          text,
+          /larger screen/,
+          `${view} conflict asks for a larger screen`,
+        );
+        await conflict.close();
+        const wide = await open({
+          query: `view=${view}&name=${name}&state=conflict&controls=0`,
+        });
+        await wide.page.waitForSelector("[data-design-notice=conflict]");
+        assert.doesNotMatch(
+          await wide.page.locator("[data-design-notice=conflict]").innerText(),
+          /larger screen/,
+          `${view} desktop points at the button, not a larger screen`,
+        );
+        assert.match(
+          await wide.page.locator("[data-design-bar]").innerText(),
+          /Draft \d+\.\d+ · \d+ changed/,
+        );
+        await wide.close();
+      }
+    },
+  );
+
+  await check(
+    "DG-328 round 3: an empty page is explained once, as what to do",
+    async () => {
+      const { page, errors, close } = await open({
+        query: `${DOC}&state=empty`,
+      });
+      await page.waitForSelector("[data-design-empty]");
+      assert.equal(await page.locator("[data-art-note]").count(), 0);
+      const text = await page.locator("[data-design-area]").innerText();
+      assert.doesNotMatch(text, /once the design places/);
+      assert.doesNotMatch(text, /Nothing is placed/);
+      assert.match(
+        await page.locator("[data-design-empty]").innerText(),
+        /places no pictures[\s\S]*nowhere to go in this design/,
+      );
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 round 3: the phone loading layout opens with the note and the settings, as the loaded one does",
+    async () => {
+      const loaded = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${DOC}`,
+      });
+      await loaded.page.waitForSelector("[data-setting-row]");
+      const noteY = (
+        await loaded.page.locator("[data-phone-note]").boundingBox()
+      ).y;
+      const colourY = (
+        await loaded.page.locator("[data-setting-row]").first().boundingBox()
+      ).y;
+      await loaded.close();
+      const { page, errors, close } = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${DOC}&state=loading`,
+      });
+      await page.waitForSelector("[data-skeleton-phone-note]");
+      const sNote = (
+        await page.locator("[data-skeleton-phone-note]").boundingBox()
+      ).y;
+      const sRows = (await page.locator("[data-skeleton-first]").boundingBox())
+        .y;
+      const sPage = (await page.locator("[data-skeleton-page]").boundingBox())
+        .y;
+      assert.ok(Math.abs(sNote - noteY) <= 4, `note ${sNote} vs ${noteY}`);
+      assert.ok(Math.abs(sRows - colourY) <= 24, `rows ${sRows} vs ${colourY}`);
+      assert.ok(sPage > sRows, "the page comes after the settings");
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  // DG-328 fix round 4 (design critic): phone loading without the toggle, phone-true read-only
+  // wording, no promise the empty state cannot keep.
+
+  await check(
+    "DG-328 round 4: the phone skeleton has no page toggle; phone read-only wording says a larger screen; a published artwork page claims no draft",
+    async () => {
+      const sk = await open({
+        width: 390,
+        height: 844,
+        query: `phone=1&${DOC}&state=loading`,
+      });
+      await sk.page.waitForSelector("[data-skeleton-page]");
+      assert.equal(
+        await sk.page.locator("[data-skeleton-toggle]").isVisible(),
+        false,
+      );
+      await sk.close();
+      for (const [view, name] of [
+        ["document", "plain"],
+        ["theme-artwork", "event"],
+      ]) {
+        const phone = await open({
+          width: 390,
+          height: 844,
+          query: `phone=1&view=${view}&name=${name}&state=readonly&controls=0`,
+        });
+        const notice = phone.page.locator("[data-design-notice=readonly]");
+        await notice.waitFor();
+        assert.match(await notice.innerText(), /larger screen/, view);
+        if (view === "theme-artwork")
+          assert.doesNotMatch(
+            await phone.page.locator("[data-design-area]").innerText(),
+            /Changes here are a draft/,
+          );
+        await phone.close();
+        const wide = await open({
+          query: `view=${view}&name=${name}&state=readonly&controls=0`,
+        });
+        const text = await wide.page
+          .locator("[data-design-notice=readonly]")
+          .innerText();
+        assert.doesNotMatch(text, /larger screen/, `${view} desktop`);
+        await wide.close();
+      }
+    },
+  );
+
+  // DG-328 code review round 1: one object URL per chosen file, and a labelled File field.
+
+  await check(
+    "DG-328 review: a chosen file makes one object URL that the piece keeps, and the File label names the button",
+    async () => {
+      const { page, errors, close } = await open({ query: ART });
+      await page.waitForSelector("[data-surface=artwork-editor]");
+      await page.evaluate(() => {
+        window.__urls = { made: 0, revoked: [] };
+        const make = URL.createObjectURL.bind(URL);
+        const drop = URL.revokeObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          window.__urls.made += 1;
+          return make(blob);
+        };
+        URL.revokeObjectURL = (url) => {
+          window.__urls.revoked.push(url);
+          drop(url);
+        };
+      });
+      await page.getByRole("button", { name: "Add artwork" }).click();
+      const dialog = page.locator("[data-dialog=artwork-piece]");
+      await dialog.waitFor();
+      assert.ok(
+        await dialog
+          .getByRole("button", { name: "File Choose a file" })
+          .count(),
+        "the File label is part of the button's name",
+      );
+      await dialog.getByLabel("Name").fill("Harbour band");
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "band.svg",
+        mimeType: "image/svg+xml",
+        buffer: SVG,
+      });
+      await dialog.getByRole("button", { name: "Add to draft" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.waitForTimeout(200);
+      const urls = await page.evaluate(() => window.__urls);
+      assert.equal(urls.made, 1, "one object URL for one chosen file");
+      assert.deepEqual(urls.revoked, [], "the kept picture is not revoked");
+      const src = await page
+        .locator("[data-artwork=harbour-band] img")
+        .getAttribute("src");
+      assert.match(src, /^blob:/);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
+  await check(
+    "DG-328 shots: the document and artwork editors, light, dark and 390 px, filled and every state",
+    async () => {
+      if (!shots) return;
+      const states = ["filled", ...DG328_STATES];
+      for (const theme of ["light", "dark"]) {
+        for (const [width, height] of [
+          [1280, 820],
+          [390, 844],
+        ]) {
+          const phone = width < 400 ? "&phone=1" : "";
+          const ctx = await open({ width, height, query: `theme=${theme}` });
+          for (const [view, name] of [
+            ["document", "plain"],
+            ["theme-artwork", "event"],
+          ]) {
+            for (const state of states) {
+              await ctx.page.goto(
+                `${harness}?theme=${theme}${phone}&view=${view}&name=${name}&state=${state}&controls=0`,
+              );
+              await ctx.page.waitForSelector("[data-design-bar]");
+              await shot(ctx.page, `dg328-${view}-${state}-${theme}-${width}`);
+            }
+          }
+          if (width < 400) {
+            await ctx.page.goto(
+              `${harness}?theme=${theme}&phone=1&view=document&name=plain&state=filled&controls=0`,
+            );
+            await ctx.page.waitForSelector("[data-document-page]");
+            await ctx.page
+              .locator("[data-document-preview]")
+              .evaluate((node) => node.scrollIntoView({ block: "start" }));
+            await shot(ctx.page, `dg328-document-filled-${theme}-390-page`);
+          }
+          if (width > 400) {
+            await ctx.page.goto(`${harness}?theme=${theme}&${ART}`);
+            await ctx.page.getByRole("button", { name: "Add artwork" }).click();
+            await ctx.page.locator("[data-dialog=artwork-piece]").waitFor();
+            await shot(ctx.page, `dg328-artwork-add-${theme}-${width}`);
+            await ctx.page.keyboard.press("Escape");
+            await ctx.page
+              .getByRole("button", { name: /^Retire/ })
+              .first()
+              .click();
+            await ctx.page.locator("[data-dialog=retire]").waitFor();
+            await shot(ctx.page, `dg328-artwork-retire-${theme}-${width}`);
+            await ctx.page
+              .getByRole("button", { name: "Retire piece" })
+              .click();
+            await shot(ctx.page, `dg328-artwork-retired-${theme}-${width}`);
+          }
+          assert.deepEqual(ctx.errors, []);
+          await ctx.close();
+        }
+      }
+    },
+  );
 } finally {
   await browser.close();
   await server.close();

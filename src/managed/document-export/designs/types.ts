@@ -12,6 +12,7 @@
 import type { ComponentType } from "react";
 import type { DocumentDesignId } from "../../../../server/managed/document-kinds.mjs";
 import type { CoverFields } from "../cover-fields";
+import type { DocumentCoverMark } from "./cover-logo";
 
 export type { DocumentDesignId };
 
@@ -94,6 +95,11 @@ export interface DocumentDesign {
     fields: CoverFields;
     /** The placements the document is laid out with (DG-178: the tenant's layout, if stored). */
     placements: readonly DesignPlacement[];
+    /**
+     * DG-328 G: the published document design's cover logo, its picture and place; absent: the
+     * theme's place and the base lockup, as before.
+     */
+    logo?: DocumentCoverMark;
   }>;
   /** Whether the document gets a contents page after the cover. */
   contents: boolean;
@@ -101,4 +107,6 @@ export interface DocumentDesign {
   running: readonly RunningBox[];
   /** Where the design's artwork goes. */
   placements: readonly DesignPlacement[];
+  /** DG-328 G: the cover logo the published document design gives (`loadDocumentCoverMark`). */
+  logo?: DocumentCoverMark;
 }

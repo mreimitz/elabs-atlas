@@ -1212,6 +1212,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "tag-services.mjs": 2,
     // DG-228 D3 setReviewStories (gates directly with c.authenticate(tx)).
     "template-review-services.mjs": 1,
+    // DG-328 theme artwork upload (gates directly with c.authenticate(tx)).
+    "theme-artwork-services.mjs": 1,
   });
   // DG-309 added two: the release start's marking and the fix notice claim
   // give-back. DG-319 added one: the project tag adoption. DG-339 added

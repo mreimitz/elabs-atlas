@@ -61,6 +61,7 @@ import {
   StoryDesignEditor,
   StoryDesignEditorSkeleton,
 } from "./story-design-editor";
+import { ArtworkDraftEditor } from "./artwork-editor";
 import { ThemeEditor, ThemeEditorSkeleton } from "./theme-editor";
 
 const SURFACES = [
@@ -68,6 +69,7 @@ const SURFACES = [
   "themes",
   "theme",
   "artwork",
+  "theme-artwork",
   "stories",
   "story",
   "documents",
@@ -79,6 +81,8 @@ function readRoute(params: URLSearchParams): DesignRoute {
   const view = params.get("view") ?? "overview";
   const name = params.get("name") ?? "";
   if (view === "theme") return { surface: "theme", name: name || "event" };
+  if (view === "theme-artwork")
+    return { surface: "theme-artwork", name: name || "event" };
   if (view === "story") return { surface: "story", name: name || "corporate" };
   if (view === "document")
     return { surface: "document", name: name || "plain" };
@@ -93,7 +97,12 @@ function routeId(route: DesignRoute): string {
 
 function idRoute(id: string): DesignRoute | null {
   const [surface, name] = id.split(":");
-  if (surface === "theme" || surface === "story" || surface === "document")
+  if (
+    surface === "theme" ||
+    surface === "theme-artwork" ||
+    surface === "story" ||
+    surface === "document"
+  )
     return name ? { surface, name } : null;
   if ((SURFACES as readonly string[]).includes(surface ?? ""))
     return { surface } as DesignRoute;
@@ -103,6 +112,7 @@ function idRoute(id: string): DesignRoute | null {
 const iconClass = "size-4";
 export const EDITORS: readonly DesignRoute["surface"][] = [
   "theme",
+  "theme-artwork",
   "story",
   "document",
 ];
@@ -250,6 +260,8 @@ function Surface({ route }: { route: DesignRoute }) {
       return <ThemeEditor key={route.name} name={route.name} />;
     case "artwork":
       return <ArtworkList />;
+    case "theme-artwork":
+      return <ArtworkDraftEditor key={route.name} name={route.name} />;
     case "stories":
       return <StoryDesignsList />;
     case "story":

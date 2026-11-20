@@ -1,7 +1,10 @@
 // DG-320 (RS-27 concept §3.1, H8): validation of a document design. The schema
 // (document-design-schema.mjs, published as schema/document-design.v1.json) fixes the shape;
 // this module rewrites its diagnostics as plain sentences and checks what a schema cannot: a
-// document zone's rect is in page shares (0 to 1), and a document has no layouts to place on.
+// document zone's rect is in page shares (`w` and `h` 0 to 1; `x` and `y` -1 to 1.5 with the
+// centre -0.5 to 1.5, the positions a DG-178 page layout could hold and the page art draws, so a
+// picture may hang off any page edge), and a document has no layouts to place on.
+import { DOCUMENT_ZONE_OFFSET_MIN } from "./design-zone-schema.mjs";
 import schema from "./document-design-schema.mjs";
 import { createSchemaCheck, isObject } from "./schema-check.mjs";
 import { parseDesignYaml, plainThemeMessage } from "./theme.mjs";
@@ -9,6 +12,13 @@ import { parseDesignYaml, plainThemeMessage } from "./theme.mjs";
 export const DOCUMENT_DESIGN_SCHEMA = schema;
 export const MAX_DOCUMENT_DESIGN_LENGTH = 256 * 1024;
 const MAX_DIAGNOSTICS = 50;
+/** A zone rect's highest `x` or `y`: a picture centred at most 1.5 starts at most there. */
+const MAX_ZONE_OFFSET = 1.5;
+/**
+ * How far past a page edge a zone's centre may sit, in page shares: DG-178 stored a centre from
+ * -0.5 to 1.5, and the page art reads no centre outside it (page-art.ts `position`).
+ */
+const MAX_CENTRE_OUTSIDE = 0.5;
 
 const check = createSchemaCheck(schema, "document-design-schema");
 
@@ -56,8 +66,9 @@ function zoneProblems(zones) {
           `Zone ${name}: a document has no layouts, so a document zone is on cover, chapter or every.`,
         ),
       );
-    for (const side of ["x", "y", "w", "h"])
-      if (zone.rect && zone.rect[side] > 1)
+    if (!zone.rect) continue;
+    for (const side of ["w", "h"])
+      if (zone.rect[side] > 1)
         out.push(
           problem(
             "zone-rect",
@@ -65,6 +76,29 @@ function zoneProblems(zones) {
             `Zone ${name}: a document zone's rect is in page shares from 0 to 1, and ${side} is ${zone.rect[side]}.`,
           ),
         );
+    for (const [side, size] of [
+      ["x", "w"],
+      ["y", "h"],
+    ]) {
+      const start = zone.rect[side];
+      const centre = start + zone.rect[size] / 2;
+      if (start > MAX_ZONE_OFFSET)
+        out.push(
+          problem(
+            "zone-rect",
+            `/zones/${name}/rect/${side}`,
+            `Zone ${name}: a document zone's rect starts at ${DOCUMENT_ZONE_OFFSET_MIN} to ${MAX_ZONE_OFFSET} page shares (a picture may hang off the page), and ${side} is ${start}.`,
+          ),
+        );
+      else if (centre < -MAX_CENTRE_OUTSIDE || centre > 1 + MAX_CENTRE_OUTSIDE)
+        out.push(
+          problem(
+            "zone-rect",
+            `/zones/${name}/rect/${side}`,
+            `Zone ${name}: a document zone's centre is -0.5 to 1.5 page shares, and ${side} plus half of ${size} is ${centre}.`,
+          ),
+        );
+    }
   }
   return out;
 }

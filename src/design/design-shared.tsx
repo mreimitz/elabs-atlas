@@ -104,6 +104,7 @@ export type DesignRoute =
   | { surface: "themes" }
   | { surface: "theme"; name: string }
   | { surface: "artwork" }
+  | { surface: "theme-artwork"; name: string }
   | { surface: "stories" }
   | { surface: "story"; name: string }
   | { surface: "documents" }

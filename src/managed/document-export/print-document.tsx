@@ -62,6 +62,9 @@ import {
   type ExportAudience,
 } from "./cover-fields";
 import { documentDesign, type DocumentDesign } from "./designs";
+import type { DocumentCoverMark } from "./designs/cover-logo";
+import type { DesignPlacement } from "./designs/types";
+import { contentLinks } from "../../spec/theme-resolution.mjs";
 import {
   designOverrides,
   designPlacementsOf,
@@ -215,6 +218,60 @@ async function tenantDefaultDesign(): Promise<string | null> {
 }
 
 /**
+ * DG-328 D1: the art placements of the published document design `name` the document resolves
+ * to (`designs/zones.ts`): pinned to the front matter's `design-version:` when the document
+ * names this design itself, else its highest published version. Null when the tenant holds no
+ * published design of that name or the read fails; the frozen layout or the code family's
+ * placements then draw (`designPlacementsOf`).
+ */
+async function publishedDesignPlacements(
+  name: string,
+  frontMatter: Record<string, unknown> | null,
+): Promise<readonly DesignPlacement[] | null> {
+  try {
+    const [{ managedClient }, { loadPublishedDocumentDesign }] =
+      await Promise.all([import("../store"), import("./designs/zones")]);
+    const link = contentLinks("document", frontMatter).design;
+    const pin = link?.name === name ? link.pin : null;
+    const design = await loadPublishedDocumentDesign(
+      managedClient(),
+      name,
+      pin,
+    );
+    return design?.placements ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * DG-328 G: the cover logo of the published document design `name` the document resolves to (as
+ * `publishedDesignPlacements` reads it; the loader keeps one read for both): the design's own
+ * logo, else its theme's, and the logo zone's place (`designs/zones.ts`,
+ * `loadDocumentCoverMark`). Null when the read fails; the cover then draws as before.
+ */
+async function publishedCoverLogo(
+  name: string,
+  frontMatter: Record<string, unknown> | null,
+): Promise<DocumentCoverMark | null> {
+  try {
+    const [
+      { managedClient },
+      { loadPublishedDocumentDesign, loadDocumentCoverMark },
+    ] = await Promise.all([import("../store"), import("./designs/zones")]);
+    const link = contentLinks("document", frontMatter).design;
+    const pin = link?.name === name ? link.pin : null;
+    const client = managedClient();
+    return await loadDocumentCoverMark(
+      client,
+      await loadPublishedDocumentDesign(client, name, pin),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Draws, settles and lays out the print view on its surface, without opening the dialog. The
  * browser probe uses this; `printDocument` is the export menu's entry point.
  */
@@ -245,7 +302,8 @@ export async function layoutPrintDocument(
     mark: footerMarkOf(exportStyleOf(frontMatter)),
   };
   // DG-166: the front matter's design, else its kind's export style's, else plain. DG-178: with
-  // the tenant's stored layout and pictures (the release's own when they cannot be loaded).
+  // the tenant's pictures (the release's own when they cannot be loaded). DG-328: placed by the
+  // published document design's zones; the frozen DG-178 layout only without one.
   await within(designOverrides.ready(), left(), signal);
   aborted(signal);
   // DG-329: a document that chooses none takes the tenant's default.
@@ -256,9 +314,25 @@ export async function layoutPrintDocument(
   const chosen = documentDesign(
     designOf(frontMatter, tenantDefault?.value ?? null),
   );
+  // DG-328 G: its cover logo is the published version's (read alongside the placements).
+  const logoRead = publishedCoverLogo(chosen.id, frontMatter);
+  // DG-328 D1: its artwork goes where the published version of that design puts it.
+  const published = await within(
+    publishedDesignPlacements(chosen.id, frontMatter),
+    left(),
+    signal,
+  );
+  aborted(signal);
+  const logo = await within(logoRead, left(), signal);
+  aborted(signal);
   const design: DocumentDesign = {
     ...chosen,
-    placements: designPlacementsOf(chosen.id, chosen.placements),
+    ...(logo?.value ? { logo: logo.value } : {}),
+    placements: designPlacementsOf(
+      chosen.id,
+      chosen.placements,
+      published?.value ?? null,
+    ),
   };
 
   const run = String((runs += 1));

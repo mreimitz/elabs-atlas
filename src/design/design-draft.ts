@@ -10,13 +10,23 @@
  *
  * Each editor writes a change into the text as one span splice of its own: the theme editor
  * through `theme-edit.mjs` (step 2), the story design editor through `story-design-text.mjs`
- * (step 3).
+ * (step 3), the document design editor through `document-design-text.mjs` (DG-328).
  */
 import { parse } from "yaml";
 import type { SaveStatus } from "../managed/editing/managed-editing";
-import type { StoryDesignSummary } from "./design-fixtures";
+import type {
+  DocumentDesignSummary,
+  StoryDesignSummary,
+} from "./design-fixtures";
 import type { ThemeLayer } from "./design-model";
-import { humanize, storyModelOf, themeLayerOf } from "./design-source";
+import { documentOverridesOf } from "./document-design-text.mjs";
+import {
+  documentLookOf,
+  documentSettingsOf,
+  humanize,
+  storyModelOf,
+  themeLayerOf,
+} from "./design-source";
 
 /** A draft's text as the page's editing session holds it. */
 export interface DesignDraftSource {
@@ -26,6 +36,12 @@ export interface DesignDraftSource {
   apply: (text: string) => void;
   /** How the page's save stands. */
   status: SaveStatus["kind"];
+  /**
+   * DG-328: the draft's document id, for the requests that belong to this draft (the theme
+   * artwork upload, `POST /api/v1/documents/{documentId}/theme-artwork`). Absent while the page
+   * has not read its document yet, and in the prototype.
+   */
+  documentId?: string;
   /**
    * The editor changes the draft here: the page's Form, for a person who may change it. The
    * editors still draw no editing control on a phone (§6), and say why.
@@ -107,5 +123,40 @@ export function storyDesignOfDraft(
     isDefault: false,
     versions: published?.versions ?? [],
     model: storyModelOf(manifest),
+  };
+}
+
+/**
+ * DG-328: a document design draft as the document design editor draws it: its pages and zones
+ * (`documentLookOf`, as the Design area reads a published one), its overrides and settings, its
+ * name and label (else the published one's, else the page's title). `null` when the text is no
+ * document design (mid-typing, say): the caller keeps what it drew last.
+ */
+export function documentDesignOfDraft(
+  designs: readonly DocumentDesignSummary[],
+  text: string,
+  fallbackLabel: string,
+): DocumentDesignSummary | null {
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = record(parse(text));
+  } catch {
+    return null;
+  }
+  const name = words(manifest.design);
+  if (!name) return null;
+  const published = designs.find((design) => design.name === name);
+  return {
+    name,
+    label:
+      words(manifest.label) ??
+      published?.label ??
+      (fallbackLabel === name ? humanize(name) : fallbackLabel),
+    version: words(manifest.version) ?? published?.version ?? "1.0.0",
+    theme: words(manifest.theme) ?? published?.theme ?? "corporate",
+    isDefault: false,
+    settings: documentSettingsOf(manifest),
+    look: documentLookOf(manifest),
+    overrides: documentOverridesOf(manifest),
   };
 }

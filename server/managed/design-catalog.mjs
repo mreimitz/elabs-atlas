@@ -312,7 +312,7 @@ export function decorationDiagnostics(parsed, slugs = DESIGN_SLUGS) {
       severity: "warning",
       path: "",
       message:
-        "No design piece in the catalog has this name, so nothing is drawn; the catalog's Design shelf lists the pieces.",
+        "No design piece in the catalog has this name, so nothing is drawn; Design › Artwork lists the pieces.",
       range: directive.attributeRanges?.ref?.value ?? directive.headRange,
     });
   }

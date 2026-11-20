@@ -238,15 +238,17 @@ GRANT SELECT, INSERT, UPDATE ON public.starter_deliveries TO atlas_runtime;
 -- Design changes (schema 35): append-only logs of a tenant's design piece
 -- pictures and page design layouts; their triggers refuse UPDATE, DELETE and
 -- TRUNCATE. Writers of one key serialize on a transaction advisory lock,
--- which needs no grant. The backup role has no access yet.
+-- which needs no grant. The backup role reads the pictures of
+-- hosted_design_art (DG-328, 30-backup-role.sql), not the layouts.
 GRANT SELECT, INSERT ON public.hosted_design_art TO atlas_runtime;
 GRANT SELECT, INSERT ON public.hosted_design_layouts TO atlas_runtime;
 
 -- Added and retired design pieces (schema 50): an append-only log of pieces an
 -- administrator added or retired, and the permanent marker of the release's
 -- pieces a tenant was seeded with (inserted once, ON CONFLICT DO NOTHING);
--- their triggers refuse UPDATE, DELETE and TRUNCATE. The backup role has no
--- access yet.
+-- their triggers refuse UPDATE, DELETE and TRUNCATE. The backup role reads
+-- the pictures of hosted_design_pieces (DG-328, 30-backup-role.sql), not the
+-- seeds.
 GRANT SELECT, INSERT ON public.hosted_design_pieces TO atlas_runtime;
 GRANT SELECT, INSERT ON public.hosted_design_seeds TO atlas_runtime;
 
@@ -256,6 +258,20 @@ GRANT SELECT, INSERT ON public.hosted_design_seeds TO atlas_runtime;
 -- that its changes were folded into its default theme; its triggers refuse
 -- UPDATE, DELETE and TRUNCATE. The backup role has no access yet.
 GRANT SELECT, INSERT ON public.design_artwork_folds TO atlas_runtime;
+
+-- Theme artwork (schema 94, DG-328): the bytes of the pictures a theme names
+-- as sha256:<hash>, keyed by tenant and content hash. An upload inserts one
+-- row ON CONFLICT DO NOTHING; its triggers refuse UPDATE, DELETE and
+-- TRUNCATE. The backup role reads every row (30-backup-role.sql): the
+-- nightly backup writes each picture once as theme-artwork/<hash>.<ext>.
+GRANT SELECT, INSERT ON public.theme_artwork TO atlas_runtime;
+
+-- Layout folds (schema 95, DG-328 F): one row per tenant and document design
+-- once the starter run carried its frozen DG-178 layout into the stored
+-- document design (or found nothing to carry); its triggers refuse UPDATE,
+-- DELETE and TRUNCATE. The backup role has no access: the carried positions
+-- are in the document design's revisions, which the backup exports.
+GRANT SELECT, INSERT ON public.design_layout_folds TO atlas_runtime;
 
 -- Document images (schema 28): asset_bytes holds the bytes of an uploaded
 -- image, inserted with its asset_objects row; asset_uploads stages it for

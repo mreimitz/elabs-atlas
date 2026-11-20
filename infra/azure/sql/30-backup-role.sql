@@ -79,6 +79,17 @@ GRANT SELECT (object_key, bytes) ON public.asset_bytes TO atlas_backup;
 -- owner decision 2026-11-02, migration 069): which revision links which
 -- image; the image rows and bytes come through the two grants above.
 GRANT SELECT (revision_id, asset_id) ON public.revision_assets TO atlas_backup;
+-- Theme pictures (DG-328, schema 94, lead decision 2026-11-19: user data a
+-- published theme depends on is never left out): every picture of the
+-- theme artwork store, listed inside the snapshot (hash, type, length) and
+-- fetched afterwards by hash (rows are immutable), written once per hash as
+-- theme-artwork/<hash>.<svg|png>. The frozen DG-178 pictures a folded
+-- default theme names by the same hash (migrations 035 and 050, immutable,
+-- never written since 082) are read the same way, so every hash a restored
+-- theme names has its bytes in the backup.
+GRANT SELECT (tenant_id, content_hash, media_type, image_bytes) ON public.theme_artwork TO atlas_backup;
+GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_design_art TO atlas_backup;
+GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_design_pieces TO atlas_backup;
 -- public.asset_views (schema 41): no access. View rows are per-person
 -- activity that only points at documents and publications; the backup does
 -- not read them.

@@ -54,6 +54,11 @@ export interface DesignData {
    */
   createTheme?: () => void;
   /**
+   * DG-328: the theme whose draft "New draft" on Design › Artwork opens (artwork is edited in a
+   * theme draft). Absent: no such control, as in hosted Atlas until its draft page exists.
+   */
+  artworkDraftTheme?: string;
+  /**
    * Hosted only (DG-326): whether a draft can start in a section. A draft starts from a published
    * version, so a section with nothing published has none, and artwork has no drafts at all: the
    * control is absent rather than a dead end. Absent: everywhere, as in the prototype.
@@ -90,6 +95,7 @@ export const FIXTURE_DESIGN_DATA: DesignData = {
     documents: PEOPLE.dana,
   },
   createDraft: () => {},
+  artworkDraftTheme: "corporate",
 };
 
 const DataContext = createContext<DesignData>(FIXTURE_DESIGN_DATA);

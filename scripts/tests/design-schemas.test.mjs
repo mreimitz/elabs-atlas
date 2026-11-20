@@ -23,7 +23,11 @@ import {
   parseDocumentDesign,
   validateDocumentDesign,
 } from "../../server/managed/document-design.mjs";
-import { ZONE_DEFS } from "../../server/managed/design-zone-schema.mjs";
+import {
+  DOCUMENT_ZONE_ANCHORS,
+  ZONE_ANCHORS,
+  ZONE_DEFS,
+} from "../../server/managed/design-zone-schema.mjs";
 import {
   SCHEMA_KEYWORDS,
   TEMPLATE_SCHEMA,
@@ -220,8 +224,30 @@ test("a document design refuses an unknown family, a stray colour and a page zon
 test("one zone definition is shared by the story and document design schemas", () => {
   for (const name of Object.keys(ZONE_DEFS)) {
     assert.deepEqual(TEMPLATE_SCHEMA.$defs[name], ZONE_DEFS[name], name);
-    assert.deepEqual(DOCUMENT_DESIGN_SCHEMA.$defs[name], ZONE_DEFS[name], name);
+    if (name !== "zone")
+      assert.deepEqual(
+        DOCUMENT_DESIGN_SCHEMA.$defs[name],
+        ZONE_DEFS[name],
+        name,
+      );
   }
+  // DG-328 F (owner decision 2026-11-19, "Keep exact position"): a document zone differs in three
+  // places only, the `behind-next` anchor and a rect whose x and y may be negative; and its art
+  // names any Design piece slug, a digit first included (the theme's `piece-slug`).
+  const documentZone = structuredClone(ZONE_DEFS.zone);
+  documentZone.properties.content.oneOf[0].properties.art.pattern =
+    THEME_SCHEMA.$defs["piece-slug"].pattern;
+  documentZone.properties.anchor = { enum: [...ZONE_ANCHORS, "behind-next"] };
+  documentZone.properties.rect.properties.x = { $ref: "#/$defs/zone-offset" };
+  documentZone.properties.rect.properties.y = { $ref: "#/$defs/zone-offset" };
+  assert.deepEqual(DOCUMENT_DESIGN_SCHEMA.$defs.zone, documentZone);
+  assert.deepEqual(DOCUMENT_DESIGN_SCHEMA.$defs["zone-offset"], {
+    type: "number",
+    minimum: -1,
+    maximum: 1920,
+  });
+  assert.deepEqual(DOCUMENT_ZONE_ANCHORS, [...ZONE_ANCHORS, "behind-next"]);
+  assert.equal("zone-offset" in TEMPLATE_SCHEMA.$defs, false);
   const unplaced = {
     zones: { a: { content: { logo: "primary" }, on: "every" } },
   };
@@ -229,6 +255,88 @@ test("one zone definition is shared by the story and document design schemas", (
   assert.equal(
     validateDocumentDesign({ ...whitepaper, ...unplaced }).length,
     1,
+  );
+});
+
+test("DG-328 F: a document zone may hang off any page edge, as far as a moved DG-178 picture could", () => {
+  const withZones = (zones) => ({ ...structuredClone(whitepaper), zones });
+  const art = (extra) => ({
+    content: { art: "swoosh" },
+    on: "cover",
+    ...extra,
+  });
+  // Widening only: the whitepaper's own zones, and the extremes a frozen layout holds (a centre
+  // of -0.5 or 1.5 at full width), are valid; so is behind-next, with or without a rect.
+  assert.deepEqual(validateDocumentDesign(whitepaper), []);
+  const valid = withZones({
+    left: art({ rect: { x: -0.3, y: 0.1, w: 0.8, h: 0.8 } }),
+    corner: art({ rect: { x: -1, y: -1, w: 1, h: 1 } }),
+    far: art({ rect: { x: 1, y: 1, w: 1, h: 1 } }),
+    behind: art({ anchor: "behind-next", size: 0.5, bleed: true }),
+    moved: art({
+      anchor: "behind-next",
+      rect: { x: 0.425, y: 0.325, w: 0.35, h: 0.35 },
+    }),
+  });
+  assert.deepEqual(validateDocumentDesign(valid), []);
+  assert.equal(ajvDocument(valid), true, JSON.stringify(ajvDocument.errors));
+  // Past the bounds: a start below -1 (the schema), past 1.5, and a centre off the range the
+  // page art draws (-0.5 to 1.5).
+  const refused = (rect) =>
+    validateDocumentDesign(withZones({ a: art({ rect }) })).map((d) => [
+      d.path,
+      d.message,
+    ]);
+  assert.deepEqual(refused({ x: -1.2, y: 0, w: 1, h: 1 }), [
+    ["/zones/a/rect/x", "zones.a.rect.x: Must be at least -1."],
+  ]);
+  assert.deepEqual(refused({ x: 1.6, y: 0, w: 0.2, h: 0.2 }), [
+    [
+      "/zones/a/rect/x",
+      "Zone a: a document zone's rect starts at -1 to 1.5 page shares (a picture may hang off the page), and x is 1.6.",
+    ],
+  ]);
+  assert.deepEqual(refused({ x: 1.2, y: 0, w: 0.8, h: 0.2 }), [
+    [
+      "/zones/a/rect/x",
+      "Zone a: a document zone's centre is -0.5 to 1.5 page shares, and x plus half of w is 1.6.",
+    ],
+  ]);
+  assert.deepEqual(refused({ x: 0, y: -1, w: 0.5, h: 0.5 }), [
+    [
+      "/zones/a/rect/y",
+      "Zone a: a document zone's centre is -0.5 to 1.5 page shares, and y plus half of h is -0.75.",
+    ],
+  ]);
+  // A story design keeps its zones: no behind-next, no negative canvas px.
+  const storyZones = () => ({
+    type: "object",
+    properties: { z: { $ref: "#/$defs/zone" } },
+    $defs: TEMPLATE_SCHEMA.$defs,
+  });
+  const storyZone = ajv.compile(storyZones());
+  assert.equal(
+    storyZone({
+      z: { content: { art: "swoosh" }, on: "cover", anchor: "behind-next" },
+    }),
+    false,
+  );
+  assert.equal(
+    storyZone({
+      z: {
+        content: { art: "swoosh" },
+        on: "cover",
+        rect: { x: -10, y: 0, w: 10, h: 10 },
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    storyZone({
+      z: { content: { art: "swoosh" }, on: "cover", anchor: "top" },
+    }),
+    true,
+    JSON.stringify(storyZone.errors),
   );
 });
 

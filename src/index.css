@@ -1067,10 +1067,11 @@ body {
 }
 
 /*
- * DG-178: the paged view's design edit layer (`src/managed/design-edit-layer.tsx`). In edit mode
- * the pictures a page design placed (`data-rule`, an administrator's) and the document's own
- * decorations (`data-offset`, the author's), band artwork of either kind included, rise over the
- * text so they can be grabbed.
+ * DG-178: the paged view's artwork layer (`src/managed/design-edit-layer.tsx`). In edit mode the
+ * document's own decorations (`data-offset`, the author's) rise over the text so they can be
+ * grabbed. The pictures a page design placed (`data-rule`), band artwork of either kind included,
+ * rise too, but only so a press on one answers that design changes go through Design (DG-328:
+ * they are never moved here).
  */
 .paged-view-sheets[data-design-editing]
   .pagedjs_pagebox
@@ -1091,7 +1092,7 @@ body {
   outline: 1px dashed var(--primary);
   outline-offset: -1px;
 }
-/* The design's own pictures (every document) are told apart by a dotted warning outline. */
+/* The design's own pictures (changed in Design, never here) are told apart by a dotted outline. */
 .paged-view-sheets[data-design-editing]
   .pagedjs_pagebox
   > .atlas-page-art[data-rule],
@@ -1099,6 +1100,7 @@ body {
   [data-print-bleed="band"]
   > .atlas-band-art[data-rule] {
   outline: 2px dotted var(--warning);
+  cursor: not-allowed;
 }
 .paged-view-sheets[data-design-editing]
   .pagedjs_pagebox

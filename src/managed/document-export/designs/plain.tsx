@@ -8,10 +8,17 @@
  */
 import { Fragment } from "react";
 import { COVER_LABELS, type CoverFields } from "../cover-fields";
-import { CoverLogo } from "./cover-logo";
+import { CoverLogo, type DocumentCoverMark } from "./cover-logo";
 import type { DocumentDesign } from "./types";
 
-export function PrintCover({ fields }: { fields: CoverFields }) {
+export function PrintCover({
+  fields,
+  logo,
+}: {
+  fields: CoverFields;
+  /** DG-328 G: the published design's cover logo, its picture and place (`CoverLogo`). */
+  logo?: DocumentCoverMark;
+}) {
   const rows: Array<[string, string]> = [];
   if (fields.customer) rows.push([COVER_LABELS.customer, fields.customer]);
   if (fields.author) rows.push([COVER_LABELS.author, fields.author]);
@@ -23,7 +30,7 @@ export function PrintCover({ fields }: { fields: CoverFields }) {
       className="flex flex-col justify-between gap-12 text-foreground"
     >
       <div className="flex items-center justify-between gap-8">
-        <CoverLogo />
+        <CoverLogo logo={logo?.art} rect={logo?.rect} inverse={logo?.inverse} />
         {fields.logo ? (
           <img
             data-slot="document-print-customer-logo"

@@ -140,6 +140,7 @@ import {
   themeSourcePath,
 } from "./theme-edit.mjs";
 import { sourcePlace } from "./story-design-text.mjs";
+import { ThemeDraftArtwork } from "./artwork-editor";
 import type { SpliceReason, SpliceResult } from "../spec/design-splice.mjs";
 import { editorModeActions } from "../document-editor/editor-mode-store";
 import { ThemePreview, applyThemeVariables } from "./theme-preview";
@@ -562,6 +563,19 @@ export function ThemeEditor({
   };
 
   /**
+   * DG-328: writes a text the artwork editor built (a splice of its own) into the draft, as one
+   * undo step, as `commit` does for a role.
+   */
+  const commitArtworkText = (next: string) => {
+    if (!draftSource || next === textRef.current) return;
+    textHistory.record(null);
+    textHistory.wrote(next);
+    textRef.current = next;
+    drawnRef.current = next;
+    draftSource.apply(next);
+  };
+
+  /**
    * DG-327 (critic round 3): a refusal's "Open in Source" opens the page's Source with the cursor
    * on the refused role's or slot's line, as the story editor's does. Absent without a Source.
    */
@@ -758,15 +772,18 @@ export function ThemeEditor({
     !drafted.layer.logos,
   );
   // DG-327 (critic round 1): View says why its rows hold no field; a phone says so above.
-  const viewNote =
+  // What a reader is told instead of the controls, for the thing `subject` names.
+  const noteFor = (subject: string) =>
     draftSource && !editable && !phone && !readOnly
       ? draftSource.mayEdit
         ? draftSource.inSource
-          ? "Choose Form to change colours here."
-          : "Choose Edit to change colours."
-        : "Only this draft’s editors change colours."
+          ? `Choose Form to change ${subject} here.`
+          : `Choose Edit to change ${subject}.`
+        : `Only this draft’s editors change ${subject}.`
       : null;
-  const typeNote = viewNote?.replace("colours", "fonts and logos") ?? null;
+  const viewNote = noteFor("colours");
+  const typeNote = noteFor("fonts and logos");
+  const artworkNote = noteFor("artwork");
   const draftEditable = editable && Boolean(draftSource);
 
   const roleList = (
@@ -848,6 +865,28 @@ export function ThemeEditor({
             onEdit={editType}
           />
         </section>
+      ) : null}
+      {draftSource && group === "brand" ? (
+        <ThemeDraftArtwork
+          text={draftText ?? ""}
+          target={{
+            text: () => textRef.current,
+            apply: commitArtworkText,
+            documentId: draftSource.documentId,
+          }}
+          editable={draftEditable}
+          note={artworkNote}
+          phone={phone && !readOnly && draftSource.mayEdit}
+          label={theme.label}
+          onOpenSource={
+            draftSource.reveal
+              ? () => {
+                  const at = sourcePlace(textRef.current, ["artwork"]);
+                  draftSource.reveal?.(at ?? { line: 1, col: 1 });
+                }
+              : undefined
+          }
+        />
       ) : null}
     </div>
   );
@@ -1382,7 +1421,7 @@ export function RoleRow({
 }
 
 /** The theme's own colours for a scheme, once each: what the swatch picker offers. */
-function themeSwatches(
+export function themeSwatches(
   themes: readonly ThemeLayer[],
   themeName: string,
   scheme: Scheme,
@@ -1471,6 +1510,7 @@ export function SchemeField({
   onEdit,
   onFieldDone,
   onFieldCancel,
+  quiet = false,
 }: {
   role: RoleDefinition;
   /** DG-327: `both` is one field for light and dark (a draft's page). */
@@ -1488,6 +1528,8 @@ export function SchemeField({
   onEdit: RoleEdit;
   onFieldDone: () => void;
   onFieldCancel?: (group: string) => void;
+  /** One scheme only: the scheme name stays for screen readers and is not drawn. */
+  quiet?: boolean;
 }) {
   // A field that shows no stored colour starts from empty text, not from one scheme's colour.
   const stored = apart ? "" : value;
@@ -1566,7 +1608,10 @@ export function SchemeField({
   return (
     <div className="flex min-w-0 flex-col gap-2" data-scheme-field={scheme}>
       <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={editable ? id : undefined} className="text-caption">
+        <Label
+          htmlFor={editable ? id : undefined}
+          className={quiet ? "sr-only" : "text-caption"}
+        >
           {name}
         </Label>
         {provenance ? (
@@ -1611,7 +1656,13 @@ export function SchemeField({
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            className="w-28 font-mono tabular-nums"
+            // The field fits what it shows (a stored oklch() is longer than a hex), never wider
+            // than its column.
+            style={{
+              // The longer of the stored and the typed text, so it never shrinks under the cursor.
+              width: `min(calc(${Math.min(Math.max(stored.length, shown.length, 9), 40)}ch + 2.25rem), 100%)`,
+            }}
+            className="min-w-28 font-mono tabular-nums"
             data-hex-input={`${role.id}:${scheme}`}
             onFocus={() => {
               setText(stored);
@@ -1649,7 +1700,8 @@ export function SchemeField({
               className="basis-full text-caption text-destructive-text"
               data-hex-error=""
             >
-              Write a colour as # and six hex digits, like {HEX_EXAMPLE}.
+              Write a colour as # and six hex digits, like {HEX_EXAMPLE}, or as
+              an oklch, rgb or hsl value.
             </p>
           ) : (
             contrast

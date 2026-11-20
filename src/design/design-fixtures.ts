@@ -10,6 +10,19 @@ import type {
   ThemeLayer,
   VersionStatus,
 } from "./design-model";
+import type { DocumentOverrides } from "./document-design-model";
+import ART_COVER_A from "./fixture-art/placeholder-cover-a.svg?no-inline";
+import ART_COVER_C from "./fixture-art/placeholder-cover-c.svg?no-inline";
+import ART_COVER_D from "./fixture-art/placeholder-cover-d.svg?no-inline";
+import ART_LOGO from "./fixture-art/placeholder-logo.svg?no-inline";
+import ART_LOGO_INVERSE from "./fixture-art/placeholder-logo-inverse.svg?no-inline";
+
+/**
+ * DG-328: the placeholder pictures are the prototype's (`pnpm dev`, the design harness); a
+ * production build drops them (`import.meta.env.DEV` is false there, so the imports go unused),
+ * and they never ship with hosted Atlas, which draws its own catalog's artwork.
+ */
+const DEV_ART = import.meta.env.DEV;
 
 export interface Person {
   /** A subject id; fixtures use ids no avatar exists for, so PersonAvatar shows initials. */
@@ -523,7 +536,7 @@ export const ARTWORK: readonly ArtworkPiece[] = [
   {
     id: "cover-a",
     label: "Cover, harbour",
-    src: "/icons/design/slide-cover-a.png",
+    src: DEV_ART ? ART_COVER_A : "",
     kind: "Cover",
     usedBy: 12,
     anchor: "right-middle",
@@ -531,7 +544,7 @@ export const ARTWORK: readonly ArtworkPiece[] = [
   {
     id: "cover-c",
     label: "Cover, contour",
-    src: "/icons/design/slide-cover-c.svg",
+    src: DEV_ART ? ART_COVER_C : "",
     kind: "Cover",
     usedBy: 9,
     anchor: "right-middle",
@@ -540,7 +553,7 @@ export const ARTWORK: readonly ArtworkPiece[] = [
   {
     id: "cover-d",
     label: "Cover, arcs",
-    src: "/icons/design/slide-cover-d.svg",
+    src: DEV_ART ? ART_COVER_D : "",
     kind: "Cover",
     usedBy: 4,
     ground: "dark",
@@ -549,7 +562,7 @@ export const ARTWORK: readonly ArtworkPiece[] = [
   {
     id: "logo",
     label: "Logo",
-    src: "/icons/design/slide-logo.svg",
+    src: DEV_ART ? ART_LOGO : "",
     kind: "Logo",
     usedBy: 48,
     anchor: "bottom-left",
@@ -557,7 +570,7 @@ export const ARTWORK: readonly ArtworkPiece[] = [
   {
     id: "logo-inverse",
     label: "Logo on dark",
-    src: "/icons/design/slide-logo-inverse.svg",
+    src: DEV_ART ? ART_LOGO_INVERSE : "",
     kind: "Logo",
     usedBy: 48,
     ground: "dark",
@@ -838,14 +851,19 @@ export interface DocumentDesignSummary {
   /** Documents drawn with it; absent when the source cannot count them (hosted, DG-325). */
   usedBy?: number;
   settings: { label: string; value: string }[];
-  /** The stored design's pages; absent in the prototype, which draws its sample page. */
+  /** The stored design's pages and zones (DG-328: the editor moves them). */
   look?: DocumentLook;
+  /** DG-328: what the design sets over its theme (schema `overrides`); absent: nothing. */
+  overrides?: DocumentOverrides;
 }
 
-/** What a colleague published while a document design's draft was open (the conflict state). */
+/**
+ * What a colleague published while a document design's draft was open (the conflict state), as
+ * the editor's flat settings (`document-design-model.ts`).
+ */
 export const DOCUMENT_CONFLICT_THEIRS: Readonly<Record<string, string>> = {
-  Margins: "18 mm",
-  Footer: "Page number",
+  "colour:brand.accent": "#0B6B3A",
+  "zone:cover-art": "0.4,0,0.6,0.42",
 };
 
 export const DOCUMENT_DESIGNS: readonly DocumentDesignSummary[] = [
@@ -856,6 +874,38 @@ export const DOCUMENT_DESIGNS: readonly DocumentDesignSummary[] = [
     theme: "corporate",
     isDefault: true,
     usedBy: 18,
+    overrides: {
+      colours: { "brand.accent": "#C2410C" },
+      fonts: { body: "Inter" },
+    },
+    look: {
+      family: "plain",
+      contents: true,
+      zones: [
+        {
+          id: "cover-logo",
+          content: "logo",
+          on: "cover",
+          anchor: "top-left",
+          size: 0.2,
+        },
+        {
+          id: "cover-art",
+          content: "art",
+          piece: "cover-c",
+          on: "cover",
+          rect: { x: 0.45, y: 0, w: 0.55, h: 0.4 },
+        },
+        {
+          id: "chapter-art",
+          content: "art",
+          piece: "swoosh",
+          on: "chapter",
+          anchor: "top-right",
+          size: 0.3,
+        },
+      ],
+    },
     settings: [
       { label: "Page", value: "A4, portrait" },
       { label: "Margins", value: "25 mm" },
@@ -871,6 +921,33 @@ export const DOCUMENT_DESIGNS: readonly DocumentDesignSummary[] = [
     theme: "corporate",
     isDefault: false,
     usedBy: 4,
+    look: {
+      family: "whitepaper",
+      contents: true,
+      zones: [
+        {
+          id: "cover-logo",
+          content: "logo",
+          on: "cover",
+          rect: { x: 0.086, y: 0.05, w: 0.2, h: 0.06 },
+        },
+        {
+          id: "cover-art",
+          content: "art",
+          piece: "cover-a",
+          on: "cover",
+          rect: { x: 0, y: 0.55, w: 1, h: 0.45 },
+          bleed: true,
+        },
+        {
+          id: "chapter-art",
+          content: "art",
+          piece: "wash",
+          on: "chapter",
+          rect: { x: 0.7, y: 0, w: 0.3, h: 0.2 },
+        },
+      ],
+    },
     settings: [
       { label: "Page", value: "Letter, portrait" },
       { label: "Margins", value: "22 mm" },
@@ -880,3 +957,6 @@ export const DOCUMENT_DESIGNS: readonly DocumentDesignSummary[] = [
     ],
   },
 ];
+
+/** The accent a prototype draft already holds in the conflict and part-failure states. */
+export const DOCUMENT_DRAFT_ACCENT = "#7C3AED";

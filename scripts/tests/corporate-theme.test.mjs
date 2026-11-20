@@ -289,7 +289,13 @@ test("DG-323: the covers take the theme's logo through CoverLogo, not an organiz
     const source = read(`src/managed/document-export/designs/${family}.tsx`);
     // No logo component but CoverLogo: neither an organization's mark nor BrandLogo.
     assert.doesNotMatch(source, /\b(?!CoverLogo\b)\w*Logo\b/, family);
-    assert.match(source, /<CoverLogo \/>/, family);
+    // DG-328 G: the cover passes the published document design's logo, its place and its role
+    // on to CoverLogo, so documents follow a moved or replaced logo.
+    assert.match(
+      source,
+      /<CoverLogo\s+logo=\{logo\?\.art\}\s+rect=\{logo\?\.rect\}\s+inverse=\{logo\?\.inverse\}\s*\/>/,
+      family,
+    );
     assert.deepEqual(
       (family === "plain" ? PLAIN_DOCUMENT_DESIGN : WHITEPAPER_DOCUMENT_DESIGN)
         .zones["cover-logo"].content,

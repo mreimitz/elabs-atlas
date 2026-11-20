@@ -25272,14 +25272,18 @@ async function documentExportWalk(
     const wide = page
       .locator('[data-slot="diagram-toolbar"]')
       .getByRole("button", { name: "Export", exact: true });
+    // A document's compact menu is "Document options" (DG-158), a diagram's "Diagram options".
+    const compact = page.getByRole("button", {
+      name: /^(Document|Diagram) options$/,
+    });
+    // Right after an export the closing menu still hides the page from the accessibility tree,
+    // so neither control is found yet; wait for one before choosing which bar is shown.
+    await expect(wide.or(compact).first()).toBeVisible({ timeout: 60000 });
     if (await wide.isVisible()) {
       await expect(wide).toBeEnabled({ timeout: 60000 });
       await wide.click();
     } else {
-      // A document's compact menu is "Document options" (DG-158), a diagram's "Diagram options".
-      await page
-        .getByRole("button", { name: /^(Document|Diagram) options$/ })
-        .click();
+      await compact.click();
       const submenu = page.getByRole("menuitem", {
         name: "Export",
         exact: true,
@@ -77205,9 +77209,20 @@ async function designReviewWalk(
   const MINOR = "#123456";
   const MAJOR = "#654321";
   const fixture = (path) => readFileSync(join(root, path), "utf8");
+  // DG-328: a theme save refuses a picture the tenant does not hold (`unknown-art`). The
+  // fixture's artwork names placeholder hashes, so each piece gets a picture of its own, stored
+  // for the tenant below as an upload stores it, and the theme text names its real hash.
+  const artwork = [];
   const themeText = fixture("tests/fixtures/design/corporate.theme.yaml")
     .replace(/^theme: corporate$/m, `theme: ${themeName}`)
-    .replace(/^label: Corporate$/m, `label: ${TITLE.theme}`);
+    .replace(/^label: Corporate$/m, `label: ${TITLE.theme}`)
+    .replace(/^( +image: )sha256:[0-9a-f]{64}$/gm, (_, lead) => {
+      const bytes = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#${String(artwork.length + 1).repeat(6)}"/></svg>`,
+      );
+      artwork.push(bytes);
+      return `${lead}sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+    });
   const paperText = fixture(
     "tests/fixtures/design/whitepaper.document-design.yaml",
   )
@@ -77227,6 +77242,16 @@ async function designReviewWalk(
   const store = createPostgresStore({
     connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
     ssl: false,
+  });
+  await store.transaction(async (tx) => {
+    for (const bytes of artwork)
+      await tx.themeArtwork.put({
+        tenantId: session?.tenantId,
+        mediaType: "image/svg+xml",
+        bytes,
+        actorId: session?.id,
+        requestId: randomUUID(),
+      });
   });
   const seed = (folderId, title, kind, text) =>
     store.transaction(async (tx) => {

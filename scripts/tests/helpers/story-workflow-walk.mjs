@@ -528,8 +528,13 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       }
       if (theme === LIGHT) {
         const routeMap = admin.locator('[data-slot="explore-route-map"]');
+        // DG-361: below md the route list gives way to a segmented chooser (the same choice).
         await opening
-          .locator('[data-explore="route-choice"][data-route="rt-tech"]')
+          .locator(
+            size === "phone"
+              ? '[data-explore="route-segment"][data-route="rt-tech"]'
+              : '[data-explore="route-choice"][data-route="rt-tech"]',
+          )
           .click();
         await opening
           .locator('[data-explore="route"][data-route="rt-tech"]')

@@ -466,6 +466,8 @@ export interface ExploreOpeningProps {
   readonly picture?: ScenePicture;
   /** DG-360: present in Edit; the page then changes the story in place. */
   readonly edit?: StoryPageEdit;
+  /** Once the scene film (its cards) is on the page, a frame after the opening mounts. */
+  onFilmShown?(): void;
 }
 
 const NO_SCENES: ReadonlySet<SceneKey> = new Set();
@@ -618,10 +620,15 @@ export function ExploreOpening({
   onDetour,
   picture,
   edit,
+  onFilmShown,
 }: ExploreOpeningProps) {
   const [localTab, setLocalTab] = useState<OpeningTab>("routes");
   const wide = useWideLayout();
   const filmReady = useAfterFirstFrame();
+  useEffect(() => {
+    if (filmReady) onFilmShown?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the film first shows
+  }, [filmReady]);
   const current = tab ?? localTab;
   const main =
     model.routes.find((route) => route.isDefault) ?? model.routes[0] ?? null;

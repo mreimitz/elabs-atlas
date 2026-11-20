@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-19T15:10:11Z"
+timestamp: "2026-11-20T10:07:38Z"
 status: "active"
 ---
 
@@ -189,7 +189,7 @@ authoring items, in dependency order:
 | 4 | [DG-324](../DG-324-diagrams-illustrations-read-theme/item.md), [DG-325](../DG-325-design-area-screens/item.md) | Diagrams and illustrations read their theme; Design area readable |
 | 5 | [DG-326](../DG-326-design-review-impact/item.md), [DG-329](../DG-329-design-picker-defaults/item.md) | Reviewed versions with impact report; authors pick designs |
 | 6 | [DG-327](../completed/DG-327-theme-story-design-editor/item.md) | Theme and story design editor (after DG-225) |
-| 7 | [DG-328](../DG-328-document-design-artwork-editor/item.md) | Document design and artwork editor; DG-178 retired |
+| 7 | [DG-328](../completed/DG-328-document-design-artwork-editor/item.md) | Document design and artwork editor; DG-178 retired |
 
 No Design UI item (DG-325 to DG-329) starts building before DG-322 is approved. None of these items
 holds the next release.

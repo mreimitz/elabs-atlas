@@ -11,6 +11,7 @@
 * **The editor states the contents page (E2e)**: The document design editor shows a read-only "Contents page On/Off" fact in its Family section, with "Set in Source" as its second line (E2f). A control to change it in a draft is a follow-up for DG-335's design tools or a later editor item.
 * **The cover sample draws the logo as it prints (E2f, E2g; design critic FIX rounds 1 and 2)**: The editor's and the published design page's cover sample draw the brand lockup at its printed size in paper ink where a logo zone has no picture; the dashed stand-in remains only for a picture that fails to load. In the editor the unplaced logo's frame hugs the lockup, and every zone frame's label sits outside the frame on one line, inside the page, so it never covers its piece. The loading skeleton gained the Contents row's placeholder (the phone layout check had caught the shift). The Artwork intro now covers document designs.
 * **Follow-ups**: The review screen's whole-file diff for a one-line change is DG-362. The Design overview's cards draw the pack lockup, not the design's own logo override. Inherited artwork is still not listed in a theme draft (known limitation below). Critic notes, not release-holding: the reader's refusal in red error text, "Cover art ·" wrapping in the narrow Source column, the "Draft started" toast over the Page art row, and no check yet covers a right-half or below-frame zone label.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 4 milestone(s) ticked. (task board waived)
 
 ## 2026-11-19
 

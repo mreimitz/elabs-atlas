@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Visual editor II: document design settings and artwork"
 description: "Design owners change a document design's family, colours, fonts, logo and art positions, and add, replace or retire artwork, all into a draft that reaches documents only after approval."
 tags: ["roadmap", "DG-328"]
-timestamp: "2026-11-19T16:10:00Z"
-status: "active"
+timestamp: "2026-11-20T10:07:38Z"
+status: "done"
 depends_on: ["DG-323", "DG-327", "DG-322"]
 effort: "M (3 days)"
-priority: "P1"
 mcp: "follow-up DG-335"
+priority: "P1"
 ---
 
 # Visual editor II: document design settings and artwork
@@ -23,10 +23,10 @@ H8 and H2: document designs get their settings now under review, and DG-178's op
 
 ## Milestones
 
-- [ ] Document design settings and art positions in the Pages view
-- [ ] Artwork add, replace and retire into the theme draft
-- [ ] DG-178 retired with its note
-- [ ] Screenshot set, design-critic PASS, reuse and accessibility checks; documentDesignEditorWalk
+- [x] Document design settings and art positions in the Pages view
+- [x] Artwork add, replace and retire into the theme draft
+- [x] DG-178 retired with its note
+- [x] Screenshot set, design-critic PASS, reuse and accessibility checks; documentDesignEditorWalk
 
 ## Linked research
 
@@ -34,7 +34,7 @@ H8 and H2: document designs get their settings now under review, and DG-178's op
 
 ## Concept
 
-[RS-27 design home concept](../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
+[RS-27 design home concept](../../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
 
 ## Scope
 

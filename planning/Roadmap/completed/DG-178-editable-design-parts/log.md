@@ -1,5 +1,9 @@
 # Editable document design parts Update Log
 
+## 2026-11-20
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 1 milestone(s) ticked. (task board waived)
+
 ## 2026-10-26
 
 * **Scope**: owner decision 2026-10-26: page design editing and adding pictures follow in a later release; not release-holding. Page design editing means fonts, colours, headers and footers; adding pictures means adding a new picture to a design. This item stays active for them.

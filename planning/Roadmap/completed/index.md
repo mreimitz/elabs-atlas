@@ -84,6 +84,7 @@
 * [Illustration diagram kind, isometric projection](DG-175-illustration-kind-isometric/) - Browse illustration diagram kind, isometric projection.
 * [Chart editor: brand-ui charts from a spec, edited in a modal](DG-176-chart-editor-modal/) - Browse chart editor: brand-ui charts from a spec, edited in a modal.
 * [One settings window for every document reference](DG-177-reference-settings-window/) - Browse one settings window for every document reference.
+* [Editable document design parts](DG-178-editable-design-parts/) - Browse editable document design parts.
 * [Interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode](DG-18-interactive-layer/) - Browse interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode.
 * [Documents sections in Public and Personal](DG-180-documents-sections/) - Browse documents sections in public and personal.
 * [Publish a whole folder to Public](DG-181-publish-folder-to-public/) - Browse publish a whole folder to public.
@@ -209,6 +210,7 @@
 * [Design area high-fidelity prototype](DG-322-design-area-prototype/) - Browse design area high-fidelity prototype.
 * [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
 * [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
+* [Visual editor II: document design settings and artwork](DG-328-document-design-artwork-editor/) - Browse visual editor ii: document design settings and artwork.
 * [MCP parity workflow](DG-330-mcp-parity-workflow/) - Browse mcp parity workflow.
 * [MCP finding and reference resolution](DG-331-mcp-find-and-references/) - Browse mcp finding and reference resolution.
 * [MCP call cost and refusal codes](DG-332-mcp-call-cost-and-refusals/) - Browse mcp call cost and refusal codes.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-19T15:10:11Z"
+timestamp: "2026-11-20T10:07:46Z"
 status: "current"
 ---
 
@@ -87,6 +87,20 @@ Completed 2026-10-18. Roadmap item: [DG-173](/Roadmap/completed/DG-173-illustrat
 - `src/illustration/inline`
 - `scripts/tests/illustration-runtime.test.mjs`
 - `scripts/tests/illustration-story-parts.test.mjs`
+
+### DG-178 — Editable document design parts
+
+Completed 2026-11-20. Roadmap item: [DG-178](/Roadmap/completed/DG-178-editable-design-parts/item.md).
+
+**Shipped:** Its last open check, page design editing and adding a picture to a design, shipped through DG-328 (commit 14032b2): document design colours, fonts, logos and page art positions, and theme artwork add, replace and retire, all into a draft that reaches documents only after review approval.
+
+**Planned vs delivered:** Owner decision H2 (RS-27, 2026-11-07) replaced DG-178's live-edit design changes with draft-and-review editing; its change tables are frozen since DG-323 (migration 082) and its page moves were carried into stored document designs by DG-328.
+
+**Known gaps:** Header and footer editing is not part of the document design editor; it stays later work.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-18 — Interactive layer
 
@@ -294,6 +308,20 @@ Completed 2026-11-11. Roadmap item: [DG-327](/Roadmap/completed/DG-327-theme-sto
 - `src/design/`
 - `src/spec/design-splice.mjs`
 - `src/story-editor/rect-layer.tsx`
+
+### DG-328 — Visual editor II: document design settings and artwork
+
+Completed 2026-11-20. Roadmap item: [DG-328](/Roadmap/completed/DG-328-document-design-artwork-editor/item.md).
+
+**Shipped:** Design edits document designs and theme artwork under review (commit 14032b2): the document design editor (family, colours and fonts with live repaint at p95 18.1 ms, cover and inverse logos, page art zones moved by drag or arrow keys with Escape and Reset position, a read-only contents page fact, undo, Form/Source parity in light, dark and 390 px phone, every state); the theme artwork editor (add, replace, retire and undo-retire pieces in a theme draft); retired pieces flag the documents naming them; earlier DG-178 page moves carried exactly into stored document designs; documents follow a moved or replaced logo in the paged view and PDF; drafts made from shipped designs drop the build header; the cover sample draws the brand lockup as it prints. Every deliverable reviewer PASS; final design critic PASS 9/9/9/9 on 81c242a; pnpm gate exit 0, walk six steps 195/195, eight DB suites exit 0.
+
+**Planned vs delivered:** DG-323 was retired into this item (owner 2026-11-19); DG-178's live-edit page design editing is delivered under review instead of live (owner decision H2).
+
+**Known gaps:** Owner look approval of the result and the owner's confirmation of the corporate theme 1.0.0 values and DG-323 parity shots move to DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-360 — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover
 

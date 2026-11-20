@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-19T15:10:11Z"
+timestamp: "2026-11-20T10:07:47Z"
 status: "active"
 ---
 
@@ -48,7 +48,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-156-approved-copy-reference-switch](DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `planned`
-* [DG-178-editable-design-parts](DG-178-editable-design-parts/item.md) — Editable document design parts · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
@@ -86,7 +85,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
 * [DG-325-design-area-screens](DG-325-design-area-screens/item.md) — Design area: navigation, overview and read screens · `active`
 * [DG-326-design-review-impact](DG-326-design-review-impact/item.md) — Drafts, review and impact report for themes and designs · `active`
-* [DG-328-document-design-artwork-editor](DG-328-document-design-artwork-editor/item.md) — Visual editor II: document design settings and artwork · `planned`
 * [DG-329-design-picker-defaults](DG-329-design-picker-defaults/item.md) — Design and theme picker, defaults, Properties › Design · `active`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-333-mcp-served-guidance](DG-333-mcp-served-guidance/item.md) — MCP served guidance and skill · `active`
@@ -101,6 +99,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
+* [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -199,6 +198,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-175-illustration-kind-isometric](completed/DG-175-illustration-kind-isometric/item.md) — Illustration diagram kind, isometric projection · `done`
 * [DG-176-chart-editor-modal](completed/DG-176-chart-editor-modal/item.md) — Chart editor: brand-ui charts from a spec, edited in a modal · `done`
 * [DG-177-reference-settings-window](completed/DG-177-reference-settings-window/item.md) — One settings window for every document reference · `done`
+* [DG-178-editable-design-parts](completed/DG-178-editable-design-parts/item.md) — Editable document design parts · `done`
 * [DG-18-interactive-layer](completed/DG-18-interactive-layer/item.md) — Interactive layer: hover details, zone collapse from the canvas, step-through of numbered flows, presentation mode · `done`
 * [DG-180-documents-sections](completed/DG-180-documents-sections/item.md) — Documents sections in Public and Personal · `done`
 * [DG-181-publish-folder-to-public](completed/DG-181-publish-folder-to-public/item.md) — Publish a whole folder to Public · `done`
@@ -324,6 +324,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-322-design-area-prototype](completed/DG-322-design-area-prototype/item.md) — Design area high-fidelity prototype · `done`
 * [DG-323-migrate-to-themes](completed/DG-323-migrate-to-themes/item.md) — Migrate the template, artwork and document designs onto the corporate theme · `done`
 * [DG-327-theme-story-design-editor](completed/DG-327-theme-story-design-editor/item.md) — Visual editor I: theme editor and story design master and layouts · `done`
+* [DG-328-document-design-artwork-editor](completed/DG-328-document-design-artwork-editor/item.md) — Visual editor II: document design settings and artwork · `done`
 * [DG-330-mcp-parity-workflow](completed/DG-330-mcp-parity-workflow/item.md) — MCP parity workflow · `done`
 * [DG-331-mcp-find-and-references](completed/DG-331-mcp-find-and-references/item.md) — MCP finding and reference resolution · `done`
 * [DG-332-mcp-call-cost-and-refusals](completed/DG-332-mcp-call-cost-and-refusals/item.md) — MCP call cost and refusal codes · `done`

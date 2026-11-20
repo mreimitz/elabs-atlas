@@ -18,7 +18,6 @@
 * [Switch references to the approved Public copy](DG-156-approved-copy-reference-switch/) - Browse switch references to the approved public copy.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Document block assets: folder, deep links and MCP](DG-165-document-block-assets-folder/) - Browse document block assets: folder, deep links and mcp.
-* [Editable document design parts](DG-178-editable-design-parts/) - Browse editable document design parts.
 * [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
@@ -56,7 +55,6 @@
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
 * [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
 * [Drafts, review and impact report for themes and designs](DG-326-design-review-impact/) - Browse drafts, review and impact report for themes and designs.
-* [Visual editor II: document design settings and artwork](DG-328-document-design-artwork-editor/) - Browse visual editor ii: document design settings and artwork.
 * [Design and theme picker, defaults, Properties › Design](DG-329-design-picker-defaults/) - Browse design and theme picker, defaults, properties › design.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
 * [MCP served guidance and skill](DG-333-mcp-served-guidance/) - Browse mcp served guidance and skill.
@@ -71,6 +69,7 @@
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
+* [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.

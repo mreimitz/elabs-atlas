@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Editable document design parts"
 description: "The brand artwork that document templates use (streaks, data lines, swooshes, backgrounds) shows in the hosted Catalog, Explorer and sidebar, and admins can add, replace, remove, move and retire pieces; a change goes live at once in every document using that design. Documents, the Pages view, the PDF and published views draw the current version."
 tags: ["roadmap", "DG-178"]
-timestamp: "2026-11-11T09:22:26Z"
-status: "active"
+timestamp: "2026-11-20T10:07:46Z"
+status: "done"
 mcp: "follow-up DG-335"
 ---
 
@@ -35,7 +35,7 @@ Owner report 2026-10-19: the design primitives used in templates cannot be seen 
 - [x] In Edit, an admin removes a picture from a design and moves one to another place on its pages; every document using the design follows at once.
 - [x] Documents, the Pages view, the PDF, published views and the MCP catalog tools read the current pieces; a document naming a retired piece draws nothing and is flagged.
 - [x] Hosted browser walk checks cover listing, an admin editing a piece, and a document drawing the edited piece.
-- [ ] Page design editing (fonts, colours, headers, footers) and adding a new picture to a design: later release, owner decision 2026-10-26, not release-holding.
+- [x] Page design editing (fonts, colours, headers, footers) and adding a new picture to a design: later release, owner decision 2026-10-26, not release-holding.
 
 ## Log
 

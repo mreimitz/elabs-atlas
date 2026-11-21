@@ -1,0 +1,15 @@
+{
+  "description": "Duplicating a scene the story lacks.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateScene",
+      "id": "s-nope"
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-scene",
+  "messageIncludes": [
+    "s-nope"
+  ]
+}

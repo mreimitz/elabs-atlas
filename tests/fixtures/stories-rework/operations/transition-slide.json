@@ -1,0 +1,20 @@
+{
+  "description": "A slide scene's transition is its header key; the same bytes setSlideHeader writes.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setTransition",
+      "target": {
+        "scene": "s-value"
+      },
+      "transition": "zoom"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/transition-slide.after.md",
+  "previews": [
+    "Slide s-value: header transition=zoom."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

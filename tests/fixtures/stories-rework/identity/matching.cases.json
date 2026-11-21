@@ -1,0 +1,349 @@
+{
+  "description": "Pairing the elements of the scene left (from) with the scene entered (to). Rules in order: 1 same id; 2 same role (title, subtitle); 3 same region kind and identical normalized text, in document order; 4 same embed kind and reference. Each element pairs at most once; the rest is unmatched. An element is {key, id?, role?, kind, text?, ref?, inside?}: key only names it in this file, inside is the key of its nearest matched-capable ancestor.",
+  "cases": [
+    {
+      "name": "same id pairs, whatever moved",
+      "from": [
+        {
+          "key": "a",
+          "id": "b-engine",
+          "kind": "box"
+        }
+      ],
+      "to": [
+        {
+          "key": "x",
+          "id": "b-engine",
+          "kind": "box"
+        }
+      ],
+      "pairs": [
+        [
+          "a",
+          "x",
+          "id"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "id pairs across kinds",
+      "from": [
+        {
+          "key": "a",
+          "id": "b-engine",
+          "kind": "box"
+        }
+      ],
+      "to": [
+        {
+          "key": "x",
+          "id": "b-engine",
+          "kind": "card"
+        }
+      ],
+      "pairs": [
+        [
+          "a",
+          "x",
+          "id"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "titles pair by role even when the words changed",
+      "from": [
+        {
+          "key": "t",
+          "role": "title",
+          "kind": "heading",
+          "text": "Before"
+        }
+      ],
+      "to": [
+        {
+          "key": "u",
+          "role": "title",
+          "kind": "heading",
+          "text": "After"
+        }
+      ],
+      "pairs": [
+        [
+          "t",
+          "u",
+          "role"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "identical paragraph pairs by text",
+      "from": [
+        {
+          "key": "p",
+          "kind": "paragraph",
+          "text": "One model that  every app reads"
+        }
+      ],
+      "to": [
+        {
+          "key": "q",
+          "kind": "paragraph",
+          "text": "One model that every app reads"
+        }
+      ],
+      "pairs": [
+        [
+          "p",
+          "q",
+          "text"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "changed paragraph does not pair",
+      "from": [
+        {
+          "key": "p",
+          "kind": "paragraph",
+          "text": "One model"
+        }
+      ],
+      "to": [
+        {
+          "key": "q",
+          "kind": "paragraph",
+          "text": "Two models"
+        }
+      ],
+      "pairs": [],
+      "enter": [
+        "q"
+      ],
+      "leave": [
+        "p"
+      ]
+    },
+    {
+      "name": "same text of another kind does not pair",
+      "from": [
+        {
+          "key": "p",
+          "kind": "paragraph",
+          "text": "Sources"
+        }
+      ],
+      "to": [
+        {
+          "key": "q",
+          "kind": "list",
+          "text": "Sources"
+        }
+      ],
+      "pairs": [],
+      "enter": [
+        "q"
+      ],
+      "leave": [
+        "p"
+      ]
+    },
+    {
+      "name": "equal texts pair in document order",
+      "from": [
+        {
+          "key": "p1",
+          "kind": "paragraph",
+          "text": "Same"
+        },
+        {
+          "key": "p2",
+          "kind": "paragraph",
+          "text": "Same"
+        }
+      ],
+      "to": [
+        {
+          "key": "q1",
+          "kind": "paragraph",
+          "text": "Same"
+        }
+      ],
+      "pairs": [
+        [
+          "p1",
+          "q1",
+          "text"
+        ]
+      ],
+      "enter": [],
+      "leave": [
+        "p2"
+      ]
+    },
+    {
+      "name": "id wins over text",
+      "from": [
+        {
+          "key": "a",
+          "id": "p-aaa",
+          "kind": "card",
+          "text": "Sources"
+        },
+        {
+          "key": "b",
+          "kind": "paragraph",
+          "text": "Sources"
+        }
+      ],
+      "to": [
+        {
+          "key": "x",
+          "id": "p-aaa",
+          "kind": "card",
+          "text": "Changed"
+        },
+        {
+          "key": "y",
+          "kind": "paragraph",
+          "text": "Sources"
+        }
+      ],
+      "pairs": [
+        [
+          "a",
+          "x",
+          "id"
+        ],
+        [
+          "b",
+          "y",
+          "text"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "embeds without a shared id pair by kind and reference",
+      "from": [
+        {
+          "key": "e",
+          "id": "e-one",
+          "kind": "diagram",
+          "ref": "ws/fixture-til-layers"
+        }
+      ],
+      "to": [
+        {
+          "key": "f",
+          "id": "e-two",
+          "kind": "diagram",
+          "ref": "ws/fixture-til-layers"
+        }
+      ],
+      "pairs": [
+        [
+          "e",
+          "f",
+          "ref"
+        ]
+      ],
+      "enter": [],
+      "leave": []
+    },
+    {
+      "name": "a new element enters, a removed one leaves",
+      "from": [
+        {
+          "key": "a",
+          "id": "b-sources",
+          "kind": "box"
+        },
+        {
+          "key": "b",
+          "id": "b-old",
+          "kind": "box"
+        }
+      ],
+      "to": [
+        {
+          "key": "x",
+          "id": "b-sources",
+          "kind": "box"
+        },
+        {
+          "key": "y",
+          "id": "b-new",
+          "kind": "box"
+        }
+      ],
+      "pairs": [
+        [
+          "a",
+          "x",
+          "id"
+        ]
+      ],
+      "enter": [
+        "y"
+      ],
+      "leave": [
+        "b"
+      ]
+    },
+    {
+      "name": "a matched child of a matched parent keeps its pair and moves with the parent",
+      "from": [
+        {
+          "key": "a",
+          "id": "b-engine",
+          "kind": "box"
+        },
+        {
+          "key": "c",
+          "id": "p-aab",
+          "kind": "card",
+          "inside": "a"
+        }
+      ],
+      "to": [
+        {
+          "key": "x",
+          "id": "b-engine",
+          "kind": "box"
+        },
+        {
+          "key": "z",
+          "id": "p-aab",
+          "kind": "card",
+          "inside": "x"
+        }
+      ],
+      "pairs": [
+        [
+          "a",
+          "x",
+          "id"
+        ],
+        [
+          "c",
+          "z",
+          "id"
+        ]
+      ],
+      "geometry": [
+        "x"
+      ],
+      "enter": [],
+      "leave": []
+    }
+  ]
+}

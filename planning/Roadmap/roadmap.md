@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-20T10:07:47Z"
+timestamp: "2026-11-21T10:46:37Z"
 status: "active"
 ---
 
@@ -100,6 +100,15 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `planned`
+* [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `planned`
+* [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `planned`
+* [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `planned`
+* [DG-366-element-identity](DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `planned`
+* [DG-367-motion-one-stage](DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `planned`
+* [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `planned`
+* [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
+* [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `planned`
+* [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -415,6 +424,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-29-hosted-mcp-review](../Research/RS-29-hosted-mcp-review/topic.md) — Hosted MCP review and parity workflow · `active`
 * [RS-30-open-source-split](../Research/RS-30-open-source-split/topic.md) — Open-source split: neutral core and organization pack · `active`
 * [RS-31-outside-pages-that-refuse-embedding](../Research/RS-31-outside-pages-that-refuse-embedding/topic.md) — Showing outside websites that refuse to be embedded · `active`
+* [RS-32-stories-rework](../Research/RS-32-stories-rework/topic.md) — Stories rework: story page, one player, slide editor, object model and motion · `active`
 
 ## Documentation
 

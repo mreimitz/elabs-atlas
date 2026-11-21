@@ -1,0 +1,19 @@
+{
+  "description": "Make a stop optional on one route.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneVisibility",
+      "id": "s-value",
+      "route": "rt-exec",
+      "state": "optional"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/visibility-optional.after.md",
+  "previews": [
+    "Scene s-value is optional on Executive walkthrough."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

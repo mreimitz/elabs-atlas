@@ -1,0 +1,19 @@
+{
+  "description": "A link to a scene the story lacks.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "linkElement",
+      "slideId": "s-overview",
+      "elementId": "b-engine",
+      "target": {
+        "scene": "s-nope"
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-scene",
+  "messageIncludes": [
+    "s-nope"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "description": "A step that is no step, range or list.",
+  "before": "tests/fixtures/stories-rework/identity/ids-primitives.after.md",
+  "operations": [
+    {
+      "op": "setBuild",
+      "slideId": "s-value",
+      "elementId": "p-aae",
+      "set": {
+        "reveal": "0-"
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "reveal"
+  ]
+}

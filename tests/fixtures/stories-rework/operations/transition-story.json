@@ -1,0 +1,18 @@
+{
+  "description": "The story default; the same bytes setFrontmatter writes.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setTransition",
+      "target": "story",
+      "transition": "slide"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/transition-story.after.md",
+  "previews": [
+    "Front matter: defaults set."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

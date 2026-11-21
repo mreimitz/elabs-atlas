@@ -1,0 +1,22 @@
+{
+  "description": "A connection's own transition: a new last key of the connection.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setTransition",
+      "target": {
+        "connection": "cn-query"
+      },
+      "transition": "zoom"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/transition-connection.after.md",
+  "previews": [
+    "Connection cn-query: transition zoom."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "error L-001  L33: Connection cn-query: unknown key transition."
+  ]
+}

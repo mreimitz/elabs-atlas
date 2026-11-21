@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Playing a scene</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #2b323d;
+          }
+          a:hover {
+            color: #000000;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          display: flex;
+          height: 100vh;
+          min-height: 720px;
+          background: #fafbfc;
+          color: #2b323d;
+          font-family:
+            system-ui,
+            -apple-system,
+            &quot;Segoe UI&quot;,
+            Roboto,
+            sans-serif;
+          font-size: 14px;
+          line-height: 20px;
+        "
+      >
+        <nav
+          aria-label="Workspace"
+          style="
+            flex: 0 0 48px;
+            background: #252b37;
+            color: #c9d0d9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 12px 0;
+          "
+        >
+          <div
+            style="
+              width: 24px;
+              height: 24px;
+              border-radius: 4px;
+              background: #d1e15c;
+              margin-bottom: 10px;
+            "
+          ></div>
+          <button
+            type="button"
+            aria-label="Home"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <path
+                d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"
+              ></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Search"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Personal"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: #343c4b;
+              color: #ffffff;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <path
+                d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"
+              ></path>
+            </svg>
+          </button>
+        </nav>
+
+        <div
+          style="
+            flex: 1 1 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+          "
+        >
+          <div
+            style="
+              flex: 0 0 36px;
+              display: flex;
+              align-items: flex-end;
+              gap: 2px;
+              padding: 0 12px;
+              background: #f1f3f5;
+              border-bottom: 1px solid #d8dbdf;
+            "
+          >
+            <div
+              style="
+                height: 30px;
+                padding: 0 12px;
+                display: flex;
+                align-items: center;
+                font-size: 13px;
+                color: #646b75;
+              "
+            >
+              Home
+            </div>
+            <div
+              style="
+                height: 30px;
+                padding: 0 12px;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                font-weight: 600;
+                background: #ffffff;
+                border: 1px solid #d8dbdf;
+                border-bottom: 0;
+                border-radius: 4px 4px 0 0;
+                margin-bottom: -1px;
+              "
+            >
+              Data platform pitch
+            </div>
+          </div>
+
+          <header
+            style="
+              flex: 0 0 48px;
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              justify-content: space-between;
+              gap: 16px;
+              padding: 0 20px 0 12px;
+              background: #ffffff;
+              border-bottom: 1px solid #d8dbdf;
+            "
+          >
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                min-width: 0;
+              "
+            >
+              <a
+                href="Main.dc.html"
+                style="
+                  height: 32px;
+                  padding: 0 10px;
+                  display: flex;
+                  align-items: center;
+                  gap: 6px;
+                  border-radius: 4px;
+                  font-size: 13px;
+                  font-weight: 600;
+                  text-decoration: none;
+                "
+                ><svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                  style="
+                    stroke-width: 2;
+                    stroke-linecap: round;
+                    stroke-linejoin: round;
+                  "
+                >
+                  <path d="M19 12H5M11 6l-6 6 6 6"></path></svg
+                >Story</a
+              >
+              <span
+                style="width: 1px; height: 20px; background: #d8dbdf"
+              ></span>
+              <span style="font-size: 14px; font-weight: 600"
+                >Platform overview</span
+              >
+              <span style="font-size: 13px; color: #646b75"
+                >Executive walkthrough · 2 of 6</span
+              >
+              <span
+                style="
+                  font-size: 12px;
+                  line-height: 16px;
+                  font-weight: 500;
+                  padding: 1px 6px;
+                  border-radius: 2px;
+                  background: #f1f3f5;
+                  color: #4a515c;
+                "
+                >Draft</span
+              >
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px">
+              <button
+                type="button"
+                style="
+                  height: 32px;
+                  padding: 0 12px;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  border: 1px solid #8b929c;
+                  background: #ffffff;
+                  color: #2b323d;
+                  border-radius: 4px;
+                  font: inherit;
+                  font-size: 13px;
+                  font-weight: 600;
+                  cursor: pointer;
+                "
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                  style="
+                    stroke-width: 1.75;
+                    stroke-linecap: round;
+                    stroke-linejoin: round;
+                  "
+                >
+                  <path
+                    d="M3 4h18M4 4v11h16V4M12 15v4M8 21l4-2 4 2"
+                  ></path></svg
+                >Presenter view<span
+                  style="
+                    font:
+                      500 11px/14px ui-monospace,
+                      Menlo,
+                      monospace;
+                    color: #646b75;
+                    border: 1px solid #d8dbdf;
+                    border-radius: 2px;
+                    padding: 0 4px;
+                  "
+                  >S</span
+                >
+              </button>
+              <button
+                type="button"
+                style="
+                  height: 32px;
+                  padding: 0 12px;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  border: 0;
+                  background: transparent;
+                  color: #2b323d;
+                  border-radius: 4px;
+                  font: inherit;
+                  font-size: 13px;
+                  font-weight: 600;
+                  cursor: pointer;
+                "
+              >
+                Edit this slide<span
+                  style="
+                    font:
+                      500 11px/14px ui-monospace,
+                      Menlo,
+                      monospace;
+                    color: #646b75;
+                    border: 1px solid #d8dbdf;
+                    border-radius: 2px;
+                    padding: 0 4px;
+                  "
+                  >E</span
+                >
+              </button>
+              <button
+                type="button"
+                aria-label="More actions: full screen, export, share"
+                style="
+                  width: 32px;
+                  height: 32px;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  border: 0;
+                  background: transparent;
+                  color: #2b323d;
+                  border-radius: 4px;
+                  cursor: pointer;
+                "
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="5" cy="12" r="1.6"></circle>
+                  <circle cx="12" cy="12" r="1.6"></circle>
+                  <circle cx="19" cy="12" r="1.6"></circle>
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <main
+            style="
+              flex: 1 1 0;
+              min-height: 0;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              padding: 24px;
+              box-sizing: border-box;
+              background: #0f1114;
+            "
+          >
+            <div
+              style="
+                height: 100%;
+                max-width: 100%;
+                aspect-ratio: 16 / 9;
+                box-sizing: border-box;
+                background: #15181d;
+                padding: 5% 6%;
+                display: flex;
+                flex-direction: column;
+                gap: 28px;
+              "
+            >
+              <div style="display: flex; justify-content: flex-end; gap: 8px">
+                <div
+                  style="width: 72px; height: 4px; background: #d1e15c"
+                ></div>
+                <div
+                  style="width: 40px; height: 4px; background: #6fa3d8"
+                ></div>
+                <div
+                  style="width: 24px; height: 4px; background: #8fa3b8"
+                ></div>
+              </div>
+              <div
+                style="
+                  font-size: 44px;
+                  line-height: 52px;
+                  font-weight: 600;
+                  color: #ffffff;
+                "
+              >
+                Platform overview
+              </div>
+              <div
+                style="
+                  font-size: 22px;
+                  line-height: 32px;
+                  color: #c9d0d9;
+                  max-width: 34ch;
+                "
+              >
+                Sources feed one engine; the engine serves every app.
+              </div>
+              <div
+                style="
+                  margin-top: auto;
+                  align-self: flex-end;
+                  font-size: 13px;
+                  color: #8fa3b8;
+                "
+              >
+                2
+              </div>
+            </div>
+          </main>
+
+          <footer
+            style="
+              flex: 0 0 56px;
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              justify-content: space-between;
+              gap: 16px;
+              padding: 0 20px;
+              background: #ffffff;
+              border-top: 1px solid #d8dbdf;
+            "
+          >
+            <a
+              href="Main.dc.html"
+              style="
+                height: 36px;
+                padding: 0 12px;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                border-radius: 4px;
+                font-size: 13px;
+                font-weight: 600;
+                text-decoration: none;
+              "
+              ><svg
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                aria-hidden="true"
+                style="
+                  stroke-width: 2;
+                  stroke-linecap: round;
+                  stroke-linejoin: round;
+                "
+              >
+                <path d="m15 6-6 6 6 6"></path></svg
+              >Opening</a
+            >
+            <div
+              role="img"
+              aria-label="Scene 2 of 6 on this route"
+              style="display: flex; align-items: center; gap: 0"
+            >
+              <span
+                style="
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 9999px;
+                  background: #2b323d;
+                "
+              ></span>
+              <span
+                style="width: 56px; height: 2px; background: #2b323d"
+              ></span>
+              <span
+                style="
+                  width: 16px;
+                  height: 16px;
+                  border-radius: 9999px;
+                  box-sizing: border-box;
+                  border: 2px solid #2b323d;
+                  background: #d1e15c;
+                "
+              ></span>
+              <span
+                style="width: 56px; height: 2px; background: #c3c8ce"
+              ></span>
+              <span
+                style="
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 9999px;
+                  box-sizing: border-box;
+                  border: 2px solid #8b929c;
+                  background: #ffffff;
+                "
+              ></span>
+              <span
+                style="width: 56px; height: 2px; background: #c3c8ce"
+              ></span>
+              <span
+                style="
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 9999px;
+                  box-sizing: border-box;
+                  border: 2px solid #8b929c;
+                  background: #ffffff;
+                "
+              ></span>
+              <span
+                style="width: 56px; height: 2px; background: #c3c8ce"
+              ></span>
+              <span
+                style="
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 9999px;
+                  box-sizing: border-box;
+                  border: 2px solid #8b929c;
+                  background: #ffffff;
+                "
+              ></span>
+              <span
+                style="width: 56px; height: 2px; background: #c3c8ce"
+              ></span>
+              <span
+                style="
+                  width: 10px;
+                  height: 10px;
+                  border-radius: 9999px;
+                  box-sizing: border-box;
+                  border: 2px solid #8b929c;
+                  background: #ffffff;
+                "
+              ></span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px">
+              <button
+                type="button"
+                style="
+                  height: 36px;
+                  padding: 0 12px;
+                  display: flex;
+                  align-items: center;
+                  gap: 6px;
+                  border: 1px dashed #646b75;
+                  background: #ffffff;
+                  color: #2b323d;
+                  border-radius: 9999px;
+                  font: inherit;
+                  font-size: 13px;
+                  cursor: pointer;
+                "
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                  style="
+                    stroke-width: 1.75;
+                    stroke-linecap: round;
+                    stroke-linejoin: round;
+                  "
+                >
+                  <path d="M5 5v7a3 3 0 0 0 3 3h11M15 11l4 4-4 4"></path></svg
+                >Architecture in detail
+              </button>
+              <button
+                type="button"
+                style="
+                  height: 36px;
+                  padding: 0 16px;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  border: 0;
+                  background: #d1e15c;
+                  color: #23222b;
+                  border-radius: 4px;
+                  font: inherit;
+                  font-weight: 600;
+                  cursor: pointer;
+                "
+              >
+                Business value<svg
+                  viewBox="0 0 24 24"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                  style="
+                    stroke-width: 2;
+                    stroke-linecap: round;
+                    stroke-linejoin: round;
+                  "
+                >
+                  <path d="m9 6 6 6-6 6"></path>
+                </svg>
+              </button>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":900}}'
+    >
+      class Component extends DCLogic {
+      renderVals() {
+      return {};
+      }
+      }
+    </script>
+  </body>
+</html>

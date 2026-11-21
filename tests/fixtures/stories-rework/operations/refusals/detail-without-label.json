@@ -1,0 +1,22 @@
+{
+  "description": "An explore connection needs a label.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "addDetailScene",
+      "from": "s-overview",
+      "scene": {
+        "kind": "slide",
+        "id": "s-detail",
+        "layout": "title-content",
+        "title": "Detail"
+      },
+      "label": ""
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "label"
+  ]
+}

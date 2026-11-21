@@ -1,0 +1,17 @@
+{
+  "description": "auto-animate belongs to slides.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateScene",
+      "id": "sc-arch",
+      "newId": "sc-arch-2",
+      "autoAnimate": true
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "auto-animate"
+  ]
+}

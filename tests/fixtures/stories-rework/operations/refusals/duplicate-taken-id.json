@@ -1,0 +1,16 @@
+{
+  "description": "A new id the story already has.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateScene",
+      "id": "s-overview",
+      "newId": "s-value"
+    }
+  ],
+  "index": 0,
+  "reason": "duplicate-id",
+  "messageIncludes": [
+    "s-value"
+  ]
+}

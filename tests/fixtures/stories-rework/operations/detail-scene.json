@@ -1,0 +1,27 @@
+{
+  "description": "Add a detail scene under a scene: a new slide after its parent in the text, on no route, reached by a labelled explore connection.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "addDetailScene",
+      "from": "s-overview",
+      "scene": {
+        "kind": "slide",
+        "id": "s-detail",
+        "layout": "title-content",
+        "title": "Architecture in detail"
+      },
+      "label": "Architecture in detail",
+      "connectionId": "cn-detail"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/detail-scene.after.md",
+  "previews": [
+    "New detail scene s-detail from s-overview, labelled \"Architecture in detail\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id",
+  "todayDiagnostics": [
+    "warn L-003 s-detail L74: Region content of layout title-content is required."
+  ]
+}

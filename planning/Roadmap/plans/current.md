@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-20T10:07:38Z"
+timestamp: "2026-11-21T11:50:00Z"
 status: "active"
 ---
 
@@ -216,3 +216,7 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## External authoring package and focused skills (2026-11-01)
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
+
+## Stories rework (2026-11-21)
+
+[RS-32 rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md): the story page, one player, the slide editor, element identity, motion, builds, auto-animate, links and autoplay as DG-363 to DG-371, each bound to an RS-32 contract with fixtures. Delivery order: DG-363 and DG-366 first (in parallel), DG-365, DG-364 after the owner confirms the one-player decision, DG-367, DG-368, DG-369, DG-370, DG-371 last. DG-363 takes over what is open of DG-361, DG-365 the open milestones of DG-225; neither old item is changed by this entry.

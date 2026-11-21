@@ -1,0 +1,19 @@
+{
+  "description": "Only http and https addresses.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "linkElement",
+      "slideId": "s-overview",
+      "elementId": "b-engine",
+      "target": {
+        "url": "javascript:alert(1)"
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "address"
+  ]
+}

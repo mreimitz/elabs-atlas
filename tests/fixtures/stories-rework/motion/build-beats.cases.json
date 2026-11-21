@@ -1,0 +1,109 @@
+{
+  "description": "What one element shows at each beat. states: gone (takes no space), hidden (keeps its space), enter:<effect>, shown, exit:<effect>. Beat 0 is the scene as opened. The default enter effect is appear, the default exit effect is disappear.",
+  "cases": [
+    {
+      "build": {},
+      "beats": 3,
+      "states": [
+        "shown",
+        "shown",
+        "shown"
+      ]
+    },
+    {
+      "build": {
+        "reveal": "1-"
+      },
+      "beats": 3,
+      "states": [
+        "hidden",
+        "enter:appear",
+        "shown"
+      ]
+    },
+    {
+      "build": {
+        "reveal": "1-",
+        "animate": "slide-up"
+      },
+      "beats": 3,
+      "states": [
+        "hidden",
+        "enter:slide-up",
+        "shown"
+      ]
+    },
+    {
+      "build": {
+        "reveal": "2-"
+      },
+      "beats": 3,
+      "states": [
+        "hidden",
+        "hidden",
+        "enter:appear"
+      ]
+    },
+    {
+      "build": {
+        "reveal": "1-2"
+      },
+      "beats": 4,
+      "states": [
+        "hidden",
+        "enter:appear",
+        "shown",
+        "exit:disappear"
+      ]
+    },
+    {
+      "build": {
+        "reveal": "1-2",
+        "exit": "shrink"
+      },
+      "beats": 4,
+      "states": [
+        "hidden",
+        "enter:appear",
+        "shown",
+        "exit:shrink"
+      ]
+    },
+    {
+      "build": {
+        "only": "1-2",
+        "animate": "grow",
+        "exit": "shrink"
+      },
+      "beats": 4,
+      "states": [
+        "gone",
+        "enter:grow",
+        "shown",
+        "exit:shrink"
+      ]
+    },
+    {
+      "build": {
+        "only": "1,3"
+      },
+      "beats": 4,
+      "states": [
+        "gone",
+        "enter:appear",
+        "exit:disappear",
+        "enter:appear"
+      ]
+    },
+    {
+      "build": {
+        "exit": "disappear",
+        "reveal": "0-1"
+      },
+      "beats": 3,
+      "refused": "L-009",
+      "note": "0 is no step; an element that is there at the start and leaves writes only=… or reveal=… from 1."
+    }
+  ],
+  "going_back": "Stepping back one beat plays nothing: the element takes its state at that beat at once."
+}

@@ -1,0 +1,19 @@
+{
+  "description": "Duplicate a box. The copy follows its source with one blank line between, takes a new id and sits 2 per cent right and down (kept inside its region).",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateBlock",
+      "slideId": "s-overview",
+      "blockId": "b-engine",
+      "id": "b-engine-2"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duplicate-block.after.md",
+  "previews": [
+    "Slide s-overview: box b-engine duplicated as b-engine-2."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id",
+  "todayDiagnostics": []
+}

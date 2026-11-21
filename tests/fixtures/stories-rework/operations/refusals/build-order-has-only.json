@@ -1,0 +1,24 @@
+{
+  "description": "Build order cannot reorder an element that also leaves; set it with setBuild.",
+  "before": "tests/fixtures/stories-rework/motion/build-attributes.md",
+  "operations": [
+    {
+      "op": "setBuildOrder",
+      "slideId": "s-overview",
+      "order": [
+        [
+          "b-engine"
+        ],
+        [
+          "b-sources"
+        ]
+      ]
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "b-engine",
+    "only"
+  ]
+}

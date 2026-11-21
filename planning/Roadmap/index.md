@@ -70,6 +70,15 @@
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
+* [Story page: one storyline strip, a route picker and a scene inspector](DG-363-story-page-storyline-strip/) - Browse story page: one storyline strip, a route picker and a scene inspector.
+* [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
+* [Slide editor shell: filmstrip, insert, placeholders, one undo](DG-365-slide-editor-shell/) - Browse slide editor shell: filmstrip, insert, placeholders, one undo.
+* [Element identity: ids on primitives, pairing and duplicate operations](DG-366-element-identity/) - Browse element identity: ids on primitives, pairing and duplicate operations.
+* [Motion in the player: one stage, transitions for every scene kind](DG-367-motion-one-stage/) - Browse motion in the player: one stage, transitions for every scene kind.
+* [Builds: build mode, beat scrubber, exit effects and timing](DG-368-builds-ui/) - Browse builds: build mode, beat scrubber, exit effects and timing.
+* [Auto-animate: morph paired elements between scenes](DG-369-auto-animate-morph/) - Browse auto-animate: morph paired elements between scenes.
+* [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.
+* [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.

@@ -1,0 +1,25 @@
+{
+  "description": "Give the elements of a slide their build order: the first group enters at step 1, the second at step 2. An element left out loses its open reveal.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setBuildOrder",
+      "slideId": "s-overview",
+      "order": [
+        [
+          "b-sources"
+        ],
+        [
+          "b-engine"
+        ]
+      ]
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/build-order.after.md",
+  "previews": [
+    "Slide s-overview: build order set, 2 steps."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

@@ -1,0 +1,9 @@
+# The motion block of a Story design under the RS-32 motion contract. transitions and
+# animations are today's keys; exits, speeds, easings and meaning are new and optional.
+motion:
+  transitions: [none, fade, slide, zoom]
+  animations: [appear, slide-up, grow]
+  exits: [disappear, slide-down, shrink]
+  speeds: { fast: 200, base: 400, slow: 700 }
+  easings: [standard, enter, exit]
+  meaning: { continue: slide, explore: zoom, goto: fade }

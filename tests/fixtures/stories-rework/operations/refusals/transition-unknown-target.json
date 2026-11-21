@@ -1,0 +1,18 @@
+{
+  "description": "A transition on a connection the story lacks.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setTransition",
+      "target": {
+        "connection": "cn-nope"
+      },
+      "transition": "zoom"
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-connection",
+  "messageIncludes": [
+    "cn-nope"
+  ]
+}

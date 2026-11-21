@@ -1,0 +1,22 @@
+{
+  "description": "A native scene's transition: an envelope key after the scene's entry keys and before its explanation.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setTransition",
+      "target": {
+        "scene": "sc-arch"
+      },
+      "transition": "fade"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/transition-scene.after.md",
+  "previews": [
+    "Scene sc-arch: transition fade."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "error L-001  L13: Scene sc-arch: unknown key transition."
+  ]
+}

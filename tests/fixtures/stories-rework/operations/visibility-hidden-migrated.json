@@ -1,0 +1,23 @@
+{
+  "description": "Off every route, on a slide that still carries the retired hidden flag: the stops go and the flag is removed from the header.",
+  "before": "tests/fixtures/stories-rework/motion/hidden-retired.md",
+  "operations": [
+    {
+      "op": "setSceneVisibility",
+      "id": "s-security",
+      "route": "*",
+      "state": "off"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/visibility-hidden-migrated.after.md",
+  "previews": [
+    "Scene s-security is off every route; hidden removed."
+  ],
+  "newStoryDiagnostics": [
+    "L-405"
+  ],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "warn L-405 s-security L80: Scene s-security is on no route and no connection from a route leads to it."
+  ]
+}

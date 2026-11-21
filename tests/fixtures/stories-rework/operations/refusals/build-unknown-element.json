@@ -1,0 +1,19 @@
+{
+  "description": "A build on an element the slide lacks.",
+  "before": "tests/fixtures/stories-rework/identity/ids-primitives.after.md",
+  "operations": [
+    {
+      "op": "setBuild",
+      "slideId": "s-value",
+      "elementId": "p-zzz",
+      "set": {
+        "reveal": "1-"
+      }
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-id",
+  "messageIncludes": [
+    "p-zzz"
+  ]
+}

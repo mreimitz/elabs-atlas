@@ -1,0 +1,23 @@
+{
+  "description": "Link an element to a web address.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "linkElement",
+      "slideId": "s-overview",
+      "elementId": "b-sources",
+      "target": {
+        "url": "https://example.invalid/sources"
+      }
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/link-website.after.md",
+  "previews": [
+    "Slide s-overview: element b-sources links to https://example.invalid/sources."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "error L-006 s-overview L53: :::box has no attribute link."
+  ]
+}

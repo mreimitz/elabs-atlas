@@ -1,0 +1,23 @@
+{
+  "description": "Link an element to a scene: a link attribute naming the scene id. Activating it in the player is a go-to.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "linkElement",
+      "slideId": "s-overview",
+      "elementId": "b-engine",
+      "target": {
+        "scene": "sc-arch"
+      }
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/link-scene.after.md",
+  "previews": [
+    "Slide s-overview: element b-engine links to scene sc-arch."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "error L-006 s-overview L59: :::box has no attribute link."
+  ]
+}

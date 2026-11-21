@@ -1,0 +1,53 @@
+{
+  "description": "The build keys exit, speed, delay and easing on any directive with an id. Names come from the design's motion block (motion.design.yaml); delay is a whole number of tenths of a second, 0 to 30.",
+  "design": "tests/fixtures/stories-rework/motion/motion.design.yaml",
+  "accepted": {
+    "source": "tests/fixtures/stories-rework/motion/build-attributes.md",
+    "diagnostics": [],
+    "todayDiagnostics": [
+      "error L-006 s-overview L59: :::box has no attribute exit.",
+      "error L-006 s-value L76: :::card has no attribute speed.",
+      "error L-006 s-value L76: :::card has no attribute delay.",
+      "error L-006 s-value L76: :::card has no attribute easing."
+    ]
+  },
+  "refused": {
+    "source": "tests/fixtures/stories-rework/motion/build-attributes-refused.md",
+    "diagnostics": [
+      {
+        "severity": "error",
+        "code": "L-007",
+        "slide": "s-value",
+        "element": "p-aad",
+        "message": "Exit effect explode is not in the template's list."
+      },
+      {
+        "severity": "error",
+        "code": "L-007",
+        "slide": "s-value",
+        "element": "p-aae",
+        "message": "Speed warp is not in the template's list."
+      },
+      {
+        "severity": "error",
+        "code": "L-009",
+        "slide": "s-value",
+        "element": "p-aae",
+        "message": "delay=\"31\" is not a whole number from 0 to 30."
+      },
+      {
+        "severity": "warn",
+        "code": "L-009",
+        "slide": "s-overview",
+        "element": "b-engine",
+        "message": "exit=shrink has no effect: the element never leaves (give it only= or a closed reveal=)."
+      }
+    ],
+    "todayDiagnostics": [
+      "error L-006 s-overview L59: :::box has no attribute exit.",
+      "error L-006 s-value L73: :::card has no attribute exit.",
+      "error L-006 s-value L76: :::card has no attribute speed.",
+      "error L-006 s-value L76: :::card has no attribute delay."
+    ]
+  }
+}

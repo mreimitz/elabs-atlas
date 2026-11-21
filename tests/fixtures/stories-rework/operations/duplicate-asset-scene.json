@@ -1,0 +1,22 @@
+{
+  "description": "Duplicate a diagram scene. The copy's entry follows its source's; its beats take new ids (given here, generated otherwise); connections are not copied.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateScene",
+      "id": "sc-arch",
+      "newId": "sc-arch-2",
+      "ids": {
+        "bt-src": "bt-src-2",
+        "bt-eng": "bt-eng-2"
+      }
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duplicate-asset-scene.after.md",
+  "previews": [
+    "Scene sc-arch duplicated as sc-arch-2 on 1 route."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id",
+  "todayDiagnostics": []
+}

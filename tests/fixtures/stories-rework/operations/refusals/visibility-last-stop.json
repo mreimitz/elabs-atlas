@@ -1,0 +1,17 @@
+{
+  "description": "A route keeps its last stop.",
+  "before": "tests/fixtures/stories-rework/operations/refusals/one-stop-route.md",
+  "operations": [
+    {
+      "op": "setSceneVisibility",
+      "id": "s-open",
+      "route": "rt-one",
+      "state": "off"
+    }
+  ],
+  "index": 0,
+  "reason": "last-stop",
+  "messageIncludes": [
+    "rt-one"
+  ]
+}

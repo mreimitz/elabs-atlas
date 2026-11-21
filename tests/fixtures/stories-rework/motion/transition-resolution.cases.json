@@ -1,0 +1,219 @@
+{
+  "description": "Which transition and direction a scene change plays. Order: 1 the connection's transition; 2 the entered scene's own transition; 3 the story default; 4 the design's transition for the navigation meaning; 5 the design's stage transition; 6 fade. back and return play the transition that led into the scene being left, reversed. auto replaces the result when the entered scene (or, going back, the scene being left) has auto-animate and at least one pair matches. Reduced motion always gives none.",
+  "designs": {
+    "plain": {
+      "stage": {
+        "transition": "fade"
+      }
+    },
+    "meaning": {
+      "stage": {
+        "transition": "fade"
+      },
+      "motion": {
+        "meaning": {
+          "continue": "slide",
+          "explore": "zoom",
+          "goto": "fade"
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "nothing set anywhere",
+      "design": null,
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "fade",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "the stage default",
+      "design": "plain",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "fade",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "meaning beats the stage default",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "slide",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "explore zooms in",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "explore",
+      "expect": {
+        "transition": "zoom",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "return plays the explore transition backwards",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "return",
+      "entered": {
+        "transition": "zoom"
+      },
+      "expect": {
+        "transition": "zoom",
+        "direction": "back"
+      }
+    },
+    {
+      "name": "back plays the continue transition backwards",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "back",
+      "entered": {
+        "transition": "slide"
+      },
+      "expect": {
+        "transition": "slide",
+        "direction": "back"
+      }
+    },
+    {
+      "name": "the story default beats the design",
+      "design": "meaning",
+      "story": "fade",
+      "scene": null,
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "fade",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "the scene beats the story default",
+      "design": "meaning",
+      "story": "fade",
+      "scene": "zoom",
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "zoom",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "the connection beats the scene",
+      "design": "meaning",
+      "story": "fade",
+      "scene": "zoom",
+      "connection": "none",
+      "nav": "continue",
+      "expect": {
+        "transition": "none",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "a route step with no connection uses the scene",
+      "design": "plain",
+      "story": null,
+      "scene": "slide",
+      "connection": null,
+      "nav": "continue",
+      "expect": {
+        "transition": "slide",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "goto by meaning",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "goto",
+      "expect": {
+        "transition": "fade",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "auto-animate with a pair",
+      "design": "meaning",
+      "story": null,
+      "scene": "zoom",
+      "connection": null,
+      "nav": "continue",
+      "autoAnimate": true,
+      "pairs": 2,
+      "expect": {
+        "transition": "auto",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "auto-animate without a pair falls back",
+      "design": "meaning",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "continue",
+      "autoAnimate": true,
+      "pairs": 0,
+      "expect": {
+        "transition": "slide",
+        "direction": "forward"
+      }
+    },
+    {
+      "name": "auto-animate backwards",
+      "design": "plain",
+      "story": null,
+      "scene": null,
+      "connection": null,
+      "nav": "back",
+      "entered": {
+        "transition": "auto"
+      },
+      "pairs": 2,
+      "expect": {
+        "transition": "auto",
+        "direction": "back"
+      }
+    },
+    {
+      "name": "reduced motion",
+      "design": "meaning",
+      "story": null,
+      "scene": "zoom",
+      "connection": "slide",
+      "nav": "continue",
+      "reducedMotion": true,
+      "expect": {
+        "transition": "none",
+        "direction": "forward"
+      }
+    }
+  ]
+}

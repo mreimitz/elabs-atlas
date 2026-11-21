@@ -1,0 +1,41 @@
+{
+  "description": "The save-time id pass also gives every primitive directive (any container or leaf directive that is not a box, an embed, slot, notes, internal, guidance or incremental) a generated {#p-…} id. Only those lines change; a second run adds nothing.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "randomIds": [
+    "aaa",
+    "aab",
+    "aac",
+    "aad",
+    "aae"
+  ],
+  "after": "tests/fixtures/stories-rework/identity/ids-primitives.after.md",
+  "added": [
+    {
+      "kind": "primitive",
+      "id": "p-aaa",
+      "line": 54
+    },
+    {
+      "kind": "primitive",
+      "id": "p-aab",
+      "line": 60
+    },
+    {
+      "kind": "primitive",
+      "id": "p-aac",
+      "line": 72
+    },
+    {
+      "kind": "primitive",
+      "id": "p-aad",
+      "line": 73
+    },
+    {
+      "kind": "primitive",
+      "id": "p-aae",
+      "line": 76
+    }
+  ],
+  "secondRunAdded": [],
+  "todayDiagnostics": []
+}

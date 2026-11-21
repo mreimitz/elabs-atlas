@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RS-32 spike: one stage, pairing and morph</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #0f1114;
+      }
+      #stage {
+        position: relative;
+        width: 960px;
+        height: 540px;
+        margin: 24px auto;
+        overflow: hidden;
+        background: #15181d;
+        color: #fff;
+      }
+      .scene {
+        position: absolute;
+        inset: 0;
+        padding: 40px 56px;
+        box-sizing: border-box;
+      }
+      h1 {
+        margin: 0 0 24px;
+        font-size: 36px;
+        font-weight: 600;
+      }
+      .box {
+        position: absolute;
+        box-sizing: border-box;
+        border: 1px solid #5b6472;
+        border-radius: 4px;
+        padding: 14px 16px;
+        font-size: 16px;
+        line-height: 22px;
+      }
+      .box strong {
+        display: block;
+        margin-bottom: 6px;
+      }
+      p {
+        position: absolute;
+        left: 56px;
+        bottom: 32px;
+        margin: 0;
+        font-size: 15px;
+        color: #c9d0d9;
+      }
+      .bar {
+        text-align: center;
+      }
+      button {
+        margin: 0 4px;
+        padding: 6px 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div class="bar">
+      <button data-go="b:auto:forward">Continue (auto-animate)</button>
+      <button data-go="a:auto:back">Back</button>
+      <button data-go="c:zoom:forward">Explore (zoom in)</button>
+      <button data-go="b:zoom:back">Return (zoom out)</button>
+      <button data-go="c:slide:forward">Continue (slide)</button>
+    </div>
+    <template id="scene-a">
+      <section class="scene" data-scene="a">
+        <h1 data-role="title">One platform, from source to answer</h1>
+        <div
+          class="box"
+          data-id="b-sources"
+          style="left: 56px; top: 130px; width: 260px; height: 200px"
+        >
+          <strong>Sources</strong>Every system of record, loaded once
+        </div>
+        <div
+          class="box"
+          data-id="b-engine"
+          style="left: 352px; top: 130px; width: 260px; height: 200px"
+        >
+          <strong>Engine</strong>One model that every app reads
+        </div>
+        <p data-block="paragraph">Name the three parts before the detail.</p>
+      </section>
+    </template>
+    <template id="scene-b">
+      <section class="scene" data-scene="b">
+        <h1 data-role="title">One platform, from source to answer</h1>
+        <div
+          class="box"
+          data-id="b-sources"
+          style="left: 56px; top: 130px; width: 180px; height: 120px"
+        >
+          <strong>Sources</strong>Every system of record, loaded once
+        </div>
+        <div
+          class="box"
+          data-id="b-engine"
+          data-speed="slow"
+          data-delay="1"
+          style="
+            left: 280px;
+            top: 110px;
+            width: 400px;
+            height: 300px;
+            background: #d1e15c;
+            color: #23222b;
+            border-color: #d1e15c;
+            font-size: 20px;
+          "
+        >
+          <strong>Engine</strong>One model that every app reads
+        </div>
+        <div
+          class="box"
+          data-id="b-apps"
+          style="left: 720px; top: 130px; width: 180px; height: 120px"
+        >
+          <strong>Apps</strong>Every app asks the same model
+        </div>
+        <p data-block="paragraph">Name the three parts before the detail.</p>
+      </section>
+    </template>
+    <template id="scene-c">
+      <section
+        class="scene"
+        data-scene="c"
+        style="background: #f4f5f6; color: #2b323d"
+      >
+        <h1 data-role="title">Architecture</h1>
+        <div
+          class="box"
+          data-ref="ws/fixture-til-layers"
+          data-embed="diagram"
+          style="
+            left: 56px;
+            top: 130px;
+            width: 848px;
+            height: 340px;
+            border-color: #8b929c;
+          "
+        >
+          Diagram scene
+        </div>
+      </section>
+    </template>
+    <script type="module">
+      import { createStage, pairElements } from "./morph.js";
+      const host = document.getElementById("stage");
+      const stage = createStage(host);
+      const scene = (name) =>
+        document
+          .getElementById(`scene-${name}`)
+          .content.firstElementChild.cloneNode(true);
+      stage.go(scene("a"));
+      window.spike = { stage, scene, pairElements, host };
+      for (const button of document.querySelectorAll("[data-go]"))
+        button.addEventListener("click", () => {
+          const [name, transition, direction] = button.dataset.go.split(":");
+          stage.go(scene(name), { transition, direction });
+        });
+    </script>
+  </body>
+</html>

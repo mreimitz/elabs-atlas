@@ -1,0 +1,20 @@
+{
+  "description": "Put a scene on a route at a position (the end when no position is given).",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneVisibility",
+      "id": "s-security",
+      "route": "rt-exec",
+      "state": "stop",
+      "at": 3
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/visibility-stop.after.md",
+  "previews": [
+    "Scene s-security is a stop of Executive walkthrough."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

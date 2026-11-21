@@ -1,0 +1,1499 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Story page, reading</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #2b323d;
+          }
+          a:hover {
+            color: #000000;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          display: flex;
+          height: 100vh;
+          min-height: 720px;
+          background: #fafbfc;
+          color: #2b323d;
+          font-family:
+            system-ui,
+            -apple-system,
+            &quot;Segoe UI&quot;,
+            Roboto,
+            sans-serif;
+          font-size: 14px;
+          line-height: 20px;
+        "
+      >
+        <nav
+          aria-label="Workspace"
+          style="
+            flex: 0 0 48px;
+            background: #252b37;
+            color: #c9d0d9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 12px 0;
+          "
+        >
+          <div
+            style="
+              width: 24px;
+              height: 24px;
+              border-radius: 4px;
+              background: #d1e15c;
+              margin-bottom: 10px;
+            "
+          ></div>
+          <button
+            type="button"
+            aria-label="Home"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <path
+                d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"
+              ></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Search"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Personal"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: #343c4b;
+              color: #ffffff;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <path
+                d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"
+              ></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Shared with me"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <circle cx="9" cy="8" r="3.5"></circle>
+              <path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path>
+              <path
+                d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.5a6.5 6.5 0 0 1 3.5 5.5"
+              ></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="Public"
+            style="
+              width: 32px;
+              height: 32px;
+              border: 0;
+              background: transparent;
+              color: inherit;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              border-radius: 4px;
+              cursor: pointer;
+            "
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+              style="
+                stroke-width: 1.75;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+              "
+            >
+              <circle cx="12" cy="12" r="9"></circle>
+              <path
+                d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"
+              ></path>
+            </svg>
+          </button>
+        </nav>
+
+        <div
+          style="
+            flex: 1 1 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+          "
+        >
+          <div
+            style="
+              flex: 0 0 36px;
+              display: flex;
+              align-items: flex-end;
+              gap: 2px;
+              padding: 0 12px;
+              background: #f1f3f5;
+              border-bottom: 1px solid #d8dbdf;
+            "
+          >
+            <div
+              style="
+                height: 30px;
+                padding: 0 12px;
+                display: flex;
+                align-items: center;
+                font-size: 13px;
+                color: #646b75;
+              "
+            >
+              Home
+            </div>
+            <div
+              style="
+                height: 30px;
+                padding: 0 12px;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                font-weight: 600;
+                background: #ffffff;
+                border: 1px solid #d8dbdf;
+                border-bottom: 0;
+                border-radius: 4px 4px 0 0;
+                margin-bottom: -1px;
+              "
+            >
+              Data platform pitch
+            </div>
+          </div>
+
+          <header
+            style="
+              flex: 0 0 48px;
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 16px;
+              padding: 0 20px;
+              background: #ffffff;
+              border-bottom: 1px solid #d8dbdf;
+            "
+          >
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                min-width: 0;
+              "
+            >
+              <span style="font-size: 13px; color: #646b75">Personal</span>
+              <span style="font-size: 13px; color: #646b75">/</span>
+              <span style="font-size: 13px; font-weight: 600"
+                >Data platform pitch</span
+              >
+              <span
+                style="
+                  font-size: 12px;
+                  line-height: 16px;
+                  font-weight: 500;
+                  padding: 1px 6px;
+                  border-radius: 2px;
+                  background: #f1f3f5;
+                  color: #4a515c;
+                "
+                >Draft</span
+              >
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px">
+              <button
+                type="button"
+                style="
+                  height: 32px;
+                  padding: 0 12px;
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  border: 1px solid #8b929c;
+                  background: #ffffff;
+                  color: #2b323d;
+                  border-radius: 4px;
+                  font: inherit;
+                  font-weight: 600;
+                  cursor: pointer;
+                "
+              >
+                Edit<span
+                  style="
+                    font:
+                      500 11px/14px ui-monospace,
+                      Menlo,
+                      monospace;
+                    color: #646b75;
+                    border: 1px solid #d8dbdf;
+                    border-radius: 2px;
+                    padding: 0 4px;
+                  "
+                  >E</span
+                >
+              </button>
+              <button
+                type="button"
+                aria-label="More actions: export, history, share"
+                style="
+                  width: 32px;
+                  height: 32px;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  border: 0;
+                  background: transparent;
+                  color: #2b323d;
+                  border-radius: 4px;
+                  cursor: pointer;
+                "
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <circle cx="5" cy="12" r="1.6"></circle>
+                  <circle cx="12" cy="12" r="1.6"></circle>
+                  <circle cx="19" cy="12" r="1.6"></circle>
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <main style="flex: 1 1 0; min-height: 0; overflow: auto">
+            <div
+              style="
+                max-width: 1240px;
+                margin: 0 auto;
+                padding: 40px 40px 32px;
+                box-sizing: border-box;
+                display: flex;
+                flex-direction: column;
+                gap: 40px;
+              "
+            >
+              <section
+                style="
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 48px;
+                  align-items: flex-start;
+                "
+              >
+                <div
+                  style="
+                    flex: 1 1 420px;
+                    min-width: 0;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 20px;
+                  "
+                >
+                  <div style="display: flex; flex-direction: column; gap: 8px">
+                    <div
+                      style="
+                        font-size: 12px;
+                        line-height: 16px;
+                        font-weight: 600;
+                        letter-spacing: 0.04em;
+                        text-transform: uppercase;
+                        color: #646b75;
+                      "
+                    >
+                      Story · 2 routes · 8 scenes
+                    </div>
+                    <h1
+                      style="
+                        margin: 0;
+                        font-size: 32px;
+                        line-height: 40px;
+                        font-weight: 600;
+                        text-wrap: balance;
+                      "
+                    >
+                      Data platform pitch
+                    </h1>
+                    <p
+                      style="
+                        margin: 0;
+                        font-size: 16px;
+                        line-height: 24px;
+                        color: #4a515c;
+                        max-width: 56ch;
+                        text-wrap: pretty;
+                      "
+                    >
+                      Decisions wait for answers, and answers wait for data. Two
+                      ways through one platform: the short one for the people
+                      who decide, the full one for the people who build.
+                    </p>
+                  </div>
+
+                  <div style="display: flex; flex-direction: column; gap: 6px">
+                    <div
+                      style="font-size: 12px; line-height: 16px; color: #646b75"
+                    >
+                      Route
+                    </div>
+                    <div style="position: relative; align-self: flex-start">
+                      <button
+                        type="button"
+                        onClick="{{toggleMenu}}"
+                        aria-haspopup="listbox"
+                        style="
+                          height: 40px;
+                          min-width: 320px;
+                          padding: 0 12px;
+                          display: flex;
+                          align-items: center;
+                          justify-content: space-between;
+                          gap: 16px;
+                          border: 1px solid #8b929c;
+                          background: #ffffff;
+                          color: #2b323d;
+                          border-radius: 4px;
+                          font: inherit;
+                          font-size: 16px;
+                          font-weight: 600;
+                          cursor: pointer;
+                        "
+                      >
+                        <span>{{aName}}</span
+                        ><svg
+                          viewBox="0 0 24 24"
+                          width="16"
+                          height="16"
+                          fill="none"
+                          stroke="currentColor"
+                          aria-hidden="true"
+                          style="
+                            stroke-width: 1.75;
+                            stroke-linecap: round;
+                            stroke-linejoin: round;
+                          "
+                        >
+                          <path d="m6 9 6 6 6-6"></path>
+                        </svg>
+                      </button>
+                      <sc-if
+                        value="{{menuOpen}}"
+                        hint-placeholder-val="{{false}}"
+                      >
+                        <div
+                          style="
+                            position: absolute;
+                            top: 44px;
+                            left: 0;
+                            z-index: 5;
+                            width: 360px;
+                            padding: 4px;
+                            box-sizing: border-box;
+                            background: #ffffff;
+                            border: 1px solid #d8dbdf;
+                            border-radius: 8px;
+                            box-shadow: 0 8px 24px rgba(20, 24, 30, 0.14);
+                            display: flex;
+                            flex-direction: column;
+                            gap: 2px;
+                          "
+                        >
+                          <label
+                            style="
+                              display: flex;
+                              align-items: center;
+                              gap: 8px;
+                              height: 32px;
+                              padding: 0 8px;
+                              border-bottom: 1px solid #e3e6e9;
+                              margin-bottom: 2px;
+                              color: #646b75;
+                            "
+                            ><svg
+                              viewBox="0 0 24 24"
+                              width="14"
+                              height="14"
+                              fill="none"
+                              stroke="currentColor"
+                              aria-hidden="true"
+                              style="stroke-width: 1.75; stroke-linecap: round"
+                            >
+                              <circle cx="11" cy="11" r="7"></circle>
+                              <path d="m20 20-3.5-3.5"></path></svg
+                            ><input
+                              type="text"
+                              placeholder="Find a route or an audience"
+                              aria-label="Find a route"
+                              style="
+                                flex: 1 1 0;
+                                min-width: 0;
+                                border: 0;
+                                outline: 0;
+                                background: transparent;
+                                font: inherit;
+                                font-size: 13px;
+                                color: #2b323d;
+                              "
+                          /></label>
+                          <button
+                            type="button"
+                            onClick="{{pickExec}}"
+                            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px; border: 0; background: {{execBg}}; border-radius: 4px; text-align: left; font: inherit; color: #2b323d; cursor: pointer"
+                          >
+                            <span style="display: flex; flex-direction: column"
+                              ><span style="font-weight: 600"
+                                >Executive walkthrough</span
+                              ><span
+                                style="
+                                  font-size: 12px;
+                                  line-height: 16px;
+                                  color: #646b75;
+                                "
+                                >For executives · 6 scenes · Main route</span
+                              ></span
+                            ><sc-if
+                              value="{{execOn}}"
+                              hint-placeholder-val="{{true}}"
+                              ><svg
+                                viewBox="0 0 24 24"
+                                width="16"
+                                height="16"
+                                fill="none"
+                                stroke="currentColor"
+                                aria-hidden="true"
+                                style="
+                                  stroke-width: 2;
+                                  stroke-linecap: round;
+                                  stroke-linejoin: round;
+                                "
+                              >
+                                <path d="m5 12 5 5 9-10"></path></svg
+                            ></sc-if>
+                          </button>
+                          <button
+                            type="button"
+                            onClick="{{pickTech}}"
+                            style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px; border: 0; background: {{techBg}}; border-radius: 4px; text-align: left; font: inherit; color: #2b323d; cursor: pointer"
+                          >
+                            <span style="display: flex; flex-direction: column"
+                              ><span style="font-weight: 600"
+                                >Technical tour</span
+                              ><span
+                                style="
+                                  font-size: 12px;
+                                  line-height: 16px;
+                                  color: #646b75;
+                                "
+                                >For architects · 6 scenes</span
+                              ></span
+                            ><sc-if
+                              value="{{techOn}}"
+                              hint-placeholder-val="{{false}}"
+                              ><svg
+                                viewBox="0 0 24 24"
+                                width="16"
+                                height="16"
+                                fill="none"
+                                stroke="currentColor"
+                                aria-hidden="true"
+                                style="
+                                  stroke-width: 2;
+                                  stroke-linecap: round;
+                                  stroke-linejoin: round;
+                                "
+                              >
+                                <path d="m5 12 5 5 9-10"></path></svg
+                            ></sc-if>
+                          </button>
+                        </div>
+                      </sc-if>
+                    </div>
+                    <div
+                      style="font-size: 13px; line-height: 18px; color: #646b75"
+                    >
+                      {{routeSummary}}
+                    </div>
+                  </div>
+
+                  <div style="display: flex; align-items: center">
+                    <button
+                      type="button"
+                      style="
+                        height: 40px;
+                        padding: 0 18px;
+                        display: flex;
+                        align-items: center;
+                        gap: 8px;
+                        border: 0;
+                        background: #d1e15c;
+                        color: #23222b;
+                        border-radius: 4px 0 0 4px;
+                        font: inherit;
+                        font-weight: 600;
+                        cursor: pointer;
+                      "
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="14"
+                        height="14"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M7 5v14l11-7z"></path></svg
+                      >Play
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="More ways to play: with presenter view, rehearse"
+                      style="
+                        width: 36px;
+                        height: 40px;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        border: 0;
+                        border-left: 1px solid #a9b838;
+                        background: #d1e15c;
+                        color: #23222b;
+                        border-radius: 0 4px 4px 0;
+                        cursor: pointer;
+                      "
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="16"
+                        height="16"
+                        fill="none"
+                        stroke="currentColor"
+                        aria-hidden="true"
+                        style="
+                          stroke-width: 1.75;
+                          stroke-linecap: round;
+                          stroke-linejoin: round;
+                        "
+                      >
+                        <path d="m6 9 6 6 6-6"></path>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style="
+                    flex: 1 1 440px;
+                    max-width: 560px;
+                    min-width: 0;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 10px;
+                  "
+                >
+                  <div
+                    style="
+                      aspect-ratio: 16 / 9;
+                      border-radius: 4px;
+                      overflow: hidden;
+                      border: 1px solid #d8dbdf;
+                      box-sizing: border-box;
+                    "
+                  >
+                    <sc-if
+                      value="{{selIsSlide}}"
+                      hint-placeholder-val="{{true}}"
+                    >
+                      <div
+                        style="
+                          height: 100%;
+                          box-sizing: border-box;
+                          background: #15181d;
+                          padding: 7% 8%;
+                          display: flex;
+                          flex-direction: column;
+                          gap: 14px;
+                        "
+                      >
+                        <div
+                          style="
+                            display: flex;
+                            justify-content: flex-end;
+                            gap: 6px;
+                          "
+                        >
+                          <div
+                            style="
+                              width: 44px;
+                              height: 3px;
+                              background: #d1e15c;
+                            "
+                          ></div>
+                          <div
+                            style="
+                              width: 24px;
+                              height: 3px;
+                              background: #6fa3d8;
+                            "
+                          ></div>
+                          <div
+                            style="
+                              width: 16px;
+                              height: 3px;
+                              background: #8fa3b8;
+                            "
+                          ></div>
+                        </div>
+                        <div
+                          style="
+                            font-size: 28px;
+                            line-height: 34px;
+                            font-weight: 600;
+                            color: #ffffff;
+                          "
+                        >
+                          {{selTitle}}
+                        </div>
+                        <div
+                          style="
+                            font-size: 14px;
+                            line-height: 21px;
+                            color: #c9d0d9;
+                            max-width: 34ch;
+                          "
+                        >
+                          {{selLine}}
+                        </div>
+                      </div>
+                    </sc-if>
+                    <sc-if
+                      value="{{selIsDiagram}}"
+                      hint-placeholder-val="{{false}}"
+                    >
+                      <div
+                        style="
+                          height: 100%;
+                          box-sizing: border-box;
+                          background: #f4f5f6;
+                          padding: 7% 8%;
+                          display: flex;
+                          flex-direction: column;
+                          justify-content: center;
+                          gap: 20px;
+                        "
+                      >
+                        <div style="display: flex; align-items: center">
+                          <div
+                            style="
+                              padding: 10px 14px;
+                              background: #ffffff;
+                              border: 1px solid #c3c8ce;
+                              border-radius: 4px;
+                              font-size: 13px;
+                              font-weight: 600;
+                            "
+                          >
+                            Sources
+                          </div>
+                          <div
+                            style="
+                              flex: 1 1 0;
+                              height: 1px;
+                              background: #8b929c;
+                            "
+                          ></div>
+                          <div
+                            style="
+                              padding: 10px 14px;
+                              background: #ffffff;
+                              border: 2px solid #2b323d;
+                              border-radius: 4px;
+                              font-size: 13px;
+                              font-weight: 600;
+                            "
+                          >
+                            Engine
+                          </div>
+                          <div
+                            style="
+                              flex: 1 1 0;
+                              height: 1px;
+                              background: #8b929c;
+                            "
+                          ></div>
+                          <div
+                            style="
+                              padding: 10px 14px;
+                              background: #ffffff;
+                              border: 1px solid #c3c8ce;
+                              border-radius: 4px;
+                              font-size: 13px;
+                              font-weight: 600;
+                            "
+                          >
+                            Apps
+                          </div>
+                        </div>
+                        <div
+                          style="
+                            font-size: 13px;
+                            line-height: 18px;
+                            color: #4a515c;
+                          "
+                        >
+                          Architecture diagram, shown live with its steps
+                        </div>
+                      </div>
+                    </sc-if>
+                    <sc-if
+                      value="{{selIsDemo}}"
+                      hint-placeholder-val="{{false}}"
+                    >
+                      <div
+                        style="
+                          height: 100%;
+                          box-sizing: border-box;
+                          background: #f4f5f6;
+                          display: flex;
+                          flex-direction: column;
+                          align-items: center;
+                          justify-content: center;
+                          gap: 12px;
+                        "
+                      >
+                        <div
+                          style="
+                            width: 48px;
+                            height: 48px;
+                            border-radius: 9999px;
+                            background: #ffffff;
+                            border: 1px solid #c3c8ce;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                          "
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            width="18"
+                            height="18"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path d="M8 5v14l11-7z"></path>
+                          </svg>
+                        </div>
+                        <div
+                          style="
+                            font-size: 13px;
+                            line-height: 18px;
+                            color: #4a515c;
+                          "
+                        >
+                          The live app opens in place, with a picture to fall
+                          back on
+                        </div>
+                      </div>
+                    </sc-if>
+                  </div>
+                  <div
+                    style="
+                      display: flex;
+                      align-items: baseline;
+                      justify-content: space-between;
+                      gap: 16px;
+                    "
+                  >
+                    <div
+                      style="
+                        display: flex;
+                        align-items: baseline;
+                        gap: 10px;
+                        min-width: 0;
+                      "
+                    >
+                      <span
+                        style="
+                          font:
+                            500 12px/16px ui-monospace,
+                            Menlo,
+                            monospace;
+                          color: #646b75;
+                        "
+                        >{{selNum}}</span
+                      >
+                      <span style="font-size: 14px; font-weight: 600"
+                        >{{selTitle}}</span
+                      >
+                      <span style="font-size: 13px; color: #646b75"
+                        >{{selKind}}</span
+                      >
+                    </div>
+                    <a
+                      href="#storyline"
+                      style="
+                        font-size: 13px;
+                        font-weight: 600;
+                        white-space: nowrap;
+                      "
+                      >Play from here</a
+                    >
+                  </div>
+                </div>
+              </section>
+
+              <section
+                id="storyline"
+                style="display: flex; flex-direction: column; gap: 16px"
+              >
+                <div
+                  style="
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: baseline;
+                    justify-content: space-between;
+                    gap: 16px;
+                  "
+                >
+                  <h2
+                    style="
+                      margin: 0;
+                      font-size: 20px;
+                      line-height: 26px;
+                      font-weight: 600;
+                    "
+                  >
+                    Storyline
+                  </h2>
+                  <div
+                    style="
+                      display: flex;
+                      flex-wrap: wrap;
+                      align-items: center;
+                      gap: 16px;
+                      font-size: 12px;
+                      line-height: 16px;
+                      color: #646b75;
+                    "
+                  >
+                    <span style="display: flex; align-items: center; gap: 6px"
+                      ><span
+                        style="
+                          width: 10px;
+                          height: 10px;
+                          border-radius: 9999px;
+                          background: #2b323d;
+                        "
+                      ></span
+                      >Stops here</span
+                    >
+                    <span style="display: flex; align-items: center; gap: 6px"
+                      ><span
+                        style="width: 16px; height: 2px; background: #2b323d"
+                      ></span
+                      >Passes by</span
+                    >
+                    <span style="display: flex; align-items: center; gap: 6px"
+                      ><span
+                        style="
+                          width: 16px;
+                          height: 0;
+                          border-top: 1px dashed #646b75;
+                        "
+                      ></span
+                      >Optional detour</span
+                    >
+                  </div>
+                </div>
+
+                <div
+                  style="display: flex; overflow-x: auto; padding-bottom: 4px"
+                >
+                  <div
+                    style="
+                      flex: 0 0 176px;
+                      display: flex;
+                      flex-direction: column;
+                    "
+                  >
+                    <div style="height: 122px"></div>
+                    <div
+                      style="
+                        height: 28px;
+                        display: flex;
+                        align-items: center;
+                        font-size: 13px;
+                        font-weight: 600;
+                      "
+                    >
+                      {{aName}}
+                    </div>
+                    <div
+                      style="height: 28px; display: flex; align-items: center"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Compare with another route"
+                        style="
+                          height: 24px;
+                          max-width: 168px;
+                          padding: 0 6px;
+                          margin-left: -6px;
+                          display: flex;
+                          align-items: center;
+                          gap: 4px;
+                          border: 0;
+                          background: transparent;
+                          color: #4a515c;
+                          border-radius: 4px;
+                          font: inherit;
+                          font-size: 13px;
+                          cursor: pointer;
+                        "
+                      >
+                        <span style="color: #646b75">vs</span
+                        ><span
+                          style="
+                            white-space: nowrap;
+                            overflow: hidden;
+                            text-overflow: ellipsis;
+                          "
+                          >{{bName}}</span
+                        ><svg
+                          viewBox="0 0 24 24"
+                          width="12"
+                          height="12"
+                          fill="none"
+                          stroke="currentColor"
+                          aria-hidden="true"
+                          style="
+                            flex: 0 0 12px;
+                            stroke-width: 2;
+                            stroke-linecap: round;
+                            stroke-linejoin: round;
+                          "
+                        >
+                          <path d="m6 9 6 6 6-6"></path>
+                        </svg>
+                      </button>
+                    </div>
+                    <div
+                      style="
+                        height: 36px;
+                        display: flex;
+                        align-items: center;
+                        font-size: 12px;
+                        color: #646b75;
+                      "
+                    >
+                      Detours
+                    </div>
+                  </div>
+                  <div style="flex: 1 1 0; min-width: 760px; display: flex">
+                    <sc-for
+                      list="{{items}}"
+                      as="item"
+                      hint-placeholder-count="8"
+                    >
+                      <div
+                        style="
+                          flex: 1 1 0;
+                          min-width: 0;
+                          display: flex;
+                          flex-direction: column;
+                        "
+                      >
+                        <div
+                          style="padding: 6px 6px 0; border-radius: 4px; background: {{item.colBg}}"
+                        >
+                          <button
+                            type="button"
+                            onClick="{{item.pick}}"
+                            aria-label="{{item.title}}"
+                            style="display: block; width: 100%; height: 72px; padding: 0; border: 0; border-radius: 2px; overflow: hidden; background: #15181d; text-align: left; font: inherit; cursor: pointer; box-shadow: {{item.ring}}; opacity: {{item.dim}}"
+                          >
+                            <sc-if
+                              value="{{item.isSlide}}"
+                              hint-placeholder-val="{{true}}"
+                            >
+                              <span
+                                style="
+                                  display: flex;
+                                  flex-direction: column;
+                                  gap: 5px;
+                                  height: 100%;
+                                  box-sizing: border-box;
+                                  padding: 9px 10px;
+                                  background: #15181d;
+                                "
+                              >
+                                <span
+                                  style="
+                                    display: flex;
+                                    justify-content: flex-end;
+                                    gap: 2px;
+                                  "
+                                  ><span
+                                    style="
+                                      width: 12px;
+                                      height: 2px;
+                                      background: #d1e15c;
+                                    "
+                                  ></span
+                                  ><span
+                                    style="
+                                      width: 7px;
+                                      height: 2px;
+                                      background: #6fa3d8;
+                                    "
+                                  ></span
+                                ></span>
+                                <span
+                                  style="
+                                    font-size: 9px;
+                                    line-height: 11px;
+                                    font-weight: 600;
+                                    color: #ffffff;
+                                  "
+                                  >{{item.title}}</span
+                                >
+                                <span
+                                  style="
+                                    width: 62%;
+                                    height: 2px;
+                                    background: #3a414d;
+                                  "
+                                ></span>
+                                <span
+                                  style="
+                                    width: 40%;
+                                    height: 2px;
+                                    background: #3a414d;
+                                  "
+                                ></span>
+                              </span>
+                            </sc-if>
+                            <sc-if
+                              value="{{item.isDiagram}}"
+                              hint-placeholder-val="{{false}}"
+                            >
+                              <span
+                                style="
+                                  display: flex;
+                                  align-items: center;
+                                  height: 100%;
+                                  box-sizing: border-box;
+                                  padding: 0 12px;
+                                  background: #f4f5f6;
+                                "
+                              >
+                                <span
+                                  style="
+                                    width: 20px;
+                                    height: 14px;
+                                    background: #ffffff;
+                                    border: 1px solid #8b929c;
+                                    border-radius: 2px;
+                                  "
+                                ></span>
+                                <span
+                                  style="
+                                    flex: 1 1 0;
+                                    height: 1px;
+                                    background: #8b929c;
+                                  "
+                                ></span>
+                                <span
+                                  style="
+                                    width: 20px;
+                                    height: 14px;
+                                    background: #ffffff;
+                                    border: 2px solid #2b323d;
+                                    border-radius: 2px;
+                                    box-sizing: border-box;
+                                  "
+                                ></span>
+                                <span
+                                  style="
+                                    flex: 1 1 0;
+                                    height: 1px;
+                                    background: #8b929c;
+                                  "
+                                ></span>
+                                <span
+                                  style="
+                                    width: 20px;
+                                    height: 14px;
+                                    background: #ffffff;
+                                    border: 1px solid #8b929c;
+                                    border-radius: 2px;
+                                  "
+                                ></span>
+                              </span>
+                            </sc-if>
+                            <sc-if
+                              value="{{item.isDemo}}"
+                              hint-placeholder-val="{{false}}"
+                            >
+                              <span
+                                style="
+                                  display: flex;
+                                  align-items: center;
+                                  justify-content: center;
+                                  height: 100%;
+                                  background: #f4f5f6;
+                                  color: #2b323d;
+                                "
+                                ><svg
+                                  viewBox="0 0 24 24"
+                                  width="16"
+                                  height="16"
+                                  fill="currentColor"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M8 5v14l11-7z"></path></svg
+                              ></span>
+                            </sc-if>
+                          </button>
+                          <div
+                            style="
+                              display: flex;
+                              gap: 6px;
+                              align-items: baseline;
+                              height: 44px;
+                              padding-top: 8px;
+                              box-sizing: border-box;
+                              overflow: hidden;
+                            "
+                          >
+                            <span
+                              style="
+                                font:
+                                  500 12px/18px ui-monospace,
+                                  Menlo,
+                                  monospace;
+                                color: #646b75;
+                                min-width: 12px;
+                              "
+                              >{{item.n}}</span
+                            >
+                            <span
+                              style="font-size: 13px; line-height: 18px; font-weight: 600; color: {{item.ink}}"
+                              >{{item.title}}</span
+                            >
+                          </div>
+                        </div>
+                        <div style="position: relative; height: 28px">
+                          <sc-if
+                            value="{{item.aLine}}"
+                            hint-placeholder-val="{{true}}"
+                          >
+                            <div
+                              style="position: absolute; top: 13px; height: 2px; left: {{item.aL}}; right: {{item.aR}}; background: #2b323d"
+                            ></div>
+                          </sc-if>
+                          <sc-if
+                            value="{{item.aDot}}"
+                            hint-placeholder-val="{{true}}"
+                          >
+                            <div
+                              style="position: absolute; top: 6px; left: 50%; width: 16px; height: 16px; margin-left: -8px; border-radius: 9999px; box-sizing: border-box; border: 2px solid #2b323d; background: {{item.aFill}}"
+                            ></div>
+                          </sc-if>
+                        </div>
+                        <div style="position: relative; height: 28px">
+                          <sc-if
+                            value="{{item.bLine}}"
+                            hint-placeholder-val="{{true}}"
+                          >
+                            <div
+                              style="position: absolute; top: 13px; height: 1px; left: {{item.bL}}; right: {{item.bR}}; background: #8b929c"
+                            ></div>
+                          </sc-if>
+                          <sc-if
+                            value="{{item.bDot}}"
+                            hint-placeholder-val="{{true}}"
+                          >
+                            <div
+                              style="
+                                position: absolute;
+                                top: 8px;
+                                left: 50%;
+                                width: 11px;
+                                height: 11px;
+                                margin-left: -5.5px;
+                                border-radius: 9999px;
+                                box-sizing: border-box;
+                                border: 1px solid #646b75;
+                                background: #ffffff;
+                              "
+                            ></div>
+                          </sc-if>
+                        </div>
+                        <div style="position: relative; height: 36px">
+                          <sc-if
+                            value="{{item.hasDetour}}"
+                            hint-placeholder-val="{{false}}"
+                          >
+                            <div
+                              style="
+                                position: absolute;
+                                top: 6px;
+                                left: 50%;
+                                transform: translateX(-50%);
+                                display: flex;
+                                align-items: center;
+                                gap: 4px;
+                                padding: 3px 9px;
+                                border: 1px dashed #646b75;
+                                border-radius: 9999px;
+                                background: #ffffff;
+                                font-size: 12px;
+                                line-height: 16px;
+                                color: #2b323d;
+                                white-space: nowrap;
+                              "
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                width="12"
+                                height="12"
+                                fill="none"
+                                stroke="currentColor"
+                                aria-hidden="true"
+                                style="
+                                  stroke-width: 1.75;
+                                  stroke-linecap: round;
+                                  stroke-linejoin: round;
+                                "
+                              >
+                                <path
+                                  d="M5 5v7a3 3 0 0 0 3 3h11M15 11l4 4-4 4"
+                                ></path></svg
+                              >{{item.detour}}
+                            </div>
+                          </sc-if>
+                        </div>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </main>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":900}}'
+    >
+      class Component extends DCLogic {
+      renderVals() {
+      const st = this.state || {};
+      const route = st.route || 'exec';
+      const sel = st.sel || 's2';
+      const scenes = [
+      { id: 's1', title: 'Opening', kind: 'slide', line: 'Decisions wait for answers. Answers wait for data.' },
+      { id: 's2', title: 'Platform overview', kind: 'slide', line: 'Sources feed one engine; the engine serves every app.', detour: 'Architecture in detail' },
+      { id: 's3', title: 'Business value', kind: 'slide', line: 'Fewer reports to build, more questions answered the same day.' },
+      { id: 's4', title: 'Architecture', kind: 'diagram', line: '' },
+      { id: 's5', title: 'Live demo', kind: 'demo', line: '', detour: 'How a query runs' },
+      { id: 's6', title: 'Security detail', kind: 'slide', line: 'Access follows the person, and every read is recorded.' },
+      { id: 's7', title: 'Evidence', kind: 'slide', line: 'What the pilot teams measured.' },
+      { id: 's8', title: 'Next steps', kind: 'slide', line: 'A two-week pilot on your own data.' }
+      ];
+      const routes = {
+      exec: { name: 'Executive walkthrough', audience: 'For executives', stops: ['s1', 's2', 's3', 's5', 's7', 's8'] },
+      tech: { name: 'Technical tour', audience: 'For architects', stops: ['s1', 's2', 's4', 's5', 's6', 's8'] }
+      };
+      const a = routes[route];
+      const b = routes[route === 'exec' ? 'tech' : 'exec'];
+      const span = (r) => {
+      const idx = r.stops.map((id) => scenes.findIndex((s) => s.id === id));
+      return { first: Math.min.apply(null, idx), last: Math.max.apply(null, idx) };
+      };
+      const sa = span(a);
+      const sb = span(b);
+      const kindName = { slide: 'Slide', diagram: 'Diagram', demo: 'Live demo' };
+      const items = scenes.map((s, i) => {
+      const pos = a.stops.indexOf(s.id);
+      const on = pos >= 0;
+      const selected = s.id === sel;
+      return {
+      id: s.id,
+      title: s.title,
+      n: on ? String(pos + 1) : '–',
+      ink: on ? '#2b323d' : '#646b75',
+      dim: on ? '1' : '0.5',
+      colBg: selected ? '#eceef1' : 'transparent',
+      ring: selected ? '0 0 0 2px #2b323d' : '0 0 0 1px #c3c8ce',
+      isSlide: s.kind === 'slide',
+      isDiagram: s.kind === 'diagram',
+      isDemo: s.kind === 'demo',
+      aLine: i >= sa.first && i <= sa.last,
+      aL: i === sa.first ? '50%' : '0',
+      aR: i === sa.last ? '50%' : '0',
+      aDot: on,
+      aFill: selected ? '#d1e15c' : '#2b323d',
+      bLine: i >= sb.first && i <= sb.last,
+      bL: i === sb.first ? '50%' : '0',
+      bR: i === sb.last ? '50%' : '0',
+      bDot: b.stops.indexOf(s.id) >= 0,
+      hasDetour: !!s.detour,
+      detour: s.detour || '',
+      pick: () => this.setState({ sel: s.id })
+      };
+      });
+      const cur = scenes.find((s) => s.id === sel) || scenes[0];
+      const curPos = a.stops.indexOf(cur.id);
+      const skipped = scenes.filter((s) => a.stops.indexOf(s.id) < 0).map((s) => s.title);
+      return {
+      menuOpen: !!st.menu,
+      toggleMenu: () => this.setState({ menu: !st.menu }),
+      execOn: route === 'exec',
+      techOn: route === 'tech',
+      execBg: route === 'exec' ? '#eceef1' : 'transparent',
+      techBg: route === 'tech' ? '#eceef1' : 'transparent',
+      items: items,
+      aName: a.name,
+      bName: b.name,
+      routeSummary: a.audience + ' · ' + a.stops.length + ' of ' + scenes.length + ' scenes · skips ' + skipped.join(' and '),
+      selTitle: cur.title,
+      selLine: cur.line,
+      selKind: kindName[cur.kind],
+      selNum: curPos >= 0 ? (curPos + 1) + ' of ' + a.stops.length : 'Not on this route',
+      selIsSlide: cur.kind === 'slide',
+      selIsDiagram: cur.kind === 'diagram',
+      selIsDemo: cur.kind === 'demo',
+      pickExec: () => this.setState({ route: 'exec', menu: false }),
+      pickTech: () => this.setState({ route: 'tech', menu: false })
+      };
+      }
+      }
+    </script>
+  </body>
+</html>

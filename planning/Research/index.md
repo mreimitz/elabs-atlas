@@ -32,3 +32,4 @@
 * [Hosted MCP review and parity workflow](RS-29-hosted-mcp-review/) - Browse hosted mcp review and parity workflow.
 * [Open-source split: neutral core and organization pack](RS-30-open-source-split/) - Browse open-source split: neutral core and organization pack.
 * [Showing outside websites that refuse to be embedded](RS-31-outside-pages-that-refuse-embedding/) - Browse showing outside websites that refuse to be embedded.
+* [Stories rework: story page, one player, slide editor, object model and motion](RS-32-stories-rework/) - Browse stories rework: story page, one player, slide editor, object model and motion.

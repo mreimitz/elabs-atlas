@@ -1,0 +1,19 @@
+{
+  "description": "Duplicate a slide and turn auto-animate on in the copy. The copy follows its source in the text and on every route that stops at the source; its element ids are the source's, so the two slides pair by id.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "duplicateScene",
+      "id": "s-overview",
+      "newId": "s-overview-2",
+      "autoAnimate": true
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duplicate-slide.after.md",
+  "previews": [
+    "Scene s-overview duplicated as s-overview-2 on 2 routes, auto-animate on."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id",
+  "todayDiagnostics": []
+}

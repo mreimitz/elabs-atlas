@@ -1,0 +1,40 @@
+{
+  "description": "Set build attributes on a primitive and on a box. Each element's line gains the keys at the end of its braces, in the order reveal, only, animate, exit, speed, delay, easing.",
+  "before": "tests/fixtures/stories-rework/identity/ids-primitives.after.md",
+  "operations": [
+    {
+      "op": "setBuild",
+      "slideId": "s-value",
+      "elementId": "p-aae",
+      "set": {
+        "reveal": "1-",
+        "animate": "slide-up",
+        "speed": "fast",
+        "delay": 2,
+        "easing": "enter"
+      }
+    },
+    {
+      "op": "setBuild",
+      "slideId": "s-overview",
+      "elementId": "b-engine",
+      "set": {
+        "only": "1-2",
+        "exit": "shrink"
+      }
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/build-set.after.md",
+  "previews": [
+    "Slide s-value: element p-aae reveal, animate, speed, delay, easing set.",
+    "Slide s-overview: element b-engine only, exit set."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": [
+    "error L-006 s-overview L59: :::box has no attribute exit.",
+    "error L-006 s-value L76: :::card has no attribute speed.",
+    "error L-006 s-value L76: :::card has no attribute delay.",
+    "error L-006 s-value L76: :::card has no attribute easing."
+  ]
+}

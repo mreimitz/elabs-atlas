@@ -1086,6 +1086,49 @@ test("hosted catalog routes: seed, read, administrator writes, validation from t
   assert.equal(partLabel(restoredView), "Dan's revised part");
   assert.equal(partsFileOf(restoredView).publicationId, followApproved.json.id);
 
+  // The approved suggestion came from Dan's document, so the Public file's own head still holds
+  // its first text. An administrator's catalog change is made from what Public shows and goes
+  // through (it was 409 "The catalog changed" on every try, the hosted walk's catalog upload
+  // after catalogScopeWalk); a draft saved on the file afterwards still refuses it.
+  const afterSuggestion = await send(gail, "PUT", "/api/catalog/entry", {
+    vendor: "aws",
+    slug: "proposed-part",
+    part: true,
+    fields: { description: "Edited after the suggestion." },
+  });
+  assert.equal(afterSuggestion.status, 200, afterSuggestion.body);
+  const editedView = await publicNow();
+  assert.equal(
+    editedView.entries.find(
+      (e) => e.vendor === "aws" && e.slug === "proposed-part",
+    )?.description,
+    "Edited after the suggestion.",
+  );
+  assert.equal(partLabel(editedView), "Dan's revised part");
+  const publicHead = await get(gail, `/api/v1/documents/${publicFile}`);
+  assert.equal(publicHead.status, 200, publicHead.body);
+  const draftOnPublic = await send(
+    gail,
+    "POST",
+    `/api/v1/documents/${publicFile}/revisions`,
+    {
+      expectedRevisionId: publicHead.json.headRevisionId,
+      yaml: proposedText("Gail's unpublished draft"),
+      schemaVersion: "1",
+      summary: "Draft.",
+    },
+    { "If-Match": publicHead.headers.etag },
+  );
+  assert.equal(draftOnPublic.status, 201, draftOnPublic.body);
+  const overDraft = await send(gail, "PUT", "/api/catalog/entry", {
+    vendor: "aws",
+    slug: "proposed-part",
+    part: true,
+    fields: { description: "Over the draft." },
+  });
+  assert.equal(overDraft.status, 409, overDraft.body);
+  assert.equal(partLabel(await publicNow()), "Dan's revised part");
+
   // DG-245: the merged catalog is reused until its inputs change. A second services instance
   // over the same database counts its merges; permissions still run on every read.
   const merges = [];

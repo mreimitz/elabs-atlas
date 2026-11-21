@@ -208,7 +208,13 @@ export function createCatalogPublisher(config) {
   }
   /**
    * The holder of the slot, its current publication and head, and the slot's
-   * projected text, read as `actor` in one transaction.
+   * projected text (`text`, what Public shows), read as `actor` in one
+   * transaction. `draft` is whether the head holds unpublished text: a
+   * revision saved on top of the file's own publication, or any other text
+   * before its first one. After a suggestion from another document is
+   * approved (DG-129), the publication's revision is that document's and the
+   * head keeps the file's older text, which is no draft: Public shows the
+   * approved text, and the next change is made from it.
    */
   async function slot(actor, role, vendor) {
     return c.store.read(async (tx) => {
@@ -221,8 +227,23 @@ export function createCatalogPublisher(config) {
               s.role === role &&
               (role === "hierarchy" ? true : s.vendor === vendor),
           )?.text ?? null;
-      if (holder === null) return { holder: null, text };
-      return { holder, text, ...(await head(tx, actor, state, holder)) };
+      if (holder === null) return { holder: null, text, draft: false };
+      const { text: headText, ...current } = await head(
+        tx,
+        actor,
+        state,
+        holder,
+      );
+      const published =
+        current.publicationId === null
+          ? null
+          : await tx.publications.get(current.publicationId);
+      const draft =
+        headText !== text &&
+        (published === null ||
+          (published.revisionDocumentId === holder &&
+            published.revisionId !== current.headRevisionId));
+      return { holder, text, draft, ...current };
     });
   }
 
@@ -310,13 +331,14 @@ export function createCatalogPublisher(config) {
   /**
    * Publishes `text` as the new content of the (role, vendor) catalog file,
    * as administrator `actor`. `base` is the text the change was made from
-   * (null for a new file): a file that changed since is 409. Returns
-   * whether anything was published.
+   * (null for a new file): a file whose published text changed since is
+   * 409, and so is one with an unpublished draft (`slot`). Returns whether
+   * anything was published.
    */
   async function publish({ actor, role, vendor, base, text }) {
     await ensureConverted({ actor });
     const current = await slot(actor, role, vendor);
-    if (current.text !== base) throw changed();
+    if (current.text !== base || current.draft) throw changed();
     if (text === base) return false;
     try {
       if (current.holder === null) {

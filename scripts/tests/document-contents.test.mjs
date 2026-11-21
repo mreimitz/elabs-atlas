@@ -110,6 +110,22 @@ test("contents: the two highest levels the page uses, in reading order", () => {
   assert.deepEqual(M.contentsHeadings(dom("<p>No headings</p>")), []);
 });
 
+test("contents: the Web view's title h1 is not a chapter; its h2 chapters and h3 sections are listed (DG-372)", () => {
+  // RS-33 contract 3: in the Web presentation the title is an h1 in the main hero, chapters h2.
+  const page = dom(`
+    <header data-slot="atlas-web-hero" class="atlas-web-hero" data-position="main">
+      <div data-part="text"><h1 data-part="title">The whitepaper</h1></div>
+    </header>
+    <h2>Introduction</h2>
+    <h3>Why</h3>
+    <h2>Design</h2>`);
+  assert.deepEqual(listed(M.contentsHeadings(page)), [
+    "1 Introduction",
+    "2 Why",
+    "1 Design",
+  ]);
+});
+
 test("contents: the pages view's cover, contents page, cards, figures, embed notices and empty headings stay out", () => {
   const pages = dom(`
     <section data-slot="document-print-cover"><h1 data-slot="document-print-title">Whitepaper</h1></section>

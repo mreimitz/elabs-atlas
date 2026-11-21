@@ -26,6 +26,12 @@
   "rhythm": [
     { "rule": "R2", "between": ["features#0", "band#1"], "note": "features#1 (body) sits between, so no demotion happens here; the test asserts that band#1 keeps full" }
   ],
+  "roleTable": {
+    "note": "DG-372, RS-33 role-tracks.delta.json: null means the key left the table",
+    "aside": "margin", "footnotes": "margin", "callout[placement=margin]": "margin", "pagebreak": "none",
+    "band[long]": "wide", "table[directory]": "wide", "list[directory]": "wide", "list[routes]": "wide",
+    "figcaption[of wide]": null
+  },
   "print": {
     "band#0": "band with page art", "band#1": "band page=true", "band#2": "band page=true",
     "table#0": "print area", "quote#0": "band quote"

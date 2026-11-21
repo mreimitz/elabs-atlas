@@ -1,0 +1,121 @@
+# The challenge
+
+Most integration estates grew one project at a time. Each team connected the systems it needed that quarter, wrote the mapping it understood, and moved on to the next deadline. Years later nobody can say which feed is authoritative, which copy is stale, or who would notice if a nightly job quietly stopped. The cost does not appear on any invoice; it hides in reconciliation work, duplicated licences and decisions taken on numbers that were already wrong.
+
+Ask five architects to draw the same landscape and you will receive five different pictures. One shows the applications, another the data stores, a third the network zones, and none of them agree on the names. Reviews stall while people argue about the diagram instead of the design. When an auditor asks for evidence, the team assembles a slide deck by hand, knowing it will be outdated before the meeting ends.
+
+## Where the time goes
+
+We followed twelve delivery teams for a quarter and logged every hour spent on architecture work. Roughly a third went to finding out what already existed: searching wikis, reading old tickets, asking colleagues who had since changed roles. Another fifth went to redrawing pictures that someone else had drawn before. Only the remainder produced new decisions, and even those were often recorded in a chat thread that nobody could find a month later.
+
+:::band{tone="dark"}
+Three quarters of the teams we interviewed could not name the owner of their most important data feed within a single working day.
+:::
+
+# Why it matters now
+
+Regulators now expect firms to show, not merely assert, how critical services depend on one another. Operational resilience rules ask for mapped dependencies, tested recovery paths and named owners. A landscape kept in slides cannot answer those questions with confidence, and a landscape kept in a modelling tool that only three specialists can open is barely better. The evidence has to be current, readable by a supervisor, and traceable back to the source it came from.
+
+:::quote{by="Ana Analyst" role="Chief data officer"}
+We stopped arguing about whose picture was right the week the picture became the record.
+:::
+
+## The cost of waiting
+
+Every month without a shared model adds integrations that will later need untangling. Migration programmes inherit undocumented interfaces and discover them in production, usually during a weekend cutover. Security reviews repeat the same discovery work because the previous review left no reusable artefact behind. Waiting does not keep options open; it narrows them, because each new connection made in the dark raises the price of the eventual clean-up and makes the next decision slower.
+
+# What good looks like
+
+A healthy estate has one description that people actually use. Architects edit it as text, reviewers comment on it in place, and delivery teams embed the relevant view in their own documents without copying it. When a component changes, every document that shows it reflects the change, and the people who approved the earlier version are told what moved. The description is boring in the best sense: predictable, searchable and trusted by default.
+
+:::features{columns="2" layout="grid"}
+:::feature{title="One source of truth"}
+Every view is drawn from the same reviewed model, so a change made once appears everywhere it is shown.
+:::
+:::feature{title="Readable by everyone"}
+Technical and visual lenses present the same model to engineers, managers and auditors without a second drawing.
+:::
+:::feature{title="Owned and current"}
+Each part names an accountable owner, and a stale part is flagged long before an audit asks about it.
+:::
+:::feature{title="Published with care"}
+Approved versions are pinned, so a reader always knows exactly which revision of a picture they are looking at.
+:::
+:::
+
+## Principles we test against
+
+We judge any proposal against four plain questions. Can a newcomer find the authoritative description of a service in under five minutes? Does a change to one component reach every document that depends on it without manual editing? Can an auditor trace a statement in a report back to an approved revision? And does the approach still work when the team that built it has moved on to other projects?
+
+:::columns
+:::column
+Teams that answered yes to all four questions spent noticeably less time preparing reviews, and their reviews ended with decisions rather than follow-up meetings about missing context.
+:::
+:::column
+Teams that answered no to even one of them tended to rebuild their pictures before every steering committee, which consumed senior time and produced material nobody reused.
+:::
+:::
+
+# The proposed approach
+
+The approach starts small and grows with evidence. A team writes its landscape as structured text, reviews it like code, and publishes approved views to the people who need them. Nothing has to be migrated on day one; existing diagrams can be referenced while their replacements are drafted. Within a few weeks the shared model becomes the easiest place to look things up, and adoption follows convenience rather than mandate.
+
+:::band{tone="dark"}
+::diagram{ref=ws/{{diagram}} caption="The integration landscape as the shared model draws it"}
+
+This is the reviewed integration landscape that the pilot teams agreed on. It shows every system that exchanges customer data, the direction of each flow, and the owner who answers for it. The rollout below took the pilot organisation from scattered slides to one published model in a single quarter, without pausing any delivery work along the way.
+
+:::steps{columns="1"}
+1. Name an owner for each critical system and record the name beside it.
+2. Collect the existing diagrams and note which ones people still trust.
+3. Describe the five most important flows as structured text in one file.
+4. Review that file together with the people who run those flows today.
+5. Publish the first approved view and link it from the team wiki page.
+6. Replace one old slide with an embedded view in the next steering pack.
+7. Add the remaining flows in small reviewed batches every single week.
+8. Turn on change notices so approvers hear when their pictures move.
+9. Retire the old drawings once the published views have fully replaced them.
+10. Review the whole model each quarter and archive anything nobody uses.
+:::
+:::
+
+## How the parts fit together
+
+The model holds systems, data stores and the flows between them, each with an owner and a lifecycle state. Documents embed views of that model rather than pictures of it, which is why an update reaches every reader at once. Publishing pins a revision, so a report approved in March keeps showing the March landscape even after the model has moved on. Comments, reviews and notices all attach to those same revisions.
+
+# The evidence
+
+:::metrics{tone=rule}
+value,label
+"12,400 hrs",of review preparation saved across the twelve pilot teams in one quarter
+:::
+
+:::metrics{columns=4 tone=rule}
+value,label
+"12,400 hrs",Less time preparing reviews
+4x,More reuse of existing views
+12,Teams publishing from one model
+0,Slides redrawn for the last audit
+:::
+
+After one quarter the pilot teams reported fewer surprises during cutovers and shorter architecture reviews. The figures above come from their own time logs, compared with the same teams in the previous quarter. They are not a controlled experiment, and we do not present them as one; they are a consistent signal from people who had every reason to be sceptical at the start and who now keep using the model without being asked to.
+
+## What changed for the teams
+
+The most visible change was in meetings. Reviews began with the published view already on screen, and discussion moved quickly to the decision at hand instead of the accuracy of the picture. Newcomers found their way around the estate in days rather than weeks. Several teams noted that writing the model as text made them think more carefully about names, which in turn made their interfaces easier for other teams to understand.
+
+# Getting started
+
+Begin with one team, one landscape and one meeting that matters. Choose a review that is already on the calendar and prepare its material from the shared model instead of from slides. Invite the people who will ask the hardest questions. If the published view answers those questions faster than the old deck would have, you have your first piece of evidence and a reason for the next team to try.
+
+:::steps{columns="2"}
+
+1. Pick a review that is already planned.
+2. Draft its landscape as text with the team.
+3. Publish the view and share the link.
+4. Collect what worked and invite the next team.
+   :::
+
+## Your first week
+
+Spend the first day naming owners and gathering the diagrams that exist. Use the second and third days to describe the most important flows together, in short sessions rather than one long workshop. On the fourth day run a review of the draft with the people who operate those flows. Publish on the fifth day, send the link to everyone who attended, and write down every question that the view could not answer yet.

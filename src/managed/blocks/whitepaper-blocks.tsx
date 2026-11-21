@@ -15,7 +15,9 @@
  * margin callout is the callout with `data-placement="margin"`. Attribute values are drawn as
  * text (character references decoded); a cta's button is a link only for an http(s) address.
  */
+import { useContext } from "react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { WebBandFormContext } from "../document-web/web-band-form";
 import { classifyLink } from "../../links/classify-link";
 import {
   followAtlasLink,
@@ -188,6 +190,8 @@ export function WhitepaperBlock({
   editing = false,
   decode = true,
 }: WhitepaperBlockProps) {
+  // DG-376: a band the Web view draws as a tinted section is in the page's own scheme.
+  const tinted = useContext(WebBandFormContext) === "tinted";
   const text = (value: string | undefined): string =>
     value === undefined ? "" : (decode ? decodeValue(value) : value).trim();
   // DG-179 `size`: small | large is written as `data-size`; normal (the default) writes nothing.
@@ -297,6 +301,27 @@ export function WhitepaperBlock({
       const light = a.tone === "light";
       const teal = a.tone === "teal";
       const page = a.page === "true";
+      if (tinted)
+        return (
+          <section
+            data-slot="atlas-band"
+            data-tone={light ? "light" : teal ? "teal" : "dark"}
+            data-form="tinted"
+            {...size}
+            className="atlas-wp atlas-band"
+            style={
+              {
+                "--atlas-band-fill": light
+                  ? BAND_FILL_LIGHT
+                  : teal
+                    ? BAND_FILL_TEAL
+                    : BAND_FILL_DARK,
+              } as CSSProperties
+            }
+          >
+            {children}
+          </section>
+        );
       return (
         <section
           data-slot="atlas-band"

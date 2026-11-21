@@ -20,8 +20,9 @@ export const CONTENTS_GO_EVENT = "atlas:document-contents-go";
 /**
  * Headings that are not the document's chapters: a heading only for screen readers (the
  * preview's own), a card's or figure's title, an embed's loading or error notice (the design
- * system's `StatePanel` draws its title as a heading), and the paged view's cover and contents
- * page.
+ * system's `StatePanel` draws its title as a heading), the paged view's cover and contents
+ * page, and the Web view's document title (DG-372, RS-33 contract 3: an `h1` in the main hero,
+ * which would otherwise rank above the chapters).
  */
 const NOT_CONTENTS = [
   ".sr-only",
@@ -31,6 +32,7 @@ const NOT_CONTENTS = [
   '[role="alert"]',
   '[data-slot="document-print-cover"]',
   '[data-slot="document-print-contents"]',
+  '[data-slot="atlas-web-hero"] [data-part="title"]',
 ].join(", ");
 
 export interface ContentsHeading {

@@ -400,6 +400,35 @@ const CHECKS = {
       );
     }
   },
+  roleTable: async (fixture, expected) => {
+    // DG-372: the role table carries RS-33's delta (tests/fixtures/document-reader/frame/
+    // role-tracks.delta.json): the margin rows stay, figcaption[of wide] leaves it, four rows join.
+    const { ROLE_TRACKS } = await load(
+      "src/managed/document-web/role-tracks.ts",
+    );
+    const delta = JSON.parse(
+      readFileSync(
+        `${root}tests/fixtures/document-reader/frame/role-tracks.delta.json`,
+        "utf8",
+      ),
+    );
+    const rows = Object.fromEntries(
+      Object.entries(expected).filter(([key]) => key !== "note"),
+    );
+    assert.deepEqual(
+      rows,
+      {
+        ...delta.unchanged,
+        ...delta.added,
+        ...Object.fromEntries(
+          Object.keys(delta.removed).map((key) => [key, null]),
+        ),
+      },
+      `${fixture}: the expected rows are the delta's`,
+    );
+    for (const [key, track] of Object.entries(rows))
+      assert.equal(ROLE_TRACKS[key] ?? null, track, `${key}`);
+  },
   chapterLevel: async (fixture, expected) => {
     const { body } = await laidOut(fixture);
     assert.equal(body.chapterLevel, expected);
@@ -514,6 +543,49 @@ test("a margin block falls back to the body at every width (no margin track, DG-
       ["gallery#0", "full", "table"],
     ],
   );
+});
+
+test("with a lane the margin track exists: margin blocks take it, and band[long] is wide (DG-372)", async () => {
+  // RS-33 contract 1 section 4 replaced DG-253's "no margin track at any width" for frames
+  // with a lane; without a lane (the test above) a margin block still falls back to the body.
+  const { readWebBody } = await load("src/managed/document-web/web-blocks.ts");
+  const { layoutWebBody } = await load(
+    "src/managed/document-web/web-layout.ts",
+  );
+  const text = [
+    "Some text.",
+    "",
+    ":::aside",
+    "A note.",
+    ":::",
+    "",
+    ":::callout{placement=margin}",
+    "A margin callout.",
+    ":::",
+    "",
+  ].join("\n");
+  const { blocks } = readWebBody(text);
+  const lane = layoutWebBody(blocks, { wide: true, lane: true });
+  assert.deepEqual(
+    lane.placements.map((p) => [p.block, p.track]),
+    [
+      ["paragraph#0", "body"],
+      ["aside#0", "margin"],
+      ["callout#0", "margin"],
+    ],
+  );
+  const band = {
+    id: "band#0",
+    role: "band",
+    offset: 0,
+    attributes: {},
+    facts: {},
+    marks: ["long"],
+    children: [],
+  };
+  const placed = layoutWebBody([band], { wide: true }).placements[0];
+  assert.equal(placed.track, "wide", "a long band is wide, not full");
+  assert.ok(placed.flags.includes("long"), "its long mark is a flag");
 });
 
 test("an unknown directive and an HTML block fall back to the body", async () => {

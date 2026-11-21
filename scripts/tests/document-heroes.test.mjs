@@ -2,6 +2,11 @@
  * DG-249: main and sub heroes and picture backgrounds (RS-20 contract §1, §2 P1-P3, §7). The
  * contract fixtures 01 and 02 also hold other items' roles, so their DG-249 entries are checked
  * here; fixture 03 and 05's hero keys run in web-document-contract.test.mjs.
+ *
+ * DG-373 (RS-33 contract 3 §2, decision D6): a document whose body writes no main hero and whose
+ * front matter names no `hero` variant opens with the masthead, not its kind's RS-20 default
+ * hero; a main hero's title is the one `h1`. The Web view is drawn here as the page draws it
+ * (`readerWebLayoutExtension`).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -280,15 +285,15 @@ test("a hero's ::image leaves: the first is its picture, a background=true one i
 const { createElement: h } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 
-async function drawWeb(text, meta) {
+async function drawWeb(text, meta, facts) {
   const { DocumentationMarkdown } = await load(
     "src/documentation/documentation-markdown.tsx",
   );
   const { bodyExtensionsOf } = await load(
     "src/managed/use-document-references.ts",
   );
-  const { webLayoutExtension } = await load(
-    "src/managed/document-web/web-layout-extension.tsx",
+  const { readerWebLayoutExtension } = await load(
+    "src/managed/document-web/masthead-extension.tsx",
   );
   return renderToStaticMarkup(
     h(DocumentationMarkdown, {
@@ -296,25 +301,26 @@ async function drawWeb(text, meta) {
       variant: "document",
       extensions: [
         ...bodyExtensionsOf(text, null, { images: null }),
-        webLayoutExtension(text, meta),
+        readerWebLayoutExtension(text, meta, facts),
       ],
     }),
   );
 }
 
-/** The `[data-part]` texts of the first web hero in `markup`. */
+/** The `[data-part]` texts of the first web hero in `markup` (DG-373: a masthead is a header). */
 function heroOf(markup, position = "main") {
   const at = markup.search(
     new RegExp(
-      `<section data-slot="atlas-web-hero" data-position="${position}"`,
+      `<(?:section|header) data-slot="atlas-web-hero" data-position="${position}"`,
     ),
   );
   assert.ok(at >= 0, `a ${position} hero`);
-  const section = markup.slice(at, markup.indexOf("</section>", at));
+  const element = markup.startsWith("<header", at) ? "header" : "section";
+  const section = markup.slice(at, markup.indexOf(`</${element}>`, at));
   const part = (name) =>
     section
       .match(
-        new RegExp(`data-part="${name}"[^>]*>([\\s\\S]*?)</(?:p|div)>`),
+        new RegExp(`data-part="${name}"[^>]*>([\\s\\S]*?)</(?:p|div|h1)>`),
       )?.[1]
       ?.replace(/<[^>]+>/g, "");
   return { section, tag: section.slice(0, section.indexOf(">") + 1), part };
@@ -341,44 +347,57 @@ test("P2: a document without a main hero opens with one drawn from its front mat
     timeZone: "UTC",
   });
   const hero = heroOf(markup);
-  assert.match(hero.tag, /data-variant="split"/, "the kind's heroDefault");
-  assert.equal(hero.part("eyebrow"), "Product description · Acme");
-  assert.equal(hero.part("title"), "Data products");
+  // RS-33 D6 replaces the kind's RS-20 heroDefault (split here) with the masthead.
+  assert.match(hero.tag, /^<header [^>]*data-variant="masthead"/);
+  // The eyebrow is the kind's label and the front matter's category (none here).
+  assert.equal(hero.part("eyebrow"), "Product description");
+  // The title is the one h1; the subtitle is the dek.
+  assert.match(hero.section, /<h1 data-part="title"[^>]*>Data products<\/h1>/);
   assert.equal(hero.part("subtitle"), "Faster outcomes");
-  // The owner is the author: their initials stand before their name.
-  assert.match(
-    hero.section,
-    /data-part="byline"[^>]*><span[^>]*data-slot="person-avatar"/,
-  );
+  assert.equal((markup.match(/<h1[\s>]/g) ?? []).length, 1);
+  // The byline gave way to the trust strip.
+  assert.doesNotMatch(hero.section, /data-part="byline"/);
+  assert.match(hero.section, /data-part="strip"/);
+  // The title has no heading id: the document's first heading is still the first one listed.
+  assert.doesNotMatch(hero.section, /<h[2-6]/);
+  assert.match(markup, /<\/header>[\s\S]*<h2[^>]*>Overview<\/h2>/);
+  // With a category, the eyebrow names both.
   assert.equal(
-    hero.part("byline").replace(/^AO/, ""),
-    "Ada Owner·Version 2.1·Updated 20 October 2026",
+    heroOf(
+      await drawWeb(text.replace("customer: Acme", "category: Data platforms")),
+    ).part("eyebrow"),
+    "Product description · Data platforms",
   );
-  // The title is not a heading: the document's first heading is still the first one drawn.
-  assert.doesNotMatch(hero.section, /<h[1-6]/);
-  assert.match(markup, /<\/section>[\s\S]*<h3[^>]*>Overview<\/h3>/);
-  // The front matter `hero` overrides the kind; no front matter still gets a hero.
+  // The front matter `hero` is an author's choice: it draws as RS-20 defines, title as h1.
+  const cover = heroOf(
+    await drawWeb("---\ntitle: T\nhero: cover\n---\nText.\n"),
+  );
   assert.match(
-    heroOf(await drawWeb("---\ntitle: T\nhero: cover\n---\nText.\n")).tag,
-    /data-variant="cover"[^>]*data-tone="dark"/,
+    cover.tag,
+    /^<section [^>]*data-variant="cover"[^>]*data-tone="dark"/,
   );
+  assert.match(cover.section, /<h1 data-part="title"[^>]*>T<\/h1>/);
+  // No front matter still gets a masthead, named after the document, a draft.
   const bare = heroOf(await drawWeb("Text.\n", { name: "notes" }));
+  assert.match(bare.tag, /data-variant="masthead"/);
   assert.equal(bare.part("title"), "notes");
-  assert.equal(bare.part("byline"), "Draft");
+  assert.match(bare.section, /data-field="publication"[\s\S]*?>Draft</);
 });
 
 test("the byline's avatar is the owner's: a written author who is not them has none", async () => {
-  const text = "---\ntitle: T\nauthor: Acme\n---\nText.\n";
+  // DG-373: the byline is an RS-20 hero's, drawn when the author chose a variant (`hero:`).
+  const text = "---\ntitle: T\nhero: editorial\nauthor: Acme\n---\nText.\n";
   const meta = { name: "t", ownerName: "Ada Owner", ownerId: "u-1" };
   const written = heroOf(await drawWeb(text, meta));
   assert.doesNotMatch(written.section, /person-avatar/);
   assert.equal(written.part("byline"), "Acme·Draft");
-  const owned = heroOf(await drawWeb("Text.\n", meta));
+  const chosen = "---\nhero: editorial\n---\nText.\n";
+  const owned = heroOf(await drawWeb(chosen, meta));
   assert.match(owned.section, /data-slot="person-avatar"/);
   assert.match(owned.section, /src="\/api\/avatars\/u-1"|>AO</);
   // Nobody known: no author, no face.
   assert.doesNotMatch(
-    heroOf(await drawWeb("Text.\n", { name: "t" })).section,
+    heroOf(await drawWeb(chosen, { name: "t" })).section,
     /person-avatar/,
   );
 });
@@ -398,19 +417,18 @@ test("a top-level first heading that repeats the title is drawn once, as the her
   const markup = await drawWeb(text);
   const hero = heroOf(markup);
   assert.equal(hero.part("title"), "Compare paper");
-  // The heading itself is the title (contents and anchors find it), and it is not drawn again.
-  assert.match(
-    hero.section,
-    /data-part="title"[^>]*><h3[^>]*>Compare paper<\/h3>/,
-  );
+  // The heading itself is the title, and it is not drawn again. RS-33 D6: the masthead's title
+  // is the document's one h1, so the heading is drawn as that h1 (it was a prose h3 in a div).
+  assert.match(hero.section, /<h1 data-part="title"[^>]*>Compare paper<\/h1>/);
+  assert.doesNotMatch(hero.section, /<h[2-6]/);
   assert.equal(
     (markup.match(/Compare paper/g) ?? []).length,
-    2,
-    "title and aria-label",
+    1,
+    "the title only: a masthead has no aria-label",
   );
   assert.match(
     markup,
-    /<\/section>[\s\S]*Intro text stays\.[\s\S]*<h4[^>]*>Scope<\/h4>/,
+    /<\/header>[\s\S]*Intro text stays\.[\s\S]*<h3[^>]*>Scope<\/h3>/,
   );
   // A different first heading, or a second-level one, stays in the body.
   for (const other of [
@@ -418,20 +436,27 @@ test("a top-level first heading that repeats the title is drawn once, as the her
     text.replace("# Compare paper", "## Compare paper"),
   ]) {
     const drawn = await drawWeb(other);
-    assert.doesNotMatch(heroOf(drawn).section, /<h[1-6]/);
+    // RS-33 D6: the title is the h1 either way; the heading is not in the masthead.
+    assert.match(
+      heroOf(drawn).section,
+      /<h1 data-part="title"[^>]*>Compare paper<\/h1>/,
+    );
+    assert.doesNotMatch(heroOf(drawn).section, /<h[2-6]/);
     assert.match(
       drawn,
-      /<\/section>[\s\S]*<h[34][^>]*>(?:Overview|Compare paper)</,
+      /<\/header>[\s\S]*<h[23][^>]*>(?:Overview|Compare paper)</,
     );
   }
 });
 
 test("an editorial hero draws its opening band's picture, or its art on the band's tone, under the byline", async () => {
   const lead = [":::lead", "The lead.", ":::", ":::", "", "Body.", ""];
+  // DG-373: an RS-20 editorial hero is the author's choice now (`hero: editorial`).
   const art = await drawWeb(
     [
       "---",
       "title: T",
+      "hero: editorial",
       "---",
       ":::band{tone=dark}",
       '::decoration{ref="design/streak-on-dark" at="top-right" size="0.6"}',
@@ -451,6 +476,7 @@ test("an editorial hero draws its opening band's picture, or its art on the band
       [
         "---",
         "title: T",
+        "hero: editorial",
         "---",
         `:::band{tone=teal image=${PICTURE}}`,
         ...lead,
@@ -464,6 +490,198 @@ test("an editorial hero draws its opening band's picture, or its art on the band
   );
   assert.doesNotMatch(picture.section, /data-part="background"/);
   assert.doesNotMatch(picture.tag, /data-tone=/);
+});
+
+test("DG-373: the masthead takes no byline; an opening band's art decorates its corner, its picture is checked, and its lead follows it", async () => {
+  // RS-33 contract 3 §2: brand artwork is never stretched into a picture box; a picture draws
+  // only when heroPicture allows it; the lead goes under the masthead, not inside it.
+  const lead = [":::lead", "The lead.", ":::", ":::", "", "Body.", ""];
+  const art = await drawWeb(
+    [
+      "---",
+      "title: T",
+      "---",
+      ":::band{tone=dark}",
+      '::decoration{ref="design/streak-on-dark" at="top-right" size="0.6"}',
+      "",
+      ...lead,
+    ].join("\n"),
+  );
+  const hero = heroOf(art);
+  assert.match(hero.tag, /data-variant="masthead"/);
+  assert.doesNotMatch(hero.tag, /data-tone=/);
+  assert.doesNotMatch(hero.section, /data-part="(?:byline|picture|dek)"/);
+  assert.match(
+    hero.section,
+    /^<header[^>]*><div data-part="decoration" aria-hidden="true"><img src="\/icons\/design\/streak-on-dark\.svg" alt="" data-at="top-right"\/><\/div>/,
+  );
+  assert.match(
+    art,
+    /<\/header><div data-slot="atlas-web-lead">[\s\S]*?The lead\.[\s\S]*?<\/div>/,
+  );
+  const picture = heroOf(
+    await drawWeb(
+      [
+        "---",
+        "title: T",
+        "---",
+        `:::band{tone=teal image=${PICTURE}}`,
+        ...lead,
+      ].join("\n"),
+    ),
+  );
+  // The band's image is a candidate picture: hidden until heroPicture has read its size.
+  assert.match(picture.section, /data-part="picture" data-state="checking"/);
+  assert.doesNotMatch(picture.section, /data-part="(?:background|decoration)"/);
+});
+
+test("DG-373: the masthead is on the wide track for every kind, so its text starts on the body's line", async () => {
+  // RS-33 contract 3 §2 and contract 1: a split default (customer story, product description) put
+  // the hero on the full track, whose padded subgrid set the text 65 px inside the body and drew
+  // the lead in a 48 px gutter.
+  for (const kind of ["research", "customer-story", "product-description"]) {
+    const markup = await drawWeb(
+      [
+        "---",
+        "title: T",
+        `kind: ${kind}`,
+        "---",
+        ":::band{tone=teal}",
+        ":::lead",
+        "The lead.",
+        ":::",
+        ":::",
+        "",
+        "Body.",
+        "",
+      ].join("\n"),
+    );
+    const block = markup.match(/<div data-web-block="hero#main"[^>]*>/)?.[0];
+    assert.ok(block, kind);
+    assert.match(block, /data-track="wide"/, kind);
+    assert.doesNotMatch(block, /data-wide-track=/, kind);
+    assert.match(
+      markup,
+      /data-variant="masthead"[\s\S]*?<\/header><div data-slot="atlas-web-lead">/,
+      kind,
+    );
+  }
+});
+
+test("DG-373: the trust strip says who, what state, when, how long and what it cites, then the two copies", async () => {
+  const text = [
+    "---",
+    "title: T",
+    "kind: whitepaper",
+    "version: 2.1",
+    "---",
+    "One two three four five.",
+    "",
+  ].join("\n");
+  const facts = {
+    owner: { id: "u-1", name: "Ada Owner" },
+    publicationNumber: 3,
+    updatedAt: "2026-10-20T09:00:00Z",
+    embeds: [
+      { state: "published", changedSinceApproval: false },
+      { state: "draft", changedSinceApproval: false },
+    ],
+    copyLink: () => {},
+    copyMarkdown: () => {},
+    locale: "en-GB",
+    timeZone: "UTC",
+  };
+  const masthead = heroOf(await drawWeb(text, { name: "t" }, facts)).section;
+  const strip = masthead.slice(masthead.indexOf('data-part="strip"'));
+  assert.match(
+    strip,
+    /^data-part="strip" role="group" aria-label="About this document"/,
+  );
+  const fields = [...strip.matchAll(/data-field="([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(fields, [
+    "owner",
+    "publication",
+    "updated",
+    "reading",
+    "references",
+    "actions",
+  ]);
+  const said = (field) =>
+    strip
+      .match(
+        new RegExp(`data-field="${field}"[^>]*>([\\s\\S]*?)</span></span>`),
+      )?.[1]
+      ?.replace(/<[^>]+>/g, "");
+  assert.match(
+    strip,
+    /data-field="owner"[^>]*><span[^>]*data-slot="person-avatar"/,
+  );
+  assert.match(
+    strip,
+    /data-field="owner"[\s\S]*?<span class="text-foreground">Ada Owner<\/span><\/span>/,
+  );
+  // The cover's version rule (as the PDF's cover says it): the front matter's version, else the
+  // publication's number.
+  assert.equal(said("publication"), "Published · Version 2.1");
+  const numbered = heroOf(
+    await drawWeb(text.replace("version: 2.1\n", ""), { name: "t" }, facts),
+  ).section;
+  assert.match(
+    numbered,
+    /data-field="publication"[\s\S]*?>Published · Version 3</,
+  );
+  assert.match(strip, /data-state="published"/);
+  assert.match(strip, /data-field="updated">Updated 20 October 2026</);
+  assert.match(strip, /data-field="reading">1 min read</);
+  const { referencesChip } = await load(
+    "src/managed/document-web/references-chip.ts",
+  );
+  const chip = referencesChip(facts.embeds);
+  assert.ok(chip, "two live references give a chip");
+  assert.equal(said("references"), chip.text);
+  assert.match(strip, new RegExp(`data-tone="${chip.tone}"`));
+  assert.match(
+    strip,
+    /data-field="actions"[\s\S]*>Copy link<\/button>[\s\S]*>Copy Markdown<\/button>/,
+  );
+  // Without the page's facts, nothing is invented: a draft and its reading time.
+  const bare = heroOf(await drawWeb(text, { name: "t" })).section;
+  assert.deepEqual(
+    [...bare.matchAll(/data-field="([a-z]+)"/g)].map((m) => m[1]),
+    ["publication", "reading"],
+  );
+  assert.match(bare, /data-field="publication"[\s\S]*?>Draft · Version 2\.1</);
+});
+
+test("DG-373: the strip's reading time adds the included documents' words (contract 3 §3)", async () => {
+  const text = "---\ntitle: T\n---\nOne two three.\n";
+  const minutes = async (includedWords) =>
+    heroOf(await drawWeb(text, { name: "t" }, { includedWords })).section.match(
+      /data-field="reading">(\d+) min read</,
+    )?.[1];
+  assert.equal(await minutes(0), "1");
+  // 920 included words at 230 a minute: four minutes in all.
+  assert.equal(await minutes(920), "4");
+});
+
+test("DG-373: a hero the author wrote draws as RS-20 defines, its title the one h1", async () => {
+  const markup = await drawWeb(
+    [
+      "---",
+      "title: T",
+      "kind: whitepaper",
+      "---",
+      ':::hero{variant=cover title="Written title"}',
+      ":::",
+      "",
+      "Body.",
+      "",
+    ].join("\n"),
+  );
+  const hero = heroOf(markup);
+  assert.match(hero.tag, /^<section [^>]*data-variant="cover"/);
+  assert.match(hero.section, /<h1 data-part="title"[^>]*>Written title<\/h1>/);
+  assert.doesNotMatch(markup, /data-variant="masthead"|data-part="strip"/);
 });
 
 test("P3: an opening band's lead is the hero's dek and its tone fills a split hero", async () => {
@@ -532,14 +750,14 @@ test("P1: a sub hero draws its section's heading, numbered, and split ones alter
   assert.match(subs[2], /data-variant="plain"/);
   const first = heroOf(markup, "sub");
   assert.equal(first.part("eyebrow"), "01");
-  assert.match(first.section, /data-part="heading"><h4[^>]*>First<\/h4>/);
+  assert.match(first.section, /data-part="heading"><h3[^>]*>First<\/h3>/);
   // Each heading is drawn once, inside its hero, in the document's order.
   assert.deepEqual(
-    [...markup.matchAll(/<h4[^>]*>([^<]*)<\/h4>/g)].map((m) => m[1]),
+    [...markup.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]),
     ["First", "Second", "Third"],
   );
   for (const sub of markup.split('data-position="sub"').slice(1))
-    assert.match(sub.slice(0, sub.indexOf("</section>")), /<h4/);
+    assert.match(sub.slice(0, sub.indexOf("</section>")), /<h3/);
   assert.match(markup, /data-variant="plain"[\s\S]*?>03</);
 });
 

@@ -157,10 +157,9 @@ import { popTopLayer } from "../shell/layer-stack";
 import { FloatingComposer } from "../comments/floating-composer";
 import { headingLineOfId } from "./section-heading-line";
 import { OpenSectionContext } from "./blocks/faq-block";
-import {
-  includedWebLayoutExtension,
-  webLayoutExtension,
-} from "./document-web/web-layout-extension";
+import { includedWebLayoutExtension } from "./document-web/web-layout-extension";
+import { readerWebLayoutExtension } from "./document-web/masthead-extension";
+import { useMastheadFacts } from "./document-web/masthead-facts";
 import { IncludeLayoutContext } from "./figures/document-include";
 import { FigureLightboxProvider } from "./figures/figure-lightbox-dialog";
 import { WebSectionMenu, useWebMenu } from "./document-web/web-section-menu";
@@ -1142,20 +1141,31 @@ export function LivePreview({
   const shown = drawn ?? text;
   const paged = useContext(PagedInputContext);
   const place = useReadingPlace();
+  // DG-373: what the masthead's trust strip says, from the page's document and references.
+  const masthead = useMastheadFacts(
+    web ? paged?.path : null,
+    references,
+    shown,
+  );
   // DG-247: the Web layout runs last, over the nodes the other extensions drew. DG-249: a main
-  // hero drawn from the front matter reads the page's document.
+  // hero drawn from the front matter reads the page's document. DG-373: one drawn by default is
+  // the masthead.
   const layout = useMemo(
     () =>
       web
-        ? webLayoutExtension(shown, {
-            name: paged?.name ?? "",
-            ownerName: paged?.ownerName,
-            ownerId: paged?.ownerId,
-            publicationNumber: paged?.shownPublication,
-            updatedAt: paged?.updatedAt,
-          })
+        ? readerWebLayoutExtension(
+            shown,
+            {
+              name: paged?.name ?? "",
+              ownerName: paged?.ownerName,
+              ownerId: paged?.ownerId,
+              publicationNumber: paged?.shownPublication,
+              updatedAt: paged?.updatedAt,
+            },
+            masthead,
+          )
         : null,
-    [web, shown, paged],
+    [web, shown, paged, masthead],
   );
   const extensions = useMemo(
     () => [

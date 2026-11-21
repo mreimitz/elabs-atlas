@@ -4,16 +4,18 @@
  *
  * - R1: a breakout (`wide`/`full`) right after another breakout gets one extra gap step.
  * - R2: the third consecutive breakout with no body block between is demoted one track
- *   (`full`→`wide`, `wide`→`body`). Exempt: a gallery (its figures stay together) and a table,
- *   chart or data table that is wide because of its own content (demoting it would make it
- *   scroll); an exempt block keeps its track and the report says `exempt: true`.
- * - R3 never fires: it pushed one margin block below another, and there is no margin track.
+ *   (`full`→`wide`, `wide`→`body`). Exempt: a gallery (its figures stay together), a column
+ *   block (DG-372, RS-33 spike F1: demoted to the 608 px text track it drew two 280 px columns)
+ *   and a table, chart or data table that is wide because of its own content (demoting it would
+ *   make it scroll); an exempt block keeps its track and the report says `exempt: true`.
+ * - R3 never fires: it pushed one margin block below another. DG-372 keeps that behaviour with
+ *   the margin track back; lane groups replace it (DG-374).
  * - R4: a column grid with a figure-only column stacks that column first (`figureFirst`).
  *
  * The rule of a table assignment is `table`, or `table[fact>n]` when a measured fact chose the
- * key. DG-253 (owner decision 2026-10-29): the margin track is never present, so a block the
- * table puts in the margin (an aside, a margin callout, the footnotes, a wide figure's caption)
- * always falls back to the body and is drawn as a note in the one shared column. Every
+ * key. A block the table puts in the margin (an aside, a margin callout, the footnotes) takes
+ * the margin track only when the frame has a lane (`lane`, DG-372; `reader-frame.ts`); without
+ * one it falls back to the body and is drawn as a note in the text column (DG-253). Every
  * assignment and every rule firing is written to the report.
  */
 import {
@@ -29,6 +31,8 @@ import type { WebBlock } from "./web-blocks";
 export interface WebLayoutOptions {
   /** At or above the wide breakpoint (64rem): `@wide` keys apply. */
   wide?: boolean;
+  /** DG-372: the frame has a lane (`hasLane`), so the margin track exists. */
+  lane?: boolean;
 }
 
 /** The rule that placed a block: the role table (with the condition that matched), R1–R4, or a fallback. */
@@ -42,7 +46,7 @@ export interface WebPlacement {
   track: WebTrack;
   /** The last rule that applied to the block. */
   rule: WebRule;
-  /** `heroDek`, `opener`, `figureFirst`: what the renderer draws differently. */
+  /** `heroDek`, `opener`, `figureFirst`, `long`: what the renderer draws differently. */
   flags: string[];
   /** R1: one extra gap step before this block. */
   gap?: true;
@@ -67,7 +71,7 @@ export interface WebLayout {
 }
 
 /** The marks the renderer draws; the others only steer the role table. */
-const FLAGS = ["heroDek", "opener", "figureFirst"];
+const FLAGS = ["heroDek", "opener", "figureFirst", "long"];
 
 interface TableKey<T = WebTrack> {
   track: T;
@@ -231,8 +235,8 @@ function place(
     flags: block.marks.filter((m) => FLAGS.includes(m)),
   };
   report.push({ block: block.id, role: block.role, track, rule });
-  // DG-253: there is no margin track at any width.
-  if (track === "margin") {
+  // DG-253: without a lane there is no margin track (DG-372: with one there is).
+  if (track === "margin" && !options.lane) {
     placement.track = "body";
     placement.rule = "fallback";
     report.push({
@@ -266,6 +270,7 @@ function place(
 /** Whether R2 leaves the block where the table put it. */
 const exemptFromR2 = (p: WebPlacement) =>
   p.role === "gallery" ||
+  p.role === "columns" ||
   (["table", "chart", "datatable"].includes(p.role) &&
     p.rule.startsWith("table["));
 

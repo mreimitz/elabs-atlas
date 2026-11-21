@@ -45,6 +45,36 @@ export interface MarkdownExtension {
     string,
     (node: MarkdownNode, children: ReactNode, key: number) => ReactNode
   >;
+  /**
+   * DG-372 (RS-33 contract 3, section 1): the element a `#` heading is drawn as, the deeper
+   * levels following it (at most h6). Without it `#` is an h3 (the page's h1 and h2 are the
+   * app's own); the Web presentation's layout sets 2, and the last extension that sets it wins.
+   */
+  headingBase?: 2 | 3;
+}
+
+/**
+ * The heading an in-page `#anchor` link scrolls to: the first body heading of `scope` whose text,
+ * slugged, is `anchor`. Body headings run from `h{headingBase}` to h6, so the Web presentation
+ * (`headingBase` 2, chapters drawn as h2, DG-372) finds its chapters and the Pages view and the
+ * PDF (h3 to h6) search what they always did.
+ */
+export function anchorHeading(
+  scope: ParentNode | null,
+  anchor: string,
+  headingBase: 2 | 3 = 3,
+): Element | undefined {
+  const levels = [2, 3, 4, 5, 6].filter((level) => level >= headingBase);
+  return Array.from(
+    scope?.querySelectorAll(levels.map((level) => `h${level}`).join(",")) ?? [],
+  ).find(
+    (item) =>
+      item.textContent
+        ?.toLowerCase()
+        .replace(/[^\p{L}\p{N}\s-]/gu, "")
+        .trim()
+        .replace(/\s+/g, "-") === anchor,
+  );
 }
 
 /** How an extension draws a node type the renderer does not know. */
@@ -56,9 +86,10 @@ function render(
   node: MarkdownNode,
   key: number,
   nodes: ReadonlyMap<string, NodeRenderer> = NO_NODES,
+  headingBase: 2 | 3 = 3,
 ): ReactNode {
   const children = node.children?.map((child, index) =>
-    render(child, index, nodes),
+    render(child, index, nodes, headingBase),
   );
   switch (node.type) {
     case "root":
@@ -71,7 +102,10 @@ function render(
       return (
         <ProseHeading
           key={key}
-          level={Math.min(6, (node.depth ?? 1) + 2) as 3 | 4 | 5 | 6}
+          level={
+            Math.min(6, (node.depth ?? 1) + headingBase - 1) as
+              2 | 3 | 4 | 5 | 6
+          }
         >
           {children}
         </ProseHeading>
@@ -151,16 +185,7 @@ function render(
                   const scope = event.currentTarget.closest(
                     '[data-slot="documentation-prose"]',
                   );
-                  const heading = Array.from(
-                    scope?.querySelectorAll("h3,h4,h5,h6") ?? [],
-                  ).find(
-                    (item) =>
-                      item.textContent
-                        ?.toLowerCase()
-                        .replace(/[^\p{L}\p{N}\s-]/gu, "")
-                        .trim()
-                        .replace(/\s+/g, "-") === anchor,
-                  );
+                  const heading = anchorHeading(scope, anchor, headingBase);
                   heading?.scrollIntoView({ block: "nearest" });
                 }
               : undefined
@@ -182,7 +207,9 @@ function render(
             <TableRow>
               {node.children?.[0]?.children?.map((cell, i) => (
                 <TableHead key={i}>
-                  {cell.children?.map((child, k) => render(child, k, nodes))}
+                  {cell.children?.map((child, k) =>
+                    render(child, k, nodes, headingBase),
+                  )}
                 </TableHead>
               ))}
             </TableRow>
@@ -192,7 +219,9 @@ function render(
               <TableRow key={i}>
                 {row.children?.map((cell, j) => (
                   <TableCell key={j}>
-                    {cell.children?.map((child, k) => render(child, k, nodes))}
+                    {cell.children?.map((child, k) =>
+                      render(child, k, nodes, headingBase),
+                    )}
                   </TableCell>
                 ))}
               </TableRow>
@@ -309,17 +338,20 @@ export function DocumentationMarkdown({
   /** A document's body: its headings take the document scale (index.css). */
   variant?: "document";
 }) {
-  const { tree, nodes } = useMemo(() => {
+  const { tree, nodes, headingBase } = useMemo(() => {
     let tree = parseCapped(text);
-    if (!extensions?.length) return { tree, nodes: NO_NODES };
+    if (!extensions?.length)
+      return { tree, nodes: NO_NODES, headingBase: 3 as const };
     const nodes = new Map<string, NodeRenderer>();
+    let headingBase: 2 | 3 = 3;
     for (const extension of extensions) {
       if (extension.transform) tree = extension.transform(tree);
       for (const [type, draw] of Object.entries(extension.nodes ?? {}))
         nodes.set(type, draw);
+      if (extension.headingBase) headingBase = extension.headingBase;
     }
     // A transform can nest again (blocks that the Atlas grammar keeps open), so cap once more.
-    return { tree: capDepth(tree), nodes };
+    return { tree: capDepth(tree), nodes, headingBase };
   }, [text, extensions]);
   return (
     <div
@@ -327,7 +359,7 @@ export function DocumentationMarkdown({
       data-variant={variant}
       className="flex min-w-0 flex-col gap-4 break-words [&_table]:min-w-0 [&_p]:leading-relaxed"
     >
-      {render(tree, 0, nodes)}
+      {render(tree, 0, nodes, headingBase)}
     </div>
   );
 }

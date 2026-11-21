@@ -1,16 +1,16 @@
 /**
- * Issue #22 (owner, 2026-11-06: "The web layout is now a bit too wide"): the Web view's one
- * shared column (owner decision 2026-10-28, DG-247: every block on the same left and right edge)
- * stops growing at 64rem, 1024px. It had grown to 90rem, so a 1570px pane (an 1880px window with
- * the sidebar open) drew a 1259px column whose hero picture ran twice as wide as the title above
- * it. Below a 1280px pane the column is what it was (80% of the pane, 68ch at least, the
- * gutters always kept).
+ * The Web view's columns. RS-33 contract 1 (DG-372, decision D1) replaced the one shared column
+ * of DG-247 and issue #22 (68ch to 64rem, every block on the same left and right edge) with the
+ * reader's frame: a text track of at most 608 px, a wide track from the same start line, a lane
+ * and a rail column at wide containers (`tests/fixtures/document-reader/frame/tracks.cases.json`).
+ * Issue #22's complaint (a 1259 px column at a 1570 px pane) cannot come back: the text stops at
+ * 608 px at every width.
  *
- * The values are read from `web-grid.css` as applied by JSDOM, then resolved for a pane width
- * the way the browser does. JSDOM has no layout and no container queries: drawn pixels at 1880
- * and 390 px are the hosted walk's (`webPresentationWalk`). It would fail on the 90rem cap, or
- * if the product and project pages' column (DG-311, the Web view's gutter and measure) took a
- * measure of its own again.
+ * The values are read from `web-grid.css` as applied by JSDOM for a container width
+ * (`helpers/reader-frame-css.mjs`). JSDOM has no layout: drawn pixels at the acceptance widths
+ * are the hosted walk's (`webPresentationWalk`). It would fail on DG-247's one column, if the
+ * product and project pages' column (DG-311) followed the document's frame (RS-33 contract 1
+ * section 7: they keep their measure), or if a full-track block lost its way back to the tracks.
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -21,6 +21,7 @@ import { JSDOM } from "jsdom";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
+import { cssFrame } from "./helpers/reader-frame-css.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const CSS = readFileSync(
@@ -31,10 +32,6 @@ const load = async (file) =>
   (await runnerImport(`${root}${file}`, { server: { fs: { strict: false } } }))
     .module;
 
-const REM = 16;
-/** Body text is 16 px; a `ch` of the Web body face is about half of it. */
-const CH = 8;
-
 function styled(markup) {
   const dom = new JSDOM(
     `<!doctype html><html><head><style>${CSS}</style></head><body>${markup}</body></html>`,
@@ -43,24 +40,6 @@ function styled(markup) {
     document: dom.window.document,
     style: (element) => dom.window.getComputedStyle(element),
   };
-}
-
-/** One length of a `clamp()` argument, for a container `pane` px wide. */
-function px(length, pane) {
-  const match = /^([\d.]+)(ch|cqw|rem)$/.exec(length.trim());
-  assert.ok(match, `a length the test can resolve: ${length}`);
-  const value = Number(match[1]);
-  return match[2] === "ch"
-    ? value * CH
-    : match[2] === "rem"
-      ? value * REM
-      : (value * pane) / 100;
-}
-function clamp(expression, pane) {
-  const match = /^clamp\((.+),(.+),(.+)\)$/.exec(expression.trim());
-  assert.ok(match, `a clamp() the test can resolve: ${expression}`);
-  const [low, preferred, high] = match.slice(1).map((part) => px(part, pane));
-  return Math.max(low, Math.min(preferred, high));
 }
 
 const DOCUMENT_GRID =
@@ -86,64 +65,78 @@ function tokens() {
         '[data-slot="project-page"] [data-slot="profile-column"]',
       ),
     ),
-    columns: style(
-      document.querySelector('[data-slot="documentation-prose"]'),
-    ).getPropertyValue("grid-template-columns"),
   };
 }
 
-/** The shared column's width in a pane: the measure, never past the two gutters. */
-function column({ measure, gutter }, pane) {
-  return Math.min(clamp(measure, pane), pane - 2 * clamp(gutter, pane));
-}
+const CASES = JSON.parse(
+  readFileSync(
+    `${root}tests/fixtures/document-reader/frame/tracks.cases.json`,
+    "utf8",
+  ),
+);
 
-test("the Web column stops at 1024px and keeps its width below a 1280px pane", () => {
-  const { grid } = tokens();
-  assert.equal(grid.measure, "clamp(68ch, 80cqw, 64rem)");
-  const expected = [
-    // pane, column: 80% of the pane up to 1280px, then 1024px however wide the window.
-    [900, 720],
-    [1100, 880],
-    [1280, 1024],
-    [1570, 1024], // the owner's 1880px window with the sidebar open; 1256px before
-    [1689, 1024],
-    [2400, 1024],
-  ];
-  for (const [pane, width] of expected)
-    assert.equal(
-      Math.round(column(grid, pane)),
-      width,
-      `a ${pane}px pane draws a ${width}px column`,
-    );
-  // The narrowest grid pane (40rem; below it the phone rule takes over) is on the 68ch floor,
-  // inside its two gutters (the walk measured 541px with the real face).
-  assert.equal(Math.round(column(grid, 640)), 68 * CH);
-  assert.ok(column(grid, 640) < 640 - 2 * clamp(grid.gutter, 640));
-});
-
-test("body and wide are one column with the same edges, between the two gutters", () => {
-  const { columns } = tokens();
-  const tracks = columns.replace(/\s+/g, " ").trim();
+test("the Web text track stops at 608 px and the edges are the frame's at the acceptance widths", () => {
+  // RS-33 D1 (DG-372) replaced DG-247's one column of 68ch to 64rem (issue #22: 1024 px from a
+  // 1280 px pane): the text is at most 608 px wide at every width.
+  for (const pane of [1718, 1392, 1208, 1040, 800, 390]) {
+    const expected = CASES.find((entry) => entry.pane === pane);
+    assert.ok(expected, `${pane}px is a fixture width`);
+    const drawn = cssFrame(CSS, pane);
+    assert.equal(drawn.textStart, expected.textStart, `${pane}px: text start`);
+    assert.equal(drawn.textEnd, expected.textEnd, `${pane}px: text end`);
+    assert.equal(drawn.wideEnd, expected.wideEnd, `${pane}px: wide end`);
+    assert.ok(drawn.text <= 608, `${pane}px: the text is at most 608 px`);
+  }
   assert.equal(
-    tracks,
-    "[full-start] minmax(var(--atlas-web-gutter), 1fr) [wide-start body-start] var(--atlas-web-column) [body-end wide-end] minmax(var(--atlas-web-gutter), 1fr) [full-end]",
-  );
-  const phone = CSS.split("@container atlas-web (width < 40rem)")[1];
-  assert.match(
-    phone,
-    /\[wide-start body-start\] minmax\(0, 1fr\)\s+\[body-end wide-end\]/,
-    "below 40rem body and wide are still one column",
+    cssFrame(CSS, 1570).text,
+    608,
+    "issue #22's 1570 px pane: 608 px of text",
   );
 });
 
-test("the product and project pages take the document's gutter and measure", () => {
+test("body and wide share one start line; wide runs past the text's end from a 760 px container", () => {
+  // RS-33 D1 (DG-372) replaced DG-247's "body and wide are one column with the same edges":
+  // they keep one left edge, and wide extends to the end gutter or across the lane.
+  for (const pane of [
+    390, 640, 759, 760, 959, 960, 1039, 1040, 1207, 1208, 1718,
+  ]) {
+    const drawn = cssFrame(CSS, pane);
+    assert.equal(drawn.wideStart, drawn.textStart, `${pane}px: one left edge`);
+    if (pane >= 760)
+      assert.ok(drawn.wideEnd > drawn.textEnd, `${pane}px: wide past the text`);
+  }
+  const phone = cssFrame(CSS, 390);
+  assert.equal(
+    phone.wideEnd,
+    phone.textEnd,
+    "390px: body and wide are one track",
+  );
+  assert.deepEqual(
+    [phone.textStart, 390 - phone.textEnd],
+    [20, 20],
+    "390px: 20 px gutters",
+  );
+});
+
+test("the product and project pages keep their own gutter and measure", () => {
+  // RS-33 contract 1 section 7 (DG-372): the pages (DG-311) no longer share the document's
+  // grid; they keep the measure and gutter they had, declared for them alone.
   const { grid, product, project } = tokens();
-  assert.deepEqual(product, grid, "product page");
-  assert.deepEqual(project, grid, "project page");
+  const PAGE = {
+    measure: "clamp(68ch, 80cqw, 64rem)",
+    gutter: "clamp(1rem, 4cqw, 2.5rem)",
+  };
+  assert.deepEqual(product, PAGE, "product page");
+  assert.deepEqual(project, PAGE, "project page");
+  assert.deepEqual(
+    grid,
+    { measure: "", gutter: "" },
+    "the document's grid does not read the pages' measure",
+  );
   assert.equal(
     CSS.match(/--atlas-web-measure:/g)?.length,
     1,
-    "the measure is declared once, for the grid and the pages together",
+    "the measure is declared once, for the pages",
   );
 });
 
@@ -159,14 +152,16 @@ test("every full-track block of the contract documents is brought back to the co
   );
   /**
    * What a full-track block's drawn child does with the full width: a band or a quote fills it
-   * and keeps its text on the body column (subgrid), a hero pads its text to the measure, stat
+   * and keeps its text on the body column (subgrid), a hero pads its text to the wide track, stat
    * tiles and a gallery take the wide column. Anything else on the full track would run past
    * the shared edges.
    */
   const backToColumn = {
     "atlas-band": "grid-column: body;",
     "atlas-quote": "grid-column: body;",
-    "atlas-web-hero": "(100cqw - var(--atlas-web-measure)) / 2",
+    // RS-33 (DG-372): the hero pads to the frame's wide track, not to DG-247's measure.
+    "atlas-web-hero":
+      "padding-inline: var(--atlas-reader-pad-start) var(--atlas-reader-pad-end);",
     "atlas-metrics": "grid-column: wide;",
     "document-gallery": "grid-column: wide;",
   };

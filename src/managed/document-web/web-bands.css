@@ -1,0 +1,148 @@
+/* DG-376 (RS-33 decisions D4 and D8): the Web presentation's dense blocks, tinted sections, stat
+ * callouts and pull quotes. Every rule is scoped to `[data-presentation="web"]`, which the paged
+ * view and the PDF never draw, so print and the author's `band` are unchanged. Colours are theme
+ * tokens; no literal. The sizes are those of `tests/fixtures/document-reader/frame/tokens.json`. */
+
+/* Dense blocks: the text in columns, features, steps and a band is 16/26, never the 14 px
+ * `text-body` role of the prose components. A lead keeps its own size; a table keeps the
+ * table size; a figure's caption keeps the caption size. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  :is(
+    [data-slot="atlas-columns"],
+    [data-slot="atlas-features"],
+    [data-slot="atlas-steps"],
+    [data-slot="atlas-band"]
+  )
+  :is(p, li, dd, dt, blockquote):not(
+    :is([data-slot="atlas-lead"], figure, table) *
+  ) {
+  font-size: 1rem;
+  line-height: 1.625rem;
+}
+
+/* A tinted section (`long` mark: a band over 120 words, not the opening band, not one that
+ * opens with a heading). The Web layout gives the band its own wrapper on the wide track and the
+ * band renders in the page's scheme (`data-form="tinted"`, `whitepaper-blocks.tsx`), so its text
+ * is the page's body colour. The wrapper and the band are subgrids of the page's frame: text
+ * blocks stand on the text track, from the same start line as the body outside, wide blocks run
+ * across the wide track. The tint (a light mix of the band's tone into the page's ground, 12 px
+ * radius) is painted a step beyond those lines, so the text does not move in. */
+[data-presentation="web"] [data-web-block][data-flags~="long"] {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+[data-presentation="web"]
+  [data-web-block][data-flags~="long"]
+  > [data-slot="atlas-band"][data-form="tinted"] {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: 1rem;
+  margin-block: 2.5rem 1.25rem;
+  padding: 2rem 0 2.25rem;
+  color: var(--foreground);
+}
+[data-presentation="web"]
+  [data-web-block][data-flags~="long"]
+  > [data-slot="atlas-band"][data-form="tinted"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -1rem;
+  border-radius: 0.75rem;
+  background: color-mix(
+    in oklab,
+    var(--atlas-band-fill) 10%,
+    var(--background)
+  );
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--atlas-band-fill) 22%, var(--background));
+}
+/* The band's children are the renderer's own elements (the layout wraps top-level blocks only):
+ * text (paragraphs, lists, quotes, headings, a lead) on the text track; everything else (figures,
+ * columns, features, steps, tables) on the wide track. */
+[data-presentation="web"]
+  [data-web-block][data-flags~="long"]
+  > [data-slot="atlas-band"][data-form="tinted"]
+  > * {
+  grid-column: wide;
+  min-width: 0;
+}
+[data-presentation="web"]
+  [data-web-block][data-flags~="long"]
+  > [data-slot="atlas-band"][data-form="tinted"]
+  > :is(
+    p,
+    ul,
+    ol,
+    blockquote,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    [data-slot="atlas-lead"]
+  ) {
+  grid-column: body;
+}
+
+/* Stat callout: a number at 56 px over one sentence at 20/28, between two hairlines (the plain
+ * `rule` tone of a metrics block, which already draws the top one). */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  [data-slot="atlas-metrics"][data-tone="rule"]
+  > div
+  > dl {
+  border-bottom: 1px solid var(--color-border-strong, var(--border));
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  [data-slot="atlas-metrics"][data-tone="rule"]
+  .atlas-metric__value {
+  font-size: 3.5rem;
+  line-height: 3.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  [data-slot="atlas-metrics"][data-tone="rule"]
+  [data-slot="atlas-metric"]
+  > dt {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+/* Pull quote: 26/36 with its attribution at 14/20; 22/30 below 40rem. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  .atlas-quote__text,
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  .atlas-quote__text
+  :is(p, li) {
+  font-size: 1.625rem;
+  line-height: 2.25rem;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  .atlas-quote__by {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    .atlas-quote__text,
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    .atlas-quote__text
+    :is(p, li) {
+    font-size: 1.375rem;
+    line-height: 1.875rem;
+  }
+}

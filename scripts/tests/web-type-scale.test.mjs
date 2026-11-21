@@ -1,23 +1,26 @@
 /**
- * DG-285 (RS-24 "Document reader"): the Web presentation's type scale and rhythm, read from the
- * real renderer's markup (the whitepaper fixture through the body extensions and the Web
- * layout) with `web-grid.css` applied in JSDOM. Wide pane values: title 40/44 at 600 and -0.02em,
- * chapter (`#`, drawn as h3) 28/34 with 32 px over the grid's 16 px gap, section 22/28 and
- * subsection 18/24 with 8 px, 12 px from a heading to its text, body 16/26, technical tables
- * 14/21, figures 24 px around. JSDOM has no container queries, so the narrow values below 40rem
- * are checked as written in the stylesheet; rendered pixels at 1718/1024/390 are the walk's.
- * It would fail on the scale before this change (24/20/17/15 px headings, 14 px body) or if a
- * selector no longer matched what the renderer draws.
+ * DG-372 (RS-33 contract 1 section 3): the Web presentation's type scale and spacing, read from
+ * the real renderer's markup (the whitepaper fixture through the body extensions and the Web
+ * layout) with `web-grid.css` applied in JSDOM for a 1392 px and a 390 px container
+ * (`helpers/reader-frame-css.mjs` evaluates the container queries). Every expected value is
+ * `tests/fixtures/document-reader/frame/tokens.json`'s: title 44/48, chapter (`#`, drawn as h2 in
+ * the Web presentation) 30/36 at -0.012em with 72 px, a hairline and 26 px above, section (h3)
+ * 22/28 with 48 px, subsection (h4) 17/24 with 32 px, 12 px from a heading to its content, body
+ * 19/31, tables 16/26, captions 14/20, 20 px between paragraphs, 8 px between list items, 40 px
+ * above a figure and 20 px below; below 640 px title 32/36, chapter 24/30, section 20/26, body
+ * 17/28. Headings take the strong foreground token. These replace DG-285's values (RS-24: 40/44
+ * title, 28/34 h3 chapter, 16/26 body, 14/21 tables, a uniform 16 px gap), which RS-33 D2 and D5
+ * reversed. Rendered pixels at 1718/1392/390 are the walk's.
  */
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { JSDOM } from "jsdom";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
+import { length, styledAt, substitute } from "./helpers/reader-frame-css.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -27,6 +30,14 @@ const CSS = readFileSync(
   `${root}src/managed/document-web/web-grid.css`,
   "utf8",
 );
+const TOKENS = JSON.parse(
+  readFileSync(
+    `${root}tests/fixtures/document-reader/frame/tokens.json`,
+    "utf8",
+  ),
+);
+const WIDE = 1392;
+const PHONE = 390;
 /**
  * The prose components' own 14 px `text-body` role (`ProseText`, `ProseList`,
  * `ProseBlockquote` of the published UI package), which the app's stylesheet gives every
@@ -42,6 +53,8 @@ const TEXT = `${readFileSync(
 
 Some prose with \`inline code\` in it.
 
+Another paragraph.
+
 ## A section to measure
 
 More prose.
@@ -54,124 +67,275 @@ More prose.
 The last words.
 `;
 
-async function page() {
-  const { DocumentationMarkdown } = await load(
-    "src/documentation/documentation-markdown.tsx",
+let markup;
+async function page(pane) {
+  if (!markup) {
+    const { DocumentationMarkdown } = await load(
+      "src/documentation/documentation-markdown.tsx",
+    );
+    const { bodyExtensionsOf } = await load(
+      "src/managed/use-document-references.ts",
+    );
+    const { webLayoutExtension } = await load(
+      "src/managed/document-web/web-layout-extension.tsx",
+    );
+    markup = renderToStaticMarkup(
+      h(DocumentationMarkdown, {
+        text: TEXT,
+        variant: "document",
+        extensions: [
+          ...bodyExtensionsOf(TEXT, null, { images: null }),
+          webLayoutExtension(TEXT),
+        ],
+      }),
+    );
+  }
+  const { document, style } = styledAt(
+    `${TEXT_BODY_ROLE}${CSS}`,
+    pane,
+    `<div data-slot="markdown-preview" data-presentation="web">${markup}</div>`,
   );
-  const { bodyExtensionsOf } = await load(
-    "src/managed/use-document-references.ts",
-  );
-  const { webLayoutExtension } = await load(
-    "src/managed/document-web/web-layout-extension.tsx",
-  );
-  const markup = renderToStaticMarkup(
-    h(DocumentationMarkdown, {
-      text: TEXT,
-      variant: "document",
-      extensions: [
-        ...bodyExtensionsOf(TEXT, null, { images: null }),
-        webLayoutExtension(TEXT),
-      ],
-    }),
-  );
-  const dom = new JSDOM(
-    `<!doctype html><html><head><style>${TEXT_BODY_ROLE}${CSS}</style></head><body><div data-slot="markdown-preview" data-presentation="web">${markup}</div></body></html>`,
-  );
-  const { document } = dom.window;
-  const style = (element) => dom.window.getComputedStyle(element);
   const heading = (tag, text) =>
     [...document.querySelectorAll(tag)].find(
       (node) => node.textContent === text,
     );
-  return { document, style, heading };
+  /** A property in px: rem, em of nothing, and variables resolved. */
+  const px = (element, property) =>
+    length(
+      substitute(style(element).getPropertyValue(property), style(element)),
+      pane,
+    );
+  /** [size, line height] in px. */
+  const type = (element) => [
+    px(element, "font-size"),
+    px(element, "line-height"),
+  ];
+  return { document, style, heading, px, type };
 }
 
-test("Web headings: chapter, section and subsection sizes, weights and spacing", async () => {
-  const { style, heading } = await page();
+test("Web headings: chapter h2, section h3, subsection h4 at the tokens' sizes and spacing", async () => {
+  const { wide, phone, weights, tracking } = TOKENS.type;
+  const { spacing } = TOKENS;
   const expected = [
-    ["h3", "A chapter to measure", "28px", "34px", "32px"],
-    ["h4", "A section to measure", "22px", "28px", "8px"],
-    ["h5", "A subsection to measure", "18px", "24px", "8px"],
+    [
+      "h2",
+      "A chapter to measure",
+      "chapter",
+      wide.chapter,
+      phone.chapter,
+      spacing.beforeChapter,
+    ],
+    [
+      "h3",
+      "A section to measure",
+      "section",
+      wide.section,
+      phone.section,
+      spacing.beforeSection,
+    ],
+    [
+      "h4",
+      "A subsection to measure",
+      "subsection",
+      wide.subsection,
+      wide.subsection,
+      spacing.beforeSubsection,
+    ],
   ];
-  for (const [tag, text, size, leading, top] of expected) {
-    const node = heading(tag, text);
-    assert.ok(node, `${text} is drawn as ${tag}`);
-    assert.ok(
-      node.parentElement.hasAttribute("data-web-block"),
-      `${text} sits in its block's wrapper`,
-    );
-    const s = style(node);
-    const px = (rem) => `${parseFloat(rem) * 16}px`;
-    assert.equal(px(s.fontSize), size, `${text}: size`);
-    assert.equal(px(s.lineHeight), leading, `${text}: line height`);
-    assert.equal(s.fontWeight, "600", `${text}: weight`);
-    assert.equal(px(s.marginTop), top, `${text}: space above over the gap`);
+  for (const pane of [WIDE, PHONE]) {
+    const { style, heading, px, type } = await page(pane);
+    for (const [tag, text, role, wideType, phoneType, before] of expected) {
+      const node = heading(tag, text);
+      assert.ok(node, `${text} is drawn as ${tag}`);
+      assert.ok(
+        node.parentElement.hasAttribute("data-web-block"),
+        `${text} sits in its block's wrapper`,
+      );
+      assert.deepEqual(
+        type(node),
+        pane === WIDE ? wideType : phoneType,
+        `${pane}px ${text}`,
+      );
+      assert.equal(
+        style(node).fontWeight,
+        String(weights[role]),
+        `${text}: weight`,
+      );
+      assert.equal(
+        style(node).color,
+        "var(--foreground-1)",
+        `${text}: strong foreground`,
+      );
+      assert.equal(
+        px(node, "margin-block-start"),
+        before,
+        `${text}: space above`,
+      );
+      assert.equal(
+        px(node.parentElement, "margin-block-start"),
+        0,
+        `${text}: its wrapper adds none`,
+      );
+      // 12 px from the heading to its content.
+      assert.equal(
+        px(node.parentElement.nextElementSibling, "margin-block-start"),
+        spacing.headingToContent,
+        `${text}: to its content`,
+      );
+    }
+    const chapter = heading("h2", "A chapter to measure");
+    assert.equal(style(chapter).letterSpacing, tracking.chapter);
     assert.equal(
-      px(s.marginBottom),
-      "-4px",
-      `${text}: 12 px to its text with the 16 px gap`,
+      px(chapter, "padding-block-start"),
+      spacing.chapterRuleToNumber,
+    );
+    assert.equal(
+      style(chapter).getPropertyValue("border-block-start"),
+      "1px solid var(--border)",
     );
   }
 });
 
-test("Web body, table, code and figure rhythm", async () => {
-  const { document, style } = await page();
-  const prose = document.querySelector(
-    '[data-slot="documentation-prose"][data-variant="document"]',
+test("Web body, list, table, caption, code and figure spacing", async () => {
+  const { wide, phone, weights } = TOKENS.type;
+  const { spacing } = TOKENS;
+  for (const pane of [WIDE, PHONE]) {
+    const { document, style, px, type } = await page(pane);
+    const body = pane === WIDE ? wide.body : phone.body;
+    const prose = document.querySelector(
+      '[data-slot="documentation-prose"][data-variant="document"]',
+    );
+    assert.deepEqual(type(prose), body, `${pane}px: body`);
+    assert.equal(style(prose).getPropertyValue("gap"), "0", "no uniform gap");
+    const paragraphs = [
+      ...prose.querySelectorAll(":scope > [data-web-block] > p"),
+    ];
+    const p = paragraphs.find(
+      (node) => node.textContent === "Another paragraph.",
+    );
+    assert.ok(p?.classList.contains("text-body"), "drawn with the 14 px role");
+    assert.deepEqual(
+      type(p),
+      body,
+      `${pane}px: a paragraph is body, not 14 px`,
+    );
+    assert.equal(
+      style(p).fontWeight === "" ? 400 : Number(style(p).fontWeight),
+      weights.body,
+    );
+    assert.equal(
+      px(p.parentElement, "margin-block-start"),
+      spacing.paragraph,
+      "between paragraphs",
+    );
+    const list = prose.querySelector(":scope > [data-web-block] > :is(ul, ol)");
+    assert.ok(list, "the text has a list");
+    assert.deepEqual(type(list), body, `${pane}px: a list is body`);
+    const item = list.querySelector(":scope > li + li");
+    assert.equal(
+      px(item, "margin-block-start"),
+      spacing.listItem,
+      "between list items",
+    );
+    const table = prose.querySelector("table");
+    assert.ok(table, "the fixture has a table");
+    for (const cell of [
+      table,
+      table.querySelector("th"),
+      table.querySelector("td"),
+    ])
+      assert.deepEqual(type(cell), wide.dense, `${pane}px: table text 16/26`);
+    const code = [...prose.querySelectorAll("code")].find(
+      (node) => node.textContent === "inline code",
+    );
+    assert.ok(code, "inline code drawn");
+    assert.equal(style(code).fontSize, "0.9em", "inline code 0.9em");
+    const figure = [
+      ...prose.querySelectorAll(
+        ':scope > [data-web-block][data-role="diagram"]',
+      ),
+    ].find(
+      (node) =>
+        node.previousElementSibling?.getAttribute("data-role") !== "heading",
+    );
+    assert.ok(figure, "the fixture's diagram has a wrapper with its role");
+    // R1 (a breakout right after a breakout) adds one paragraph step to the 40 px.
+    assert.equal(
+      px(figure, "margin-block-start"),
+      spacing.figureAbove +
+        (figure.hasAttribute("data-gap") ? spacing.paragraph : 0),
+      "above a figure",
+    );
+    const after = figure.nextElementSibling;
+    assert.equal(px(figure, "margin-block-end"), 0);
+    assert.equal(
+      px(after, "margin-block-start") -
+        (after.hasAttribute("data-gap") ? 20 : 0) >=
+        spacing.figureBelow,
+      true,
+      "below a figure",
+    );
+  }
+  // A caption under its figure (`figcaption[of wide]` left the role table, DG-372).
+  const drawn = styledAt(
+    CSS,
+    WIDE,
+    '<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="image#0" data-role="image"><figure><img alt=""><figcaption>A caption</figcaption></figure></div></div></div>',
   );
-  assert.equal(style(prose).fontSize, "1rem", "body 16 px");
-  assert.equal(style(prose).lineHeight, "1.625rem", "body leading 26 px");
-  assert.equal(style(prose).rowGap || style(prose).gap, "1rem", "16 px apart");
-  const p = prose.querySelector("p");
-  assert.equal(style(p).lineHeight, "1.625rem", "a paragraph keeps 26 px");
-  const body = prose.querySelector(":scope > [data-web-block] > p");
-  assert.ok(body?.classList.contains("text-body"), "drawn with the 14 px role");
-  assert.equal(style(body).fontSize, "1rem", "a paragraph is 16 px, not 14");
-  const list = prose.querySelector(":scope > [data-web-block] > :is(ul, ol)");
-  assert.ok(list, "the text has a list");
-  assert.equal(style(list).fontSize, "1rem", "a list is 16 px, not 14");
-  const table = prose.querySelector("table");
-  assert.ok(table, "the fixture has a table");
-  assert.equal(style(table).fontSize, "0.875rem", "table 14 px");
-  assert.equal(style(table).lineHeight, "1.3125rem", "table leading 21 px");
-  const code = [...prose.querySelectorAll("code")].find(
-    (node) => node.textContent === "inline code",
+  const caption = drawn.document.querySelector("figcaption");
+  const captionPx = (property) =>
+    length(
+      substitute(
+        drawn.style(caption).getPropertyValue(property),
+        drawn.style(caption),
+      ),
+      WIDE,
+    );
+  assert.deepEqual(
+    [captionPx("font-size"), captionPx("line-height")],
+    wide.caption,
+    "caption 14/20",
   );
-  assert.ok(code, "inline code drawn");
-  assert.equal(style(code).fontSize, "0.9em", "inline code 0.9em");
-  const figure = prose.querySelector('[data-web-block][data-role="diagram"]');
-  assert.ok(figure, "the fixture's diagram has a wrapper with its role");
-  // JSDOM keeps the logical shorthand unexpanded.
   assert.equal(
-    style(figure).marginBlock,
-    "0.5rem",
-    "24 px above and below a figure",
+    captionPx("margin-block-start"),
+    spacing.captionAbove,
+    "10 px above a caption",
   );
 });
-
-test("Web title and the narrow pane's values as written", () => {
-  const rule = (selectorEnd, body) =>
-    assert.ok(
-      CSS.includes(selectorEnd) && CSS.includes(body),
-      `${selectorEnd} carries ${body}`,
-    );
-  rule('[data-part="title"] {\n  font-size: 2.5rem;', "line-height: 2.75rem;");
-  rule("letter-spacing: -0.02em;", "font-weight: 600;");
-  const narrow = CSS.split("@container atlas-web (width < 40rem)").slice(1);
-  const all = narrow.join("\n");
-  for (const value of [
-    "font-size: 2rem;\n    line-height: 2.25rem;",
-    "font-size: 1.5rem;\n    line-height: 1.875rem;\n    margin-top: 1rem;",
-    "font-size: 1.25rem;\n    line-height: 1.625rem;",
-    "line-height: 1.5625rem;",
-  ])
-    assert.ok(
-      all.includes(value),
-      `below 40rem: ${value.replace(/\n\s*/g, " ")}`,
-    );
-  assert.match(
-    CSS,
-    /@container atlas-web \(width >= 40rem\) \{\n {2}\[data-presentation="web"\] \.atlas-web-hero \{\n {4}padding-block: 2\.5rem 2rem;/,
-    "the hero has 40 px above and 32 px below on a wide pane",
-  );
+test("Web main title by its data-part hook, and the reading pane on the card surface", () => {
+  const { wide, phone, weights, tracking } = TOKENS.type;
+  const hero = (tag) =>
+    `<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="hero#0" data-role="hero"><header class="atlas-web-hero" data-position="main"><div data-part="text"><${tag} data-part="title">Title</${tag}></div></header></div></div></div><div data-slot="product-page"><div data-slot="profile-header"><h1 data-part="title">Product</h1></div></div>`;
+  for (const tag of ["p", "h1"])
+    for (const pane of [WIDE, PHONE]) {
+      const { document, style } = styledAt(CSS, pane, hero(tag));
+      const title = document.querySelector(
+        '.atlas-web-hero [data-part="title"]',
+      );
+      const s = style(title);
+      const rem = (value) => parseFloat(value) * 16;
+      assert.deepEqual(
+        [rem(s.fontSize), rem(s.lineHeight)],
+        pane === WIDE ? wide.title : phone.title,
+        `${tag} title at ${pane}px`,
+      );
+      assert.equal(s.fontWeight, String(weights.title));
+      assert.equal(s.letterSpacing, tracking.title);
+      assert.equal(s.color, "var(--foreground-1)");
+      const reading = style(
+        document.querySelector('[data-slot="markdown-preview"]'),
+      );
+      assert.equal(
+        reading.backgroundColor,
+        "var(--card)",
+        "the reading pane is the card surface",
+      );
+      // The product page's name keeps DG-311's size (RS-33 contract 1 section 7).
+      const product = style(
+        document.querySelector(
+          '[data-slot="product-page"] [data-part="title"]',
+        ),
+      );
+      assert.equal(product.fontSize, pane === WIDE ? "2.5rem" : "2rem");
+    }
 });

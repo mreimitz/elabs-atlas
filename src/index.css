@@ -10,6 +10,10 @@
 @import "./managed/blocks/whitepaper-blocks.css";
 /* DG-247: the Web presentation's grid, only under `[data-presentation="web"]`. */
 @import "./managed/document-web/web-grid.css";
+/* DG-373: the Web presentation's masthead and lead, after the grid it refines. */
+@import "./managed/document-web/web-masthead.css";
+/* DG-376: the Web presentation's dense blocks, tinted sections, stat callouts and pull quotes. */
+@import "./managed/document-web/web-bands.css";
 /* DG-285: action menu width and row heights (RS-24), for every menu the design system draws. */
 @import "./shell/menu-geometry.css";
 

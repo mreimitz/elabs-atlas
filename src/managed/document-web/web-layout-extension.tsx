@@ -4,13 +4,19 @@
  * a block that names its track, so the grid of `web-grid.css` places it. A node is matched to
  * its block by where it starts in the text, so it runs after every extension that replaces
  * nodes (they keep the position, `document-embeds-extension.tsx`). A node with no block (front
- * matter, a guidance box, the footnotes list) stays on the body track.
+ * matter, a guidance box) stays on the body track; the footnotes list, which has no place in the
+ * text, is wrapped as the role table's footnotes block (`wrapFootnotes`).
  *
  * The track is the one for a container below the wide breakpoint; where a wide container
  * changes it (`@wide` keys: a strip gallery) the block also names the wide
- * track. DG-253 (owner decision 2026-10-29): there is no margin track; an aside, a margin
- * callout and the footnotes sit on the body track as notes. DG-248: the block also names where
- * it starts in the text (`data-offset`), which the section menu goes to.
+ * track. DG-253 (owner decision 2026-10-29): without a lane an aside, a margin callout and the
+ * footnotes sit on the body track as notes. DG-372 (RS-33 contract 1): where the frame has a lane
+ * (`reader-frame.ts`) such a block also names the margin track (`data-lane-track`), which
+ * `web-grid.css` gives it only in those containers. DG-248: the block also names where it starts
+ * in the text (`data-offset`), which the section menu goes to.
+ *
+ * DG-372 (RS-33 contract 3, section 1): in the Web presentation a chapter (`#`) is drawn as h2,
+ * a section as h3, a subsection as h4 (`headingBase`); the Pages view and the PDF keep theirs.
  *
  * DG-249 (contract §2 P1-P3): heroes are drawn as `DocumentHero`. A body without a main hero
  * gets one from the front matter and the page (`WebHeroMeta`); an opening band's lead becomes
@@ -36,6 +42,7 @@ import {
   type HeroTone,
 } from "./document-hero";
 import { readWebBody, type WebBlock, type WebBody } from "./web-blocks";
+import { WebBandFormContext } from "./web-band-form";
 import { layoutWebBody, type WebPlacement } from "./web-layout";
 
 /** What the synthesised main hero reads beyond the front matter: the page's document. */
@@ -111,17 +118,26 @@ interface WebBlockNode extends MarkdownNode {
   type: "atlasWebBlock";
   placement: WebPlacement;
   wideTrack?: string;
+  /** DG-372: the block's track in a container with a lane, when it is the margin. */
+  laneTrack?: "margin";
 }
 
-/** Each placement, and the wide container's placement of the same block, by text offset. */
-type Placed = Map<number, [WebPlacement, WebPlacement | undefined]>;
+/**
+ * Each placement, the wide container's and the lane container's placement of the same block, by
+ * text offset.
+ */
+type Placed = Map<
+  number,
+  [WebPlacement, WebPlacement | undefined, WebPlacement | undefined]
+>;
 
 function byOffset(
   placements: readonly WebPlacement[],
   wide: readonly WebPlacement[] | undefined,
+  lane: readonly WebPlacement[] | undefined,
 ): Placed {
   const placed: Placed = new Map();
-  placements.forEach((p, i) => placed.set(p.offset, [p, wide?.[i]]));
+  placements.forEach((p, i) => placed.set(p.offset, [p, wide?.[i], lane?.[i]]));
   return placed;
 }
 
@@ -189,7 +205,7 @@ function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
       (node as Partial<WebHeroNode>).webOffset ?? node.position?.start?.offset;
     const found = offset === undefined ? undefined : placed.get(offset);
     if (!found) return node;
-    const [placement, wide] = found;
+    const [placement, wide, lane] = found;
     const children = placement.children ?? wide?.children;
     const inner =
       children && node.children
@@ -197,7 +213,11 @@ function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
             ...node,
             children: wrap(
               node.children,
-              byOffset(children, wide?.children ?? placement.children),
+              byOffset(
+                children,
+                wide?.children ?? placement.children,
+                lane?.children,
+              ),
             ),
           }
         : node;
@@ -207,8 +227,49 @@ function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
       ...(wide && wide.track !== placement.track
         ? { wideTrack: wide.track }
         : {}),
+      ...(lane?.track === "margin" ? { laneTrack: "margin" } : {}),
       position: node.position,
       children: [inner],
+    } as WebBlockNode;
+  });
+}
+
+/**
+ * DG-372: the footnotes list (`atlasFootnotes`, which `document-footnotes-extension.tsx` adds
+ * after the body, with no place in the text) is the role table's `footnotes` block: wrapped like
+ * any block, it falls back to the body without a lane and takes the margin track with one
+ * (RS-33 contract 1 section 4). It had no wrapper, so it always stood on the body track.
+ * `offset` is the end of the text, where the list is drawn.
+ */
+function wrapFootnotes(
+  nodes: readonly MarkdownNode[],
+  offset: number,
+): MarkdownNode[] {
+  const block: WebBlock = {
+    id: "footnotes#0",
+    role: "footnotes",
+    offset,
+    attributes: {},
+    facts: {},
+    marks: [],
+    children: [],
+  };
+  return nodes.map((node) => {
+    if (node.type !== "atlasFootnotes") return node;
+    const [placement] = layoutWebBody([block]).placements;
+    const [wide] = layoutWebBody([block], { wide: true }).placements;
+    const [lane] = layoutWebBody([block], {
+      wide: true,
+      lane: true,
+    }).placements;
+    return {
+      type: "atlasWebBlock",
+      placement: placement!,
+      ...(wide && wide.track !== placement!.track
+        ? { wideTrack: wide.track }
+        : {}),
+      ...(lane?.track === "margin" ? { laneTrack: "margin" } : {}),
+      children: [node],
     } as WebBlockNode;
   });
 }
@@ -498,15 +559,21 @@ function layoutExtension(
         : body.blocks;
       const narrow = layoutWebBody(blocks);
       const wide = layoutWebBody(blocks, { wide: true });
+      // DG-372: only the margin blocks of this layout are drawn from it (`data-lane-track`).
+      const lane = layoutWebBody(blocks, { wide: true, lane: true });
       const frontMatter = readFrontMatter(text).value;
       return {
         ...tree,
-        children: wrap(
-          drawHeroes(tree.children ?? [], body, frontMatter, meta),
-          byOffset(narrow.placements, wide.placements),
+        children: wrapFootnotes(
+          wrap(
+            drawHeroes(tree.children ?? [], body, frontMatter, meta),
+            byOffset(narrow.placements, wide.placements, lane.placements),
+          ),
+          text.length,
         ),
       };
     },
+    headingBase: 2,
     nodes: {
       atlasWebHero: (node, children, key) => {
         const { hero, parts } = node as WebHeroNode;
@@ -560,7 +627,7 @@ function layoutExtension(
         );
       },
       atlasWebBlock: (node, children, key) => {
-        const { placement, wideTrack } = node as WebBlockNode;
+        const { placement, wideTrack, laneTrack } = node as WebBlockNode;
         return (
           <div
             key={key}
@@ -569,12 +636,19 @@ function layoutExtension(
             data-role={placement.role}
             data-track={placement.track}
             data-wide-track={wideTrack}
+            data-lane-track={laneTrack}
             data-rule={placement.rule}
             data-flags={placement.flags.join(" ") || undefined}
             data-gap={placement.gap ? "" : undefined}
             data-exempt={placement.exempt ? "" : undefined}
           >
-            {children}
+            {placement.flags.includes("long") ? (
+              <WebBandFormContext.Provider value="tinted">
+                {children}
+              </WebBandFormContext.Provider>
+            ) : (
+              children
+            )}
           </div>
         );
       },

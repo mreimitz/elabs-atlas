@@ -5,8 +5,11 @@
  * attribute), `fact>n` / `fact>=n` (a measured fact such as `cols` or `avgCell`), and bare words
  * (marks the block carries, such as `portrait`, `main`, `inside full`); `,` joins conditions that
  * must all hold and `||` separates alternatives. A later matching key of the same role wins.
- * DG-253 (owner decision 2026-10-29): the `margin` keys stay as the contract's table, but the
- * margin track is never present; the layout gives each of those blocks the body (`fallback`).
+ * DG-253 (owner decision 2026-10-29) kept the `margin` keys but drew no margin track. DG-372
+ * (RS-33 contract 1, section 4): the margin track exists whenever the frame has a lane
+ * (`reader-frame.ts`); without one the layout gives each margin block the body (`fallback`), as
+ * before. `figcaption[of wide]` is gone (a caption stays under its figure), and a long band, a
+ * directory table or list and a routes list take the wide track (RS-33 contract 4).
  * Owner decision 2026-10-30 (DG-255): a row of four metrics keeps the wide track, the one column
  * every block shares, at every width (it had `metrics[columns=4]@wide: full`).
  */
@@ -14,6 +17,8 @@ export const ROLE_TRACKS = {
   paragraph: "body",
   heading: "body",
   list: "body",
+  "list[directory]": "wide",
+  "list[routes]": "wide",
   blockquote: "body",
   thematicBreak: "body",
   code: "body",
@@ -31,6 +36,7 @@ export const ROLE_TRACKS = {
   metrics: "wide",
   table: "body",
   "table[cols>=4 || avgCell>60]": "wide",
+  "table[directory]": "wide",
   chart: "body",
   "chart[series>2 || categories>8]": "wide",
   datatable: "body",
@@ -46,6 +52,7 @@ export const ROLE_TRACKS = {
   "gallery[style=strip]@wide": "full",
   band: "full",
   "band[opener]": "full",
+  "band[long]": "wide",
   "hero[main,editorial]": "wide",
   "hero[main,split]": "full",
   "hero[main,cover]": "full",
@@ -53,7 +60,6 @@ export const ROLE_TRACKS = {
   "hero[sub,plain]": "body",
   aside: "margin",
   footnotes: "margin",
-  "figcaption[of wide]": "margin",
   pagebreak: "none",
   space: "body",
   decoration: "none",

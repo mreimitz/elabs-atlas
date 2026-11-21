@@ -11,12 +11,23 @@
  * - sub, split: the section's heading and dek beside its picture; `align` names the text's side.
  * - sub, plain: a numbered eyebrow over the heading, no picture.
  *
- * A background picture fills the hero under its tone. The title of a main hero is not a heading
- * (the outline and the heading ids never see it) unless the body's first heading repeats it: then
- * that heading is drawn as the title, once. A sub hero's title is its section's heading, drawn in
- * place. The byline puts the author's face before their name when the author is a person.
+ * - main, masthead (DG-373, RS-33 contract 3 §2, decision D6): the default opening of every
+ *   document, typographic: eyebrow, title and dek on the text measure, then the trust strip
+ *   (`strip`). A picture only when `heroPicture` says so; brand artwork only as a corner
+ *   `decoration`, never stretched into a picture box. The lead is drawn under it, not in it.
+ *
+ * A background picture fills the hero under its tone. DG-373 (RS-33 D6): a main hero's title is
+ * the document's one `h1`; it keeps no heading id, so the outline and the heading ids never see
+ * it, unless the body's first heading repeats it: then that heading is drawn as the title, once.
+ * A sub hero's title is its section's heading, drawn in place. The byline puts the author's face
+ * before their name when the author is a person.
  */
-import type { CSSProperties, ReactNode } from "react";
+import {
+  isValidElement,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { SurfaceLink } from "../../interaction/surface-link";
 import {
   BAND_FILL_DARK,
@@ -55,6 +66,10 @@ export interface DocumentHeroProps {
   picture?: ReactNode;
   /** The fill picture's layer (`atlasBackground`, its own `[data-part=background]`). */
   background?: ReactNode;
+  /** DG-373: a masthead's trust strip, under its title and dek. */
+  strip?: ReactNode;
+  /** DG-373: a masthead's brand artwork in its corner, at its own shape. */
+  decoration?: ReactNode;
 }
 
 export const HERO_FILLS: Record<HeroTone, string> = {
@@ -62,6 +77,38 @@ export const HERO_FILLS: Record<HeroTone, string> = {
   dark: BAND_FILL_DARK,
   teal: BAND_FILL_TEAL,
 };
+
+/**
+ * DG-373 (RS-33 D6): a main hero's title is the document's one h1, also when it is the body's
+ * first heading (drawn by the renderer as a prose heading): that heading is drawn as the h1,
+ * with its words and its own attributes (`data-heading-line` among them), so its line and
+ * the anchors that find it by its words keep working.
+ */
+function TitleHeading({
+  heading,
+  className,
+}: {
+  heading: ReactNode;
+  className: string;
+}) {
+  if (!isValidElement(heading))
+    return (
+      <h1 data-part="title" className={className}>
+        {heading}
+      </h1>
+    );
+  const {
+    level: _level,
+    className: _className,
+    children,
+    ...attributes
+  } = (heading as ReactElement<Record<string, unknown>>).props;
+  return (
+    <h1 {...attributes} data-part="title" className={className}>
+      {children as ReactNode}
+    </h1>
+  );
+}
 
 export function DocumentHero({
   position,
@@ -78,9 +125,52 @@ export function DocumentHero({
   links,
   picture,
   background,
+  strip,
+  decoration,
 }: DocumentHeroProps) {
   const dark = tone === "dark" || tone === "teal";
-  const titled = position === "main" && heading;
+  const main = position === "main";
+  const titled = main && heading;
+  if (main && variant === "masthead")
+    return (
+      <header
+        data-slot="atlas-web-hero"
+        data-position="main"
+        data-variant="masthead"
+        className="atlas-web-hero text-foreground"
+      >
+        {decoration ? (
+          <div data-part="decoration" aria-hidden="true">
+            {decoration}
+          </div>
+        ) : null}
+        <div data-part="text" className="flex min-w-0 flex-col gap-3">
+          {eyebrow ? (
+            <p
+              data-part="eyebrow"
+              className="text-eyebrow uppercase tracking-wide text-primary-text"
+            >
+              {eyebrow}
+            </p>
+          ) : null}
+          {titled ? (
+            <TitleHeading heading={heading} className="text-balance" />
+          ) : title ? (
+            <h1 data-part="title" className="text-balance">
+              {title}
+            </h1>
+          ) : null}
+          {subtitle ? (
+            <p data-part="subtitle" className="text-muted-foreground">
+              {subtitle}
+            </p>
+          ) : null}
+          {strip}
+        </div>
+        {/* The masthead's picture is its own checked frame (`MastheadPicture`). */}
+        {picture}
+      </header>
+    );
   return (
     <section
       data-slot="atlas-web-hero"
@@ -108,9 +198,14 @@ export function DocumentHero({
           </p>
         ) : null}
         {titled ? (
-          <div data-part="title" className="text-display text-balance">
-            {heading}
-          </div>
+          <TitleHeading
+            heading={heading}
+            className="text-display text-balance"
+          />
+        ) : title && main ? (
+          <h1 data-part="title" className="text-display text-balance">
+            {title}
+          </h1>
         ) : title ? (
           <p data-part="title" className="text-display text-balance">
             {title}

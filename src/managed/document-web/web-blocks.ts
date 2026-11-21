@@ -16,6 +16,7 @@ import {
 } from "../../../server/managed/document-references.mjs";
 import { heroVariantOf } from "../../../server/managed/document-kinds.mjs";
 import { readFrontMatter } from "../document-front-matter";
+import { bandForm } from "./band-form";
 
 /** One block of the body: a directive or a top-level Markdown node, with its own blocks. */
 export interface WebBlock {
@@ -178,7 +179,7 @@ export function readWebBody(text: string): WebBody {
       const facts =
         (d.name === "chart" || d.name === "datatable") && body
           ? csvFacts(d.name, text.slice(body[0], body[1]))
-          : d.name === "aside" && body
+          : (d.name === "aside" || d.name === "band") && body
             ? { words: wordCount(text.slice(body[0], body[1])) }
             : {};
       out.push({
@@ -280,6 +281,15 @@ function mark(blocks: WebBlock[], frontMatter: Record<string, unknown> | null) {
         block.marks.push("heroDek");
       const content = block.children.filter((c) => c.role !== "decoration");
       if (content[0]?.role === "heading") block.marks.push("opener");
+      // DG-376 (RS-33 D8): a band over 120 words is drawn as a tinted section on the wide track.
+      if (
+        bandForm({
+          words: block.facts.words ?? 0,
+          opener: block.marks.includes("opener"),
+          heroDek: block.marks.includes("heroDek"),
+        }).form === "tinted"
+      )
+        block.marks.push("long");
       // DG-249: what the band prints with (contract §7).
       if (block.children.some((c) => c.role === "decoration"))
         block.marks.push("decorated");

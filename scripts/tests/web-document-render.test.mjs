@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
+import { styledAt } from "./helpers/reader-frame-css.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -115,7 +116,7 @@ test("front matter and text with no block of its own are not wrapped", async () 
   assert.match(wrapperOf(markup, "paragraph#0"), /data-track="body"/);
 });
 
-test("DG-253: asides and a margin callout are drawn on the body track, as notes, at every width", async () => {
+test("DG-253, DG-372: asides and a margin callout are notes on the body track without a lane, and carry the margin track for a frame with one", async () => {
   const text = readFileSync(
     `${root}scripts/tests/fixtures/web-document-contract/07-rhythm.md`,
     "utf8",
@@ -125,6 +126,9 @@ test("DG-253: asides and a margin callout are drawn on the body track, as notes,
     const wrapper = wrapperOf(markup, block);
     assert.match(wrapper, /data-track="body"/, block);
     assert.match(wrapper, /data-rule="fallback"/, block);
+    // RS-33 contract 1 section 4 (DG-372): with a lane the margin track exists; the stylesheet
+    // puts a block marked so on it only where the frame has a lane.
+    assert.match(wrapper, /data-lane-track="margin"/, block);
   }
   assert.doesNotMatch(markup, /data-track="margin"|data-pushed/);
   assert.match(
@@ -135,8 +139,50 @@ test("DG-253: asides and a margin callout are drawn on the body track, as notes,
     ':::callout{icon="acme-generic/ai" placement=margin}\nBeside.\n:::\n',
   );
   assert.match(wrapperOf(callout, "callout#0"), /data-track="body"/);
+  assert.match(wrapperOf(callout, "callout#0"), /data-lane-track="margin"/);
   assert.match(
     callout,
     /data-placement="margin"[^>]*class="atlas-wp atlas-callout"/,
   );
+});
+
+test("DG-372: the footnotes list is the role table's footnotes block, on the side column where the frame has a lane and on the body track without one", async () => {
+  const markup = await draw("A claim.[^n]\n\n[^n]: The note.\n");
+  const wrapper = wrapperOf(markup, "footnotes#0");
+  assert.match(wrapper ?? "", /data-role="footnotes"/);
+  assert.match(wrapper ?? "", /data-track="body"/);
+  assert.match(wrapper ?? "", /data-lane-track="margin"/);
+  assert.doesNotMatch(markup, /data-track="margin"/);
+  // RS-33 contract 1 section 4: `footnotes: "margin"`, falling back to the body without a lane
+  // (`reader-frame.ts`: a lane for panes from 960 to 1039 px and from 1208 px).
+  const css = readFileSync(
+    `${root}src/managed/document-web/web-grid.css`,
+    "utf8",
+  );
+  for (const [pane, column] of [
+    [800, "body"],
+    [1000, "lane"],
+    [1100, "body"],
+    [1600, "lane"],
+  ]) {
+    const { document, style } = styledAt(
+      css,
+      pane,
+      `<div data-presentation="web">${markup}</div>`,
+    );
+    const prose = document.querySelector(
+      '[data-slot="documentation-prose"][data-variant="document"]',
+    );
+    const list = document.querySelector('[data-slot="document-footnotes"]');
+    const item = Array.from(prose.children).find((child) =>
+      child.contains(list),
+    );
+    assert.equal(style(item).gridColumn, column, `${pane}px`);
+    assert.equal(
+      style(document.querySelector('[data-web-block="paragraph#0"]'))
+        .gridColumn,
+      "body",
+      `${pane}px: the paragraph`,
+    );
+  }
 });

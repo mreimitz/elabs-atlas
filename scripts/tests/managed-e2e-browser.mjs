@@ -38378,8 +38378,9 @@ async function honestLoadingWalk(origin, { admin, adminName }) {
  * set for each piece it reaches (named `dg285-<piece>-<light|dark|390>`).
  * a. A17: an unknown address says "not available" without Try again, a refused read (403) says
  *    access was taken away, any other failure says it could not be opened and Try again opens it.
- * b. Web type scale: chapter 28/34, section 22/28, subsection 18/24, body leading 26 (25 and a
- *    24/30 chapter on a phone), all headings 600.
+ * b. Web type scale (DG-372, RS-33 tokens.json; DG-373 made the chapter h2): chapter h2 30/36,
+ *    section h3 22/28, subsection h4 17/24, body 19/31 (on a phone chapter 24/30, section 20/26,
+ *    body 17/28), all headings 600.
  * c. A18: "Open in Atlas" on the figure carries the figure's picture to the opened canvas in
  *    240 ms (nothing travels with reduced motion) and opens the diagram with "Back to <title> ·
  *    Figure 1" in
@@ -38858,7 +38859,8 @@ async function craftProofWalk(origin, { admin, adminName }) {
   ];
   const documentSamples = [
     { name: "document body", selector: '[data-slot="markdown-preview"] p' },
-    { name: "chapter heading", selector: '[data-slot="markdown-preview"] h3' },
+    // DG-373: the Web view's chapter is an h2 (it was an h3).
+    { name: "chapter heading", selector: '[data-slot="markdown-preview"] h2' },
     {
       name: "figure caption",
       selector: '[data-slot="markdown-preview"] figcaption',
@@ -38962,7 +38964,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   const typeFacts = () =>
     preview.evaluate((root, stamp) => {
       const of = (text) => {
-        const node = [...root.querySelectorAll("h3, h4, h5")].find(
+        const node = [...root.querySelectorAll("h2, h3, h4, h5")].find(
           (heading) => heading.textContent?.trim() === text,
         );
         if (!node) return null;
@@ -38983,11 +38985,13 @@ async function craftProofWalk(origin, { admin, adminName }) {
     }, stamp);
   const wideType = await typeFacts();
   check(
-    `${who}: Web at 1440 px: chapter 28/34, section 22/28, subsection 18/24, all 600, body 16/26`,
-    wideType.chapter === "h3 28px/34px 600" &&
-      wideType.section === "h4 22px/28px 600" &&
-      wideType.subsection === "h5 18px/24px 600" &&
-      wideType.body === "16px/26px",
+    // DG-372 and DG-373 (RS-33 tokens.json `type.wide`; chapters are h2 in the Web view): it was
+    // h3 28/34, h4 22/28, h5 18/24 and body 16/26.
+    `${who}: Web at 1440 px: chapter h2 30/36, section h3 22/28, subsection h4 17/24, all 600, body 19/31`,
+    wideType.chapter === "h2 30px/36px 600" &&
+      wideType.section === "h3 22px/28px 600" &&
+      wideType.subsection === "h4 17px/24px 600" &&
+      wideType.body === "19px/31px",
     JSON.stringify(wideType),
   );
   await shotSet("web-type", "light");
@@ -39439,10 +39443,11 @@ async function craftProofWalk(origin, { admin, adminName }) {
     await openDocument();
     const narrowType = await typeFacts();
     check(
-      `${who}: Web at 390 px: chapter 24/30, section 20/26, body leading 25`,
-      narrowType.chapter === "h3 24px/30px 600" &&
-        narrowType.section === "h4 20px/26px 600" &&
-        narrowType.body === "16px/25px",
+      // DG-372 and DG-373 (RS-33 tokens.json `type.phone`): it was h3 24/30, h4 20/26, body 16/25.
+      `${who}: Web at 390 px: chapter h2 24/30, section h3 20/26, body 17/28`,
+      narrowType.chapter === "h2 24px/30px 600" &&
+        narrowType.section === "h3 20px/26px 600" &&
+        narrowType.body === "17px/28px",
       JSON.stringify(narrowType),
     );
     await shotSet("web-type", "390");
@@ -40002,6 +40007,14 @@ async function webPresentationWalk(origin, { admin, adminName }) {
     Boolean(a && b) &&
     Math.abs(a.left - b.left) <= 1 &&
     Math.abs(a.right - b.right) <= 1;
+  /**
+   * DG-372 (RS-33 contract 1 §2): whether `extent` runs from `start` to `end` of the reader's
+   * frame, measured from the grid's start (the grid spans the Web container).
+   */
+  const onTrack = (extent, grid, start, end) =>
+    Boolean(extent && grid) &&
+    Math.abs(extent.left - grid.left - start) <= 1 &&
+    Math.abs(extent.right - grid.left - end) <= 1;
   const openIn = async (theme, size) => {
     await preferTheme(admin, theme);
     await admin.setViewportSize(size);
@@ -40031,29 +40044,46 @@ async function webPresentationWalk(origin, { admin, adminName }) {
       String(await web.getAttribute("aria-checked")),
     );
     const wide = await widths();
+    // DG-372 (RS-33 contract 1 §2, tracks.cases.json): the paragraph stands on the 608 px text
+    // track, the diagram on the wide track from the same start line, the band on the full track,
+    // the document area beside the rail. It was: the diagram on a paragraph's column edges, the
+    // band across the whole grid.
+    const frame = readerFrame(span(wide.grid));
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): the diagram stands on a paragraph's column edges, the band is drawn across the grid, nothing scrolls sideways`,
+      `${who} (${theme}, ${VIEWPORT.width}px): the paragraph stands on the text track, the diagram on the wide track from the same start line, the band across the document area beside the rail, nothing scrolls sideways`,
       span(wide.body) > 0 &&
-        same(wide.diagram, wide.body) &&
-        same(wide.band, wide.grid) &&
+        onTrack(wide.body, wide.grid, frame.textStart, frame.textEnd) &&
+        onTrack(wide.diagram, wide.grid, frame.wideStart, frame.wideEnd) &&
+        onTrack(
+          wide.band,
+          wide.grid,
+          frame.rail ? READER_FRAME.rail : 0,
+          span(wide.grid),
+        ) &&
         !wide.sideways,
-      JSON.stringify(wide),
+      JSON.stringify({ ...wide, frame }),
     );
     // DG-249: a document without a hero of its own opens with the main hero, its title the
     // document's name (it has no front matter) and its byline "Draft".
     const hero = preview.locator(
       '[data-slot="atlas-web-hero"][data-position="main"]',
     );
+    // DG-373: the default main hero is the masthead; its trust strip carries the publication
+    // state ("Draft") the byline carried.
     const heroText = {
+      variant: await hero.getAttribute("data-variant"),
       title: await hero.locator('[data-part="title"]').textContent(),
-      byline: await hero.locator('[data-part="byline"]').textContent(),
+      byline: await hero
+        .locator('[data-part="strip"] [data-field="publication"]')
+        .textContent(),
       first: await preview.evaluate((root) =>
         root.querySelector("[data-web-block]")?.getAttribute("data-web-block"),
       ),
     };
     check(
-      `${who} (${theme}): the document opens with its main hero, drawn from its name`,
+      `${who} (${theme}): the document opens with its main hero, the masthead, drawn from its name`,
       heroText.first === "hero#main" &&
+        heroText.variant === "masthead" &&
         heroText.title === title &&
         (heroText.byline ?? "").includes("Draft"),
       JSON.stringify(heroText),
@@ -40077,10 +40107,13 @@ async function webPresentationWalk(origin, { admin, adminName }) {
         : null,
       body: wide.body,
     };
+    // DG-372: the row of four stands on the wide track, from the paragraph's start line (one
+    // left edge); it was the paragraph's left and right edges, the one shared column.
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): four metrics stand on a paragraph's column edges`,
-      same(column.metrics, column.body),
-      JSON.stringify(column),
+      `${who} (${theme}, ${VIEWPORT.width}px): four metrics stand on the wide track, from a paragraph's start line`,
+      onTrack(column.metrics, wide.grid, frame.wideStart, frame.wideEnd) &&
+        Math.abs((column.metrics?.left ?? -9) - (column.body?.left ?? 0)) <= 1,
+      JSON.stringify({ ...column, frame }),
     );
     const faq = preview.locator(
       '[data-slot="atlas-faq"][data-style="accordion"]',
@@ -40145,17 +40178,30 @@ async function webPresentationWalk(origin, { admin, adminName }) {
       ),
     };
   });
+  // DG-372 (RS-33 contract 1 §2): the text track stops at 608px and the wide track at the
+  // frame's wide end; it was one column of at most 1024px (64rem) that the diagram shared.
+  const widestFrame = readerFrame(span(widest.grid));
   check(
-    `${who} (${WIDE_WINDOW.width}px): the one column stops at 1024px, the hero's text, the diagram and the band's text on a paragraph's edges, nothing scrolls sideways`,
-    span(widest.body) <= 1025 &&
-      (span(widest.pane) < 1300 || span(widest.body) >= 1022) &&
-      same(widest.diagram, widest.body) &&
+    `${who} (${WIDE_WINDOW.width}px): the text track stops at 608px, the hero's text and the band's text on a paragraph's edges, the diagram on the wide track from the same start line, nothing scrolls sideways`,
+    span(widest.body) === READER_FRAME.text &&
+      onTrack(
+        widest.body,
+        widest.grid,
+        widestFrame.textStart,
+        widestFrame.textEnd,
+      ) &&
+      onTrack(
+        widest.diagram,
+        widest.grid,
+        widestFrame.wideStart,
+        widestFrame.wideEnd,
+      ) &&
       edges.title?.left === widest.body?.left &&
       Math.abs((edges.bandText?.left ?? -9) - (widest.body?.left ?? 0)) <= 1 &&
       Math.abs((edges.bandText?.right ?? -9) - (widest.body?.right ?? 0)) <=
         1 &&
       !widest.sideways,
-    JSON.stringify({ ...widest, ...edges }),
+    JSON.stringify({ ...widest, ...edges, frame: widestFrame }),
   );
   await shot(admin, "web-grid-wide-window");
 
@@ -40246,6 +40292,765 @@ async function webPresentationWalk(origin, { admin, adminName }) {
   const failed = admin.serverErrors.slice(serverErrorsBefore);
   check(
     `${adminName}: no server error (5xx) during the Web grid walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/** RS-33 contract 1 §2 (DG-372): the reader frame's tokens and its edges at 16 container widths. */
+const READER_FRAME = JSON.parse(
+  readFileSync(
+    resolve(root, "tests/fixtures/document-reader/frame/tokens.json"),
+    "utf8",
+  ),
+).frame;
+const READER_TRACKS = JSON.parse(
+  readFileSync(
+    resolve(root, "tests/fixtures/document-reader/frame/tracks.cases.json"),
+    "utf8",
+  ),
+);
+/**
+ * DG-372: where the Web reader's tracks are for a container `pane` px wide, measured from the
+ * container's start. The walk's copy of `resolveFrame` (src/managed/document-web/reader-frame.ts);
+ * `documentReaderWalk` proves it equals tracks.cases.json before any step reads it.
+ */
+function readerFrame(pane) {
+  const F = READER_FRAME;
+  const rail = pane >= F.railFrom;
+  const area = pane - (rail ? F.rail : 0);
+  const narrow = area < F.narrowBelow;
+  const start = narrow ? F.gutterNarrow : F.gutterStart;
+  const end = narrow ? F.gutterNarrow : F.gutterEnd;
+  const lane = area >= F.laneFrom;
+  const text = Math.min(F.text, area - start - end);
+  const laneWidth = lane
+    ? Math.max(F.laneMin, Math.min(F.lane, area - start - F.text - F.gap - end))
+    : 0;
+  const wide = lane
+    ? text + F.gap + laneWidth
+    : Math.min(F.text + F.gap + F.lane, area - start - end);
+  const offset =
+    (rail
+      ? F.rail
+      : Math.max(0, Math.floor((area - (start + wide + end)) / 2))) + start;
+  return {
+    pane,
+    rail,
+    lane,
+    textStart: offset,
+    textEnd: offset + text,
+    laneStart: lane ? offset + text + F.gap : null,
+    laneEnd: lane ? offset + text + F.gap + laneWidth : null,
+    wideStart: offset,
+    wideEnd: offset + wide,
+    text,
+    laneWidth,
+    wide,
+  };
+}
+
+/**
+ * What the document reader measures in one Web preview (runs in the browser): the container,
+ * the characters per line of the body's long paragraphs, the masthead, the headings, the bands
+ * and the tinted section, running text under 16 px, the contrast of text on a band or the tint,
+ * the metric tiles, the edges of every body and wide block and the rail column.
+ *
+ * Running text is every visible element of the prose with a text node of its own. Exempt, with
+ * the role that sets their size: figure captions and the reference footer (caption 14/20,
+ * tokens.json `caption`), the footnotes (note 14/20), the masthead's eyebrow and trust strip
+ * (contract 3 §2, 14/20), a pull quote's attribution (contract 4 §3, 14/20), controls and chips
+ * (button, badge, label), footnote calls (sup, sub), and the drawing inside a figure (a diagram's
+ * own labels are drawing, not running text).
+ */
+function readerFacts(root) {
+  const prose = root.querySelector('[data-slot="documentation-prose"]');
+  const proseBox = prose.getBoundingClientRect();
+  const x0 = proseBox.left;
+  const extent = (element) => {
+    const box = element?.getBoundingClientRect();
+    return box
+      ? {
+          left: Math.round(box.left - x0),
+          right: Math.round(box.right - x0),
+          top: Math.round(box.top),
+          height: Math.round(box.height),
+        }
+      : null;
+  };
+  const visible = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      style.visibility !== "hidden" &&
+      style.display !== "none"
+    );
+  };
+  const ownText = (element) =>
+    [...element.childNodes].some(
+      (node) => node.nodeType === 3 && node.textContent.trim().length > 0,
+    );
+
+  // a. Characters per line: each long body paragraph's characters grouped by the line they are
+  // drawn on (a line is a run of characters whose middles lie within half a line of each other).
+  const range = document.createRange();
+  const linesOf = (element) => {
+    const half = parseFloat(getComputedStyle(element).lineHeight) / 2 || 8;
+    const lines = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent;
+      for (let at = 0; at < text.length; at += 1) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const box = range.getClientRects()[0];
+        if (!box) continue;
+        const mid = (box.top + box.bottom) / 2;
+        const line = lines.find((l) => Math.abs(l.mid - mid) < half);
+        if (line) line.chars += 1;
+        else lines.push({ mid, chars: 1 });
+      }
+    }
+    return lines.sort((a, b) => a.mid - b.mid).map((l) => l.chars);
+  };
+  const paragraphs = [
+    ...prose.querySelectorAll(':scope > [data-web-block^="paragraph"] > p'),
+  ].filter(
+    (p) => (p.textContent ?? "").trim().split(/\s+/).length >= 60 && visible(p),
+  );
+  let chars = 0;
+  let lines = 0;
+  let fullChars = 0;
+  let fullLines = 0;
+  for (const p of paragraphs) {
+    const counts = linesOf(p);
+    chars += counts.reduce((a, b) => a + b, 0);
+    lines += counts.length;
+    // Every line but the last: the measure, without the paragraph's short closing line.
+    fullChars += counts.slice(0, -1).reduce((a, b) => a + b, 0);
+    fullLines += Math.max(0, counts.length - 1);
+  }
+  const firstBody = prose.querySelector(
+    ':scope > [data-web-block^="paragraph"] > p',
+  );
+
+  // b. Masthead and headings.
+  const masthead = root.querySelector(
+    '.atlas-web-hero[data-position="main"][data-variant="masthead"]',
+  );
+  const lead = root.querySelector('[data-slot="atlas-web-lead"]');
+  const texts = (selector) =>
+    [...root.querySelectorAll(selector)].map((h) =>
+      (h.textContent ?? "").trim(),
+    );
+
+  // c. Bands and the tinted section.
+  const bands = [...prose.querySelectorAll('[data-slot="atlas-band"]')]
+    .filter(visible)
+    .map((band) => {
+      const block = band.closest("[data-web-block]");
+      return {
+        form: band.getAttribute("data-form") ?? "band",
+        opening: Boolean(
+          block?.getAttribute("data-flags")?.split(" ").includes("heroDek"),
+        ),
+        track: block?.getAttribute("data-track") ?? null,
+        flags: block?.getAttribute("data-flags") ?? "",
+        words: (band.textContent ?? "").trim().split(/\s+/).length,
+        ...extent(band),
+      };
+    });
+  const tintedBand = prose.querySelector(
+    '[data-slot="atlas-band"][data-form="tinted"]',
+  );
+  const tinted = tintedBand
+    ? {
+        ...extent(tintedBand),
+        track: tintedBand
+          .closest("[data-web-block]")
+          ?.getAttribute("data-track"),
+        flags: tintedBand
+          .closest("[data-web-block]")
+          ?.getAttribute("data-flags"),
+        textLefts: [
+          ...tintedBand.querySelectorAll(
+            ":scope > :is(p, ul, ol, blockquote, h2, h3, h4)",
+          ),
+        ].map((child) => extent(child).left),
+        steps: extent(tintedBand.querySelector('[data-slot="atlas-steps"]')),
+        figure: extent(
+          tintedBand.querySelector(
+            ':scope > :not(p, ul, ol, [data-slot="atlas-steps"])',
+          ),
+        ),
+        color: getComputedStyle(tintedBand).color,
+        fontSize: getComputedStyle(
+          tintedBand.querySelector(":scope > p") ?? tintedBand,
+        ).fontSize,
+      }
+    : null;
+
+  // d. Running text under 16 px.
+  const EXEMPT = [
+    "figcaption",
+    '[data-slot="reference-footer"]',
+    '[data-slot="document-footnotes"]',
+    '[data-part="eyebrow"]',
+    '[data-part="strip"]',
+    ".atlas-quote__by",
+    "button",
+    '[role="button"]',
+    '[data-slot="badge"]',
+    "label",
+    "sup",
+    "sub",
+    '[data-slot="document-figure"] :not(figcaption, figcaption *)',
+  ].join(", ");
+  const running = [...prose.querySelectorAll("*")].filter(
+    (element) =>
+      ownText(element) &&
+      visible(element) &&
+      !element.closest("svg") &&
+      !element.matches(EXEMPT) &&
+      !element.closest(
+        'figcaption, [data-slot="reference-footer"], [data-slot="document-footnotes"], [data-part="eyebrow"], [data-part="strip"], .atlas-quote__by, button, [data-slot="badge"], sup, sub',
+      ),
+  );
+  const describe = (element) => {
+    const slot = element.closest("[data-slot]")?.getAttribute("data-slot");
+    return `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.trim().split(/\s+/).slice(0, 2).join(".")}` : ""} in ${slot} ${getComputedStyle(element).fontSize}/${getComputedStyle(element).lineHeight} "${(element.textContent ?? "").trim().slice(0, 32)}"`;
+  };
+  const small = running
+    .filter(
+      (element) =>
+        !element.closest('[data-slot="document-figure"]') &&
+        parseFloat(getComputedStyle(element).fontSize) < 15.95,
+    )
+    .map(describe);
+  const figureSmall = running
+    .filter(
+      (element) =>
+        element.closest('[data-slot="document-figure"]') &&
+        !element.closest("figcaption") &&
+        parseFloat(getComputedStyle(element).fontSize) < 15.95,
+    )
+    .map(describe);
+
+  // e. Contrast of text on a band or the tint: the colours read back through a canvas, the
+  // layers under the text composited (the tint is the tinted section's ::before, under its text).
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const rgb = (layers) => {
+    ctx.clearRect(0, 0, 1, 1);
+    for (const color of layers) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0)";
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+    }
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  };
+  const opaque = (color) => rgb([color])[3] === 255;
+  const layersUnder = (element) => {
+    const layers = [];
+    const images = [];
+    for (let at = element; at; at = at.parentElement) {
+      if (at.matches('[data-slot="atlas-band"][data-form="tinted"]')) {
+        const before = getComputedStyle(at, "::before").backgroundColor;
+        layers.push(before);
+        if (opaque(before)) break;
+      }
+      const style = getComputedStyle(at);
+      if (style.backgroundImage !== "none")
+        images.push(
+          `${at.tagName.toLowerCase()}[${at.getAttribute("data-slot") ?? ""}]`,
+        );
+      layers.push(style.backgroundColor);
+      if (opaque(style.backgroundColor)) break;
+    }
+    return { layers: layers.reverse(), images };
+  };
+  const luminance = ([r, g, b]) => {
+    const c = [r, g, b].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const contrast = [...prose.querySelectorAll('[data-slot="atlas-band"]')]
+    .filter(visible)
+    .flatMap((band) =>
+      [band, ...band.querySelectorAll("*")].filter(
+        (element) =>
+          ownText(element) &&
+          visible(element) &&
+          !element.closest("svg") &&
+          !(
+            element.closest('[data-slot="document-figure"]') &&
+            !element.closest('figcaption, [data-slot="reference-footer"]')
+          ),
+      ),
+    )
+    .map((element) => {
+      const { layers, images } = layersUnder(element);
+      const ground = rgb(layers);
+      const ink = rgb([...layers, getComputedStyle(element).color]);
+      const [a, b] = [luminance(ground), luminance(ink)].sort((x, y) => y - x);
+      return {
+        what: describe(element),
+        form:
+          element
+            .closest('[data-slot="atlas-band"]')
+            ?.getAttribute("data-form") ?? "band",
+        ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100,
+        images,
+      };
+    });
+
+  // Metrics: no value runs out of its tile.
+  const metrics = [...prose.querySelectorAll(".atlas-metric__value")]
+    .filter(visible)
+    .map((value) => {
+      const tile =
+        value.closest('[data-slot="atlas-metric"]') ?? value.parentElement;
+      return {
+        text: (value.textContent ?? "").trim(),
+        columns: value
+          .closest('[data-slot="atlas-metrics"]')
+          ?.querySelectorAll(".atlas-metric__value").length,
+        fontSize: getComputedStyle(value).fontSize,
+        value: [value.scrollWidth, value.clientWidth],
+        tile: [tile.scrollWidth, tile.clientWidth],
+        fits:
+          value.scrollWidth <= value.clientWidth + 1 &&
+          tile.scrollWidth <= tile.clientWidth + 1,
+      };
+    });
+
+  // f. Edges: every body and wide block, the rail column, sideways scroll.
+  const blocks = [...prose.querySelectorAll(":scope > [data-web-block]")]
+    .filter(
+      (block) =>
+        getComputedStyle(block).display !== "contents" && visible(block),
+    )
+    .map((block) => ({
+      block: block.getAttribute("data-web-block"),
+      track: block.getAttribute("data-track"),
+      wideTrack: block.getAttribute("data-wide-track"),
+      laneTrack: block.getAttribute("data-lane-track"),
+      column: getComputedStyle(block).gridColumnStart,
+      ...extent(block),
+    }));
+  const inRail = [...prose.querySelectorAll("*")]
+    .filter((element) => {
+      if (!visible(element)) return false;
+      if (getComputedStyle(element).display === "contents") return false;
+      return element.getBoundingClientRect().left - x0 < 247;
+    })
+    .map(
+      (element) =>
+        `${element.tagName.toLowerCase()}[${element.getAttribute("data-slot") ?? element.getAttribute("data-web-block") ?? ""}]`,
+    );
+  return {
+    container: Math.round(proseBox.width),
+    pane: root.clientWidth,
+    paragraphs: paragraphs.length,
+    chars,
+    lines,
+    perLine: lines ? Math.round((chars / lines) * 10) / 10 : 0,
+    perFullLine: fullLines ? Math.round((fullChars / fullLines) * 10) / 10 : 0,
+    body: extent(firstBody),
+    bodyFont: firstBody
+      ? `${getComputedStyle(firstBody).fontSize}/${getComputedStyle(firstBody).lineHeight}`
+      : null,
+    masthead: extent(masthead),
+    lead: extent(lead),
+    viewport: [window.innerWidth, window.innerHeight],
+    h1: texts("h1"),
+    chapters: texts(
+      '[data-slot="documentation-prose"] > [data-web-block] > h2',
+    ),
+    sections: texts(
+      '[data-slot="documentation-prose"] > [data-web-block] > h3',
+    ),
+    bands,
+    tinted,
+    running: running.length,
+    small,
+    figureSmall,
+    contrast,
+    metrics,
+    blocks,
+    inRail,
+    sideways:
+      root.scrollWidth > root.clientWidth + 1 ||
+      document.scrollingElement.scrollWidth >
+        document.scrollingElement.clientWidth + 1,
+  };
+}
+
+/**
+ * Step 21t3b (RS-33: DG-372 frame and type, DG-373 masthead and trust strip, DG-376 bands): the
+ * document reader's first release, on a whitepaper made from the pack's Whitepaper template's
+ * front matter and opening (its lead in an opening band) with the walk's six chapters
+ * (scripts/tests/fixtures/document-reader-walk.txt): long paragraphs, a short band, a band of
+ * well over 120 words (a figure, a paragraph and ten steps), a stat callout and a four-figure
+ * strip, a pull quote, columns, features and steps. The walk's copy of the frame equals
+ * tracks.cases.json. In Light and Dark:
+ *
+ * - At 1440 by 900 the masthead is at most 400 px tall and the first body paragraph starts
+ *   inside the window without scrolling; the title is the one h1, the six chapters are h2 and
+ *   the sections h3 (contract 3 §2, §5).
+ * - At containers of 1392 and 390 px: the body paragraph's edges and the widest block's end are
+ *   those of tracks.cases.json; every body and wide block starts on the text's start line; the
+ *   rail column holds nothing; nothing scrolls sideways; no running text is under 16 px
+ *   (contract 1 §8); text on a band or the tint has a contrast of at least 4.5; no metric value
+ *   runs out of its tile.
+ * - At 1392 the long paragraphs average 62 to 76 characters a line (every line but each
+ *   paragraph's last; contract 1 §8); at 390 the average is logged only (a phone column cannot
+ *   hold 62). No band drawn as a band is taller than 480 px (DG-376; the tinted section is no
+ *   longer a band, concept §5.6, and its height is logged); the long band is a tinted section on
+ *   the wide track whose text stands on the body's start line.
+ *
+ * One `READER` line per width and theme logs the numbers. The person's stored view and theme
+ * are restored. No page error and no server error (5xx).
+ */
+async function documentReaderWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the document reader (RS-33)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const title = `E2E reader ${suffix}`;
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+  const misses = READER_TRACKS.filter((expected) => {
+    const frame = readerFrame(expected.pane);
+    return Object.keys(expected).some((key) => frame[key] !== expected[key]);
+  });
+  check(
+    `${who}: the walk's frame equals tracks.cases.json at ${READER_TRACKS.length} container widths`,
+    READER_TRACKS.length === 16 && misses.length === 0,
+    misses.map((miss) => miss.pane).join(", "),
+  );
+
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const folder = (slot) =>
+    (personal.body?.children?.items ?? []).find((item) => item.slot === slot)
+      ?.id;
+  const diagram = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder("personal-diagrams"),
+    title: `${title} figure`,
+    kind: "diagram",
+    yaml: readFileSync(TEMPLATE_FIXTURE, "utf8").replace(
+      /^title: .*$/m,
+      `title: ${title} figure`,
+    ),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  // The pack's Whitepaper template: its front matter, its opening lead (in an opening band, so
+  // the masthead takes it as the document's lead) and its footnote.
+  const template = readFileSync(
+    join(PACK_STARTERS, "templates/whitepaper.md"),
+    "utf8",
+  );
+  const fields = {
+    type: "Whitepaper",
+    category: "Architecture",
+    title,
+    subtitle: "How one shared model shortens every architecture review",
+    customer: "Fabrikam Outdoor",
+    author: "Riley Architect",
+  };
+  const front = (template.match(/^---\n[\s\S]*?\n---\n/)?.[0] ?? "").replace(
+    /\{\{(\w+)\}\}/g,
+    (_, field) => fields[field] ?? `${field} ${suffix}`,
+  );
+  const opening = template.match(/^:::lead\n[\s\S]*?\n:::\n/m)?.[0] ?? "";
+  const footnote = template.match(/^\[\^1\]:.*$/m)?.[0] ?? "";
+  const text = [
+    front,
+    ':::band{tone="dark"}',
+    opening.trimEnd(),
+    ":::",
+    "",
+    footnote,
+    "",
+    readFileSync(
+      resolve(root, "scripts/tests/fixtures/document-reader-walk.txt"),
+      "utf8",
+    ).replace("{{diagram}}", diagram.body?.id ?? ""),
+  ].join("\n");
+  const doc = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder("personal-documents"),
+    title,
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${adminName} writes a diagram and a whitepaper from the Whitepaper template's front matter and opening, with six chapters`,
+    Boolean(front && opening && footnote) &&
+      diagram.status === 201 &&
+      doc.status === 201 &&
+      Boolean(doc.body?.id),
+    `${diagram.status} ${doc.status} ${doc.body?.code ?? ""}`,
+  );
+
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const tintedBand = preview.locator(
+    '[data-slot="atlas-band"][data-form="tinted"]',
+  );
+  const openIn = async (theme, size) => {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(size);
+    await admin.goto(`${origin}/#m/doc/${doc.body?.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who} (${theme}): the Web view draws the masthead, the long band as a tinted section and its figure`,
+      async () => {
+        await expect(
+          preview.locator(
+            '.atlas-web-hero[data-position="main"][data-variant="masthead"]',
+          ),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(tintedBand).toHaveCount(1, { timeout: 60000 });
+        await expect(
+          tintedBand.locator('[data-slot="atlas-steps"] li'),
+        ).toHaveCount(10);
+        await expect(
+          preview.locator(".atlas-metric__value").first(),
+        ).toBeVisible();
+      },
+    );
+    await admin.waitForTimeout(800);
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+  };
+  /** Sizes the window so the Web container is `pane` px wide (the chrome beside it is measured). */
+  const paneOf = async (pane, height) => {
+    for (let round = 0; round < 4; round++) {
+      const now = await preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+      if (Math.abs(now - pane) <= 1) break;
+      const size = admin.viewportSize() ?? VIEWPORT;
+      await admin.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await admin.waitForTimeout(400);
+    }
+    await admin.waitForTimeout(400);
+  };
+  const near = (a, b) => typeof a === "number" && Math.abs(a - b) <= 1;
+  const table = [];
+
+  for (const theme of [LIGHT, DARK]) {
+    // b. The masthead at 1440 by 900, from the top of the document.
+    await openIn(theme, VIEWPORT);
+    const top = await preview.evaluate(readerFacts);
+    record(
+      `${who} (${theme}, 1440x900): the masthead is at most 400 px tall and the first body paragraph starts inside the window without scrolling (DG-373)`,
+      top.masthead &&
+        top.masthead.height <= 400 &&
+        top.body &&
+        top.body.top >= 0 &&
+        top.body.top < top.viewport[1],
+      JSON.stringify({
+        masthead: top.masthead,
+        lead: top.lead,
+        body: top.body,
+        viewport: top.viewport,
+      }),
+    );
+    record(
+      `${who} (${theme}): the title is the one h1, the six chapters are h2 and the sections h3 (DG-373)`,
+      top.h1.length === 1 &&
+        top.h1[0] === title &&
+        top.chapters.length === 6 &&
+        top.chapters[0] === "The challenge" &&
+        top.sections.includes("Where the time goes") &&
+        top.sections.length === 6,
+      JSON.stringify({
+        h1: top.h1,
+        chapters: top.chapters,
+        sections: top.sections,
+      }),
+    );
+    await shot(admin, `reader-masthead-${theme}`);
+
+    for (const width of [1392, 390]) {
+      const frame = readerFrame(width);
+      if (width === 390) await admin.setViewportSize(PHONE);
+      await paneOf(width, width === 390 ? PHONE.height : VIEWPORT.height);
+      const at = `${theme}, container ${width}px`;
+      const seen = await preview.evaluate(readerFacts);
+      // f. The frame's edges, one left edge, an empty rail, no sideways scroll.
+      const off = seen.blocks.filter(
+        (block) =>
+          ["body", "wide"].includes(block.track) &&
+          block.column !== "lane" &&
+          !(block.wideTrack === "full" && width >= 1024) &&
+          !near(block.left, frame.textStart),
+      );
+      const widest = Math.max(
+        ...seen.blocks
+          .filter((block) => block.track === "wide")
+          .map((block) => block.right),
+      );
+      record(
+        `${who} (${at}): the body paragraph stands on the text track ${frame.textStart}..${frame.textEnd}, the wide blocks reach ${frame.wideEnd}, every body and wide block starts on one left edge, the rail column is empty, nothing scrolls sideways (DG-372)`,
+        near(seen.container, width) &&
+          near(seen.body?.left, frame.textStart) &&
+          near(seen.body?.right, frame.textEnd) &&
+          near(widest, frame.wideEnd) &&
+          off.length === 0 &&
+          (!frame.rail || seen.inRail.length === 0) &&
+          !seen.sideways,
+        JSON.stringify({
+          container: seen.container,
+          body: seen.body,
+          widest,
+          off,
+          inRail: seen.inRail.slice(0, 8),
+          sideways: seen.sideways,
+        }),
+      );
+      // a. Characters per line.
+      if (width === 1392)
+        record(
+          `${who} (${at}): the long body paragraphs average 62 to 76 characters a line (DG-372, contract 1 §8)`,
+          seen.paragraphs >= 10 &&
+            seen.perFullLine >= 62 &&
+            seen.perFullLine <= 76,
+          `${seen.perFullLine} on full lines, ${seen.perLine} counting each last line, ${seen.paragraphs} paragraphs, body ${seen.bodyFont}`,
+        );
+      // c. Bands.
+      const drawnBands = seen.bands.filter(
+        (band) => band.form !== "tinted" && !band.opening,
+      );
+      const tallest = Math.max(0, ...drawnBands.map((band) => band.height));
+      if (width === 1392)
+        record(
+          `${who} (${at}): no band drawn as a band, the opening band aside, is taller than 480 px (DG-376)`,
+          drawnBands.length >= 1 && tallest <= 480,
+          JSON.stringify(seen.bands),
+        );
+      record(
+        `${who} (${at}): the long band is a tinted section on the wide track ${frame.wideStart}..${frame.wideEnd}, its text on the body's start line ${frame.textStart} (DG-376)`,
+        seen.tinted &&
+          seen.tinted.track === "wide" &&
+          (seen.tinted.flags ?? "").split(" ").includes("long") &&
+          near(seen.tinted.left, frame.wideStart) &&
+          near(seen.tinted.right, frame.wideEnd) &&
+          seen.tinted.textLefts.length >= 1 &&
+          seen.tinted.textLefts.every((left) => near(left, frame.textStart)),
+        JSON.stringify(seen.tinted),
+      );
+      // d. Running text under 16 px.
+      record(
+        `${who} (${at}): no running text is under 16 px, captions, notes, eyebrow, trust strip, attribution and controls aside (DG-372, DG-376)`,
+        seen.running > 20 && seen.small.length === 0,
+        `${seen.running} running-text elements; under 16 px: ${seen.small.join(" | ")}`,
+      );
+      // e. Contrast on a band and the tint.
+      const lowest = seen.contrast.reduce(
+        (min, item) => (item.ratio < min.ratio ? item : min),
+        { ratio: Infinity },
+      );
+      record(
+        `${who} (${at}): every text on a band or the tint has a contrast of at least 4.5 (DG-376)`,
+        seen.contrast.length >= 5 && lowest.ratio >= 4.5,
+        `${seen.contrast.length} texts; lowest ${JSON.stringify(lowest)}; under 4.5: ${JSON.stringify(seen.contrast.filter((item) => item.ratio < 4.5).slice(0, 6))}`,
+      );
+      // The stat callout and the four-figure strip: no value runs out of its tile.
+      record(
+        `${who} (${at}): no metric value runs out of its tile (stat callout and four-figure strip, DG-376)`,
+        seen.metrics.length === 5 &&
+          seen.metrics.every((metric) => metric.fits),
+        JSON.stringify(seen.metrics),
+      );
+      const line = {
+        theme,
+        width,
+        container: seen.container,
+        perFullLine: seen.perFullLine,
+        perLine: seen.perLine,
+        masthead: seen.masthead?.height ?? null,
+        masthead1440: top.masthead?.height ?? null,
+        firstBodyTop1440: top.body?.top ?? null,
+        tallestBand: tallest,
+        tinted: seen.tinted?.height ?? null,
+        small: seen.small.length,
+        figureSmall: seen.figureSmall.length,
+        minContrast: lowest.ratio,
+        metricFont: [
+          ...new Set(seen.metrics.map((metric) => metric.fontSize)),
+        ].join(" "),
+        metricsFit: seen.metrics.every((metric) => metric.fits),
+      };
+      table.push(line);
+      console.log(`READER ${JSON.stringify(line)}`);
+      if (seen.small.length)
+        console.log(`READER small text (${at}): ${seen.small.join(" | ")}`);
+      if (seen.figureSmall.length)
+        console.log(
+          `READER figure drawing text under 16 px, exempt (${at}): ${seen.figureSmall.length}`,
+        );
+      await tintedBand.scrollIntoViewIfNeeded();
+      await shot(admin, `reader-${theme}-${width}-band`);
+      await preview
+        .locator(".atlas-metric__value")
+        .first()
+        .scrollIntoViewIfNeeded();
+      await shot(admin, `reader-${theme}-${width}-metrics`);
+    }
+  }
+  report.reader = table;
+
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the document reader walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the document reader walk`,
     failed.length === 0,
     failed.join(", "),
   );
@@ -40533,8 +41338,11 @@ async function customerStoryWalk(origin, { admin, adminName }) {
       variant: await hero.getAttribute("data-variant"),
       eyebrow: await hero.locator('[data-part="eyebrow"]').textContent(),
       title: await hero.locator('[data-part="title"]').textContent(),
+      // DG-373: the masthead has no byline; the author's face stands in the trust strip's owner field.
       avatar: await hero
-        .locator('[data-part="byline"] [data-slot="person-avatar"]')
+        .locator(
+          '[data-part="strip"] [data-field="owner"] [data-slot="person-avatar"]',
+        )
         .count(),
       first: await preview.evaluate((root) =>
         root.querySelector("[data-web-block]")?.getAttribute("data-web-block"),
@@ -40567,11 +41375,14 @@ async function customerStoryWalk(origin, { admin, adminName }) {
           : null;
       }),
     };
+    // DG-373 (RS-33 contract 3 §2, decision D6): a document that authors no hero variant opens with
+    // the masthead, not its kind's RS-20 default (split); the masthead's eyebrow is the kind's label
+    // and the front matter's category (the story template writes none), so the customer leaves it.
     check(
-      `${who} (${theme}): the Web view opens with the split main hero, eyebrow "Customer story · ${CUSTOMER_STORY_CUSTOMER}", the name as title and the author's avatar`,
+      `${who} (${theme}): the Web view opens with the masthead, eyebrow "Customer story", the name as title and the author's avatar`,
       drawn.first === "hero#main" &&
-        drawn.variant === "split" &&
-        drawn.eyebrow === `Customer story · ${CUSTOMER_STORY_CUSTOMER}` &&
+        drawn.variant === "masthead" &&
+        drawn.eyebrow === "Customer story" &&
         drawn.title === title &&
         drawn.avatar === 1,
       JSON.stringify({ ...drawn, sections: undefined }),
@@ -40606,20 +41417,28 @@ async function customerStoryWalk(origin, { admin, adminName }) {
         ),
       ].map((tile) => Math.round(tile.getBoundingClientRect().top));
       return {
+        grid: box('[data-slot="documentation-prose"]'),
         metrics: box('[data-slot="atlas-metrics"]'),
         tiles: tiles.length,
         oneRow: new Set(tiles).size === 1,
         paragraph: box('[data-web-block^="paragraph"]'),
       };
     });
+    // DG-372 (RS-33 contract 1 §2): the row stands on the wide track, from the body
+    // paragraph's start line (one left edge) to the frame's wide end; it was the body
+    // paragraph's left and right edges, the one shared column.
+    const linedFrame = readerFrame(
+      lined.grid ? lined.grid.right - lined.grid.left : 0,
+    );
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): the row of four figures has the body paragraph's left and right edges`,
-      Boolean(lined.metrics && lined.paragraph) &&
+      `${who} (${theme}, ${VIEWPORT.width}px): the row of four figures starts on the body paragraph's left edge and ends on the wide track's end`,
+      Boolean(lined.metrics && lined.paragraph && lined.grid) &&
         lined.tiles === 4 &&
         lined.oneRow &&
         Math.abs(lined.metrics.left - lined.paragraph.left) <= 1 &&
-        Math.abs(lined.metrics.right - lined.paragraph.right) <= 1,
-      JSON.stringify(lined),
+        Math.abs(lined.metrics.right - lined.grid.left - linedFrame.wideEnd) <=
+          1,
+      JSON.stringify({ ...lined, frame: linedFrame }),
     );
     await shot(admin, `customer-story-web-${theme}`);
 
@@ -40627,11 +41446,12 @@ async function customerStoryWalk(origin, { admin, adminName }) {
     const sideways = await preview.evaluate(
       (root) => root.scrollWidth > root.clientWidth + 1,
     );
+    // DG-373 (D6): the masthead's eyebrow is the kind's label and the category; see the wide check.
     check(
-      `${who} (${theme}, ${PHONE.width}px): the hero and the sections fit, nothing scrolls sideways`,
+      `${who} (${theme}, ${PHONE.width}px): the masthead and the sections fit, nothing scrolls sideways`,
       !sideways &&
         (await hero.locator('[data-part="eyebrow"]').textContent()) ===
-          `Customer story · ${CUSTOMER_STORY_CUSTOMER}`,
+          "Customer story",
     );
     await shot(admin, `customer-story-web-${theme}-phone`);
 
@@ -40813,17 +41633,44 @@ async function customerStoryWalk(origin, { admin, adminName }) {
         text: box(`${main} > [data-part="text"]`),
         picture: box(`${main} > [data-part="picture"]`),
         body: box('[data-web-block^="heading"], [data-web-block^="paragraph"]'),
+        // The wide track's own extent, from a probe placed on it in the reading grid.
+        wide: (() => {
+          const block = root.querySelector('[data-web-block^="paragraph"]');
+          const grid = block?.parentElement;
+          if (!grid) return null;
+          const probe = document.createElement("div");
+          probe.style.gridColumn = "wide";
+          probe.style.height = "0";
+          grid.append(probe);
+          const found = probe.getBoundingClientRect();
+          probe.remove();
+          return {
+            left: Math.round(found.left),
+            right: Math.round(found.right),
+            width: Math.round(found.width),
+          };
+        })(),
+        track: root
+          .querySelector(main)
+          ?.closest("[data-web-block]")
+          ?.getAttribute("data-track"),
       };
     });
-    const { text, picture: drawnPicture, body } = sides;
+    const { text, picture: drawnPicture, body, wide } = sides;
+    // DG-372 (RS-33 contract 1): the authored split hero (RS-20, on the full track) lays its text and
+    // picture on the wide track, which starts on the body's start line and runs across the lane;
+    // before the reader frame the body was as wide as the wide track.
     check(
-      `${who} (${theme}): the split hero's text and picture sit side by side on the body's left and right edges, each at least a third of the column`,
-      Boolean(text && drawnPicture && body) &&
+      `${who} (${theme}): the split hero's text and picture sit side by side on the wide track, the text on the body's start line, the picture on the track's end, each at least a third of the track`,
+      Boolean(text && drawnPicture && body && wide) &&
+        ["wide", "full"].includes(sides.track ?? "") &&
+        wide.width > body.width &&
+        Math.abs(wide.left - body.left) <= 1 &&
         Math.abs(text.left - body.left) <= 1 &&
-        Math.abs(drawnPicture.right - body.right) <= 1 &&
+        Math.abs(drawnPicture.right - wide.right) <= 1 &&
         drawnPicture.left > text.right &&
-        text.width >= body.width / 3 &&
-        drawnPicture.width >= body.width / 3,
+        text.width >= wide.width / 3 &&
+        drawnPicture.width >= wide.width / 3,
       JSON.stringify(sides),
     );
     await shot(admin, `customer-story-picture-${theme}`);
@@ -40855,12 +41702,12 @@ async function customerStoryWalk(origin, { admin, adminName }) {
 }
 
 /**
- * Step 21t9 (DG-253, owner decision 2026-10-29 "Notes inline"): side notes stay in the one
- * shared column. A document holds an aside, a margin callout, a footnote and a wide figure (a
- * diagram) with a caption. In Light and Dark, at pane widths 800, 1200, 1600 and
- * 2200 px, the left and right edges of the aside, the margin callout, the list of footnotes and
- * the figure's caption equal a body paragraph's edges (there is no strip beside the text at any
- * width), and nothing scrolls sideways; narrow and wide are photographed. The Pages view, the
+ * Step 21t9 (DG-253, owner decision 2026-10-29 "Notes inline"; DG-372 brought the lane back): A
+ * document holds an aside, a margin callout, a footnote and a wide figure (a diagram) with a
+ * caption. In Light and Dark, at pane widths 800, 1200, 1600 and 2200 px, the aside, the margin
+ * callout and the list of footnotes stand on a body paragraph's edges where the reader's frame
+ * has no lane (800, 1200) and on the lane track where it has one (1600, 2200); the figure's
+ * caption stays under its figure from the body's start line; nothing scrolls sideways; narrow and wide are photographed. The Pages view, the
  * print preview, prints the note at the foot of the page that holds its call, with no end list.
  * The person's stored view and theme are restored. No page error and no server error (5xx).
  */
@@ -40956,6 +41803,8 @@ async function documentNotesWalk(origin, { admin, adminName }) {
       };
       return {
         pane: root.clientWidth,
+        grid: extent(prose),
+        figure: extent(prose?.querySelector('[data-web-block^="diagram"]')),
         body: extent(prose?.querySelector('[data-web-block^="paragraph"]')),
         aside: extent(prose?.querySelector('[data-slot="atlas-aside"]')),
         callout: extent(
@@ -41012,18 +41861,35 @@ async function documentNotesWalk(origin, { admin, adminName }) {
     for (const pane of [800, 1200, 1600, 2200]) {
       await paneOf(pane);
       const seen = await edges();
+      // DG-372 (RS-33 contract 1 §4, reversing DG-253 where there is a lane): with a lane (a
+      // document area of at least 960 px; panes 1600 and 2200 here) the aside, the margin callout
+      // and the footnotes take the lane track; without one (800, 1200) they stay on a body
+      // paragraph's edges. The wide figure's caption stays under its figure, from its start line
+      // (`figcaption[of wide]` left the role table). It was: all four on a body paragraph's edges
+      // at every width.
+      const frame = readerFrame(
+        seen.grid ? seen.grid.right - seen.grid.left : 0,
+      );
+      const inLane = (extent) =>
+        Boolean(extent && seen.grid) &&
+        Math.abs(extent.left - seen.grid.left - frame.laneStart) <= 1 &&
+        Math.abs(extent.right - seen.grid.left - frame.laneEnd) <= 1;
+      const noted = frame.lane ? inLane : (extent) => same(extent, seen.body);
       check(
-        `${who} (${theme}, pane ${pane}px): the aside, the margin callout, the footnotes and the wide figure's caption stand on a body paragraph's edges, no block is on a margin track, nothing scrolls sideways`,
+        `${who} (${theme}, pane ${pane}px): the aside, the margin callout and the footnotes stand ${frame.lane ? "on the lane track" : "on a body paragraph's edges"}, the wide figure's caption under its figure, no block is on a margin track, nothing scrolls sideways`,
         Math.abs(seen.pane - pane) <= 2 &&
           Boolean(seen.body) &&
           seen.body.right - seen.body.left > 0 &&
-          same(seen.aside, seen.body) &&
-          same(seen.callout, seen.body) &&
-          same(seen.footnotes, seen.body) &&
-          same(seen.caption, seen.body) &&
+          noted(seen.aside) &&
+          noted(seen.callout) &&
+          noted(seen.footnotes) &&
+          Boolean(seen.caption && seen.figure) &&
+          Math.abs(seen.caption.left - seen.figure.left) <= 1 &&
+          seen.caption.right <= seen.figure.right + 1 &&
+          Math.abs(seen.caption.left - seen.body.left) <= 1 &&
           seen.margin === 0 &&
           !seen.sideways,
-        JSON.stringify(seen),
+        JSON.stringify({ ...seen, frame }),
       );
       if (pane === 800 || pane === 2200) {
         await preview
@@ -77005,6 +77871,9 @@ function walkSteps(origin) {
     admin(brandBlocksWalk),
     // Step 21t3 (DG-247): the Web view's grid, wide diagram and full band, both themes, phone.
     admin(webPresentationWalk),
+    // Step 21t3b (RS-33: DG-372, DG-373, DG-376): the document reader's frame, type, masthead and
+    // bands on a whitepaper at 1440x900 and containers of 1392 and 390 px, both themes.
+    admin(documentReaderWalk),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),
@@ -77014,8 +77883,9 @@ function walkSteps(origin) {
     // Step 21t8b (owner report 2026-11-03): a click on a picture opens the lightbox, never a
     // tab, on a project page, a product page and in a document.
     admin(pictureClickWalk, publicArea),
-    // Step 21t9 (DG-253): an aside, a margin callout, the footnotes and a wide figure's caption
-    // on the body's edges at four pane widths, both themes; the note at the page foot in Pages.
+    // Step 21t9 (DG-253, DG-372): an aside, a margin callout and the footnotes on the body's edges
+    // or, with a lane, the lane track, at four pane widths, a wide figure's caption under its
+    // figure, both themes; the note at the page foot in Pages.
     admin(documentNotesWalk),
     // Step 21t10 (DG-255): a customer story from its template: the split hero with the customer
     // as eyebrow and the six sections, in Web and Pages, both themes, phone.

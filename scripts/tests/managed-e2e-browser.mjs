@@ -65244,21 +65244,42 @@ async function documentCommentsReaderWalk(browser, origin, { ownerName }) {
 
     // h. Decision 12: in View mode a right-click on the chart's tallest bar offers Add comment.
     const readMenu = dana.locator('[data-slot="document-context-menu"]');
-    const bar = await preview(dana).evaluate((root) => {
-      const chart = root.querySelector('[data-slot="atlas-chart"]');
-      chart?.scrollIntoView({ block: "center" });
-      const box = [
-        ...(chart?.querySelectorAll('g[class*="bar-series-"] rect') ?? []),
-      ]
-        .filter((rect) => !rect.closest("defs"))
-        .map((rect) => rect.getBoundingClientRect())
-        .filter((r) => r.width > 0 && r.height > 0)
-        .sort((a, b) => a.height - b.height)
-        .at(-1);
-      return box
-        ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-        : null;
-    });
+    // The window is back at full width (d.), and the chart redraws its bars for that width a
+    // moment later: the tallest bar is measured once its place holds still, so the click lands
+    // where the bar is drawn, not where the narrow window drew it.
+    const tallestBar = () =>
+      preview(dana).evaluate((root) => {
+        const chart = root.querySelector('[data-slot="atlas-chart"]');
+        chart?.scrollIntoView({ block: "center" });
+        const box = [
+          ...(chart?.querySelectorAll('g[class*="bar-series-"] rect') ?? []),
+        ]
+          .filter((rect) => !rect.closest("defs"))
+          .map((rect) => rect.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0)
+          .sort((a, b) => a.height - b.height)
+          .at(-1);
+        return box
+          ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+          : null;
+      });
+    let bar = null;
+    await expect
+      .poll(
+        async () => {
+          const before = bar;
+          bar = await tallestBar();
+          return (
+            before !== null &&
+            bar !== null &&
+            Math.abs(bar.x - before.x) < 0.5 &&
+            Math.abs(bar.y - before.y) < 0.5
+          );
+        },
+        { timeout: 10000, intervals: [250] },
+      )
+      .toBe(true)
+      .catch(() => {});
     check(
       `${who} (${theme}): the read view's chart draws its bars`,
       bar !== null,
@@ -65507,10 +65528,31 @@ async function documentCommentsReaderWalk(browser, origin, { ownerName }) {
       `${JSON.stringify(onNew?.anchor ?? null)} ${head.statuses}`,
     );
 
-    // f. The right-click entry carries its icon.
-    await visual.getByText(`The overview of release ${suffix}`).click({
-      button: "right",
-    });
+    // f. The right-click entry carries its icon. DG-272: the menu answers a right-click on a
+    // word's letters, and off them the browser's own menu stays. The paragraph's middle falls
+    // on the space before the new words or on a letter, by how wide this run's suffix draws,
+    // so the click goes on the letters of "overview".
+    const overview = await visual
+      .locator(".ProseMirror")
+      .evaluate((root, text) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.data.indexOf(text);
+          if (at === -1) continue;
+          node.parentElement.scrollIntoView({ block: "center" });
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + "overview".length);
+          const rect = range.getBoundingClientRect();
+          return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          };
+        }
+        return null;
+      }, `overview of release ${suffix}`);
+    if (overview)
+      await owner.mouse.click(overview.x, overview.y, { button: "right" });
     const menu = owner.locator('[data-slot="document-context-menu"]');
     await verify(
       `${mine} (${theme}): the right-click menu's Add comment carries an icon`,

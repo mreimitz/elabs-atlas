@@ -2,6 +2,7 @@
 
 ## 2026-11-21
 
+* **Increment**: Recorded the owner's confirmation of the corporate theme 1.0.0 colour values in [doc.md](doc.md); no DG-328 owner step remains.
 * **Increment**: Recorded the owner's acceptance of the DG-323 machine parity result in [doc.md](doc.md); the corporate theme 1.0.0 colour values stay with DG-123.
 * **Increment**: Recorded the owner's look approval of DG-328 in [doc.md](doc.md); the corporate theme 1.0.0 values and DG-323 parity shots stay with DG-123.
 * **Increment**: Recorded DG-366 delivery in [doc.md](doc.md).

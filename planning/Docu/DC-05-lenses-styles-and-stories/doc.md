@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-21T14:03:17Z"
+timestamp: "2026-11-21T18:52:00Z"
 status: "current"
 ---
 
@@ -317,7 +317,7 @@ Completed 2026-11-20. Roadmap item: [DG-328](/Roadmap/completed/DG-328-document-
 
 **Planned vs delivered:** DG-323 was retired into this item (owner 2026-11-19); DG-178's live-edit page design editing is delivered under review instead of live (owner decision H2).
 
-**Known gaps:** The owner approved the look of the result on 2026-11-21 (AskUserQuestion, "Yes, I approve the look"); on 2026-11-21 the owner also accepted the DG-323 machine parity result (0 differing pixels in 11 pairs) without new pictures (AskUserQuestion, "Trust the machine result"); the owner's confirmation of the corporate theme 1.0.0 colour values stays with DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
+**Known gaps:** The owner approved the look of the result on 2026-11-21 (AskUserQuestion, "Yes, I approve the look"); on 2026-11-21 the owner also accepted the DG-323 machine parity result (0 differing pixels in 11 pairs) without new pictures (AskUserQuestion, "Trust the machine result"); on 2026-11-21 the owner confirmed the corporate theme 1.0.0 colour values from screenshots of every theme tab in light and dark (AskUserQuestion, "Yes, confirm colours"), so no owner step of DG-328 stays with DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
 
 **Where the code lives:**
 

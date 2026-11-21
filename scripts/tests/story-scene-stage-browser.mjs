@@ -10,6 +10,13 @@
  * slide are found inside its shadow root; animations are gathered from the stage and from every
  * open shadow root under it.
  *
+ * Beyond the spike (DG-367 review): the 15 resolution cases of the RS-32 fixture, each played on
+ * the stage and read off its attributes; `slide` mirrored going back; an instant step that still
+ * names itself; the design's stage transition beating `fade`; a slide changing to a picture
+ * scene (the real image adapter) and back; a slide changing to a diagram scene (the real canvas
+ * scene adapter) and back (motion contract §10: slide to diagram and diagram to slide both
+ * transition).
+ *
  * Run: node scripts/tests/story-scene-stage-browser.mjs
  */
 import { fileURLToPath } from "node:url";
@@ -45,10 +52,19 @@ page.on("console", (message) => {
 });
 
 let failed = 1;
+/** The spike's 15 checks, the DG-367 review's 6 and its fix round's 2 (slide and diagram). */
+const EXPECTED_CHECKS = 23;
 const checks = [];
 const check = (name, ok, detail) =>
   checks.push({ name, ok: Boolean(ok), detail });
 const between = (v, a, b) => v > Math.min(a, b) && v < Math.max(a, b);
+/** The horizontal translation of a computed transform, in px (0 for none). */
+const translateXOf = (transform) => {
+  const m = /^matrix(3d)?\(([^)]*)\)$/.exec(transform ?? "");
+  if (!m) return 0;
+  const values = m[2].split(",").map(Number);
+  return m[1] ? values[12] : values[4];
+};
 const scaleOf = (transform) =>
   transform && transform !== "none"
     ? Number(transform.match(/matrix\(([^,]+)/)?.[1])
@@ -66,6 +82,15 @@ const colourBetween = (mid, a, b) => {
     m.every((v, i) => (moving[i] ? between(v, x[i], y[i]) : v === x[i]))
   );
 };
+
+// The picture scene's bytes (the image adapter asks the asset route of its revision).
+await page.route("**/api/v1/assets/stage-picture/content**", (route) =>
+  route.fulfill({
+    status: 200,
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#888"/></svg>',
+  }),
+);
 
 try {
   await page.goto(
@@ -319,7 +344,8 @@ try {
   const back = await sample("a", "auto", "back", 0.5);
   check(
     "back: the same pair moves the other way",
-    back.direction === "back" &&
+    back.transition === "auto" &&
+      back.direction === "back" &&
       Math.sign(
         back.after["b-engine"].rect.left - back.before["b-engine"].rect.left,
       ) ===
@@ -336,6 +362,215 @@ try {
       mid: back.mid["b-engine"].rect.left,
       to: back.after["b-engine"].rect.left,
     },
+  );
+
+  const slideOn = await sample("b", "slide", "forward", 0.5);
+  const slideBack = await sample("a", "slide", "back", 0.5);
+  check(
+    "slide: forward enters from the right and leaves to the left; back is mirrored",
+    slideOn.transition === "slide" &&
+      slideOn.direction === "forward" &&
+      slideOn.layers.join() === "leave:a,enter:b" &&
+      translateXOf(slideOn.enterLayerTransform) > 0 &&
+      translateXOf(slideOn.leaveLayerTransform) < 0 &&
+      slideBack.transition === "slide" &&
+      slideBack.direction === "back" &&
+      slideBack.layers.join() === "leave:b,enter:a" &&
+      translateXOf(slideBack.enterLayerTransform) < 0 &&
+      translateXOf(slideBack.leaveLayerTransform) > 0,
+    {
+      forward: [slideOn.enterLayerTransform, slideOn.leaveLayerTransform],
+      back: [slideBack.enterLayerTransform, slideBack.leaveLayerTransform],
+    },
+  );
+
+  const instant = await page.evaluate(async () => {
+    const { prepare, start, settled, host } = window.stageHarness;
+    start(await prepare("b"), { transition: "none", direction: "back" });
+    const during = {
+      layers: window.probe.layers(),
+      animations: window.probe.animations().length,
+      transition: host.dataset.transition ?? null,
+      direction: host.dataset.direction ?? null,
+    };
+    await settled();
+    return {
+      during,
+      after: {
+        layers: window.probe.layers(),
+        leftovers: window.probe.leftovers(),
+      },
+    };
+  });
+  check(
+    "none: the step is instant and still names itself (transition none, its direction), then nothing is left",
+    instant.during.layers.join() === "enter:b" &&
+      instant.during.animations === 0 &&
+      instant.during.transition === "none" &&
+      instant.during.direction === "back" &&
+      instant.after.layers.join() === "enter:b" &&
+      instant.after.leftovers === 0,
+    instant,
+  );
+
+  const resolved = await page.evaluate(async () => {
+    const { prepare, start, stage, host, resolve, cases } = window.stageHarness;
+    const out = [];
+    let at = "b";
+    for (const c of cases.cases) {
+      const input = {
+        design: c.design === null ? null : cases.designs[c.design],
+        story: c.story,
+        scene: c.scene,
+        connection: c.connection,
+        nav: c.nav,
+        entered: c.entered ?? null,
+        autoAnimate: c.autoAnimate ?? false,
+        pairs: c.pairs ?? 0,
+        reducedMotion: c.reducedMotion ?? false,
+      };
+      const result = resolve(input);
+      at = at === "a" ? "b" : "a";
+      start(await prepare(at), result);
+      const layers = window.probe.layers();
+      out.push({
+        name: c.name,
+        expect: c.expect,
+        transition: host.dataset.transition ?? null,
+        direction: host.dataset.direction ?? null,
+        layers: layers.length,
+      });
+      stage.finish();
+    }
+    return out;
+  });
+  const wrong = resolved.filter(
+    (r) =>
+      r.transition !== r.expect.transition ||
+      r.direction !== r.expect.direction ||
+      r.layers !== (r.expect.transition === "none" ? 1 : 2),
+  );
+  check(
+    "the 15 resolution cases: each result is on the stage's attributes, with two layers unless it is none",
+    resolved.length === 15 && wrong.length === 0,
+    wrong,
+  );
+
+  const staged = await page.evaluate(async () => {
+    const { prepare, start, stage, host, resolve } = window.stageHarness;
+    const result = resolve({
+      design: { stage: { transition: "zoom" }, motion: { meaning: {} } },
+      nav: "continue",
+    });
+    start(await prepare("b"), result);
+    const out = {
+      result,
+      transition: host.dataset.transition ?? null,
+      layers: window.probe.layers(),
+    };
+    stage.finish();
+    return out;
+  });
+  check(
+    "the design's stage transition beats fade: zoom plays",
+    staged.result.transition === "zoom" &&
+      staged.transition === "zoom" &&
+      staged.layers.join() === "leave:a,enter:b",
+    staged,
+  );
+
+  /** A change between a slide and the picture or the diagram scene, read at the midpoint. */
+  const kinds = (name, direction) =>
+    page.evaluate(
+      async ([name, direction]) => {
+        const { prepare, start, stage, host } = window.stageHarness;
+        const next = await prepare(name);
+        start(next, { transition: "fade", direction });
+        // The stage's own animations (a loading scene may run an endless one of its own).
+        for (const animation of window.probe.animations()) {
+          const t = animation.effect.getComputedTiming();
+          if (!Number.isFinite(t.activeDuration)) continue;
+          animation.pause();
+          animation.currentTime = t.delay + t.activeDuration * 0.5;
+        }
+        const layer = (which) =>
+          host.querySelector(`:scope > [data-stage-layer=${which}]`);
+        const out = {
+          layers: window.probe.layers(),
+          transition: host.dataset.transition ?? null,
+          enter: Number(getComputedStyle(layer("enter")).opacity),
+          leave: Number(getComputedStyle(layer("leave")).opacity),
+          picture: Boolean(layer("enter")?.querySelector("img")),
+          canvas: Boolean(
+            layer("enter")?.querySelector('[data-slot="canvas-scene"]'),
+          ),
+          leavingCanvas: Boolean(
+            layer("leave")?.querySelector('[data-slot="canvas-scene"]'),
+          ),
+        };
+        stage.finish();
+        out.after = window.probe.layers();
+        return out;
+      },
+      [name, direction],
+    );
+  const toPicture = await kinds("img", "forward");
+  check(
+    "slide to picture: a leave and an enter layer, the picture fading in over the slide fading out",
+    toPicture.layers.join() === "leave:b,enter:img" &&
+      toPicture.transition === "fade" &&
+      between(toPicture.enter, 0, 1) &&
+      between(toPicture.leave, 0, 1) &&
+      toPicture.picture &&
+      toPicture.after.join() === "enter:img",
+    toPicture,
+  );
+  const fromPicture = await kinds("a", "back");
+  check(
+    "picture to slide: the same, the other way",
+    fromPicture.layers.join() === "leave:img,enter:a" &&
+      fromPicture.transition === "fade" &&
+      between(fromPicture.enter, 0, 1) &&
+      between(fromPicture.leave, 0, 1) &&
+      fromPicture.after.join() === "enter:a",
+    fromPicture,
+  );
+  const toDiagram = await kinds("diagram", "forward");
+  // The diagram has drawn its nodes once the change is over (the canvas pane draws them).
+  const drawn = await page
+    .waitForFunction(
+      () =>
+        window.stageHarness.host.querySelectorAll(
+          ':scope > [data-stage-layer=enter] [data-slot="canvas-scene"] .react-flow__node',
+        ).length > 0,
+      null,
+      { timeout: 15000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    "slide to diagram: a leave and an enter layer, the diagram fading in over the slide fading out",
+    toDiagram.layers.join() === "leave:a,enter:diagram" &&
+      toDiagram.transition === "fade" &&
+      between(toDiagram.enter, 0, 1) &&
+      between(toDiagram.leave, 0, 1) &&
+      toDiagram.canvas &&
+      toDiagram.after.join() === "enter:diagram" &&
+      drawn,
+    { ...toDiagram, drawn },
+  );
+  const fromDiagram = await kinds("a", "back");
+  check(
+    "diagram to slide: the same, the other way, the diagram still drawn while it leaves",
+    fromDiagram.layers.join() === "leave:diagram,enter:a" &&
+      fromDiagram.transition === "fade" &&
+      between(fromDiagram.enter, 0, 1) &&
+      between(fromDiagram.leave, 0, 1) &&
+      fromDiagram.leavingCanvas &&
+      fromDiagram.after.join() === "enter:a",
+    fromDiagram,
   );
 
   const zoomIn = await sample("c", "zoom", "forward", 0.5);
@@ -381,20 +616,26 @@ try {
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   const reduced = await page.evaluate(async () => {
-    const { prepare, start } = window.stageHarness;
+    const { prepare, start, settled, host } = window.stageHarness;
     const probe = window.probe;
     start(await prepare("b"), { transition: "auto", direction: "forward" });
-    return {
+    const out = {
       layers: probe.layers(),
       animations: probe.animations().length,
-      transition: window.stageHarness.host.dataset.transition ?? null,
+      transition: host.dataset.transition ?? null,
+      direction: host.dataset.direction ?? null,
     };
+    await settled();
+    out.after = host.dataset.transition ?? null;
+    return out;
   });
   check(
-    "reduced motion: the change is instant",
+    "reduced motion: the change is instant; the stage says none, then nothing",
     reduced.layers.join() === "enter:b" &&
       reduced.animations === 0 &&
-      reduced.transition === null,
+      reduced.transition === "none" &&
+      reduced.direction === "forward" &&
+      reduced.after === null,
     reduced,
   );
   check("no page errors", errors.length === 0, errors);
@@ -422,4 +663,4 @@ try {
   await browser.close();
   await server.close();
 }
-process.exit(failed || checks.length !== 15 ? 1 : 0);
+process.exit(failed || checks.length !== EXPECTED_CHECKS ? 1 : 0);

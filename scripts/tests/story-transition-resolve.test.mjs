@@ -100,16 +100,53 @@ test("a mirrored step with no record reads the list with direction back, never a
   );
 });
 
-test("going back over an auto step with no pair left falls back to fade", () => {
+test("going back over an auto step with no pair left plays the mirror of its ordinary result", () => {
+  // Lead ruling for DG-367 (the contract is silent): the rule forward uses, mirrored. The
+  // ordinary result the player recorded for the step wins; without one, the list is read.
   assert.deepEqual(
     resolveTransition({
       design: fixture.designs.meaning,
       nav: "back",
+      entered: { transition: "auto", ordinary: "slide" },
+      pairs: 0,
+    }),
+    { transition: "slide", direction: "back" },
+  );
+  assert.deepEqual(
+    resolveTransition({
+      design: fixture.designs.plain,
+      scene: "zoom",
+      nav: "back",
       entered: { transition: "auto" },
       pairs: 0,
     }),
-    { transition: "fade", direction: "back" },
+    { transition: "zoom", direction: "back" },
   );
+  assert.deepEqual(
+    resolveTransition({
+      design: fixture.designs.meaning,
+      nav: "back",
+      entered: { transition: "auto", ordinary: "slide" },
+      pairs: 1,
+    }),
+    { transition: "auto", direction: "back" },
+  );
+});
+
+test("the design's stage transition beats the fallback fade", () => {
+  for (const nav of ["continue", "explore", "goto", "back"])
+    assert.deepEqual(
+      resolveTransition({
+        design: { stage: { transition: "zoom" }, motion: { meaning: {} } },
+        nav,
+      }),
+      { transition: "zoom", direction: nav === "back" ? "back" : "forward" },
+      nav,
+    );
+  assert.deepEqual(resolveTransition({ design: null, nav: "continue" }), {
+    transition: "fade",
+    direction: "forward",
+  });
 });
 
 test("a name outside the vocabulary counts as not set", () => {

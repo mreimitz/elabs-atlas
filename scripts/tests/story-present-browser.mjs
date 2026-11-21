@@ -179,8 +179,9 @@ const press = async (presenter, key) => {
 const stageText = (page, scope) =>
   page.evaluate(
     (scope) =>
-      document.querySelector(`${scope} [data-story-stage]:not([hidden])`)
-        ?.textContent ?? "",
+      document.querySelector(
+        `${scope} [data-story-stage]:not([hidden]):not([data-stage-layer="leave"])`,
+      )?.textContent ?? "",
     scope,
   );
 
@@ -677,7 +678,7 @@ try {
     await act(presenter, audience, "continue", "s-demo");
     for (const page of [presenter, audience])
       await page.waitForSelector(
-        '[data-story-stage]:not([hidden]) [data-slot="story-stage-placeholder"]',
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]) [data-slot="story-stage-placeholder"]',
         { timeout: 5000 },
       );
     await presenter.waitForFunction(() =>
@@ -961,7 +962,9 @@ try {
         const badge = document.querySelector(
           '[data-slot="present-stop-number"]',
         );
-        const scene = frame?.querySelector("[data-story-stage]:not([hidden])");
+        const scene = frame?.querySelector(
+          '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+        );
         const go = document.querySelector('[data-present-control="continue"]');
         return {
           frame: box(frame),
@@ -1264,7 +1267,7 @@ try {
         );
         for (const page of [presenter, audience])
           await page.waitForSelector(
-            '[data-story-stage]:not([hidden]) [data-slot="story-stage-placeholder"]',
+            '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]) [data-slot="story-stage-placeholder"]',
             { timeout: 5000, state: "attached" },
           );
         await presenter.waitForFunction(() =>

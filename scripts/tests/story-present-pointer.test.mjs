@@ -4,13 +4,53 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { runnerImport } from "vite";
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const { normalizedPoint, mountPresenterPointer, mountPointerMarker } = (
+const {
+  normalizedPoint,
+  mountPresenterPointer,
+  mountPointerMarker,
+  currentSlide,
+} = (
   await runnerImport(`${root}src/story-player/present/presenter-pointer.tsx`, {
     root,
     configFile: false,
     logLevel: "error",
   })
 ).module;
+
+test("during a transition the pointer and focus find the scene entered, never the layer leaving (DG-367)", () => {
+  // The stage never moves a container: going back, the layer leaving comes first in the DOM.
+  const dom = new JSDOM(`<div id="stage">
+    <section data-story-stage data-scene="s-b" data-stage-layer="leave" inert aria-hidden="true">
+      <div aria-roledescription="slide" id="leaving-slide"></div>
+    </section>
+    <section data-story-stage data-scene="s-a" data-stage-layer="enter" tabindex="-1">
+      <div aria-roledescription="slide" id="entered-slide"></div>
+    </section>
+    <section data-story-stage data-scene="s-c" hidden>
+      <div aria-roledescription="slide"></div>
+    </section>
+  </div>`);
+  const stage = dom.window.document.querySelector("#stage");
+  assert.equal(currentSlide(stage)?.id, "entered-slide");
+
+  // A diagram scene entered while a slide leaves: the pointer maps onto the diagram canvas.
+  const mixed = new JSDOM(`<div id="stage">
+    <section data-story-stage data-stage-layer="leave" inert>
+      <div aria-roledescription="slide" id="leaving-slide"></div>
+    </section>
+    <section data-story-stage data-stage-layer="enter">
+      <div data-slot="canvas-scene" id="entered-canvas"></div>
+    </section>
+  </div>`);
+  const mixedStage = mixed.window.document.querySelector("#stage");
+  assert.equal(currentSlide(mixedStage)?.id, "entered-canvas");
+
+  // Once the transition is over the leave layer is hidden and nothing else changes.
+  const leaving = stage.querySelector('[data-stage-layer="leave"]');
+  leaving.removeAttribute("data-stage-layer");
+  leaving.hidden = true;
+  assert.equal(currentSlide(stage)?.id, "entered-slide");
+});
 
 test("coordinates use the fitted slide, exclude letterboxing and reproject on a differently sized audience", () => {
   assert.deepEqual(

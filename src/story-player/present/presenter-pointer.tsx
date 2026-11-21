@@ -3,6 +3,7 @@ import type { PointerPoint } from "./channel";
 import type { PresenterSession } from "./presenter-session";
 import { pointerColourAt } from "./pointer-colour";
 import { fittedRect } from "../live-frame";
+import { SHOWN_SCENE } from "../stage/player-stage";
 
 export const POINTER_HEARTBEAT_MS = 200;
 
@@ -10,11 +11,12 @@ const CANVAS_SCENE = '[data-slot="canvas-scene"]';
 
 /**
  * The surface the pointer is placed on: the shown scene's fitted slide, or its diagram or
- * illustration canvas (owner report 2026-11-15: right-click pointing did nothing on a diagram).
+ * illustration canvas (owner report 2026-11-15: right-click pointing did nothing on a diagram),
+ * never the scene still leaving during a transition (DG-367).
  */
 export function currentSlide(stage: HTMLElement): HTMLElement | null {
   return stage.querySelector(
-    `[data-story-stage]:not([hidden]) [aria-roledescription="slide"], [data-story-stage]:not([hidden]) ${CANVAS_SCENE}`,
+    `${SHOWN_SCENE} [aria-roledescription="slide"], ${SHOWN_SCENE} ${CANVAS_SCENE}`,
   );
 }
 

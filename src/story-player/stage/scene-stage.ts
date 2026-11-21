@@ -28,6 +28,14 @@
  *   a canvas scaled to fit the stage morphs to the right place.
  * - Reduced motion (the system setting or Atlas's own, `prefersReducedMotion`) is instant: no
  *   animation is made and no leave layer is kept.
+ * - An instant step names itself too (motion contract §10: every resolution result is on the
+ *   stage): `data-transition="none"` and its `data-direction` stand until the next animation
+ *   frame (or the next step), then go; the step resolves then.
+ * - Containers the caller keeps (the player's scene runtime keeps a scene mounted while it is in
+ *   the adjacent cache): `release(el)` replaces removal of the leave layer, a container already
+ *   on the stage is never moved (moving a node reloads its frames and stops its media), and the
+ *   enter layer is stacked over the leave layer by `z-index`, not by document order. A container
+ *   shown again loses its `hidden` attribute.
  *
  * The stage positions its layers on top of each other (absolute, filling the stage) and clips
  * what moves outside it; the caller gives the stage element a definite size.
@@ -81,6 +89,11 @@ export interface SceneStageOptions {
   readonly speeds?: Partial<StageSpeeds>;
   /** Defaults to Atlas's own setting over the system one. */
   readonly reducedMotion?: () => boolean;
+  /**
+   * Called for a leave layer once its transition is over, instead of removing it: the caller
+   * keeps the container (and the scene drawn in it) and hides it.
+   */
+  readonly release?: (el: HTMLElement) => void;
 }
 
 export interface StageStep {
@@ -100,10 +113,17 @@ export interface SceneStage {
   readonly host: HTMLElement;
   /** The container shown (or entering). */
   readonly current: HTMLElement | null;
+  /** The container leaving while a transition plays, else null. */
+  readonly leaving: HTMLElement | null;
   /** Shows `next`; resolves when the change is over (or was finished by a later step). */
   go(next: HTMLElement, step?: StageStep): Promise<void>;
   /** Finishes a running transition at once: end state, one layer, no attribute left. */
   finish(): void;
+  /**
+   * Finishes, then forgets the container shown without touching it: the next `go` has nothing
+   * to leave (the caller hid every scene, e.g. for the story's opening page or a blank screen).
+   */
+  forget(): void;
 }
 
 type Keyframe = Record<string, string | number>;
@@ -165,6 +185,19 @@ const MORPH_STYLE = [
 
 const LAYER_ATTRIBUTE = "data-stage-layer";
 const MORPH_ATTRIBUTE = "data-morph";
+
+/**
+ * Resolves at the next animation frame, or after 50 ms at the latest: a window in the
+ * background (an audience window behind the presenter's) draws no frames.
+ */
+const nextFrame = (view: Window | null) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, 50);
+    view?.requestAnimationFrame?.(() => {
+      clearTimeout(timer);
+      done();
+    });
+  });
 
 /** Viewport pixels per own pixel of `el` (the slide canvas is scaled to fit its stage). */
 function scaleOf(el: Element, rect: DOMRect): number {
@@ -231,9 +264,19 @@ export function createSceneStage(
     const animations = running;
     running = [];
     for (const animation of animations) animation.cancel();
-    if (current) current.style.visibility = "";
-    leaving?.remove();
-    leaving = null;
+    if (current) {
+      current.style.visibility = "";
+      current.style.zIndex = "";
+    }
+    if (leaving) {
+      const left = leaving;
+      leaving = null;
+      if (options.release) {
+        left.removeAttribute(LAYER_ATTRIBUTE);
+        left.style.zIndex = "";
+        options.release(left);
+      } else left.remove();
+    }
     for (const el of morphed) el.removeAttribute(MORPH_ATTRIBUTE);
     morphed = [];
     host.removeAttribute("data-transition");
@@ -342,7 +385,15 @@ export function createSceneStage(
     get current() {
       return current;
     },
+    get leaving() {
+      return leaving;
+    },
     finish,
+    forget() {
+      finish();
+      if (current) current.removeAttribute(LAYER_ATTRIBUTE);
+      current = null;
+    },
     async go(next, step = {}) {
       finish();
       if (next === current) return;
@@ -351,6 +402,8 @@ export function createSceneStage(
       current = next;
       placeLayer(next);
       next.setAttribute(LAYER_ATTRIBUTE, "enter");
+      next.hidden = false;
+      next.style.zIndex = "1";
       // A container shown before may come back: it takes input again.
       next.removeAttribute("aria-hidden");
       next.inert = false;
@@ -359,12 +412,18 @@ export function createSceneStage(
         previous.setAttribute(LAYER_ATTRIBUTE, "leave");
         previous.setAttribute("aria-hidden", "true");
         previous.inert = true;
+        previous.style.zIndex = "0";
       }
       const transition = step.transition ?? "fade";
       const direction = step.direction ?? "forward";
-      const instant = !previous || transition === "none" || reduced();
+      // A document that cannot animate (a test DOM, an old engine) changes at once.
+      const instant =
+        !previous ||
+        transition === "none" ||
+        reduced() ||
+        typeof next.animate !== "function";
       if (!instant) next.style.visibility = "hidden";
-      host.append(next);
+      if (next.parentElement !== host) host.append(next);
       // A synchronous `ready` keeps the whole step synchronous: the animations exist on return.
       // A scene that fails to draw still ends the step: it stands alone, as at the end of one.
       try {
@@ -376,8 +435,21 @@ export function createSceneStage(
       }
       // A later step (or `finish`) took over while the scene was drawn.
       if (generation !== mine) return;
-      if (!previous || instant) {
+      if (!previous) {
         finish();
+        return;
+      }
+      if (instant) {
+        finish();
+        // The step happened: it names what it played, for one frame.
+        const step = generation;
+        host.setAttribute("data-transition", "none");
+        host.setAttribute("data-direction", direction);
+        await nextFrame(view);
+        if (generation === step) {
+          host.removeAttribute("data-transition");
+          host.removeAttribute("data-direction");
+        }
         return;
       }
       await play(

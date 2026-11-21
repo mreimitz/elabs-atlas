@@ -64,6 +64,7 @@ import { ariaKeysFor, keyNamesFor } from "../chrome/story-keys";
 import { nextActionLabel, PRESENT_LABELS as L, routePosition } from "./labels";
 import { presentKeyOperation } from "./present-keys";
 import type { PresenterSession } from "./presenter-session";
+import { shownScene } from "../stage/player-stage";
 import { formatClock, paceLabel } from "./timer";
 import {
   FollowUpAction,
@@ -769,11 +770,7 @@ export function PresenterView({
           session={session}
           onOpenChange={setSearchOpen}
           onClosed={() =>
-            (
-              session.stage.querySelector(
-                "[data-story-stage]:not([hidden])",
-              ) as HTMLElement | null
-            )?.focus({ preventScroll: true })
+            shownScene(session.stage)?.focus({ preventScroll: true })
           }
         />
       </div>

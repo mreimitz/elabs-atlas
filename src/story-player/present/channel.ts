@@ -10,6 +10,9 @@
  *   presenter, seq }`: the frame to show. `native` is what a scene adapter exposes (DG-290):
  *   `camera` and `step` of a diagram or illustration, `media: { position, paused }` of a video.
  *   `seq` grows per presenter; a follower drops a frame not newer than the last it applied.
+ *   `motion: { transition, direction }` (DG-367) rides only on the frame of a step that changed
+ *   scene: the transition the presenter resolved, which the audience plays under its own
+ *   reduced-motion setting. A frame without it (a hello answer, a beat) changes at once.
  * - `{ type: "pointer", storyId, sessionId, presenter, sceneId, frameSeq, pointerSeq, point }`: transient
  *   normalized slide coordinates and a validated hex color, or null to clear. Only the current
  *   presenter/frame/scene and increasing pointer sequence are accepted. Never replayed on hello;
@@ -45,6 +48,11 @@ import { isPresentationSessionId } from "./session-identity";
 import type { SceneFrame, SceneLiveView } from "../adapter";
 import { isSceneFrame } from "../live-frame";
 import type { StoryManifest } from "../manifest";
+import {
+  isStageTransition,
+  isTransitionDirection,
+  type ResolvedTransition,
+} from "../stage/transition-resolve";
 
 export const PRESENT_CHANNEL_PREFIX = "atlas.story.present:";
 export const PING_MS = 500;
@@ -82,6 +90,8 @@ export interface StateMessage {
   readonly sceneId: string;
   readonly beat: number;
   readonly native?: NativeState;
+  /** The transition of the step that changed scene (DG-367), on that frame only. */
+  readonly motion?: ResolvedTransition;
   readonly blank: boolean;
   /** Pinned identity only; the audience reads its content with its own authorization. */
   readonly waitingScreen?: StoryManifest["waitingScreen"];
@@ -234,6 +244,7 @@ const SHAPES: Readonly<Record<PresentMessage["type"], readonly string[]>> = {
     "sceneId",
     "beat",
     "native",
+    "motion",
     "blank",
     "waitingScreen",
     "presenter",
@@ -281,6 +292,17 @@ const SHAPES: Readonly<Record<PresentMessage["type"], readonly string[]>> = {
 
 function onlyKeys(value: object, allowed: readonly string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+/** A step's transition: a stage transition name and a direction, nothing else. */
+function isMotion(value: unknown): value is ResolvedTransition {
+  if (!value || typeof value !== "object") return false;
+  const m = value as Record<string, unknown>;
+  return (
+    onlyKeys(m, ["transition", "direction"]) &&
+    isStageTransition(m.transition) &&
+    isTransitionDirection(m.direction)
+  );
 }
 
 function parseCamera(value: unknown): Camera | null {
@@ -356,6 +378,7 @@ export function parsePresentMessage(data: unknown): PresentMessage | null {
         (m.revisionId === undefined || isId(m.revisionId)) &&
         (m.publicationId === undefined || isId(m.publicationId)) &&
         (m.native === undefined || parseNative(m.native)) &&
+        (m.motion === undefined || isMotion(m.motion)) &&
         (m.waitingScreen === undefined || isWaitingScreen(m.waitingScreen))
         ? (m as unknown as StateMessage)
         : null;

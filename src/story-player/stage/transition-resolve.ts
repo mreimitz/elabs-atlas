@@ -17,7 +17,9 @@
  * - Auto: when the scene entered (going back, the scene being left) has auto-animate and at
  *   least one pair exists between the two scenes, the result is `auto`. Without a pair it is the
  *   ordinary result. Going back over a step that played `auto` is `auto` again while a pair still
- *   exists; with no pair it falls back to `fade`.
+ *   exists. With no pair left it plays the mirror of that step's ordinary result (the rule forward
+ *   uses; lead ruling for DG-367, the contract is silent): `entered.ordinary` when the player
+ *   recorded it, otherwise the list above read for the step with direction `back`.
  * - Reduced motion (the system setting or Atlas's own) and render mode always give `none`; the
  *   direction is still reported.
  *
@@ -56,7 +58,11 @@ export interface TransitionInput {
   readonly connection?: string | null;
   readonly nav: NavStep;
   /** Back and return: what led into the scene being left. */
-  readonly entered?: { readonly transition?: string | null } | null;
+  readonly entered?: {
+    readonly transition?: string | null;
+    /** What the step that led in would have played without auto (its ordinary result). */
+    readonly ordinary?: string | null;
+  } | null;
   /** The scene entered (going back: the scene being left) has `auto-animate=true`. */
   readonly autoAnimate?: boolean;
   /** How many pairs the two scenes have (the identity contract's rules). */
@@ -65,6 +71,13 @@ export interface TransitionInput {
   /** The player draws for capture or print: nothing moves. */
   readonly renderMode?: boolean;
 }
+
+/** A transition name a message or an attribute may carry. */
+export const isStageTransition = (value: unknown): value is StageTransition =>
+  value === "auto" || (NAMED_TRANSITIONS as readonly unknown[]).includes(value);
+export const isTransitionDirection = (
+  value: unknown,
+): value is TransitionDirection => value === "forward" || value === "back";
 
 export interface ResolvedTransition {
   readonly transition: StageTransition;
@@ -106,7 +119,12 @@ export function resolveTransition(input: TransitionInput): ResolvedTransition {
   if (backwards) {
     const led = stageTransition(input.entered?.transition);
     if (led === "auto")
-      return { transition: paired ? "auto" : "fade", direction };
+      return {
+        transition: paired
+          ? "auto"
+          : (named(input.entered?.ordinary) ?? ordinary(input, null)),
+        direction,
+      };
     if (led) return { transition: led, direction };
     return { transition: ordinary(input, null), direction };
   }

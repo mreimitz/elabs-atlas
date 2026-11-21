@@ -13,6 +13,9 @@
  *   2026-11-15) is sent after every frame and whenever it changes, at most once per animation
  *   frame, so the audience window shows what the presenter shows.
  * - Rehearse: no channel, no audience window; the same steps, timer and labels.
+ * - Scene changes (DG-367): one stage with a leave and an enter layer (`stage/player-stage.ts`).
+ *   The frame of a step that changes scene carries the transition it resolved (`motion`), so
+ *   the audience window plays the same one; a step taken while the screen waits plays nothing.
  */
 import {
   createSceneRuntime,
@@ -44,10 +47,8 @@ import {
   restoreStorySession,
 } from "../state-storage";
 import { createCoverage, type CoverageEntry } from "../coverage";
-import {
-  cancelSceneEntrance,
-  playSceneEntrance,
-} from "../chrome/scene-transition";
+import { createPlayerStage } from "../stage/player-stage";
+import type { NavStep, ResolvedTransition } from "../stage/transition-resolve";
 import {
   createPresenterLink,
   nativeFromCapture,
@@ -233,8 +234,17 @@ export function createPresenterSession(
       resolvedBeats.set(key, count);
   };
 
+  const scenes = createPlayerStage(stage, {
+    manifest: () => manifest,
+    adapterOf: (key) => runtime.adapterOf(key),
+  });
+  /** The transition of the step whose frame is published next (sent once, with that frame). */
+  let motion: ResolvedTransition | null = null;
+
+  /** The scene shown; while a scene change plays, also the one the stage still shows. */
   const showActive = () => {
-    for (const [key, el] of containers) el.hidden = key !== state.node;
+    for (const [key, el] of containers)
+      el.hidden = key !== state.node && !scenes.showing(el);
   };
 
   const hash = storyHashOf(options.hash ?? "");
@@ -344,6 +354,8 @@ export function createPresenterSession(
     resetPointer();
     if (!link || ended || unavailable || disposed) return;
     const native = nativeFromCapture(state.restore);
+    const played = motion;
+    motion = null;
     link.publish({
       ...(manifest.revisionId ? { revisionId: manifest.revisionId } : {}),
       ...(manifest.publicationId
@@ -352,6 +364,7 @@ export function createPresenterSession(
       sceneId: state.node,
       beat: state.beat,
       ...(native ? { native } : {}),
+      ...(played ? { motion: played } : {}),
       blank,
       ...(manifest.waitingScreen
         ? { waitingScreen: manifest.waitingScreen }
@@ -403,7 +416,7 @@ export function createPresenterSession(
         if (disposed || ended || unavailable) return;
         const applied = applyRefetchedManifest(manifest, fresh);
         if (!applied.revoked.length) return;
-        cancelSceneEntrance(stage);
+        scenes.finish();
         const titles = new Map(applied.revoked.map((k) => [k, nav.title(k)]));
         for (const [k, t] of titles) removed.set(k, t);
         manifest = applied.manifest;
@@ -421,7 +434,7 @@ export function createPresenterSession(
         if (!lostStory(error)) return;
         resetPointer();
         unavailable = true;
-        cancelSceneEntrance(stage);
+        scenes.finish();
         link?.end("unavailable");
         changed();
       })
@@ -430,7 +443,11 @@ export function createPresenterSession(
       });
   };
 
-  const step = (operation: (capture: Capture) => NavState) => {
+  const step = (
+    operation: (capture: Capture) => NavState,
+    meaning: NavStep = "continue",
+    edgeId: string | null = null,
+  ) => {
     void session.start();
     resetPointer();
     queue = queue.then(async () => {
@@ -438,17 +455,27 @@ export function createPresenterSession(
       busy = true;
       changed();
       const previous = state;
-      if (operation(undefined).node !== previous.node)
-        cancelSceneEntrance(stage);
+      const target = operation(undefined).node;
+      const left = containers.get(previous.node) ?? null;
+      if (target !== previous.node) scenes.prepare(left, container(target));
       state = await navigate(runtime, nav, state, operation);
       if (disposed || ended || unavailable) return;
+      motion = null;
+      if (previous.node !== state.node) {
+        if (blank) scenes.show(container(state.node));
+        else
+          motion = scenes.play(
+            { from: previous.node, to: state.node, nav: meaning, edgeId },
+            left,
+            container(state.node),
+          ).authored;
+      } else if (target !== previous.node)
+        scenes.cancel(left, container(target));
       rememberBeats(state.node);
       // Navigation prepares the next scene privately until the presenter resumes.
       if (blank) runtime.adapterOf(state.node)?.pause();
       else covered.record(state);
       showActive();
-      if (!blank && previous.node !== state.node)
-        playSceneEntrance(container(state.node));
       notice = state.notice?.message ?? null;
       // Arriving at a scene revoked earlier in the session says so (criterion 6).
       if (!notice && removed.has(state.node))
@@ -509,6 +536,7 @@ export function createPresenterSession(
         busy = false;
         if (blank) runtime.adapterOf(state.node)?.pause();
         else covered.record(state);
+        scenes.show(container(state.node));
         showActive();
         publish();
         writeUrl();
@@ -521,25 +549,30 @@ export function createPresenterSession(
         case "continue":
           return step((c) => nav.next(state, { capture: c }));
         case "explore":
-          return step((c) =>
-            nav.explore(state, choice?.edgeId ?? operation.edgeId ?? null, {
-              capture: c,
-            }),
+          return step(
+            (c) =>
+              nav.explore(state, choice?.edgeId ?? operation.edgeId ?? null, {
+                capture: c,
+              }),
+            "explore",
+            choice?.edgeId ?? operation.edgeId ?? null,
           );
         case "return":
-          return step((c) => nav.return(state, { capture: c }));
+          return step((c) => nav.return(state, { capture: c }), "return");
         case "back":
-          return step(() => nav.back(state));
+          return step(() => nav.back(state), "back");
         case "goto":
-          return step((c) =>
-            nav.goTo(state, operation.edgeId ?? "", { capture: c }),
+          return step(
+            (c) => nav.goTo(state, operation.edgeId ?? "", { capture: c }),
+            "goto",
+            operation.edgeId ?? null,
           );
         case "continue-main":
           return step((c) => nav.continueMain(state, { capture: c }));
         case "section-entry":
           return step((c) => nav.sectionEntry(state, { capture: c }));
         case "start-main-route":
-          return step(() => nav.start() ?? state);
+          return step(() => nav.start() ?? state, "goto");
         case "overview":
           return queue;
       }
@@ -566,7 +599,7 @@ export function createPresenterSession(
       return choice ? session.run(op, choice) : queue;
     },
     show(key) {
-      return step((c) => nav.jump(state, key, { capture: c }));
+      return step((c) => nav.jump(state, key, { capture: c }), "goto");
     },
     sceneBeat(beat) {
       if (disposed || ended || unavailable || beat === state.beat) return;
@@ -591,7 +624,7 @@ export function createPresenterSession(
     toggleBlank() {
       if (disposed || ended || unavailable) return;
       blank = !blank;
-      if (blank) cancelSceneEntrance(stage);
+      if (blank) scenes.finish();
       // Waiting pauses both views; resuming reveals the prepared scene without autoplay.
       if (blank) runtime.adapterOf(state.node)?.pause();
       else covered.record(state);
@@ -603,7 +636,7 @@ export function createPresenterSession(
       if (ended) return;
       resetPointer();
       ended = true;
-      cancelSceneEntrance(stage);
+      scenes.finish();
       blank = false;
       link?.end("ended");
       runtime.adapterOf(state.node)?.pause();
@@ -627,7 +660,7 @@ export function createPresenterSession(
     dispose() {
       resetPointer();
       pointerResets.clear();
-      cancelSceneEntrance(stage);
+      scenes.finish();
       disposed = true;
       unwatch?.();
       unwatch = null;

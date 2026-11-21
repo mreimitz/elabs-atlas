@@ -471,7 +471,8 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 /**
  * One navigation step through the runtime. `operation` is a pure controller call that takes the
  * capture of the scene being left. A step that stays on the scene (a beat) moves the beat only;
- * a step that leaves pauses and captures first, then enters the new state.
+ * a step that leaves pauses and captures first, then enters the new state, keeping the scene left
+ * mounted while it leaves.
  */
 export async function navigate(
   runtime: SceneRuntime,
@@ -486,6 +487,9 @@ export async function navigate(
   }
   const capture = runtime.leave();
   const next = operation(capture);
-  await runtime.enter(next, nav.adjacent(next));
+  // DG-367: the scene left is the stage's leave layer for the length of the transition, so it
+  // stays mounted for this step even when it is not one step from the scene entered (Back after
+  // a jump); the next step trims it like any other scene.
+  await runtime.enter(next, [state.node, ...nav.adjacent(next)]);
   return next;
 }

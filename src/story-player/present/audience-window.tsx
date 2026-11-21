@@ -5,6 +5,9 @@
  * follower that applies frames: scene, beat, the native state the adapters expose (camera and
  * step, video position), blank. It never navigates by itself: its keys are sent to the
  * presenter as requests, and a demo's "Leave demo" asks the presenter to continue.
+ * A scene change plays the transition the presenter's frame names (DG-367, `motion`) on the
+ * same one stage with a leave and an enter layer, under this window's own reduced-motion
+ * setting; the scene left stays mounted until the next change, so it can leave.
  *
  * It never renders notes, under any state: they are removed from its manifest before any
  * adapter sees it. States: waiting, the scene, "Reconnecting…" over the last scene, blank
@@ -50,10 +53,7 @@ import { PRESENT_LABELS as L } from "./labels";
 import { AudienceWaitingScreen } from "./waiting-screen";
 import type { LoadedSlide } from "../slide/slide-adapter";
 import { presentKeyOperation } from "./present-keys";
-import {
-  cancelSceneEntrance,
-  playSceneEntrance,
-} from "../chrome/scene-transition";
+import { createPlayerStage } from "../stage/player-stage";
 
 /** The manifest without what only the presenter reads: the audience never holds it. */
 export function withoutNotes(manifest: StoryManifest): StoryManifest {
@@ -161,6 +161,10 @@ export function createAudienceFollower(
       })
     : null;
 
+  const scenes = createPlayerStage(stage, {
+    manifest: () => manifest as StoryManifest,
+    adapterOf: (key) => runtime?.adapterOf(key),
+  });
   let scene: SceneKey | null = null;
   let beat = 0;
   let blank = false;
@@ -202,8 +206,10 @@ export function createAudienceFollower(
   };
   changed();
 
+  /** The scene shown; while a scene change plays, also the one the stage still shows. */
   const showActive = () => {
-    for (const [key, el] of containers) el.hidden = key !== scene;
+    for (const [key, el] of containers)
+      el.hidden = key !== scene && !scenes.showing(el);
   };
 
   const reauthorize = () => {
@@ -223,7 +229,7 @@ export function createAudienceFollower(
           return;
         }
         if (scene && applied.revoked.includes(scene)) clearPointer();
-        cancelSceneEntrance(stage);
+        scenes.finish();
         manifest = applied.manifest;
         await runtime.applyManifest(manifest, applied.revoked);
         if (disposed || unavailable) return;
@@ -233,7 +239,7 @@ export function createAudienceFollower(
         if (!lostStory(error) || disposed) return;
         clearPointer();
         unavailable = true;
-        cancelSceneEntrance(stage);
+        scenes.finish();
         runtime.leave();
         changed();
       })
@@ -251,7 +257,7 @@ export function createAudienceFollower(
       return;
     }
     blank = next;
-    if (blank) cancelSceneEntrance(stage);
+    if (blank) scenes.finish();
     const adapter = runtime.adapterOf(scene);
     if (!adapter) return;
     if (blank) {
@@ -295,7 +301,7 @@ export function createAudienceFollower(
       if (frame.sceneId !== scene) {
         const previous = scene;
         liveAspect = null;
-        cancelSceneEntrance(stage);
+        scenes.finish();
         blankCapture = undefined;
         // Only what the runtime reads (scene, beat, restore): the audience holds no route.
         const visit: NavState = {
@@ -308,13 +314,26 @@ export function createAudienceFollower(
           entry: "deep-link",
           ...(restore !== undefined ? { restore } : {}),
         };
+        const left = previous ? (containers.get(previous) ?? null) : null;
+        scenes.prepare(left, container(frame.sceneId));
         scene = frame.sceneId;
         beat = frame.beat;
-        await runtime.enter(visit, []);
+        // The scene left stays mounted (paused) until the next change: it leaves on the stage.
+        await runtime.enter(visit, previous ? [previous] : []);
         if (disposed || unavailable) return;
-        showActive();
         if (previous && !frame.blank)
-          playSceneEntrance(container(frame.sceneId));
+          scenes.play(
+            {
+              from: previous,
+              to: frame.sceneId,
+              nav: frame.motion?.direction === "back" ? "back" : "continue",
+            },
+            left,
+            container(frame.sceneId),
+            frame.motion ?? { transition: "none", direction: "forward" },
+          );
+        else scenes.show(container(frame.sceneId));
+        showActive();
         reauthorize();
       } else if (frame.beat !== beat) {
         beat = frame.beat;
@@ -372,7 +391,7 @@ export function createAudienceFollower(
       clearPointer();
       queue = queue.then(() => {
         if (disposed) return;
-        cancelSceneEntrance(stage);
+        scenes.finish();
         if (end.reason === "unavailable") unavailable = true;
         else ended = true;
         setBlank(false);
@@ -417,7 +436,7 @@ export function createAudienceFollower(
       disposed = true;
       clearPointer();
       pointers.clear();
-      cancelSceneEntrance(stage);
+      scenes.finish();
       link?.close();
       runtime?.dispose();
       listeners.clear();

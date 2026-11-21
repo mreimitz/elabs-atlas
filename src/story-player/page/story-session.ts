@@ -1,17 +1,19 @@
 /**
  * DG-289: one story page session, the imperative core of the story page (`story-page.tsx`):
  * the navigation controller (`navigation.ts`), the scene runtime (`adapter.ts`) over the
- * page's stage, the chrome's keys (`chrome/story-keys.ts`), the scene entrance
- * (`chrome/scene-transition.ts`), the tab-only state (`state-storage.ts`) and the U3 manifest
- * recheck (`manifest-client.ts`). React draws the strip and the slots from its snapshot.
+ * page's stage, the chrome's keys (`chrome/story-keys.ts`), the scene transition on the
+ * player's one stage (`stage/player-stage.ts`), the tab-only state (`state-storage.ts`) and the
+ * U3 manifest recheck (`manifest-client.ts`). React draws the strip and the slots from its snapshot.
  *
  * - URL: the scene and beat (`#story/<id>/<scene>[/<beat>]`, the controller's `hashFor`) plus
  *   `&present` in Present mode, written with `replaceState` (no browser history entry per step).
  * - Tab state: `saveStorySession` after every step under the account prefix; sign-out clears it
  *   with every `atlas.managed.*` key (`clearAccountStorage`). Nothing goes to the server.
  * - Stage: one `section[data-story-stage]` per mounted scene inside the stage element; only the
- *   active one is shown. A scene about to be entered is revealed before `navigate` (a hidden
- *   element takes no focus) and shows the shared loading surface until its adapter has drawn.
+ *   active one is shown, and while a scene change plays, the one leaving (DG-367: one stage, two
+ *   layers, `stage/player-stage.ts`). A scene about to be entered is shown beneath the one shown
+ *   before `navigate` (a hidden element takes no focus) and draws the shared loading surface
+ *   until its adapter has drawn; then the resolved transition plays, mirrored on Back and Return.
  * - Steps queue: a key pressed while a scene loads runs after it, in order.
  */
 import {
@@ -22,7 +24,8 @@ import {
   type SceneSignals,
 } from "../adapter";
 import { renderSceneLoading } from "../adapters/scene-stage";
-import { playSceneEntrance } from "../chrome/scene-transition";
+import { createPlayerStage } from "../stage/player-stage";
+import type { NavStep } from "../stage/transition-resolve";
 import { storyKeyOperation } from "../chrome/story-keys";
 import {
   isPlaceholder,
@@ -75,6 +78,11 @@ export interface StorySnapshot {
   readonly frame: boolean;
   /** The last scene entrance's duration in ms (0 under reduced motion), -1 before any. */
   readonly entrance: number;
+  /** The last scene change's transition and direction (DG-367), null before any. */
+  readonly transition: {
+    readonly name: string;
+    readonly direction: string;
+  } | null;
   /** How many times Story overview was asked for (DG-292 draws the overview). */
   readonly overviews: number;
 }
@@ -127,6 +135,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
   let mapOpen = false;
   let exploreOpen = false;
   let entrance = -1;
+  let transition: StorySnapshot["transition"] = null;
   let overviews = 0;
   let version = 0;
   let disposed = false;
@@ -169,6 +178,11 @@ export function createStorySession(options: StorySessionOptions): StorySession {
     },
   };
 
+  const stage = createPlayerStage(options.stage, {
+    manifest: () => manifest,
+    adapterOf: (key) => runtime.adapterOf(key),
+  });
+
   const runtime = createSceneRuntime({
     manifest,
     adapterFor: options.adapters(signals),
@@ -184,9 +198,14 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       resolvedBeats.set(key, count);
   };
 
+  /**
+   * Shows `key`; the stage keeps its own scenes shown: the one still shown while the next is
+   * drawn beneath it, and the one leaving while its transition plays.
+   */
   const reveal = (key: string) => {
     container(key);
-    for (const [k, el] of containers) el.hidden = k !== key;
+    for (const [k, el] of containers)
+      el.hidden = k !== key && !stage.showing(el);
   };
 
   const readableScene = (key: string): ReadableScene | null => {
@@ -246,7 +265,11 @@ export function createStorySession(options: StorySessionOptions): StorySession {
   };
 
   let queue: Promise<void> = Promise.resolve();
-  const step = (operation: (capture: Capture) => NavState) => {
+  const step = (
+    operation: (capture: Capture) => NavState,
+    meaning: NavStep = "continue",
+    edgeId: string | null = null,
+  ) => {
     queue = queue.then(async () => {
       if (disposed || !state) return;
       recheck?.step();
@@ -254,7 +277,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       const target = operation(undefined).node;
       let stop = () => {};
       if (target !== from) {
-        reveal(target);
+        stage.prepare(containers.get(from) ?? null, container(target));
         stop = loading(target);
       }
       try {
@@ -263,13 +286,18 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       } finally {
         stop();
       }
-      reveal(state.node);
+      if (disposed) return;
       if (state.node !== from) {
-        const animation = playSceneEntrance(container(state.node));
-        entrance = animation
-          ? Number(animation.effect?.getTiming().duration ?? 0)
-          : 0;
-      }
+        const played = stage.play(
+          { from, to: state.node, nav: meaning, edgeId },
+          containers.get(from) ?? null,
+          container(state.node),
+        );
+        entrance = played.duration;
+        transition = { name: played.transition, direction: played.direction };
+      } else if (target !== from)
+        stage.cancel(containers.get(from) ?? null, container(target));
+      reveal(state.node);
       exploreOpen = false;
       persist();
       changed();
@@ -286,16 +314,20 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       case "continue":
         return step((c) => nav.next(s(), { capture: c }));
       case "explore":
-        return step((c) =>
-          nav.explore(s(), choice?.edgeId ?? null, { capture: c }),
+        return step(
+          (c) => nav.explore(s(), choice?.edgeId ?? null, { capture: c }),
+          "explore",
+          choice?.edgeId ?? null,
         );
       case "return":
-        return step((c) => nav.return(s(), { capture: c }));
+        return step((c) => nav.return(s(), { capture: c }), "return");
       case "back":
-        return step(() => nav.back(s()));
+        return step(() => nav.back(s()), "back");
       case "goto":
-        return step((c) =>
-          nav.goTo(s(), operation.edgeId ?? "", { capture: c }),
+        return step(
+          (c) => nav.goTo(s(), operation.edgeId ?? "", { capture: c }),
+          "goto",
+          operation.edgeId ?? null,
         );
       case "continue-main":
         return step((c) => nav.continueMain(s(), { capture: c }));
@@ -303,7 +335,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
         return step((c) => nav.sectionEntry(s(), { capture: c }));
       case "start-main-route": {
         const start = nav.start();
-        return start ? step(() => start) : queue;
+        return start ? step(() => start, "goto") : queue;
       }
       case "overview":
         overviews++;
@@ -333,6 +365,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
           exploreOpen,
           frame: Boolean(adapter?.capabilities.frame),
           entrance,
+          transition,
           overviews,
         };
       }
@@ -374,12 +407,16 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       if (disposed) return;
       await remountActive();
       reveal(state.node);
+      stage.show(container(state.node));
       persist();
       changed();
     },
     run,
     jump(key) {
-      return step((c) => nav.jump(state as NavState, key, { capture: c }));
+      return step(
+        (c) => nav.jump(state as NavState, key, { capture: c }),
+        "goto",
+      );
     },
     setMapOpen(open) {
       mapOpen = open;
@@ -439,6 +476,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
     dispose() {
       disposed = true;
       recheck?.dispose();
+      stage.finish();
       runtime.dispose();
       for (const el of containers.values()) el.remove();
       containers.clear();

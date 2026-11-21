@@ -141,11 +141,16 @@ const press = async (page, key) => {
 const strip = (page) => page.locator('[data-slot="story-control-strip"]');
 const control = (page, slot) =>
   strip(page).locator(`[data-story-control="${slot}"]`);
-/** Puts focus on the scene's own container (where the adapter's `focus` puts it). */
+/**
+ * Puts focus on the scene's own container (where the adapter's `focus` puts it): the scene
+ * shown, never the inert layer still leaving during a transition (DG-367).
+ */
 const focusStage = (page) =>
   page.evaluate(() =>
     document
-      .querySelector("[data-story-stage]:not([hidden])")
+      .querySelector(
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+      )
       ?.focus({ preventScroll: true }),
   );
 const chooseBranch = async (page, name) => {
@@ -287,7 +292,9 @@ try {
 
     // A text field keeps its keys.
     const field = page
-      .locator("[data-story-stage]:not([hidden])")
+      .locator(
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+      )
       .getByRole("textbox", { name: "Scene note" });
     await field.focus();
     v = await press(page, "ArrowRight");

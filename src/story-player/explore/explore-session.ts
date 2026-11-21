@@ -15,6 +15,9 @@
  *   `refetchManifest`, when the host gives one, runs after every step (one at a time) and at the
  *   10-minute recheck.
  * - Presenter notes never enter: the manifest is passed through `withoutNotes` first.
+ * - Scene changes (DG-367): one stage with a leave and an enter layer for every scene kind
+ *   (`stage/player-stage.ts`); the transition is resolved per step and mirrored on Back and
+ *   Return. A scene entered from the opening page appears at once: there is no scene to leave.
  */
 import {
   createSceneRuntime,
@@ -41,7 +44,8 @@ import {
   restoreStorySession,
   type StorageOptions,
 } from "../state-storage";
-import { playSceneEntrance } from "../chrome/scene-transition";
+import { createPlayerStage, type PlayerStage } from "../stage/player-stage";
+import type { NavStep } from "../stage/transition-resolve";
 import { createCoverage, type CoverageEntry } from "../coverage";
 import {
   announcement,
@@ -176,6 +180,7 @@ export function createExploreSession(
   let nav = createNavigator(manifest, navigationOptions);
   const persist = options.persist ?? true;
   let stage: HTMLElement | null = null;
+  let scenes: PlayerStage | null = null;
   const containers = new Map<SceneKey, HTMLElement>();
   const listeners = new Set<() => void>();
   let disposed = false;
@@ -284,9 +289,11 @@ export function createExploreSession(
     listeners.forEach((l) => l());
   };
 
+  /** The scene shown; while a scene change plays, also the one the stage still shows. */
   const showActive = () => {
     for (const [key, el] of containers)
-      el.hidden = snap.view !== "scene" || key !== state?.node;
+      el.hidden =
+        snap.view !== "scene" || (key !== state?.node && !scenes?.showing(el));
   };
 
   const speak = (s: NavState) => {
@@ -360,6 +367,7 @@ export function createExploreSession(
     (queue = queue.then(async () => {
       const started = performance.now();
       if (runtime.active()) runtime.leave();
+      scenes?.forget();
       state = next;
       deferredLink = null;
       snap = { ...snap, view: "scene", alone };
@@ -368,11 +376,11 @@ export function createExploreSession(
       afterStep(started, true);
     }));
 
-  const afterStep = (started: number, entered: boolean) => {
+  const afterStep = (started: number, entered: boolean, played = false) => {
     if (!state) return;
     rememberBeats(state.node);
     showActive();
-    if (entered) playSceneEntrance(container(state.node));
+    if (entered && !played) scenes?.show(container(state.node));
     covered.record(state);
     const visited = new Set(snap.visited);
     visited.add(state.node);
@@ -401,13 +409,29 @@ export function createExploreSession(
     if (entered) recheck();
   };
 
-  const step = (operation: (capture: Capture) => NavState) =>
+  const step = (
+    operation: (capture: Capture) => NavState,
+    meaning: NavStep = "continue",
+    edgeId: string | null = null,
+  ) =>
     (queue = queue.then(async () => {
       if (!state || disposed) return;
       const started = performance.now();
       const from = state.node;
+      const target = operation(undefined).node;
+      const left = containers.get(from) ?? null;
+      if (target !== from) scenes?.prepare(left, container(target));
       state = await navigate(runtime, nav, state, operation);
-      afterStep(started, state.node !== from);
+      if (disposed) return;
+      const moved = state.node !== from;
+      if (moved && scenes)
+        scenes.play(
+          { from, to: state.node, nav: meaning, edgeId },
+          left,
+          container(state.node),
+        );
+      else if (target !== from) scenes?.cancel(left, container(target));
+      afterStep(started, moved, moved && scenes !== null);
     }));
 
   const session: ExploreSession = {
@@ -419,6 +443,15 @@ export function createExploreSession(
     },
 
     attachStage(element) {
+      if (element !== stage) {
+        scenes?.forget();
+        scenes = element
+          ? createPlayerStage(element, {
+              manifest: () => manifest,
+              adapterOf: (key) => runtime.adapterOf(key),
+            })
+          : null;
+      }
       stage = element;
       if (!element) return;
       for (const el of containers.values())
@@ -535,16 +568,20 @@ export function createExploreSession(
         case "continue":
           return step((c) => nav.next(s, { capture: c }));
         case "explore":
-          return step((c) =>
-            nav.explore(s, choice?.edgeId ?? null, { capture: c }),
+          return step(
+            (c) => nav.explore(s, choice?.edgeId ?? null, { capture: c }),
+            "explore",
+            choice?.edgeId ?? null,
           );
         case "return":
-          return step((c) => nav.return(s, { capture: c }));
+          return step((c) => nav.return(s, { capture: c }), "return");
         case "back":
-          return step(() => nav.back(s));
+          return step(() => nav.back(s), "back");
         case "goto":
-          return step((c) =>
-            nav.goTo(s, operation.edgeId ?? "", { capture: c }),
+          return step(
+            (c) => nav.goTo(s, operation.edgeId ?? "", { capture: c }),
+            "goto",
+            operation.edgeId ?? null,
           );
         case "continue-main":
           return step((c) => nav.continueMain(s, { capture: c }));
@@ -563,12 +600,13 @@ export function createExploreSession(
     jump(key) {
       const s = state;
       if (!s || snap.alone) return queue;
-      return step((c) => nav.jump(s, key, { capture: c }));
+      return step((c) => nav.jump(s, key, { capture: c }), "goto");
     },
 
     openOpening() {
       queue = queue.then(() => {
         if (runtime.active()) runtime.leave();
+        scenes?.forget();
         // Back to story from a scene opened on its own returns to the Scenes tab it came from.
         emit({
           view: "opening",
@@ -618,6 +656,7 @@ export function createExploreSession(
     dispose() {
       disposed = true;
       if (timer) clearInterval(timer);
+      scenes?.forget();
       runtime.dispose();
       for (const el of containers.values()) el.remove();
       containers.clear();

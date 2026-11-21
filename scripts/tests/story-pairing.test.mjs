@@ -134,6 +134,44 @@ test("describeScene reads a slide inside its shadow root, nesting by describable
   assert.deepEqual(describeScene(wrapper).descriptors, descriptors);
 });
 
+test("describeScene reads only the scene shown: never a stage's leave layer, never a slide's outgoing layer", () => {
+  const hosts = mount(story);
+  const doc = hosts.get("s-value").ownerDocument;
+  const alone = describeScene(hosts.get("s-value")).descriptors;
+  // The player's stage: the same slide leaving and entering, so every id is drawn twice.
+  const stage = doc.createElement("main");
+  const layer = (name, slideId) => {
+    const el = doc.createElement("section");
+    el.setAttribute("data-stage-layer", name);
+    const host = doc.createElement("div");
+    host.attachShadow({ mode: "open" }).innerHTML =
+      hosts.get(slideId).shadowRoot.innerHTML;
+    el.append(host);
+    stage.append(el);
+    return el;
+  };
+  layer("leave", "s-value");
+  const entering = layer("enter", "s-value");
+  assert.deepEqual(describeScene(stage).descriptors, alone);
+  assert.deepEqual(describeScene(entering).descriptors, alone);
+  // A layer the caller names is read even while it leaves (the stage pairs it with the next).
+  assert.deepEqual(
+    describeScene(stage.querySelector('[data-stage-layer="leave"]'))
+      .descriptors,
+    alone,
+  );
+  // Inside one slide view: the outgoing slide still fading out is not an element.
+  const view = doc.createElement("section");
+  const shadow = view.attachShadow({ mode: "open" });
+  const markup = hosts.get("s-value").shadowRoot.innerHTML;
+  shadow.innerHTML = `<div class="sv-layer" data-phase="leave">${markup}</div><div class="sv-layer" data-phase="enter">${markup}</div>`;
+  const ids = describeScene(view).descriptors.flatMap((d) =>
+    d.id ? [d.id] : [],
+  );
+  assert.deepEqual(ids, ["p-aac", "p-aad", "p-aae"]);
+  assert.equal(describeScene(view).descriptors.length, alone.length);
+});
+
 test("pairScenes pairs a slide with its copy by id, title by role, text by text", () => {
   const copy = story
     .replace(

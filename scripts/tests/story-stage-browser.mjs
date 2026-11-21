@@ -60,7 +60,9 @@ await server.listen();
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const browser = await chromium.launch();
 const geometryOnly = process.argv.includes("--geometry-only");
-const active = '[data-slot="audience-stage-host"] > section:not([hidden])';
+// The scene shown: never the inert layer still leaving during a transition (DG-367).
+const active =
+  '[data-slot="audience-stage-host"] > section:not([hidden]):not([data-stage-layer="leave"])';
 const scene = (page, id) =>
   page.waitForFunction(
     (key) =>
@@ -69,16 +71,28 @@ const scene = (page, id) =>
         ?.getAttribute("data-scene") === key,
     id,
   );
+/**
+ * Scene motion in the audience window: what animates a stage layer (DG-367, motion contract §3
+ * option B: the stage animates the scene containers, whatever is drawn in them) or the slide
+ * surface itself (which nothing should animate any more). `layer` is the target's
+ * `data-stage-layer` ("enter", "leave"), else "slide".
+ */
 const animations = (page) =>
   page.evaluate(() =>
     document
       .getAnimations()
-      .filter(
-        (a) =>
-          a.effect?.target?.getAttribute("aria-roledescription") === "slide",
+      .filter((a) =>
+        a.effect?.target?.matches?.(
+          '[data-slot="audience-stage-host"] > [data-stage-layer], [aria-roledescription="slide"]',
+        ),
       )
-      .map((a) => ({ state: a.playState, frames: a.effect.getKeyframes() })),
+      .map((a) => ({
+        layer: a.effect.target.getAttribute("data-stage-layer") ?? "slide",
+        state: a.playState,
+        frames: a.effect.getKeyframes(),
+      })),
   );
+const onLayer = (list, layer) => list.filter((a) => a.layer === layer);
 const note = (name) => console.log(`ok - ${name}`);
 async function pair(query = "", reducedMotion = "no-preference") {
   const context = await browser.newContext({
@@ -131,9 +145,16 @@ try {
     if (!geometryOnly) {
       await presenter.evaluate(() => window.stageHarness.jump("s-value"));
       await scene(audience, "s-value");
+      const change = await animations(audience);
       assert.ok(
-        (await animations(audience)).length > 0,
-        "audience slide change animates",
+        onLayer(change, "enter").length > 0,
+        "audience slide change animates the scene entered",
+      );
+      assert.ok(onLayer(change, "leave").length > 0, "and the scene left");
+      assert.equal(
+        onLayer(change, "slide").length,
+        0,
+        "the stage moves the layers, not the slide surface",
       );
       await audience.waitForFunction(
         () => document.getAnimations().length === 0,
@@ -154,9 +175,23 @@ try {
         await window.stageHarness.jump("s-yours");
       });
       await scene(audience, "s-yours");
+      const rapid = await animations(audience);
       assert.ok(
-        (await animations(audience)).length <= 1,
+        onLayer(rapid, "enter").length <= 1,
         "rapid changes keep at most one scene entrance",
+      );
+      assert.ok(
+        onLayer(rapid, "leave").length <= 1,
+        "and at most one scene leaving",
+      );
+      assert.equal(onLayer(rapid, "slide").length, 0);
+      assert.ok(
+        (await audience
+          .locator(
+            '[data-slot="audience-stage-host"] > [data-stage-layer="leave"]',
+          )
+          .count()) <= 1,
+        "never more than one leave layer",
       );
       await presenter.evaluate(() => window.stageHarness.blank());
       await audience.waitForSelector('[data-slot="audience-blank"]');
@@ -235,22 +270,37 @@ try {
       const p = await pair(`transition=${transition}&reordered=1`);
       await p.presenter.evaluate(() => window.stageHarness.jump("s-value"));
       await scene(p.audience, "s-value");
+      // Motion contract §4: slide enters from the right and pushes the scene left out;
+      // zoom enters from 0.8 and leaves to 1.2.
       const forward = await animations(p.audience);
-      assert.equal(forward.length, 1);
+      assert.equal(forward.length, 2, JSON.stringify(forward));
+      assert.equal(onLayer(forward, "enter").length, 1);
+      assert.equal(onLayer(forward, "leave").length, 1);
       assert.equal(
-        forward[0].frames[0].transform,
-        transition === "slide" ? "translateX(4%)" : "scale(0.96)",
+        onLayer(forward, "enter")[0].frames[0].transform,
+        transition === "slide" ? "translateX(100%)" : "scale(0.8)",
+      );
+      assert.equal(
+        onLayer(forward, "leave")[0].frames.at(-1).transform,
+        transition === "slide" ? "translateX(-100%)" : "scale(1.2)",
       );
       await p.audience.waitForFunction(
         () => document.getAnimations().length === 0,
       );
       await p.presenter.evaluate(() => window.stageHarness.back());
       await scene(p.audience, "s-cover");
+      // Back mirrors the step (§4): the scene comes back from the left, or from 1.2.
       const back = await animations(p.audience);
-      assert.equal(back.length, 1);
+      assert.equal(back.length, 2, JSON.stringify(back));
+      assert.equal(onLayer(back, "enter").length, 1);
+      assert.equal(onLayer(back, "leave").length, 1);
       assert.equal(
-        back[0].frames[0].transform,
-        transition === "slide" ? "translateX(4%)" : "scale(0.96)",
+        onLayer(back, "enter")[0].frames[0].transform,
+        transition === "slide" ? "translateX(-100%)" : "scale(1.2)",
+      );
+      assert.equal(
+        onLayer(back, "leave")[0].frames.at(-1).transform,
+        transition === "slide" ? "translateX(100%)" : "scale(0.8)",
       );
       await p.context.close();
     }

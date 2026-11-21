@@ -14,6 +14,11 @@
  * - every `[data-embed]`, with its `data-ref` (an image embed's is on its picture).
  * `inside` is the nearest describable ancestor. The slide frame itself is never an element.
  *
+ * Only the scene shown is read (DG-367 review): given the player's stage, the entering layer
+ * (`[data-stage-layer="enter"]`) is read, never the layer leaving; inside a slide, an element of
+ * the slide view's own outgoing layer (`[data-phase="leave"]`, a slide still fading out) is never
+ * an element, so one id is never described twice.
+ *
  * Exports
  * - `describeScene(root)` `{ descriptors, elements }`: the descriptors and the element of each key.
  * - `pairScenes(fromRoot, toRoot)` `{ pairs, enter, leave, geometry }` as elements: `pairs` are
@@ -51,12 +56,27 @@ const hasShadow = (
   typeof (node as Element).shadowRoot === "object" &&
   (node as Element).shadowRoot !== null;
 
+const LEAVING = '[data-phase="leave"], [data-stage-layer="leave"]';
+
+/** Whether `el`, or an ancestor of it below `root` (in its own tree), is a layer leaving. */
+function leavingBelow(el: Element, root: ParentNode): boolean {
+  for (let at: Element | null = el; at && at !== root; at = at.parentElement)
+    if (at.matches(LEAVING)) return true;
+  return false;
+}
+
 /** The node a scene's elements live in: a shadow root holding a slide when there is one. */
-function sceneRoot(root: ParentNode): ParentNode {
+function sceneRoot(start: ParentNode): ParentNode {
+  const entering = start.querySelector?.(':scope > [data-stage-layer="enter"]');
+  const root: ParentNode = entering ?? start;
   if (hasShadow(root)) return root.shadowRoot;
   if (root.querySelector(SLIDE)) return root;
   for (const host of Array.from(root.querySelectorAll("*")))
-    if (hasShadow(host) && host.shadowRoot.querySelector(SLIDE))
+    if (
+      hasShadow(host) &&
+      !leavingBelow(host, root) &&
+      host.shadowRoot.querySelector(SLIDE)
+    )
       return host.shadowRoot;
   return root;
 }
@@ -96,6 +116,7 @@ function describe(el: Element, key: string): ElementDescriptor {
 export function describeScene(root: ParentNode): SceneElements {
   const scope = sceneRoot(root);
   const found = Array.from(scope.querySelectorAll(DESCRIBABLE)).filter((el) => {
+    if (leavingBelow(el, scope)) return false;
     if (!el.hasAttribute("data-block") || el.hasAttribute("data-id"))
       return true;
     // A title's or subtitle's own blocks are the role element's words, not elements.

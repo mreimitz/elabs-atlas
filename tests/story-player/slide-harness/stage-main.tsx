@@ -11,10 +11,35 @@
  *   disposes its adapter.
  * - `pairing(from, to)` draws two scenes off stage (`#wings`, the stage's size, never seen) and
  *   names what the pairing found.
+ * - Scene `img` is a picture scene drawn by the real image scene adapter (its client answers
+ *   with one picture; the test serves the bytes), so a slide changes to another scene kind and
+ *   back on the same stage.
+ * - Scene `diagram` is a diagram scene drawn by the real canvas scene adapter (the pilot
+ *   walkthrough diagram, `tests/fixtures/stories/scene-walkthrough.yaml`), so a slide changes to
+ *   a diagram and back (motion contract §10).
+ * - `resolve(input)` is the player's resolution (`transition-resolve.ts`) and `cases` the RS-32
+ *   fixture's 15 cases, so the test plays each result on the stage.
  *
  * Query: `theme=light|dark`.
  */
 import { harnessTheme } from "../../harness-theme";
+import { createElement, type ReactNode } from "react";
+import { ThemeProvider } from "@elabs-ai/components-tokens";
+import { TooltipProvider } from "@elabs-ai/components-ui";
+import diagramSource from "../../fixtures/stories/scene-walkthrough.yaml?raw";
+import {
+  CANVAS_SCENE_DOCUMENTS,
+  CANVAS_SCENE_IDS,
+  canvasSceneManifest,
+} from "../../fixtures/story-player/canvas-scenes.mjs";
+import {
+  appThemes as packThemes,
+  schemeAttributes,
+} from "../../../src/themes/app-theme";
+import { registerIconPacks } from "../../../src/icons/register-packs";
+import { setManagedRoutes } from "../../../src/routes/use-hash";
+import { managedPath } from "../../../src/state/managed-path";
+import { createDiagramAdapter } from "../../../src/story-player/adapters/diagram";
 import "@elabs-ai/components-tokens/styles.css";
 import "../../../src/index.css";
 import scenesText from "../../fixtures/story-player/stage-scenes.md?raw";
@@ -29,16 +54,17 @@ import {
   deckSlides,
   type DeckSlide,
 } from "../../../src/story-player/slide/slide-deck";
-import {
-  createSlideAdapter,
-  type SlideSceneAdapter,
-} from "../../../src/story-player/slide/slide-adapter";
+import { createSlideAdapter } from "../../../src/story-player/slide/slide-adapter";
 import { pairScenes } from "../../../src/story-player/stage/scene-elements";
 import {
   createSceneStage,
   type StageStep,
 } from "../../../src/story-player/stage/scene-stage";
 import { packStarterText } from "../../pack-content";
+import { createImageAdapter } from "../../../src/story-player/adapters/image";
+import type { SceneAdapter } from "../../../src/story-player/adapter";
+import { resolveTransition } from "../../../src/story-player/stage/transition-resolve";
+import cases from "../../fixtures/stories-rework/motion/transition-resolution.cases.json";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
@@ -53,7 +79,10 @@ const compiled = compilePresentation(
 );
 const deck = deckSlides(compiled.tree, template);
 const SCENES = { a: "s-stage-a", b: "s-stage-b", c: "s-stage-c" } as const;
-type SceneName = keyof typeof SCENES;
+type SceneName = keyof typeof SCENES | "img" | "diagram";
+/** The picture the image scene shows; the test answers its address. */
+export const PICTURE =
+  "/api/v1/assets/stage-picture/content?revisionId=r-stage";
 const slides = new Map<string, DeckSlide>(
   deck.flatMap((d) => (d.id ? [[d.id, d] as const] : [])),
 );
@@ -80,11 +109,79 @@ const stage = createSceneStage(host, { pair });
 interface Prepared {
   readonly name: SceneName;
   readonly container: HTMLElement;
-  readonly adapter: SlideSceneAdapter;
+  readonly adapter: SceneAdapter;
 }
-const adapters = new Map<HTMLElement, SlideSceneAdapter>();
+const adapters = new Map<HTMLElement, SceneAdapter>();
+
+async function preparePicture(): Promise<Prepared> {
+  const scene = {
+    id: "s-stage-picture",
+    status: "ok",
+    type: "image",
+    title: "Stage picture",
+    explanation: "A picture scene",
+    fallback: "A picture scene",
+    documentId: "d-stage",
+    revisionId: "r-stage",
+    revisionKind: "publication",
+    capabilities: ["show"],
+  } as unknown as ReadableScene;
+  const picture = {
+    id: "stage-picture",
+    contentType: "image/svg+xml",
+    contentUrl: PICTURE,
+  };
+  const adapter = createImageAdapter(scene, {
+    entry: { alt: "A plain test picture" } as never,
+    client: {
+      revisionImages: async () => [picture],
+      publicationImages: async () => [picture],
+    } as never,
+  });
+  await adapter.load(new AbortController().signal);
+  const container = document.createElement("section");
+  container.dataset.scene = "img";
+  adapters.set(container, adapter);
+  return { name: "img", container, adapter };
+}
+
+setManagedRoutes(true);
+registerIconPacks();
+const providers = (children: ReactNode) =>
+  createElement(
+    ThemeProvider,
+    {
+      themes: packThemes,
+      defaultTheme: schemeAttributes(
+        params.get("theme") === "dark" ? "dark" : "light",
+      )["data-theme"],
+      storageKey: null,
+      motionStorageKey: null,
+    },
+    createElement(TooltipProvider, null, children),
+  );
+const diagramScene = (
+  canvasSceneManifest() as unknown as { scenes: ReadableScene[] }
+).scenes.find((scene) => scene.id === CANVAS_SCENE_IDS.diagram)!;
+
+async function prepareDiagram(): Promise<Prepared> {
+  const adapter = createDiagramAdapter(diagramScene, {
+    providers,
+    load: async () => ({
+      source: diagramSource,
+      path: managedPath(CANVAS_SCENE_DOCUMENTS.diagram),
+    }),
+  });
+  await adapter.load(new AbortController().signal);
+  const container = document.createElement("section");
+  container.dataset.scene = "diagram";
+  adapters.set(container, adapter);
+  return { name: "diagram", container, adapter };
+}
 
 async function prepare(name: SceneName): Promise<Prepared> {
+  if (name === "img") return preparePicture();
+  if (name === "diagram") return prepareDiagram();
   const id = SCENES[name];
   const slide = slides.get(id)!;
   const scene = {
@@ -166,6 +263,8 @@ Object.assign(window, {
     prepare,
     start,
     pairing,
+    resolve: resolveTransition,
+    cases,
     /** What the compiler said about the scenes (the test prints it). */
     diagnostics: compiled.diagnostics,
     /** The promise of the last change started. */

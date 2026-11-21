@@ -165,6 +165,35 @@ test("acceptance 6: leaving pauses then captures, returning restores before focu
   assert.equal(DEFAULT_ADJACENT_CACHE, 2);
 });
 
+test("DG-367: the scene left stays mounted while it leaves, even when it is not adjacent to the scene entered, and goes at the next step", async () => {
+  const p = player("concept");
+  const { nav, factory } = p;
+  await p.start();
+  await p.go((c) => nav.next(p.state, { capture: c }));
+  assert.equal(p.state.node, "s-overview");
+  // A jump from Scene search or the map, then Back: the scene left is not one step from the
+  // scene entered, but the stage still fades it out (its container is the leave layer).
+  await p.go((c) => nav.jump(p.state, "s-next", { capture: c }));
+  assert.equal(p.state.node, "s-next");
+  await p.go(() => nav.back(p.state));
+  assert.equal(p.state.node, "s-overview");
+  assert.ok(
+    !nav.adjacent(p.state).includes("s-next"),
+    "the case needs a scene left that is not adjacent",
+  );
+  assert.ok(
+    !factory.callsOf("s-next").includes("dispose"),
+    "the scene left is not disposed while it leaves",
+  );
+  assert.ok(p.runtime.mounted().includes("s-next"));
+  // The next step forgets it: the cache stays bounded by what is adjacent.
+  await p.go((c) => nav.next(p.state, { capture: c }));
+  assert.equal(p.state.node, "s-value");
+  assert.equal(factory.callsOf("s-next").at(-1), "dispose");
+  assert.ok(!p.runtime.mounted().includes("s-next"));
+  assert.ok(p.runtime.mounted().length <= 1 + DEFAULT_ADJACENT_CACHE);
+});
+
 test("acceptance 6: the cache size is a parameter; a scene still adjacent but over the cap is disposed, and a return to it mounts it again", async () => {
   const p = player("concept", { cacheSize: 0 });
   const { nav, factory } = p;

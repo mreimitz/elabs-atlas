@@ -174,7 +174,9 @@ const arm = (audience, scene, beat) =>
       const at = () => performance.timeOrigin + performance.now();
       const shows = () => {
         const view = document.querySelector('[data-slot="audience-window"]');
-        const stage = view?.querySelector("[data-story-stage]:not([hidden])");
+        const stage = view?.querySelector(
+          '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+        );
         return (
           view?.dataset.scene === scene &&
           view?.dataset.beat === String(beat) &&

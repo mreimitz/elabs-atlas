@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: figure system"
 description: "Every picture in the Web view has one frame, sits centred on the track its size earns, never above natural size, keeps its space before it is drawn, and carries a number, a caption line, provenance and its controls; author status is a badge."
 tags: ["roadmap", "DG-374"]
-timestamp: "2026-11-21T11:45:17Z"
+timestamp: "2026-11-21T18:00:28Z"
 status: "planned"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
@@ -38,4 +38,4 @@ Measured on 2026-11-21: diagrams are pinned to the start of a 1024 px row (one 8
 - Files: `src/managed/figures/diagram-figure.tsx`, `story-figure.tsx`, `framed-picture.tsx`, `framing.ts`, `src/managed/document-web/web-layout-extension.tsx` (block wrappers, the lane group), `web-grid.css`.
 - First step: prove that a lane group wrapper leaves comment anchors and section editing addressing the blocks inside it; if it does not, stop and report before building the rest.
 - Design: the [interactive prototype](../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
-- Depends on [DG-372](../DG-372-reader-frame-and-type/item.md) (the margin track). Not in this item: the lightbox's layout, galleries' inner layout, the figures tab ([DG-375](../DG-375-reader-outline-rail/item.md)).
+- Depends on [DG-372](../completed/DG-372-reader-frame-and-type/item.md) (the margin track). Not in this item: the lightbox's layout, galleries' inner layout, the figures tab ([DG-375](../DG-375-reader-outline-rail/item.md)).

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: masthead and trust strip"
 description: "Every document opens with a masthead of at most 400 px: eyebrow, the title as the one h1, the dek, and a trust strip (owner, publication state, date, reading time, live references, Copy link, Copy Markdown). A hero picture is drawn only when the artwork qualifies. Chapters become h2."
 tags: ["roadmap", "DG-373"]
-timestamp: "2026-11-21T17:40:03Z"
+timestamp: "2026-11-21T18:00:28Z"
 status: "done"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
@@ -37,5 +37,5 @@ The reviewed whitepaper opens with a 918 px hero whose picture is a 1182 by 90 s
 - Fixtures: `tests/fixtures/document-reader/masthead/` and `tests/fixtures/document-reader/outline/reading-time.cases.json`. Reference rules: `scripts/spikes/rs33/fixtures/gen.mjs` (`heroPicture`, `referencesChip`, `readingMinutes`).
 - Files: `src/managed/document-web/document-hero.tsx`, `web-blocks.ts` (the synthesised main hero), `src/documentation/documentation-markdown.tsx` (heading elements for the Web presentation only), `web-grid.css`.
 - Design: the [interactive prototype](../../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
-- Order: second, released with [DG-372](../../DG-372-reader-frame-and-type/item.md).
+- Order: second, released with [DG-372](../DG-372-reader-frame-and-type/item.md).
 - Not in this item: the changed-since line ([DG-379](../../DG-379-reader-changed-since-last-visit/item.md)); the outline ([DG-375](../../DG-375-reader-outline-rail/item.md)).

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-21T17:40:24Z"
+timestamp: "2026-11-21T18:00:28Z"
 status: "current"
 ---
 
@@ -1888,6 +1888,20 @@ Completed 2026-11-12. Roadmap item: [DG-344](/Roadmap/completed/DG-344-hosted-ap
 
 - `server/managed/facts.mjs`
 - `server/managed/folder-services.mjs`
+
+### DG-372 — Document reader: reading frame and type
+
+Completed 2026-11-21. Roadmap item: [DG-372](/Roadmap/completed/DG-372-reader-frame-and-type/item.md).
+
+**Shipped:** The Web view reads on a frame of its own: a 608 px text measure with a 280 px lane beside it, wide blocks across both, an empty rail column on the left (its content is DG-375), and five width templates that stack below 640 px. Web type scale body 19/31, dense blocks 16/26 minimum, h2 30/36; Web chapters are h2 (Pages unchanged); spacing by role; a paper surface for the reading pane; the footnotes list takes the lane. Page breaks draw nothing on the web (owner decision D10, 2026-11-21); the visual editor keeps its mark and the Pages view and the PDF still break the page. Landed in fad1f19 (with DG-373 and DG-376) and 73bb703; measured 68.2 characters per full line at 1392 px, no running text below 16 px.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-373 — Document reader: masthead and trust strip
 

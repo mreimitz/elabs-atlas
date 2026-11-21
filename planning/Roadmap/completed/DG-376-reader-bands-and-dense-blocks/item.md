@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: bands, tinted sections and dense blocks"
 description: "A band is a short accent; a band over 120 words is drawn as a tinted section on the wide track with body-colour text. Stat callouts and pull quotes get their reading sizes. No designed block draws text below 16/26."
 tags: ["roadmap", "DG-376"]
-timestamp: "2026-11-21T17:40:24Z"
+timestamp: "2026-11-21T18:00:28Z"
 status: "done"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
@@ -36,4 +36,4 @@ The reviewed whitepaper holds a 1368 px dark band with 14 px white text (1550 px
 - Fixtures: `tests/fixtures/document-reader/bands/band-form.cases.json`. Reference rule: `scripts/spikes/rs33/fixtures/gen.mjs` (`bandForm`).
 - Files: `src/managed/document-web/web-blocks.ts` (the `long` mark from `facts.words`), `role-tracks.ts` (`band[long]`), `web-grid.css`, `src/managed/blocks/whitepaper-blocks.css` for the Web presentation only.
 - Design: the [interactive prototype](../../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
-- Depends on [DG-372](../../DG-372-reader-frame-and-type/item.md). Print forms (`PRINT_FORMS`) do not change.
+- Depends on [DG-372](../DG-372-reader-frame-and-type/item.md). Print forms (`PRINT_FORMS`) do not change.

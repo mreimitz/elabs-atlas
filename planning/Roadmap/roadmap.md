@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-21T17:40:24Z"
+timestamp: "2026-11-21T18:00:28Z"
 status: "active"
 ---
 
@@ -108,7 +108,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
 * [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
-* [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `active`
+* [DG-372-reader-frame-and-type](completed/DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `done`
 * [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
 * [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
 * [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`

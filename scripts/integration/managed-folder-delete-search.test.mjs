@@ -240,11 +240,17 @@ test("principal search and folder deletion over the composed routes, Entra direc
 
   // The deployed shape with people search switched on (what
   // ATLAS_ENTRA_PRINCIPAL_SEARCH=true configures) and a small search limit.
+  // The deployed network deadline too (30 s, not the harness's 1 s): every
+  // search and session check here must finish within it by the wall clock,
+  // which steps forward when the host sleeps (2026-11-20 full DB run: a
+  // search crossed 1 s and answered 503). The deadline's own refusal is
+  // tested in managed-directory-search.
   const composed = composeManagedServices({
     services: {
       store: null,
       identity: {
         ...configInput,
+        networkTimeoutMs: 30000,
         search: { enabled: true, groupReadPermission: null },
       },
       cursorKeys,

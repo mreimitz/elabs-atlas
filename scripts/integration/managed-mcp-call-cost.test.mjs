@@ -500,10 +500,16 @@ test("an MCP call reads each row it needs about once", async (t) => {
   // refreshed when stale) by a write in the request: one the measured call
   // must not send. Recording it now, before the warm-up (which refreshes
   // stale evidence itself), leaves the measured call a minute without it.
-  const touchKey = () =>
+  // It is recorded at the key clock's time, as the server records a use,
+  // never at the database's now(): the database runs in Docker's VM, whose
+  // clock can lag this process's after the host sleeps (full DB run
+  // 2026-11-20), and a last use earlier than the one the server recorded
+  // breaks the key's "last use only advances" guard (invalid-input).
+  const touchKey = (at) =>
     pgStore.transaction((tx) =>
-      tx.query("UPDATE api_keys SET last_used_at=now() WHERE subject_id=$1", [
+      tx.query("UPDATE api_keys SET last_used_at=$2 WHERE subject_id=$1", [
         bob.id,
+        new Date(at),
       ]),
     );
   // The caller's subject row read in full (a credential recheck's sized
@@ -520,14 +526,15 @@ test("an MCP call reads each row it needs about once", async (t) => {
     ).length;
   const breakdown = {};
   const cost = async (toolName, args) => {
-    await touchKey();
     // A first call warms the caches a process keeps (the content engine,
     // the catalog); the second is the one measured. The first one's work
-    // after its answer ends before the second starts. Both at one key clock.
+    // after its answer ends before the second starts. Both at one key clock,
+    // the last use recorded at that same time.
     const view = VIEWED.has(toolName);
     keyNow = Date.now();
     let statements;
     try {
+      await touchKey(keyNow);
       await counted(() => tool(toolName, args), { view });
       ({ statements } = await counted(() => tool(toolName, args), { view }));
     } finally {

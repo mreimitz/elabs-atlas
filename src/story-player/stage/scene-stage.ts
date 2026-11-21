@@ -1,0 +1,392 @@
+/**
+ * DG-367: the player's one stage (RS-32 motion contract, sections 3 to 5). Framework free; it
+ * animates containers the caller owns, whatever scene kind is drawn inside them (option B of
+ * the contract: one mechanism for slide, diagram, illustration, excerpt, image, demo, video).
+ *
+ * - Two layers. The scene shown is the stage's only child, `data-stage-layer="enter"`. `go`
+ *   appends the next container as the enter layer and turns the one shown into the leave layer
+ *   (`data-stage-layer="leave"`, inert and hidden from assistive technology at once, so it takes
+ *   no input while it fades). While a transition plays the stage carries `data-transition` and
+ *   `data-direction`; afterwards the leave layer is removed and both attributes are gone.
+ * - A new step while one plays finishes the running one at once: there is never more than one
+ *   leave layer, and the last scene asked for is the one that stays.
+ * - Timing: the design's `base` speed (200/400/700 ms for fast/base/slow when the design says
+ *   nothing), on the `standard` easing.
+ * - Named transitions (section 4): `none`, `fade`, `slide` (mirrored going back), `zoom`
+ *   (forward enters from 0.8 and leaves to 1.2; back enters from 1.2 and leaves to 0.8).
+ * - `auto` (section 5): the caller's `pair(fromRoot, toRoot)` names the pairs. Each pair's
+ *   entering element starts at its old place, size and style: place is a translate, size is
+ *   `width` and `height` (text reflows, the transform never scales), and ink, fill, border
+ *   colour, opacity and type size interpolate. Only the outermost pair moves; a paired element
+ *   inside another travels with it and interpolates its own style. Unpaired entering elements
+ *   fade in; the scene left fades out as a whole. An element's `data-speed` (fast, base, slow),
+ *   `data-delay` (tenths of a second) and `data-easing` (standard, enter, exit) override the
+ *   scene's timing.
+ * - Pairing reads elements wherever they are drawn, including inside a scene's shadow root.
+ *   Their boxes come from `getBoundingClientRect` (viewport pixels, through every scale of the
+ *   slide canvas); the morph converts them into the element's own pixels before it animates, so
+ *   a canvas scaled to fit the stage morphs to the right place.
+ * - Reduced motion (the system setting or Atlas's own, `prefersReducedMotion`) is instant: no
+ *   animation is made and no leave layer is kept.
+ *
+ * The stage positions its layers on top of each other (absolute, filling the stage) and clips
+ * what moves outside it; the caller gives the stage element a definite size.
+ */
+import { prefersReducedMotion } from "../../motion";
+import type {
+  StageTransition,
+  TransitionDirection,
+} from "./transition-resolve";
+
+export interface StageSpeeds {
+  readonly fast: number;
+  readonly base: number;
+  readonly slow: number;
+}
+/** The speeds when the design names none (motion contract, section 1). */
+export const DEFAULT_SPEEDS: StageSpeeds = Object.freeze({
+  fast: 200,
+  base: 400,
+  slow: 700,
+});
+/** The engine's curves for the three easing names a design may offer. */
+export const STAGE_EASINGS = Object.freeze({
+  standard: "cubic-bezier(0.2, 0, 0, 1)",
+  enter: "cubic-bezier(0, 0, 0, 1)",
+  exit: "cubic-bezier(0.3, 0, 1, 1)",
+});
+export type StageEasing = keyof typeof STAGE_EASINGS;
+
+/** One pair: the element of the scene left, then its partner in the scene entered. */
+export type StagePair = readonly [
+  from: Element,
+  to: Element,
+  ...rest: unknown[],
+];
+export interface StagePairing {
+  readonly pairs: readonly StagePair[];
+  /** Elements of the scene entered with no partner. */
+  readonly enter: readonly Element[];
+}
+/** Pairs the elements of two scene containers (the identity contract, section 5). */
+export type PairScenes = (
+  fromRoot: HTMLElement,
+  toRoot: HTMLElement,
+) => StagePairing;
+
+export interface SceneStageOptions {
+  /** Needed for `auto`; without it an `auto` step plays `fade`. */
+  readonly pair?: PairScenes;
+  /** The design's speeds; any missing one takes its default. */
+  readonly speeds?: Partial<StageSpeeds>;
+  /** Defaults to Atlas's own setting over the system one. */
+  readonly reducedMotion?: () => boolean;
+}
+
+export interface StageStep {
+  readonly transition?: StageTransition;
+  readonly direction?: TransitionDirection;
+  /**
+   * Called once the next container is on the stage (laid out, still invisible) and before
+   * anything is measured: the caller draws its scene here, so the scene is measured at its
+   * real size. Pairs, places and styles are read when it resolves.
+   */
+  readonly ready?: () => void | Promise<void>;
+  /** Overrides the scene transition's length in ms (tests and previews). */
+  readonly duration?: number;
+}
+
+export interface SceneStage {
+  readonly host: HTMLElement;
+  /** The container shown (or entering). */
+  readonly current: HTMLElement | null;
+  /** Shows `next`; resolves when the change is over (or was finished by a later step). */
+  go(next: HTMLElement, step?: StageStep): Promise<void>;
+  /** Finishes a running transition at once: end state, one layer, no attribute left. */
+  finish(): void;
+}
+
+type Keyframe = Record<string, string | number>;
+const LAYER: Record<
+  Exclude<StageTransition, "none" | "auto">,
+  Record<"enter" | "leave", Record<TransitionDirection, Keyframe[]>>
+> = {
+  fade: {
+    enter: {
+      forward: [{ opacity: 0 }, { opacity: 1 }],
+      back: [{ opacity: 0 }, { opacity: 1 }],
+    },
+    leave: {
+      forward: [{ opacity: 1 }, { opacity: 0 }],
+      back: [{ opacity: 1 }, { opacity: 0 }],
+    },
+  },
+  slide: {
+    enter: {
+      forward: [{ transform: "translateX(100%)" }, { transform: "none" }],
+      back: [{ transform: "translateX(-100%)" }, { transform: "none" }],
+    },
+    leave: {
+      forward: [{ transform: "none" }, { transform: "translateX(-100%)" }],
+      back: [{ transform: "none" }, { transform: "translateX(100%)" }],
+    },
+  },
+  zoom: {
+    enter: {
+      forward: [
+        { opacity: 0, transform: "scale(0.8)" },
+        { opacity: 1, transform: "none" },
+      ],
+      back: [
+        { opacity: 0, transform: "scale(1.2)" },
+        { opacity: 1, transform: "none" },
+      ],
+    },
+    leave: {
+      forward: [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "scale(1.2)" },
+      ],
+      back: [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "scale(0.8)" },
+      ],
+    },
+  },
+};
+
+/** The style a morph interpolates: computed name, keyframe property. */
+const MORPH_STYLE = [
+  ["color", "color"],
+  ["backgroundColor", "backgroundColor"],
+  ["borderTopColor", "borderColor"],
+  ["opacity", "opacity"],
+] as const;
+
+const LAYER_ATTRIBUTE = "data-stage-layer";
+const MORPH_ATTRIBUTE = "data-morph";
+
+/** Viewport pixels per own pixel of `el` (the slide canvas is scaled to fit its stage). */
+function scaleOf(el: Element, rect: DOMRect): number {
+  const own = (el as HTMLElement).offsetWidth;
+  return typeof own === "number" && own > 0 && rect.width > 0
+    ? rect.width / own
+    : 1;
+}
+
+/** Whether an ancestor of `el` (inside its own tree) is in `set`. */
+function insideOneOf(el: Element, set: ReadonlySet<Element>): boolean {
+  for (let at = el.parentElement; at; at = at.parentElement)
+    if (set.has(at)) return true;
+  return false;
+}
+
+export function createSceneStage(
+  host: HTMLElement,
+  options: SceneStageOptions = {},
+): SceneStage {
+  const speeds: StageSpeeds = { ...DEFAULT_SPEEDS, ...options.speeds };
+  const reduced = options.reducedMotion ?? prefersReducedMotion;
+  const view = host.ownerDocument.defaultView;
+  if (view && view.getComputedStyle(host).position === "static")
+    host.style.position = "relative";
+  host.style.overflow = "clip";
+
+  let current: HTMLElement | null = null;
+  let leaving: HTMLElement | null = null;
+  let running: Animation[] = [];
+  let morphed: Element[] = [];
+  /** Bumped by every step and every finish: a step still waiting for `ready` is stale. */
+  let generation = 0;
+
+  const placeLayer = (el: HTMLElement) => {
+    el.style.position = "absolute";
+    el.style.inset = "0";
+  };
+
+  const timingOf = (
+    el: Element,
+    duration: number,
+  ): KeyframeAnimationOptions => {
+    const speed = el.getAttribute("data-speed");
+    const easing = el.getAttribute("data-easing");
+    const delay = Number(el.getAttribute("data-delay") ?? 0);
+    return {
+      duration:
+        speed === "fast" || speed === "base" || speed === "slow"
+          ? speeds[speed]
+          : duration,
+      delay:
+        Number.isInteger(delay) && delay > 0 && delay <= 30 ? delay * 100 : 0,
+      easing:
+        easing && easing in STAGE_EASINGS
+          ? STAGE_EASINGS[easing as StageEasing]
+          : STAGE_EASINGS.standard,
+      fill: "both",
+    };
+  };
+
+  function finish() {
+    generation++;
+    const animations = running;
+    running = [];
+    for (const animation of animations) animation.cancel();
+    if (current) current.style.visibility = "";
+    leaving?.remove();
+    leaving = null;
+    for (const el of morphed) el.removeAttribute(MORPH_ATTRIBUTE);
+    morphed = [];
+    host.removeAttribute("data-transition");
+    host.removeAttribute("data-direction");
+  }
+
+  /** The keyframes of one pair: `b` starts where and how `a` was. Reads, never writes. */
+  function morphFrames(a: Element, b: Element, nested: boolean): Keyframe[] {
+    const rectA = a.getBoundingClientRect();
+    const rectB = b.getBoundingClientRect();
+    const styleA = getComputedStyle(a);
+    const styleB = getComputedStyle(b);
+    const scaleA = scaleOf(a, rectA);
+    const scaleB = scaleOf(b, rectB);
+    const from: Keyframe = {};
+    const to: Keyframe = {};
+    if (!nested) {
+      from.transform = `translate(${(rectA.left - rectB.left) / scaleB}px, ${(rectA.top - rectB.top) / scaleB}px)`;
+      to.transform = "none";
+    }
+    if (
+      Math.abs(rectA.width - rectB.width) > 0.5 ||
+      Math.abs(rectA.height - rectB.height) > 0.5
+    ) {
+      from.width = `${rectA.width / scaleB}px`;
+      from.height = `${rectA.height / scaleB}px`;
+      to.width = `${rectB.width / scaleB}px`;
+      to.height = `${rectB.height / scaleB}px`;
+      from.boxSizing = to.boxSizing = "border-box";
+    }
+    for (const [read, write] of MORPH_STYLE)
+      if (styleA[read] !== styleB[read]) {
+        from[write] = styleA[read];
+        to[write] = styleB[read];
+      }
+    // Type size as seen: the two canvases may be scaled differently.
+    const sizeA = (parseFloat(styleA.fontSize) * scaleA) / scaleB;
+    const sizeB = parseFloat(styleB.fontSize);
+    if (
+      Number.isFinite(sizeA) &&
+      Number.isFinite(sizeB) &&
+      Math.abs(sizeA - sizeB) > 0.01
+    ) {
+      from.fontSize = `${sizeA}px`;
+      to.fontSize = styleB.fontSize;
+    }
+    return [from, to];
+  }
+
+  function play(
+    previous: HTMLElement,
+    next: HTMLElement,
+    transition: StageTransition,
+    direction: TransitionDirection,
+    duration: number,
+  ): Promise<void> {
+    const layer: KeyframeAnimationOptions = {
+      duration,
+      easing: STAGE_EASINGS.standard,
+      fill: "both",
+    };
+    const name = transition === "auto" && !options.pair ? "fade" : transition;
+    host.setAttribute("data-transition", name);
+    host.setAttribute("data-direction", direction);
+    if (name === "auto" && options.pair) {
+      const { pairs, enter } = options.pair(previous, next);
+      const partners = new Set<Element>(pairs.map((p) => p[1]));
+      // Every pair is measured before the first animation moves a box: a parent's morph
+      // would otherwise move its children before they are read.
+      const morphs = pairs.map(([a, b]) => ({
+        b,
+        frames: morphFrames(a, b, insideOneOf(b, partners)),
+      }));
+      const fresh = new Set<Element>(enter);
+      const entering = enter.filter(
+        (el) => !insideOneOf(el, fresh) && !insideOneOf(el, partners),
+      );
+      const made = morphs.map(({ b, frames }) => {
+        b.setAttribute(MORPH_ATTRIBUTE, "");
+        morphed.push(b);
+        return b.animate(frames, timingOf(b, duration));
+      });
+      next.style.visibility = "";
+      running.push(previous.animate(LAYER.fade.leave[direction], layer));
+      running.push(...made);
+      for (const el of entering)
+        running.push(
+          el.animate(LAYER.fade.enter[direction], timingOf(el, duration)),
+        );
+    } else if (name !== "auto" && name !== "none") {
+      next.style.visibility = "";
+      running.push(next.animate(LAYER[name].enter[direction], layer));
+      running.push(previous.animate(LAYER[name].leave[direction], layer));
+    }
+    const mine = running;
+    const step = generation;
+    return Promise.all(
+      mine.map((animation) => animation.finished.catch(() => undefined)),
+    ).then(() => {
+      if (generation === step) finish();
+    });
+  }
+
+  return {
+    host,
+    get current() {
+      return current;
+    },
+    finish,
+    async go(next, step = {}) {
+      finish();
+      if (next === current) return;
+      const previous = current;
+      const mine = generation;
+      current = next;
+      placeLayer(next);
+      next.setAttribute(LAYER_ATTRIBUTE, "enter");
+      // A container shown before may come back: it takes input again.
+      next.removeAttribute("aria-hidden");
+      next.inert = false;
+      if (previous) {
+        leaving = previous;
+        previous.setAttribute(LAYER_ATTRIBUTE, "leave");
+        previous.setAttribute("aria-hidden", "true");
+        previous.inert = true;
+      }
+      const transition = step.transition ?? "fade";
+      const direction = step.direction ?? "forward";
+      const instant = !previous || transition === "none" || reduced();
+      if (!instant) next.style.visibility = "hidden";
+      host.append(next);
+      // A synchronous `ready` keeps the whole step synchronous: the animations exist on return.
+      // A scene that fails to draw still ends the step: it stands alone, as at the end of one.
+      try {
+        const drawn = step.ready?.();
+        if (drawn) await drawn;
+      } catch (error) {
+        if (generation === mine) finish();
+        throw error;
+      }
+      // A later step (or `finish`) took over while the scene was drawn.
+      if (generation !== mine) return;
+      if (!previous || instant) {
+        finish();
+        return;
+      }
+      await play(
+        previous,
+        next,
+        transition,
+        direction,
+        step.duration ?? speeds.base,
+      );
+    },
+  };
+}

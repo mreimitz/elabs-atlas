@@ -43518,16 +43518,27 @@ async function suggestionMenuWalk(origin, { admin, adminName }) {
       );
       for (let i = 0; i < "/pict".length; i += 1)
         await admin.keyboard.press("Backspace");
+      // c. (below) listens for the file chooser from here. Adding the listener makes Playwright
+      //    send the page a DevTools command that turns chooser interception on, without waiting
+      //    for it; a key pressed at once goes by the input channel and can reach a busy page
+      //    first, so the chooser opens unwatched and headless Chrome cancels it (2026-11-21:
+      //    Chrome answered the Enter before the interception command, under load or a 4x CPU
+      //    throttle). The reopened menu's check below runs in the page on the same DevTools
+      //    session after that command, so interception is on before Enter is pressed. A click
+      //    needs no such care: its actionability checks make the same round trips first.
+      const chooserShown = admin.waitForEvent("filechooser", {
+        timeout: 30000,
+      });
+      // A failed check before Enter must not leave this wait to reject unhandled.
+      chooserShown.catch(() => {});
       await admin.keyboard.type("/pic");
       await verify(`${who} (${theme}): a new "/pic" opens the menu again`, () =>
         expect(menu).toBeVisible({ timeout: 10000 }),
       );
 
       // c. Enter inserts a picture inside the column.
-      const [chooser] = await Promise.all([
-        admin.waitForEvent("filechooser", { timeout: 30000 }),
-        admin.keyboard.press("Enter"),
-      ]);
+      await admin.keyboard.press("Enter");
+      const chooser = await chooserShown;
       await expect(menu).toHaveCount(0, { timeout: 10000 });
       await chooser.setFiles({
         name: AUTHORING_IMAGE_NAME,

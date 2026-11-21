@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-413",
+    "severity": "warn",
+    "stage": "story",
+    "message": "hidden is retired in a story with routes; the slide is off a route when no route lists it.",
+    "line": 17,
+    "sceneId": "s-b",
+    "repair": "Take the slide off the routes and remove hidden."
+  }
+]

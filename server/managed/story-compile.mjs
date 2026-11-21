@@ -9,7 +9,10 @@
  *
  * Exports
  * - `compilePresentation(text, contract, resolver, options)` `{ tree, slides, diagnostics,
- *   references }`.
+ *   references, links }`; `links` every element `link=` and Markdown `[words](#scene)` (RS-32
+ *   linkElement), a scene target the story lacks also an `L-402`.
+ * - `MOTION_DEFAULTS` the exits, speeds and easings a design's motion block means without them
+ *   (RS-32 motion contract section 1); `MOTION_EASINGS`, `MOTION_SPEEDS` their fixed names.
  * - `presentationReferences(text)` the references a source names, `[{ ref, directive, slide,
  *   line, n? }]` (`n` the attribute of a `::slide`), so a caller can load them before compiling
  *   with a resolver.
@@ -53,7 +56,12 @@ import {
   validateWaitingScreen,
   waitingScreenDocument,
 } from "./story-waiting.mjs";
-import { STORY_COMPLETION_EXIT, compileStory } from "./story-envelope.mjs";
+import {
+  STORY_COMPLETION_EXIT,
+  compileStory,
+  effectiveStops,
+} from "./story-envelope.mjs";
+import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import {
   SECTION_DEPTH_BUDGET,
   sectionDiagnostic,
@@ -61,6 +69,18 @@ import {
 
 /** What the references stage checks for (`options.purpose`): a save or an approval. */
 export const REFERENCE_PURPOSES = Object.freeze(["save", "approve"]);
+
+/**
+ * RS-32 motion contract section 1: what a design's motion block means when it leaves a key
+ * out. `exits`, `speeds` and `easings` take these; `meaning` absent maps no meaning.
+ */
+export const MOTION_EASINGS = Object.freeze(["standard", "enter", "exit"]);
+export const MOTION_SPEEDS = Object.freeze(["fast", "base", "slow"]);
+export const MOTION_DEFAULTS = Object.freeze({
+  exits: Object.freeze(["disappear"]),
+  speeds: Object.freeze({ fast: 200, base: 400, slow: 700 }),
+  easings: MOTION_EASINGS,
+});
 
 export const STAGES = Object.freeze({
   0: "structure",
@@ -73,6 +93,19 @@ export const STAGES = Object.freeze({
 const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);
 const TRANSPARENT = new Set(["internal", "guidance"]);
 const BUILD_KEYS = new Set(["reveal", "only", "animate"]);
+// RS-32 motion contract section 6 and operations contract (linkElement): keys a directive takes
+// only when it has an id. Without one they stay unknown attributes (L-006).
+const TIMING_KEYS = new Set(["exit", "speed", "delay", "easing"]);
+const ID_KEYS = new Set([...TIMING_KEYS, "link"]);
+/** A build or element key of `node`: never one of its primitive's typed attributes. */
+const elementKey = (node, key) =>
+  BUILD_KEYS.has(key) || (node.id !== null && ID_KEYS.has(key));
+const DELAY = /^\d{1,2}$/;
+const MAX_DELAY = 30;
+const WEB_LINK = /^https?:\/\/\S+$/i;
+// A Markdown link to a scene, `[words](#scene-id)`, not an image `![alt](#…)` and not an empty
+// `(#)`; code spans are blanked before the scan.
+const SCENE_LINK = /(?<!!)\[[^\]\n]*\]\(#([^\s)]+)\)/g;
 const HEADER_BOOLEANS = [
   "hidden",
   "uncounted",
@@ -134,6 +167,8 @@ const EMBED_FREE = new Set([
 ]);
 
 const stageOf = (code) => STAGES[code[2]];
+/** The element keys a directive takes besides its typed attributes, by whether it has an id. */
+const idKeysOf = (node) => (node.id === null ? new Set() : ID_KEYS);
 
 /** The contract in the lookup form the checks use, built once per contract object. */
 const prepared = new WeakMap();
@@ -154,6 +189,11 @@ function prepare(contract) {
     ),
     transitions: new Set(contract.motion?.transitions ?? []),
     animations: new Set(contract.motion?.animations ?? []),
+    exits: new Set(contract.motion?.exits ?? MOTION_DEFAULTS.exits),
+    speeds: new Set(
+      Object.keys(contract.motion?.speeds ?? MOTION_DEFAULTS.speeds),
+    ),
+    easings: new Set(contract.motion?.easings ?? MOTION_DEFAULTS.easings),
     accentTones: new Set(contract.tones?.accents ?? []),
     kinds: new Map((contract.kinds ?? []).map((k) => [k.id, k])),
     fixedZones: new Set(
@@ -184,6 +224,107 @@ function contrastRatio(a, b) {
 
 const pairIn = (rules, ink, on) =>
   (rules ?? []).some((rule) => rule.ink.includes(ink) && rule.on.includes(on));
+
+/** The kind of a top-level Markdown block, as the renderer marks it (`data-block`). */
+const BLOCK_PATTERNS = [
+  ["code", /^\s*(?:```|~~~)/],
+  ["heading", /^\s*#{1,6}\s/],
+  ["quote", /^\s*>/],
+  ["table", /^\s*\|/],
+  ["list", /^\s*(?:[-*+]|\d+[.)])\s/],
+];
+/** A list item's marker, a heading's hashes, a quote's mark: not the block's words. */
+const BLOCK_MARKS = /^\s*(?:[-*+]|\d+[.)]|#{1,6}|>)\s+/gm;
+const segmentText = (segments) =>
+  (Array.isArray(segments) ? segments : [])
+    .map((segment) => segment?.text ?? "")
+    .join("");
+
+/**
+ * The elements of a compiled slide as the pairing sees them (src/spec/story-pairing.mjs;
+ * identity contract §2, §4), read from the tree the way the stage reads the rendered slide
+ * (src/story-player/stage/scene-elements.ts): every node with an id, the title and subtitle by
+ * role, each top-level text block of a region by kind and text, every embed with its ref.
+ */
+function sceneDescriptors(slide) {
+  const out = [];
+  const add = (descriptor, inside) => {
+    const key = String(out.length);
+    out.push({
+      key,
+      ...descriptor,
+      ...(inside !== undefined ? { inside } : {}),
+    });
+    return key;
+  };
+  const walk = (nodes, top, inside) => {
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+      if (!node || typeof node !== "object") continue;
+      const id = typeof node.id === "string" && node.id ? { id: node.id } : {};
+      if (node.type === "markdown") {
+        if (!top) continue;
+        for (const chunk of String(node.text ?? "").split(/\n\s*\n/)) {
+          if (!chunk.trim()) continue;
+          const kind =
+            BLOCK_PATTERNS.find(([, pattern]) => pattern.test(chunk))?.[0] ??
+            "paragraph";
+          add(
+            { kind, text: plainText(chunk.replace(BLOCK_MARKS, "")) },
+            inside,
+          );
+        }
+      } else if (node.type === "heading") {
+        if (top || id.id)
+          add(
+            {
+              kind: "heading",
+              ...id,
+              ...(top ? { text: plainText(segmentText(node.segments)) } : {}),
+            },
+            inside,
+          );
+      } else if (node.type === "code") {
+        if (top)
+          add({ kind: "code", ...id, text: String(node.text ?? "") }, inside);
+      } else if (node.type === "embed") {
+        const ref = node.attributes?.ref;
+        add(
+          { kind: node.name, ...id, ...(ref ? { ref: String(ref) } : {}) },
+          inside,
+        );
+      } else {
+        const key = id.id
+          ? add(
+              {
+                kind: node.type === "primitive" ? node.name : node.type,
+                ...id,
+              },
+              inside,
+            )
+          : inside;
+        walk(node.children, false, key);
+      }
+    }
+  };
+  for (const region of slide?.regions ?? []) {
+    if (region.name === "title" || region.name === "subtitle") {
+      const text = (region.nodes ?? [])
+        .map((node) =>
+          node?.type === "heading"
+            ? segmentText(node.segments)
+            : String(node?.text ?? ""),
+        )
+        .join(" ");
+      const key = add({
+        role: region.name,
+        kind: "heading",
+        text: plainText(text),
+      });
+      walk(region.nodes, false, key);
+    } else walk(region.nodes, true, undefined);
+  }
+  return out;
+}
 
 /** Plain text of inline Markdown for budgets: marks, emphasis, code ticks and link targets go. */
 export function plainText(markdown) {
@@ -396,10 +537,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   };
 
   const references = [];
+  // Links from slide elements and words (linkElement): `{ slide, region, element, line, column,
+  // target: { scene } | { url } }`; scene targets are checked once the story is read.
+  const links = [];
+  // Exits on elements that never leave (L-009 warning), reported by the beat pass.
+  const idleExits = [];
   const slides = [];
   const treeSlides = [];
   const slideStates = [];
-  let previousIds = null;
   for (const slide of parsed.slides) {
     const compiled = compileSlide(slide);
     treeSlides.push(compiled.node);
@@ -772,6 +917,19 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           listItems: 0,
         };
       const html = /^\s*<[A-Za-z/!]/.test(source);
+      if (!html) {
+        // `[words](#scene)`: a go-to to a scene, checked with the element links.
+        const scan = source.replace(/`[^`\n]*`/g, (code) =>
+          " ".repeat(code.length),
+        );
+        for (const match of scan.matchAll(SCENE_LINK))
+          links.push({
+            ...at(match.index),
+            element: null,
+            target: { scene: match[1] },
+            words: true,
+          });
+      }
       if (!c)
         return {
           node: {
@@ -884,7 +1042,12 @@ export function compilePresentation(text, contract, resolver, options = {}) {
 
     function buildOf(node, at) {
       const build = {};
+      let exitKnown = false;
       for (const attribute of node.attributes) {
+        if (TIMING_KEYS.has(attribute.key) && node.id !== null) {
+          exitKnown = timingOf(attribute, at, build) || exitKnown;
+          continue;
+        }
         if (!BUILD_KEYS.has(attribute.key)) continue;
         if (attribute.key === "animate") {
           if (c && !c.animations.has(attribute.value))
@@ -908,7 +1071,84 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         else state.steps.push({ ...steps, key: attribute.key, at });
         build[attribute.key] = attribute.value;
       }
+      // An exit plays when the element leaves: only=, or a reveal= that closes. The warning
+      // waits for the beat pass, which runs once every slide is compiled.
+      if (exitKnown) {
+        const reveal =
+          build.reveal === undefined ? null : stepsOf(build.reveal);
+        const leaves =
+          build.only !== undefined ||
+          (build.reveal !== undefined &&
+            (reveal === null || reveal.last !== null));
+        if (!leaves) idleExits.push({ exit: build.exit, at });
+      }
       return build;
+    }
+
+    /**
+     * One timing key of a directive with an id (motion contract section 6) into `build`;
+     * true when it is an exit whose effect the design offers.
+     */
+    function timingOf(attribute, at, build) {
+      const { key, value } = attribute;
+      if (key === "delay") {
+        if (!DELAY.test(value) || Number(value) > MAX_DELAY)
+          report(
+            "L-009",
+            "error",
+            `delay="${value}" is not a whole number from 0 to ${MAX_DELAY}.`,
+            at,
+          );
+        else build.delay = Number(value);
+        return false;
+      }
+      const [list, label] =
+        key === "exit"
+          ? [c?.exits, "Exit effect"]
+          : key === "speed"
+            ? [c?.speeds, "Speed"]
+            : [c?.easings, "Easing"];
+      if (list && !list.has(value)) {
+        report(
+          "L-007",
+          "error",
+          `${label} ${value} is not in the template's list.`,
+          at,
+        );
+        return false;
+      }
+      build[key] = value;
+      return key === "exit";
+    }
+
+    /** A directive's `link=` (linkElement): a scene of this story or a web address. */
+    function linkOf(node, at) {
+      const attribute =
+        node.id === null ? null : node.attributes.find((a) => a.key === "link");
+      if (!attribute) return null;
+      const { value } = attribute;
+      let target = null;
+      if (value.startsWith("#") && PRESENTATION_ID.test(value.slice(1)))
+        target = { scene: value.slice(1) };
+      else if (WEB_LINK.test(value))
+        try {
+          const url = new URL(value);
+          if (url.protocol === "http:" || url.protocol === "https:")
+            target = { url: value };
+        } catch {
+          target = null;
+        }
+      if (!target) {
+        report(
+          "L-006",
+          "error",
+          `link="${value}" is neither a scene (#id) nor an http or https address.`,
+          at,
+        );
+        return null;
+      }
+      links.push({ ...at, target });
+      return target;
     }
 
     function compileDirective(node, ctx) {
@@ -927,11 +1167,12 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       }
       const classes = classesChecked(node.classes, at);
       const build = buildOf(node, at);
+      const link = linkOf(node, at);
       if (classes.includes(FRAGMENT) && !build.reveal && !build.only)
         state.fragmentElements++;
       for (const attribute of node.attributes)
         if (
-          !BUILD_KEYS.has(attribute.key) &&
+          !elementKey(node, attribute.key) &&
           attribute.key !== "ref" &&
           colourLiteralIn(attribute.value)
         )
@@ -941,6 +1182,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         ...(node.id !== null ? { id: node.id } : {}),
         ...(classes.length ? { classes } : {}),
         ...(Object.keys(build).length ? { build } : {}),
+        ...(link ? { link } : {}),
       };
       if (node.name === "box") return compileBox(node, ctx, at, base);
       if (TRANSPARENT.has(node.name) || node.name === "incremental") {
@@ -1093,6 +1335,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         node.attributes,
         at,
         what,
+        idKeysOf(node),
       );
       if (
         typeof attributes.tone === "string" &&
@@ -1236,7 +1479,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
             node.attributes,
             at,
             `primitive=${def.id}`,
-            own,
+            new Set([...own, ...idKeysOf(node)]),
           );
           if (
             typeof attributes.tone === "string" &&
@@ -1248,7 +1491,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         }
       } else if (c)
         for (const attribute of node.attributes)
-          if (!own.has(attribute.key) && !BUILD_KEYS.has(attribute.key))
+          if (!own.has(attribute.key) && !elementKey(node, attribute.key))
             report(
               "L-006",
               "error",
@@ -1272,7 +1515,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       const enums = EMBED_ATTRIBUTES[node.name];
       const attributes = {};
       for (const attribute of node.attributes) {
-        if (BUILD_KEYS.has(attribute.key)) continue;
+        if (elementKey(node, attribute.key)) continue;
         if (!EMBED_FREE.has(attribute.key)) {
           report(
             "L-006",
@@ -1377,20 +1620,6 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           where,
         );
     }
-    if (header["auto-animate"] === "true" && previousIds) {
-      const shared = state.elementIds.filter((value) =>
-        previousIds.includes(value),
-      );
-      if (!shared.length)
-        report(
-          "L-010",
-          "error",
-          "auto-animate needs an element id shared with the previous slide.",
-          where,
-        );
-    }
-    previousIds = state.elementIds;
-
     const title =
       slide.title && (!layout || defs.has("title"))
         ? slide.title.text.trim()
@@ -1448,9 +1677,77 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       typeof resolver?.resolveSection === "function"
         ? (link) => resolver.resolveSection(link)
         : undefined,
+    transitions: c ? [...c.transitions] : undefined,
   });
   for (const found of story.diagnostics)
     diagnostics.push(fromStoryDiagnostic(found, slideIds));
+  // L-010 (RS-32 element identity contract §7): an auto-animate slide whose every incoming
+  // scene (its predecessor on a route, or a connection's source) pairs no element with it by
+  // the four pairing rules only plays its ordinary transition. A slide nothing leads into is
+  // not checked.
+  if (story.story) {
+    const nodeOf = new Map(
+      treeSlides.filter((node) => node.id).map((node) => [node.id, node]),
+    );
+    const incoming = new Map();
+    const lead = (from, to) => {
+      if (!from || !to || from === to) return;
+      if (!incoming.has(to)) incoming.set(to, new Set());
+      incoming.get(to).add(from);
+    };
+    for (const stops of Object.values(effectiveStops(story.story)))
+      stops.forEach((stop, index) => index && lead(stops[index - 1], stop));
+    for (const connection of story.story.connections ?? [])
+      lead(connection.from, connection.to);
+    const described = new Map();
+    const descriptorsOf = (id) => {
+      if (!described.has(id))
+        described.set(id, sceneDescriptors(nodeOf.get(id)));
+      return described.get(id);
+    };
+    slides.forEach((entry, index) => {
+      if (treeSlides[index]["auto-animate"] !== true || !entry.id) return;
+      const from = [...(incoming.get(entry.id) ?? [])];
+      if (!from.length) return;
+      const to = descriptorsOf(entry.id);
+      const paired = from.some(
+        (id) =>
+          nodeOf.has(id) && pairDescriptors(descriptorsOf(id), to).pairs.length,
+      );
+      if (!paired)
+        diagnostics.push({
+          code: "L-010",
+          severity: "warn",
+          stage: stageOf("L-010"),
+          slide: entry.id,
+          region: null,
+          element: null,
+          range: entry.line ? { line: entry.line, column: 1 } : null,
+          message: `auto-animate pairs no element with a scene that leads into it (${from.join(", ")}); it plays the ordinary transition.`,
+          repair:
+            "Give an element the id it has on the scene before, keep the title or the same text, or turn auto-animate off.",
+        });
+    });
+  }
+  // A link to a scene (linkElement, or `[words](#scene)`) is a go-to: like a connection's end
+  // it names a scene of this story (L-402).
+  const sceneIds = new Set([
+    ...slideIds,
+    ...(story.story?.scenes ?? []).map((scene) => scene.id).filter(Boolean),
+  ]);
+  for (const link of links)
+    if (link.target.scene !== undefined && !sceneIds.has(link.target.scene))
+      diagnostics.push({
+        code: "L-402",
+        severity: "error",
+        stage: stageOf("L-402"),
+        slide: link.slide ?? null,
+        region: link.region ?? null,
+        element: link.element ?? null,
+        range: link.line ? { line: link.line, column: link.column ?? 1 } : null,
+        message: `Link to #${link.target.scene}: the story has no scene ${link.target.scene}.`,
+        repair: "Link to an existing scene by its id, or remove the link.",
+      });
   // DG-294: the section instance tree (inputs, nesting, cycles, completion against a sequence)
   // needs the linked sources' text, so it runs only when the resolver can load them. A required
   // input left empty (L-502) marks the instance incomplete: like L-301 it only warns on a save,
@@ -1622,6 +1919,13 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       entry.beats = lastBeat + 1;
       treeSlides[index].beats = lastBeat + 1;
     });
+    for (const { exit, at } of idleExits)
+      report(
+        "L-009",
+        "warn",
+        `exit=${exit} has no effect: the element never leaves (give it only= or a closed reveal=).`,
+        at,
+      );
 
     // DG-224 (P16, concept section 7): a story embed with mode=expand is expanded by the
     // compiler; the source keeps one directive. The authored slide stays as written (the
@@ -1759,6 +2063,13 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     },
     slides,
     story: story.story,
+    links: links.map(({ slide, element, line, target, words }) => ({
+      slide,
+      element: element ?? null,
+      line,
+      target,
+      ...(words ? { words: true } : {}),
+    })),
     diagnostics,
     sectionDiagnostics,
     references: references.map(({ ref, directive, slide, line }) => ({

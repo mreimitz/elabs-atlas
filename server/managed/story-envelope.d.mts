@@ -59,6 +59,8 @@ export interface StoryScene {
   hidden: boolean;
   /** True for `video` until RS-26 study 7 settles its source model. */
   provisional: boolean;
+  /** A native scene's `transition:` (RS-32 motion contract section 2), present only when written. */
+  transition?: string;
   entry: StorySceneEntry;
   beats: StoryBeat[];
 }
@@ -116,6 +118,8 @@ export interface StoryConnection {
   label: string | null;
   /** Minutes. */
   estimate: number | null;
+  /** The transition played along it (RS-32 motion contract section 2), present only when written. */
+  transition?: string;
   line: number | null;
 }
 
@@ -201,5 +205,14 @@ export function storySlides(slides?: readonly StorySlideInput[]): StorySlide[];
 export function compileStory(
   text: string,
   slides?: readonly StorySlideInput[],
-  options?: { resolveSection?: ResolveSection },
+  options?: {
+    resolveSection?: ResolveSection;
+    /** The design's transition names: a scene's or connection's `transition:` outside them is L-007. */
+    transitions?: readonly string[];
+  },
 ): StoryCompilation;
+/**
+ * The stops each route visits (RS-32 motion contract section 7): its `stops` less the slides
+ * whose retired `hidden=true` keeps them off every route (L-413), by route id.
+ */
+export function effectiveStops(story: Story | null): Record<string, string[]>;

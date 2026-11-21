@@ -241,6 +241,8 @@ test("in Markdown the sanitizer keeps code spans and escapes a lone <", () => {
   assert.equal(result.html, "Use `<div style=x>` and 1 &lt; 2");
 });
 
+/** The one module outside server/managed/ the compiler may import. */
+const PAIRING = "../../src/spec/story-pairing.mjs";
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -256,7 +258,10 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     ].map((m) => m[1]);
     for (const specifier of imports)
       assert.ok(
-        specifier === "yaml" || /^\.\/story-[a-z]+\.mjs$/.test(specifier),
+        specifier === "yaml" ||
+          /^\.\/story-[a-z]+\.mjs$/.test(specifier) ||
+          // DG-366: the one pairing function the compiler (L-010) shares with the player's stage.
+          specifier === PAIRING,
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -265,4 +270,17 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
       name,
     );
   }
+  // The shared pairing module imports nothing at all, so the bundle stays free of Node APIs.
+  const pairing = await readFile(
+    fileURLToPath(
+      new URL(PAIRING, new URL("../../server/managed/", import.meta.url)),
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(pairing, /^\s*import\s/m, "story-pairing.mjs imports");
+  assert.doesNotMatch(
+    pairing,
+    /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+    "story-pairing.mjs",
+  );
 });

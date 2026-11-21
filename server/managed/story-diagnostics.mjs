@@ -95,6 +95,13 @@ export const STORY_CODES = Object.freeze({
     repair:
       "Remove the position, or name a scene, section or section instance of this story.",
   }),
+  // RS-32 motion contract section 7: the Validation fix is setSceneVisibility with route "*"
+  // and state "off", which removes the stops and the flag.
+  "L-413": Object.freeze({
+    severity: "warn",
+    summary: "hidden=true in a story with routes.",
+    repair: "Take the slide off the routes and remove hidden.",
+  }),
 });
 
 const AT_KEYS = ["sceneId", "connectionId", "routeId", "sectionId"];
@@ -325,19 +332,24 @@ export function checkStoryGraph(model, { resolveSection } = {}) {
     list.push(c.to);
     outgoing.set(c.from, list);
   }
-  for (const { value: r } of model.routes) r.stops.forEach(reach);
+  // A retired hidden slide (L-413) is off every route, so its stops reach nothing.
+  for (const { value: r } of model.routes)
+    for (const stop of r.stops)
+      if (model.retiredHidden?.has(stop) !== true) reach(stop);
   while (queue.length) {
     const id = queue.shift();
     for (const to of members.get(id) ?? []) reach(to);
     for (const to of outgoing.get(id) ?? []) reach(to);
   }
-  // A hidden slide of an envelope written over a slides-only story (`hiddenAreBackup`, the
-  // envelope has the route rt-default) is a backup slide by design, as it was before the
-  // envelope existed: no L-405 for it. Every other scene keeps the rule.
-  const backup = (s) =>
-    model.hiddenAreBackup === true && s.type === "slide" && s.hidden === true;
+  // In every envelope with routes, rt-default among them, a hidden slide raises L-413 instead of
+  // L-405 (RS-32 motion contract section 7): it is off every route by that flag, which L-413
+  // asks to replace. Every other scene keeps the rule.
+  const retired = (s) =>
+    s.type === "slide" &&
+    s.hidden === true &&
+    model.retiredHidden?.has(s.id) === true;
   for (const { value: s, at } of model.scenes)
-    if ((!s.id || !reached.has(s.id)) && !backup(s))
+    if ((!s.id || !reached.has(s.id)) && !retired(s))
       report(
         "L-405",
         `Scene ${s.id ?? `on line ${at.line}`} is on no route and no connection from a route leads to it.`,

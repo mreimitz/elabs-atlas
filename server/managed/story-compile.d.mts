@@ -113,6 +113,12 @@ export interface PresentationCompilation {
    * `diagnostics` holds; empty without a resolver `loadStory`.
    */
   sectionDiagnostics: PresentationDiagnostic[];
+  /**
+   * RS-32 (linkElement): every link on a slide, an element's `link=` (`element` its id) or a
+   * Markdown `[words](#scene)` (`words: true`, `element` null). A scene target the story does
+   * not have is also an L-402 diagnostic.
+   */
+  links: PresentationLink[];
   references: {
     ref: string;
     directive: string;
@@ -120,6 +126,24 @@ export interface PresentationCompilation {
     line: number;
   }[];
 }
+
+export interface PresentationLink {
+  slide: string | null;
+  element: string | null;
+  line: number;
+  target: { scene: string } | { url: string };
+  words?: true;
+}
+
+/** RS-32 motion contract section 1: a design's motion block without these keys means these. */
+export const MOTION_DEFAULTS: Readonly<{
+  exits: readonly string[];
+  speeds: Readonly<{ fast: number; base: number; slow: number }>;
+  easings: readonly MotionEasing[];
+}>;
+export type MotionEasing = "standard" | "enter" | "exit";
+export const MOTION_EASINGS: readonly MotionEasing[];
+export const MOTION_SPEEDS: readonly ("fast" | "base" | "slow")[];
 
 export function plainText(markdown: string): string;
 export function presentationReferences(text: string): {

@@ -18,9 +18,13 @@
  *   both in use and asked for one).
  * - `storyFrontMatter(text)` the front matter as a positioned YAML document, or null.
  * - `storySlides(slides)` the slide list in the one shape this module reads.
- * - `compileStory(text, slides, { resolveSection })` `{ story, diagnostics }`: `story` the
- *   structure (story-envelope.d.mts) or null when the envelope cannot be read; `diagnostics`
- *   the `story` stage (story-diagnostics.mjs) plus the envelope's shape problems as `L-001`.
+ * - `compileStory(text, slides, { resolveSection, transitions })` `{ story, diagnostics }`:
+ *   `story` the structure (story-envelope.d.mts) or null when the envelope cannot be read;
+ *   `diagnostics` the `story` stage (story-diagnostics.mjs) plus the envelope's shape problems
+ *   as `L-001`. `transitions` the design's transition names (RS-32 motion contract section 2):
+ *   a native scene's or a connection's `transition:` outside them is `L-007`.
+ * - `effectiveStops(story)` each route's stops less the slides a retired `hidden=true` keeps
+ *   off every route (RS-32 motion contract section 7, L-413), by route id.
  *
  * Identity. Every scene, beat, section, section instance, connection and route has an `id` in
  * the source, written by the author or by the save pass; the compiler never makes one up, so a
@@ -37,7 +41,8 @@
  * route `DEFAULT_ROUTE_ID` lists the visible ones (not `hidden=true`) in source order and is the
  * default, and it has no sections, connections or beats beyond the slides' own beats. A
  * hidden slide is a scene off that route; the story stage does not run here, so it raises no
- * L-405. Nothing is written back.
+ * L-405. Nothing is written back. In an envelope with routes (`rt-default` included),
+ * `hidden=true` is retired (L-413): the slide is off every route, whatever the routes list.
  */
 import {
   LineCounter,
@@ -72,7 +77,17 @@ export const DEFAULT_ROUTE_ID = "rt-default";
 export const STORY_COMPLETION_EXIT = "done";
 
 const STORY_KEYS = ["scenes", "sections", "connections", "routes", "layout"];
-const SCENE_KEYS = ["id", "type", "title", "explanation", "notes", "fallback"];
+// RS-32 motion contract section 2: a native scene's entry and a connection may name the
+// transition that plays into the scene or along the connection.
+const SCENE_KEYS = [
+  "id",
+  "type",
+  "title",
+  "transition",
+  "explanation",
+  "notes",
+  "fallback",
+];
 // The entry state of each scene type: the keys a scene of that type takes besides SCENE_KEYS.
 const ENTRY_KEYS = {
   diagram: ["ref", "lens", "beats"],
@@ -120,6 +135,7 @@ const CONNECTION_KEYS = [
   "meaning",
   "label",
   "estimate",
+  "transition",
 ];
 const ROUTE_KEYS = ["id", "title", "audience", "default", "stops", "optional"];
 const POSITION_KEYS = ["x", "y"];
@@ -241,7 +257,11 @@ function slidesOnly(slides) {
   };
 }
 
-export function compileStory(text, slides = [], { resolveSection } = {}) {
+export function compileStory(
+  text,
+  slides = [],
+  { resolveSection, transitions } = {},
+) {
   const slideList = storySlides(slides);
   const front = storyFrontMatter(text);
   if (!front) return { story: slidesOnly(slideList), diagnostics: [] };
@@ -299,6 +319,21 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
     }
   };
   unknownKeys(envelope, STORY_KEYS, "Story", {});
+  // A scene's or a connection's `transition:`, a name of the design's list (L-007, as the slide
+  // compiler checks a slide header's) when the caller passes the list.
+  const offered = Array.isArray(transitions) ? new Set(transitions) : null;
+  const transitionOf = (map, what, at) => {
+    const value = text_(map, "transition", what);
+    if (value === null) return {};
+    if (offered && !offered.has(value)) {
+      report("L-007", `Transition ${value} is not in the template's list.`, {
+        line: lineAt(pairOf(map, "transition").value),
+        ...at,
+      });
+      return {};
+    }
+    return { transition: value };
+  };
 
   // Every id of the story, one namespace: slides first, then envelope elements as read.
   const nodes = new Map();
@@ -527,6 +562,7 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
         fallback,
         hidden: false,
         provisional: type === "video",
+        ...transitionOf(item, what, { sceneId: id }),
         entry,
         beats,
       },
@@ -820,6 +856,7 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
         meaning: STORY_MEANINGS.includes(meaning) ? meaning : null,
         label: text_(item, "label", what),
         estimate,
+        ...transitionOf(item, what, { connectionId: id }),
         line,
       },
       at,
@@ -931,6 +968,24 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
       }
   }
 
+  // RS-32 motion contract section 7: in every envelope with routes, `rt-default` among them
+  // (the route a slides-only story's first structure edit writes), `hidden` is retired; such a
+  // slide is off every route (`effectiveStops`) and raises L-413 instead of L-405.
+  const retiredHidden = new Set(
+    retiresHidden(routes.map(({ value }) => value))
+      ? scenes
+          .map(({ value }) => value)
+          .filter((s) => s.type === "slide" && s.hidden && s.id)
+          .map((s) => s.id)
+      : [],
+  );
+  for (const { value } of scenes)
+    if (retiredHidden.has(value.id))
+      report(
+        "L-413",
+        "hidden is retired in a story with routes; the slide is off a route when no route lists it.",
+        { line: value.line, sceneId: value.id },
+      );
   diagnostics.push(
     ...checkStoryGraph(
       {
@@ -941,11 +996,7 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
         routes,
         storyLine,
         routesLine: routesPair ? lineAt(routesPair.key) : null,
-        // An envelope with the route a slides-only story's first structure edit writes
-        // (DEFAULT_ROUTE_ID) keeps that story's hidden slides as backup slides: no L-405.
-        hiddenAreBackup: routes.some(
-          ({ value }) => value.id === DEFAULT_ROUTE_ID,
-        ),
+        retiredHidden,
       },
       { resolveSection },
     ),
@@ -965,6 +1016,35 @@ export function compileStory(text, slides = [], { resolveSection } = {}) {
     },
     diagnostics,
   };
+}
+
+/**
+ * Whether a story's `hidden` flags are retired: its envelope has routes, `rt-default` among them
+ * or not (lead decision, RS-32 review round 1; there `hidden` already kept the slide off every
+ * route, so only the L-413 warning is new). A story without an envelope keeps `hidden`.
+ */
+function retiresHidden(routes) {
+  return routes.length > 0;
+}
+
+/**
+ * The stops each route visits (RS-32 motion contract section 7): its `stops` as written, less
+ * the slides whose retired `hidden=true` keeps them off every route (L-413). `{ [route id]:
+ * string[] }`; a slides-only story's route already leaves its hidden slides out.
+ */
+export function effectiveStops(story) {
+  const out = {};
+  if (!story) return out;
+  const off = new Set(
+    story.envelope && retiresHidden(story.routes)
+      ? story.scenes
+          .filter((scene) => scene.type === "slide" && scene.hidden)
+          .map((scene) => scene.id)
+      : [],
+  );
+  for (const route of story.routes)
+    if (route.id) out[route.id] = route.stops.filter((stop) => !off.has(stop));
+  return out;
 }
 
 function keyOf(pair) {

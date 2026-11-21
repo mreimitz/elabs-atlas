@@ -161,6 +161,7 @@ Every scene takes these keys:
 | `id`          | id   | The scene's identity (section 3).                                                   |
 | `type`        | enum | `slide`, `diagram`, `illustration`, `document-excerpt`, `image`, `demo` or `video`. |
 | `title`       | text | The scene's title.                                                                  |
+| `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).       |
 | `explanation` | text | The reader explanation, shown beside the scene when it is read.                     |
 | `notes`       | text | Presenter notes.                                                                    |
 | `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.         |
@@ -210,7 +211,9 @@ shared section's exit map only when the caller can read the source section.
 ## 6. Connections
 
 A connection is `id`, `from` and `to` (ids of scenes, sections or instances of this story),
-`meaning`, `label` and an optional `estimate` (minutes, above 0). Instead of `to` a connection
+`meaning`, `label`, an optional `estimate` (minutes, above 0) and an optional `transition` (the
+transition played along it, a name of the design's list, L-007 otherwise; it wins over the scene
+entered, RS-32 motion contract section 2). Instead of `to` a connection
 may end in `exit: <name>`, an exit of an owned section that holds `from` among its scenes or
 details (L-407 otherwise); the instance that links the section decides where that exit leads.
 A connection takes `to` or `exit`, never both. Meanings:
@@ -266,10 +269,14 @@ source for this. The pilot deck is such a story: 15 slides, 9 of them visible, s
 
 When a structure edit in the studio or through the story operations needs an envelope (a
 non-slide scene, a connection, a section, a second route, a layout position), it first writes
-this route into the source as an explicit route `rt-default` with `default: true`. A hidden
-slide stays a backup slide by design after that: in an envelope that has the route `rt-default`,
-a hidden slide raises no L-405. Every other scene keeps the rule, and a hidden slide in an
-envelope without a route `rt-default` is L-405 as before.
+this route into the source as an explicit route `rt-default` with `default: true`. In every
+envelope with routes, `rt-default` among them, `hidden` is retired (RS-32 motion contract
+section 7): a hidden slide is off every route, even one that lists it, and raises the warning
+L-413 instead of L-405; its fix takes the slide off the routes and removes the flag. A story
+without an envelope keeps `hidden` without a diagnostic. The compiled `route.stops` stays as
+written, unfiltered (the story operations rewrite the source from it); every consumer that
+plays, counts or navigates a route reads `effectiveStops(story)` (story-envelope.mjs), the
+stops less the retired hidden slides.
 
 <!-- prettier-ignore -->
 ```markdown
@@ -317,20 +324,21 @@ compile and gives each diagnostic its own shape: `line` becomes `range` (`{ line
 scene that is a slide becomes `slide`, any other element named becomes `element` (a scene, else the
 section, connection or route), and `repair` is kept. A save or create stores a `warn` as a warning.
 
-| Code  | Severity | Rule                                                                                                                                  |
-| ----- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| L-401 | error    | An id is malformed (a `/` included) or used twice (slide ids included).                                                               |
-| L-402 | error    | A connection end, a section member or detail, a section exit target or a slide scene entry names a scene the story does not have.     |
-| L-403 | error    | More than one `continue` leaves one scene.                                                                                            |
-| L-404 | error    | The `continue` connections form a cycle (reported once per cycle).                                                                    |
-| L-405 | warn     | No route reaches a scene, through stops, section members, exits and connections (a hidden slide is exempt with a route `rt-default`). |
-| L-406 | error    | A route stop is not a scene, section or instance of the story.                                                                        |
-| L-407 | error    | An exit its section does not declare: a shared section maps it (checked when the source can be read), or a connection ends in it.     |
-| L-408 | error    | No route is the default, or more than one is.                                                                                         |
-| L-409 | error    | A demo scene has no static fallback.                                                                                                  |
-| L-410 | error    | A scene's type is missing or not in the registry.                                                                                     |
-| L-411 | error    | An id in a route's `optional` is not one of that route's stops.                                                                       |
-| L-412 | warn     | A `layout` position names an id that is not a scene, section or instance of the story.                                                |
+| Code  | Severity | Rule                                                                                                                                                                                                             |
+| ----- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L-401 | error    | An id is malformed (a `/` included) or used twice (slide ids included).                                                                                                                                          |
+| L-402 | error    | A connection end, a section member or detail, a section exit target, a slide scene entry or a slide's link (`link="#id"`, `[words](#id)`, reported by the slide compiler) names a scene the story does not have. |
+| L-403 | error    | More than one `continue` leaves one scene.                                                                                                                                                                       |
+| L-404 | error    | The `continue` connections form a cycle (reported once per cycle).                                                                                                                                               |
+| L-405 | warn     | No route reaches a scene, through stops, section members, exits and connections (a slide whose `hidden` is retired raises L-413).                                                                                |
+| L-406 | error    | A route stop is not a scene, section or instance of the story.                                                                                                                                                   |
+| L-407 | error    | An exit its section does not declare: a shared section maps it (checked when the source can be read), or a connection ends in it.                                                                                |
+| L-408 | error    | No route is the default, or more than one is.                                                                                                                                                                    |
+| L-409 | error    | A demo scene has no static fallback.                                                                                                                                                                             |
+| L-410 | error    | A scene's type is missing or not in the registry.                                                                                                                                                                |
+| L-411 | error    | An id in a route's `optional` is not one of that route's stops.                                                                                                                                                  |
+| L-412 | warn     | A `layout` position names an id that is not a scene, section or instance of the story.                                                                                                                           |
+| L-413 | warn     | A slide has `hidden=true` in a story whose envelope has routes; it is off every route.                                                                                                                           |
 
 A malformed envelope (not a map, an unknown key, a missing or ill-typed value, an alias) is an
 `L-001` error in the `structure` stage and, when the envelope as a whole cannot be read, the

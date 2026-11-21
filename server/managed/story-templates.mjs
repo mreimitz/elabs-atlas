@@ -224,6 +224,10 @@ const REASON_SUBJECTS = Object.freeze([
   [/^\/icons(\/|$)/, "the icons"],
   [/^\/motion\/animations(\/|$)/, "an animation"],
   [/^\/motion\/transitions(\/|$)/, "a transition"],
+  [/^\/motion\/exits(\/|$)/, "an exit effect"],
+  [/^\/motion\/speeds(\/|$)/, "a motion speed"],
+  [/^\/motion\/easings(\/|$)/, "an easing"],
+  [/^\/motion\/meaning(\/|$)/, "the transition for a navigation meaning"],
   [/^\/tones(\/|$)/, "an accent tone"],
   [/^\/vocabulary(\/|$)/, "the class vocabulary"],
   [/^\/template$/, "the template name"],
@@ -501,7 +505,7 @@ const MIGRATION_SENTENCES = Object.freeze({
   "L-006":
     "A slide uses a surface, artwork, attribute or block the template no longer offers.",
   "L-007":
-    "A transition or animation this story uses is no longer in the template.",
+    "A transition, animation, exit effect, speed or easing this story uses is no longer in the template.",
   "L-008": "A region holds more boxes or items than the template now allows.",
   "L-102": "A class this story uses is no longer in the template.",
   "L-105": "An icon this story uses is no longer in the template's icon sets.",

@@ -394,12 +394,55 @@ export default {
       },
     },
     motion: {
+      description:
+        "The motion vocabulary stories choose from by name (RS-32 motion contract section 1). The engine owns every curve and keyframe; a design writes only names and the three speeds. Omitted: exits [disappear], speeds 200, 400 and 700 ms, all three easings, no meaning map.",
       type: "object",
       additionalProperties: false,
       required: ["transitions", "animations"],
       properties: {
-        transitions: { $ref: "#/$defs/names" },
-        animations: { $ref: "#/$defs/names" },
+        transitions: {
+          description: "The scene transitions a story may name.",
+          $ref: "#/$defs/names",
+        },
+        animations: {
+          description: "The enter effects of a build.",
+          $ref: "#/$defs/names",
+        },
+        exits: {
+          description: "The exit effects of a build (`exit=`).",
+          $ref: "#/$defs/names",
+        },
+        speeds: {
+          description:
+            "The duration of each speed name in ms: what `speed=` names, and `base` for a scene transition.",
+          type: "object",
+          additionalProperties: false,
+          required: ["fast", "base", "slow"],
+          properties: {
+            fast: { $ref: "#/$defs/speed" },
+            base: { $ref: "#/$defs/speed" },
+            slow: { $ref: "#/$defs/speed" },
+          },
+        },
+        easings: {
+          description: "The easings a story may name (`easing=`).",
+          type: "array",
+          minItems: 1,
+          maxItems: 3,
+          uniqueItems: true,
+          items: { enum: ["standard", "enter", "exit"] },
+        },
+        meaning: {
+          description:
+            "A transition of the list per navigation meaning, used when no connection, scene or story names one.",
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            continue: { $ref: "#/$defs/name" },
+            explore: { $ref: "#/$defs/name" },
+            goto: { $ref: "#/$defs/name" },
+          },
+        },
       },
     },
     tones: {
@@ -520,6 +563,7 @@ export default {
       items: { $ref: "#/$defs/name" },
     },
     text: { type: "string", maxLength: 500 },
+    speed: { type: "integer", minimum: 100, maximum: 1200 },
     hex: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
     weight: { type: "integer", minimum: 100, maximum: 900 },
     step: { type: "string", pattern: "^[1-9][0-9]?$" },

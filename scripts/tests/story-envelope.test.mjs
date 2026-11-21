@@ -57,6 +57,7 @@ test("each story code has one lint fixture that reports that code alone, with it
     "L-410",
     "L-411",
     "L-412",
+    "L-413",
   ]);
   assert.deepEqual(
     lint.map((f) => f.name.slice("lint/".length, "lint/".length + 5)),
@@ -202,7 +203,8 @@ test("a hidden slide of a slides-only story is a scene off the route and raises 
     ],
   );
   assert.deepEqual(story.routes[0].stops, ["s-a", "s-c"]);
-  // In an authored envelope a hidden slide no route or connection reaches is L-405 as usual.
+  // In an authored envelope with routes `hidden` is retired (RS-32 motion contract section 7):
+  // the hidden slide raises L-413, which replaces the L-405 it raised before.
   const authored = text.replace(
     "template: t\n",
     "template: t\nstory:\n  routes:\n    - { id: rt-a, title: A, default: true, stops: [s-a, s-c] }\n",
@@ -211,11 +213,11 @@ test("a hidden slide of a slides-only story is a scene off the route and raises 
     compileStory(authored, parsePresentation(authored).slides).diagnostics.map(
       (d) => [d.code, d.severity, d.sceneId],
     ),
-    [["L-405", "warn", "s-b"]],
+    [["L-413", "warn", "s-b"]],
   );
 });
 
-test("an envelope written over a slides-only story keeps its hidden slides as backup slides: no L-405 for them", () => {
+test("an envelope written over a slides-only story keeps its hidden slides off every route: L-413, no L-405 for them", () => {
   const text = [
     "---",
     "kind: k",
@@ -248,8 +250,13 @@ test("an envelope written over a slides-only story keeps its hidden slides as ba
     compileStory(source, parsePresentation(source).slides).diagnostics.map(
       (d) => [d.code, d.sceneId],
     );
-  // The hidden slide s-b raises nothing; a non-slide scene off every route still does.
-  assert.deepEqual(codes(text), [["L-405", "sc-orphan"]]);
+  // The hidden slide s-b stays off every route; with routes in the envelope, rt-default among
+  // them, its flag is retired (lead decision, RS-32 review round 1): L-413, not L-405. A
+  // non-slide scene off every route still raises L-405.
+  assert.deepEqual(codes(text), [
+    ["L-405", "sc-orphan"],
+    ["L-413", "s-b"],
+  ]);
   // Unhidden, s-b is an ordinary scene off the route again.
   assert.deepEqual(codes(text.replace(" hidden=true", "")), [
     ["L-405", "sc-orphan"],

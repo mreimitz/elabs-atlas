@@ -31,7 +31,7 @@ import {
   validateWaitingScreen,
   waitingScreenDocument,
 } from "./story-waiting.mjs";
-import { compilePresentation } from "./story-compile.mjs";
+import { MOTION_DEFAULTS, compilePresentation } from "./story-compile.mjs";
 import schema from "./story-template-schema.mjs";
 import {
   createSchemaCheck,
@@ -285,7 +285,32 @@ function referenceProblems(manifest) {
         });
     }
   }
+  // RS-32 motion contract section 1: a meaning plays one of the design's own transitions.
+  const transitions = new Set(manifest.motion.transitions);
+  for (const [meaning, transition] of Object.entries(
+    manifest.motion.meaning ?? {},
+  ))
+    if (!transitions.has(transition))
+      fail(
+        pointer("/motion/meaning", meaning),
+        `Meaning ${meaning}: transition ${transition} is not in motion.transitions.`,
+      );
   return out;
+}
+
+/**
+ * The motion block of the compiler contract: the manifest's, with the section 1 defaults for
+ * the keys it leaves out, so `story_contract` always answers all six.
+ */
+function motionOf(motion) {
+  return {
+    transitions: [...motion.transitions],
+    animations: [...motion.animations],
+    exits: [...(motion.exits ?? MOTION_DEFAULTS.exits)],
+    speeds: { ...(motion.speeds ?? MOTION_DEFAULTS.speeds) },
+    easings: [...(motion.easings ?? MOTION_DEFAULTS.easings)],
+    meaning: { ...(motion.meaning ?? {}) },
+  };
 }
 
 /** The diagnostics of a parsed manifest; an empty list means valid. */
@@ -516,7 +541,7 @@ export function contractFromManifest(manifest, { icons = {} } = {}) {
     ...(manifest.waitingScreen
       ? { waitingScreen: clone(manifest.waitingScreen) }
       : {}),
-    motion: clone(manifest.motion),
+    motion: motionOf(manifest.motion),
     tones: clone(manifest.tones),
     kinds: Object.entries(manifest.kinds).map(([id, kind]) => ({
       id,
@@ -994,6 +1019,35 @@ export function requiredBump(previous, next) {
     "/motion/animations",
     "Animation",
   );
+  // The section 1 keys compare by their effective value: writing out a default changes nothing.
+  const motionBefore = motionOf(previous.motion);
+  const motionAfter = motionOf(next.motion);
+  diffList(
+    motionBefore.exits,
+    motionAfter.exits,
+    "/motion/exits",
+    "Exit effect",
+  );
+  diffList(
+    motionBefore.easings,
+    motionAfter.easings,
+    "/motion/easings",
+    "Easing",
+  );
+  for (const name of Object.keys(MOTION_DEFAULTS.speeds))
+    changed(
+      motionBefore.speeds[name],
+      motionAfter.speeds[name],
+      `/motion/speeds/${name}`,
+      `Speed ${name} changed from ${motionBefore.speeds[name]} to ${motionAfter.speeds[name]} ms.`,
+    );
+  for (const meaning of ["continue", "explore", "goto"])
+    changed(
+      motionBefore.meaning[meaning],
+      motionAfter.meaning[meaning],
+      `/motion/meaning/${meaning}`,
+      `The transition for ${meaning} changed from ${motionBefore.meaning[meaning] ?? "none"} to ${motionAfter.meaning[meaning] ?? "none"}.`,
+    );
   diffList(
     previous.tones.accents,
     next.tones.accents,

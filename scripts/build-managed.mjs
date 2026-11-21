@@ -202,6 +202,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/illustration/authoring/*.mjs",
   "src/illustration/kit/*.mjs",
   "src/spec/story-reachability.mjs",
+  // DG-366: the element pairing server/managed/story-compile.mjs (L-010) shares with the stage.
+  "src/spec/story-pairing.mjs",
   // DG-321: the version grammar server/managed/story-template.mjs shares with src/spec.
   "src/spec/semver.mjs",
   // DG-320: the base theme's token table and extension defaults (theme validation): the
@@ -884,6 +886,8 @@ async function refuseBackupImports(source, file) {
  */
 export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/story-reachability.mjs",
+  // DG-366: the element pairing rules (imports nothing).
+  "src/spec/story-pairing.mjs",
   // DG-321: the version grammar (imports nothing).
   "src/spec/semver.mjs",
   // DG-320: pure data the theme schema reads (base-theme-data.mjs is staged as the active
@@ -1160,6 +1164,8 @@ export function opsImportAllowed(file) {
       // DG-321 D2: theme resolution, which approvals in the import CLI reach.
       "src/spec/theme-resolution.mjs",
       "src/spec/theme-css.mjs",
+      // DG-366: the element pairing the story compiler (L-010) reaches.
+      "src/spec/story-pairing.mjs",
     ].includes(file)
   );
 }

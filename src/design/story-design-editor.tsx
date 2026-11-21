@@ -79,7 +79,12 @@ import {
   setStageBackground,
   setStageTransition,
 } from "../spec/story-stage-edit.mjs";
-import { StoryPresentationSettings } from "./story-presentation-settings";
+import {
+  StoryPresentationSettings,
+  type PresentationMotion,
+} from "./story-presentation-settings";
+import type { NavMeaning } from "../story-player/stage/transition-resolve";
+import { meaningSplice } from "./transition-model";
 import { DesignWaitingScreen } from "./story-waiting-screen";
 import {
   setWaitingScreen,
@@ -1492,6 +1497,24 @@ export function StoryDesignEditor({
     );
   };
 
+  /** The design's `motion` block from the draft's text; none in the prototype (every name offered). */
+  const motion = useMemo<PresentationMotion | undefined>(() => {
+    const block = facts ? valueAt(facts.plain, ["motion"]) : undefined;
+    return block && typeof block === "object"
+      ? (block as PresentationMotion)
+      : facts
+        ? {}
+        : undefined;
+  }, [facts]);
+
+  /** DG-367: the transition the design plays for one kind of step (`motion.meaning.<step>`). */
+  const changeMeaning = (meaning: NavMeaning, next: StageTransition | null) => {
+    if (!writable || !draftSource) return;
+    writeText(null, ["motion", "meaning", meaning], (text, now) =>
+      meaningSplice(text, now.plain, meaning, next),
+    );
+  };
+
   const changeStageTransition = (transition: StageTransition) => {
     if (!writable) return;
     if (!draftSource) {
@@ -2430,6 +2453,8 @@ export function StoryDesignEditor({
             notice={spliceNote}
             onBackground={changeStageBackground}
             onTransition={changeStageTransition}
+            motion={motion}
+            onMeaning={draftSource ? changeMeaning : undefined}
             preview={
               model.layouts[0] ? (
                 <PreviewSlide

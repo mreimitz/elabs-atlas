@@ -11,7 +11,6 @@ import { useId, type ReactNode } from "react";
 import { designSrc } from "../../server/managed/design-files.mjs";
 import {
   STAGE_ROLES,
-  STAGE_TRANSITIONS,
   storyStage,
   storyStageStyle,
   type StageBackground,
@@ -20,13 +19,24 @@ import {
 } from "../spec/story-stage.mjs";
 import type { StoryDesignModel } from "./design-model";
 import { humanize } from "./design-source";
+import { TransitionPicker } from "./transition-picker";
+import {
+  inheritedTransition,
+  MEANING_NAMES,
+  offeredTransitions,
+} from "./transition-model";
+import {
+  NAV_MEANINGS,
+  type NavMeaning,
+} from "../story-player/stage/transition-resolve";
 
-const TRANSITIONS: Record<StageTransition, string> = {
-  none: "None",
-  fade: "Gentle fade",
-  slide: "Slide",
-  zoom: "Zoom",
-};
+/** The design's `motion` block as the settings read it (the text's plain parse). */
+export interface PresentationMotion {
+  /** `motion.transitions`: the names a story of this design may use. */
+  readonly transitions?: unknown;
+  /** `motion.meaning`: a transition per navigation meaning. */
+  readonly meaning?: Readonly<Partial<Record<NavMeaning, unknown>>> | null;
+}
 
 function Choice({
   label,
@@ -83,8 +93,10 @@ export function StoryPresentationSettings({
   editable,
   preview,
   notice,
+  motion,
   onBackground,
   onTransition,
+  onMeaning,
 }: {
   model: StoryDesignModel;
   variables: Record<string, string>;
@@ -93,8 +105,13 @@ export function StoryPresentationSettings({
   notice?: ReactNode;
   onBackground: (value: StageBackground) => void;
   onTransition: (value: StageTransition) => void;
+  /** The design's motion block, when its text is at hand (a draft); absent: every name is offered. */
+  motion?: PresentationMotion;
+  /** Sets (a name) or removes (null) the transition the design plays for a navigation meaning. */
+  onMeaning?: (meaning: NavMeaning, value: StageTransition | null) => void;
 }) {
   const { background, transition } = storyStage(model);
+  const offered = offeredTransitions(motion?.transitions);
   const images = Object.entries(model.artwork ?? {})
     .filter(([, piece]) => piece.ref.startsWith("design/"))
     .map(([value]) => ({ value, label: humanize(value) }));
@@ -207,20 +224,56 @@ export function StoryPresentationSettings({
             Add artwork to this design in Source to use an image background.
           </p>
         ) : null}
-        <Choice
+        <TransitionPicker
           label="Slide transition"
           value={transition}
+          offered={offered}
+          inherited={inheritedTransition("stage", {})}
+          canInherit={false}
           editable={editable}
-          choices={STAGE_TRANSITIONS.map((value) => ({
-            value,
-            label: TRANSITIONS[value],
-          }))}
-          onChange={(next) => onTransition(next as StageTransition)}
+          onChange={(next) => {
+            if (next) onTransition(next);
+          }}
+          hint="This is the default for slides without their own transition. Reduced motion switches slides instantly."
         />
-        <p className="text-caption text-muted-foreground">
-          This is the default for slides without their own transition. Reduced
-          motion switches slides instantly.
-        </p>
+        {onMeaning ? (
+          <fieldset
+            data-transition-meanings=""
+            className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+          >
+            <legend className="mb-1 p-0 text-meta font-medium text-foreground">
+              Transition for each kind of step
+            </legend>
+            {NAV_MEANINGS.map((meaning) => {
+              const set = motion?.meaning?.[meaning];
+              return (
+                <TransitionPicker
+                  key={meaning}
+                  label={`${MEANING_NAMES[meaning]} step`}
+                  value={typeof set === "string" ? set : null}
+                  offered={offered}
+                  inherited={inheritedTransition("meaning", {
+                    design: { stage: { transition } },
+                  })}
+                  editable={editable}
+                  onChange={(next) => onMeaning(meaning, next)}
+                />
+              );
+            })}
+            <p className="text-caption text-muted-foreground">
+              A story's own transition, a scene's or a connection's wins over
+              these. A step along a route with no connection counts as Continue.
+            </p>
+          </fieldset>
+        ) : editable ? (
+          <p
+            data-transition-meanings-note=""
+            className="text-caption text-muted-foreground"
+          >
+            The transition for each kind of step (Continue, Explore, Go to) is
+            set on a draft of this design, not on the published one.
+          </p>
+        ) : null}
       </div>
       <figure className="flex min-w-0 flex-col gap-3">
         <div

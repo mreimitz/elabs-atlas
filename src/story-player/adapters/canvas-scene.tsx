@@ -18,7 +18,11 @@
  *   `canvas`).
  * - One live canvas: the walkthrough store and the drawn-document store are app singletons, so
  *   one canvas scene holds them at a time (the "lease" below). A scene that loses them unmounts
- *   its pane and draws it again when it is shown next, which costs a fresh layout.
+ *   its pane and draws it again when it is shown next, which costs a fresh layout. Before it
+ *   unmounts it leaves a still copy of what it showed (DG-367: the player's stage fades a scene
+ *   out while the next canvas takes the stores, and a blank leave layer would flash the
+ *   background); the copy is inert, hidden from assistive technology, and goes when the scene
+ *   draws again or is disposed.
  * - Access: the shared `showableScene` (`../adapter.ts`) reads the manifest's capability
  *   vocabulary for every native adapter; a scene that may not be shown gets the one placeholder
  *   card (`placeholderForScene`, scope 6).
@@ -161,6 +165,41 @@ export interface CanvasSceneAdapter extends SceneAdapter {
   subscribe(listener: () => void): () => void;
 }
 
+/**
+ * A still copy of a canvas pane's drawing, for the moment the pane is unmounted: inert, hidden
+ * from assistive technology, out of the tab order. Ids are renamed inside the copy (and every
+ * `#id` reference to them), so it never collides with the live canvas that took the stores.
+ */
+function stillOf(mountPoint: HTMLElement, sceneId: string): HTMLElement {
+  const copy = mountPoint.cloneNode(true) as HTMLElement;
+  copy.setAttribute("data-slot", "canvas-still");
+  copy.setAttribute("aria-hidden", "true");
+  copy.setAttribute("inert", "");
+  copy.style.position = "absolute";
+  copy.style.inset = "0";
+  copy.style.pointerEvents = "none";
+  const renamed = new Map<string, string>();
+  for (const el of copy.querySelectorAll("[id]")) {
+    const next = `${el.id}--still-${sceneId}`;
+    renamed.set(el.id, next);
+    el.id = next;
+  }
+  if (renamed.size === 0) return copy;
+  for (const el of [copy, ...copy.querySelectorAll("*")])
+    for (const attribute of [...el.attributes]) {
+      if (!attribute.value.includes("#")) continue;
+      const value = attribute.value.replace(
+        /#([^\s)"',]+)/g,
+        (whole, id: string) => {
+          const next = renamed.get(id);
+          return next ? `#${next}` : whole;
+        },
+      );
+      if (value !== attribute.value) el.setAttribute(attribute.name, value);
+    }
+  return copy;
+}
+
 /** One live canvas at a time: the stores behind `CanvasPane` are app singletons. */
 interface Lease {
   yieldCanvas(): void;
@@ -241,6 +280,8 @@ function createLiveCanvasAdapter(
   let host: HTMLElement | null = null;
   let mountPoint: HTMLElement | null = null;
   let root: Root | null = null;
+  /** What the pane showed when it lost the stores (`stillOf`), until it draws again. */
+  let still: HTMLElement | null = null;
   let camera: SceneCamera | null = null;
   let gateOpen = options.ready === undefined;
   let beat = 0;
@@ -375,6 +416,7 @@ function createLiveCanvasAdapter(
     if (holds() && root) return;
     if (holder && !holds()) holder.yieldCanvas();
     holder = lease;
+    dropStill();
     appliedSource = "";
     diagramActions.load(loaded.source, loaded.path);
     root = createRoot(mountPoint);
@@ -395,8 +437,18 @@ function createLiveCanvasAdapter(
     r?.unmount();
   };
 
+  const dropStill = () => {
+    still?.remove();
+    still = null;
+  };
+
   const lease: Lease = {
     yieldCanvas() {
+      dropStill();
+      if (host && mountPoint?.firstElementChild) {
+        still = stillOf(mountPoint, scene.id);
+        host.append(still);
+      }
       release();
       if (holder === lease) holder = null;
       notify();
@@ -581,6 +633,7 @@ function createLiveCanvasAdapter(
         holder = null;
       }
       release();
+      dropStill();
       host?.remove();
       host = null;
       mountPoint = null;

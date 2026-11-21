@@ -43,7 +43,10 @@ import { layoutDisplayName } from "../story-editor/layout-name";
 import type { StoryTemplateState } from "../story-editor/template-load";
 import { isPlaceholder, type StoryManifest } from "../story-player/manifest";
 import { fetchStoryManifest } from "../story-player/page/manifest-client";
-import { withConnectionPanel } from "../story-studio/connection-panel";
+import {
+  withConnectionPanel,
+  type ConnectionMotion,
+} from "../story-studio/connection-panel";
 import type {
   SceneAccess,
   StudioContext,
@@ -238,6 +241,27 @@ export function unfinishedSlidesOf(
       ]);
   }
   return { flags, slides };
+}
+
+/**
+ * DG-367: what the connection panel's transition picker reads. The design's list and stage come
+ * from the head manifest (null while it cannot be read: the picker then offers every name the
+ * engine draws); the story's default is read from the text this page holds, so an edit shows at
+ * once.
+ */
+export function connectionMotionOf(
+  manifest: StoryManifest | null,
+  text: string,
+): ConnectionMotion {
+  const defaults = (
+    parsePresentation(text).frontMatter?.data as
+      { defaults?: { transition?: unknown } } | null | undefined
+  )?.defaults;
+  return {
+    design: manifest?.design ?? null,
+    storyTransition:
+      typeof defaults?.transition === "string" ? defaults.transition : null,
+  };
 }
 
 /** The scenes the session manifest answers with a placeholder: the author may not see them. */
@@ -670,9 +694,15 @@ export function HostedStudio({
     [storyId, phone],
   );
 
+  const connectionMotion = useMemo(
+    () => connectionMotionOf(manifest, text),
+    [manifest, text],
+  );
+
   const extensions = useMemo<StudioExtensions>(() => {
     const scene: StudioPanel = withConnectionPanel(
       scenePanel({ access: sceneAccess, assetHref: referenceHref }),
+      connectionMotion,
     );
     const sections = sectionStudio({
       library,
@@ -766,6 +796,7 @@ export function HostedStudio({
     library,
     libraryVersion,
     sceneAccess,
+    connectionMotion,
     restrictedScenes,
     phone,
     findAssets,

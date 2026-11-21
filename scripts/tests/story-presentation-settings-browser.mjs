@@ -80,6 +80,15 @@ async function choose(page, label, value) {
   await page.getByRole("option", { name: value, exact: true }).click();
 }
 
+/** The transition picker's group (DG-367: thumbnails, not a select) and its tile by name. */
+const transitionGroup = (page) =>
+  page.getByRole("radiogroup", { name: "Slide transition", exact: true });
+const transitionTile = (page, name) =>
+  transitionGroup(page).getByRole("radio", { name, exact: true });
+async function chooseTransition(page, name) {
+  await transitionTile(page, name).click();
+}
+
 async function open(page, origin, id, edit) {
   await page.goto(`${origin}/#m/doc/${id}`, { waitUntil: "domcontentloaded" });
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -173,9 +182,10 @@ try {
     await saved(page, id, (value) => value.stage?.background.from === "accent");
   } else {
     await open(page, origin, id, true);
-    await expect(
-      page.getByRole("combobox", { name: "Slide transition", exact: true }),
-    ).toHaveText("Gentle fade");
+    await expect(transitionTile(page, "Gentle fade")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     check("old design opens with default gentle fade and dark surround");
 
     await choose(page, "Background colour", "Surface alt");
@@ -187,7 +197,7 @@ try {
     check("colour background autosaves");
     await choose(page, "Background", "Gradient");
     await choose(page, "Starting colour", "Accent");
-    await choose(page, "Slide transition", "Slide");
+    await chooseTransition(page, "Slide");
     await saved(
       page,
       id,
@@ -207,9 +217,14 @@ try {
     await expect(
       page.getByRole("combobox", { name: "Starting colour", exact: true }),
     ).toHaveText("Accent");
-    await expect(
-      page.getByRole("combobox", { name: "Slide transition", exact: true }),
-    ).toHaveText("Slide");
+    await expect(transitionTile(page, "Slide")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(transitionTile(page, "Gentle fade")).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
     const preview = page.locator("[data-story-stage-preview]");
     assert.match(
       await preview.evaluate((el) => getComputedStyle(el).backgroundImage),
@@ -261,6 +276,14 @@ try {
         .count(),
       0,
     );
+    assert.equal(
+      await page
+        .locator("[data-story-presentation-settings]")
+        .getByRole("radio")
+        .count(),
+      0,
+      "the transition picker is no control for a reader",
+    );
     check("View shows settings without editing controls");
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, origin, id, false);
@@ -270,6 +293,14 @@ try {
         .getByRole("combobox")
         .count(),
       0,
+    );
+    assert.equal(
+      await page
+        .locator("[data-story-presentation-settings]")
+        .getByRole("radio")
+        .count(),
+      0,
+      "the transition picker is no control for a reader",
     );
     assert.ok(
       await page

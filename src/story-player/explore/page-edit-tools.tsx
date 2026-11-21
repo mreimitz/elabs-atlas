@@ -24,6 +24,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from "@elabs-ai/components-ui";
 import {
   ArrowLeft,
@@ -37,12 +40,21 @@ import {
   Pencil,
   Plus,
   Redo2,
+  Sparkles,
   Star,
   Trash2,
   Undo2,
   Users,
   X,
 } from "lucide-react";
+import { TransitionPicker } from "../../design/transition-picker";
+import {
+  inheritedTransition,
+  TRANSITION_NAMES,
+  isNamedTransition,
+  type PickerDesign,
+} from "../../design/transition-model";
+import type { NamedTransition } from "../stage/transition-resolve";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS, type RouteEntrance } from "./explore-model";
 import { InlineField } from "./inline-field";
@@ -57,6 +69,14 @@ export const PAGE_EDIT_LABELS = {
   undo: "Undo",
   redo: "Redo",
   arrange: "Arrange in map",
+  transitions: "Transitions",
+  transitionsFor: (name: string) => `Story transition: ${name}`,
+  storyTransition: "Story transition",
+  storyTransitionHint:
+    "Every step without its own transition plays this one. A scene's or a connection's wins.",
+  sceneTransition: "Transition into this scene",
+  sceneTransitionHint:
+    "Plays when a reader arrives here. A connection's own transition wins.",
   arrangeHelp: "Open the story map to drag scenes and sections into place.",
   routeTools: (route: string) => `Edit route ${route}`,
   routeName: (title: string) => `Name of route ${title}`,
@@ -102,8 +122,26 @@ export const PAGE_EDIT_LABELS = {
   restricted: "You cannot read this scene, so you cannot change it.",
 } as const;
 
+/**
+ * DG-367: the transition levels the page edits (RS-32 motion contract section 2). The story's and
+ * a scene's transition are written with `setTransition`; the design's list decides what is
+ * offered (the manifest does not filter a native scene's, so the picker is the guard).
+ */
+export interface TransitionEditActions {
+  /** The story's design as the picker reads it; null when the design cannot be read. */
+  readonly transitionDesign: PickerDesign | null;
+  /** The names the design lists, as the picker offers them. */
+  readonly offeredTransitions: readonly NamedTransition[];
+  /** `defaults.transition`, or null. */
+  readonly storyTransition: string | null;
+  onStoryTransition(next: NamedTransition | null): void;
+  /** A scene's own transition (a slide's header, a native scene's key), or null. */
+  sceneTransitionOf(key: SceneKey): string | null;
+  onSceneTransition(key: SceneKey, next: NamedTransition | null): void;
+}
+
 /** What the page's edit tools ask the host to change; each is one studio apply. */
-export interface PageEditActions {
+export interface PageEditActions extends Partial<TransitionEditActions> {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   onUndo(): void;
@@ -177,7 +215,49 @@ export function PageEditBar({ edit }: { edit: PageEditActions }) {
         <MapIcon aria-hidden="true" />
         {PAGE_EDIT_LABELS.arrange}
       </Button>
+      <StoryTransitionButton edit={edit} />
     </div>
+  );
+}
+
+/** The story-level transition: the story's settings on the story page (a popover off the bar). */
+function StoryTransitionButton({ edit }: { edit: PageEditActions }) {
+  if (!edit.offeredTransitions || !edit.onStoryTransition) return null;
+  const set = edit.storyTransition ?? null;
+  const inherited = inheritedTransition("story", {
+    design: edit.transitionDesign,
+  });
+  const shown = isNamedTransition(set) ? set : inherited.name;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          data-explore-edit="story-transition"
+          aria-label={PAGE_EDIT_LABELS.transitionsFor(TRANSITION_NAMES[shown])}
+        >
+          <Sparkles aria-hidden="true" />
+          {PAGE_EDIT_LABELS.transitions}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-80 max-w-[calc(100vw-2rem)]"
+        data-slot="story-transition-settings"
+      >
+        <TransitionPicker
+          label={PAGE_EDIT_LABELS.storyTransition}
+          value={set}
+          offered={edit.offeredTransitions}
+          inherited={inherited}
+          editable
+          onChange={edit.onStoryTransition}
+          hint={PAGE_EDIT_LABELS.storyTransitionHint}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 

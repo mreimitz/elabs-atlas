@@ -32,6 +32,8 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { TransitionPicker } from "../../design/transition-picker";
+import { inheritedTransition } from "../../design/transition-model";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS } from "./explore-model";
 import { InlineField } from "./inline-field";
@@ -416,6 +418,20 @@ export function ScenePanel({
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
+          {edit.offeredTransitions && edit.onSceneTransition ? (
+            <TransitionPicker
+              label={PAGE_EDIT_LABELS.sceneTransition}
+              value={edit.sceneTransitionOf?.(key) ?? null}
+              offered={edit.offeredTransitions}
+              inherited={inheritedTransition("scene", {
+                design: edit.transitionDesign,
+                story: edit.storyTransition,
+              })}
+              editable
+              onChange={(next) => edit.onSceneTransition?.(key, next)}
+              hint={PAGE_EDIT_LABELS.sceneTransitionHint}
+            />
+          ) : null}
           <div className="flex min-w-0 flex-wrap gap-2">
             <Button
               type="button"

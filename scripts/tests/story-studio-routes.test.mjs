@@ -557,7 +557,7 @@ test("connection panel: the kind and the label of an Explore connection change; 
   });
   assert.match(host.textContent, /From The architecture to Detail: lineage/);
   assert.doesNotMatch(host.textContent, ID);
-  const radios = all(host, '[role="radio"]');
+  const radios = all(host, '[data-slot="connection-kind"] [role="radio"]');
   assert.deepEqual(
     radios.map((r) => r.value),
     ["continue", "explore", "goto"],
@@ -600,13 +600,13 @@ test("connection panel: arrow keys through the kinds commit nothing; leaving the
   const { host, page } = await mount(ConnectionPanel, MIXED, {
     selection: "cn-detail",
   });
-  const radios = all(host, '[role="radio"]');
+  const radios = all(host, '[data-slot="connection-kind"] [role="radio"]');
   await key(radios[1], "ArrowDown");
   await key(document.activeElement, "ArrowDown");
   await key(document.activeElement, "ArrowUp");
   assert.equal(page.writes.length, 0, "arrow keys create no undo step");
   await key(document.activeElement, "ArrowDown");
-  const picked = all(host, '[role="radio"]').find(
+  const picked = all(host, '[data-slot="connection-kind"] [role="radio"]').find(
     (r) => r.getAttribute("aria-checked") === "true",
   );
   assert.equal(picked.value, "continue");
@@ -637,7 +637,7 @@ test("connection panel: an Explore connection needs a label; kind and label are 
   const { host, page } = await mount(ConnectionPanel, MIXED, {
     selection: "cn-end",
   });
-  const explore = all(host, '[role="radio"]')[1];
+  const explore = all(host, '[data-slot="connection-kind"] [role="radio"]')[1];
   await click(explore);
   assert.equal(page.writes.length, 0, "nothing is written without a label");
   const alert = $(host, '[role="alert"]');
@@ -713,7 +713,10 @@ test("connection panel: labelled, keyboard reachable, read-only is disabled and 
     editable: false,
   });
   assert.match(ro.host.textContent, /view this story but not change it/);
-  for (const radio of all(ro.host, '[role="radio"]'))
+  for (const radio of all(
+    ro.host,
+    '[data-slot="connection-kind"] [role="radio"]',
+  ))
     assert.equal(radio.getAttribute("aria-disabled"), "true");
   assert.equal($(ro.host, "input[id]").readOnly, true);
   assert.equal($(ro.host, 'button[type="submit"]'), null);
@@ -759,7 +762,7 @@ test("DG-365: Escape in the label puts its text back and writes nothing; going a
   });
   await leave($(ro.host, "input[id]"));
   await key($(ro.host, "input[id]"), "Enter");
-  await leave(all(ro.host, '[role="radio"]')[0]);
+  await leave(all(ro.host, '[data-slot="connection-kind"] [role="radio"]')[0]);
   assert.equal(ro.page.writes.length, 0, "read only writes nothing");
 });
 

@@ -11,6 +11,11 @@
  * The stage's attributes stand only while a transition plays (about 400 ms), so each page keeps
  * a recorder on its stage host (a MutationObserver) and the checks read what it saw.
  *
+ * `runSceneKindsMotionWalk` (DG-367 milestones 2 and 6): a route that crosses two scene kinds
+ * (slide, diagram, slide) on the story page. Each change shows the scene left on a leave layer,
+ * still drawn, and the scene entered on an enter layer; Back plays each step's transition
+ * mirrored; with reduced motion emulated the stage animates nothing and shows no leave layer.
+ *
  * Registered by `scripts/tests/managed-e2e-browser.mjs` (deps as its story workflow step passes
  * them: api, check, shot, personalRootId).
  */
@@ -26,14 +31,34 @@ async function record(page, selector) {
   await page.evaluate((selector) => {
     const host = document.querySelector(selector);
     const seen = [];
-    const read = () => ({
-      transition: host.getAttribute("data-transition"),
-      direction: host.getAttribute("data-direction"),
-      enter: host.querySelectorAll(':scope > [data-stage-layer="enter"]')
-        .length,
-      leave: host.querySelectorAll(':scope > [data-stage-layer="leave"]')
-        .length,
-    });
+    const read = () => {
+      const leaving = host.querySelector(':scope > [data-stage-layer="leave"]');
+      return {
+        transition: host.getAttribute("data-transition"),
+        direction: host.getAttribute("data-direction"),
+        enter: host.querySelectorAll(':scope > [data-stage-layer="enter"]')
+          .length,
+        leave: host.querySelectorAll(':scope > [data-stage-layer="leave"]')
+          .length,
+        enterScene:
+          host.querySelector(':scope > [data-stage-layer="enter"]')?.dataset
+            .scene ?? null,
+        leaveScene: leaving?.dataset.scene ?? null,
+        // What the scene left still shows: diagram nodes, or a slide's shadow root.
+        leaveDrawn: leaving
+          ? leaving.querySelectorAll(".react-flow__node").length +
+            [...leaving.querySelectorAll("*")].filter((el) => el.shadowRoot)
+              .length
+          : 0,
+        // The stage's own animations (`animate()`), not a scene's CSS motion.
+        animating: host
+          .getAnimations({ subtree: true })
+          .filter(
+            (a) =>
+              !(a instanceof CSSAnimation) && !(a instanceof CSSTransition),
+          ).length,
+      };
+    };
     window.__sceneMotion?.observer.disconnect();
     const observer = new MutationObserver(() => seen.push(read()));
     observer.observe(host, {
@@ -233,5 +258,184 @@ export async function runSceneMotionWalk(origin, { admin }, helpers) {
     await expect(presenter).toBeHidden();
   } finally {
     await audience.close();
+  }
+}
+
+/**
+ * DG-367: slide, diagram, slide on the story page (`[data-slot="story-stage"]`). Forward and
+ * Back through both changes with motion, then the same route with reduced motion emulated.
+ * Deps as `runSceneMotionWalk`.
+ */
+export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
+  const { api, check, shot, personalRootId } = helpers;
+  const stamp = Date.now();
+  const folderId = await personalRootId(admin);
+  const diagram = await api(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Scene kinds diagram ${stamp}`,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: Scene kinds diagram ${stamp}\nnodes:\n  - { id: source, title: Source }\n  - { id: engine, title: Engine }\nedges:\n  - { from: source, to: engine }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const yaml = [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: "Scene kinds ${stamp}"`,
+    'customer: ""',
+    "story:",
+    "  scenes:",
+    "    - type: slide",
+    "      id: s-open",
+    "    - type: diagram",
+    "      id: sc-parts",
+    '      title: "The parts"',
+    `      ref: ws/${diagram.body?.id}`,
+    "      lens: technical",
+    "  connections:",
+    "    - { id: cn-parts, from: s-open, to: sc-parts, meaning: continue }",
+    "    - { id: cn-end, from: sc-parts, to: s-end, meaning: continue }",
+    "  routes:",
+    "    - id: rt-main",
+    "      title: Main",
+    "      default: true",
+    "      stops: [s-open, sc-parts, s-end]",
+    "---",
+    "",
+    "--- {#s-open layout=cover}",
+    "# Scene kinds",
+    "## A slide, a diagram, a slide",
+    "",
+    "--- {#s-end layout=end}",
+    "# Thank you",
+    "",
+  ].join("\n");
+  const created =
+    diagram.status === 201
+      ? await api(admin, "POST", "/api/v1/stories", {
+          folderId,
+          title: `Scene kinds ${stamp}`,
+          yaml,
+        })
+      : diagram;
+  check(
+    "Scene kinds motion: create a diagram and a story whose route is slide, diagram, slide",
+    diagram.status === 201 && created.status === 201,
+    JSON.stringify(created.body?.error ?? created.status),
+  );
+  if (created.status !== 201) return;
+  const id = created.body.id;
+
+  const STAGE = '[data-slot="story-stage"]';
+  const shown = admin.locator(`${STAGE} > [data-stage-layer="enter"]`);
+  const control = (op) =>
+    admin.locator(`[data-story-control="${op}"]`).filter({ visible: true });
+  /** Clicks `op` until the stage shows another scene (a slide steps its beats first). */
+  const stepFrom = async (op, from) => {
+    for (let n = 0; n < 8; n += 1) {
+      await control(op).first().click();
+      try {
+        await expect(shown).not.toHaveAttribute("data-scene", from, {
+          timeout: 3000,
+        });
+        await settled(admin, STAGE);
+        return {
+          to: await shown.getAttribute("data-scene"),
+          moments: await seen(admin),
+        };
+      } catch {
+        // Still on `from`: a beat moved; step again.
+      }
+    }
+    return { to: from, moments: await seen(admin) };
+  };
+  const open = async () => {
+    await admin.goto(`${origin}/#story/${id}/s-open`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(shown).toHaveAttribute("data-scene", "s-open", {
+      timeout: 60000,
+    });
+    await record(admin, STAGE);
+  };
+  /** A played change: `from` on the leave layer, still drawn, `to` on the enter layer. */
+  const change = (moments, from, to, direction) => {
+    const played = playedStep(moments);
+    return {
+      played,
+      ok:
+        played !== null &&
+        PLAYED.has(played.transition) &&
+        played.direction === direction &&
+        played.leaveScene === from &&
+        played.enterScene === to &&
+        moments.some((m) => m.leaveScene === from && m.leaveDrawn > 0) &&
+        moments.every((m) => m.leave <= 1),
+    };
+  };
+
+  try {
+    await admin.emulateMedia({ reducedMotion: "no-preference" });
+    await open();
+    const first = await stepFrom("continue", "s-open");
+    const toDiagram = change(first.moments, "s-open", "sc-parts", "forward");
+    check(
+      "Scene kinds motion: slide to diagram shows the slide on a leave layer, still drawn, and the diagram entering, forward",
+      first.to === "sc-parts" && toDiagram.ok,
+      JSON.stringify(first),
+    );
+    const second = await stepFrom("continue", "sc-parts");
+    const toSlide = change(second.moments, "sc-parts", "s-end", "forward");
+    check(
+      "Scene kinds motion: diagram to slide shows the diagram on a leave layer, still drawn, and the slide entering, forward",
+      second.to === "s-end" && toSlide.ok,
+      JSON.stringify(second),
+    );
+    await shot(admin, "scene-kinds-motion-story-page");
+
+    const third = await stepFrom("back", "s-end");
+    const backToDiagram = change(third.moments, "s-end", "sc-parts", "back");
+    check(
+      "Scene kinds motion: Back from the slide plays the transition that entered it, mirrored",
+      third.to === "sc-parts" &&
+        backToDiagram.ok &&
+        backToDiagram.played.transition === toSlide.played?.transition,
+      JSON.stringify(third),
+    );
+    const fourth = await stepFrom("back", "sc-parts");
+    const backToSlide = change(fourth.moments, "sc-parts", "s-open", "back");
+    check(
+      "Scene kinds motion: Back from the diagram plays the transition that entered it, mirrored",
+      fourth.to === "s-open" &&
+        backToSlide.ok &&
+        backToSlide.played.transition === toDiagram.played?.transition,
+      JSON.stringify(fourth),
+    );
+
+    await admin.emulateMedia({ reducedMotion: "reduce" });
+    await open();
+    const still = [
+      await stepFrom("continue", "s-open"),
+      await stepFrom("continue", "sc-parts"),
+    ];
+    check(
+      "Scene kinds motion: with reduced motion the stage animates nothing, shows no leave layer and names none",
+      still[0].to === "sc-parts" &&
+        still[1].to === "s-end" &&
+        still.every(
+          (s) =>
+            s.moments.some((m) => m.transition === "none") &&
+            s.moments.every(
+              (m) =>
+                m.leave === 0 &&
+                m.animating === 0 &&
+                (m.transition === null || m.transition === "none"),
+            ),
+        ),
+      JSON.stringify(still),
+    );
+  } finally {
+    await admin.emulateMedia({ reducedMotion: "no-preference" });
   }
 }

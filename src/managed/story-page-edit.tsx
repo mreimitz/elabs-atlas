@@ -74,6 +74,7 @@ import {
 } from "../story-studio/studio-model";
 import { studioActions, useStudioState } from "../story-studio/studio-store";
 import { studioRefusedToast } from "../story-studio/studio-toast";
+import { offeredTransitions } from "../design/transition-model";
 import { managedPath } from "../state/managed-path";
 import {
   managedEditing,
@@ -117,6 +118,8 @@ export const STORY_PAGE_LABELS = {
   explanation: "Change what readers are told",
   duplicate: "Duplicate a scene",
   addDetail: "Add a detail scene",
+  storyTransition: "Change the story's transition",
+  sceneTransition: "Change a scene's transition",
 } as const;
 
 const assetHref = (asset: ChooserAsset) => documentHref(asset.id);
@@ -465,8 +468,52 @@ export function StoryPageEditor({
     [studio, restricted, apply],
   );
 
+  // DG-367: the transition levels. The design's list is the picker's guard (a name outside it is
+  // L-007); the design comes from the head's manifest, so a story whose design cannot be read
+  // offers every name the engine draws.
+  const design = headManifest?.design ?? null;
+  const offered = useMemo(
+    () => offeredTransitions(design?.motion.transitions),
+    [design],
+  );
+  const storyTransition = useMemo(() => {
+    const defaults = (front as { defaults?: { transition?: unknown } } | null)
+      ?.defaults;
+    return typeof defaults?.transition === "string"
+      ? defaults.transition
+      : null;
+  }, [front]);
+  const sceneTransitions = useMemo(() => {
+    const own = new Map<string, string>();
+    for (const slide of parsePresentation(text).slides) {
+      const id = slide.attributes.id;
+      const transition = slide.attributes.attributes.find(
+        (attribute) => attribute.key === "transition",
+      )?.value;
+      if (id && transition) own.set(id, transition);
+    }
+    for (const scene of studio.story?.scenes ?? [])
+      if (scene.id && scene.type !== "slide" && scene.transition)
+        own.set(scene.id, scene.transition);
+    return own;
+  }, [text, studio]);
+
   const edit = useMemo<StorylinePageEdit>(
     () => ({
+      transitionDesign: design,
+      offeredTransitions: offered,
+      storyTransition,
+      onStoryTransition: (next) =>
+        void apply(
+          [{ op: "setTransition", target: "story", transition: next }],
+          STORY_PAGE_LABELS.storyTransition,
+        ),
+      sceneTransitionOf: (key) => sceneTransitions.get(key) ?? null,
+      onSceneTransition: (id, next) =>
+        void apply(
+          [{ op: "setTransition", target: { scene: id }, transition: next }],
+          STORY_PAGE_LABELS.sceneTransition,
+        ),
       description,
       onTitle: (next) => {
         if (
@@ -742,6 +789,10 @@ export function StoryPageEditor({
       effective,
       newSlide,
       checks,
+      design,
+      offered,
+      storyTransition,
+      sceneTransitions,
     ],
   );
 

@@ -10,6 +10,11 @@
  * kind writes nothing. The label is written when the field is left or on Enter; Escape puts back
  * the label the story has. Each write is one undoable step; going away writes a valid draft.
  *
+ * DG-367 milestone 5: the connection's own transition, a thumbnail picker (`TransitionPicker`)
+ * beside its kind and label, written at once with `setTransition` (null removes it). It offers
+ * the names of the story's design, and says what the connection plays when it sets none. The
+ * route-only line keeps no picker: its transition is the destination's, edited on that scene.
+ *
  * `connectionPanel` is the panel on its own; `withConnectionPanel(base)` is the scene tab that
  * shows this editor for an edge and the base panel (the scene panel) for anything else.
  */
@@ -28,6 +33,13 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import { parsePresentation } from "../../server/managed/story-source.mjs";
+import {
+  inheritedTransition,
+  offeredTransitions,
+  type PickerDesign,
+} from "../design/transition-model";
+import { TransitionPicker } from "../design/transition-picker";
 import type { StudioContext, StudioPanel } from "./extensions";
 import {
   CONNECTION_LABELS,
@@ -42,13 +54,36 @@ import {
 import { lockProps } from "./studio-model";
 import type { StoryMeaning } from "../../server/managed/story-envelope.mjs";
 
+/**
+ * What the host knows of the story's design and defaults; without it the picker offers every name
+ * the engine draws and cannot say what the design's stage plays.
+ */
+export interface ConnectionMotion {
+  readonly design: PickerDesign | null;
+  /** `defaults.transition`. */
+  readonly storyTransition: string | null;
+}
+
+const TRANSITION_LABELS = {
+  label: "Transition",
+  hint: "Plays when a reader takes this connection. It wins over the scene's, the story's and the design's.",
+  set: (name: string) => `Connection transition set to ${name}.`,
+  unset: "Connection uses the default transition.",
+} as const;
+
 const HINTS: Record<StoryMeaning, string> = {
   continue: CONNECTION_LABELS.continueHint,
   explore: CONNECTION_LABELS.exploreHint,
   goto: CONNECTION_LABELS.gotoHint,
 };
 
-export function ConnectionPanel({ context }: { context: StudioContext }) {
+export function ConnectionPanel({
+  context,
+  motion,
+}: {
+  context: StudioContext;
+  motion?: ConnectionMotion;
+}) {
   const view = connectionView(context.model, context.selection);
   if (view)
     return (
@@ -56,6 +91,7 @@ export function ConnectionPanel({ context }: { context: StudioContext }) {
         key={view.connection.id}
         context={context}
         view={view}
+        motion={motion}
       />
     );
   return (
@@ -67,12 +103,28 @@ export function ConnectionPanel({ context }: { context: StudioContext }) {
   );
 }
 
+/** The transition the scene a connection leads to names itself (a slide's header, a native scene's key). */
+function sceneTransitionOf(context: StudioContext, id: string | undefined) {
+  if (!id) return null;
+  const native = context.model.story?.scenes.find((scene) => scene.id === id);
+  if (native && native.type !== "slide") return native.transition ?? null;
+  const slide = parsePresentation(context.text).slides.find(
+    (entry) => entry.attributes.id === id,
+  );
+  return (
+    slide?.attributes.attributes.find((a) => a.key === "transition")?.value ??
+    null
+  );
+}
+
 function ConnectionEditor({
   context,
   view,
+  motion,
 }: {
   context: StudioContext;
   view: ConnectionView;
+  motion?: ConnectionMotion;
 }) {
   const { connection } = view;
   const editable = context.editable;
@@ -161,6 +213,23 @@ function ConnectionEditor({
     commitDraft();
   };
   const lock = lockProps(!editable);
+  const setTransition = (next: string | null) => {
+    if (!editable) return;
+    const ok = context.apply(
+      [
+        {
+          op: "setTransition",
+          target: { connection: connection.id },
+          transition: next,
+        },
+      ],
+      "Edit connection transition",
+    );
+    if (ok)
+      context.announce(
+        next ? TRANSITION_LABELS.set(next) : TRANSITION_LABELS.unset,
+      );
+  };
 
   return (
     <div
@@ -256,6 +325,20 @@ function ConnectionEditor({
           ) : null}
         </div>
       </form>
+      <TransitionPicker
+        label={TRANSITION_LABELS.label}
+        value={connection.transition ?? null}
+        offered={offeredTransitions(motion?.design?.motion?.transitions)}
+        inherited={inheritedTransition("connection", {
+          design: motion?.design ?? null,
+          story: motion?.storyTransition ?? null,
+          scene: sceneTransitionOf(context, connection.to ?? undefined),
+          meaning: connection.meaning,
+        })}
+        editable={editable}
+        onChange={setTransition}
+        hint={TRANSITION_LABELS.hint}
+      />
     </div>
   );
 }
@@ -275,13 +358,16 @@ export const connectionPanel: StudioPanel = {
 };
 
 /** The scene tab: this editor while an edge is selected, otherwise `base` (the scene panel). */
-export function withConnectionPanel(base: StudioPanel): StudioPanel {
+export function withConnectionPanel(
+  base: StudioPanel,
+  motion?: ConnectionMotion,
+): StudioPanel {
   return {
     id: base.id,
     label: base.label,
     render(context) {
       return connectionView(context.model, context.selection) ? (
-        <ConnectionPanel context={context} />
+        <ConnectionPanel context={context} motion={motion} />
       ) : (
         base.render(context)
       );

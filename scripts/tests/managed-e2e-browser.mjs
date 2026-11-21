@@ -393,7 +393,10 @@ import {
   runStoryPageReadingWalk,
   runStoryPageWalk,
 } from "./helpers/story-page-walk.mjs";
-import { runSceneMotionWalk } from "./helpers/scene-motion-walk.mjs";
+import {
+  runSceneKindsMotionWalk,
+  runSceneMotionWalk,
+} from "./helpers/scene-motion-walk.mjs";
 import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
@@ -71973,6 +71976,19 @@ async function sceneMotionWalk(origin, people) {
 }
 
 /**
+ * DG-367: two scene kinds on the hosted story page keep a drawn leave layer, Back plays the
+ * mirror, and reduced motion plays nothing (scripts/tests/helpers/scene-motion-walk.mjs).
+ */
+async function sceneKindsMotionWalk(origin, people) {
+  return runSceneKindsMotionWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-365: a person fills a new slide in the Slides view without opening Source
  * (scripts/tests/helpers/slide-editor-walk.mjs).
  */
@@ -78674,6 +78690,8 @@ function walkSteps(origin) {
     admin(storyPageReadingWalk, starter),
     // The player's scene change: a leave and an enter layer with the authored transition.
     admin(sceneMotionWalk, starter),
+    // Two scene kinds keep a drawn leave layer; Back mirrors; reduced motion plays nothing.
+    admin(sceneKindsMotionWalk, starter),
     // DG-365: a new slide filled end to end in Slides: add it from the filmstrip, type into the
     // empty body, change the layout with its remedy, Cmd/Ctrl+Z, light and dark, no Source.
     admin(slideEditorWalk, starter),

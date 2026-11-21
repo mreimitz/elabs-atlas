@@ -336,13 +336,14 @@ A fork declares itself in `pack/<id>/fork.json` (schema `schema/fork-declaration
 Core files name no organization. `node scripts/check-organization-words.mjs` (a step of `pnpm gate`) fails when a file outside `pack/` carries one of the words a pack declares, in its file name or its text, whatever the letter case. It reads tracked files and untracked files git does not ignore.
 
 - `guard.words`: the words that belong to the organization (its names, its product names, the names of its cloud tenant and subscription). The list lives in the pack because the list itself names the organization.
+- `guard.wordDigests`: words kept out without being written down, as the SHA-256 (lowercase hex) of each lowercased word. A digest matches a whole word only: a run of letters, or one part of a camelCase run (`fooBar` holds `foo` and `bar`), never a word inside a longer one. A pack with digests but no words is not an organization's pack, so its own folder stays in the check. The neutral pack uses this to keep a former organization's name out of the open repository, with the six old database migrations that carry it pinned. With digests the check reads every text file itself instead of asking git, which takes a few seconds.
 - `guard.allow`: history the check leaves alone, as repository paths: a folder (ending in `/`) or one file. History is a record of what happened and is not rewritten. Besides the planning bundle, `docs/findings/` and `docs/releases/`, it may name folders of saved session output and evaluation records (for example agent handoff notes), and single files that serve only such a folder (the authoring evaluation scripts and their guide, which run the evaluation records); such folders and files stay out of an exported neutral copy.
 - `guard.pinned`: single files outside `pack/` that keep the words for a recorded reason, each with the SHA-256 of its exact content (database migrations that already ran in a deployment and must stay byte-identical). A pinned file whose content changes, or that is gone, is reported.
 - `guard.ignore`: literal strings that only happen to contain a word, such as another vendor's symbol name. They are taken out of a line or a file name before it is checked, so a real word beside one is still reported.
 
 The check reads text only: a word inside a binary file (picture or PDF metadata) is not seen.
 
-Every pack's section is read, not only the active pack's. A repository whose packs declare no words has nothing to check, so the check passes there. `scripts/tests/organization-words-guard.test.mjs` plants words in a small repository and proves each rule.
+Every pack's section is read, not only the active pack's. A repository whose packs declare no words and no digests has nothing to check, so the check passes there. `scripts/tests/organization-words-guard.test.mjs` plants words in a small repository and proves each rule.
 
 ## Checks
 

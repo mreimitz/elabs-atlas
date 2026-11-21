@@ -7,7 +7,11 @@
 // files that keep them for a recorded reason, each pinned to its exact content (`pinned`:
 // path to SHA-256), and literal strings that only happen to contain a word (`ignore`, for
 // example another vendor's symbol name). The word list lives in the pack because the list itself names the
-// organization. A repository whose packs declare no words has nothing to check.
+// organization. A pack that must keep a name out without writing it down (the neutral pack,
+// guarding against a former organization) lists it as `wordDigests` instead: the SHA-256 of
+// the lowercased word. A digest matches a whole word only (a run of letters, or one part of
+// a camelCase run), never a word inside a longer one. A repository whose packs declare no
+// words and no digests has nothing to check.
 //
 // The check reads file names and text contents, tracked files and untracked ones that git
 // does not ignore, without regard to letter case. The folder of a pack
@@ -32,6 +36,7 @@ export function readGuard(root) {
     packs: [],
     folders: [],
     words: [],
+    wordDigests: [],
     allow: [],
     pinned: {},
     ignore: [],
@@ -49,6 +54,8 @@ export function readGuard(root) {
       guard.folders.push(`pack/${id}/`);
     for (const word of section.words ?? [])
       if (!guard.words.includes(word)) guard.words.push(word);
+    for (const digest of section.wordDigests ?? [])
+      if (!guard.wordDigests.includes(digest)) guard.wordDigests.push(digest);
     for (const entry of section.allow ?? [])
       if (!guard.allow.includes(entry)) guard.allow.push(entry);
     Object.assign(guard.pinned, section.pinned ?? {});
@@ -60,6 +67,56 @@ export function readGuard(root) {
 
 const sha256 = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
+
+/** The whole words of a text, lowercased: each run of letters and each camelCase part of it. */
+function wholeWords(text) {
+  const found = new Set();
+  for (const run of text.match(/[A-Za-z]+/g) ?? []) {
+    found.add(run.toLowerCase());
+    for (const part of run.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? [])
+      found.add(part.toLowerCase());
+  }
+  return found;
+}
+
+/**
+ * A test `(text) => boolean`: does the text carry one of the guard's words or digested
+ * words once every ignored string is taken out of it? Null when the guard has neither.
+ */
+export function organizationWordTest(guard) {
+  const lowered = (guard.words ?? [])
+    .filter((word) => word.trim().length > 0)
+    .map((word) => word.toLowerCase());
+  const digests = new Set(guard.wordDigests ?? []);
+  if (lowered.length === 0 && digests.size === 0) return null;
+  const ignored = (guard.ignore ?? [])
+    .map((entry) => entry.toLowerCase())
+    .filter(Boolean);
+  const verdicts = new Map();
+  const digested = (word) => {
+    if (!verdicts.has(word))
+      verdicts.set(
+        word,
+        digests.has(createHash("sha256").update(word).digest("hex")),
+      );
+    return verdicts.get(word);
+  };
+  return (text) => {
+    let rest = text;
+    for (const entry of ignored)
+      rest = rest.replace(
+        new RegExp(entry.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+        "\u0000",
+      );
+    if (lowered.some((word) => rest.toLowerCase().includes(word))) return true;
+    if (digests.size === 0) return false;
+    for (const word of wholeWords(rest)) if (digested(word)) return true;
+    return false;
+  };
+}
+
+/** True when the first bytes hold no NUL, as git's own text test does. */
+const isText = (bytes) => !bytes.subarray(0, 8000).includes(0);
 
 function git(root, args, { allowExitOne = false } = {}) {
   try {
@@ -77,18 +134,8 @@ function git(root, args, { allowExitOne = false } = {}) {
 export function findOrganizationWords(root, guard = readGuard(root)) {
   const hits = [];
   const words = guard.words.filter((word) => word.trim().length > 0);
-  if (words.length === 0) return hits;
-  const lowered = words.map((word) => word.toLowerCase());
-  // A line (or a file name) is a hit only when a word is still there once every ignored
-  // string is taken out of it.
-  const ignored = (guard.ignore ?? [])
-    .map((entry) => entry.toLowerCase())
-    .filter(Boolean);
-  const carries = (text) => {
-    let rest = text.toLowerCase();
-    for (const entry of ignored) rest = rest.split(entry).join("\u0000");
-    return lowered.some((word) => rest.includes(word));
-  };
+  const carries = organizationWordTest(guard);
+  if (carries === null) return hits;
   const pinned = new Set();
   for (const [file, expected] of Object.entries(guard.pinned)) {
     const absolute = path.join(root, file);
@@ -131,6 +178,30 @@ export function findOrganizationWords(root, guard = readGuard(root)) {
     if (outside(file)) continue;
     if (carries(file))
       hits.push({ path: file, line: 0, text: "", reason: "file name" });
+  }
+
+  // A digested word cannot be handed to git grep, so with digests every text file is read.
+  if ((guard.wordDigests ?? []).length > 0) {
+    for (const file of names) {
+      if (outside(file)) continue;
+      const absolute = path.join(root, file);
+      if (!existsSync(absolute) || !statSync(absolute).isFile()) continue;
+      const bytes = readFileSync(absolute);
+      if (!isText(bytes)) continue;
+      bytes
+        .toString("utf8")
+        .split("\n")
+        .forEach((text, index) => {
+          if (carries(text))
+            hits.push({
+              path: file,
+              line: index + 1,
+              text: text.trim().slice(0, 160),
+              reason: "content",
+            });
+        });
+    }
+    return hits;
   }
 
   const found = git(
@@ -188,15 +259,19 @@ function main(argv) {
     );
     return 2;
   }
-  if (guard.words.length === 0) {
+  if (guard.words.length === 0 && guard.wordDigests.length === 0) {
     console.log(
       "organization words: no pack declares guard words; nothing to check",
     );
     return 0;
   }
   if (hits.length === 0) {
+    const digests =
+      guard.wordDigests.length > 0
+        ? ` and ${guard.wordDigests.length} digested words`
+        : "";
     console.log(
-      `organization words: none outside the organization packs (${guard.words.length} words from ${guard.packs.join(", ")})`,
+      `organization words: none outside the organization packs (${guard.words.length} words${digests} from ${guard.packs.join(", ")})`,
     );
     return 0;
   }

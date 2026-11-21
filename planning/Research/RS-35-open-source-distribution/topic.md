@@ -86,7 +86,7 @@ Asked after the roadmap items were allocated, to close the open questions of the
 | Admission without a directory   | Invitation only.                                                                                                                                    | DG-398         |
 | Image storage                   | Database only in the first version.                                                                                                                 | DG-403         |
 | System email                    | A configured system address.                                                                                                                        | DG-403         |
-| first-edition conversion                 | A session in the first-edition repository, after the template and deploy kit exist.                                                                          | DG-394         |
+| First-edition conversion                 | A session in the first-edition repository, after the template and deploy kit exist.                                                                          | DG-394         |
 | Administrators and people search | Atlas keeps its own list.                                                                                                                          | DG-397         |
 | Ready-made schedules            | Compose, Azure and Vercel.                                                                                                                          | DG-402, DG-404 |
 | Vercel account                  | Named by the owner when the item starts.                                                                                                            | DG-404         |

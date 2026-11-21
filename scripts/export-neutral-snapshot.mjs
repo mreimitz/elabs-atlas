@@ -45,7 +45,10 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readGuard } from "./check-organization-words.mjs";
+import {
+  organizationWordTest,
+  readGuard,
+} from "./check-organization-words.mjs";
 
 export const NEUTRAL_PACK = "neutral";
 
@@ -224,19 +227,8 @@ export function sourceInventoryHashes(root) {
  */
 export function verifyNeutralSnapshot({ root, out }) {
   const guard = readGuard(root);
-  const lowered = guard.words
-    .filter((word) => word.trim().length > 0)
-    .map((word) => word.toLowerCase());
-  // As in the guard: a word counts only when it is still there once every ignored string
-  // (`guard.ignore`, such as another vendor's symbol name) is taken out.
-  const ignored = (guard.ignore ?? [])
-    .map((entry) => entry.toLowerCase())
-    .filter(Boolean);
-  const carries = (text) => {
-    let rest = text.toLowerCase();
-    for (const entry of ignored) rest = rest.split(entry).join("\u0000");
-    return lowered.some((word) => rest.includes(word));
-  };
+  // The guard's own test: words, digested words, and ignored strings taken out first.
+  const carries = organizationWordTest(guard) ?? (() => false);
   const inventory = sourceInventoryHashes(root);
   const samples = readSamples(root);
   const files = walk(out);

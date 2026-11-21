@@ -51,5 +51,19 @@
     },
     "profiles": {}
   },
-  "guidance": {}
+  "guidance": {},
+  "guard": {
+    "wordDigests": [
+      "c6b875c3bd6d48b9a7eecc6340e6fc20ba025d5917eeefa44dc4622670b47df0",
+      "334e03eea7000a418c59418d3c6466824ecd3fcebdad24328ff40e6f1e89ef90"
+    ],
+    "pinned": {
+      "server/managed/migrations/014-official-catalog-icons.sql": "503679d9e2070c5287f3912d4b003a75f2200ad848924e597daa60cf1b9a1137",
+      "server/managed/migrations/015-official-catalog-collection.sql": "35b93114dab2b9b8830184c1ce12611e4c4365124aa2ecb39a999bc8efa91a77",
+      "server/managed/migrations/023-catalog-tile-metadata.sql": "65dfc5128fdcd66b0e6ef1ae3fc49c1ac063c098b7d0b51f58e9e0a636a587d2",
+      "server/managed/migrations/061-starter-product-deliveries.sql": "e2c1ff51e94708b72ec360f5143b5dbe198324a646da9e1153dbebd7829fb9f9",
+      "server/managed/migrations/081-design-records.sql": "d755d5faea4fd31ccfbcd0e175520a47f53c439ebd36a607588e7fdd3897d4ee",
+      "server/managed/migrations/093-neutral-catalog-receipts.sql": "33b0a2e258f69407e7a126f637306748d72c646fade38b663327f4301756dab4"
+    }
+  }
 }

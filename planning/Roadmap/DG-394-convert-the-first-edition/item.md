@@ -1,7 +1,7 @@
 ---
 type: "Roadmap Item"
 title: "Convert the first edition from a fork to an edition repository"
-description: "the first edition is built from the edition template on a released Atlas, serves the same pages as the fork build it replaces, and the fork is archived after one release."
+description: "The first edition is built from the edition template on a released Atlas, serves the same pages as the fork build it replaces, and the fork is archived after one release."
 tags: ["roadmap", "DG-394"]
 timestamp: "2026-11-21T17:16:55Z"
 status: "planned"
@@ -13,7 +13,7 @@ mcp: "n/a: repository conversion, no hosted capability"
 
 ## Goal
 
-the first edition is built from the edition template on a released Atlas, serves the same pages as the fork build it replaces, and the fork is archived after one release.
+The first edition is built from the edition template on a released Atlas, serves the same pages as the fork build it replaces, and the fork is archived after one release.
 
 ## Why it matters
 
@@ -21,7 +21,7 @@ The first-edition fork is the one real edition; converting it is the proof that 
 
 ## Milestones
 
-- [ ] first-edition pack on contract 2, its checks on the test kit alone
+- [ ] First-edition pack on contract 2, its checks on the test kit alone
 - [ ] Edition repository created from the template; deployment settings and their checks under deploy/azure
 - [ ] Edition runtime compared with the last fork build of the same Atlas commit
 - [ ] Edition image deployed to the existing environment; fork read-only for one release, then archived

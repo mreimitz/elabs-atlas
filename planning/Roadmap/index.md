@@ -98,7 +98,7 @@
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
 * [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
 * [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
-* [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first-edition edition from a fork to an edition repository.
+* [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
 * [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
 * [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
 * [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.

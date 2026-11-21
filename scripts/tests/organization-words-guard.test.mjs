@@ -219,7 +219,7 @@ test("several packs: every pack's words are checked", (t) => {
   );
 });
 
-test("the pack contract takes words, allowed history, pinned files and ignored strings, and nothing else", () => {
+test("the pack contract takes words, digested words, allowed history, pinned files and ignored strings, and nothing else", () => {
   const neutral = JSON.parse(
     readFileSync(path.join(repoRoot, "pack/neutral/pack.json"), "utf8"),
   );
@@ -232,6 +232,7 @@ test("the pack contract takes words, allowed history, pinned files and ignored s
         allow: ["planning/", "notes/old history.md"],
         pinned: { "server/migrations/014.sql": pin },
         ignore: ["PacMenu"],
+        wordDigests: [pin],
       }),
       { id: "neutral" },
     ),
@@ -245,6 +246,9 @@ test("the pack contract takes words, allowed history, pinned files and ignored s
     { pinned: { "../a.sql": pin } },
     { ignore: ["a"] },
     { ignore: "PacMenu" },
+    { wordDigests: ["acme"] },
+    { wordDigests: ["A".repeat(64)] },
+    { wordDigests: pin },
     { exclude: ["src/"] },
   ])
     assert.throws(
@@ -252,4 +256,85 @@ test("the pack contract takes words, allowed history, pinned files and ignored s
       OrganizationPackError,
       JSON.stringify(guard),
     );
+});
+
+test("a digested word is found as a whole word without the word being written down", (t) => {
+  const { root, write } = repository(
+    t,
+    { "planning/item.md": "Plain text.\n" },
+    { wordDigests: [sha256("globex")] },
+  );
+  let result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /0 words and 1 digested words from acme/);
+  write("planning/new.md", "line one\nShipped to GLOBEX first.\n");
+  write("src/ui.ts", "const globexTheme = 1; // GlobexTheme\n");
+  write("notes/globex-rollout.md", "nothing here\n");
+  // Not whole words: a longer word that only contains it.
+  write("src/other.ts", "const globexville = 'subglobex';\n");
+  result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /planning\/new\.md:2: Shipped to GLOBEX first\./);
+  assert.match(result.stderr, /src\/ui\.ts:1:/);
+  assert.match(result.stderr, /notes\/globex-rollout\.md: file name/);
+  assert.doesNotMatch(result.stderr, /src\/other\.ts/);
+  assert.match(result.stderr, /3 hit\(s\) in 3 file\(s\)/);
+});
+
+test("a digest-only pack keeps its own folder in the check, and pins and ignores still apply", (t) => {
+  const migration = "-- seeds the globex collection\n";
+  const { root, write } = repository(
+    t,
+    {
+      "server/migrations/014.sql": migration,
+      "src/icons.ts": "import { GlobexMenu } from 'icons';\n",
+    },
+    {
+      wordDigests: [sha256("globex")],
+      pinned: { "server/migrations/014.sql": sha256(migration) },
+      ignore: ["GlobexMenu"],
+    },
+  );
+  assert.deepEqual(findOrganizationWords(root), []);
+  write("pack/acme/theme.css", "/* Globex colours */\n");
+  write("server/migrations/014.sql", `${migration}-- more\n`);
+  assert.deepEqual(
+    findOrganizationWords(root)
+      .map((hit) => `${hit.path}:${hit.reason}`)
+      .sort(),
+    [
+      "pack/acme/theme.css:content",
+      "server/migrations/014.sql:pinned in a pack's guard section, but its content changed since the pin was recorded",
+      "server/migrations/014.sql:content",
+    ].sort(),
+  );
+});
+
+test("text files are read for digested words, binary files are not", (t) => {
+  const { root, write } = repository(
+    t,
+    {},
+    { wordDigests: [sha256("globex")] },
+  );
+  write(
+    "assets/logo.bin",
+    Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(" globex ")]),
+  );
+  write("assets/logo.txt", "drawn for globex\n");
+  assert.deepEqual(
+    findOrganizationWords(root).map((hit) => hit.path),
+    ["assets/logo.txt"],
+  );
+});
+
+test("the neutral pack keeps a former name out by digest and exempts only the six old migrations", () => {
+  const guard = JSON.parse(
+    readFileSync(path.join(repoRoot, "pack/neutral/pack.json"), "utf8"),
+  ).guard;
+  assert.equal(guard.words, undefined, "the neutral pack writes no name down");
+  assert.ok(guard.wordDigests.length > 0);
+  const pinned = Object.keys(guard.pinned);
+  assert.equal(pinned.length, 6);
+  for (const file of pinned)
+    assert.match(file, /^server\/managed\/migrations\/\d{3}-[a-z-]+\.sql$/);
 });

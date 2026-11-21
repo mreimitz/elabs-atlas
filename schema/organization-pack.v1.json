@@ -599,6 +599,14 @@
             "maxLength": 80
           }
         },
+        "wordDigests": {
+          "type": "array",
+          "description": "Words kept out without being written down: the SHA-256 (lowercase hex) of each lowercased word, matched as a whole word only (a run of letters or one camelCase part of it).",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
         "allow": {
           "type": "array",
           "description": "History the check leaves alone: a folder (ending in '/') or one file, as a repository path.",

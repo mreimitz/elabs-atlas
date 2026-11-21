@@ -174,9 +174,9 @@ What the research says about Better Auth, as of September to November 2026:
 
 Those cautions are the reason for the port. Better Auth proves who the person is and manages accounts, invitations, passkeys, SSO connections and SCIM. Atlas then issues its own session through the existing issuance step. Only the adapter imports Better Auth, each mode mounts only the plugins it needs, and an advisory in a plugin that is not mounted does not reach the deployment.
 
-### What first-edition sees
+### What the first edition sees
 
-Nothing on day one. The Entra adapter is the existing code selected by configuration, with delegated directory access as today. Moving first-edition to generic Enterprise SSO later is optional, and only worth it if SCIM becomes available.
+Nothing on day one. The Entra adapter is the existing code selected by configuration, with delegated directory access as today. Moving the first edition to generic Enterprise SSO later is optional, and only worth it if SCIM becomes available.
 
 ## Deployment targets
 
@@ -187,7 +187,7 @@ The contract is: the `atlas` image (web and API, `PORT`, `/health/live`, readine
 | Target | For | Shape | Tier | Work needed |
 | --- | --- | --- | --- | --- |
 | Docker Compose | Personal use, evaluation, small servers | A Compose file that pulls released images, PostgreSQL, optional render service | 1 | Today's `pnpm local` builds from source and has no sign-in. Publish images, ship a pull-only Compose file, add the setup wizard. |
-| Azure Container Apps | first-edition today, Azure shops | The existing Bicep templates, jobs for migrate and backup | 1 | Deploy a released image by digest instead of building from the head of `main` in a registry task. |
+| Azure Container Apps | The first edition today, Azure shops | The existing Bicep templates, jobs for migrate and backup | 1 | Deploy a released image by digest instead of building from the head of `main` in a registry task. |
 | Vercel | Personal and team quick start | The stock image on Vercel's container runtime, PostgreSQL from the Marketplace | 2 | See below. |
 | Kubernetes | Platform teams | A Helm chart: deployment, migrate job, backup cron job, ingress | 2 | New chart, later. |
 | Railway, Render, Fly.io, Cloud Run, App Runner | Anyone | The same image, one docs page each | 3, community | Documentation only. |
@@ -268,7 +268,7 @@ A company goes from nothing to its own branded, signed-in Atlas without reading 
 
 A person who wants Atlas for themselves skips steps 1 to 6: `docker compose up` with the stock image, or a deploy button, then the wizard and the Branding page.
 
-For first-edition the conversion is mostly deletion. `pack/first-edition` stays as it is, deploy values move to `deploy/`, `planning/` and the first-edition-owned folders stay, and everything that is upstream source leaves the repository. The old history is kept as an archive branch.
+For the first edition the conversion is mostly deletion. `pack/first-edition` stays as it is, deploy values move to `deploy/`, `planning/` and the first-edition-owned folders stay, and everything that is upstream source leaves the repository. The old history is kept as an archive branch.
 
 ## Open-source readiness
 
@@ -310,8 +310,8 @@ A decision phase and five build phases, ordered so that first-edition production
 | --- | --- | --- |
 | 0. Decisions and spikes | The decisions below are taken; four spikes answer the open technical questions; contracts and fixtures are written for phases 1 to 3. | Each spike has a written result; no phase starts with an open question. |
 | 1. Release engineering | SemVer and release pull request, images on the registry including the builder, signing and SBOM, CI switched on, pull-only Compose file, upgrade test. | On a clean machine, `docker compose up` runs a release candidate with no source checkout. |
-| 2. Edition model | `atlas` command, pack test kit, pack contract 2, reference edition in CI, reusable workflows; first-edition-atlas converted. | first-edition production runs an image built from the builder and `pack/first-edition`. The repository holds no upstream source. A version-bump pull request goes green unaided. |
-| 3. Identity | Port and conformance suite with Entra as the first adapter; generalized subject key; Better Auth adapter for Personal, then Team with SMTP; Enterprise SSO over OIDC and SAML; SCIM; setup wizard. | Each mode passes the same conformance suite and its own browser walk. the first edition's sign-in behaves as before, shown by the existing identity suites. |
+| 2. Edition model | `atlas` command, pack test kit, pack contract 2, reference edition in CI, reusable workflows; first-edition-atlas converted. | First-edition production runs an image built from the builder and `pack/first-edition`. The repository holds no upstream source. A version-bump pull request goes green unaided. |
+| 3. Identity | Port and conformance suite with Entra as the first adapter; generalized subject key; Better Auth adapter for Personal, then Team with SMTP; Enterprise SSO over OIDC and SAML; SCIM; setup wizard. | Each mode passes the same conformance suite and its own browser walk. The first edition's sign-in behaves as before, shown by the existing identity suites. |
 | 4. Deploy kit | Azure by digest, scheduler port, Vercel, Helm chart, storage adapters. | The public demo deploys from `edge` unattended. A Personal instance runs on Vercel through a scale-to-zero cycle without losing a daily job. |
 | 5. Community launch | Community and governance files, documentation site, positioning, public roadmap, announcement. | GitHub's community profile is complete; a first outside pull request is merged through the documented path. |
 

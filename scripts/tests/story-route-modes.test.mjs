@@ -1458,3 +1458,54 @@ test("presenter splitters expose named controls and keep resize keys out of stor
     await presenter.unmount();
   }
 });
+
+test("an Explore deep link is ready only once its scene holds focus, so the first key reaches the story", async () => {
+  // A hosted shell leaves focus where the person last was (here a sidebar button, as closing
+  // Settings returns it there). The page must not say it is ready while its scene still loads:
+  // a key pressed then lands on that button, outside the story, and is lost.
+  answer = () => ({ status: 200, body: MANIFEST });
+  const shell = document.createElement("button");
+  shell.textContent = "Account";
+  document.body.append(shell);
+  shell.focus();
+  let firstReady = null;
+  const observer = new window.MutationObserver(() => {
+    if (firstReady || !$('[data-slot="story-page"][data-story-ready="true"]'))
+      return;
+    const focused = document.activeElement;
+    firstReady = {
+      inScene: Boolean(focused?.closest('[data-slot="explore-scene"]')),
+    };
+    // The reader's key, the moment the page says it is ready.
+    focused?.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  observer.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-story-ready"],
+    childList: true,
+  });
+  const page = await render(`#story/${ID}/s-a`, { at: "s-a" });
+  try {
+    await until(() => firstReady, "the page ready on scene A");
+    assert.equal(
+      firstReady.inScene,
+      true,
+      "focus is in the scene when the page says it is ready",
+    );
+    await until(
+      () => window.location.hash.split("&")[0] === `#story/${ID}/s-b`,
+      "Right arrow at the first ready moment continues to scene B",
+    );
+  } finally {
+    observer.disconnect();
+    shell.remove();
+    await page.unmount();
+  }
+});

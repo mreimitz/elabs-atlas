@@ -471,6 +471,12 @@ function HostedExplore(props: StorySurfaceProps) {
     session ? session.subscribe : NO_SUBSCRIBE,
     () => session?.snapshot().state ?? null,
   );
+  // Ready once the scene is on the stage, as Present is once it has started: a deep link names
+  // its scene before the scene has loaded and taken focus, and a key pressed then is lost.
+  const sceneShown = useSyncExternalStore(
+    session ? session.subscribe : NO_SUBSCRIBE,
+    () => session?.snapshot().sceneShown ?? false,
+  );
   useEffect(() => {
     if (!session) return;
     return registerStoryPreparation(opened.storyId, () => {
@@ -522,7 +528,7 @@ function HostedExplore(props: StorySurfaceProps) {
   return (
     <PageFrame
       mode="explore"
-      ready={state !== null}
+      ready={state !== null && sceneShown}
       title={plainSlideText(opened.manifest.title)}
     >
       {opened.embedded ? (

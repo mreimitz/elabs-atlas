@@ -116,6 +116,12 @@ export interface ExploreSnapshot {
   readonly spoken: string;
   /** Milliseconds the last step took from press to the scene shown (study 8 budgets). */
   readonly lastStepMs: number | null;
+  /**
+   * A scene has been on the stage in this session. A deep link or a reload names its scene in
+   * `state` at once, while the scene still loads: until it is shown, and has taken focus, the
+   * page is not ready for the reader's keys.
+   */
+  readonly sceneShown: boolean;
 }
 
 export interface ExploreSession {
@@ -270,6 +276,7 @@ export function createExploreSession(
     exploreOpen: false,
     spoken: "",
     lastStepMs: null,
+    sceneShown: false,
   };
 
   const emit = (patch: Partial<ExploreSnapshot>) => {
@@ -387,6 +394,7 @@ export function createExploreSession(
       viewerOpen: entered ? false : snap.viewerOpen,
       spoken: entered ? speak(state) : snap.spoken,
       lastStepMs: performance.now() - started,
+      sceneShown: true,
     });
     writeUrl();
     options.onStateChange?.(state);

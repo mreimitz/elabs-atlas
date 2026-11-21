@@ -73162,6 +73162,19 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
       await admin.locator('[data-slot="studio-panel-toggle"]').click();
     await panel.locator(`[data-tab="${id}"]`).click({ timeout: 15000 });
   };
+  // The unsearched list reads only some stories, in the library's order, and says so; a full walk
+  // has published more than it reads by now (storyStudioWireStates proves the cut). The section is
+  // found as DG-294 criterion 2 finds it, by searching: the source's own title, so the row is this
+  // story's "Customer brief" and no other's.
+  const wireSection = async (chooser) => {
+    await chooser
+      .locator('input[data-slot="chooser-reuse-search"]')
+      .fill(sourceTitle);
+    return chooser
+      .locator('[data-slot="chooser-sections"]')
+      .getByText("Customer brief")
+      .first();
+  };
 
   for (const theme of [LIGHT, DARK]) {
     const name = theme === DARK ? "dark" : "light";
@@ -73183,12 +73196,9 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
             .first(),
         ).toBeVisible({ timeout: 30000 });
       if (kind === "reuse")
-        await expect(
-          chooser
-            .locator('[data-slot="chooser-sections"]')
-            .getByText("Customer brief")
-            .first(),
-        ).toBeVisible({ timeout: 30000 });
+        await expect(await wireSection(chooser)).toBeVisible({
+          timeout: 30000,
+        });
       await shot(admin, `wire-chooser-${kind}-${name}`);
     }
     if (name === "light") {
@@ -73253,11 +73263,7 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
     "Add a stop after The architecture",
   );
   await chooser.locator('[data-kind="reuse"]').click();
-  await chooser
-    .locator('[data-slot="chooser-sections"]')
-    .getByText("Customer brief")
-    .first()
-    .click();
+  await (await wireSection(chooser)).click({ timeout: 30000 });
   await chooser.locator('[data-slot="chooser-add"]').click();
   await expect(chooser).toBeHidden();
   await expect

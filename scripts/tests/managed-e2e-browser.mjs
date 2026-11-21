@@ -369,6 +369,7 @@ import { recordFeedbackFixed } from "../../server/managed/notification-services.
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { catalogRoutes } from "../../server/managed/routes/catalog.mjs";
 import { primitiveSurfaces } from "../../server/managed/story-preview.mjs";
+import { addPresentationIds } from "../../server/managed/story-source.mjs";
 import { parseTemplate } from "../../server/managed/story-template.mjs";
 import {
   isStarterStoryDesign,
@@ -50701,7 +50702,11 @@ async function storyEditorWalk(origin, { admin }) {
     .slice(boxSlide.indexOf("--- {#s-layer"))
     .replace("--- {#s-layer", "--- {#s-boxes");
   const at = pilot.indexOf("--- {#s-value");
-  const text = `${pilot.slice(0, at)}${boxes}\n${pilot.slice(at)}`;
+  // Seeded as a save leaves it: every save gives each primitive its `p-` id (RS-32 identity
+  // contract §3), so the title edit below must change the `#` line and nothing else.
+  const { text } = addPresentationIds(
+    `${pilot.slice(0, at)}${boxes}\n${pilot.slice(at)}`,
+  );
   const password = JSON.parse(
     readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
   ).databasePassword;

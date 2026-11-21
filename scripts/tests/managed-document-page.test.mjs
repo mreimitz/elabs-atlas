@@ -18,6 +18,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 import { ASSET_KINDS } from "../../server/managed/asset-kinds.mjs";
 import {
+  EMBED_CONTAINERS,
+  EMBED_LEAVES,
+} from "../../server/managed/story-source.mjs";
+import {
   CSRF,
   documentBody,
   managedValidator,
@@ -272,6 +276,68 @@ const STORY_DESIGN = existsSync(PACK_DESIGN)
       ].join("\n"),
     };
 
+// RS-32 identity contract §3: "The pass gives a `{#p-…}` to every container (`:::name`) or leaf
+// (`::name`) directive without an id, except: `box` (its own prefix), the embeds (`EMBED_LEAVES`,
+// `EMBED_CONTAINERS`), and `slot`, `notes`, `internal`, `guidance`, `incremental`." The fixture
+// stories predate it, so the cases below first bring a story to its fully identified form the
+// way a save does, and check that this first pass changed nothing but those ids.
+const NOT_PRIMITIVES = new Set([
+  "box",
+  "slot",
+  "notes",
+  "internal",
+  "guidance",
+  "incremental",
+  ...EMBED_LEAVES,
+  ...EMBED_CONTAINERS,
+]);
+/** The primitive directive lines of `source` without an id, read line by line (not the pass). */
+function untaggedPrimitives(source) {
+  let fence = false;
+  let notes = false;
+  let count = 0;
+  for (const line of source.split(/\r?\n/)) {
+    if (/^ {0,3}(```|~~~)/.test(line)) fence = !fence;
+    if (fence) continue;
+    if (notes) {
+      if (/^ {0,3}::[ \t]*$/.test(line)) notes = false;
+      continue;
+    }
+    if (/^ {0,3}::notes[ \t]*$/.test(line)) {
+      notes = true;
+      continue;
+    }
+    const directive =
+      /^ {0,3}:::?([A-Za-z][A-Za-z0-9-]*)[ \t]*(\{.*\})?[ \t]*$/.exec(line);
+    if (!directive || NOT_PRIMITIVES.has(directive[1])) continue;
+    if (directive[2] && /^\{#|\s#/.test(directive[2])) continue;
+    count++;
+  }
+  return count;
+}
+/**
+ * `source` as its first save stores it (the real codec), asserting that this pass only gave
+ * each primitive without an id a `p-` id: removing exactly the new `#p-xxx ` / `{#p-xxx}`
+ * tokens gives back the original bytes.
+ */
+function identified(source) {
+  const once = saveCodec("story").prepare(source, source);
+  const had = new Set(source.match(/#p-[a-z0-9]+/g) ?? []);
+  const added = (once.match(/#p-[a-z0-9]+/g) ?? []).filter(
+    (token) => !had.has(token),
+  );
+  assert.equal(
+    added.length,
+    untaggedPrimitives(source),
+    "the first save gives every primitive without an id its p- id",
+  );
+  let stripped = once;
+  for (const token of added)
+    stripped = stripped.replace(`${token} `, "").replace(`{${token}}`, "");
+  assert.equal(stripped, source, "the first save changed nothing but p- ids");
+  return once;
+}
+
 // DG-225: "typing in the title rewrites only the `#` line". The pilot story has 26 `#` lines and
 // the brand template's YAML comments start with `#`; a save keeps every one of them as written.
 for (const [kind, file, edit] of [
@@ -289,10 +355,12 @@ for (const [kind, file, edit] of [
   ],
 ])
   test(`a ${kind}'s save stores the typed text, with no heading ids added`, async () => {
-    const source =
+    const read =
       typeof file === "string"
         ? readFileSync(join(root, file), "utf8")
         : file.text;
+    // A story is first stored fully identified (contract §3, above); a design has no id pass.
+    const source = kind === "story" ? identified(read) : read;
     const { editing, markdown, timers, saves } = setup({ kind, yaml: source });
     const typed = edit(source);
     assert.notEqual(typed, source, "the edit applies to the fixture");
@@ -313,7 +381,7 @@ for (const [kind, file, edit] of [
 const NEW_SLIDE_ID = /^--- \{#(s-[a-z0-9]+)\}$/m;
 const STORY_FRONT = "---\nkind: customer-pitch\ntitle: A story\n---\n";
 const fixture = (path) => readFileSync(join(root, path), "utf8");
-/** The story the hosted walk edits: the pilot with a box slide, 28 `#` lines. */
+/** The story the hosted walk edits: the pilot with a box slide, 28 `#` lines (ids as typed). */
 function pilotWithBoxes() {
   const pilot = fixture(STORY);
   const box = fixture("tests/fixtures/story-player/box-slide.md");
@@ -334,7 +402,7 @@ function everyShortId(prefix) {
 }
 
 test("a hand-typed scene gets its id on its separator through the save, and the editor takes it", async () => {
-  const source = fixture(STORY);
+  const source = identified(fixture(STORY));
   const { editing, markdown, timers, saves } = setup({
     kind: "story",
     yaml: source,
@@ -385,8 +453,11 @@ test("a story's content heading gets an id, its title and subtitle never", () =>
 
 test("a fully identified story comes back byte for byte", () => {
   const { prepare } = saveCodec("story");
-  const pilot = fixture(STORY);
-  const walked = pilotWithBoxes();
+  // Fully identified: every primitive holds its p- id (contract §3), as a first save leaves it.
+  const pilot = identified(fixture(STORY));
+  const walked = identified(pilotWithBoxes());
+  // The box slide's two cards have no id, so the first save above did give p- ids.
+  assert.ok(untaggedPrimitives(pilotWithBoxes()) >= 2);
   assert.equal(
     walked.split("\n").filter((line) => line.startsWith("#")).length,
     HAS_PILOT ? 28 : 12,
@@ -395,9 +466,9 @@ test("a fully identified story comes back byte for byte", () => {
   for (const source of [
     pilot,
     walked,
-    fixture("tests/fixtures/stories/concept-data-to-decisions.md"),
-    fixture("tests/fixtures/stories/minimal-mixed.md"),
-    pilot.replace(/\n/g, "\r\n"),
+    identified(fixture("tests/fixtures/stories/concept-data-to-decisions.md")),
+    identified(fixture("tests/fixtures/stories/minimal-mixed.md")),
+    identified(fixture(STORY).replace(/\n/g, "\r\n")),
   ]) {
     assert.equal(prepare(source), source);
     assert.equal(prepare(source, pilot), source);

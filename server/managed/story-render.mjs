@@ -21,7 +21,9 @@
  * Markup rules: every class is an issued vocabulary class or a structural class the stylesheet
  * module defines (`pr-slide`, `pr-fixed-<zone>`); everything else is addressed by data
  * attributes (`data-layout`, `data-surface`, `data-region`, `data-primitive`, `data-part`,
- * `data-zone`, `data-artwork`, `data-anchor`, `data-flip`, `data-embed`, `data-box`). All text
+ * `data-zone`, `data-artwork`, `data-anchor`, `data-flip`, `data-embed`, `data-box`). Every
+ * top-level block of a region carries `data-block` with its kind (`paragraph`, `list`, `table`,
+ * `code`, `quote`, `heading`; RS-32 identity contract §4), so a scene's text can pair. All text
  * and attribute values are escaped; HTML from the tree is re-parsed and rebuilt from the custom
  * HTML allow-list (never passed through), so a hand-made tree cannot inject markup either.
  */
@@ -203,8 +205,10 @@ const unescapeAttribute = (value) =>
  * Custom HTML and Markdown with inline HTML, rebuilt: allow-listed tags keep only issued classes,
  * an `img` keeps a resolved `asset:` source and its alt text; closing tags only close what this
  * fragment opened; everything else is text. `markdown` applies inline Markdown to text runs.
+ * `top`: the fragment is a region's top level, so each element it opens there that is a text
+ * block gains `data-block` (`TOP_BLOCK_KINDS`).
  */
-function rebuildHtml(ctx, source, markdown) {
+function rebuildHtml(ctx, source, markdown, top = false) {
   const text = String(source ?? "");
   const open = [];
   let out = "";
@@ -248,6 +252,8 @@ function rebuildHtml(ctx, source, markdown) {
       attrs += attr("alt", values.alt ?? "");
       if (values.src) attrs += attr("data-ref", values.src);
     }
+    if (top && !open.length && TOP_BLOCK_KINDS[name])
+      attrs = attr("data-block", TOP_BLOCK_KINDS[name]) + attrs;
     out += `<${name}${attrs}>`;
     if (!VOID.has(name)) open.push(name);
   }
@@ -257,9 +263,28 @@ function rebuildHtml(ctx, source, markdown) {
 }
 
 const BLOCK_START = /^\s*<(?:div|p|h3|h4|ul|ol|table)\b/i;
+/** The `data-block` kind of an HTML element at a region's top level (identity contract §4). */
+const TOP_BLOCK_KINDS = Object.freeze({
+  p: "paragraph",
+  ul: "list",
+  ol: "list",
+  table: "table",
+  pre: "code",
+  blockquote: "quote",
+  h1: "heading",
+  h2: "heading",
+  h3: "heading",
+  h4: "heading",
+  h5: "heading",
+  h6: "heading",
+});
+const block = (top, kind) => (top ? attr("data-block", kind) : "");
 
-/** Block Markdown (paragraphs, lists, headings) with inline HTML; `{.fragment}` items marked. */
-function renderMarkdown(ctx, source) {
+/**
+ * Block Markdown (paragraphs, lists, headings) with inline HTML; `{.fragment}` items marked.
+ * `top`: the text sits at a region's top level, so each block carries `data-block`.
+ */
+function renderMarkdown(ctx, source, top = false) {
   const lines = String(source ?? "").split("\n");
   const blocks = [];
   let paragraph = [];
@@ -267,15 +292,16 @@ function renderMarkdown(ctx, source) {
   const endParagraph = () => {
     if (!paragraph.length) return;
     const body = paragraph.join("\n");
-    const html = rebuildHtml(ctx, body.replace(/\n/g, " "), true);
-    blocks.push(BLOCK_START.test(body) ? html : `<p>${html}</p>`);
+    const html = BLOCK_START.test(body);
+    const inner = rebuildHtml(ctx, body.replace(/\n/g, " "), true, html && top);
+    blocks.push(html ? inner : `<p${block(top, "paragraph")}>${inner}</p>`);
     paragraph = [];
   };
   const endList = () => {
     if (!list) return;
     const tag = list.ordered ? "ol" : "ul";
     blocks.push(
-      `<${tag}>${list.items
+      `<${tag}${block(top, "list")}>${list.items
         .map(
           (item) =>
             `<li${item.fragment ? attr("data-fragment", "true") : ""}>${rebuildHtml(ctx, item.text, true)}</li>`,
@@ -312,7 +338,9 @@ function renderMarkdown(ctx, source) {
     if (heading) {
       endParagraph();
       const tag = heading[1].length <= 3 ? "h3" : "h4";
-      blocks.push(`<${tag}>${rebuildHtml(ctx, heading[2], true)}</${tag}>`);
+      blocks.push(
+        `<${tag}${block(top, "heading")}>${rebuildHtml(ctx, heading[2], true)}</${tag}>`,
+      );
       continue;
     }
     paragraph.push(line);
@@ -467,21 +495,22 @@ function renderEmbed(ctx, node) {
   return `<figure${attr("data-embed", NAME.test(name) ? name : "unknown")}${attr("data-ref", a.ref)}${nodeAttributes(ctx, node)}><figcaption>${escapeText(a.caption ?? a.title ?? a.ref ?? name)}</figcaption></figure>`;
 }
 
-function renderNode(ctx, node) {
+/** One node; `top` when it is a top-level block of a region (its blocks get `data-block`). */
+function renderNode(ctx, node, top = false) {
   if (!node || typeof node !== "object") return "";
   switch (node.type) {
     case "heading": {
       const depth = Number(node.depth);
       const tag =
         depth === 1 ? "h1" : depth === 2 ? "h2" : depth === 3 ? "h3" : "h4";
-      return `<${tag}${nodeAttributes(ctx, node)}>${renderSegments(node.segments)}</${tag}>`;
+      return `<${tag}${block(top, "heading")}${nodeAttributes(ctx, node)}>${renderSegments(node.segments)}</${tag}>`;
     }
     case "markdown":
-      return renderMarkdown(ctx, node.text);
+      return renderMarkdown(ctx, node.text, top);
     case "html":
-      return rebuildHtml(ctx, node.html, false);
+      return rebuildHtml(ctx, node.html, false, top);
     case "code":
-      return `<pre><code>${escapeHtml(node.text)}</code></pre>`;
+      return `<pre${block(top, "code")}><code>${escapeHtml(node.text)}</code></pre>`;
     case "primitive":
       return renderPrimitive(ctx, node);
     case "box":
@@ -499,13 +528,17 @@ function renderNode(ctx, node) {
   }
 }
 
-function renderNodes(ctx, nodes) {
+/** `nodes` in order; `top` when they are the top level of a region. */
+function renderNodes(ctx, nodes, top = false) {
   return (Array.isArray(nodes) ? nodes : [])
-    .map((n) => renderNode(ctx, n))
+    .map((n) => renderNode(ctx, n, top))
     .join("");
 }
 
-/** A `lines` region: each non-empty Markdown line is its own line element. */
+/**
+ * A `lines` region: each non-empty Markdown line is its own line element, a top-level block of
+ * the region (`data-block="paragraph"`).
+ */
 function renderLines(ctx, nodes) {
   return nodes
     .map((node) =>
@@ -515,10 +548,10 @@ function renderLines(ctx, nodes) {
             .filter((line) => line.trim())
             .map(
               (line) =>
-                `<div data-line="true">${rebuildHtml(ctx, line, true)}</div>`,
+                `<div data-line="true" data-block="paragraph">${rebuildHtml(ctx, line, true)}</div>`,
             )
             .join("")
-        : renderNode(ctx, node),
+        : renderNode(ctx, node, true),
     )
     .join("");
 }
@@ -588,7 +621,9 @@ export function renderSlide(slide, manifest, options = {}) {
     const nodes = byName.get(name) ?? [];
     if (!nodes.length) continue;
     const body =
-      def.type === "lines" ? renderLines(ctx, nodes) : renderNodes(ctx, nodes);
+      def.type === "lines"
+        ? renderLines(ctx, nodes)
+        : renderNodes(ctx, nodes, true);
     regions += `<div${attr("data-region", name)}${attr("data-type", def.type)}${def.positionable ? attr("data-positionable", "true") : ""}>${body}</div>`;
   }
 

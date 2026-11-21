@@ -9,7 +9,8 @@
  *
  * Exports
  * - `PRESENTATION_ID` the pattern of every `{#id}`; `ID_PREFIXES` the prefix a generated id of
- *   each kind takes (`s-` slide, `b-` box, `e-` embed, `h-` content heading).
+ *   each kind takes (`s-` slide, `b-` box, `e-` embed, `h-` content heading, `p-` primitive:
+ *   any other container or leaf directive, RS-32 identity contract §3).
  * - `EMBED_LEAVES`, `EMBED_CONTAINERS` the embed directives, reused from documents (§6).
  * - `parseAttributes(source, offset)` `{ id, idRange, classes, attributes, problems }` for the
  *   text between `{` and `}`.
@@ -40,6 +41,7 @@ export const ID_PREFIXES = Object.freeze({
   box: "b-",
   embed: "e-",
   heading: "h-",
+  primitive: "p-",
 });
 export const EMBED_LEAVES = Object.freeze([
   "diagram",
@@ -54,6 +56,14 @@ export const EMBED_LEAVES = Object.freeze([
 ]);
 export const EMBED_CONTAINERS = Object.freeze(["chart", "datatable"]);
 const EMBEDS = new Set([...EMBED_LEAVES, ...EMBED_CONTAINERS]);
+/** Directives that are not elements of a slide and take no generated id (identity §3). */
+const UNNAMED_DIRECTIVES = new Set([
+  "slot",
+  "notes",
+  "internal",
+  "guidance",
+  "incremental",
+]);
 
 const SEPARATOR = /^---(?:[ \t]*(\{.*\}))?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -493,11 +503,15 @@ export function presentationIdsOf(text) {
 }
 
 /**
- * The save-time pass (template contract §7.2, §7.8): gives every slide, `:::box`, embed and
- * content heading without an `{#id}` a generated one, editing only those lines. A slide header
+ * The save-time pass (template contract §7.2, §7.8; RS-32 identity contract §3): gives every
+ * slide, `:::box`, embed, content heading and primitive without an `{#id}` a generated one,
+ * editing only those lines. A primitive is any other container or leaf directive except
+ * `slot`, `notes`, `internal`, `guidance` and `incremental`; the rule is syntactic, so nested
+ * primitives each get one and the pass still knows no template. A slide header
  * `--- {…}` gains `#s-xxx ` after its `{`, a bare `---` gains ` {#s-xxx}`, and a slide before
- * the first separator gains a header line `--- {#s-xxx}`; a directive gains `#b-xxx ` / `#e-xxx `
- * after its `{` (or `{#…}` after its name); a content heading gains ` {#h-xxx}` after its text.
+ * the first separator gains a header line `--- {#s-xxx}`; a directive gains `#b-xxx ` /
+ * `#e-xxx ` / `#p-xxx ` after its `{` (or `{#…}` after its name); a content heading gains
+ * ` {#h-xxx}` after its text.
  * The title and subtitle headings fill slots and take no id. A line whose attributes do not
  * parse is left for its author. Ids are the prefix and 3 base36 characters, growing to at most
  * 8 when a candidate is taken, never equal to an id in the text or in `reserved`. Running it
@@ -565,6 +579,8 @@ export function addPresentationIds(
         intoBraces(node, "box", node.line);
       else if (node.type === "directive" && EMBEDS.has(node.name))
         intoBraces(node, "embed", node.line);
+      else if (node.type === "directive" && !UNNAMED_DIRECTIVES.has(node.name))
+        intoBraces(node, "primitive", node.line);
     }
   }
   if (!inserts.length) return { text, added };

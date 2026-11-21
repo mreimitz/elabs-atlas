@@ -6,6 +6,7 @@ export const ID_PREFIXES: Readonly<{
   box: "b-";
   embed: "e-";
   heading: "h-";
+  primitive: "p-";
 }>;
 export const EMBED_LEAVES: readonly string[];
 export const EMBED_CONTAINERS: readonly string[];
@@ -100,7 +101,7 @@ export function addPresentationIds(
 ): {
   text: string;
   added: {
-    kind: "slide" | "box" | "embed" | "heading";
+    kind: "slide" | "box" | "embed" | "heading" | "primitive";
     id: string;
     line: number;
   }[];

@@ -136,13 +136,6 @@
 [data-presentation="web"] [data-web-block][data-track="backdrop-of-next"] {
   display: contents;
 }
-/* Its page break (the green line) is a grid item of the prose then: it keeps the body track
- * (a page of includes, 1689px: the line sat in the right-hand gutter). */
-[data-presentation="web"]
-  [data-web-block][data-track="none"]
-  > [data-slot="atlas-pagebreak"] {
-  grid-column: body;
-}
 
 /* A wide container: the `@wide` keys of the role table apply. */
 @container atlas-web (width >= 64rem) {

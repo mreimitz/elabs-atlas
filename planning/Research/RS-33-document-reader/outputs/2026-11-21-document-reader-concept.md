@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Document reader concept: reading frame, outline rail, living figures and archetypes"
 description: "The concept for the Web presentation of Atlas documents after the owner review of 2026-11-21: what the review measured, a benchmark of Confluence, SharePoint pages and Notion, the reader's parts with checkable numbers, the earlier decisions it reverses, and a proposed order of work packages. The interactive prototype beside this file shows the article and hub archetypes."
 tags: ["research", "output", "RS-33"]
-timestamp: "2026-11-21T17:40:24Z"
+timestamp: "2026-11-21T18:40:00Z"
 status: "review"
 ---
 
@@ -224,7 +224,8 @@ the AI path is "Copy Markdown" and the MCP read, not a summary button.
 ## 6. Decisions
 
 Owner, 2026-11-21: "go for it" on the recommendations. D1 to D9 are decided as recommended. D10
-was found in the live spike after that answer and is the one open point.
+was found in the live spike after that answer; the owner decided it as recommended later the same
+day (page breaks hidden on the web; the Pages view and the PDF keep them).
 
 | # | Decision | Recommendation | Reverses |
 | --- | --- | --- | --- |

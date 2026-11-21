@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: reading frame and type"
 description: "The Web view reads on a frame of its own: one text edge at a 608 px measure, a lane beside it, wide blocks across both, a type scale built for reading (body 19/31, dense blocks never below 16/26), spacing by role, a paper surface, and no print rules."
 tags: ["roadmap", "DG-372"]
-timestamp: "2026-11-21T18:05:00Z"
+timestamp: "2026-11-21T18:40:00Z"
 status: "active"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
@@ -23,7 +23,7 @@ Measured on 2026-11-21: body text runs 1024 px wide at 16 px (about 140 characte
 - [x] Tracks resolve as tests/fixtures/document-reader/frame/tracks.cases.json for every listed container width; body and wide share one start line; the rail column exists and stays empty until the outline item
 - [x] Type scale and spacing of frame/tokens.json in the Web presentation, wide and below 640 px; headings on the strong foreground token; reading pane on the card surface
 - [x] Role table and rhythm delta of frame/role-tracks.delta.json: the margin track present with a lane, figcaption[of wide] removed, columns exempt from R2 and stacking below 640 px of their own width
-- [ ] A page break draws nothing in the Web presentation; the visual editor keeps its mark
+- [x] A page break draws nothing in the Web presentation; the visual editor keeps its mark
 - [x] web-column-width, web-type-scale and web-document-contract tests updated; each fails on the stylesheet before the change
 - [x] Browser walk step at 1392 and 390 px, light and dark, together with the masthead item (the frame alone makes the hero taller, spike F2)
 

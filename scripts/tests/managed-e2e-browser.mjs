@@ -43770,7 +43770,8 @@ async function twoChartEditWalk(origin, { admin, adminName }) {
  * columns side by side, and a paragraph dragged by its handle into the empty column lands there
  * (and autosaves inside the grid). The page break's labelled rule is drawn in the visual editor
  * only (owner 2026-10-21), also while the paged view is open; the reading view and the preview
- * beside the editor leave it out. A task item's mark takes the bullet's place on the
+ * beside the editor, both the Web presentation, draw nothing for it: no line, no space (RS-33
+ * D10, owner 2026-11-21). A task item's mark takes the bullet's place on the
  * first line of its text. Owner request 2026-10-19: Lines between columns draws a line in the
  * middle of the gap and autosaves `divider="true"`, and dragging the boundary between the
  * columns writes their new ratio. While the paragraph is dragged a line inside the empty
@@ -43838,39 +43839,32 @@ async function structureBlocksWalk(origin, { admin, adminName }) {
     timeout: 60000,
   });
 
-  // a. Reading: a page break is a plain green line (owner request 2026-10-21); each task mark
-  //    on its text's first line, no bullet.
-  const breakLine = () =>
+  // a. Reading, the Web presentation: a page break draws nothing, no line and no space (RS-33
+  //    D10, owner 2026-11-21; it was a green line, owner request 2026-10-21); each task mark on
+  //    its text's first line, no bullet.
+  const breakDrawn = () =>
     preview.evaluate((root) => {
       const marks = Array.from(
         root.querySelectorAll('[data-slot="atlas-pagebreak"]'),
       );
-      const probe = document.createElement("span");
-      probe.style.color = "var(--primary)";
-      root.append(probe);
-      const green = getComputedStyle(probe).color;
-      probe.remove();
       return {
+        web: root.getAttribute("data-presentation"),
         marks: marks.length,
-        line: marks.every((mark) => {
+        nothing: marks.every((mark) => {
           const style = getComputedStyle(mark);
+          const box = mark.getBoundingClientRect();
           return (
-            style.borderTopStyle === "solid" &&
-            parseFloat(style.borderTopWidth) >= 2 &&
-            style.borderTopColor === green &&
-            parseFloat(style.marginTop) >= 24 &&
-            parseFloat(style.marginBottom) >= 24 &&
-            Array.from(mark.children).every(
-              (part) => part.getBoundingClientRect().height === 0,
-            )
+            style.display === "none" && box.height === 0 && box.width === 0
           );
         }),
       };
     });
-  const readingBreak = await breakLine();
+  const readingBreak = await breakDrawn();
   record(
-    `${who}: the reading view draws the page break as a green line, without its label`,
-    readingBreak.marks > 0 && readingBreak.line,
+    `${who}: the reading view (Web) draws nothing for the page break`,
+    readingBreak.web === "web" &&
+      readingBreak.marks > 0 &&
+      readingBreak.nothing,
     JSON.stringify(readingBreak),
   );
   // Owner request 2026-10-21: `::space` is one line of empty space on the page.
@@ -43922,10 +43916,12 @@ async function structureBlocksWalk(origin, { admin, adminName }) {
   await verify(`${who}: the visual editor draws the page break`, () =>
     expect.poll(editorBreakShown, { timeout: 30000 }).toBe(true),
   );
-  const previewBreak = await breakLine();
+  const previewBreak = await breakDrawn();
   record(
-    `${who}: the preview beside the editor draws the page break as a green line`,
-    previewBreak.marks > 0 && previewBreak.line,
+    `${who}: the preview beside the editor (Web) draws nothing for the page break`,
+    previewBreak.web === "web" &&
+      previewBreak.marks > 0 &&
+      previewBreak.nothing,
     JSON.stringify(previewBreak),
   );
   await admin.getByRole("radio", { name: "Pages" }).click();

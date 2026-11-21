@@ -431,10 +431,11 @@ test("owner request 2026-10-19: a picture's shape is drawn, filled or whole, in 
 
 test("owner 2026-10-21: the editor draws a page break's mark, the continuous views a green line, the paged view nothing", async () => {
   const { JSDOM } = await import("jsdom");
-  // The app's page-break rules (top-level rules of `src/index.css` naming the mark).
+  // The app's page-break rules (top-level rules of `src/index.css` naming the mark; a long
+  // selector may run over two lines).
   const app = readFileSync(`${root}src/index.css`, "utf8");
   const appRules = [
-    ...app.matchAll(/^\[data-slot[^{\n]*atlas-pagebreak"\][^{\n]*\{[^}]*\}/gm),
+    ...app.matchAll(/^\[data-slot[^{]*atlas-pagebreak"\][^{]*\{[^}]*\}/gm),
   ].map((match) => match[0]);
   assert.ok(appRules.length > 0, "index.css styles the page-break mark");
   // The paged view: Paged.js puts the print stylesheet into the head, after the app's styles.
@@ -454,6 +455,13 @@ test("owner 2026-10-21: the editor draws a page break's mark, the continuous vie
     </div>
     <div data-slot="markdown-document-workspace" data-mode="view">
       <div data-slot="markdown-preview" id="reading">${mark}</div>
+    </div>
+    <div data-slot="markdown-document-workspace" data-mode="edit">
+      <div data-slot="markdown-visual"><div class="ProseMirror" id="web-editor">${mark}</div></div>
+      <div data-slot="markdown-preview" data-presentation="web" id="web-preview">${mark}</div>
+    </div>
+    <div data-slot="markdown-document-workspace" data-mode="view">
+      <div data-slot="markdown-preview" data-presentation="web" id="web">${mark}</div>
     </div>
     <div data-slot="document-print-surface" id="surface">${mark}</div>
     </body></html>`);
@@ -477,6 +485,16 @@ test("owner 2026-10-21: the editor draws a page break's mark, the continuous vie
     assert.equal(style(id).marginBottom, "2.5rem", id);
     assert.equal(style(id, " .label").display, "none", id);
   }
+  // RS-33 D10 (owner 2026-11-21): the Web presentation draws nothing for a page break, beside
+  // the editor and in the reading view; the editor beside it keeps its mark.
+  for (const id of ["web-preview", "web"])
+    assert.equal(style(id).display, "none", `${id} draws no page break`);
+  assert.equal(
+    style("web-editor").display,
+    "flex",
+    "the editor keeps the mark",
+  );
+  assert.notEqual(style("web-editor", " .label").display, "none");
   assert.equal(style("surface").display, "none", "the print surface does not");
   dom.window.close();
 });

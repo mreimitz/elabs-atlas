@@ -961,6 +961,13 @@ body {
 [data-slot="markdown-visual"] [data-slot="atlas-pagebreak"] > * {
   display: revert;
 }
+/* RS-33 D10 (owner 2026-11-21): in the Web presentation a page break draws nothing, no line and
+   no space; the chapter opener marks a new chapter. The visual editor keeps its mark, and the
+   Pages view and the PDF still break the page there. */
+[data-slot="markdown-preview"][data-presentation="web"]
+  [data-slot="atlas-pagebreak"] {
+  display: none;
+}
 
 /* Owner request 2026-10-21: in a document (the reading view, the preview, the paged view and the
    PDF) each heading level has its own size, and a heading has more space above it than below, so

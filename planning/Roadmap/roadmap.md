@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-21T14:03:18Z"
+timestamp: "2026-11-21T17:40:24Z"
 status: "active"
 ---
 
@@ -109,10 +109,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `active`
-* [DG-373-reader-masthead-trust-strip](DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `active`
+* [DG-373-reader-masthead-trust-strip](completed/DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `done`
 * [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
 * [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
-* [DG-376-reader-bands-and-dense-blocks](DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `active`
+* [DG-376-reader-bands-and-dense-blocks](completed/DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `done`
 * [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`
 * [DG-378-reader-end-and-affordances](DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `planned`
 * [DG-379-reader-changed-since-last-visit](DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `planned`

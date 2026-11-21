@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: changed since your last visit"
 description: "A reader who returns to a document that changed sees which sections changed since they last read it: one line under the masthead with a link to the first change, and a dot on each changed chapter in the outline."
 tags: ["roadmap", "DG-379"]
-timestamp: "2026-11-21T11:46:02Z"
+timestamp: "2026-11-21T17:40:03Z"
 status: "planned"
 mcp: "in-item"
 ---
@@ -36,4 +36,4 @@ None of Confluence, SharePoint or Notion tells a returning reader what changed i
 - Fixtures: `tests/fixtures/document-reader/outline/outline.expected.json` (`changed`). The item adds the DB suite's own cases.
 - Server: `server/managed/view-services.mjs` (the previous view), the history service's revision compare; data in `asset_views` (migration 041). No new table.
 - Design: the [interactive prototype](../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
-- Depends on [DG-373](../DG-373-reader-masthead-trust-strip/item.md) and [DG-375](../DG-375-reader-outline-rail/item.md). Last in the order.
+- Depends on [DG-373](../completed/DG-373-reader-masthead-trust-strip/item.md) and [DG-375](../DG-375-reader-outline-rail/item.md). Last in the order.

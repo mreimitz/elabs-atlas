@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: archetypes and the hub"
 description: "The Web view draws a document as an article, a reference or a hub, chosen from its kind and content with one optional front-matter key. Lists and tables of asset links become directory rows on one column template, link chains become route cards, and repeated include headings merge."
 tags: ["roadmap", "DG-377"]
-timestamp: "2026-11-21T11:45:45Z"
+timestamp: "2026-11-21T17:40:03Z"
 status: "planned"
 mcp: "in-item"
 ---
@@ -37,4 +37,4 @@ Measured on 2026-11-21: the project page holds 16 tables, 13 of them directories
 - Fixtures: `tests/fixtures/document-reader/archetypes/`. Reference rule: `scripts/spikes/rs33/fixtures/gen.mjs` (`archetypeOf`). Three cases carry the counts measured on hosted documents ([live frame spike](../../Research/RS-33-document-reader/outputs/2026-11-21-live-frame-spike.md), section 3).
 - Files: `src/managed/document-front-matter.ts` and `server/managed/document-kinds.mjs` (the `reader` key and its diagnostic), `src/managed/document-web/web-blocks.ts` (directory and routes marks), `role-tracks.ts`, `web-menu.ts` (dropped headings leave the outline), `docs/authoring-capabilities.md`, `docs/managed-mcp.md`.
 - Design: the [interactive prototype](../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
-- Depends on [DG-372](../DG-372-reader-frame-and-type/item.md); heading numbers of the reference archetype need [DG-373](../DG-373-reader-masthead-trust-strip/item.md).
+- Depends on [DG-372](../DG-372-reader-frame-and-type/item.md); heading numbers of the reference archetype need [DG-373](../completed/DG-373-reader-masthead-trust-strip/item.md).

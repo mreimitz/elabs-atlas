@@ -79,10 +79,8 @@
 * [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Document reader: reading frame and type](DG-372-reader-frame-and-type/) - Browse document reader: reading frame and type.
-* [Document reader: masthead and trust strip](DG-373-reader-masthead-trust-strip/) - Browse document reader: masthead and trust strip.
 * [Document reader: figure system](DG-374-reader-figure-system/) - Browse document reader: figure system.
 * [Document reader: outline rail](DG-375-reader-outline-rail/) - Browse document reader: outline rail.
-* [Document reader: bands, tinted sections and dense blocks](DG-376-reader-bands-and-dense-blocks/) - Browse document reader: bands, tinted sections and dense blocks.
 * [Document reader: archetypes and the hub](DG-377-reader-archetypes-and-hub/) - Browse document reader: archetypes and the hub.
 * [Document reader: the end of the document and reader affordances](DG-378-reader-end-and-affordances/) - Browse document reader: the end of the document and reader affordances.
 * [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-12T19:39:52Z"
+timestamp: "2026-11-21T17:40:24Z"
 status: "current"
 ---
 
@@ -1888,6 +1888,39 @@ Completed 2026-11-12. Roadmap item: [DG-344](/Roadmap/completed/DG-344-hosted-ap
 
 - `server/managed/facts.mjs`
 - `server/managed/folder-services.mjs`
+
+### DG-373 — Document reader: masthead and trust strip
+
+Completed 2026-11-21. Roadmap item: [DG-373](/Roadmap/completed/DG-373-reader-masthead-trust-strip/item.md).
+
+**Shipped:** Web view masthead and trust strip (fad1f19): the synthesised main hero draws as a masthead on the wide track with eyebrow, title h1, dek and a trust strip (owner, state, date, reading time with included documents, references chip, Copy link, Copy Markdown without an export record), text on the body's start line, at most 400 px at 1440 by 900 (293 px measured, first paragraph at 742); heroPicture, referencesChip and readingMinutes pass their RS-33 fixtures; a qualifying picture sits beside the title, kept in shape; Web chapters h2, sections h3, subsections h4, Pages and PDF unchanged; document-heroes and web-type-scale updated; documentReaderWalk and customerStoryWalk green light and dark at 1392 and 390 px.
+
+**Planned vs delivered:** Reading time follows includes one level deep. A document with no authored hero opens with the masthead, so a customer story's eyebrow is the kind's label and category without the customer's name (contract 3 section 2).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/document-web/masthead.tsx`
+- `src/managed/document-web/masthead-extension.tsx`
+- `src/managed/document-web/hero-picture.ts`
+- `src/managed/document-web/reading-time.ts`
+
+### DG-376 — Document reader: bands, tinted sections and dense blocks
+
+Completed 2026-11-21. Roadmap item: [DG-376](/Roadmap/completed/DG-376-reader-bands-and-dense-blocks/item.md).
+
+**Shipped:** Web view bands and dense blocks (fad1f19): bandForm passes its RS-33 fixture (the opening band and a band that opens with a heading keep their form, print forms unchanged); a band over 120 words is marked long and drawn as a tinted section in the page's scheme on the wide track, text on the body track at 16/26, a 10 % theme tint of its tone, 12 px radius; stat callout (metrics with tone=rule: 56 px number, 20/28 sentence, hairlines) and pull quote (26/36, attribution 14/20); no designed block below 16/26; documentReaderWalk green light and dark at 1392 and 390 px: tallest band 100 px (152 at 390), no running text below 16 px, lowest contrast 4.65:1.
+
+**Planned vs delivered:** The stat callout is the metrics block with tone=rule (one record, or a strip of 2 to 4); the dialect refuses columns=1. The 480 px band limit excludes the tinted long section (982 px at 1392), which the concept treats as a section rather than a band.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/document-web/band-form.ts`
+- `src/managed/document-web/web-bands.css`
+- `src/managed/document-web/web-blocks.ts`
 
 ### DG-56 — Folder access and ownership management UI
 

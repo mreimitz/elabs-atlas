@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   STORY_GUIDE,
   STORY_GUIDE_EXAMPLES,
+  STORY_GUIDE_OPERATIONS,
   STORY_GUIDE_OPERATIONS_EXAMPLE,
 } from "../../server/managed/mcp/story-guide.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
@@ -126,7 +127,7 @@ test("the guide names every dispatched operation and none outside them", () => {
     Object.keys(STORY_GUIDE.operations).sort(),
     [...DISPATCHED_OPERATIONS].sort(),
   );
-  assert.equal(DISPATCHED_OPERATIONS.length, 47);
+  assert.equal(DISPATCHED_OPERATIONS.length, 55);
   for (const op of DISPATCHED_OPERATIONS) assert.ok(guideText.includes(op), op);
   for (const { op } of STORY_GUIDE_OPERATIONS_EXAMPLE)
     assert.ok(DISPATCHED_OPERATIONS.includes(op), op);
@@ -141,8 +142,25 @@ test("the guide names every dispatched operation and none outside them", () => {
     assert.ok(DISPATCHED_OPERATIONS.includes(name) || fields.has(name), name);
   const slideOps = DISPATCHED_OPERATIONS.slice(
     DISPATCHED_OPERATIONS.indexOf("insertSlide"),
+    DISPATCHED_OPERATIONS.indexOf("duplicateScene"),
   );
   assert.equal(slideOps.length, 13);
+  // RS-32 (contract 3.6.0): the scene structure and slide element tables follow the slide table.
+  assert.deepEqual(
+    DISPATCHED_OPERATIONS.slice(
+      DISPATCHED_OPERATIONS.indexOf("duplicateScene"),
+    ),
+    [
+      "duplicateScene",
+      "addDetailScene",
+      "setSceneVisibility",
+      "duplicateBlock",
+      "setBuild",
+      "setBuildOrder",
+      "setTransition",
+      "linkElement",
+    ],
+  );
 });
 
 test("the guide says ungroupSection refuses a shared section and points to removeSection", () => {
@@ -233,4 +251,38 @@ test("the guide and the skill name no company and no colour", () => {
     assert.ok(!organizationWords.test(text.split("## House rules")[0]), label);
     assert.ok(!/#[0-9a-fA-F]{3,6}\b/.test(text), `${label}: a hex colour`);
   }
+});
+
+test("the guide documents the RS-32 motion contract: the transition order, the build keys, L-010 and L-413", () => {
+  const text = [
+    ...STORY_GUIDE.steps,
+    ...Object.values(STORY_GUIDE_OPERATIONS),
+  ].join("\n");
+  // Section 2: the first one set wins, in this order.
+  const order = [
+    "the connection taken",
+    "the scene entered",
+    "defaults.transition",
+    "motion.meaning",
+    "stage.transition",
+    "else fade",
+  ];
+  const at = order.map((phrase) => text.indexOf(phrase));
+  for (const [i, phrase] of order.entries())
+    assert.ok(at[i] >= 0, `the guide names ${phrase}`);
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+    "the guide lists the transition places in the contract's order",
+  );
+  // Section 6: delay counts tenths of a second, and the build keys need an id.
+  assert.match(STORY_GUIDE_OPERATIONS.setBuild, /tenths of a second/);
+  assert.match(
+    text,
+    /Build keys \(reveal, only, animate, exit, speed, delay, easing\) and link= need an element id/,
+  );
+  // Sections 7 and 8.
+  assert.match(text, /L-010 warns/);
+  assert.match(text, /hidden is retired \(L-413\)/);
+  assert.match(text, /story_contract sections: \["motion"\]/);
 });

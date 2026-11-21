@@ -1,11 +1,12 @@
 /**
  * Every story operation by name, in one table: the structure operations of `story-ops.ts`, the
- * scene edits of `scene-ops.ts`, the reusable-section operations of `section-ops.ts` and the
- * slide operations of `slide-ops.ts` (DG-227, MCP contract §2.4). The
+ * scene edits of `scene-ops.ts`, the reusable-section operations of `section-ops.ts`, the
+ * slide operations of `slide-ops.ts` (DG-227, MCP contract §2.4), and the RS-32 scene structure
+ * (`scene-structure-ops.ts`) and slide element (`slide-element-ops.ts`) operations. The
  * studio's command log, its previews and the DG-227 MCP `operations` replay all run through
  * here, so a replayed session reaches the same operations the studio applied.
  *
- * The four table modules stay independent of one another (scene-ops, section-ops and slide-ops
+ * The table modules stay independent of one another (scene-ops, section-ops and slide-ops
  * import story-ops for types and a few building blocks; story-ops imports none); only this module
  * joins them, which keeps the import graph free of cycles. Same contract as the tables: text in,
  * text out, a typed refusal otherwise, and the first refusal of a run stops it with its index.
@@ -37,6 +38,16 @@ import {
   type SlideOpRefusalReason,
   type SlideOperation,
 } from "./slide-ops";
+import {
+  SCENE_STRUCTURE_OPERATIONS,
+  type AddDetailSceneArgs,
+  type DuplicateSceneArgs,
+  type SetSceneVisibilityArgs,
+} from "./scene-structure-ops";
+import {
+  SLIDE_ELEMENT_OPERATIONS,
+  type SlideElementOperation,
+} from "./slide-element-ops";
 
 export type SectionOperation =
   | ({ op: "createReusableSection" } & CreateReusableSectionArgs)
@@ -47,9 +58,19 @@ export type SectionOperation =
   | ({ op: "removeSection" } & RemoveSectionArgs)
   | ({ op: "replaceSection" } & ReplaceSectionArgs);
 
-/** Any operation the dispatch runs: structure, scene, section or slide. */
+export type SceneStructureOperation =
+  | ({ op: "duplicateScene" } & DuplicateSceneArgs)
+  | ({ op: "addDetailScene" } & AddDetailSceneArgs)
+  | ({ op: "setSceneVisibility" } & SetSceneVisibilityArgs);
+
+/** Any operation the dispatch runs: structure, scene, section, slide, scene structure or element. */
 export type AnyStoryOperation =
-  StoryOperation | SceneOperation | SectionOperation | SlideOperation;
+  | StoryOperation
+  | SceneOperation
+  | SectionOperation
+  | SlideOperation
+  | SceneStructureOperation
+  | SlideElementOperation;
 
 /** Every reason a dispatched operation can be refused (the slide reasons include the rest). */
 export type AnyStoryOpRefusalReason =
@@ -59,11 +80,16 @@ export type AnyStoryOpResult = StoryOpSuccess | AnyStoryOpRefusal;
 
 type Run = (text: string, args: never) => AnyStoryOpResult;
 
-/** The scene, section and slide tables; the structure table stays behind `applyStoryOperation`. */
+/**
+ * The scene, section, slide, scene structure and slide element tables; the structure table stays
+ * behind `applyStoryOperation`. The RS-32 tables reuse the slide refusal reasons.
+ */
 const JOINED: Readonly<Record<string, Run>> = Object.freeze({
   ...(SCENE_OPERATIONS as Record<string, Run>),
   ...(SECTION_OPERATIONS as unknown as Record<string, Run>),
   ...(SLIDE_OPERATIONS as unknown as Record<string, Run>),
+  ...(SCENE_STRUCTURE_OPERATIONS as unknown as Record<string, Run>),
+  ...(SLIDE_ELEMENT_OPERATIONS as unknown as Record<string, Run>),
 });
 
 /** The names `dispatchStoryOperation` accepts, structure operations first. */
@@ -72,7 +98,7 @@ export const DISPATCHED_OPERATIONS: readonly string[] = Object.freeze([
   ...Object.keys(JOINED),
 ]);
 
-/** Applies one operation by name from any of the four tables. */
+/** Applies one operation by name from any of the tables. */
 export function dispatchStoryOperation(
   text: string,
   operation: AnyStoryOperation,

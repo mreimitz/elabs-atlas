@@ -13,6 +13,11 @@ import { readFileSync } from "node:fs";
 import corporate from "../../tests/fixtures/presentation-contract/corporate.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
+  contractFromManifest,
+  parseTemplate,
+} from "../../server/managed/story-template.mjs";
+import { MOTION_DEFAULTS } from "../../server/managed/story-compile.mjs";
+import {
   createCursorCodec,
   createCursorPagination,
 } from "../../server/managed/cursors.mjs";
@@ -310,6 +315,49 @@ test("story_contract keeps the effective theme by default and leaves it out unle
   const names = tool.inputSchema.properties.sections.items.enum;
   assert.deepEqual(names, [...STORY_CONTRACT_SECTIONS, "theme"]);
   assert.equal(named(calls, "contract").length, 4);
+});
+
+test("story_contract answers the design's six motion keys, the section 1 defaults filled in (RS-32 motion contract section 9)", async () => {
+  const parsed = parseTemplate(
+    readFileSync(
+      new URL(
+        "../../pack/neutral/workspace/templates/corporate.story-template.yaml",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const shipped = contractFromManifest(parsed.manifest);
+  const { calls, ...adapters } = world({
+    contract: ({ template }) => ({
+      template,
+      version: "1.0.0",
+      publicationId: ID(40),
+      documentId: ID(41),
+      contract: shipped,
+      theme: EFFECTIVE_THEME,
+    }),
+  });
+  const answer = await run(toolsOf(adapters), "story_contract", {
+    template: "corporate",
+    sections: ["motion"],
+  });
+  assert.equal(named(calls, "contract").length, 1);
+  assert.deepEqual(Object.keys(answer.contract), ["motion"]);
+  const { motion } = answer.contract;
+  assert.deepEqual(Object.keys(motion).sort(), [
+    "animations",
+    "easings",
+    "exits",
+    "meaning",
+    "speeds",
+    "transitions",
+  ]);
+  // The shipped design names no exits, speeds or easings: section 1's defaults.
+  assert.deepEqual(motion.exits, ["disappear"]);
+  assert.deepEqual(motion.speeds, { ...MOTION_DEFAULTS.speeds });
+  assert.deepEqual(motion.easings, [...MOTION_DEFAULTS.easings]);
+  assert.deepEqual(motion.meaning, parsed.manifest.motion.meaning ?? {});
 });
 
 test("story_read answers the text, slides, diagnostics and the readable scenes without their notes", async () => {

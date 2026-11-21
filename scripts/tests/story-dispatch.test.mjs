@@ -35,13 +35,22 @@ const { SECTION_OPERATIONS } = await server.ssrLoadModule(
 const { SLIDE_OPERATIONS } = await server.ssrLoadModule(
   `${root}src/spec/story-ops/slide-ops.ts`,
 );
+// RS-32 stories rework: the scene structure and slide element tables.
+const { SCENE_STRUCTURE_OPERATIONS } = await server.ssrLoadModule(
+  `${root}src/spec/story-ops/scene-structure-ops.ts`,
+);
+const { SLIDE_ELEMENT_OPERATIONS } = await server.ssrLoadModule(
+  `${root}src/spec/story-ops/slide-element-ops.ts`,
+);
 
-test("the dispatch holds every name of the four tables exactly once", () => {
+test("the dispatch holds every name of the six tables exactly once", () => {
   const tables = [
     STORY_OPERATIONS,
     Object.keys(SCENE_OPERATIONS),
     Object.keys(SECTION_OPERATIONS),
     Object.keys(SLIDE_OPERATIONS),
+    Object.keys(SCENE_STRUCTURE_OPERATIONS),
+    Object.keys(SLIDE_ELEMENT_OPERATIONS),
   ];
   const all = tables.flat();
   assert.equal(new Set(all).size, all.length, "a name appears in two tables");

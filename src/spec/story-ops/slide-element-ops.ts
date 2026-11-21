@@ -27,6 +27,7 @@ import type { Node as YamlNode, Pair, YAMLMap } from "yaml";
 import {
   EMBED_CONTAINERS,
   EMBED_LEAVES,
+  ID_PREFIXES,
   PRESENTATION_ID,
   parsePresentation,
   walkSlide,
@@ -135,7 +136,7 @@ export type SlideElementOperation =
 // Helpers
 
 const FIXED_CHROME = "pr-fixed-";
-const PRIMITIVE_PREFIX = "p-";
+const PRIMITIVE_PREFIX = ID_PREFIXES.primitive;
 const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const STEPS =
   /^(?:[1-9]\d{0,2}(?:-(?:[1-9]\d{0,2})?)?|[1-9]\d{0,2}(?:,[1-9]\d{0,2})+)$/;

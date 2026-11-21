@@ -1,5 +1,9 @@
 # DC-05 log
 
+## 2026-11-21
+
+* **Increment**: Recorded the owner's look approval of DG-328 in [doc.md](doc.md); the corporate theme 1.0.0 values and DG-323 parity shots stay with DG-123.
+
 ## 2026-11-20
 
 * **Increment**: Recorded DG-328 delivery in [doc.md](doc.md).

@@ -1,0 +1,146 @@
+[
+  {
+    "name": "wide landscape, larger than the wide track",
+    "size": {
+      "width": 1180,
+      "height": 664
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "wide",
+      "drawnWidth": 928,
+      "drawnHeight": 522,
+      "inset": 0,
+      "capped": false
+    }
+  },
+  {
+    "name": "between text and wide: natural size, centred on the wide track",
+    "size": {
+      "width": 859,
+      "height": 433
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "wide",
+      "drawnWidth": 859,
+      "drawnHeight": 433,
+      "inset": 34,
+      "capped": false
+    }
+  },
+  {
+    "name": "tall and narrow: the lane, height capped",
+    "size": {
+      "width": 261,
+      "height": 703
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "margin",
+      "drawnWidth": 234,
+      "drawnHeight": 630,
+      "inset": 23,
+      "capped": true
+    }
+  },
+  {
+    "name": "tall and narrow on a tall screen: the lane, natural size",
+    "size": {
+      "width": 261,
+      "height": 703
+    },
+    "pane": 1392,
+    "viewport": 1200,
+    "expected": {
+      "track": "margin",
+      "drawnWidth": 261,
+      "drawnHeight": 703,
+      "inset": 9,
+      "capped": false
+    }
+  },
+  {
+    "name": "tall and narrow, lane folded: the body, height capped",
+    "size": {
+      "width": 261,
+      "height": 703
+    },
+    "pane": 1200,
+    "viewport": 900,
+    "expected": {
+      "track": "body",
+      "drawnWidth": 234,
+      "drawnHeight": 630,
+      "inset": 187,
+      "capped": true
+    }
+  },
+  {
+    "name": "small: the body, natural size, centred",
+    "size": {
+      "width": 560,
+      "height": 400
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "body",
+      "drawnWidth": 560,
+      "drawnHeight": 400,
+      "inset": 24,
+      "capped": false
+    }
+  },
+  {
+    "name": "square and small: not tall, the body",
+    "size": {
+      "width": 300,
+      "height": 300
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "body",
+      "drawnWidth": 300,
+      "drawnHeight": 300,
+      "inset": 154,
+      "capped": false
+    }
+  },
+  {
+    "name": "tall but wider than the lane: the body",
+    "size": {
+      "width": 420,
+      "height": 900
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "track": "body",
+      "drawnWidth": 294,
+      "drawnHeight": 630,
+      "inset": 157,
+      "capped": true
+    }
+  },
+  {
+    "name": "phone: everything on the one column",
+    "size": {
+      "width": 859,
+      "height": 433
+    },
+    "pane": 390,
+    "viewport": 800,
+    "expected": {
+      "track": "wide",
+      "drawnWidth": 350,
+      "drawnHeight": 176,
+      "inset": 0,
+      "capped": false
+    }
+  }
+]

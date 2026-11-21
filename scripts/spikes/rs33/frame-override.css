@@ -1,0 +1,75 @@
+/* RS-33 live spike, 2026-11-21: the proposed reading frame laid over the shipped Web view by
+ * injecting this sheet into the hosted app (view only, nothing saved). It is evidence and a
+ * starting point, not the implementation: every rule is forced with `html` and `!important`
+ * because it overrides `web-grid.css` from outside. The implementing item changes the source
+ * rules instead and drops both. The 248px inline start stands in for the outline rail. */
+html [data-slot="markdown-preview"][data-presentation="web"] {
+  background: #fff !important;
+}
+html
+  [data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"] {
+  margin-left: 248px;
+  column-gap: 0 !important;
+  font-size: 19px !important;
+  line-height: 31px !important;
+  grid-template-columns:
+    [full-start] 48px
+    [wide-start body-start] minmax(0, 608px)
+    [body-end] 40px
+    [lane-start] minmax(200px, 280px)
+    [lane-end wide-end] minmax(40px, 1fr)
+    [full-end] !important;
+}
+html
+  [data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  :is(p, li, blockquote) {
+  font-size: 19px !important;
+  line-height: 31px !important;
+}
+html
+  [data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  :is(
+    [data-role="columns"],
+    [data-role="features"],
+    [data-role="steps"],
+    [data-slot="atlas-band"],
+    table
+  )
+  :is(p, li, td, th) {
+  font-size: 16px !important;
+  line-height: 26px !important;
+}
+html [data-presentation="web"] [data-slot="atlas-pagebreak"] {
+  display: none !important;
+}
+html
+  [data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h3 {
+  font-size: 30px !important;
+  line-height: 36px !important;
+  margin-top: 56px !important;
+  padding-top: 26px;
+  border-top: 1px solid oklch(0.885 0 0);
+}
+html
+  [data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > h4 {
+  margin-top: 32px !important;
+}
+html
+  [data-presentation="web"]
+  .atlas-web-hero[data-position="main"]
+  [data-part="title"] {
+  font-size: 44px !important;
+  line-height: 48px !important;
+}
+html [data-presentation="web"] [data-slot="document-figure"] figure {
+  align-items: center !important;
+}

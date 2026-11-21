@@ -1,0 +1,57 @@
+[
+  {
+    "name": "a diagram never drawn here: 16:9 on the wide track",
+    "directive": "diagram",
+    "known": null,
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "source": "default",
+      "track": "wide",
+      "width": 928,
+      "height": 522
+    }
+  },
+  {
+    "name": "a remembered size wins",
+    "directive": "diagram",
+    "known": {
+      "width": 261,
+      "height": 703
+    },
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "source": "known",
+      "track": "margin",
+      "width": 234,
+      "height": 630
+    }
+  },
+  {
+    "name": "an element: 4:3, height capped",
+    "directive": "element",
+    "known": null,
+    "pane": 1392,
+    "viewport": 900,
+    "expected": {
+      "source": "default",
+      "track": "wide",
+      "width": 840,
+      "height": 630
+    }
+  },
+  {
+    "name": "a diagram on a phone",
+    "directive": "diagram",
+    "known": null,
+    "pane": 390,
+    "viewport": 800,
+    "expected": {
+      "source": "default",
+      "track": "body",
+      "width": 350,
+      "height": 197
+    }
+  }
+]

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-21T10:46:37Z"
+timestamp: "2026-11-21T12:09:57Z"
 status: "active"
 ---
 
@@ -109,6 +109,14 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
 * [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `planned`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
+* [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `planned`
+* [DG-373-reader-masthead-trust-strip](DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `planned`
+* [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
+* [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
+* [DG-376-reader-bands-and-dense-blocks](DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `planned`
+* [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`
+* [DG-378-reader-end-and-affordances](DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `planned`
+* [DG-379-reader-changed-since-last-visit](DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -425,6 +433,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-30-open-source-split](../Research/RS-30-open-source-split/topic.md) — Open-source split: neutral core and organization pack · `active`
 * [RS-31-outside-pages-that-refuse-embedding](../Research/RS-31-outside-pages-that-refuse-embedding/topic.md) — Showing outside websites that refuse to be embedded · `active`
 * [RS-32-stories-rework](../Research/RS-32-stories-rework/topic.md) — Stories rework: story page, one player, slide editor, object model and motion · `active`
+* [RS-33-document-reader](../Research/RS-33-document-reader/topic.md) — Document reader: reading frame, outline rail, living figures and archetypes · `active`
 
 ## Documentation
 

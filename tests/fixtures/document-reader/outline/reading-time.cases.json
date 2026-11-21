@@ -1,0 +1,50 @@
+[
+  {
+    "words": 0,
+    "progress": 0,
+    "minutes": 1,
+    "left": 1
+  },
+  {
+    "words": 229,
+    "progress": 0,
+    "minutes": 1,
+    "left": 1
+  },
+  {
+    "words": 345,
+    "progress": 0,
+    "minutes": 2,
+    "left": 2
+  },
+  {
+    "words": 4700,
+    "progress": 0,
+    "minutes": 20,
+    "left": 20
+  },
+  {
+    "words": 4700,
+    "progress": 0.5,
+    "minutes": 20,
+    "left": 10
+  },
+  {
+    "words": 4700,
+    "progress": 0.98,
+    "minutes": 20,
+    "left": 0
+  },
+  {
+    "words": 997,
+    "progress": 1,
+    "minutes": 4,
+    "left": 0
+  },
+  {
+    "words": 1356,
+    "progress": 0.25,
+    "minutes": 6,
+    "left": 5
+  }
+]

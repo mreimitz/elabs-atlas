@@ -1,0 +1,88 @@
+[
+  {
+    "name": "the streak artwork the review found stretched",
+    "art": {
+      "width": 1182,
+      "height": 90
+    },
+    "expected": {
+      "draw": false,
+      "reason": "sliver"
+    }
+  },
+  {
+    "name": "a photograph",
+    "art": {
+      "width": 2400,
+      "height": 1000
+    },
+    "expected": {
+      "draw": true
+    }
+  },
+  {
+    "name": "16:9 at the lower bound",
+    "art": {
+      "width": 1600,
+      "height": 900
+    },
+    "expected": {
+      "draw": true
+    }
+  },
+  {
+    "name": "wide enough, not high enough",
+    "art": {
+      "width": 1600,
+      "height": 400
+    },
+    "expected": {
+      "draw": false,
+      "reason": "too small"
+    }
+  },
+  {
+    "name": "just large enough",
+    "art": {
+      "width": 1392,
+      "height": 609
+    },
+    "expected": {
+      "draw": true
+    }
+  },
+  {
+    "name": "one pixel short",
+    "art": {
+      "width": 1391,
+      "height": 609
+    },
+    "expected": {
+      "draw": false,
+      "reason": "too small"
+    }
+  },
+  {
+    "name": "vector artwork",
+    "art": {
+      "width": 800,
+      "height": 300,
+      "vector": true
+    },
+    "expected": {
+      "draw": true
+    }
+  },
+  {
+    "name": "vector sliver",
+    "art": {
+      "width": 1200,
+      "height": 100,
+      "vector": true
+    },
+    "expected": {
+      "draw": false,
+      "reason": "sliver"
+    }
+  }
+]

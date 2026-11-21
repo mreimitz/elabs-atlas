@@ -1,0 +1,95 @@
+[
+  {
+    "name": "no embeds: no chip",
+    "embeds": [],
+    "expected": null
+  },
+  {
+    "name": "all published and unchanged",
+    "embeds": [
+      {
+        "state": "published"
+      },
+      {
+        "state": "published"
+      },
+      {
+        "state": "published"
+      }
+    ],
+    "expected": {
+      "text": "3 live references · all current",
+      "tone": "calm"
+    }
+  },
+  {
+    "name": "one draft",
+    "embeds": [
+      {
+        "state": "published"
+      },
+      {
+        "state": "draft"
+      }
+    ],
+    "expected": {
+      "text": "2 live references · 1 draft",
+      "tone": "notice"
+    }
+  },
+  {
+    "name": "changed since approval",
+    "embeds": [
+      {
+        "state": "published",
+        "changedSinceApproval": true
+      },
+      {
+        "state": "published"
+      }
+    ],
+    "expected": {
+      "text": "2 live references · 1 changed since approval",
+      "tone": "notice"
+    }
+  },
+  {
+    "name": "withdrawn warns",
+    "embeds": [
+      {
+        "state": "withdrawn"
+      },
+      {
+        "state": "draft"
+      },
+      {
+        "state": "published"
+      }
+    ],
+    "expected": {
+      "text": "3 live references · 1 withdrawn · 1 draft",
+      "tone": "warning"
+    }
+  },
+  {
+    "name": "catalog, missing and restricted embeds are not live references",
+    "embeds": [
+      {
+        "state": "catalog"
+      },
+      {
+        "state": "missing"
+      },
+      {
+        "state": "restricted"
+      },
+      {
+        "state": "published"
+      }
+    ],
+    "expected": {
+      "text": "1 live reference · all current",
+      "tone": "calm"
+    }
+  }
+]

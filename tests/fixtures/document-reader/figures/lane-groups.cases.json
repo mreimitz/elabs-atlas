@@ -1,0 +1,286 @@
+[
+  {
+    "name": "a tall figure after the paragraph that introduces it",
+    "blocks": [
+      {
+        "id": "h1",
+        "track": "body",
+        "heading": true
+      },
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "fig",
+        "track": "margin"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      },
+      {
+        "id": "list",
+        "track": "body"
+      },
+      {
+        "id": "h2",
+        "track": "body",
+        "heading": true
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "fig"
+          ],
+          "body": [
+            "p1",
+            "p2",
+            "list"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  },
+  {
+    "name": "a note beside its own paragraph, the next paragraph has its own note",
+    "blocks": [
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "n1",
+        "track": "margin"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      },
+      {
+        "id": "n2",
+        "track": "margin"
+      },
+      {
+        "id": "p3",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "n1"
+          ],
+          "body": [
+            "p1"
+          ]
+        },
+        {
+          "lane": [
+            "n2"
+          ],
+          "body": [
+            "p2",
+            "p3"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  },
+  {
+    "name": "two notes on one paragraph stack in the lane",
+    "blocks": [
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "n1",
+        "track": "margin"
+      },
+      {
+        "id": "n2",
+        "track": "margin"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "n1",
+            "n2"
+          ],
+          "body": [
+            "p1",
+            "p2"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  },
+  {
+    "name": "a figure right after a heading stands beside the text that follows",
+    "blocks": [
+      {
+        "id": "h1",
+        "track": "body",
+        "heading": true
+      },
+      {
+        "id": "fig",
+        "track": "margin"
+      },
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "fig"
+          ],
+          "body": [
+            "p1",
+            "p2"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  },
+  {
+    "name": "a breakout ends the group",
+    "blocks": [
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "fig",
+        "track": "margin"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      },
+      {
+        "id": "table",
+        "track": "wide"
+      },
+      {
+        "id": "p3",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "fig"
+          ],
+          "body": [
+            "p1",
+            "p2"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  },
+  {
+    "name": "nothing to stand beside: back to the body track",
+    "blocks": [
+      {
+        "id": "h1",
+        "track": "body",
+        "heading": true
+      },
+      {
+        "id": "fig",
+        "track": "margin"
+      },
+      {
+        "id": "band",
+        "track": "full"
+      },
+      {
+        "id": "p1",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [],
+      "fallback": [
+        "fig"
+      ]
+    }
+  },
+  {
+    "name": "a second anchor takes its block from the first group",
+    "blocks": [
+      {
+        "id": "p1",
+        "track": "body"
+      },
+      {
+        "id": "n1",
+        "track": "margin"
+      },
+      {
+        "id": "p2",
+        "track": "body"
+      },
+      {
+        "id": "p3",
+        "track": "body"
+      },
+      {
+        "id": "fig",
+        "track": "margin"
+      },
+      {
+        "id": "p4",
+        "track": "body"
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "lane": [
+            "n1"
+          ],
+          "body": [
+            "p1",
+            "p2"
+          ]
+        },
+        {
+          "lane": [
+            "fig"
+          ],
+          "body": [
+            "p3",
+            "p4"
+          ]
+        }
+      ],
+      "fallback": []
+    }
+  }
+]

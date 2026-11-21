@@ -1,0 +1,70 @@
+{
+  "items": [
+    {
+      "directive": "diagram",
+      "caption": "The three approaches"
+    },
+    {
+      "directive": "image"
+    },
+    {
+      "directive": "image",
+      "caption": "The team at the workshop"
+    },
+    {
+      "directive": "gallery",
+      "count": 3
+    },
+    {
+      "directive": "story",
+      "steps": 2
+    },
+    {
+      "directive": "story",
+      "steps": 1
+    },
+    {
+      "directive": "element",
+      "title": "Engine"
+    },
+    {
+      "directive": "chart",
+      "title": "Adoption by quarter"
+    }
+  ],
+  "expected": [
+    {
+      "label": "Figure 1"
+    },
+    {
+      "label": null
+    },
+    {
+      "label": "Figure 2"
+    },
+    {
+      "label": "Figure 3",
+      "each": [
+        "Figure 3a",
+        "Figure 3b",
+        "Figure 3c"
+      ]
+    },
+    {
+      "label": "Figures 4 to 5",
+      "each": [
+        "Figure 4",
+        "Figure 5"
+      ]
+    },
+    {
+      "label": "Figure 6"
+    },
+    {
+      "label": "Figure 7"
+    },
+    {
+      "label": "Figure 8"
+    }
+  ]
+}

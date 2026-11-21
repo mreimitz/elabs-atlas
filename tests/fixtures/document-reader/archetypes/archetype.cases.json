@@ -1,0 +1,92 @@
+[
+  {
+    "name": "reviewed whitepaper (no kind, 0 directory blocks, 4700 words)",
+    "input": {
+      "kind": null,
+      "directoryBlocks": 0
+    },
+    "expected": {
+      "archetype": "article",
+      "rule": "default"
+    }
+  },
+  {
+    "name": "reviewed knowledge base (6 directory lists, 12 includes)",
+    "input": {
+      "kind": "research",
+      "directoryBlocks": 6
+    },
+    "expected": {
+      "archetype": "hub",
+      "rule": "directory blocks >= 3"
+    }
+  },
+  {
+    "name": "reviewed project page (13 directory tables of 16)",
+    "input": {
+      "kind": null,
+      "directoryBlocks": 13
+    },
+    "expected": {
+      "archetype": "hub",
+      "rule": "directory blocks >= 3"
+    }
+  },
+  {
+    "name": "a solution design",
+    "input": {
+      "kind": "solution-design",
+      "directoryBlocks": 1
+    },
+    "expected": {
+      "archetype": "reference",
+      "rule": "kind solution-design"
+    }
+  },
+  {
+    "name": "a research part with two link lists stays a reference",
+    "input": {
+      "kind": "research",
+      "directoryBlocks": 2
+    },
+    "expected": {
+      "archetype": "reference",
+      "rule": "kind research"
+    }
+  },
+  {
+    "name": "a customer story",
+    "input": {
+      "kind": "customer-story",
+      "directoryBlocks": 0
+    },
+    "expected": {
+      "archetype": "article",
+      "rule": "kind customer-story"
+    }
+  },
+  {
+    "name": "the author overrides the detection",
+    "input": {
+      "kind": null,
+      "reader": "article",
+      "directoryBlocks": 13
+    },
+    "expected": {
+      "archetype": "article",
+      "rule": "front matter"
+    }
+  },
+  {
+    "name": "an unknown reader value is ignored",
+    "input": {
+      "kind": "release-notes",
+      "reader": "magazine",
+      "directoryBlocks": 0
+    },
+    "expected": {
+      "archetype": "reference",
+      "rule": "kind release-notes"
+    }
+  }
+]

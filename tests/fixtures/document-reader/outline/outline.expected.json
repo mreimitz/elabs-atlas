@@ -1,0 +1,38 @@
+{
+  "title": { "text": "Maximizing Data Value", "element": "h1", "entry": false },
+  "chapters": [
+    {
+      "number": "01",
+      "id": "approaches",
+      "title": "Shifting approaches",
+      "element": "h2",
+      "sections": [
+        { "id": "fragmented", "title": "The fragmented approach", "element": "h3" },
+        { "id": "federated", "title": "The federated approach", "element": "h3" }
+      ]
+    },
+    {
+      "number": "02",
+      "id": "introducing",
+      "title": "Introducing data products",
+      "element": "h2",
+      "sections": [{ "id": "anatomy", "title": "Anatomy of a data product", "element": "h3" }]
+    },
+    { "number": "03", "id": "catalog", "title": "Catalog", "element": "h2", "sections": [] }
+  ],
+  "notListed": [
+    { "id": "detail", "why": "deeper than a section", "element": "h4" },
+    { "id": "internal", "why": "menu hide=true", "element": "h3" }
+  ],
+  "states": [
+    { "name": "above the first chapter", "current": null, "open": null, "marked": [] },
+    { "name": "reading a section", "current": "federated", "open": "approaches", "marked": ["approaches", "federated"] },
+    { "name": "reading a chapter's own text", "current": "catalog", "open": "catalog", "marked": ["catalog"] },
+    { "name": "reading a heading the outline does not list", "current": "detail", "open": "approaches", "marked": ["approaches", "fragmented"] }
+  ],
+  "changed": {
+    "input": ["introducing", "anatomy"],
+    "dots": ["introducing"],
+    "note": "A changed section marks its chapter; a chapter shows one dot however many of its sections changed."
+  }
+}

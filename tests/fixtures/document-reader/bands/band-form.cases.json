@@ -1,0 +1,64 @@
+[
+  {
+    "name": "a short accent band",
+    "band": {
+      "words": 48
+    },
+    "expected": {
+      "form": "band",
+      "track": "full"
+    }
+  },
+  {
+    "name": "at the limit",
+    "band": {
+      "words": 120
+    },
+    "expected": {
+      "form": "band",
+      "track": "full"
+    }
+  },
+  {
+    "name": "over the limit: a tinted section on the wide track",
+    "band": {
+      "words": 121
+    },
+    "expected": {
+      "form": "tinted",
+      "track": "wide"
+    }
+  },
+  {
+    "name": "a long band (a figure, a paragraph, ten steps)",
+    "band": {
+      "words": 412
+    },
+    "expected": {
+      "form": "tinted",
+      "track": "wide"
+    }
+  },
+  {
+    "name": "the opening band keeps its form whatever its length",
+    "band": {
+      "words": 300,
+      "heroDek": true
+    },
+    "expected": {
+      "form": "band",
+      "track": "full"
+    }
+  },
+  {
+    "name": "a closing band that opens with a heading",
+    "band": {
+      "words": 90,
+      "opener": true
+    },
+    "expected": {
+      "form": "band",
+      "track": "full"
+    }
+  }
+]

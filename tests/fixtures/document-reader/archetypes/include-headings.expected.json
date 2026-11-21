@@ -1,0 +1,28 @@
+{
+  "includes": {
+    "ws/0f3c1a2b-0000-4000-8000-00000000000a": {
+      "title": "Architecture index",
+      "text": "## Files\n\n- [Configuration](ws/00000000-0000-4000-8000-000000000011) - How settings load.\n- [Server layer](ws/00000000-0000-4000-8000-000000000012) - How the application is wired.\n"
+    },
+    "ws/9ab1aaaa-0000-4000-8000-00000000000b": {
+      "title": "Auth index",
+      "text": "## Files\n\n- [Scope policy](ws/00000000-0000-4000-8000-000000000013) - How a call is authorized.\n- [Inbound authentication](ws/00000000-0000-4000-8000-000000000014) - How clients sign in.\n"
+    }
+  },
+  "today": ["Chapters", "Architecture", "Architecture index", "Files", "Authentication", "Auth index", "Files"],
+  "drawn": [
+    { "text": "Chapters", "element": "h2" },
+    { "text": "Architecture", "element": "h3" },
+    { "text": "Authentication", "element": "h3" },
+    { "text": "Auth index", "element": "h4" }
+  ],
+  "dropped": [
+    { "text": "Architecture index", "rule": "M1", "why": "the include stands directly under a heading, which names it" },
+    { "text": "Files", "rule": "M2", "why": "a directory label whose section is one directory block (hub archetype only)" },
+    { "text": "Files", "rule": "M2", "why": "the same, in the second include" }
+  ],
+  "kept": [{ "text": "Auth index", "why": "a paragraph stands between the host heading and the include, so M1 does not apply" }],
+  "directoryLabels": ["Files", "Documents", "Contents", "Index"],
+  "directoryBlocks": 2,
+  "anchors": "A dropped heading keeps its id as an anchor on the block that follows it, so links to it still land."
+}

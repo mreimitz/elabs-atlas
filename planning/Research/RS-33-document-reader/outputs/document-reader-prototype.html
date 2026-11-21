@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Document Reader Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400..700;1,400..600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: outline rail | one text edge at a 608px measure (about 72 characters) | a lane for notes, captions and
+   tall figures. Wide blocks span text + lane. Tokens follow the Atlas theme (DESIGN.md). */
+:root {
+  --ground: oklch(0.97 0 0);
+  --paper: oklch(1 0 0);
+  --well: oklch(0.985 0 0);
+  --ink-strong: oklch(0.24 0 0);
+  --ink: oklch(0.371 0 0);
+  --muted: oklch(0.49 0 0);
+  --faint: oklch(0.673 0 0);
+  --hairline: oklch(0.885 0 0);
+  --rule: oklch(0.94 0 0);
+  --accent: oklch(0.545 0.149 150.2);
+  --accent-text: oklch(0.465 0.126 150.7);
+  --accent-wash: oklch(0.965 0.03 150);
+  --link: oklch(0.488 0.163 255.5);
+  --flow: oklch(0.635 0 0);
+  --tint: oklch(0.968 0.012 224);
+  --tint-edge: oklch(0.9 0.03 224);
+  --node-visual: oklch(0.93 0.035 224);
+  --warn-wash: oklch(0.96 0.05 80);
+  --warn-text: oklch(0.45 0.12 60);
+  --font: "Source Sans 3", "Source Sans Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --text: 608px; --lane: 280px; --gap: 40px; --rail: 248px; --bar: 48px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: oklch(0.245 0 0); --paper: oklch(0.285 0 0); --well: oklch(0.315 0 0);
+    --ink-strong: oklch(0.98 0 0); --ink: oklch(0.88 0 0); --muted: oklch(0.74 0 0); --faint: oklch(0.6 0 0);
+    --hairline: oklch(0.42 0 0); --rule: oklch(0.36 0 0);
+    --accent: oklch(0.736 0.158 151); --accent-text: oklch(0.785 0.131 152.8); --accent-wash: oklch(0.34 0.04 151);
+    --link: oklch(0.77 0.115 245.7); --flow: oklch(0.62 0 0);
+    --tint: oklch(0.325 0.018 224); --tint-edge: oklch(0.42 0.03 224); --node-visual: oklch(0.4 0.045 224);
+    --warn-wash: oklch(0.36 0.05 70); --warn-text: oklch(0.85 0.1 80);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: oklch(0.245 0 0); --paper: oklch(0.285 0 0); --well: oklch(0.315 0 0);
+  --ink-strong: oklch(0.98 0 0); --ink: oklch(0.88 0 0); --muted: oklch(0.74 0 0); --faint: oklch(0.6 0 0);
+  --hairline: oklch(0.42 0 0); --rule: oklch(0.36 0 0);
+  --accent: oklch(0.736 0.158 151); --accent-text: oklch(0.785 0.131 152.8); --accent-wash: oklch(0.34 0.04 151);
+  --link: oklch(0.77 0.115 245.7); --flow: oklch(0.62 0 0);
+  --tint: oklch(0.325 0.018 224); --tint-edge: oklch(0.42 0.03 224); --node-visual: oklch(0.4 0.045 224);
+  --warn-wash: oklch(0.36 0.05 70); --warn-text: oklch(0.85 0.1 80);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--bar) + 24px); scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 19px/31px var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+
+/* App bar: the one row of chrome that stays */
+.appbar { position: sticky; top: 0; z-index: 30; height: var(--bar); display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 16px; padding: 0 20px; background: var(--ground); border-bottom: 1px solid var(--hairline); font-size: 14px; line-height: 20px; }
+.crumbs { display: flex; gap: 8px; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.crumbs b { color: var(--ink-strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.seg { display: inline-flex; padding: 2px; background: var(--rule); border-radius: 8px; }
+.seg button { padding: 3px 12px; border-radius: 6px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink-strong); font-weight: 600; box-shadow: 0 0 0 1px var(--hairline); }
+.appbar .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.btn { padding: 5px 12px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--paper); font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ink-strong); white-space: nowrap; }
+.btn.quiet { border-color: transparent; background: none; font-weight: 400; color: var(--muted); }
+
+/* Reader frame */
+.reader { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); }
+main { container: doc / inline-size; min-width: 0; overflow-x: clip; }
+
+/* Outline rail */
+.rail { position: sticky; top: var(--bar); align-self: start; height: calc(100vh - var(--bar)); overflow: auto; padding: 44px 8px 96px 28px; font-size: 14px; line-height: 20px; }
+.rail .tabs { display: flex; gap: 16px; margin-bottom: 14px; }
+.rail .tabs button { padding-bottom: 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); border-bottom: 2px solid transparent; }
+.rail .tabs button[aria-selected="true"] { color: var(--ink-strong); border-color: var(--accent); }
+.outline { position: relative; list-style: none; margin: 0; padding: 0 0 0 14px; }
+.outline::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--rule); }
+.outline .fill { position: absolute; left: 0; top: 4px; width: 2px; border-radius: 2px; background: var(--accent); transition: height 0.15s linear; }
+.outline li { margin: 0; }
+.outline a { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.outline a:hover { background: var(--well); color: var(--ink-strong); }
+.outline .n { flex: none; width: 18px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--faint); }
+.outline a[aria-current="true"] { color: var(--ink-strong); font-weight: 600; }
+.outline a[aria-current="true"] .n { color: var(--accent-text); }
+.outline ul { list-style: none; margin: 0 0 4px; padding: 0 0 0 26px; display: none; }
+.outline li.open > ul { display: block; }
+.outline ul a { padding-block: 3px; font-size: 13px; }
+.outline .chg { flex: none; align-self: center; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--accent); }
+.rail .left { margin: 18px 0 0 14px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 18px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.tocbar { display: none; }
+
+/* Document grid: one text edge, a lane beside it, wide = both */
+.doc { display: grid; grid-template-columns: [wide-start text-start] var(--text) [text-end lane-start] minmax(200px, var(--lane)) [lane-end wide-end]; column-gap: var(--gap); max-width: calc(var(--text) + var(--lane) + var(--gap) + 88px); padding: 0 40px 160px 48px; }
+.doc > * { grid-column: text; min-width: 0; margin: 20px 0 0; }
+.doc > .wide { grid-column: wide; }
+.doc > .row { grid-column: wide; display: grid; grid-template-columns: subgrid; align-items: start; }
+.row > * { grid-column: text; min-width: 0; margin: 0; }
+.row > .lane { grid-column: lane; }
+.row > .stack > * + * { margin-top: 20px; }
+.row > .stack > * { margin-bottom: 0; }
+.doc p, .doc ul, .doc ol { margin-bottom: 0; text-wrap: pretty; }
+.doc ul, .doc ol { padding-left: 22px; }
+.doc li + li { margin-top: 8px; }
+.doc strong { color: var(--ink-strong); font-weight: 600; }
+
+/* Masthead */
+.mast { position: relative; grid-column: wide !important; margin-top: 0 !important; padding: 56px 0 28px; border-bottom: 1px solid var(--rule); }
+.mast::before { content: ""; position: absolute; top: 0; right: -40px; width: 46%; height: 100%; background: repeating-linear-gradient(-52deg, var(--hairline) 0 1px, transparent 1px 11px); -webkit-mask-image: radial-gradient(120% 130% at 100% 0, #000 0, transparent 62%); mask-image: radial-gradient(120% 130% at 100% 0, #000 0, transparent 62%); opacity: 0.7; pointer-events: none; }
+.mast > * { position: relative; max-width: var(--text); }
+.eyebrow { margin: 0; font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
+h1 { margin: 10px 0 0; font-size: 44px; line-height: 48px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink-strong); text-wrap: balance; }
+.dek { margin: 14px 0 0; font-size: 21px; line-height: 30px; color: var(--muted); text-wrap: pretty; }
+.trust { max-width: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 24px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.trust .who { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-strong); font-weight: 600; }
+.avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--paper); font-size: 12px; font-weight: 700; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: var(--accent-wash); color: var(--accent-text); font-size: 13px; font-weight: 600; }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.plain { background: var(--well); color: var(--muted); box-shadow: inset 0 0 0 1px var(--rule); }
+.trust .sp { flex: 1; }
+.since { max-width: none; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-top: 18px; padding: 9px 14px; border-radius: 8px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rule); font-size: 14px; line-height: 20px; }
+.since b { color: var(--ink-strong); font-weight: 600; }
+
+/* Headings and rhythm */
+.chapter { margin-top: 72px !important; padding-top: 26px; border-top: 1px solid var(--hairline); }
+.chapter .num { display: block; font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; color: var(--accent-text); }
+h2 { margin: 4px 0 0; font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.012em; color: var(--ink-strong); text-wrap: balance; }
+h3 { margin: 48px 0 0 !important; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.005em; color: var(--ink-strong); text-wrap: balance; }
+h4 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink-strong); }
+.chapter + *, h3 + * { margin-top: 12px !important; }
+.lead { font-size: 22px; line-height: 33px; color: var(--ink-strong); }
+.anchor { margin-left: 8px; font-size: 0.7em; font-weight: 400; color: var(--faint); text-decoration: none; opacity: 0; }
+:is(h2, h3):hover .anchor, .anchor:focus-visible { opacity: 1; }
+
+/* Lane notes */
+.note { padding-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.note sup, .fnref { font-size: 0.68em; font-weight: 600; color: var(--accent-text); }
+.fnref { text-decoration: none; margin-left: 1px; }
+.note b { color: var(--ink-strong); font-weight: 600; }
+
+/* Figures */
+figure { margin: 0; }
+.fig { margin-block: 40px 20px !important; }
+.frame { position: relative; display: grid; place-items: center; padding: 28px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--well); }
+.frame svg { display: block; width: 100%; height: auto; max-height: 70vh; }
+.tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; align-items: center; }
+.tools .seg { background: var(--rule); }
+.tools .seg button { padding: 1px 9px; font-size: 12px; }
+.tools .x { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--paper); color: var(--muted); }
+.tools .x svg { width: 14px; height: 14px; max-height: none; }
+.draft { position: absolute; top: 10px; left: 10px; padding: 1px 8px; border-radius: 6px; background: var(--warn-wash); color: var(--warn-text); font-size: 12px; line-height: 20px; font-weight: 600; }
+figcaption { margin-top: 10px; font-size: 14px; line-height: 20px; color: var(--muted); text-wrap: pretty; }
+figcaption .no { color: var(--ink-strong); font-weight: 600; }
+figcaption .src { display: block; margin-top: 4px; font-size: 13px; color: var(--faint); }
+figcaption .live { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.row > figure.lane { margin: 0 !important; }
+.row > figure.lane .frame { padding: 18px; }
+/* drawing vocabulary shared by every figure */
+svg .nd { fill: var(--paper); stroke: var(--flow); stroke-width: 1; }
+svg .hl { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 1; }
+svg .ed { fill: none; stroke: var(--flow); stroke-width: 1; }
+svg .tx { fill: var(--ink); font: 400 12px var(--font); text-anchor: middle; dominant-baseline: central; }
+svg .th { fill: var(--ink-strong); font: 600 12px var(--font); text-anchor: middle; dominant-baseline: central; letter-spacing: 0.04em; }
+svg .tech { fill: var(--faint); font: 400 10px var(--font); text-anchor: middle; }
+.frame.visual svg .nd { fill: var(--node-visual); stroke: transparent; }
+.frame.visual svg .hl { fill: var(--accent); stroke: transparent; }
+.frame.visual svg .hl + .tx, .frame.visual svg .onhl { fill: var(--paper); font-weight: 600; }
+.frame.visual svg .tech { display: none; }
+
+/* Dense blocks keep 16/26, never smaller */
+.features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 48px; margin-top: 32px !important; font-size: 16px; line-height: 26px; }
+.features p { margin: 4px 0 0; }
+.features .ic { display: block; width: 28px; height: 28px; margin-bottom: 10px; color: var(--accent-text); }
+.stat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; margin-block: 36px 16px !important; padding: 20px 0; border-block: 1px solid var(--hairline); }
+.stat .big { font-size: 56px; line-height: 56px; font-weight: 600; letter-spacing: -0.03em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.stat p { margin: 0; font-size: 20px; line-height: 28px; color: var(--ink-strong); }
+.tinted { margin-block: 40px 20px !important; padding: 32px 36px 36px; border-radius: 12px; background: var(--tint); box-shadow: inset 0 0 0 1px var(--tint-edge); }
+.tinted h3 { margin-top: 0 !important; }
+.tinted > p { max-width: var(--text); margin: 10px 0 0; }
+.steps { list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 44px; margin: 24px 0 0; padding: 0 !important; font-size: 16px; line-height: 26px; }
+.steps li { counter-increment: s; position: relative; margin: 0 !important; padding-left: 40px; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--paper); box-shadow: inset 0 0 0 1px var(--tint-edge); color: var(--ink-strong); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tablewrap { margin-block: 32px 20px !important; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 24px; font-variant-numeric: tabular-nums; }
+th, td { padding: 11px 16px 11px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+thead th { padding-block: 8px; border-bottom: 1px solid var(--ink-strong); font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+tbody th { width: 22%; font-weight: 600; color: var(--ink-strong); }
+caption { caption-side: bottom; padding-top: 10px; text-align: left; font-size: 14px; line-height: 20px; color: var(--muted); }
+.quote { margin-block: 44px 24px !important; }
+.quote blockquote { margin: 0; font-size: 26px; line-height: 36px; letter-spacing: -0.01em; color: var(--ink-strong); text-wrap: balance; }
+.quote blockquote::before { content: "\201C"; display: block; height: 30px; font-size: 64px; line-height: 64px; color: var(--accent); }
+.quote figcaption { margin-top: 14px; }
+
+/* End of the document */
+.end { margin-top: 88px !important; padding-top: 28px; border-top: 1px solid var(--hairline); display: grid; grid-template-columns: subgrid; grid-column: wide !important; row-gap: 40px; }
+.end > * { grid-column: text; min-width: 0; }
+.end > .lane { grid-column: lane; }
+.end h4 { margin-bottom: 10px; font-size: 13px; line-height: 18px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.fnotes { margin: 0; padding-left: 20px; font-size: 15px; line-height: 24px; color: var(--muted); }
+.assets { list-style: none; margin: 0; padding: 0 !important; font-size: 14px; line-height: 20px; }
+.assets li { display: grid; gap: 2px; margin: 0 !important; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.assets li:first-child { border-top: 1px solid var(--rule); }
+.assets b { color: var(--ink-strong); font-weight: 600; }
+.assets span { color: var(--muted); }
+.nextprev { grid-column: wide !important; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.nextprev a { display: block; padding: 16px 20px; border: 1px solid var(--hairline); border-radius: 10px; text-decoration: none; color: var(--ink-strong); font-weight: 600; font-size: 17px; line-height: 24px; }
+.nextprev a:hover { background: var(--well); }
+.nextprev small { display: block; margin-bottom: 2px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--muted); }
+.nextprev a:last-child { text-align: right; }
+.colophon { grid-column: wide !important; font-size: 13px; line-height: 18px; color: var(--faint); }
+
+/* Hub archetype */
+.routes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 24px !important; }
+.routes a { display: grid; gap: 4px; align-content: start; padding: 16px; border: 1px solid var(--hairline); border-radius: 10px; text-decoration: none; font-size: 14px; line-height: 20px; color: var(--muted); }
+.routes a:hover { background: var(--well); border-color: var(--faint); }
+.routes b { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink-strong); }
+.routes i { font-style: normal; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.dir { list-style: none; margin: 16px 0 0 !important; padding: 0 !important; border-top: 1px solid var(--hairline); font-size: 16px; line-height: 24px; }
+.dir li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr) 132px; gap: 24px; align-items: baseline; margin: 0 !important; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.dir a { font-weight: 600; text-decoration: none; }
+.dir a:hover { text-decoration: underline; }
+.dir span { color: var(--muted); }
+.dir em { font-style: normal; font-size: 13px; color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count { margin-left: 8px; font-size: 14px; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* Design notes (concept-board layer) */
+.dn { display: none; grid-column: wide !important; gap: 10px; align-items: baseline; margin-top: 16px !important; padding: 8px 12px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-wash); font-size: 14px; line-height: 20px; color: var(--ink-strong); }
+.dn::before { content: attr(data-n); flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--paper); font-size: 12px; font-weight: 700; }
+body.notes .dn { display: flex; }
+
+/* Concept-board dock */
+.dock { position: fixed; z-index: 40; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; align-items: center; max-width: calc(100vw - 32px); padding: 8px 14px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--paper); box-shadow: 0 8px 28px oklch(0 0 0 / 0.16); font-size: 12px; line-height: 18px; color: var(--muted); }
+.dock label { font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.dock .grp { display: flex; align-items: center; gap: 8px; }
+.dock .seg button { font-size: 12px; padding: 2px 10px; }
+
+/* Lightbox */
+dialog { width: min(1100px, calc(100vw - 48px)); padding: 24px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--paper); color: var(--ink); }
+dialog::backdrop { background: oklch(0 0 0 / 0.5); }
+dialog .frame { border: 0; background: var(--well); }
+dialog .tools, dialog .draft { display: none; }
+dialog .bar { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-top: 14px; font-size: 15px; line-height: 22px; }
+
+/* Layout option: centred text, symmetric breakouts */
+body[data-layout="centred"] .doc { grid-template-columns: [wide-start] minmax(0, 1fr) [text-start] minmax(0, var(--text)) [text-end] minmax(0, 1fr) [wide-end]; column-gap: 0; margin-inline: auto; }
+body[data-layout="centred"] .row, body[data-layout="centred"] .end { grid-column: text !important; display: block; }
+body[data-layout="centred"] .row > .lane, body[data-layout="centred"] .end > * + * { margin-top: 20px !important; }
+body[data-layout="centred"] .row > .note { padding: 10px 14px; border-radius: 8px; background: var(--well); }
+body[data-layout="centred"] .row > figure.lane { max-width: 300px; margin-inline: auto !important; }
+body[data-layout="centred"] .mast > *, body[data-layout="centred"] .tinted > p { margin-inline: auto; }
+body[data-layout="centred"] .mast .trust, body[data-layout="centred"] .mast .since { max-width: var(--text); }
+
+/* Narrower panes: the lane folds first, then the rail */
+@container doc (width < 960px) {
+  .doc { grid-template-columns: [wide-start text-start] minmax(0, var(--text)) [text-end] minmax(0, 1fr) [wide-end]; column-gap: 0; }
+  .row, .end { display: block !important; }
+  .row > .lane, .end > * + * { margin-top: 20px !important; }
+  .row > .note { padding: 10px 14px; border-radius: 8px; background: var(--well); max-width: var(--text); }
+  .row > *, .end > * { max-width: var(--text); }
+  .row > figure.lane { max-width: 300px; }
+  .end > .nextprev, .end > .colophon { max-width: none; }
+  .routes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container doc (width < 760px) {
+  .doc { padding-inline: 20px; }
+  .features, .steps, .nextprev { grid-template-columns: minmax(0, 1fr); }
+  .dir li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .dir em { text-align: left; }
+  .tinted { padding: 22px 20px 26px; }
+  .stat { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+@media (max-width: 1040px) {
+  .reader { grid-template-columns: minmax(0, 1fr); }
+  .tocbar { position: sticky; top: var(--bar); z-index: 20; display: flex; align-items: center; gap: 10px; padding: 8px 20px; background: var(--paper); border-bottom: 1px solid var(--rule); font-size: 14px; line-height: 20px; }
+  .tocbar button { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; color: var(--ink-strong); }
+  .tocbar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .tocbar .pg { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; color: var(--faint); }
+  .rail { display: none; position: fixed; inset: calc(var(--bar) + 44px) 12px auto 12px; z-index: 25; height: auto; max-height: 70vh; padding: 18px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 32px oklch(0 0 0 / 0.18); }
+  .rail.open { display: block; }
+  .outline ul { display: block; }
+  html { scroll-padding-top: calc(var(--bar) + 60px); }
+  .appbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .appbar .acts .quiet { display: none; }
+}
+@media (max-width: 640px) {
+  body { font-size: 17px; line-height: 28px; }
+  h1 { font-size: 32px; line-height: 36px; }
+  h2 { font-size: 24px; line-height: 30px; }
+  .dek, .lead { font-size: 19px; line-height: 28px; }
+  .mast { padding-top: 32px; }
+  .appbar .seg { display: none; }
+  .quote blockquote { font-size: 22px; line-height: 30px; }
+}
+</style>
+</head>
+<body data-layout="lane" data-kind="article">
+
+<header class="appbar">
+  <div class="crumbs"><span>Personal</span><span>›</span><span>Documents</span><span>›</span><b id="crumb">Maximizing Data Value in the Age of AI</b></div>
+  <div class="seg" role="group" aria-label="Presentation"><button aria-pressed="true">Web</button><button aria-pressed="false">Pages</button></div>
+  <div class="acts"><button class="btn quiet">Comments</button><button class="btn quiet">Export</button><button class="btn">Edit</button></div>
+</header>
+
+<div class="reader">
+  <div class="tocbar"><button id="tocbtn" aria-expanded="false">Contents <span aria-hidden="true">▾</span></button><span id="tocnow"></span><span class="pg" id="tocpg"></span></div>
+  <nav class="rail" id="rail" aria-label="On this page">
+    <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-tab="contents">Contents</button><button role="tab" aria-selected="false" data-tab="figures">Figures <span id="figcount"></span></button></div>
+    <ol class="outline" id="outline"></ol>
+    <ol class="outline" id="figlist" hidden></ol>
+    <p class="left" id="left"></p>
+  </nav>
+
+  <main>
+  <!-- ARTICLE archetype -->
+  <article class="doc" id="article">
+    <header class="mast">
+      <p class="eyebrow">Whitepaper · Data quality and governance</p>
+      <h1>Maximizing Data Value in the Age of AI</h1>
+      <p class="dek">How data products shorten the path from raw data to a decision, and why governance gets stronger along the way.</p>
+      <div class="trust">
+        <span class="who"><span class="avatar" aria-hidden="true">PM</span>Product Marketing</span>
+        <span class="badge">Published · v1.0</span>
+        <span>Updated 6 Nov</span>
+        <span>9 min read</span>
+        <span class="badge plain">3 live references · all current</span>
+        <span class="sp"></span>
+        <span style="display:inline-flex;gap:8px"><button class="btn">Copy link</button><button class="btn">Copy Markdown</button></span>
+      </div>
+      <div class="since"><b>2 sections changed</b><span>since you read this on 3 Nov: Introducing data products, The data product lifecycle.</span><a href="#introducing">Show changes</a></div>
+    </header>
+    <p class="dn" data-n="1">Masthead: title, dek and a trust strip (owner, publication state, freshness, reading time, live references) replace the 918 px hero. The first paragraph is on the first screen.</p>
+
+    <p class="lead">Most organizations already own the data they need. What they lack is a dependable way to turn it into something a sales lead, a planner or a model can use this week.</p>
+    <div class="row">
+      <p>Data loses value quickly. A forecast built on last month's extract answers last month's question, and every hand-off between the team that produces data and the team that consumes it adds delay.<a class="fnref" href="#fn1" id="r1">1</a> The usual response is another project: a new pipeline, a new extract, a new dashboard. Each one works. Together they become the problem.</p>
+      <aside class="note lane"><sup>1</sup> Sample note. Footnotes sit beside the sentence they belong to on a wide pane and are listed again at the end.</aside>
+    </div>
+    <p>This paper describes a different unit of work. A <strong>data product</strong> is a curated, documented and owned set of data that people can find and use without asking its authors how. The sections below explain how it differs from a dataset, how it is managed over time, and what a catalog of such products changes for an organization.</p>
+    <p class="dn" data-n="2">Reading frame: one text edge at about 72 characters per line, 19/31 body. A lane beside the text holds notes, captions and tall figures; wide blocks span both.</p>
+
+    <header class="chapter" id="approaches"><span class="num">01</span><h2>Shifting data management approaches<a class="anchor" href="#approaches" aria-label="Link to this chapter">#</a></h2></header>
+    <p>Two approaches have shaped how organizations extract value from data. Both solve a real problem and both stop scaling at a predictable point.</p>
+    <p class="dn" data-n="3">Chapter rhythm: hairline, number, title. 72 px before a chapter, 48 px before a section, 12 px from a heading to its text. Print page breaks are not drawn on the web.</p>
+
+    <figure class="fig wide" id="fig-1" data-title="Three ways to organize data delivery">
+      <div class="frame" style="aspect-ratio: 960 / 372">
+        <div class="tools"><div class="seg" role="group" aria-label="Lens"><button aria-pressed="true" data-lens="technical">Technical</button><button aria-pressed="false" data-lens="visual">Visual</button></div><button class="x" data-expand aria-label="Expand figure"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg></button></div>
+        <svg viewBox="0 0 904 300" role="img" aria-label="Fragmented, centralized and federated data delivery side by side">
+          <g>
+            <text class="th" x="140" y="14">FRAGMENTED</text>
+            <path class="ed" d="M48 72 48 232M48 72 140 232M48 72 232 232M140 72 48 232M140 72 140 232M140 72 232 232M232 72 48 232M232 72 140 232M232 72 232 232"/>
+            <rect class="nd" x="8" y="44" width="80" height="28" rx="6"/><text class="tx" x="48" y="58">Team A</text>
+            <rect class="nd" x="100" y="44" width="80" height="28" rx="6"/><text class="tx" x="140" y="58">Team B</text>
+            <rect class="nd" x="192" y="44" width="80" height="28" rx="6"/><text class="tx" x="232" y="58">Team C</text>
+            <rect class="nd" x="8" y="232" width="80" height="28" rx="6"/><text class="tx" x="48" y="246">CRM</text>
+            <rect class="nd" x="100" y="232" width="80" height="28" rx="6"/><text class="tx" x="140" y="246">ERP</text>
+            <rect class="nd" x="192" y="232" width="80" height="28" rx="6"/><text class="tx" x="232" y="246">Files</text>
+            <text class="tech" x="140" y="286">9 point-to-point pipelines</text>
+          </g>
+          <g transform="translate(312 0)">
+            <text class="th" x="140" y="14">CENTRALIZED</text>
+            <path class="ed" d="M48 72 140 136M140 72 140 136M232 72 140 136M140 168 48 232M140 168 140 232M140 168 232 232"/>
+            <rect class="nd" x="8" y="44" width="80" height="28" rx="6"/><text class="tx" x="48" y="58">Team A</text>
+            <rect class="nd" x="100" y="44" width="80" height="28" rx="6"/><text class="tx" x="140" y="58">Team B</text>
+            <rect class="nd" x="192" y="44" width="80" height="28" rx="6"/><text class="tx" x="232" y="58">Team C</text>
+            <rect class="nd" x="60" y="136" width="160" height="32" rx="6"/><text class="tx" x="140" y="152">Central data team</text>
+            <rect class="nd" x="8" y="232" width="80" height="28" rx="6"/><text class="tx" x="48" y="246">CRM</text>
+            <rect class="nd" x="100" y="232" width="80" height="28" rx="6"/><text class="tx" x="140" y="246">ERP</text>
+            <rect class="nd" x="192" y="232" width="80" height="28" rx="6"/><text class="tx" x="232" y="246">Files</text>
+            <text class="tech" x="140" y="286">1 queue for every request</text>
+          </g>
+          <g transform="translate(624 0)">
+            <text class="th" x="140" y="14">FEDERATED</text>
+            <path class="ed" d="M48 72 48 110M140 72 140 110M232 72 232 110M48 138 48 176M140 138 140 176M232 138 232 176M48 200 48 232M140 200 140 232M232 200 232 232"/>
+            <rect class="nd" x="8" y="44" width="80" height="28" rx="6"/><text class="tx" x="48" y="58">Team A</text>
+            <rect class="nd" x="100" y="44" width="80" height="28" rx="6"/><text class="tx" x="140" y="58">Team B</text>
+            <rect class="nd" x="192" y="44" width="80" height="28" rx="6"/><text class="tx" x="232" y="58">Team C</text>
+            <rect class="hl" x="8" y="110" width="80" height="28" rx="6"/><text class="tx" x="48" y="124">Product</text>
+            <rect class="hl" x="100" y="110" width="80" height="28" rx="6"/><text class="tx" x="140" y="124">Product</text>
+            <rect class="hl" x="192" y="110" width="80" height="28" rx="6"/><text class="tx" x="232" y="124">Product</text>
+            <rect class="nd" x="8" y="176" width="264" height="24" rx="6"/><text class="tx" x="140" y="188">Shared platform</text>
+            <rect class="nd" x="8" y="232" width="80" height="28" rx="6"/><text class="tx" x="48" y="246">CRM</text>
+            <rect class="nd" x="100" y="232" width="80" height="28" rx="6"/><text class="tx" x="140" y="246">ERP</text>
+            <rect class="nd" x="192" y="232" width="80" height="28" rx="6"/><text class="tx" x="232" y="246">Files</text>
+            <text class="tech" x="140" y="286">owned products on one platform</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption><span class="no">Figure 1</span> · Three ways to organize data delivery. Only the federated model gives each domain an owned product on a shared platform.<span class="src"><span class="live"></span>Diagram · v4 · updated 3 Nov · follows its source · <a href="#fig-1">Open in Atlas</a></span></figcaption>
+    </figure>
+    <p class="dn" data-n="4">Living figure: one frame style, a numbered caption, provenance under it, lens switch and expand on the figure. Its space is reserved from the known aspect ratio, so the page never jumps.</p>
+
+    <h3 id="fragmented">The fragmented approach</h3>
+    <p>Each project team gathers the data it needs from the source systems and prepares it with its own tools. Results arrive fast. Over time the organization pays for the same integration many times, and two teams answering the same question get two numbers.</p>
+    <h3 id="centralized">The centralized approach</h3>
+    <p>A central team extracts, cleans and stores data for everyone. Quality improves and duplication falls. The cost is agility: every change waits in one queue, and the central team is rarely close enough to a business domain to know what its users need.</p>
+    <h3 id="federated">The federated approach</h3>
+    <p>Federation keeps platform engineering central and moves delivery to cross-functional product teams. Several teams can work in parallel, each one accountable for the product it publishes.</p>
+
+    <div class="features wide">
+      <div><svg class="ic" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 20 11 13l4 4 9-10"/><path d="M18 7h6v6"/></svg><h4>Agility</h4><p>Product teams ship changes without waiting for a central backlog, while shared engineering keeps integrity in one place.</p></div>
+      <div><svg class="ic" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="14" cy="14" r="10"/><path d="M14 8v6l4 3"/></svg><h4>Faster use cases</h4><p>Parallel streams deliver domain-specific outcomes instead of one generic model that fits nobody well.</p></div>
+      <div><svg class="ic" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="6" width="9" height="9" rx="2"/><rect x="15" y="13" width="9" height="9" rx="2"/><path d="M13 10h4a2 2 0 0 1 2 2v1"/></svg><h4>Reuse</h4><p>Foundational components are built once and shared, which lowers operating cost and removes redundant work.</p></div>
+      <div><svg class="ic" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 4 5 7v6c0 6 4 9 9 11 5-2 9-5 9-11V7z"/><path d="m10 14 3 3 5-6"/></svg><h4>Trust</h4><p>Clear ownership per domain makes accountability visible and strengthens the governance framework.</p></div>
+    </div>
+
+    <header class="chapter" id="introducing" data-changed><span class="num">02</span><h2>Introducing data products<a class="anchor" href="#introducing" aria-label="Link to this chapter">#</a></h2></header>
+    <p>For many organizations the federated model is the natural starting point for data products. It marks a move from control to collaboration and from projects to products.</p>
+    <div class="stat"><span class="big">1 in 2</span><p>surveyed data leaders say they have already deployed data products, and many more are piloting them.<a class="fnref" href="#fn2" id="r2">2</a></p></div>
+    <p>A data product delivers a curated, ready-to-use dataset that people can apply to different use cases. Think of it as a service for data: it exposes domain-relevant data through defined interfaces and hides the complexity behind them.</p>
+
+    <section class="tinted wide" aria-labelledby="anatomy">
+      <h3 id="anatomy">Anatomy of a data product</h3>
+      <p>A data product packages data with everything needed to trust and operate it. Six parts are always present.</p>
+      <ol class="steps">
+        <li><strong>Dataset.</strong> Tables, files, graphs or vectors, often in raw, curated and consumption-ready tiers.</li>
+        <li><strong>Input ports.</strong> The sources the product ingests, from application tables to message queues.</li>
+        <li><strong>Output ports.</strong> How consumers reach it: SQL, REST, search, events or files.</li>
+        <li><strong>Transformation logic.</strong> The pipeline code that shapes source data into the target form.</li>
+        <li><strong>Quality rules and contracts.</strong> Checks, schedules and service objectives that make trust measurable.</li>
+        <li><strong>Access policies.</strong> Who may see what, including masking of personal data.</li>
+      </ol>
+    </section>
+    <p class="dn" data-n="5">A band is a short accent. Long content that used to sit in a 1368 px dark band becomes a tinted section with body-colour text at 16/26, never 14 px white on colour.</p>
+
+    <header class="chapter" id="lifecycle" data-changed><span class="num">03</span><h2>The data product lifecycle<a class="anchor" href="#lifecycle" aria-label="Link to this chapter">#</a></h2></header>
+    <div class="row">
+      <div class="stack">
+        <p>Data products are not built once. Like any product they need management and monitoring, and each one has a domain team that answers for its adoption.</p>
+        <ol>
+          <li><strong>Conceptualize.</strong> Identify the business need, the users and how they will consume the data.</li>
+          <li><strong>Design.</strong> Choose the datasets and sources and define functionality and presentation.</li>
+          <li><strong>Engineer.</strong> Build the pipelines, integrate the raw data and secure its quality.</li>
+          <li><strong>Deploy.</strong> Document, assign ownership and activate the product for consumption.</li>
+          <li><strong>Market.</strong> Create awareness, train consumers and open a feedback channel.</li>
+          <li><strong>Use.</strong> Monitor how people work with the product and whether it meets the domain's need.</li>
+          <li><strong>Maintain.</strong> Fold feedback and new requirements into the next version.</li>
+        </ol>
+      </div>
+      <figure class="lane" id="fig-2" data-title="The lifecycle loop">
+        <div class="frame" style="aspect-ratio: 272 / 556">
+          <span class="draft">Draft · only you see this</span>
+          <div class="tools"><button class="x" data-expand aria-label="Expand figure"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg></button></div>
+          <svg viewBox="0 0 200 440" role="img" aria-label="Seven lifecycle stages in a loop">
+            <path class="ed" d="M88 60v24M88 116v24M88 172v24M88 228v24M88 284v24M88 340v24M152 380h24a8 8 0 0 0 8-8V52a8 8 0 0 0-8-8h-24"/>
+            <path class="ed" d="m158 39-6 5 6 5"/>
+            <rect class="hl" x="24" y="28" width="128" height="32" rx="16"/><text class="tx" x="88" y="44">1 · Conceptualize</text>
+            <rect class="nd" x="24" y="84" width="128" height="32" rx="16"/><text class="tx" x="88" y="100">2 · Design</text>
+            <rect class="nd" x="24" y="140" width="128" height="32" rx="16"/><text class="tx" x="88" y="156">3 · Engineer</text>
+            <rect class="nd" x="24" y="196" width="128" height="32" rx="16"/><text class="tx" x="88" y="212">4 · Deploy</text>
+            <rect class="nd" x="24" y="252" width="128" height="32" rx="16"/><text class="tx" x="88" y="268">5 · Market</text>
+            <rect class="nd" x="24" y="308" width="128" height="32" rx="16"/><text class="tx" x="88" y="324">6 · Use</text>
+            <rect class="nd" x="24" y="364" width="128" height="32" rx="16"/><text class="tx" x="88" y="380">7 · Maintain</text>
+            <text class="tech" x="88" y="426">feedback starts the next version</text>
+          </svg>
+        </div>
+        <figcaption><span class="no">Figure 2</span> · The lifecycle loop.<span class="src"><span class="live"></span>Illustration · draft</span></figcaption>
+      </figure>
+    </div>
+    <p class="dn" data-n="6">A tall, narrow figure lives in the lane beside the text that explains it, at its natural size. Today it is pinned to the left of an empty 1024 px row. Author status is a badge on the frame, not the caption.</p>
+
+    <header class="chapter" id="catalog"><span class="num">04</span><h2>The data product catalog<a class="anchor" href="#catalog" aria-label="Link to this chapter">#</a></h2></header>
+    <p>A data product catalog holds the products and their metadata: descriptions, tags, versions and ownership. Producers manage a product's whole life there. Consumers use it as a marketplace.</p>
+    <div class="tablewrap wide">
+      <table>
+        <caption><b style="color:var(--ink-strong);font-weight:600">Table 1</b> · A data catalog and a data product catalog answer different questions.</caption>
+        <thead><tr><th scope="col">Feature</th><th scope="col">Data catalog</th><th scope="col">Data product catalog</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Mission</th><td>Strengthen data governance</td><td>Increase data value</td></tr>
+          <tr><th scope="row">Scope</th><td>Enterprise-focused</td><td>Domain-focused</td></tr>
+          <tr><th scope="row">Management</th><td>Centralized</td><td>Federated</td></tr>
+          <tr><th scope="row">Content</th><td>Metadata about every data asset</td><td>Trusted products with lifecycle metadata, documentation and ownership</td></tr>
+          <tr><th scope="row">Audience</th><td>Primarily data governance</td><td>Data producers and consumers</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure class="quote">
+      <blockquote>We want loan officers to offer the right mortgage to the right borrower, and finance to see cost and risk in the same place.</blockquote>
+      <figcaption><span class="no">Principal data architect</span> · sample quote for this prototype</figcaption>
+    </figure>
+
+    <footer class="end">
+      <div><h4>Notes</h4><ol class="fnotes"><li id="fn1">Sample footnote text, as authored in the document. <a href="#r1" aria-label="Back to text">↩</a></li><li id="fn2">Sample source line for the survey figure. <a href="#r2" aria-label="Back to text">↩</a></li></ol></div>
+      <div class="lane"><h4>Built from live assets</h4><ul class="assets"><li><b>Three ways to organize data delivery</b><span>Diagram · v4 · current</span></li><li><b>The lifecycle loop</b><span>Illustration · draft, hidden from readers</span></li><li><b>Catalog comparison</b><span>Data table · v2 · current</span></li></ul></div>
+      <nav class="nextprev" aria-label="More in this folder"><a href="#article"><small>Previous in Whitepapers</small>Governing data for AI agents</a><a href="#article"><small>Next in Whitepapers</small>Data products for retrieval</a></nav>
+      <p class="colophon">Published 6 Nov 2026 · as-approved record v1.0 · sample content written for this prototype</p>
+    </footer>
+    <p class="dn" data-n="7">The document ends on purpose: notes, the live assets it is built from, the next document in the folder, then the colophon. Legal bands come after the notes, not before.</p>
+  </article>
+
+  <!-- HUB archetype -->
+  <article class="doc" id="hub" hidden>
+    <header class="mast">
+      <p class="eyebrow">Project hub · Finance use cases</p>
+      <h1>Sales Reporting, Forecasting and Pipeline Monitoring</h1>
+      <p class="dek">The entry page to 56 specification documents and 90 diagrams for the private banking division's reporting platform.</p>
+      <div class="trust">
+        <span class="who"><span class="avatar" aria-hidden="true">MR</span>Project owner</span>
+        <span class="badge plain">Draft</span>
+        <span>Updated 20 Nov 2026</span>
+        <span>56 documents · 13 folders</span>
+        <span class="sp"></span>
+        <span style="display:inline-flex;gap:8px"><button class="btn">Copy link</button><button class="btn">Follow</button></span>
+      </div>
+    </header>
+    <p class="dn" data-n="1">Hub archetype: a document that is mostly links to other documents gets routes and a directory, chosen from its content. The author writes the same Markdown lists and tables as today.</p>
+
+    <p class="lead">One platform replaces three reporting tools. Start with the route that matches your role, or open the directory below.</p>
+
+    <header class="chapter" id="h-routes"><span class="num">01</span><h2>Start here</h2></header>
+    <div class="routes wide">
+      <a href="#h-dir"><i>ROUTE 1 · 4 DOCS</i><b>Business and sponsorship</b>Charter, business requirements, KPI framework.</a>
+      <a href="#h-dir"><i>ROUTE 2 · 5 DOCS</i><b>Architecture and build</b>Platform decision, architecture, data model, access.</a>
+      <a href="#h-dir"><i>ROUTE 3 · 4 DOCS</i><b>Funnel and forecasting</b>Stages, enumerations, event model, accuracy.</a>
+      <a href="#h-dir"><i>ROUTE 4 · 4 DOCS</i><b>Delivery and acceptance</b>User stories, test strategy, UAT, rollout.</a>
+    </div>
+
+    <figure class="fig wide" id="fig-h1" data-title="The project at a glance">
+      <div class="frame" style="aspect-ratio: 960 / 300">
+        <div class="tools"><div class="seg" role="group" aria-label="Lens"><button aria-pressed="true" data-lens="technical">Technical</button><button aria-pressed="false" data-lens="visual">Visual</button></div><button class="x" data-expand aria-label="Expand figure"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg></button></div>
+        <svg viewBox="0 0 904 230" role="img" aria-label="Three capabilities on a shared foundation">
+          <rect class="nd" x="8" y="12" width="284" height="124" rx="8"/><text class="th" x="150" y="34">SALES REPORTING</text>
+          <rect class="hl" x="28" y="56" width="244" height="28" rx="6"/><text class="tx" x="150" y="70">Performance</text>
+          <text class="tech" x="150" y="112">actuals, targets, attainment</text>
+          <rect class="nd" x="310" y="12" width="284" height="124" rx="8"/><text class="th" x="452" y="34">FORECASTING</text>
+          <rect class="hl" x="330" y="56" width="244" height="28" rx="6"/><text class="tx" x="452" y="70">Year-end outlook</text>
+          <text class="tech" x="452" y="112">weighted pipeline, scenarios</text>
+          <rect class="nd" x="612" y="12" width="284" height="124" rx="8"/><text class="th" x="754" y="34">PIPELINE MONITORING</text>
+          <rect class="hl" x="632" y="56" width="244" height="28" rx="6"/><text class="tx" x="754" y="70">Deal progression</text>
+          <text class="tech" x="754" y="112">stages, movement, exceptions</text>
+          <path class="ed" d="M150 136v28M452 136v28M754 136v28"/>
+          <rect class="nd" x="8" y="164" width="888" height="40" rx="8"/><text class="tx" x="452" y="184">Shared foundation · data quality and governance · consistent KPI definitions · traceable decisions</text>
+        </svg>
+      </div>
+      <figcaption><span class="no">Figure 1</span> · The project at a glance: three capabilities on one governed foundation.<span class="src"><span class="live"></span>Diagram · published · updated 20 Nov · <a href="#fig-h1">Open in Atlas</a></span></figcaption>
+    </figure>
+
+    <header class="chapter" id="h-dir"><span class="num">02</span><h2>Directory</h2></header>
+    <p>Every document, grouped by folder. Columns line up across groups, so the page scans as one list.</p>
+    <p class="dn" data-n="2">Directory: 13 separate two-column tables, each with its own column split, become one row template: title, purpose, status. Folder paths become group headings with a count.</p>
+    <h3 id="h-gov">Project governance<span class="count">4</span></h3>
+    <ul class="dir wide">
+      <li><a href="#h-gov">Project charter</a><span>Scope, objectives, governance, milestones and approval status.</span><em>Approved · 12 Nov</em></li>
+      <li><a href="#h-gov">Stakeholder register</a><span>Roles, engagement and communications.</span><em>Draft · 18 Nov</em></li>
+      <li><a href="#h-gov">Risk register</a><span>Assessment, mitigations, ownership and escalation.</span><em>Draft · 18 Nov</em></li>
+      <li><a href="#h-gov">RACI matrix and roles</a><span>Responsibilities, decision rights and escalation paths.</span><em>Approved · 9 Nov</em></li>
+    </ul>
+    <h3 id="h-req">Business requirements<span class="count">4</span></h3>
+    <ul class="dir wide">
+      <li><a href="#h-req">Sales reporting</a><span>Scope, personas, KPIs and acceptance criteria.</span><em>Approved · 14 Nov</em></li>
+      <li><a href="#h-req">Forecasting</a><span>Methodology, scenarios, exceptions and open decisions.</span><em>In review · 19 Nov</em></li>
+      <li><a href="#h-req">Pipeline monitoring</a><span>Lifecycle, audit trails, hygiene and reporting requirements.</span><em>In review · 19 Nov</em></li>
+      <li><a href="#h-req">KPI framework and measure reference</a><span>Definitions, grains, calculations and governance.</span><em>Approved · 14 Nov</em></li>
+    </ul>
+    <h3 id="h-tech">Technical specifications<span class="count">3</span></h3>
+    <ul class="dir wide">
+      <li><a href="#h-tech">Platform decision record 001</a><span>Selected platform, rationale and consequences.</span><em>Approved · 2 Nov</em></li>
+      <li><a href="#h-tech">Technical architecture</a><span>Application architecture, data layers, integrations and operations.</span><em>Draft · 20 Nov</em></li>
+      <li><a href="#h-tech">Row-level security design</a><span>Row-level access, masking, testing and security governance.</span><em>Draft · 17 Nov</em></li>
+    </ul>
+
+    <header class="chapter" id="h-time"><span class="num">03</span><h2>Timeline</h2></header>
+    <div class="row">
+      <div class="stack">
+        <p>Four phases, each closed by a gate. A phase starts only when the gate before it is signed off.</p>
+        <ul>
+          <li><strong>Foundation, months 1 to 4.</strong> Platform, data model and governance in place.</li>
+          <li><strong>Development, months 5 to 10.</strong> Reporting, forecasting and pipeline apps built and tested.</li>
+          <li><strong>Deployment, months 11 to 14.</strong> Rollout by region, training, go-live.</li>
+          <li><strong>Stabilisation, months 15 to 18.</strong> Hypercare, tuning and project closure.</li>
+        </ul>
+      </div>
+      <figure class="lane" id="fig-h2" data-title="Phases and gates">
+        <div class="frame" style="aspect-ratio: 272 / 438">
+          <div class="tools"><button class="x" data-expand aria-label="Expand figure"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/></svg></button></div>
+          <svg viewBox="0 0 200 340" role="img" aria-label="Four phases with a gate after each">
+            <path class="ed" d="M100 44v20M100 96v20M100 148v20M100 200v20M100 252v20"/>
+            <rect class="nd" x="28" y="12" width="144" height="32" rx="16"/><text class="tx" x="100" y="28">Foundation</text>
+            <rect class="hl" x="52" y="64" width="96" height="32" rx="6"/><text class="tx" x="100" y="80">Gate 1</text>
+            <rect class="nd" x="28" y="116" width="144" height="32" rx="16"/><text class="tx" x="100" y="132">Development</text>
+            <rect class="hl" x="52" y="168" width="96" height="32" rx="6"/><text class="tx" x="100" y="184">Gate 2</text>
+            <rect class="nd" x="28" y="220" width="144" height="32" rx="16"/><text class="tx" x="100" y="236">Deployment</text>
+            <rect class="hl" x="52" y="272" width="96" height="32" rx="6"/><text class="tx" x="100" y="288">Gate 3 · go-live</text>
+            <text class="tech" x="100" y="328">stabilisation follows go-live</text>
+          </svg>
+        </div>
+        <figcaption><span class="no">Figure 2</span> · Phases and gates.<span class="src"><span class="live"></span>Process diagram · published</span></figcaption>
+      </figure>
+    </div>
+
+    <footer class="end">
+      <div><h4>Conventions</h4><p style="margin:0;font-size:15px;line-height:24px;color:var(--muted)">Links open the target document at its heading. A link grants no additional access.</p></div>
+      <div class="lane"><h4>Built from live assets</h4><ul class="assets"><li><b>The project at a glance</b><span>Diagram · published · current</span></li><li><b>Phases and gates</b><span>Process diagram · published · current</span></li></ul></div>
+      <p class="colophon">Sample content written for this prototype</p>
+    </footer>
+  </article>
+  </main>
+</div>
+
+<div class="dock" role="region" aria-label="Prototype controls">
+  <div class="grp"><label id="l-kind">Archetype</label><div class="seg" role="group" aria-labelledby="l-kind"><button data-kind="article" aria-pressed="true">Article</button><button data-kind="hub" aria-pressed="false">Hub</button></div></div>
+  <div class="grp"><label id="l-lay">Layout</label><div class="seg" role="group" aria-labelledby="l-lay"><button data-layout="lane" aria-pressed="true">Lane</button><button data-layout="centred" aria-pressed="false">Centred</button></div></div>
+  <div class="grp"><div class="seg" role="group" aria-label="Design notes"><button id="notesbtn" aria-pressed="false">Design notes</button></div></div>
+</div>
+
+<dialog id="lightbox" aria-label="Figure"><div class="frame" id="lbframe"></div><div class="bar"><div id="lbcap"></div><button class="btn" id="lbclose">Close</button></div></dialog>
+
+<script>
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const outline = $('#outline'), figlist = $('#figlist'), rail = $('#rail');
+  const MIN = { article: 9, hub: 4 };
+  let doc, heads = [];
+
+  function build() {
+    doc = $('#' + document.body.dataset.kind);
+    $$('.doc').forEach(d => d.hidden = d !== doc);
+    $('#crumb').textContent = $('h1', doc).textContent;
+    outline.innerHTML = '<span class="fill" id="fill"></span>'; figlist.innerHTML = '';
+    heads = []; let li = null, n = 0;
+    $$('.chapter, h3[id]', doc).forEach(el => {
+      const chapter = el.classList.contains('chapter');
+      const title = (chapter ? $('h2', el) : el).firstChild.textContent;
+      const a = document.createElement('a'); a.href = '#' + el.id;
+      if (chapter) {
+        n++; li = document.createElement('li');
+        a.innerHTML = '<span class="n">' + String(n).padStart(2, '0') + '</span><span></span>' + (el.hasAttribute('data-changed') ? '<span class="chg" title="Changed since your last visit"></span>' : '');
+        a.children[1].textContent = title; li.append(a); outline.append(li);
+      } else if (li) {
+        let ul = $('ul', li); if (!ul) { ul = document.createElement('ul'); li.append(ul); }
+        const sub = document.createElement('li'); a.textContent = title; sub.append(a); ul.append(sub);
+      }
+      heads.push({ el, a, li, title });
+    });
+    const figs = $$('figure[data-title]', doc);
+    figs.forEach((f, i) => { const l = document.createElement('li'), a = document.createElement('a'); a.href = '#' + f.id; a.innerHTML = '<span class="n">' + (i + 1) + '</span><span></span>'; a.children[1].textContent = f.dataset.title; l.append(a); figlist.append(l); });
+    $('#figcount').textContent = figs.length;
+    spy();
+  }
+
+  function spy() {
+    const y = window.scrollY, max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight), p = Math.min(1, y / max);
+    let cur = null;
+    heads.forEach(h => { if (h.el.getBoundingClientRect().top < 140) cur = h; });
+    heads.forEach(h => { h.a.removeAttribute('aria-current'); });
+    $$('li.open', outline).forEach(l => l.classList.remove('open'));
+    if (cur) { cur.a.setAttribute('aria-current', 'true'); cur.li.classList.add('open'); $('a', cur.li).setAttribute('aria-current', 'true'); }
+    const fill = $('#fill'); if (fill) fill.style.height = 'calc(' + (p * 100).toFixed(1) + '% - 8px)';
+    const total = MIN[document.body.dataset.kind], left = Math.max(0, Math.round(total * (1 - p)));
+    $('#left').textContent = Math.round(p * 100) + '% read · ' + (left ? left + ' min left' : 'done');
+    $('#tocnow').textContent = cur ? cur.title : $('h1', doc).textContent;
+    $('#tocpg').textContent = Math.round(p * 100) + '%';
+  }
+  window.addEventListener('scroll', spy, { passive: true });
+  window.addEventListener('resize', spy);
+
+  function press(group, btn) { $$('button', group).forEach(b => b.setAttribute('aria-pressed', String(b === btn))); }
+  $$('.dock [data-kind]').forEach(b => b.addEventListener('click', () => { document.body.dataset.kind = b.dataset.kind; press(b.parentNode, b); window.scrollTo(0, 0); build(); }));
+  $$('.dock [data-layout]').forEach(b => b.addEventListener('click', () => { document.body.dataset.layout = b.dataset.layout; press(b.parentNode, b); spy(); }));
+  $('#notesbtn').addEventListener('click', e => { const on = document.body.classList.toggle('notes'); e.currentTarget.setAttribute('aria-pressed', String(on)); spy(); });
+  $$('.rail [role="tab"]').forEach(t => t.addEventListener('click', () => { $$('.rail [role="tab"]').forEach(x => x.setAttribute('aria-selected', String(x === t))); outline.hidden = t.dataset.tab !== 'contents'; figlist.hidden = t.dataset.tab !== 'figures'; }));
+  $('#tocbtn').addEventListener('click', e => { const open = rail.classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); });
+  rail.addEventListener('click', e => { if (e.target.closest('a')) { rail.classList.remove('open'); $('#tocbtn').setAttribute('aria-expanded', 'false'); } });
+
+  document.addEventListener('click', e => {
+    const lens = e.target.closest('[data-lens]');
+    if (lens) { press(lens.parentNode, lens); lens.closest('.frame').classList.toggle('visual', lens.dataset.lens === 'visual'); return; }
+    const ex = e.target.closest('[data-expand]');
+    if (ex) {
+      const fig = ex.closest('figure'), frame = $('.frame', fig);
+      $('#lbframe').innerHTML = frame.innerHTML; $('#lbframe').className = frame.className; $('#lbframe').style.aspectRatio = '';
+      $('#lbcap').innerHTML = $('figcaption', fig).innerHTML;
+      $('#lightbox').showModal();
+    }
+  });
+  $('#lbclose').addEventListener('click', () => $('#lightbox').close());
+  $('#lightbox').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+  build();
+})();
+</script>
+</body>
+</html>

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story page: one storyline strip, a route picker and a scene inspector"
 description: "The story page fits one screen in reading and in Edit: a searchable route picker, one storyline strip (thumbnails over the chosen route and one comparison route, detours stacked under their scene, a grid for arranging), and an inspector for the picked scene with one click to its editor. A scene's number is its position on the chosen route everywhere."
 tags: ["roadmap", "DG-363"]
-timestamp: "2026-11-21T10:43:50Z"
-status: "planned"
+timestamp: "2026-11-21T13:55:03Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -23,7 +23,7 @@ Measured on 2026-11-21: the page in Edit carries 49 controls in 9 heights and 9 
 - [ ] Route picker with search; the storyline strip draws the chosen route and one comparison route; 20 routes and 40 scenes stay within one screen height plus horizontal scroll
 - [ ] Scene inspector at the top right with Edit slide (or Edit steps, Edit demo) in one click; reading page has at most 8 controls besides thumbnails; type ladder 32/20/16/14/13/12
 - [ ] Edit mode on the same page: inline title, description and audience; add scene, add detail scene, duplicate; the eye control per route (setSceneVisibility); grid with drag, range select and bulk actions; Undo instead of Confirm or Discard
-- [ ] Operations duplicateScene, addDetailScene and setSceneVisibility pass their RS-32 fixtures and are in story_write and the story guide
+- [x] Operations duplicateScene, addDetailScene and setSceneVisibility pass their RS-32 fixtures and are in story_write and the story guide
 - [ ] Validation on the page speaks in sentences with an action; backup scenes are listed, not counted as problems; hidden=true in a routed story raises L-413 with its fix
 - [ ] Browser walk step for the page in light and dark, desktop and phone
 

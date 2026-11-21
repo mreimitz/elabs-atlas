@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document reader: reading frame and type"
 description: "The Web view reads on a frame of its own: one text edge at a 608 px measure, a lane beside it, wide blocks across both, a type scale built for reading (body 19/31, dense blocks never below 16/26), spacing by role, a paper surface, and no print rules."
 tags: ["roadmap", "DG-372"]
-timestamp: "2026-11-21T11:45:00Z"
-status: "planned"
+timestamp: "2026-11-21T12:14:00Z"
+status: "active"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
 

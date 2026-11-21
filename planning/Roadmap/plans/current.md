@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-21T11:50:00Z"
+timestamp: "2026-11-21T12:22:30Z"
 status: "active"
 ---
 
@@ -224,3 +224,7 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## Document reader (2026-11-21)
 
 [RS-33 concept](../../Research/RS-33-document-reader/outputs/2026-11-21-document-reader-concept.md): the Web view of documents becomes a reader (reading frame with a lane, masthead with a trust strip, figure system, outline rail, bands and dense blocks, archetypes and the hub, the end of the document, changed since the last visit) as DG-372 to DG-379, each bound to one of four RS-33 contracts with fixtures in `tests/fixtures/document-reader/`. The owner accepted decisions D1 to D9 on 2026-11-21; D10 (page breaks draw nothing on the web, replacing the green rule of DG-159) awaits his word and gates only that milestone of DG-372. Delivery order: DG-372 and DG-373 together (the frame alone makes the hero taller), DG-376 directly after, DG-374, DG-375, DG-377, DG-378, DG-379 last. The first three reach the hosted app as one release. The track reverses, for the Web view only, the one shared column of DG-247, the absent margin track of DG-253, the type scale of DG-285 and the section bar of RS-20 and RS-24; the role model, the directives, the Pages view and the PDF are unchanged.
+
+## Feedback of 20 November (2026-11-21)
+
+[RS-34 solutions paper](../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md): the ten notes of the first outside review (a colleague building a story through Claude Desktop and the Atlas MCP) as DG-380 to DG-388. Delivery order: DG-380 (the stuck "Reconnecting…" label) and DG-381 (scene keys, notes field, panel width) first, both small and without a dependency; DG-382 (render service in the deployment), whose honest answer for a deployment without the service ships at once while the deployment itself waits for the render-grant review; DG-383 (the story flow in core, titles in approval prompts) as one MCP contract bump; DG-384 (import recipe for AI clients) and DG-385 (the story map's panel button) at any time; DG-386 (draft stamp) and DG-387 (compare at full size) after DG-382; DG-388 (file import through a convert service) last, starting with its converter bake-off. Decisions D1 to D7 of the paper await the owner; each item names the milestone its decision gates, and no other milestone waits. The entry changes no existing item: DG-226 keeps the render service's code, DG-343 the rest of "Core finishes the flow", DG-365 the slide editor shell.

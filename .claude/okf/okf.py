@@ -637,8 +637,10 @@ def repository_root(root: Path) -> Optional[Path]:
 
 
 def resolve_link(root: Path, source: Path, target: str) -> Optional[Path]:
-    target = target.strip().split(maxsplit=1)[0]
-    target = target.split("#", 1)[0].split("?", 1)[0]
+    parts = target.strip().split(maxsplit=1)
+    if not parts:
+        return None
+    target = parts[0].split("#", 1)[0].split("?", 1)[0]
     if not target or target.startswith("#"):
         return None
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith("//"):
@@ -1828,6 +1830,8 @@ def split_link_target(raw: str) -> tuple[str, str]:
     """Split a Markdown link target into its path and everything after it."""
     stripped = raw.strip()
     parts = stripped.split(maxsplit=1)
+    if not parts:
+        return "", ""
     head = parts[0]
     trailer = f" {parts[1]}" if len(parts) > 1 else ""
     for separator in ("#", "?"):

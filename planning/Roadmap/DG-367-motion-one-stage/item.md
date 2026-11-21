@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Motion in the player: one stage, transitions for every scene kind"
 description: "The player keeps one stage with a leave and an enter layer across every scene change, for every scene kind and in the audience window. The transition is resolved from connection, scene, story, the design's meaning map and the design's stage, and plays mirrored on Back and Return."
 tags: ["roadmap", "DG-367"]
-timestamp: "2026-11-21T10:45:42Z"
-status: "planned"
+timestamp: "2026-11-21T13:55:03Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ Measured in the running app on 2026-11-21: a scene change is one 160 ms opacity 
 
 ## Milestones
 
-- [ ] Port scripts/spikes/rs32/morph into the adapter harness with two real slide scenes; its 15 checks pass there
+- [x] Port scripts/spikes/rs32/morph into the adapter harness with two real slide scenes; its 15 checks pass there
 - [ ] The stage keeps two layers for slide, diagram, illustration, document excerpt, image, demo and video scenes; quick steps never leave more than one leave layer
 - [ ] Resolution passes the 15 cases of transition-resolution.cases.json; Back and Return play the mirrored transition
-- [ ] The design's motion block takes exits, speeds, easings and meaning; story_contract returns them; setTransition passes its four fixtures
+- [x] The design's motion block takes exits, speeds, easings and meaning; story_contract returns them; setTransition passes its four fixtures
 - [ ] Transition pickers with hover preview in the Design area, the story settings and the scene inspector
 - [ ] Reduced motion and render mode play nothing; presenter and audience window show the same transition; one walk step in the running app
 

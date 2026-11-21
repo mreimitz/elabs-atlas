@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Slide editor shell: filmstrip, insert, placeholders, one undo"
 description: "A non-coder can fill, extend and restyle a slide without opening Source: a filmstrip beside the canvas, an insert menu (text, picture, every primitive of the design, diagram, box), a placeholder in every empty region, layout thumbnails of the real design, a Scene tab (layout, surface, transition, visibility, footnote), one undo history for every view, and validation in sentences with an action."
 tags: ["roadmap", "DG-365"]
-timestamp: "2026-11-21T10:45:10Z"
-status: "planned"
+timestamp: "2026-11-21T14:03:18Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -39,5 +39,5 @@ Verified in the running app on 2026-11-21: a new slide's body cannot be filled (
 - Root cause to remove: `textSlots()` in `src/story-editor/slot-layer.tsx` gives no target to an
   empty region, a region holding a directive, or a missing title or subtitle.
 - Takes over: the open milestones of [DG-225](../DG-225-editors-source-split-and/item.md).
-- Primitives get ids in [DG-366](../DG-366-element-identity/item.md); duplicating a primitive
+- Primitives get ids in [DG-366](../completed/DG-366-element-identity/item.md); duplicating a primitive
   works once that item is in.

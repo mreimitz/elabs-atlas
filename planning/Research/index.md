@@ -34,3 +34,4 @@
 * [Showing outside websites that refuse to be embedded](RS-31-outside-pages-that-refuse-embedding/) - Browse showing outside websites that refuse to be embedded.
 * [Stories rework: story page, one player, slide editor, object model and motion](RS-32-stories-rework/) - Browse stories rework: story page, one player, slide editor, object model and motion.
 * [Document reader: reading frame, outline rail, living figures and archetypes](RS-33-document-reader/) - Browse document reader: reading frame, outline rail, living figures and archetypes.
+* [User feedback of 20 November: solutions](RS-34-user-feedback-solutions/) - Browse user feedback of 20 november: solutions.

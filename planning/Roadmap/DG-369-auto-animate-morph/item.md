@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Auto-animate: morph paired elements between scenes"
 description: "Duplicate and animate works end to end: duplicate a slide, move, resize or recolour its elements, and Play shows each paired element travelling to its new place, size and style, forward, back and after a detour, with text never stretched."
 tags: ["roadmap", "DG-369"]
-timestamp: "2026-11-21T10:46:14Z"
+timestamp: "2026-11-21T14:03:18Z"
 status: "planned"
 depends_on: ["DG-366", "DG-367", "DG-368"]
 mcp: "n/a: uses duplicateScene and setBuild of the identity and builds items; no new hosted capability"
@@ -35,6 +35,6 @@ The owner named the missing object and morph logic on 2026-11-21. Today auto-ani
 
 - Binding: [motion contract](../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-motion.md) sections 2 (auto) and 5; [identity contract](../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-element-identity.md) sections 5 to 7; [spike note](../../Research/RS-32-stories-rework/outputs/2026-11-21-stage-spike.md).
 - Reference: `scripts/spikes/rs32/morph/` (the morph and its measurement).
-- Depends on [DG-366](../DG-366-element-identity/item.md) (pairing, duplicateScene),
+- Depends on [DG-366](../completed/DG-366-element-identity/item.md) (pairing, duplicateScene),
   [DG-367](../DG-367-motion-one-stage/item.md) (the stage) and
   [DG-368](../DG-368-builds-ui/item.md) (speed, delay, easing keys).

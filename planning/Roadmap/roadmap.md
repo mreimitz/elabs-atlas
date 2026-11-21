@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-21T12:09:57Z"
+timestamp: "2026-11-21T14:03:18Z"
 status: "active"
 ---
 
@@ -100,23 +100,31 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `planned`
-* [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `planned`
+* [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `planned`
-* [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `planned`
-* [DG-366-element-identity](DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `planned`
-* [DG-367-motion-one-stage](DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `planned`
-* [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `planned`
+* [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `active`
+* [DG-367-motion-one-stage](DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `active`
+* [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `active`
 * [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
-* [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `planned`
+* [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
-* [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `planned`
-* [DG-373-reader-masthead-trust-strip](DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `planned`
+* [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `active`
+* [DG-373-reader-masthead-trust-strip](DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `active`
 * [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
 * [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
-* [DG-376-reader-bands-and-dense-blocks](DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `planned`
+* [DG-376-reader-bands-and-dense-blocks](DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `active`
 * [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`
 * [DG-378-reader-end-and-affordances](DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `planned`
 * [DG-379-reader-changed-since-last-visit](DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `planned`
+* [DG-380-audience-connection-probe](DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `planned`
+* [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `planned`
+* [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
+* [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
+* [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `planned`
+* [DG-385-story-map-card-details-button](DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `planned`
+* [DG-386-story-status-stamp](DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `planned`
+* [DG-387-compare-scenes-full-size](DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `planned`
+* [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
@@ -365,6 +373,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-357-open-source-split-neutral-content](completed/DG-357-open-source-split-neutral-content/item.md) — Open-source split: neutral story design, document template and starters · `done`
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
+* [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
@@ -434,6 +443,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-31-outside-pages-that-refuse-embedding](../Research/RS-31-outside-pages-that-refuse-embedding/topic.md) — Showing outside websites that refuse to be embedded · `active`
 * [RS-32-stories-rework](../Research/RS-32-stories-rework/topic.md) — Stories rework: story page, one player, slide editor, object model and motion · `active`
 * [RS-33-document-reader](../Research/RS-33-document-reader/topic.md) — Document reader: reading frame, outline rail, living figures and archetypes · `active`
+* [RS-34-user-feedback-solutions](../Research/RS-34-user-feedback-solutions/topic.md) — User feedback of 20 November: solutions · `active`
 
 ## Documentation
 

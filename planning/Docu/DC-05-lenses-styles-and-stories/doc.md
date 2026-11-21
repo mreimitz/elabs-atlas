@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-21T08:00:00Z"
+timestamp: "2026-11-21T14:03:17Z"
 status: "current"
 ---
 
@@ -338,6 +338,23 @@ Completed 2026-11-19. Roadmap item: [DG-360](/Roadmap/completed/DG-360-story-ope
 - `src/story-player/explore/`
 - `src/story-player/page/`
 - `src/managed/story-library-title.ts`
+
+### DG-366 — Element identity: ids on primitives, pairing and duplicate operations
+
+Completed 2026-11-21. Roadmap item: [DG-366](/Roadmap/completed/DG-366-element-identity/item.md).
+
+**Shipped:** Every story save writes a stable id on each primitive (p- prefix) and a second save adds nothing; the slide renderer marks the top-level blocks of a region with data-block; one shared pairing function (src/spec/story-pairing.mjs) passes the 11 matching cases; duplicateScene keeps element ids so a copy pairs with its source and is in story_write and the story guide (MCP contract 3.6.0); L-010 warns per incoming step when an auto-animate slide pairs with nothing. Commits ffd565d, 382ef9e, 96daed9, 39f7e11; wave-1 gate, 8 story and MCP DB suites, six story walk steps and the stage harness (15 of 15) green on 39f7e11.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/spec/story-pairing.mjs`
+- `server/managed/story-source.mjs`
+- `server/managed/story-render.mjs`
+- `src/spec/story-ops/scene-structure-ops.ts`
 
 ### DG-37 — Style system
 

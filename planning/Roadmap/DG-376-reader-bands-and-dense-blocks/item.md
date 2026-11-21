@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document reader: bands, tinted sections and dense blocks"
 description: "A band is a short accent; a band over 120 words is drawn as a tinted section on the wide track with body-colour text. Stat callouts and pull quotes get their reading sizes. No designed block draws text below 16/26."
 tags: ["roadmap", "DG-376"]
-timestamp: "2026-11-21T11:45:35Z"
-status: "planned"
+timestamp: "2026-11-21T12:14:00Z"
+status: "active"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
 

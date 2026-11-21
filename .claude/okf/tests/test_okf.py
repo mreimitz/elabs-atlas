@@ -791,6 +791,24 @@ class GeneratorIntegrationTests(unittest.TestCase):
         )
         self.assertEqual([], okf.validate(self.root))
 
+    def test_complete_roadmap_skips_an_empty_link_elsewhere_in_the_bundle(self) -> None:
+        """A note quoting `![bg]()` (an empty target) must not stop the move."""
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_task_board()
+        follow_on = self.follow_dir / "item.md"
+        follow_on.write_text(
+            follow_on.read_text(encoding="utf-8") + "\nMarp syntax: `![bg]()` and `[x]( )`.\n",
+            encoding="utf-8",
+        )
+        self.assertIsNone(okf.resolve_link(self.root, follow_on, ""))
+        self.assertIsNone(okf.resolve_link(self.root, follow_on, "   "))
+
+        okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
+
+        self.assertTrue((self.root / "Roadmap" / "completed" / self.item_dir.name).is_dir())
+        self.assertIn("`![bg]()`", follow_on.read_text(encoding="utf-8"))
+
     def test_complete_roadmap_keeps_the_moved_items_own_relative_links(self) -> None:
         """The item moves one folder deeper; its ../ links must still resolve."""
         item = self.item_dir / "item.md"

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document reader: masthead and trust strip"
 description: "Every document opens with a masthead of at most 400 px: eyebrow, the title as the one h1, the dek, and a trust strip (owner, publication state, date, reading time, live references, Copy link, Copy Markdown). A hero picture is drawn only when the artwork qualifies. Chapters become h2."
 tags: ["roadmap", "DG-373"]
-timestamp: "2026-11-21T11:45:09Z"
-status: "planned"
+timestamp: "2026-11-21T12:14:00Z"
+status: "active"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
 

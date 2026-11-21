@@ -6,9 +6,35 @@
 //
 // A process that holds it sets ATLAS_HEAVY_LOCK_HELD=1, so the runs it starts do not wait on
 // their own parent.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn as spawnProcess } from "node:child_process";
 import path from "node:path";
 import { acquireLock } from "./gate-plan.mjs";
+
+/**
+ * Keeps a Mac awake while process `pid` holds the heavy lock: `caffeinate` refuses idle, disk
+ * and (on mains power) system sleep and exits with `pid`. The night run of 2026-11-20 cycled
+ * through Sleep and DarkWake for an hour; the wall clock jumped, Docker's clock lagged, the DB
+ * run took 64 minutes instead of 30 and two suites failed on time alone. Elsewhere, or where
+ * `caffeinate` cannot start, it does nothing: staying awake helps a run, it never gates one.
+ * Returns whether it started a keeper.
+ */
+export function keepAwake(
+  pid = process.pid,
+  { platform = process.platform, spawn = spawnProcess } = {},
+) {
+  if (platform !== "darwin") return false;
+  try {
+    const keeper = spawn("caffeinate", ["-ims", "-w", String(pid)], {
+      stdio: "ignore",
+      detached: true,
+    });
+    keeper.on("error", () => {});
+    keeper.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function heavyLockFile(cwd = process.cwd()) {
   const shared = execFileSync("git", ["rev-parse", "--git-common-dir"], {
@@ -69,5 +95,6 @@ export async function holdHeavyLock(label) {
       ),
   });
   process.env.ATLAS_HEAVY_LOCK_HELD = "1";
+  keepAwake();
   return release;
 }

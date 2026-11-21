@@ -17,7 +17,7 @@ import {
   testConcurrency,
   treeHash,
 } from "../gate-plan.mjs";
-import { proofRefusal } from "../heavy-lock.mjs";
+import { keepAwake, proofRefusal } from "../heavy-lock.mjs";
 import { historyCheckFiles } from "../pack-checks.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -632,4 +632,37 @@ test("a unit-test run starts only a share of the cores' test files at once", () 
   // The gate passes it to node --test.
   const source = fs.readFileSync(path.join(root, "scripts/gate.mjs"), "utf8");
   assert.match(source, /--test-concurrency=\$\{testConcurrency\(/);
+});
+
+test("a heavy run keeps a Mac awake until it exits, and runs on where it cannot", () => {
+  // The night run of 2026-11-20 slept and woke for an hour: the DB run took 64 minutes and two
+  // suites failed on the clock jumps alone.
+  const calls = [];
+  const keeper = { on: () => keeper, unref: () => calls.push("unref") };
+  const spawn = (cmd, args, options) => {
+    calls.push({ cmd, args, options });
+    return keeper;
+  };
+  assert.equal(keepAwake(4242, { platform: "darwin", spawn }), true);
+  assert.deepEqual(calls[0], {
+    cmd: "caffeinate",
+    args: ["-ims", "-w", "4242"],
+    options: { stdio: "ignore", detached: true },
+  });
+  assert.equal(calls[1], "unref", "the keeper never holds the run open");
+
+  calls.length = 0;
+  assert.equal(keepAwake(4242, { platform: "linux", spawn }), false);
+  assert.deepEqual(calls, [], "nothing to keep awake off a Mac");
+
+  const missing = () => {
+    throw new Error("spawn caffeinate ENOENT");
+  };
+  assert.equal(keepAwake(4242, { platform: "darwin", spawn: missing }), false);
+
+  // Both ways of taking the heavy lock start it.
+  for (const file of ["scripts/gate.mjs", "scripts/heavy-lock.mjs"]) {
+    const source = fs.readFileSync(path.join(root, file), "utf8");
+    assert.match(source, /ATLAS_HEAVY_LOCK_HELD = "1";\s*keepAwake\(\);/, file);
+  }
 });

@@ -47,7 +47,7 @@ import {
   treeHash,
   walkRerun,
 } from "./gate-plan.mjs";
-import { proofRefusal } from "./heavy-lock.mjs";
+import { keepAwake, proofRefusal } from "./heavy-lock.mjs";
 import { activePackId } from "./pack-checks.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -509,7 +509,10 @@ async function main() {
         ),
     });
   // Its own steps (`pnpm check` runs `pnpm test`) must not wait for the lock it holds.
-  if (release) process.env.ATLAS_HEAVY_LOCK_HELD = "1";
+  if (release) {
+    process.env.ATLAS_HEAVY_LOCK_HELD = "1";
+    keepAwake();
+  }
 
   const started = Date.now();
   let failed = 0;

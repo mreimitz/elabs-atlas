@@ -422,10 +422,13 @@ await check(
       .locator('[data-slot="scene-panel-explanation"]')
       .fill("How the parts connect, at a glance.");
     await shot(page, "panel-native-light-1280");
-    await panel.locator('[data-slot="scene-panel-save"]').click();
+    // DG-365 (RS-32 D6): no Save. The lens is written when chosen, the explanation when it is
+    // left: one step each.
+    await panel.locator('[data-slot="scene-panel-explanation"]').blur();
+    await page.waitForTimeout(200);
     const writes = await edits(page);
-    assert.equal(writes.length, 1, "one write");
-    const diff = lineDiff(before, writes[0]);
+    assert.equal(writes.length, 2, "one write for the lens, one for the words");
+    const diff = lineDiff(before, writes[1]);
     assert.deepEqual(diff.removed, [
       "      lens: technical\n",
       '      explanation: "How the parts of the platform connect."\n',
@@ -435,10 +438,14 @@ await check(
       '      explanation: "How the parts connect, at a glance."\n',
     ]);
     assert.equal(
-      await panel.locator('[data-slot="scene-panel-save"]').isDisabled(),
-      true,
-      "nothing left to save",
+      await panel.locator('[data-slot="scene-panel-save"]').count(),
+      0,
+      "no Save",
     );
+    await panel.locator('[data-slot="scene-panel-explanation"]').focus();
+    await panel.locator('[data-slot="scene-panel-explanation"]').blur();
+    await page.waitForTimeout(200);
+    assert.equal((await edits(page)).length, 2, "nothing left to write");
     assert.deepEqual(errors, []);
     await context.close();
   },
@@ -676,7 +683,7 @@ await check(
 );
 
 await check(
-  "the Scene tab's Save stays in view while its form scrolls (F6)",
+  "the Scene tab's last field scrolls into view uncovered and is written when left, no Save (F6, DG-365)",
   async () => {
     const { page, errors, context } = await open({
       width: 1280,
@@ -685,24 +692,34 @@ await check(
     });
     const panel = page.locator('[data-slot="scene-panel"]');
     await panel.waitFor();
-    await panel.locator('[data-slot="scene-panel-explanation"]').fill("Typed.");
-    const save = panel.locator('[data-slot="scene-panel-save"]');
-    await save.waitFor();
-    const box = await save.boundingBox();
-    assert.ok(box, "Save is drawn");
+    assert.equal(
+      await panel.locator('[data-slot="scene-panel-save"]').count(),
+      0,
+      "no Save",
+    );
+    const notes = panel.locator('[data-slot="scene-panel-notes"]');
+    await notes.scrollIntoViewIfNeeded();
+    await notes.fill("Typed.");
+    const box = await notes.boundingBox();
+    assert.ok(box, "the last field is drawn");
     assert.ok(
       box.y + box.height <= 520,
-      `Save ends at ${box.y + box.height}, the window at 520`,
+      `the last field ends at ${box.y + box.height}, the window at 520`,
     );
-    // On top of the form it floats over: what is under its middle is Save itself.
+    // Nothing floats over the form: what is under the field's middle is the field itself.
     const hit = await page.evaluate(
       ([x, y]) =>
         document
           .elementFromPoint(x, y)
-          ?.closest('[data-slot="scene-panel-save"]') !== null,
+          ?.closest('[data-slot="scene-panel-notes"]') !== null,
       [box.x + box.width / 2, box.y + box.height / 2],
     );
-    assert.ok(hit, "nothing covers Save");
+    assert.ok(hit, "nothing covers the last field");
+    await notes.blur();
+    await page.waitForTimeout(200);
+    const writes = await edits(page);
+    assert.equal(writes.length, 1, "leaving the field writes it once");
+    assert.match(writes[0], /notes: "?Typed\."?/);
     assert.deepEqual(errors, []);
     await context.close();
   },

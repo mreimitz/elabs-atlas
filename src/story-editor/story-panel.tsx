@@ -176,9 +176,14 @@ export function StoryPanel({
                   slideId={editing.slideId}
                   current={layout}
                   contract={contract}
+                  manifest={editing.manifest}
                   editable={editing.editable}
                 />
-                <SlideTabSections {...editing} diagnostics={list} />
+                <SlideTabSections
+                  {...editing}
+                  diagnostics={list}
+                  onRevealLine={onRevealLine}
+                />
               </TabsContent>
               <TabsContent value="validation">
                 <ValidationTab

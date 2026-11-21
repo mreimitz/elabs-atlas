@@ -27,7 +27,8 @@ export type PanelTab = "slide" | "validation" | "notes";
  * What on the slide a selection names. `embed` (D2): a slide embed (`::diagram`, `::story`,
  * `::image`, …) by its `data-id`, whose controls the bubble and the Slide tab show (P35).
  */
-export type SlideSelectionKind = "slot" | "box" | "region" | "embed";
+/** `block` (DG-365): a design primitive by its `p-` id (`data-id`), which Duplicate copies. */
+export type SlideSelectionKind = "slot" | "box" | "region" | "embed" | "block";
 
 /**
  * The selected thing on the slides. `slideId` is the slide's id in the source (`data-slide-id`

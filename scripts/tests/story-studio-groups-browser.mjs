@@ -7301,8 +7301,12 @@ for (const theme of ["light", "dark"]) {
       );
       await page.waitForTimeout(100);
       await page.mouse.up();
-      await page.locator('[data-slot="studio-confirm"]').click();
+      // DG-365 (RS-32 D6): the line is made at once; no Confirm waits.
       await page.waitForTimeout(HANDOVER_SETTLED);
+      assert.equal(
+        await page.locator('[data-slot="studio-pending"]').count(),
+        0,
+      );
       const linked = await page
         .locator(".react-flow__edge")
         .evaluateAll((lines) =>

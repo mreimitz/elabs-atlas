@@ -191,8 +191,15 @@ test("a box diagnostic sits in the destructive Alert, in plain words with no cod
     assert.ok(alert, "the diagnostic is inside an Alert");
     assert.equal(alert.getAttribute("role"), "alert");
     assert.match(alert.className, /destructive/);
-    assert.match(alert.textContent, /Y of box b-1 needs a number/);
-    assert.doesNotMatch(host.textContent, /L-005/);
+    assert.match(
+      alert.textContent,
+      /A box's position or size is missing or out of range\./,
+    );
+    assert.doesNotMatch(host.textContent, /L-005|needs a number/);
+    assert.ok(
+      host.querySelector('[data-slot="story-slide-tab-show-source"]'),
+      "Show in Source is offered",
+    );
   } finally {
     unmount();
   }

@@ -2,7 +2,8 @@
  * Every story operation by name, in one table: the structure operations of `story-ops.ts`, the
  * scene edits of `scene-ops.ts`, the reusable-section operations of `section-ops.ts`, the
  * slide operations of `slide-ops.ts` (DG-227, MCP contract §2.4), and the RS-32 scene structure
- * (`scene-structure-ops.ts`) and slide element (`slide-element-ops.ts`) operations. The
+ * (`scene-structure-ops.ts`) and slide element (`slide-element-ops.ts`) operations, and the
+ * slide editor's region operations (`region-ops.ts`, DG-365). The
  * studio's command log, its previews and the DG-227 MCP `operations` replay all run through
  * here, so a replayed session reaches the same operations the studio applied.
  *
@@ -48,6 +49,7 @@ import {
   SLIDE_ELEMENT_OPERATIONS,
   type SlideElementOperation,
 } from "./slide-element-ops";
+import { REGION_OPERATIONS, type RegionOperation } from "./region-ops";
 
 export type SectionOperation =
   | ({ op: "createReusableSection" } & CreateReusableSectionArgs)
@@ -63,14 +65,15 @@ export type SceneStructureOperation =
   | ({ op: "addDetailScene" } & AddDetailSceneArgs)
   | ({ op: "setSceneVisibility" } & SetSceneVisibilityArgs);
 
-/** Any operation the dispatch runs: structure, scene, section, slide, scene structure or element. */
+/** Any operation the dispatch runs: structure, scene, section, slide, scene structure, element or region. */
 export type AnyStoryOperation =
   | StoryOperation
   | SceneOperation
   | SectionOperation
   | SlideOperation
   | SceneStructureOperation
-  | SlideElementOperation;
+  | SlideElementOperation
+  | RegionOperation;
 
 /** Every reason a dispatched operation can be refused (the slide reasons include the rest). */
 export type AnyStoryOpRefusalReason =
@@ -81,7 +84,7 @@ export type AnyStoryOpResult = StoryOpSuccess | AnyStoryOpRefusal;
 type Run = (text: string, args: never) => AnyStoryOpResult;
 
 /**
- * The scene, section, slide, scene structure and slide element tables; the structure table stays
+ * The scene, section, slide, scene structure, slide element and region tables; the structure table stays
  * behind `applyStoryOperation`. The RS-32 tables reuse the slide refusal reasons.
  */
 const JOINED: Readonly<Record<string, Run>> = Object.freeze({
@@ -90,6 +93,7 @@ const JOINED: Readonly<Record<string, Run>> = Object.freeze({
   ...(SLIDE_OPERATIONS as unknown as Record<string, Run>),
   ...(SCENE_STRUCTURE_OPERATIONS as unknown as Record<string, Run>),
   ...(SLIDE_ELEMENT_OPERATIONS as unknown as Record<string, Run>),
+  ...(REGION_OPERATIONS as unknown as Record<string, Run>),
 });
 
 /** The names `dispatchStoryOperation` accepts, structure operations first. */

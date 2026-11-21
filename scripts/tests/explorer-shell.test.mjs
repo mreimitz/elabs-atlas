@@ -1714,6 +1714,32 @@ test("Mod+Z under the explorer does not undo the document it covers", () => {
   }
 });
 
+test("Mod+Z is left to a view that keeps its own history (a story's) while it claims the keys", () => {
+  // DG-365: the diagram listener is bound first (main.tsx); taking the key here left a story's
+  // undo with a key already taken, so Cmd+Z did nothing in Slides.
+  const path = "architecture/payments.yaml";
+  window.location.hash = ui.toHash({ kind: "doc", path });
+  ui.diagramStore.set({ path });
+  ui.modeStore.set({ modes: { ...ui.modeStore.get().modes, [path]: "edit" } });
+  const undo = () => ({ ...key("KeyZ", { metaKey: true }), target: null });
+  const release = ui.claimUndoKeys();
+  try {
+    const claimed = undo();
+    withWorkspace(false, () => ui.onHistoryKeyDown(claimed));
+    assert.equal(claimed.defaultPrevented, false);
+  } finally {
+    release();
+    release(); // a second release changes nothing
+  }
+  try {
+    const released = undo();
+    withWorkspace(false, () => ui.onHistoryKeyDown(released));
+    assert.equal(released.defaultPrevented, true);
+  } finally {
+    ui.diagramStore.set({ path: null });
+  }
+});
+
 test("Mod+Shift+E while presenting or in the canvas-only preview toggles nothing", () => {
   const path = "architecture/payments.yaml";
   for (const extra of [{ present: true }, { canvasOnly: true }]) {

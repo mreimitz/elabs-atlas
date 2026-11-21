@@ -5,14 +5,21 @@
  * reads the text it is given when it runs, never the text it was offered for, so a fix offered
  * for an older text either still applies to the same place or refuses; it never writes a part.
  *
- * Two codes have a fix:
+ * Three codes have a fix:
  * - L-003, a region the slide's layout has no place for (an orphan, as `setLayout` reports it
- *   after a layout change, or default content on a layout without a default region): switch the
- *   slide to the first layout of the template, in template order, under which the compiler
- *   reports no L-003 for the slide. The compiler decides, through `setLayout`'s own L-003 check;
- *   no region rule is repeated here. A missing required region is not an orphan and has no fix.
+ *   after a layout change, or default content on a layout without a default region): DG-365,
+ *   move the text the layout leaves without a place into the layout's main area (`moveRegion`,
+ *   the layout picker's own remedy, `layoutRemedies`), every orphan of the slide in one change,
+ *   so the slide keeps the layout its author chose. When the layout has no area that takes text,
+ *   switch the slide to the first layout of the template, in template order, under which the
+ *   compiler reports no L-003 for the slide. The compiler decides, through `setLayout`'s own
+ *   L-003 check; no region rule is repeated here. A missing required region is not an orphan and
+ *   has no fix (the Slides view offers Show in Source).
  * - L-005, a box running past its region's right or bottom edge: move it back inside along that
  *   axis, keeping its size (`setBoxGeometry` writes the one `x` or `y` value).
+ * - L-413, `hidden` on a slide of a story with routes: take the slide off every route
+ *   (`setSceneVisibility` with route `*` and state `off`, RS-32 motion contract section 7), which
+ *   removes the flag too.
  *
  * `fixFor` offers a fix only when it applies to the text the diagnostic was computed for (a dry
  * run), so a button never promises what the engine would refuse at that moment.
@@ -24,6 +31,7 @@ import {
   type SlideEditRefusal,
   type SlideLayoutContract,
 } from "../story/slide-source-edit";
+import { applyEditorOperations, layoutRemedies } from "./slide-actions";
 import type { EditorDiagnosticFix, FixRefusal } from "./types";
 
 /** The diagnostic fields a fix is chosen by (the compiler's, as the validation model keeps them). */
@@ -45,6 +53,11 @@ export interface FixContext {
 
 export const FIX_LABELS = {
   layout: (layout: string) => `Switch to layout ${layout}`,
+  move: (to: string | null) =>
+    to === null
+      ? "Move the text into the main area"
+      : `Move the text into “${to.replace(/-/g, " ")}”`,
+  offRoutes: "Take the slide off the routes",
   insideRight: "Move the box left, inside its region",
   insideBottom: "Move the box up, inside its region",
   noLayout: (region: string | null) =>
@@ -145,6 +158,78 @@ function layoutFix(
   };
 }
 
+/** The regions of slide `slideId` its current layout has no place for (`setLayout`'s rule). */
+function orphansOf(
+  text: string,
+  slideId: string,
+  layout: string,
+  contract: SlideLayoutContract,
+): (string | null)[] {
+  // The current layout again: the engine's own rule for orphans, read without changing anything.
+  const result = setLayout(text, slideId, layout, contract);
+  return result.ok ? (result.orphans ?? []) : [];
+}
+
+/**
+ * DG-365: the move that gives every orphan of slide `slideId` a place in its current layout
+ * (`layoutRemedies`), or null when the layout has no area that takes text.
+ */
+function moveFix(
+  text: string,
+  slideId: string,
+  layout: string,
+  contract: SlideLayoutContract,
+): EditorDiagnosticFix | null {
+  const current = contract.layouts?.find((l) => l.id === layout);
+  const first = layoutRemedies(
+    current as Parameters<typeof layoutRemedies>[0],
+    orphansOf(text, slideId, layout, contract),
+    slideId,
+  );
+  if (!first.length) return null;
+  const to = first[0]!.to;
+  return {
+    label: FIX_LABELS.move(to),
+    apply(now) {
+      // The orphans of the text as it is now, into the same area the label names.
+      const remedies = layoutRemedies(
+        current as Parameters<typeof layoutRemedies>[0],
+        orphansOf(now, slideId, layout, contract),
+        slideId,
+      ).filter((r) => r.to === to);
+      if (!remedies.length)
+        return {
+          refusal: {
+            reason: "stale",
+            message: "The slide changed: nothing is left to move.",
+          },
+        };
+      const result = applyEditorOperations(
+        now,
+        remedies.map((r) => r.operation),
+      );
+      return result.ok
+        ? { text: result.text }
+        : { refusal: { reason: result.reason, message: result.message } };
+    },
+  };
+}
+
+/** DG-365: L-413, the slide off every route, which also removes its `hidden`. */
+function offRoutesFix(slideId: string): EditorDiagnosticFix {
+  return {
+    label: FIX_LABELS.offRoutes,
+    apply(text) {
+      const result = applyEditorOperations(text, [
+        { op: "setSceneVisibility", id: slideId, route: "*", state: "off" },
+      ]);
+      return result.ok
+        ? { text: result.text }
+        : { refusal: { reason: result.reason, message: result.message } };
+    },
+  };
+}
+
 type Axis = "right" | "bottom";
 
 /** Which edge an L-005 diagnostic says the box runs past (the compiler's wording), if any. */
@@ -202,10 +287,16 @@ export function fixFor(
   if (!contract || !d.slideId) return undefined;
   let fix: EditorDiagnosticFix | undefined;
   if (d.code === "L-003") {
-    if (!isOrphan(d, contract, context.layoutOf(d.slideId))) return undefined;
-    const found = fittingLayout(text, d.slideId, d.region ?? null, contract);
-    if ("refusal" in found) return undefined;
-    fix = layoutFix(d.slideId, found.layout, contract);
+    const layout = context.layoutOf(d.slideId);
+    if (!isOrphan(d, contract, layout)) return undefined;
+    fix = moveFix(text, d.slideId, layout!, contract) ?? undefined;
+    if (!fix) {
+      const found = fittingLayout(text, d.slideId, d.region ?? null, contract);
+      if ("refusal" in found) return undefined;
+      fix = layoutFix(d.slideId, found.layout, contract);
+    }
+  } else if (d.code === "L-413") {
+    fix = offRoutesFix(d.slideId);
   } else if (d.code === "L-005" && d.element) {
     const axis = edgeOf(d.message);
     if (!axis) return undefined;

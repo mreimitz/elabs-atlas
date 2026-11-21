@@ -876,15 +876,16 @@ for (const theme of ["light", "dark"]) {
         steps: 14,
       });
       await page.mouse.up();
-      await page.waitForTimeout(250);
-      assert.equal(
-        await page
-          .locator('[data-slot="studio-pending-preview"]')
-          .textContent(),
-        "New Continue from “Detail: lineage” to “The live app”.",
-      );
-      await page.locator('[data-slot="studio-confirm"]').click();
       await page.waitForTimeout(400);
+      // DG-365 (RS-32 D6): made at once and said; no Confirm waits.
+      assert.equal(
+        await page.locator('[data-slot="studio-pending"]').count(),
+        0,
+      );
+      assert.equal(
+        await status(page),
+        "Added: Continue from “Detail: lineage” to “The live app”.",
+      );
       const [linked] = await edits(page);
       assert.match(
         linked,

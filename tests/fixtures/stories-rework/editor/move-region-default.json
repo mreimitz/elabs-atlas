@@ -1,0 +1,10 @@
+{
+  "description": "The remedy a layout change offers: the default region's content (two boxes) moves into region left; the notes stay where they are.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    { "op": "moveRegion", "slideId": "s-overview", "from": null, "to": "left" }
+  ],
+  "after": "tests/fixtures/stories-rework/editor/move-region-default.after.md",
+  "previews": ["Slide s-overview: the default region moved into region left."],
+  "repeat": "invalid-value"
+}

@@ -4,8 +4,8 @@
  * - Gate 5: a drag is a `layoutMove`: on the slides-only pilot the first move writes the envelope
  *   with `rt-default` (carry-over a) and only that; the default route's stops, the connections
  *   and the sections are unchanged; Undo restores the exact source, Redo the exact result.
- * - Gate 4: dropping a route stop onto a route slot proposes `moveStop` with a preview that names
- *   the change; Confirm applies it byte-exact; Undo restores route and positions exactly.
+ * - Gate 4: dropping a route stop onto a route slot applies `moveStop` at once (DG-365, RS-32 D6:
+ *   no Confirm) byte-exact; Undo restores route and positions exactly.
  * - Gate 3: nested sections collapse, expand and focus; each section keeps its state across focus
  *   changes; the view never writes the source and never changes the route.
  * - An edit made outside the studio since a step is never undone over: the stacks clear.
@@ -47,7 +47,7 @@ function page(text) {
 
 beforeEach(() => studioActions.reset());
 
-test("gate 4 on an authored route with positions: Confirm matches the fixture, Undo restores route and layout exactly", () => {
+test("gate 4 on an authored route with positions: the reorder, made at once, matches the fixture, Undo restores route and layout exactly", () => {
   const fixture = JSON.parse(
     read("tests/fixtures/story-ops/gate4-reorder-route.json"),
   );
@@ -62,14 +62,16 @@ test("gate 4 on an authored route with positions: Confirm matches the fixture, U
   );
   const withLayout = doc.text;
   const expected = applyStoryOperations(withLayout, fixture.operations);
-  studioActions.propose(P, {
-    label: "Reorder",
-    operations: fixture.operations,
-    preview: expected.previews.join(" "),
-    done: "Moved.",
-  });
-  studioActions.confirm(P, doc.text, doc.write);
+  studioActions.apply(
+    P,
+    doc.text,
+    fixture.operations,
+    "Reorder",
+    doc.write,
+    "Moved.",
+  );
   assert.equal(doc.text, expected.text);
+  assert.equal(studioState(P).status.message, "Moved.");
   assert.equal(
     applyStoryOperations(read(fixture.before), fixture.operations).text,
     read(fixture.after),

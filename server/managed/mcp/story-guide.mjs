@@ -360,6 +360,11 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
     'target ({scene: id} for a slide or native scene, {connection: id}, or "story" for the story default), transition (a name from story_contract\'s motion transitions, or null to remove it). A slide writes its header key, a native scene and a connection a transition: key, the story defaults.transition. The scene a step enters decides its transition unless the connection names one; Back plays the mirror.',
   linkElement:
     'slideId, elementId, target ({scene: id} goes to that scene, {url: an http or https address} opens it, or null removes the link). Written as link="...", the element\'s last key. Linked words in text are ordinary Markdown links ([words](#scene-id)), not this operation.',
+  // Regions (RS-32 slide editor, DG-365).
+  addRegion:
+    "slideId, region (a layout region name, not title or subtitle), body (Markdown blocks, as setSlot takes them; not empty). Opens ::slot{name=region} after the slide's last content and before its notes, with body under it. Refused with duplicate-id when the slide already has that region (use setSlot), invalid-value for a bad name, title or subtitle or an empty body, unknown-id for an unknown slide.",
+  moveRegion:
+    "slideId, from (a ::slot name, or null for the default region), to (a ::slot name, or null for the default region). Moves the text of region from into region to: from's lines go, its body is appended to to (opened when the slide has no such region). The remedy a layout change offers for text the new layout has no place for. Refused with invalid-value when from and to are the same, a name is invalid or from holds nothing, and with unknown-id when the slide or the from region is not there.",
 });
 
 /**

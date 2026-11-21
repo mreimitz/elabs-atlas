@@ -6,6 +6,9 @@
  *   differs only in the route list and the default flag lines.
  * - The connection panel edits a connection's kind and label; an Explore connection needs a label,
  *   said in plain words, and kind and label are written together.
+ * - DG-365 (RS-32 D6): no Save. A kind clicked is written at once; kinds walked with the arrow keys
+ *   are written once, on leaving the kinds or on Enter; the label on leaving it or on Enter; Escape
+ *   puts the label back; going away writes a label still typed; read only writes nothing.
  * - Both panels: keyboard reachable, labelled, no ids in the text, disabled and labelled when the
  *   reader cannot edit, no duration while no scene has an estimate.
  */
@@ -164,6 +167,14 @@ async function key(target, name) {
 }
 const checkbox = (host, title) =>
   $(host, `[role="checkbox"][aria-label="${title} may be skipped"]`);
+/** Leaves a control: React's onBlur listens to focusout; nothing inside takes the focus. */
+async function leave(target) {
+  await act(async () => {
+    target.dispatchEvent(
+      new window.FocusEvent("focusout", { bubbles: true, relatedTarget: null }),
+    );
+  });
+}
 async function submit(form) {
   await act(async () => {
     form.dispatchEvent(
@@ -559,9 +570,11 @@ test("connection panel: the kind and the label of an Explore connection change; 
     ["Continue", "Explore", "Go to"],
   );
   await click(radios[2]);
-  assert.equal(page.writes.length, 0, "choosing a kind writes nothing");
-  await submit($(host, "form"));
-  assert.equal(page.writes.length, 1, "Save is one change");
+  assert.equal(
+    page.writes.length,
+    1,
+    "DG-365: choosing a kind is one change, made at once",
+  );
   assert.deepEqual(lineDiff(MIXED, page.text), {
     start: lineDiff(MIXED, page.text).start,
     removed: ["      meaning: explore"],
@@ -571,7 +584,9 @@ test("connection panel: the kind and the label of an Explore connection change; 
 
   const field = $(host, "input[id]");
   await type(field, "Where the data comes from");
-  await submit($(host, "form"));
+  assert.equal(page.writes.length, 1, "typing writes nothing yet");
+  await key(field, "Enter");
+  assert.equal(page.writes.length, 2, "Enter writes the label as one change");
   const diff = lineDiff(MIXED, page.text);
   assert.equal(diff.removed.length, 2);
   assert.equal(diff.added.length, 2);
@@ -581,7 +596,7 @@ test("connection panel: the kind and the label of an Explore connection change; 
   );
 });
 
-test("connection panel: arrow keys through the kinds commit nothing; Save commits once", async () => {
+test("connection panel: arrow keys through the kinds commit nothing; leaving the kinds or Enter commits once", async () => {
   const { host, page } = await mount(ConnectionPanel, MIXED, {
     selection: "cn-detail",
   });
@@ -596,12 +611,25 @@ test("connection panel: arrow keys through the kinds commit nothing; Save commit
   );
   assert.equal(picked.value, "continue");
   assert.equal(page.writes.length, 0);
-  await submit($(host, "form"));
-  assert.equal(page.writes.length, 1, "Save is exactly one undo step");
+  await leave(document.activeElement);
+  assert.equal(
+    page.writes.length,
+    1,
+    "leaving the kinds is exactly one undo step",
+  );
   assert.equal(
     readStudio(page.text).story.connections.find((c) => c.id === "cn-detail")
       .meaning,
     "continue",
+  );
+  await key(document.activeElement, "ArrowDown");
+  assert.equal(page.writes.length, 1, "an arrow key writes nothing");
+  await key(document.activeElement, "Enter");
+  assert.equal(page.writes.length, 2, "Enter is exactly one undo step");
+  assert.equal(
+    readStudio(page.text).story.connections.find((c) => c.id === "cn-detail")
+      .meaning,
+    "explore",
   );
 });
 
@@ -619,7 +647,7 @@ test("connection panel: an Explore connection needs a label; kind and label are 
   assert.equal(field.getAttribute("aria-invalid"), "true");
   assert.ok(field.getAttribute("aria-describedby"));
   await type(field, "A short detour");
-  await submit($(host, "form"));
+  await leave(field);
   assert.equal(page.writes.length, 1, "one change for kind and label");
   const connection = readStudio(page.text).story.connections.find(
     (c) => c.id === "cn-end",
@@ -637,7 +665,7 @@ test("connection panel: clearing the label of an Explore connection is refused, 
   });
   const field = $(host, "input[id]");
   await type(field, "");
-  await submit($(host, "form"));
+  await leave(field);
   assert.match($(host, '[role="alert"]').textContent, /needs a label/);
   assert.equal(page.writes.length, 0);
   await act(async () => mounted.unmount());
@@ -645,7 +673,7 @@ test("connection panel: clearing the label of an Explore connection is refused, 
   mounted = null;
   const goto = await mount(ConnectionPanel, MIXED, { selection: "cn-short" });
   await type($(goto.host, "input[id]"), "");
-  await submit($(goto.host, "form"));
+  await key($(goto.host, "input[id]"), "Enter");
   assert.equal(goto.page.writes.length, 1);
   assert.doesNotMatch(goto.page.text, /Skip to the summary/);
 });
@@ -666,7 +694,18 @@ test("connection panel: labelled, keyboard reachable, read-only is disabled and 
     "Connection",
     "the panel has a title",
   );
-  assert.equal(all(host, 'button[type="submit"]').length, 1, "one Save button");
+  assert.equal(
+    all(host, 'button[type="submit"]').length,
+    0,
+    "DG-365: no Save button",
+  );
+  assert.equal(
+    all(host, "button").filter((b) =>
+      ["Save", "Save changes", "Discard"].includes(b.textContent.trim()),
+    ).length,
+    0,
+    "no Save or Discard",
+  );
   await act(async () => mounted.unmount());
   mounted.host.remove();
   const ro = await mount(ConnectionPanel, MIXED, {
@@ -685,6 +724,43 @@ test("connection panel: labelled, keyboard reachable, read-only is disabled and 
   });
   assert.match(edge.host.textContent, /order of the route, not a connection/);
   assert.equal($(edge.host, "input"), null);
+});
+
+test("DG-365: Escape in the label puts its text back and writes nothing; going away writes a label still typed", async () => {
+  const first = await mount(ConnectionPanel, MIXED, {
+    selection: "cn-detail",
+  });
+  const field = $(first.host, "input[id]");
+  const was = field.value;
+  await type(field, "Not this");
+  await key(field, "Escape");
+  assert.equal(field.value, was, "the label is back");
+  await leave(field);
+  assert.equal(
+    first.page.writes.length,
+    0,
+    "Escape then leaving writes nothing",
+  );
+  await type(field, "Where the data comes from");
+  assert.equal(first.page.writes.length, 0);
+  await act(async () => mounted.unmount());
+  mounted.host.remove();
+  mounted = null;
+  assert.equal(first.page.writes.length, 1, "going away writes the label");
+  assert.equal(
+    readStudio(first.page.writes[0]).story.connections.find(
+      (c) => c.id === "cn-detail",
+    ).label,
+    "Where the data comes from",
+  );
+  const ro = await mount(ConnectionPanel, MIXED, {
+    selection: "cn-detail",
+    editable: false,
+  });
+  await leave($(ro.host, "input[id]"));
+  await key($(ro.host, "input[id]"), "Enter");
+  await leave(all(ro.host, '[role="radio"]')[0]);
+  assert.equal(ro.page.writes.length, 0, "read only writes nothing");
 });
 
 test("panels: ids routes and scene; the scene tab falls back to the base panel for a scene", async () => {

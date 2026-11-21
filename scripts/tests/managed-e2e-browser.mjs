@@ -390,6 +390,7 @@ import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
 import { selectSteps } from "./helpers/walk-steps.mjs";
 import { runStoryWorkflowWalk } from "./helpers/story-workflow-walk.mjs";
 import { runStoryPageWalk } from "./helpers/story-page-walk.mjs";
+import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -71939,6 +71940,22 @@ async function storyPageWalk(origin, people) {
   });
 }
 
+/**
+ * DG-365: a person fills a new slide in the Slides view without opening Source
+ * (scripts/tests/helpers/slide-editor-walk.mjs).
+ */
+async function slideEditorWalk(origin, people) {
+  return runSlideEditorWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+    wearTheme,
+    openDocumentEditor,
+    storyHead,
+  });
+}
+
 async function storySessionIsolationWalk(origin, people) {
   return runStorySessionIsolationWalk(origin, people, {
     api,
@@ -72900,7 +72917,31 @@ async function openStoryMap(page, origin, id) {
     waitUntil: "domcontentloaded",
   });
   await openDocumentEditor(page);
-  await page.locator('[data-story-view="map"]').click();
+  await showStoryMap(page);
+}
+
+/**
+ * DG-365 (RS-32 D3): the map is Story's toggle, and the view is remembered, so a click on a map
+ * already shown would hide it. Choose Story when another view is open, then turn the map on only
+ * when it is off (the toggle's `aria-pressed`; a tooltip trigger overwrites its `data-state`).
+ */
+async function showStoryMap(page) {
+  const views = page
+    .locator('[data-story-view="page"], [data-story-view="map"]')
+    .filter({ visible: true });
+  await views.first().waitFor({ timeout: 60000 });
+  const toggle = page
+    .locator('[data-story-view="map"]')
+    .filter({ visible: true });
+  if ((await toggle.count()) === 0)
+    await page
+      .locator('[data-story-view="page"]')
+      .filter({ visible: true })
+      .click();
+  await expect(toggle).toBeVisible({ timeout: 30000 });
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
 }
 
 /**
@@ -72965,7 +73006,7 @@ async function storyPageEditWalk(origin, { admin }) {
       .filter({ visible: true })
       .allInnerTexts();
     check(
-      "A story's Edit bar shows only its own controls: Page, Map, Slides, Source and Split in words, no diagram Source, Inspector, Storyline or Open story map",
+      "A story's Edit bar shows only its own controls: Story, Slides and Source in words with the Map toggle inside Story, no diagram Source, Inspector, Storyline or Open story map",
       (await toolbar.locator('[data-slot="diagram-source-toggle"]').count()) ===
         0 &&
         (await toolbar
@@ -72974,10 +73015,9 @@ async function storyPageEditWalk(origin, { admin }) {
         (await admin.locator('[data-story-action="storyline"]').count()) ===
           0 &&
         (await edit("open-map").count()) === 0 &&
-        // Split shows only where two panes fit.
-        ["Page,Map,Slides,Source", "Page,Map,Slides,Source,Split"].includes(
-          viewWords.map((t) => t.trim()).join(","),
-        ),
+        // Edit opens in Story, so its Map toggle follows the three views; Split is a toggle inside
+        // Source and is not drawn here.
+        viewWords.map((t) => t.trim()).join(",") === "Story,Slides,Source,Map",
       viewWords.join(","),
     );
 
@@ -73220,10 +73260,7 @@ async function storyPageEditWalk(origin, { admin }) {
         (await admin.locator('[role="alertdialog"]').count()) === 0,
     );
 
-    await admin
-      .locator('[data-story-view="map"]')
-      .filter({ visible: true })
-      .click();
+    await showStoryMap(admin);
     await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
       timeout: 60000,
     });
@@ -73818,10 +73855,7 @@ async function storyStudioMapWalk(origin, { admin }) {
     "Story page in Edit: a diagram scene's card shows the rendered diagram",
     true,
   );
-  await admin
-    .locator('[data-story-view="map"]')
-    .filter({ visible: true })
-    .click();
+  await showStoryMap(admin);
   await expect(node("s-open")).toBeVisible({ timeout: 60000 });
 
   // Owner report 2026-11-15: the outline's selected row takes the page's light selection fill,
@@ -74146,7 +74180,24 @@ async function openStudioOnPhone(page, origin, id) {
   await openDocumentEditor(page);
   const fileMenu = page.locator('[data-slot="document-file-menu"]');
   await fileMenu.click();
-  await page.locator('[role="menuitemradio"][data-story-view="map"]').click();
+  // The map is Story's toggle (a checkbox item in this menu, shown while Story is the view):
+  // choose Story first when the menu does not offer the map yet.
+  const mapItem = page.locator(
+    '[role="menuitemcheckbox"][data-story-view="map"]',
+  );
+  if ((await mapItem.count()) === 0) {
+    await page
+      .locator('[role="menuitemradio"][data-story-view="page"]')
+      .click();
+    await expect(fileMenu).not.toHaveAttribute("data-state", "open", {
+      timeout: 10000,
+    });
+    await fileMenu.click();
+  }
+  // The view is remembered: a click on a map already shown would hide it.
+  if ((await mapItem.getAttribute("aria-checked")) === "true")
+    await page.keyboard.press("Escape");
+  else await mapItem.click();
   // DG-359: the More menu is still closing after the choice (its trigger open, its content
   // animating out over a page that takes no pointer); the next action waits until it has closed.
   await expect
@@ -75772,7 +75823,7 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
       });
       await openDocumentEditor(admin);
       const lift = await refuse(admin, "**/api/v1/stories/*/manifest**");
-      await admin.locator('[data-story-view="map"]').click();
+      await showStoryMap(admin);
       await expect(node("sc-demo", admin)).toBeVisible({ timeout: 60000 });
       await admin.waitForTimeout(500);
       await openTabOn(admin, "validation");
@@ -78322,6 +78373,9 @@ function walkSteps(origin) {
     // DG-363: the storyline page in Edit: route search, two route lines, the eye control with
     // Undo, the type ladder and one screen, light and dark, desktop and phone.
     admin(storyPageWalk, starter),
+    // DG-365: a new slide filled end to end in Slides: add it from the filmstrip, type into the
+    // empty body, change the layout with its remedy, Cmd/Ctrl+Z, light and dark, no Source.
+    admin(slideEditorWalk, starter),
     // The studio's parts in the hosted app: chooser, Scene, Routes, Validation, Readiness, shared
     // sections, a restricted scene, a refused save and an unfinished slide, with light, dark and
     // phone evidence.

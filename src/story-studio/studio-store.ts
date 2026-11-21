@@ -1,7 +1,8 @@
 /**
  * DG-293 S1: the story studio's state per story (its page path), in memory: selection, camera,
- * which sections are open and which one is focused, the outline and right panel, the operation
- * waiting for confirmation, the announced status, and the Undo/Redo stacks.
+ * which sections are open and which one is focused, the outline and right panel, the announced
+ * status, and the Undo/Redo stacks. DG-365 (RS-32 D6): no change waits for a Confirm; every
+ * change is made at once and Undo is the way back.
  *
  * Every structure change is a story operation (`src/spec/story-ops/story-ops.ts`, the same
  * operations the DG-227 MCP tools apply), run on the source the page holds; the result is written
@@ -32,16 +33,6 @@ export interface StudioHistoryEntry {
   after: string;
 }
 
-/** An operation shown with its preview, applied only on Confirm (a reorder, a delete). */
-export interface StudioPending {
-  label: string;
-  operations: AnyStoryOperation[];
-  /** What changes, in words (the operations' previews). */
-  preview: string;
-  /** The status announced once applied. */
-  done: string;
-}
-
 export interface StudioState {
   selection: string | null;
   /**
@@ -61,7 +52,6 @@ export interface StudioState {
   outlineOpen: boolean;
   /** The right panel's tab id, or null when the panel is closed. */
   panel: string | null;
-  pending: StudioPending | null;
   /** The last status message, for the live region; `request` grows with each. */
   status: { message: string; request: number };
   /** A request to frame a card on the map (outline selection, return from the slide editor). */
@@ -92,7 +82,6 @@ const INITIAL: StudioState = {
   focus: [],
   outlineOpen: true,
   panel: null,
-  pending: null,
   status: { message: "", request: 0 },
   frame: null,
   returnTo: null,
@@ -111,7 +100,6 @@ export const STUDIO_MESSAGES = {
   nothingToRedo: "Nothing to redo in the studio.",
   stale:
     "The source changed outside the studio since; the studio’s undo steps were cleared.",
-  cancelled: "Cancelled; nothing changed.",
   refused: (message: string) => `Not changed: ${message}`,
   unchanged: "Nothing changed.",
 } as const;
@@ -334,37 +322,10 @@ export const studioActions = {
         -UNDO_LIMIT,
       ),
       redo: [],
-      pending: null,
     }));
     write(result.text);
     announce(path, done ?? `${label}.`);
     return { ok: true, text: result.text, changed: true };
-  },
-  /** Shows an operation's preview and waits for Confirm. */
-  propose(path: string, pending: StudioPending): void {
-    update(path, { pending });
-  },
-  confirm(
-    path: string,
-    text: string,
-    write: (text: string) => void,
-  ): StudioApplyResult | null {
-    const pending = studioState(path).pending;
-    if (!pending) return null;
-    update(path, { pending: null });
-    return studioActions.apply(
-      path,
-      text,
-      pending.operations,
-      pending.label,
-      write,
-      pending.done,
-    );
-  },
-  cancel(path: string): void {
-    if (!studioState(path).pending) return;
-    update(path, { pending: null });
-    announce(path, STUDIO_MESSAGES.cancelled);
   },
   undo(path: string, text: string, write: (text: string) => void): boolean {
     const { undo, redo, travels } = studioState(path);

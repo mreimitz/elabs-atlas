@@ -235,6 +235,7 @@ export function WaitingScreenEditor({
             onSourceEdit={change}
             hideNotes
             isolatedStage
+            filmstrip={false}
           />
         </BlockPanelDockProvider>
       </div>

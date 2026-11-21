@@ -28,6 +28,7 @@ import { currentMode } from "./current-mode"; // view mode is read-only (maintai
 import { createStore } from "./create-store";
 import type { CompiledDiagram } from "./compile-text";
 import { diagramStore, editActions } from "./diagram-store";
+import { undoKeysClaimed } from "./undo-keys"; // DG-365: a story's own history
 
 /** Steps kept; the oldest is dropped first. */
 export const HISTORY_LIMIT = 200;
@@ -238,6 +239,8 @@ export function onHistoryKeyDown(event: KeyboardEvent): void {
     event.defaultPrevented ||
     // DG-153: the explorer covers the document; undo must not change what is out of sight.
     workspaceCovered() ||
+    // DG-365: a view with its own undo history (a story) holds the keys while it is shown.
+    undoKeysClaimed() ||
     event.altKey ||
     !(event.metaKey || event.ctrlKey)
   )

@@ -11,13 +11,13 @@
 // - Gate 3: expand a section, find its optional branch, focus it, collapse the section; the route
 //   and source are unchanged and the nested section stays expanded underneath.
 // - Connections: a line from a card's port and an edge's arrow end dragged onto another card, each
-//   with its preview before Confirm.
+//   made at once and said (DG-365, RS-32 D6: no Confirm; Undo is the way back).
 // - A go-to that leaves Main is labelled so; L-402 and L-404 show on their cards as sentences.
 //   Its pill says "Go to, leaves Main" while the edge is focused or selected, and always under
 //   a coarse pointer.
 // - A restricted card: "Content unavailable" (also its accessible name), not opened, Remove
-//   (preview without its title) or Keep; a line drawn to it, an arrow end moved onto it and its
-//   layout move's Undo never name it.
+//   (made at once, said without its title, undone) or Keep (no write); a line drawn to it, an
+//   arrow end moved onto it and its layout move's Undo never name it.
 // - A restricted scene's miniature on its section's card: "Content unavailable" as its tooltip.
 // - Slot 0: a stop dropped before the first stop, after the map is panned right (in the opening
 //   view that slot sits at the map's left edge, and a drag that close to it pans the map).
@@ -430,7 +430,7 @@ await check(
 );
 
 await check(
-  "connections: a line from a port and a moved arrow end, each previewed before Confirm",
+  "connections: a line from a port and a moved arrow end, each made at once and said, no Confirm",
   async () => {
     const { page, errors, context } = await open({ query: "fixture=mixed" });
     await node(page, "sc-detail").click();
@@ -447,15 +447,18 @@ await check(
       "Drag or press Enter to continue to another card",
     );
     await dragOnto(page, await centreOf(right), "sc-demo");
-    const preview = page.locator('[data-slot="studio-pending-preview"]');
-    assert.equal(
-      await preview.textContent(),
-      "New Continue from “Detail: lineage” to “The live app”.",
-    );
-    assert.deepEqual(await edits(page), []);
-    await page.locator('[data-slot="studio-confirm"]').click();
     await page.waitForTimeout(300);
-    const [connected] = await edits(page);
+    assert.equal(
+      await page.locator('[data-slot="studio-pending"]').count(),
+      0,
+      "no Confirm waits",
+    );
+    assert.equal(
+      await status(page),
+      "Added: Continue from “Detail: lineage” to “The live app”.",
+    );
+    const [connected, ...more] = await edits(page);
+    assert.deepEqual(more, [], "one write");
     assert.match(
       connected,
       /- id: cn-new\n {6}from: sc-detail\n {6}to: sc-demo\n {6}meaning: continue\n/,
@@ -467,12 +470,11 @@ await check(
       '.react-flow__edge[data-id="cn-detail"] .react-flow__edgeupdater-target',
     );
     await dragOnto(page, await centreOf(end), "sc-demo");
+    await page.waitForTimeout(300);
     assert.equal(
-      await preview.textContent(),
+      await status(page),
       "Explore from “The architecture” leads to “The live app” instead of “Detail: lineage”.",
     );
-    await page.locator('[data-slot="studio-confirm"]').click();
-    await page.waitForTimeout(300);
     const all = await edits(page);
     assert.equal(all.length, 3);
     assert.equal(
@@ -518,7 +520,7 @@ await check(
 );
 
 await check(
-  "a restricted card: Content unavailable, not opened, Remove previews without its title, Keep",
+  "a restricted card: Content unavailable, not opened, Remove is said without its title and undone, Keep",
   async () => {
     const { page, errors, context } = await open({
       query: "fixture=mixed&restricted=sc-demo",
@@ -556,42 +558,50 @@ await check(
       whole: true,
       after: true,
     });
-    // A line drawn to it and an arrow end moved onto it: previewed by what the card shows.
-    const preview = page.locator('[data-slot="studio-pending-preview"]');
+    // A line drawn to it and an arrow end moved onto it: said by what the card shows, made at
+    // once (DG-365: no Confirm) and undone.
+    const undo = async () => {
+      await page.locator('[data-slot="studio-undo"]').click();
+      await page.waitForTimeout(300);
+      assert.doesNotMatch((await status(page)) ?? "", /live|app/i);
+    };
     await node(page, "sc-detail").click();
     await page.waitForTimeout(250);
     const right = node(page, "sc-detail").locator('[data-port="right"]');
     await dragOnto(page, await centreOf(right), "sc-demo");
+    await page.waitForTimeout(300);
     assert.equal(
-      await preview.textContent(),
-      "New Continue from “Detail: lineage” to “Content unavailable”.",
+      await status(page),
+      "Added: Continue from “Detail: lineage” to “Content unavailable”.",
     );
-    await page.locator('[data-slot="studio-cancel"]').click();
-    await page.waitForTimeout(200);
+    await undo();
     const end = page.locator(
       '.react-flow__edge[data-id="cn-detail"] .react-flow__edgeupdater-target',
     );
     await dragOnto(page, await centreOf(end), "sc-demo");
+    await page.waitForTimeout(300);
     assert.equal(
-      await preview.textContent(),
+      await status(page),
       "Explore from “The architecture” leads to “Content unavailable” instead of “Detail: lineage”.",
     );
-    await page.locator('[data-slot="studio-cancel"]').click();
-    await page.waitForTimeout(200);
+    await undo();
     await card.locator('[data-slot="studio-scene-title"]').dblclick();
     await page.waitForTimeout(250);
     assert.equal(
       await status(page),
       "Content unavailable: this stop cannot be opened with your access.",
     );
+    const beforeRemove = (await edits(page)).at(-1);
     await card.locator('[data-slot="studio-restricted-remove"]').click();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
+    assert.equal(await status(page), "Deleted the unavailable stop.");
+    await undo();
     assert.equal(
-      await preview.textContent(),
-      "Delete this unavailable stop (stop 3 of Technical), with its connections.",
+      (await edits(page)).at(-1),
+      beforeRemove,
+      "Undo brings the unavailable stop back, byte for byte",
     );
-    await page.locator('[data-slot="studio-cancel"]').click();
-    await page.waitForTimeout(200);
+    const written = (await edits(page)).length;
     await card.locator('[data-slot="studio-restricted-keep"]').click();
     await page.waitForTimeout(200);
     assert.equal(
@@ -602,7 +612,7 @@ await check(
       await status(page),
       "Kept the unavailable stop; it stays in the story.",
     );
-    assert.deepEqual(await edits(page), []);
+    assert.equal((await edits(page)).length, written, "Keep writes nothing");
     // Moved on the map and undone: the Undo label does not name it either.
     const box = await card.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 16);
@@ -615,7 +625,7 @@ await check(
     });
     await page.mouse.up();
     await page.waitForTimeout(250);
-    assert.equal((await edits(page)).length, 1, "a layout move");
+    assert.equal((await edits(page)).length, written + 1, "a layout move");
     await page.locator('[data-slot="studio-undo"]').click();
     await page.waitForTimeout(250);
     assert.equal(

@@ -1,0 +1,10 @@
+{
+  "description": "A named region's content moves into a region the slide does not open yet: cta becomes contact.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    { "op": "moveRegion", "slideId": "s-next", "from": "cta", "to": "contact" }
+  ],
+  "after": "tests/fixtures/stories-rework/editor/move-region-named.after.md",
+  "previews": ["Slide s-next: region cta moved into region contact."],
+  "repeat": "unknown-id"
+}

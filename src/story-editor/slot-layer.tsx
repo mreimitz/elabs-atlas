@@ -25,11 +25,8 @@ import {
 import { createPortal } from "react-dom";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { useLayer } from "../shell/layer-stack";
-import {
-  readSlotText,
-  setSlotText,
-  type SlideSlot,
-} from "../story/slide-source-edit";
+import { readSlotText, type SlideSlot } from "../story/slide-source-edit";
+import { applyEditorOperations, fillSlotOperation } from "./slide-actions";
 import { EmbedBubble, EMBED_LABELS } from "./embed-bubble";
 import { OVERLAY_Z } from "./overlay-order";
 import { setEmbedAttribute } from "./embed-source";
@@ -42,6 +39,8 @@ export interface SlotLayerProps extends SlideEditingProps {
   onFocusedSlotChange: (nodeId: string | null) => void;
   /** D2: opens a tab of the story panel (the embed bubble's All settings opens `slide`). */
   onOpenPanel?: (tab: PanelTab) => void;
+  /** DG-365: an empty picture region was pressed; the editor asks for a picture there. */
+  onRequestPicture?: (region: string | null) => void;
 }
 
 export const SLOT_LABELS = {
@@ -51,65 +50,123 @@ export const SLOT_LABELS = {
   region: (name: string) => `Region ${name}`,
   edit: (name: string) => `Edit the ${name.toLowerCase()}`,
   editRegion: (name: string) => `Edit region ${name}`,
+  add: (name: string) => `Add the ${name.toLowerCase()}`,
+  addRegion: (name: string) => `Add text to region ${name}`,
+  select: (name: string) => `Select region ${name}`,
+  addPicture: (name: string) => `Add a picture to region ${name}`,
+  placeholder: {
+    title: "Click to add a title",
+    subtitle: "Click to add a subtitle",
+    text: "Click to add text",
+    picture: "Click to add a picture",
+  },
   embed: (kind: string) => `Select the ${kind.toLowerCase()}`,
 } as const;
 
-/** One editable text slot of a slide: its rendered region and its source slot. */
+/**
+ * What a slot target does. `text`: typing edits it in place (an empty one shows a placeholder and
+ * takes typed text, DG-365). `blocks`: a region holding a directive, a primitive or an embed, or
+ * the default region a title is drawn into; a press selects the region, so Insert and Duplicate
+ * act there. `picture`: an empty picture region; a press asks for a picture.
+ */
+export type SlotKind = "text" | "blocks" | "picture";
+
+/** One target of a slide: a layout region (title and subtitle included) and its source slot. */
 export interface TextSlot {
-  /** The slot's id (`focusedSlot`): `title`, `subtitle` or the rendered region's name. */
+  /** The slot's id (`focusedSlot`): `title`, `subtitle` or the layout region's name. */
   id: string;
   slot: SlideSlot;
   label: string;
   singleLine: boolean;
+  kind: SlotKind;
+  /** Nothing is written there yet: the target shows its placeholder. */
+  empty: boolean;
+}
+
+/** A layout region as the slot targets read it: its name and its slot type. */
+export interface SlotRegion {
+  name: string;
+  type: string;
+}
+
+/** The regions of layout `layoutId` in manifest order, or null when the manifest has none. */
+export function manifestRegions(
+  manifest: unknown,
+  layoutId: string,
+): SlotRegion[] | null {
+  const regions = (
+    (manifest as { layouts?: unknown } | null)?.layouts as
+      | Record<string, { regions?: Record<string, { type?: string }> }>
+      | undefined
+  )?.[layoutId]?.regions;
+  if (!regions || typeof regions !== "object") return null;
+  return Object.entries(regions).map(([name, def]) => ({
+    name,
+    type: typeof def?.type === "string" ? def.type : "",
+  }));
 }
 
 /**
- * The text slots of slide `slideId`: the title and subtitle headings, and each region whose
- * source holds text only (a region with a directive, a primitive or an embed, is not edited as
- * text). `main` is the layout's default region, where the unnamed region renders.
+ * The targets of slide `slideId`: one per region of its layout (`regions`, from the manifest;
+ * the rendered regions when absent), so an empty region, a region holding a directive, and a
+ * missing title or subtitle each have one (DG-365: before, only regions the renderer drew with
+ * text in them did, so a new slide's body could not be filled). `main` is the layout's default
+ * region, where the unnamed region renders; `rendered` maps a drawn region to its type.
  */
 export function textSlots(
   source: string,
   slideId: string,
   main: string | null,
   rendered: ReadonlyMap<string, string>,
+  regions: readonly SlotRegion[] | null = null,
 ): TextSlot[] {
   const slides = parsePresentation(source).slides.filter(
     (s) => s.attributes.id === slideId,
   );
   if (slides.length !== 1) return [];
   const slide = slides[0]!;
-  const slots: TextSlot[] = [];
+  const layout =
+    regions ?? [...rendered].map(([name, type]) => ({ name, type }));
+  const names = new Set(layout.map((r) => r.name));
+  // A heading the layout has no region for is drawn into the default region.
   const headsInMain =
-    (slide.title && !rendered.has("title")) ||
-    (slide.subtitle && !rendered.has("subtitle"));
-  if (slide.title && rendered.has("title"))
-    slots.push({
-      id: "title",
-      slot: "title",
-      label: SLOT_LABELS.title,
-      singleLine: true,
-    });
-  if (slide.subtitle && rendered.has("subtitle"))
-    slots.push({
-      id: "subtitle",
-      slot: "subtitle",
-      label: SLOT_LABELS.subtitle,
-      singleLine: true,
-    });
-  for (const region of slide.regions) {
-    const name = region.name ?? main;
-    if (name === null || !rendered.has(name)) continue;
-    if (region.name === null && headsInMain) continue;
-    if (!region.nodes.length) continue;
-    if (region.nodes.some((node) => node.type === "directive")) continue;
-    if (slots.some((slot) => slot.id === name)) continue;
-    slots.push({
-      id: name,
-      slot: { region: region.name },
-      label: SLOT_LABELS.region(name),
-      singleLine: rendered.get(name) === "inline",
-    });
+    (!!slide.title && !names.has("title")) ||
+    (!!slide.subtitle && !names.has("subtitle"));
+  const slots: TextSlot[] = [];
+  for (const region of layout) {
+    if (region.name === "title" || region.name === "subtitle") {
+      const heading = region.name === "title" ? slide.title : slide.subtitle;
+      slots.push({
+        id: region.name,
+        slot: region.name,
+        label: SLOT_LABELS[region.name],
+        singleLine: true,
+        kind: "text",
+        empty: !heading?.text.trim(),
+      });
+      continue;
+    }
+    const sources = slide.regions.filter(
+      (r) => (r.name ?? main) === region.name,
+    );
+    const held = sources.find((r) => r.nodes.length) ?? sources[0];
+    const nodes = held?.nodes ?? [];
+    const slot: SlideSlot = {
+      region: held ? held.name : region.name === main ? null : region.name,
+    };
+    const base = {
+      id: region.name,
+      slot,
+      label: SLOT_LABELS.region(region.name),
+      singleLine: region.type === "inline",
+    };
+    const directive = nodes.some((node) => node.type === "directive");
+    const intoMain = held?.name === null && headsInMain;
+    if (directive || intoMain || (region.type === "image" && nodes.length))
+      slots.push({ ...base, kind: "blocks", empty: false });
+    else if (region.type === "image")
+      slots.push({ ...base, kind: "picture", empty: true });
+    else slots.push({ ...base, kind: "text", empty: !nodes.length });
   }
   return slots;
 }
@@ -140,10 +197,14 @@ export function slotBudgetOnCanvas(
       el.getAttribute("data-type") ?? "",
     ]),
   );
-  const slot = textSlots(source, slideId, main, types).find(
-    (s) => s.id === slotId,
-  );
-  if (!slot) return null;
+  const slot = textSlots(
+    source,
+    slideId,
+    main,
+    types,
+    manifestRegions(manifest, layoutId),
+  ).find((s) => s.id === slotId);
+  if (!slot || slot.kind !== "text") return null;
   const read = readSlotText(source, slideId, slot.slot);
   return read.ok ? slotBudget(manifest, layoutId, slot.id, read.value) : null;
 }
@@ -205,6 +266,78 @@ function typeOf(region: Element): TextStyle {
 
 const HIDDEN = "data-slot-editing";
 
+/** A region's rectangle in the layout (`at`, canvas px), or null. */
+export function regionAt(manifest: unknown, layoutId: string, name: string) {
+  const at = (
+    (manifest as { layouts?: unknown } | null)?.layouts as
+      | Record<
+          string,
+          { regions?: Record<string, { at?: Record<string, unknown> }> }
+        >
+      | undefined
+  )?.[layoutId]?.regions?.[name]?.at;
+  const n = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const x = n(at?.x),
+    y = n(at?.y),
+    w = n(at?.w),
+    h = n(at?.h);
+  return x === null || y === null || w === null || h === null
+    ? null
+    : { x, y, w, h };
+}
+
+/** A slot's current text; an unopened region reads as empty. */
+function slotValue(source: string, slideId: string, slot: SlideSlot) {
+  const read = readSlotText(source, slideId, slot);
+  if (read.ok) return read;
+  return read.reason === "unknown-slot" && typeof slot === "object"
+    ? { ok: true as const, value: "" }
+    : read;
+}
+
+function targetLabel(slot: TextSlot): string {
+  if (slot.kind === "picture") return SLOT_LABELS.addPicture(slot.id);
+  if (slot.kind === "blocks") return SLOT_LABELS.select(slot.id);
+  if (typeof slot.slot === "string")
+    return slot.empty
+      ? SLOT_LABELS.add(slot.label)
+      : SLOT_LABELS.edit(slot.label);
+  return slot.empty
+    ? SLOT_LABELS.addRegion(slot.id)
+    : SLOT_LABELS.editRegion(slot.id);
+}
+
+function placeholderOf(slot: TextSlot): string {
+  if (slot.kind === "picture") return SLOT_LABELS.placeholder.picture;
+  if (slot.slot === "title") return SLOT_LABELS.placeholder.title;
+  if (slot.slot === "subtitle") return SLOT_LABELS.placeholder.subtitle;
+  return SLOT_LABELS.placeholder.text;
+}
+
+/** The innermost primitive (`[data-primitive][data-id]`) drawn under a screen point, or null. */
+function primitiveAt(
+  canvas: HTMLElement | null,
+  point: { x: number; y: number },
+): string | null {
+  if (!canvas) return null;
+  let best: { id: string; area: number } | null = null;
+  for (const element of canvas.querySelectorAll("[data-primitive][data-id]")) {
+    const r = element.getBoundingClientRect();
+    if (
+      point.x < r.left ||
+      point.x > r.right ||
+      point.y < r.top ||
+      point.y > r.bottom
+    )
+      continue;
+    const area = r.width * r.height;
+    if (!best || area < best.area)
+      best = { id: element.getAttribute("data-id")!, area };
+  }
+  return best?.id ?? null;
+}
+
 export function SlotLayer({
   source,
   onSourceEdit,
@@ -218,6 +351,7 @@ export function SlotLayer({
   focusedSlot,
   onFocusedSlotChange,
   onOpenPanel,
+  onRequestPicture,
 }: SlotLayerProps) {
   const layer = useRef<HTMLDivElement>(null);
   const [measured, setMeasured] = useState<Measured>(EMPTY);
@@ -246,16 +380,39 @@ export function SlotLayer({
         el.getAttribute("data-type") ?? "",
       ]),
     );
-    const slots = textSlots(latest.current, slideId, main, types).map(
-      (slot) => {
-        const region = regions.get(slot.id)!;
+    const layoutRegions = manifestRegions(manifest, layoutId);
+    const slideBox = slide ? slide.getBoundingClientRect() : null;
+    const slots = textSlots(
+      latest.current,
+      slideId,
+      main,
+      types,
+      layoutRegions,
+    ).flatMap((slot) => {
+      const region = regions.get(slot.id);
+      if (region) {
         // The open slot's region stays hidden under its editor, also after the slide redraws.
         if (slot.id === focusedSlot) region.setAttribute(HIDDEN, "");
         (region as HTMLElement).style.visibility =
           slot.id === focusedSlot ? "hidden" : "";
-        return { ...slot, box: boxOf(region, origin), type: typeOf(region) };
-      },
-    );
+        return [{ ...slot, box: boxOf(region, origin), type: typeOf(region) }];
+      }
+      // A region the renderer did not draw (nothing in it yet): its place in the layout.
+      const at = regionAt(manifest, layoutId, slot.id);
+      if (!at || !slideBox || !slide) return [];
+      return [
+        {
+          ...slot,
+          box: {
+            left: slideBox.left - origin.left + at.x * scale,
+            top: slideBox.top - origin.top + at.y * scale,
+            width: at.w * scale,
+            height: at.h * scale,
+          },
+          type: typeOf(slide),
+        },
+      ];
+    });
     const embeds = [
       ...canvas.querySelectorAll<HTMLElement>("[data-embed][data-id]"),
     ].map((element) => ({
@@ -264,7 +421,7 @@ export function SlotLayer({
       box: boxOf(element, origin),
     }));
     setMeasured({ layoutId, slots, embeds });
-  }, [canvas, manifest, slideId, focusedSlot]);
+  }, [canvas, manifest, slideId, focusedSlot, scale]);
 
   useLayoutEffect(() => {
     if (!editable) return;
@@ -303,7 +460,8 @@ export function SlotLayer({
   const open = measured.slots.find((slot) => slot.id === focusedSlot) ?? null;
   /** A slot's text budget over the source as it is now (rescore fix 5). */
   const budgetOf = (slot: TextSlot) => {
-    const read = readSlotText(latest.current, slideId, slot.slot);
+    if (slot.kind !== "text") return null;
+    const read = slotValue(latest.current, slideId, slot.slot);
     return read.ok
       ? slotBudget(manifest, measured.layoutId ?? "", slot.id, read.value)
       : null;
@@ -311,13 +469,18 @@ export function SlotLayer({
 
   const commit = useCallback(
     (slot: SlideSlot, next: string): SlotCommit => {
-      const result = setSlotText(latest.current, slideId, slot, next);
-      if (!result.ok) return { ok: false, message: result.message };
-      if (result.changed) {
-        latest.current = result.text;
-        onSourceEdit(result.text);
+      // DG-365: through the story operations (`setSlot`, or `addRegion` for a region the slide
+      // does not open yet), so the editor writes what `story_write` writes.
+      const operation = fillSlotOperation(latest.current, slideId, slot, next);
+      if (operation) {
+        const result = applyEditorOperations(latest.current, [operation]);
+        if (!result.ok) return { ok: false, message: result.message };
+        if (result.text !== latest.current) {
+          latest.current = result.text;
+          onSourceEdit(result.text);
+        }
       }
-      const read = readSlotText(result.text, slideId, slot);
+      const read = slotValue(latest.current, slideId, slot);
       return read.ok
         ? { ok: true, value: read.value }
         : { ok: false, message: read.message };
@@ -325,11 +488,24 @@ export function SlotLayer({
     [slideId, onSourceEdit],
   );
 
-  const focusSlot = (slot: TextSlot) => {
+  const focusSlot = (slot: TextSlot, point?: { x: number; y: number }) => {
+    if (slot.kind !== "text") {
+      setRefusal(null);
+      const region = typeof slot.slot === "object" ? slot.slot.region : null;
+      // A press on a primitive in the region selects it (Duplicate acts on it), else the region.
+      const block = point ? primitiveAt(canvas, point) : null;
+      onSelectionChange(
+        block
+          ? { slideId, kind: "block", nodeId: block }
+          : { slideId, kind: "region", nodeId: slot.id },
+      );
+      if (slot.kind === "picture") onRequestPicture?.(region);
+      return;
+    }
     onSelectionChange({ slideId, kind: "slot", nodeId: slot.id });
     // A slot the source does not lay out plainly (a region that goes on after the notes) is
     // not opened: its reason shows, and nothing changes.
-    const read = readSlotText(latest.current, slideId, slot.slot);
+    const read = slotValue(latest.current, slideId, slot.slot);
     if (!read.ok) return setRefusal(read.message);
     setRefusal(null);
     onFocusedSlotChange(slot.id);
@@ -426,11 +602,9 @@ export function SlotLayer({
             }}
             type="button"
             data-slot-target={slot.id}
-            aria-label={
-              typeof slot.slot === "string"
-                ? SLOT_LABELS.edit(slot.label)
-                : SLOT_LABELS.editRegion(slot.id)
-            }
+            data-slot-kind={slot.kind}
+            data-empty={slot.empty ? "" : undefined}
+            aria-label={targetLabel(slot)}
             aria-description={
               budgetOf(slot)?.level === "over"
                 ? BUDGET_LABELS.overFlag
@@ -440,10 +614,22 @@ export function SlotLayer({
             aria-pressed={
               selection?.kind === "slot" && selection.nodeId === slot.id
             }
-            className={`pointer-events-auto absolute ${OVERLAY_Z.slot} cursor-text rounded-sm bg-transparent outline-none hover:ring-1 hover:ring-primary/60 focus-visible:ring-2 focus-visible:ring-primary data-[budget=over]:ring-2 data-[budget=over]:ring-destructive data-[budget=over]:ring-offset-2 data-[budget=over]:ring-offset-transparent`}
+            className={`pointer-events-auto absolute ${OVERLAY_Z.slot} ${slot.kind === "text" ? "cursor-text" : "cursor-default"} flex items-center justify-center overflow-hidden rounded-sm bg-transparent text-muted-foreground outline-none hover:ring-1 hover:ring-primary/60 focus-visible:ring-2 focus-visible:ring-primary data-[empty]:border data-[empty]:border-dashed data-[empty]:border-muted-foreground/60 data-[budget=over]:ring-2 data-[budget=over]:ring-destructive data-[budget=over]:ring-offset-2 data-[budget=over]:ring-offset-transparent`}
             style={slot.box}
-            onClick={() => focusSlot(slot)}
-          />
+            onClick={(event) =>
+              focusSlot(slot, { x: event.clientX, y: event.clientY })
+            }
+          >
+            {slot.empty ? (
+              <span
+                data-slot="slot-placeholder"
+                className="pointer-events-none px-2 text-body"
+                aria-hidden="true"
+              >
+                {placeholderOf(slot)}
+              </span>
+            ) : null}
+          </button>
         ),
       )}
       {measured.embeds.map((embed) => (
@@ -471,7 +657,7 @@ export function SlotLayer({
         <SlotEditor
           key={`${slideId}:${open.id}`}
           value={(() => {
-            const read = readSlotText(latest.current, slideId, open.slot);
+            const read = slotValue(latest.current, slideId, open.slot);
             return read.ok ? read.value : "";
           })()}
           singleLine={open.singleLine}

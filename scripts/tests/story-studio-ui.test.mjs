@@ -1,13 +1,13 @@
 /**
  * DG-293 S1: the story studio mounted in jsdom over a page text store.
  *
- * - Gate 9 (keyboard): the outline reorders a route stop with Alt+ArrowUp (a preview, then
+ * - Gate 9 (keyboard): the outline reorders a route stop with Alt+ArrowUp (at once: DG-365, no
  *   Confirm), renames with F2 and Enter, and every step is announced; Ctrl+Z undoes exactly.
  * - Criterion 8: the extension points exist and are used: `onInsert` is called by the toolbar and
  *   the outline with where the scene goes, panels replace and extend the right panel's tabs, and a
  *   section card draws the ownership badge and inputs slot it is given.
- * - Criterion 14 (phone): the outline is the surface and edits (Alt+Arrow reorder with a preview
- *   and Confirm, F2 rename, Insert); only the map is read-only, with "Open on a larger screen".
+ * - Criterion 14 (phone): the outline is the surface and edits (Alt+Arrow reorder, F2 rename,
+ *   Insert); only the map is read-only, with "Open on a larger screen".
  * - Gate 2's return contract, through the page's StorySlides: a slide card's Open leaves for the
  *   slide editor; "Back to the story map" returns to the same card, selected and focused, with
  *   the camera as it was.
@@ -51,6 +51,7 @@ async function mount(text, props = {}) {
   function Host() {
     const [current, setText] = useState(text);
     page.text = current;
+    page.set = setText;
     return h(StoryStudio, {
       path: P,
       text: current,
@@ -582,7 +583,11 @@ test("a refused change says why on screen, not only to the live region: Delete o
     );
     assert.ok(row(host, "s-mid"), "the stop stays");
     assert.equal(page.writes.length, 0, "nothing was written");
-    assert.equal(studioState(P).pending, null, "no preview waits");
+    assert.equal(
+      $(host, '[data-slot="studio-pending"]'),
+      null,
+      "no preview waits",
+    );
   });
 });
 
@@ -641,12 +646,17 @@ test("removing an unavailable stop that cannot go says the removal's reason, not
     );
     assert.ok(!status(host).includes("The middle"), "the stop is never named");
     assert.equal(page.writes.length, 0, "nothing was written");
-    assert.equal(studioState(P).pending, null, "no preview waits");
+    assert.equal(
+      $(host, '[data-slot="studio-pending"]'),
+      null,
+      "no preview waits",
+    );
   });
 });
 
 // Critic round 5, POLISH 1: a held key repeats its keydown many times a second; a refusal is
-// said once per hold, not at every repeat, while a held Delete on a stop that can go still asks.
+// said once per hold, not at every repeat. DG-365: a Delete is made at once (no Confirm), so a
+// held Delete removes one stop, never one per repeat.
 const spoken = () => studioState(P).status.request;
 
 test("a held Delete on a route's last stop says why once, not at every repeat; a new press says it again (critic round 5)", async () => {
@@ -681,13 +691,38 @@ test("read only, a held editing key says why once (critic round 5)", async () =>
   });
 });
 
-test("a held Delete on a stop that can go still asks to remove it (critic round 5)", async () => {
-  const { host } = await mount(LAST_STOP_STORY);
-  await key(row(host, "s-open"), { key: "Delete" });
-  assert.ok(studioState(P).pending, "the first press asks");
-  await act(async () => studioActions.cancel(P));
-  await key(row(host, "s-open"), { key: "Delete", repeat: true });
-  assert.ok(studioState(P).pending, "a repeat is not held back");
+test("DG-365: a Delete on a stop that can go removes it at once, a held Delete removes one stop, and Ctrl+Z brings it back", async () => {
+  await withToaster(async () => {
+    const path = "/stories/studio-ui-held-delete";
+    const { page, host } = await mount(LAST_STOP_STORY, { path });
+    await key(row(host, "s-end"), { key: "Delete" });
+    await frame();
+    assert.equal(page.writes.length, 1, "the first press removes the stop");
+    assert.equal(row(host, "s-end"), null, "its row is gone");
+    assert.equal(
+      $(host, '[data-slot="studio-pending"]'),
+      null,
+      "no preview waits for a Confirm",
+    );
+    assert.equal(
+      toastsSaying("Deleted").length,
+      1,
+      "a message says it, with Undo",
+    );
+    // The key is still held: its repeats reach the row that took the focus, and remove nothing.
+    for (let i = 0; i < 5; i += 1)
+      await key(row(host, "s-open"), { key: "Delete", repeat: true });
+    for (let i = 0; i < 3; i += 1)
+      await key(row(host, "s-open"), { key: "Backspace", repeat: true });
+    await frame();
+    assert.equal(page.writes.length, 1, "a held Delete removes one stop");
+    assert.ok(row(host, "s-open"), "the next stop stays");
+    await key(row(host, "s-open"), { key: "z", ctrlKey: true });
+    await frame();
+    assert.equal(page.text, LAST_STOP_STORY, "Undo restores the exact source");
+    assert.ok(row(host, "s-end"), "the stop is back");
+    studioActions.forget(path);
+  });
 });
 
 // Critic round 5, FIX 1: Sonner closes a message after its action's click; an Undo that undoes
@@ -809,9 +844,10 @@ test("an Undo after a later change, clicked while focus stays outside the messag
   });
 });
 
-// The history went stale (the text changed outside the studio), so the toolbar's Undo is
-// disabled when the message's Undo is pressed: focus still lands in the studio, never the page.
-test("an Undo pressed after the history went stale, with the toolbar's Undo disabled, leaves focus in the studio", async () => {
+// DG-365 (D6): the history is shared by Story, Slides and Source, so a step made in another view
+// leaves the studio's own stack as it was. The message's Undo must still not take that step back:
+// it says nothing was undone, and focus stays in the studio, never the page.
+test("an Undo pressed after another view changed the text says nothing was undone, changes nothing and leaves focus in the studio", async () => {
   await withToaster(async () => {
     const { page, host } = await mount(LAST_STOP_STORY);
     await key(row(host, "s-mid"), { key: "F2" });
@@ -828,27 +864,66 @@ test("an Undo pressed after the history went stale, with the toolbar's Undo disa
     await frame();
     const [message] = toastsSaying("Renamed the stop.");
     assert.ok(message, "the change's message stands");
-    // An undo the story outran: the store empties both stacks.
-    await act(async () => {
-      studioActions.undo(P, `${page.text}\n`, () => {});
-    });
+    // A step made outside the studio (Slides or Source): the text changes, the studio's own
+    // stack does not.
+    const outside = `${page.text}\n`;
+    await act(async () => page.set(outside));
     await frame();
-    assert.ok(
-      $(host, '[data-slot="studio-undo"]').disabled,
-      "the toolbar's Undo is disabled",
-    );
     const action = message.querySelector("button");
     assert.equal(action?.textContent, "Undo");
     action.focus();
     await click(action);
     await frame();
     await frame();
+    assert.ok(
+      toastsSaying("The story changed since that step, so it was not undone.")
+        .length,
+      "the message says nothing was undone",
+    );
     assert.notEqual(document.activeElement, document.body, "not the page");
     assert.ok(
       document.activeElement?.closest('[data-slot="story-studio"]'),
       `in the studio: ${focused()}`,
     );
     assert.equal(undone, 0, "nothing was undone");
+    assert.equal(page.text, outside, "the text is the other view's, unchanged");
+  });
+});
+
+// DG-365: one history for Story, Slides and Source, so the studio's own steps can no longer go
+// stale behind the toolbar's back (that scenario is gone). The intent stays: an Undo the studio
+// cannot apply never takes focus out of the studio. Here nothing is left to undo, so the
+// toolbar's Undo is disabled, and Ctrl+Z pressed in the studio leaves focus where it was.
+test("an Undo pressed with nothing left to undo, the toolbar's Undo disabled, leaves focus in the studio", async () => {
+  await withToaster(async () => {
+    const path = "/stories/studio-ui-nothing-to-undo";
+    const { page, host } = await mount(LAST_STOP_STORY, { path });
+    await key(row(host, "s-mid"), { key: "F2" });
+    await typeInto($(host, '[data-slot="studio-outline-rename"]'), "The heart");
+    await key($(host, '[data-slot="studio-outline-rename"]'), { key: "Enter" });
+    await frame();
+    assert.equal(page.writes.length, 1, "the rename is one step");
+    row(host, "s-mid").focus();
+    await key(row(host, "s-mid"), { key: "z", ctrlKey: true });
+    await frame();
+    assert.equal(page.text, LAST_STOP_STORY, "the one step is undone");
+    assert.ok(
+      $(host, '[data-slot="studio-undo"]').disabled,
+      "the toolbar's Undo is disabled",
+    );
+    const at = document.activeElement;
+    await key(at, { key: "z", ctrlKey: true });
+    await frame();
+    await frame();
+    assert.equal(page.text, LAST_STOP_STORY, "nothing more was undone");
+    assert.equal(page.writes.length, 2, "and nothing was written");
+    assert.notEqual(document.activeElement, document.body, "not the page");
+    assert.ok(
+      document.activeElement?.closest('[data-slot="story-studio"]'),
+      `in the studio: ${focused()}`,
+    );
+    assert.equal(document.activeElement, at, "focus stays where it was");
+    studioActions.forget(path);
   });
 });
 

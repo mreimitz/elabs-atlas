@@ -11,11 +11,11 @@
 // - Gate 9: a complete insertion, reorder and rename with the keyboard and the outline alone,
 //   recorded (ATLAS_STORY_STUDIO_SHOTS=<dir> keeps the video as gate9-keyboard-outline.webm).
 // - Criterion 14 (S3): at 360 x 740, light and dark, taps on the outline's row buttons insert,
-//   reorder (preview, Confirm) and rename; no sideways page scroll.
+//   reorder (at once, no Confirm: DG-365) and rename; no sideways page scroll.
 // - Read only: every editing control disabled and labelled, no write.
 // - No page or console error in light or dark.
 // - ATLAS_STORY_STUDIO_SHOTS=<dir> saves the review set: empty, populated (pilot), focused
-//   section, reorder preview, untitled scene, phone outline and map (390 wide), each in light
+//   section, a reorder made, untitled scene, phone outline and map (390 wide), each in light
 //   and dark.
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
@@ -406,14 +406,14 @@ for (const theme of ["light", "dark"]) {
   );
 
   await check(
-    `review set (${theme}): empty, populated, focused section, reorder preview`,
+    `review set (${theme}): empty, populated, focused section, a reorder made`,
     async () => {
       for (const [name, query] of [
         ["empty", "fixture=empty"],
         ["populated", "fixture=pilot"],
         ["mixed-expanded", "fixture=mixed"],
         ["focused-section", "fixture=nested&focus=se-core,se-inner"],
-        ["reorder-preview", "fixture=pilot&reorder=1"],
+        ["reordered", "fixture=pilot&reorder=1"],
         ["untitled-scene", "fixture=pilot&select=s-end"],
         ["phone-390-outline", "fixture=pilot&phone=1&select=s-end"],
         ["phone-390-map", "fixture=pilot&phone=1"],
@@ -431,8 +431,10 @@ for (const theme of ["light", "dark"]) {
           await page.waitForTimeout(500);
         if (name === "focused-section")
           await page.locator('[data-slot="studio-breadcrumb"]').waitFor();
-        if (name === "reorder-preview")
-          await page.locator('[data-slot="studio-pending"]').waitFor();
+        if (name === "reordered")
+          await page
+            .locator('[role="treeitem"][data-outline-id="s-missing"]')
+            .waitFor();
         if (name === "empty")
           await page.locator('[data-slot="studio-empty"]').waitFor();
         if (shots)
@@ -499,14 +501,15 @@ await check(
     );
     // The new row has focus already (Add after moves it there).
     assert.equal(await focusedRow(), "s-new");
-    // Reorder one earlier: a preview, then Confirm with the keyboard.
+    // Reorder one earlier: made at once (DG-365: no preview, no Confirm), focus on the moved row.
     await page.keyboard.press("Alt+ArrowUp");
-    await page.locator('[data-slot="studio-pending-preview"]').waitFor();
     await page.waitForTimeout(500);
-    await page.keyboard.press("Enter");
-    await page
-      .locator('[data-slot="studio-pending"]')
-      .waitFor({ state: "detached" });
+    assert.equal(
+      await page.locator('[data-slot="studio-pending"]').count(),
+      0,
+      "no preview waits for a Confirm",
+    );
+    assert.equal(await focusedRow(), "s-new", "the moved row keeps the focus");
     const reordered = await titles(page);
     assert.equal(
       reordered.indexOf("s-new"),
@@ -609,19 +612,22 @@ for (const theme of ["light", "dark"]) {
       const inserted = await titles(page);
       assert.equal(inserted.length, before.length + 1);
       assert.equal(inserted[inserted.indexOf("s-value") + 1], "s-new");
-      // Reorder: the new row is selected; its menu's Move earlier, then Confirm.
+      // Reorder: the new row is selected; its menu's Move earlier, made at once (DG-365).
       await menuOf("s-new").tap();
       await page
         .getByRole("menuitem", { name: /^Move earlier on the route/ })
         .tap();
-      await page.locator('[data-slot="studio-pending-preview"]').waitFor();
-      assert.equal(await wideCheck(page), false, "preview: no sideways scroll");
+      await page.waitForTimeout(300);
+      assert.equal(
+        await page.locator('[data-slot="studio-pending"]').count(),
+        0,
+        "no preview waits for a Confirm",
+      );
+      assert.equal(await wideCheck(page), false, "moved: no sideways scroll");
       if (shots)
         await page.screenshot({
-          path: `${shots}/phone-360-preview-${theme}.png`,
+          path: `${shots}/phone-360-moved-${theme}.png`,
         });
-      await page.locator('[data-slot="studio-confirm"]').tap();
-      await page.waitForTimeout(300);
       const moved = await titles(page);
       assert.equal(moved.indexOf("s-new"), before.indexOf("s-value"));
       // Rename.

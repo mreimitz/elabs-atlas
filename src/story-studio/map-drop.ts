@@ -3,7 +3,7 @@
  * and shows their answer; it never decides navigation itself.
  *
  * - `slotDrop`: a card dropped onto a route slot of the default route. A stop is proposed as a
- *   reorder (`moveStop`, with the sentence the shell shows before Confirm); its own place changes
+ *   reorder (`moveStop`, with the sentence its slot shows while held); its own place changes
  *   nothing; anything else is refused with a named reason and the place "Move to…" leads to.
  * - `connectDrop`: a line drawn from a card's port to another card. The right port continues (a
  *   second continue retargets the first, as the design asks: the main successor is replaced
@@ -61,13 +61,13 @@ import {
 
 /** What a gesture leads to. */
 export type MapDecision =
-  /** A change to show with its preview; applied on Confirm. */
+  /** A change, made at once when dropped (DG-365: no Confirm); its sentence shows while held. */
   | {
       kind: "propose";
       operations: StoryOperation[];
       /** The Undo label and, when the shell has no sentence of its own, the preview. */
       label: string;
-      /** The sentence shown before Confirm. */
+      /** The sentence shown while the card is held over the target. */
       preview: string;
       /** The status announced once applied. */
       done: string;

@@ -42,8 +42,11 @@ const { SCENE_STRUCTURE_OPERATIONS } = await server.ssrLoadModule(
 const { SLIDE_ELEMENT_OPERATIONS } = await server.ssrLoadModule(
   `${root}src/spec/story-ops/slide-element-ops.ts`,
 );
+const { REGION_OPERATIONS } = await server.ssrLoadModule(
+  `${root}src/spec/story-ops/region-ops.ts`,
+);
 
-test("the dispatch holds every name of the six tables exactly once", () => {
+test("the dispatch holds every name of the seven tables exactly once", () => {
   const tables = [
     STORY_OPERATIONS,
     Object.keys(SCENE_OPERATIONS),
@@ -51,6 +54,7 @@ test("the dispatch holds every name of the six tables exactly once", () => {
     Object.keys(SLIDE_OPERATIONS),
     Object.keys(SCENE_STRUCTURE_OPERATIONS),
     Object.keys(SLIDE_ELEMENT_OPERATIONS),
+    Object.keys(REGION_OPERATIONS),
   ];
   const all = tables.flat();
   assert.equal(new Set(all).size, all.length, "a name appears in two tables");

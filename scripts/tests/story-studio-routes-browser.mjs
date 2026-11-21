@@ -206,7 +206,15 @@ for (const theme of ["light", "dark"]) {
           path: `${shots}/connection-needs-label-${tag}.png`,
         });
       await page.getByLabel("Label", { exact: true }).fill("A short detour");
-      await page.getByRole("button", { name: "Save" }).click();
+      // DG-365 (RS-32 D6): no Save; Enter writes the label, and the kind with it.
+      assert.equal(await page.getByRole("button", { name: "Save" }).count(), 0);
+      await page.getByLabel("Label", { exact: true }).press("Enter");
+      await page.waitForTimeout(200);
+      assert.equal(
+        (await page.evaluate(() => window.harness.edits)).length,
+        1,
+        "one write for kind and label",
+      );
       const text = await page.evaluate(() => window.harness.text());
       assert.match(
         text,

@@ -11,6 +11,35 @@ import { createElement, type ReactNode } from "react";
 import { placeStudioFocus } from "./studio-focus";
 import { studioActions, studioState } from "./studio-store";
 
+/**
+ * What each mounted studio reads as its story's text (`bindStudioText`). The undo history is one
+ * for Story, Slides and Source (DG-365 D6), so a later step made in another view leaves the
+ * studio's own stack untouched; only the text shows that the change is no longer the last.
+ */
+const textReaders = new Map<string, () => string>();
+
+/** The studio of the story at `path` tells the messages how to read its text; returns the unbind. */
+export function bindStudioText(path: string, read: () => string): () => void {
+  textReaders.set(path, read);
+  return () => {
+    if (textReaders.get(path) === read) textReaders.delete(path);
+  };
+}
+
+/**
+ * Whether `entry`, a change the studio just made, is still the last thing done to the story: no
+ * later studio change is on top, and no view has changed the text since (the shared history's
+ * newer step is not the studio's to take back). A message's Undo goes only while this holds.
+ */
+export function studioChangeStands(
+  path: string,
+  entry: { after: string } | null,
+): boolean {
+  if (studioState(path).undo.at(-1) !== entry) return false;
+  const text = textReaders.get(path)?.();
+  return text === undefined || entry === null || text === entry.after;
+}
+
 export const STUDIO_TOAST_POSITION = "bottom-center" as const;
 
 /** Sonner's message list and its messages. */
@@ -78,7 +107,7 @@ export function studioUndoToast({
           action: {
             label: STUDIO_TOAST_LABELS.undo,
             onClick: (event: { preventDefault(): void }) => {
-              if (studioState(path).undo.at(-1) !== entry) {
+              if (!studioChangeStands(path, entry)) {
                 sayUndoGone(event, {
                   path,
                   id: key,

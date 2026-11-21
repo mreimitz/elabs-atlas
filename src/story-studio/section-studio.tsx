@@ -95,6 +95,7 @@ import {
   sectionRemoveToastId,
   STUDIO_CHANGE_TOAST_CLASS,
   STUDIO_TOAST_POSITION,
+  studioChangeStands,
   studioRefusedToast,
 } from "./studio-toast";
 
@@ -525,7 +526,7 @@ function RecoveryChoices({
           ? {
               label: SECTION_STUDIO_LABELS.undo,
               onClick: (event: { preventDefault(): void }) => {
-                if (studioState(context.path).undo.at(-1) !== entry) {
+                if (!studioChangeStands(context.path, entry)) {
                   sayUndoGone(event, {
                     path: context.path,
                     id: toastId,

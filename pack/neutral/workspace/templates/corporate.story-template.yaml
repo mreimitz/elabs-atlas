@@ -7,7 +7,7 @@
 # corporate` opens on either pack. Schema: schema/story-template.v1.json. Role names are fixed by
 # Atlas; the values are this design's.
 template: corporate
-version: 1.0.0
+version: 1.0.1
 theme: corporate
 description: The neutral slide look on the default light and dark component theme.
 canvas: { width: 1920, height: 1080 }
@@ -243,6 +243,10 @@ layouts:
 # @region (directly in a region) or box.
 primitives:
   card:
+    starter: |-
+      :::card{title="Card title"}
+      Write a sentence here.
+      :::
     form: container
     attributes:
       title: { type: string, max: 48 }
@@ -251,6 +255,15 @@ primitives:
     body: { max: 220, bullets: 5 }
     parents: [card-row, "@region", column, box]
   card-row:
+    starter: |-
+      :::card-row{cols=2}
+      :::card{title="First point"}
+      Write a sentence here.
+      :::
+      :::card{title="Second point"}
+      Write a sentence here.
+      :::
+      :::
     form: container
     attributes:
       cols: { type: int, min: 2, max: 4 }
@@ -259,6 +272,8 @@ primitives:
     crowd: 4
     parents: ["@region", column, box]
   stat:
+    starter: |-
+      ::stat{value="42%" label="What the number measures"}
     form: leaf
     attributes:
       value: { type: string, max: 12, required: true }
@@ -270,6 +285,10 @@ primitives:
     perSlide: 6
     parents: [stat-grid, "@region", column, box]
   stat-card:
+    starter: |-
+      :::stat-card{value="42%" label="What the number measures"}
+      Write a sentence here.
+      :::
     form: container
     attributes:
       value: { type: string, max: 12, required: true }
@@ -284,6 +303,11 @@ primitives:
     countsAs: stat
     parents: [stat-grid]
   stat-grid:
+    starter: |-
+      :::stat-grid{cols=2}
+      ::stat{value="42%" label="First measure"}
+      ::stat{value="3x" label="Second measure"}
+      :::
     form: container
     attributes:
       cols: { type: int, min: 2, max: 3 }
@@ -291,12 +315,25 @@ primitives:
     children: { of: [stat, stat-card], min: 2, max: 6 }
     parents: ["@region", column, box]
   feature-list:
+    starter: |-
+      :::feature-list
+      :::feature{title="First feature"}
+      What it does.
+      :::
+      :::feature{title="Second feature"}
+      What it does.
+      :::
+      :::
     form: container
     attributes:
       columns: { type: int, min: 1, max: 2 }
     children: { of: [feature], min: 2, max: 5 }
     parents: ["@region", column, box]
   feature:
+    starter: |-
+      :::feature{title="Feature"}
+      What it does.
+      :::
     form: container
     attributes:
       title: { type: string, max: 60 }
@@ -304,6 +341,10 @@ primitives:
     body: { max: 160 }
     parents: [feature-list]
   quote-panel:
+    starter: |-
+      :::quote-panel{name="Name" role="Role"}
+      A quotation in a sentence or two.
+      :::
     form: container
     attributes:
       logo: { type: image }
@@ -313,6 +354,17 @@ primitives:
     body: { max: 220 }
     parents: ["@region", column, box]
   comparison:
+    starter: |-
+      :::comparison{left="Before" right="After"}
+      :::side
+      - A point
+      - Another point
+      :::
+      :::side
+      - A point
+      - Another point
+      :::
+      :::
     form: container
     attributes:
       left: { type: string, max: 32 }
@@ -321,29 +373,57 @@ primitives:
     children: { of: [side], min: 2, max: 2 }
     parents: ["@region", column, box]
   side:
+    starter: |-
+      :::side
+      - A point
+      - Another point
+      :::
     form: container
     attributes: {}
     body: { bullets: 4 }
     parents: [comparison]
   logo-grid:
+    starter: |-
+      ::logo-grid{cols=3}
     form: leaf
     attributes:
       cols: { type: int, min: 3, max: 7 }
       logos: { type: image-list, max: 28 }
     parents: ["@region", column, box]
   step-list:
+    starter: |-
+      :::step-list
+      :::step{title="First step"}
+      What happens.
+      :::
+      :::step{title="Second step"}
+      What happens.
+      :::
+      :::step{title="Third step"}
+      What happens.
+      :::
+      :::
     form: container
     attributes:
       direction: { type: enum, values: [row, column], default: row }
     children: { of: [step], min: 3, max: 6 }
     parents: ["@region", column, box]
   step:
+    starter: |-
+      :::step{title="Step"}
+      What happens.
+      :::
     form: container
     attributes:
       title: { type: string, max: 40 }
     body: { max: 120 }
     parents: [step-list]
   badge-list:
+    starter: |-
+      :::badge-list
+      ::badge{title="First"}
+      ::badge{title="Second"}
+      :::
     form: container
     attributes:
       separator: { type: enum, values: [none, plus], default: none }
@@ -351,6 +431,8 @@ primitives:
     children: { of: [badge], min: 2, max: 5 }
     parents: ["@region", column, box]
   badge:
+    starter: |-
+      ::badge{title="Badge"}
     form: leaf
     attributes:
       icon: { type: icon }
@@ -359,11 +441,27 @@ primitives:
       label: { type: string, max: 12 }
     parents: [badge-list]
   timeline:
+    starter: |-
+      :::timeline
+      :::milestone{label="First" date="Date"}
+      What happened.
+      :::
+      :::milestone{label="Second" date="Date"}
+      What happened.
+      :::
+      :::milestone{label="Third" date="Date"}
+      What happened.
+      :::
+      :::
     form: container
     attributes: {}
     children: { of: [milestone], min: 3, max: 6 }
     parents: ["@region", column, box]
   milestone:
+    starter: |-
+      :::milestone{label="Milestone" date="Date"}
+      What happened.
+      :::
     form: container
     attributes:
       label: { type: string, max: 30 }
@@ -371,16 +469,33 @@ primitives:
     body: { max: 100 }
     parents: [timeline]
   columns:
+    starter: |-
+      :::columns{ratio="1:1"}
+      :::column
+      Write a sentence here.
+      :::
+      :::column
+      Write a sentence here.
+      :::
+      :::
     form: container
     attributes:
       ratio: { type: enum, values: ["1:1", "2:1", "1:2", "3:2", "1:1:1"], default: "1:1" }
     children: { of: [column], min: 2, max: 3 }
     parents: ["@region", box]
   column:
+    starter: |-
+      :::column
+      Write a sentence here.
+      :::
     form: container
     attributes: {}
     parents: [columns]
   callout:
+    starter: |-
+      :::callout{tone=info}
+      A point worth noting.
+      :::
     form: container
     attributes:
       tone: { type: enum, values: [info, success, warning], default: info }
@@ -388,6 +503,8 @@ primitives:
     body: { max: 200 }
     parents: ["@region", column, box]
   band:
+    starter: |-
+      ::band{text="A short statement"}
     form: leaf
     attributes:
       text: { type: string, max: 70 }

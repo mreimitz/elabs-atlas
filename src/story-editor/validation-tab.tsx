@@ -8,6 +8,11 @@
  * shows the fix's button to an author; the fix runs on the current source and writes the whole
  * next text through `onSourceEdit` (one engine splice), or shows why it declined and changes
  * nothing. A reader sees the same list without fix buttons.
+ *
+ * DG-365 (RS-32 D8): an entry says its problem in a sentence (`problemSentence`: no code, no line,
+ * none of the compiler's words) and places it by slide; every problem offers an action to an
+ * author (`problemAction`): its fix, else Show in Source, which opens Source with the cursor on
+ * the problem's line. Codes and lines stay in Source and on the entry's data attributes.
  */
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, Button, Text } from "@elabs-ai/components-ui";
@@ -15,7 +20,12 @@ import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { ProblemRow, ProblemsHeading } from "../shell/problem-row";
 import { readBoxGeometry } from "../story/slide-source-edit";
 import { runFix } from "./fix-actions";
-import { validationCount } from "./validation-model";
+import { storyEditorActions } from "./store";
+import {
+  problemAction,
+  problemSentence,
+  validationCount,
+} from "./validation-model";
 import type {
   EditorDiagnostic,
   FixRefusal,
@@ -39,6 +49,20 @@ export interface ValidationTabProps extends SlideEditingProps {
   diagnostics: readonly EditorDiagnostic[];
   /** Reveals a 1-based line of the source (the source view shows it and puts the cursor there). */
   onRevealLine?: (line: number) => void;
+  /**
+   * Show in Source: opens Source with the cursor on a 1-based line. Default: the line is revealed
+   * (`onRevealLine`) and the view becomes Source.
+   */
+  onShowInSource?: (line: number) => void;
+}
+
+/** The default Show in Source: the line is asked for, then Source opens and takes it. */
+export function showInSource(
+  line: number,
+  onRevealLine: ((line: number) => void) | undefined,
+) {
+  onRevealLine?.(line);
+  storyEditorActions.setView("source");
 }
 
 /** The heading's summary, "2 errors, 1 warning", or "" for none. */
@@ -86,6 +110,7 @@ export function ValidationTab({
   selection,
   onSelectionChange,
   onRevealLine,
+  onShowInSource,
   editable,
 }: ValidationTabProps) {
   // The slides' numbers, 1-based in source order, for the entries' places.
@@ -134,8 +159,9 @@ export function ValidationTab({
             const key = keyOf(d, index);
             const number =
               d.slideId === undefined ? undefined : numbers.get(d.slideId);
+            // DG-365: the Slides view words a problem in a sentence and places it by slide;
+            // its code and line stay in Source (and on the entry's data attributes).
             const place = [
-              d.code || null,
               d.slideId === undefined
                 ? d.line !== undefined
                   ? VALIDATION_LABELS.frontMatter
@@ -143,11 +169,11 @@ export function ValidationTab({
                 : number !== undefined
                   ? VALIDATION_LABELS.slide(number)
                   : d.slideId,
-              d.line !== undefined ? VALIDATION_LABELS.line(d.line) : null,
             ]
               .filter(Boolean)
               .join(" · ");
             const current = sameSelection(selectionOf(d, source), selection);
+            const action = problemAction(d);
             const refusal =
               refused?.key === key && refused.source === source
                 ? refused.refusal
@@ -167,21 +193,37 @@ export function ValidationTab({
                       ? "info"
                       : "error"
                 }
-                message={d.message}
+                message={problemSentence(d)}
                 place={place}
                 current={current}
                 onChoose={() => choose(d)}
               >
-                {editable && d.fix ? (
+                {editable && action ? (
                   <div className="flex flex-col items-start gap-1 ps-3.5 pe-3 pb-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-slot="validation-fix"
-                      onClick={() => fix(d, key)}
-                    >
-                      {d.fix.label}
-                    </Button>
+                    {action.kind === "fix" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-slot="validation-fix"
+                        onClick={() => fix(d, key)}
+                      >
+                        {action.label}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-slot="validation-show-source"
+                        data-line={action.line}
+                        onClick={() =>
+                          onShowInSource
+                            ? onShowInSource(action.line)
+                            : showInSource(action.line, onRevealLine)
+                        }
+                      >
+                        {action.label}
+                      </Button>
+                    )}
                     {refusal ? (
                       <Alert
                         variant="destructive"

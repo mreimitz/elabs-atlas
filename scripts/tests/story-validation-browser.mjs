@@ -13,8 +13,8 @@
  * - the pilot with an injected error (slide s-missing switched to a layout without its left and
  *   right regions) lists that error with its fix action, and nothing else;
  * - choosing an entry, by pointer or keyboard, selects its slide and region and reveals its line;
- * - applying the fix changes only the slide's header line, back to the pilot byte for byte, and
- *   the list clears;
+ * - applying the fix (moveRegion into the main area) changes only that slide's slot lines, keeps
+ *   its layout, and the list clears; a row without a fix offers Show in Source;
  * - a fix the current text no longer allows shows its refusal and changes nothing;
  * - a reader sees the same list without a fix button, and choosing still selects;
  * - many entries with long text stay inside the panel, with no sideways scroll on a phone.
@@ -157,6 +157,9 @@ const entries = (page) =>
       line: Number(li.dataset.line),
       fix:
         li.querySelector('[data-slot="validation-fix"]')?.textContent ?? null,
+      source:
+        li.querySelector('[data-slot="validation-show-source"]')?.textContent ??
+        null,
       text: li.textContent,
     })),
   );
@@ -186,11 +189,14 @@ async function loadInjected(page) {
   await waitEntries(page, 3);
 }
 
-const LABEL = "Switch to layout title-2-content";
+// DG-365: the fix moves the text into the layout's main area (moveRegion) and the slide keeps the
+// layout its author chose; a row with no fix offers Show in Source at its line instead.
+const LABEL = "Move the text into the main area";
+const SHOW = "Show in Source";
 const expected = [
-  ["L-003", "s-missing", lineOf(injected, "--- {#s-missing"), null],
-  ["L-003", "s-missing", lineOf(injected, "::slot{name=left}"), LABEL],
-  ["L-003", "s-missing", lineOf(injected, "::slot{name=right}"), LABEL],
+  ["L-003", "s-missing", lineOf(injected, "--- {#s-missing"), null, SHOW],
+  ["L-003", "s-missing", lineOf(injected, "::slot{name=left}"), LABEL, null],
+  ["L-003", "s-missing", lineOf(injected, "::slot{name=right}"), LABEL, null],
 ];
 
 try {
@@ -200,11 +206,23 @@ try {
       const { page, errors } = await open({ width, theme });
       await loadInjected(page);
       assert.deepEqual(
-        (await entries(page)).map((e) => [e.code, e.slide, e.line, e.fix]),
+        (await entries(page)).map((e) => [
+          e.code,
+          e.slide,
+          e.line,
+          e.fix,
+          e.source,
+        ]),
         expected,
       );
       const third = (await entries(page))[1].text;
-      assert.ok(third.includes("Layout title-content has no region left."));
+      assert.ok(
+        third.includes(
+          "This layout has no place for the text in the “left” area, so it is not shown.",
+        ),
+        third,
+      );
+      assert.doesNotMatch(third, /L-\d{3}|no region left|line \d/i, third);
       assert.ok(third.includes("Slide 3"), third);
       assert.ok(await noSideways(page), `${tag}: sideways scroll`);
       await shot(page, `injected-${tag}`);
@@ -230,18 +248,23 @@ try {
       );
       await shot(page, `selected-${tag}`);
 
-      // Applying the fix: one line changes, back to the pilot, and the list clears.
+      // Applying the fix: the text moves into the main area (the left slot line goes, the right
+      // slot line becomes blank), the slide keeps its layout, and the list clears.
       await page.locator('[data-slot="validation-fix"]').first().click();
       await waitEntries(page, 0);
       const after = await call(page, "source");
-      assert.equal(after, pilot);
       const a = injected.split("\n");
-      const b = after.split("\n");
-      assert.equal(a.length, b.length);
-      assert.deepEqual(
-        a.flatMap((line, i) => (line === b[i] ? [] : [i + 1])),
-        [lineOf(pilot, HEADER)],
+      const leftAt = lineOf(injected, "::slot{name=left}") - 1;
+      const rightAt = lineOf(injected, "::slot{name=right}") - 1;
+      assert.equal(
+        after,
+        a
+          .flatMap((line, i) =>
+            i === leftAt ? [] : [i === rightAt ? "" : line],
+          )
+          .join("\n"),
       );
+      assert.ok(after.includes("--- {#s-missing layout=title-content}"));
       assert.equal(await call(page, "edits"), 1);
       assert.equal(
         await page.getByText("No problems.", { exact: true }).count(),
@@ -250,7 +273,7 @@ try {
       await shot(page, `fixed-${tag}`);
       assert.deepEqual(errors, []);
       note(
-        `${tag}: injected error listed with its fix; choose selects; fix is one line and clears`,
+        `${tag}: injected error listed with its fix; choose selects; fix moves the text and clears`,
       );
 
       // Stress: many entries with long text.
@@ -335,6 +358,10 @@ try {
       );
       assert.equal(
         await page.locator('[data-slot="validation-fix"]').count(),
+        0,
+      );
+      assert.equal(
+        await page.locator('[data-slot="validation-show-source"]').count(),
         0,
       );
       await page

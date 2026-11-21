@@ -5,19 +5,87 @@
  * each lists the diagnostics on it. Changes go through
  * `onSourceEdit` as one splice each (`setEmbedAttribute`); a refusal shows and changes nothing.
  * A reader sees the values without fields to change them.
+ *
+ * DG-365 (RS-32 D8): a problem is said in a sentence (`problemSentence`: no code, no line, none
+ * of the compiler's words), and each offers an author its action (`problemAction`): its fix, or
+ * Show in Source at its line.
  */
 import { useCallback, useState } from "react";
-import { Alert, AlertDescription } from "@elabs-ai/components-ui";
+import { Alert, AlertDescription, Button } from "@elabs-ai/components-ui";
 import { EMBED_LABELS, EmbedSettingsFields } from "./embed-bubble";
 import { readEmbed, setEmbedAttribute } from "./embed-source";
 import { GeometryFields } from "./geometry-fields";
 import { SLOT_LABELS, slotBudgetOnCanvas } from "./slot-layer";
 import { BUDGET_LABELS } from "./slot-budget";
-import type { EditorDiagnostic, SlideEditingProps } from "./types";
+import { runFix } from "./fix-actions";
+import { showInSource } from "./validation-tab";
+import { problemAction, problemSentence } from "./validation-model";
+import type { EditorDiagnostic, SlideEditingProps, SourceEdit } from "./types";
 
 export interface SlideTabSectionsProps extends SlideEditingProps {
   /** The diagnostics on the presented slide, to show beside the setting they concern. */
   diagnostics: readonly EditorDiagnostic[];
+  /** Reveals a 1-based line of the source (Show in Source asks for it before Source opens). */
+  onRevealLine?: (line: number) => void;
+  /** Show in Source; default: `onRevealLine`, then the view becomes Source. */
+  onShowInSource?: (line: number) => void;
+}
+
+/** What a problem row needs to act: the text, its writer, and whether the person may edit. */
+interface ProblemActing {
+  source: string;
+  onSourceEdit: SourceEdit;
+  editable: boolean;
+  onRevealLine?: (line: number) => void;
+  onShowInSource?: (line: number) => void;
+}
+
+/** One problem: its sentence and, for an author, its action (its fix, or Show in Source). */
+function ProblemLine({
+  d,
+  acting,
+  onRefusal,
+}: {
+  d: EditorDiagnostic;
+  acting: ProblemActing;
+  onRefusal: (message: string | null) => void;
+}) {
+  const action = acting.editable ? problemAction(d) : null;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span>{problemSentence(d)}</span>
+      {action?.kind === "fix" ? (
+        <Button
+          variant="outline"
+          size="sm"
+          data-slot="story-slide-tab-fix"
+          onClick={() => {
+            if (!d.fix) return;
+            const result = runFix(d.fix, acting.source);
+            if ("refusal" in result) return onRefusal(result.refusal.message);
+            onRefusal(null);
+            acting.onSourceEdit(result.text);
+          }}
+        >
+          {action.label}
+        </Button>
+      ) : action?.kind === "source" ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-slot="story-slide-tab-show-source"
+          data-line={action.line}
+          onClick={() =>
+            acting.onShowInSource
+              ? acting.onShowInSource(action.line)
+              : showInSource(action.line, acting.onRevealLine)
+          }
+        >
+          {action.label}
+        </Button>
+      ) : null}
+    </span>
+  );
 }
 
 function slotName(id: string): string {
@@ -30,8 +98,18 @@ function boxName(id: string | null): string {
   return id ? `Box ${id}` : "Box";
 }
 
-/** An error is one destructive Alert (its message, no internal code); a warning stays a quiet line. */
-function Diagnostics({ list }: { list: readonly EditorDiagnostic[] }) {
+/**
+ * An error is one destructive Alert (its sentence, no internal code); a warning stays a quiet
+ * line. Each offers its action to an author; a refused fix shows under the list.
+ */
+function Diagnostics({
+  list,
+  acting,
+}: {
+  list: readonly EditorDiagnostic[];
+  acting: ProblemActing;
+}) {
+  const [refusal, setRefusal] = useState<string | null>(null);
   if (!list.length) return null;
   const errors = list.filter((d) => d.severity === "error");
   const warnings = list.filter((d) => d.severity !== "error");
@@ -45,7 +123,9 @@ function Diagnostics({ list }: { list: readonly EditorDiagnostic[] }) {
           <AlertDescription>
             <ul className="flex flex-col gap-1">
               {errors.map((d, index) => (
-                <li key={`${d.code}-${index}`}>{d.message}</li>
+                <li key={`${d.code}-${index}`} data-code={d.code}>
+                  <ProblemLine d={d} acting={acting} onRefusal={setRefusal} />
+                </li>
               ))}
             </ul>
           </AlertDescription>
@@ -56,12 +136,18 @@ function Diagnostics({ list }: { list: readonly EditorDiagnostic[] }) {
           {warnings.map((d, index) => (
             <li
               key={`${d.code}-${index}`}
+              data-code={d.code}
               className="text-caption text-muted-foreground"
             >
-              {d.message}
+              <ProblemLine d={d} acting={acting} onRefusal={setRefusal} />
             </li>
           ))}
         </ul>
+      ) : null}
+      {refusal ? (
+        <Alert variant="destructive" data-slot="story-slide-tab-fix-refusal">
+          <AlertDescription>{refusal}</AlertDescription>
+        </Alert>
       ) : null}
     </div>
   );
@@ -115,7 +201,16 @@ export function SlideTabSections({
   selection,
   editable,
   diagnostics,
+  onRevealLine,
+  onShowInSource,
 }: SlideTabSectionsProps) {
+  const acting: ProblemActing = {
+    source,
+    onSourceEdit,
+    editable,
+    onRevealLine,
+    onShowInSource,
+  };
   const [refusal, setRefusal] = useState<string | null>(null);
   // The box whose geometry refusal is shown, so its compile diagnostic is not said twice.
   const [geometryRefusal, setGeometryRefusal] = useState<string | null>(null);
@@ -158,6 +253,7 @@ export function SlideTabSections({
           </Alert>
         ) : null}
         <Diagnostics
+          acting={acting}
           list={diagnostics.filter(
             (d) => d.element === embedId || d.line === embed.line,
           )}
@@ -191,6 +287,7 @@ export function SlideTabSections({
           editable={editable}
         />
         <Diagnostics
+          acting={acting}
           list={diagnostics.filter(
             (d) =>
               d.slideId === slideId &&
@@ -220,7 +317,10 @@ export function SlideTabSections({
           slideId={slideId}
           slotId={slotId}
         />
-        <Diagnostics list={diagnostics.filter((d) => d.region === slotId)} />
+        <Diagnostics
+          acting={acting}
+          list={diagnostics.filter((d) => d.region === slotId)}
+        />
       </section>
     );
 

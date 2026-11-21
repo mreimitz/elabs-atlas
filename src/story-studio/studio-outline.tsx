@@ -2,8 +2,9 @@
  * DG-293 S1: the studio outline. The story as the brand `Tree`: the default route first, then
  * what is off it, each a top-level row that opens to its scenes (the reference picker's
  * sections). Every structure change the map offers is reachable here without dragging (gate 9):
- * Alt+ArrowUp/Down reorders a route stop (with a preview to confirm), F2 renames, Delete removes
- * (with a preview), and Mod+Enter or Insert asks the insertion extension point. The same actions
+ * Alt+ArrowUp/Down reorders a route stop, F2 renames, Delete removes (each at once, with Undo in
+ * its message: DG-365, no Confirm; a held Delete removes one), and Mod+Enter or Insert asks the
+ * insertion extension point. The same actions
  * sit in the row's overflow menu (Shift+F10 or the Menu key opens it from the row). On a phone
  * this is where the story is edited; only the map is read-only there. Selecting a row selects
  * and frames its card on the map.
@@ -312,7 +313,6 @@ export function StudioOutline({
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const stops = model.route?.stops ?? [];
-  const pending = useStudioState(context.path).pending;
   const picked = useStudioState(context.path).picked;
   const picking = editable && picked.length >= 2;
   /** The row a Shift pick runs from: the last row clicked or moved to without Shift. */
@@ -332,30 +332,22 @@ export function StudioOutline({
     [rowEl],
   );
 
-  // The row focus goes back to when a change preview (Confirm or Cancel) ends: the moved row,
-  // or after a delete the row that took its place.
-  const returnTo = useRef<{ id: string; fallback: string | null } | null>(null);
   // The key and row of the last press that was refused, so a held key says why once rather than
   // at every repeat (critic round 5, POLISH 1). A held Delete on a stop that can go is unchanged.
   const heldRefusal = useRef<string | null>(null);
-  const hadPending = useRef(false);
-  useEffect(() => {
-    if (pending) {
-      hadPending.current = true;
-      return;
-    }
-    if (!hadPending.current) return;
-    hadPending.current = false;
-    const back = returnTo.current;
-    returnTo.current = null;
-    if (!back) return;
-    requestAnimationFrame(() => {
-      // Someone typing (the title field, a panel field) keeps the focus.
-      if (document.activeElement?.closest("input, textarea, [contenteditable]"))
-        return;
-      (rowEl(back.id) ?? rowEl(back.fallback))?.focus();
-    });
-  }, [pending, rowEl]);
+  // Where focus goes once a move or a delete is made (DG-365: at once, no Confirm): the moved
+  // row, or after a delete the row that took its place. Someone typing keeps the focus.
+  const focusAfter = useCallback(
+    (id: string, fallback: string | null) =>
+      requestAnimationFrame(() => {
+        if (
+          document.activeElement?.closest("input, textarea, [contenteditable]")
+        )
+          return;
+        (rowEl(id) ?? rowEl(fallback))?.focus();
+      }),
+    [rowEl],
+  );
 
   const neighbour = useCallback(
     (id: string): string | null => outlineNeighbour(tree.current, id),
@@ -368,28 +360,28 @@ export function StudioOutline({
       const to = item.stop + delta;
       if (to < 0 || to >= stops.length) return;
       // Map round 2, M2: the same operations a map drop writes, so the main line follows.
-      const proposed = context.propose(
+      const moved = context.propose(
         outlineMoveOperations(context.text, item.id, to),
         STUDIO_OUTLINE_LABELS.moveLabel(item.title),
         STUDIO_OUTLINE_LABELS.moved(item.title, to + 1, stops.length),
       );
-      if (proposed) returnTo.current = { id: item.id, fallback: null };
+      if (moved) focusAfter(item.id, null);
     },
-    [context, editable, stops.length],
+    [context, editable, stops.length, focusAfter],
   );
   const remove = useCallback(
     (item: OutlineItem): boolean => {
       if (!editable) return false;
       const fallback = neighbour(item.id);
-      const proposed = context.propose(
+      const removed = context.propose(
         [{ op: "removeScene", id: item.id }],
         STUDIO_OUTLINE_LABELS.removeLabel(item.title),
         STUDIO_OUTLINE_LABELS.removed(item.title),
       );
-      if (proposed) returnTo.current = { id: item.id, fallback };
-      return proposed;
+      if (removed) focusAfter(item.id, fallback);
+      return removed;
     },
-    [context, editable, neighbour],
+    [context, editable, neighbour, focusAfter],
   );
   const startRename = useCallback(
     (item: OutlineItem) => {
@@ -564,6 +556,9 @@ export function StudioOutline({
       insertKey;
     if (!editing || !item) return;
     handled();
+    // A delete is made at once (DG-365: no Confirm), so a held Delete would remove row after
+    // row: one press removes one thing, and its auto-repeats do nothing.
+    if (event.repeat && (key === "Delete" || key === "Backspace")) return;
     const held = `${key.toLowerCase()}:${item.id}`;
     if (!event.repeat) heldRefusal.current = null;
     else if (heldRefusal.current === held) return;
@@ -628,7 +623,7 @@ export function StudioOutline({
           data-outline-for={item.id}
           onCloseAutoFocus={(event) => {
             // Back to the row, unless the action moved the focus on (the title field, the
-            // change preview, a dialog): then it stays there.
+            // next row after a delete, a dialog): then it stays there.
             event.preventDefault();
             const active = document.activeElement;
             if (!active || active === document.body)

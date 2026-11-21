@@ -9,8 +9,11 @@
  *   nothing changed.
  * - Mounted in jsdom over a fake studio context: the panel shows titles and plain words, never
  *   ids; a restricted scene shows "Content unavailable" with Keep (no write) and Remove; a
- *   refused save keeps the typed text; read-only disables every field; a slide offers Edit slide
+ *   refused field keeps the typed text; read-only disables every field; a slide offers Edit slide
  *   through `context.open`.
+ * - DG-365 (RS-32 D6): no Save and no Discard. A field is written as one step when it is left or
+ *   on Enter (Cmd/Ctrl+Enter in a text area), the lens when chosen; Escape puts the field's text
+ *   back; going away writes what is still typed; read only writes nothing.
  * - No unrequested entry: no video in the chooser's kinds; the source holds no hex colours or
  *   company names.
  */
@@ -217,8 +220,23 @@ const click = (element) =>
   act(async () => {
     element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   });
+/** Leaves a field: React's onBlur listens to focusout. */
+const leave = (element) =>
+  act(async () => {
+    element.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
+  });
+const pressKey = (element, init) =>
+  act(async () => {
+    element.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    );
+  });
 
-test("scene panel: titles not ids; a refused save keeps the typed text", async () => {
+test("scene panel: titles not ids; a refused field keeps the typed text", async () => {
   const { context, calls } = contextOf(MIXED, {
     selection: "sc-arch",
     refuse: true,
@@ -231,7 +249,7 @@ test("scene panel: titles not ids; a refused save keeps the typed text", async (
   assert.match(text, /Stop 2 of 4 on Technical/);
   const explanation = slot(view.host, "scene-panel-explanation");
   await type(explanation, "Changed words.");
-  await click(slot(view.host, "scene-panel-save"));
+  await leave(explanation);
   assert.equal(calls.apply.length, 1);
   assert.deepEqual(calls.apply[0].operations, [
     { op: "setSceneExplanation", id: "sc-arch", explanation: "Changed words." },
@@ -302,7 +320,119 @@ test("scene panel: slide Edit slide opens through the context; read-only disable
   );
   assert.equal(slot(view2.host, "scene-panel-save"), null);
   assert.ok(slot(view2.host, "scene-panel-read-only"));
+  // Read only, leaving a field or pressing Enter writes nothing.
+  const roField = slot(view2.host, "scene-panel-explanation");
+  await type(roField, "Not allowed.");
+  await leave(roField);
+  await pressKey(roField, { key: "Enter", ctrlKey: true });
+  assert.equal(ro.calls.apply.length, 0, "read only writes nothing");
   await view2.unmount();
+});
+
+const SAVE_OR_DISCARD = /^(Save|Save changes|Discard)$/;
+
+test("DG-365: the scene panel has no Save and no Discard; a field is written once when it is left", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "sc-arch" });
+  const view = await render(h(panel.ScenePanel, { context }));
+  assert.equal(slot(view.host, "scene-panel-save"), null, "no Save");
+  assert.equal(slot(view.host, "scene-panel-discard"), null, "no Discard");
+  assert.equal(slot(view.host, "scene-panel-actions"), null, "no action bar");
+  const names = [...view.host.querySelectorAll("button")].map((b) =>
+    b.textContent.trim(),
+  );
+  assert.equal(
+    names.filter((n) => SAVE_OR_DISCARD.test(n)).length,
+    0,
+    `no Save or Discard button: ${JSON.stringify(names)}`,
+  );
+  const explanation = slot(view.host, "scene-panel-explanation");
+  await type(explanation, "Changed");
+  await type(explanation, "Changed words.");
+  assert.equal(calls.apply.length, 0, "typing writes nothing yet");
+  await leave(explanation);
+  assert.equal(calls.apply.length, 1, "leaving the field is one step");
+  assert.deepEqual(calls.apply[0].operations, [
+    { op: "setSceneExplanation", id: "sc-arch", explanation: "Changed words." },
+  ]);
+  assert.ok(calls.announce.includes("Stop saved."), "the write is said");
+  await leave(explanation);
+  assert.equal(calls.apply.length, 1, "leaving again writes nothing more");
+  await view.unmount();
+});
+
+test("DG-365: Enter writes a one-line field, Ctrl+Enter a text area; a plain Enter in a text area is a new line", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "sc-demo" });
+  const view = await render(h(panel.ScenePanel, { context }));
+  const fallback = slot(view.host, "scene-panel-fallback");
+  await type(fallback, "A picture of the app");
+  await pressKey(fallback, { key: "Enter" });
+  assert.equal(calls.apply.length, 1, "Enter in a one-line field writes it");
+  assert.deepEqual(calls.apply[0].operations, [
+    { op: "setSceneFallback", id: "sc-demo", fallback: "A picture of the app" },
+  ]);
+  const notes = slot(view.host, "scene-panel-notes");
+  await type(notes, "Say hello.");
+  await pressKey(notes, { key: "Enter" });
+  assert.equal(
+    calls.apply.length,
+    1,
+    "a plain Enter in a text area writes nothing",
+  );
+  await pressKey(notes, { key: "Enter", ctrlKey: true });
+  assert.equal(calls.apply.length, 2, "Ctrl+Enter writes it");
+  assert.deepEqual(calls.apply[1].operations, [
+    { op: "setSceneNotes", id: "sc-demo", notes: "Say hello." },
+  ]);
+  await view.unmount();
+});
+
+test("DG-365: Escape in a field puts back its text and writes nothing; a demo's fallback cannot be left empty", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "sc-demo" });
+  const view = await render(h(panel.ScenePanel, { context }));
+  const address = slot(view.host, "scene-panel-address");
+  await type(address, "https://example.invalid/other");
+  await pressKey(address, { key: "Escape" });
+  assert.equal(
+    address.value,
+    "https://example.invalid/app",
+    "the text is back",
+  );
+  await leave(address);
+  assert.equal(calls.apply.length, 0, "Escape then leaving writes nothing");
+  const fallback = slot(view.host, "scene-panel-fallback");
+  await type(fallback, "  ");
+  await leave(fallback);
+  assert.equal(calls.apply.length, 0, "a demo keeps its fallback");
+  assert.equal(fallback.getAttribute("aria-invalid"), "true");
+  assert.match(
+    slot(view.host, "scene-panel-refused")?.textContent ?? "",
+    /needs a fallback/,
+  );
+  assert.equal(fallback.value, "  ", "the typing stays");
+  await pressKey(fallback, { key: "Escape" });
+  assert.equal(fallback.value, "A screenshot of the sales app");
+  assert.equal(slot(view.host, "scene-panel-refused"), null);
+  await view.unmount();
+});
+
+test("DG-365: choosing a lens writes it at once; going away writes what is still typed", async () => {
+  const { context, calls } = contextOf(MIXED, { selection: "sc-arch" });
+  const view = await render(h(panel.ScenePanel, { context }));
+  const visual = view.host.querySelector(
+    '[data-slot="scene-panel-lens"] [data-lens="visual"]',
+  );
+  await click(visual);
+  assert.equal(calls.apply.length, 1, "the lens is one step, at once");
+  assert.deepEqual(calls.apply[0].operations, [
+    { op: "setSceneEntry", id: "sc-arch", lens: "visual" },
+  ]);
+  await type(slot(view.host, "scene-panel-notes"), "Point at the engine.");
+  assert.equal(calls.apply.length, 1);
+  await view.unmount();
+  assert.equal(calls.apply.length, 2, "going away writes the typing");
+  assert.deepEqual(calls.apply[1].operations, [
+    { op: "setSceneNotes", id: "sc-arch", notes: "Point at the engine." },
+  ]);
 });
 
 test("no unrequested entry and no raw colours or company names", () => {

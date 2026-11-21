@@ -1,10 +1,12 @@
 /**
  * DG-293 S1: the story studio shell, the story's "Story map" view. Outline on the left
  * (collapsible), the map in the centre, a right panel with named tabs (scene, routes, validation,
- * extensible), a breadcrumb over the map while a section is focused, and the preview bar of a
- * change waiting for Confirm. Every change is a story operation run through the studio store and
- * written to the page's text store (`onSourceEdit`), which saves it like a typed edit; Undo and Redo
- * restore the exact source. On a phone the outline is the surface and the map pans and zooms only.
+ * extensible), and a breadcrumb over the map while a section is focused. Every change is a story
+ * operation, made at once (DG-365, RS-32 D6: no Confirm bar; Undo is the way back), run through
+ * the studio store and
+ * written to the page's text store (`onSourceEdit`), which saves it like a typed edit. DG-365
+ * (RS-32 D6): Undo and Redo step the story's one history (`story-history.ts`), the same steps
+ * Slides and Source take back. On a phone the outline is the surface and the map pans and zooms only.
  */
 import {
   Badge,
@@ -14,7 +16,6 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-  Button,
   cn,
   Tabs,
   TabsContent,
@@ -46,12 +47,16 @@ import {
   type ReactNode,
 } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
-import { dispatchStoryOperations } from "../spec/story-ops/dispatch";
 import type { StoryOperation } from "../spec/story-ops/story-ops";
 import { InspectorPanel } from "../compat/flow";
 import { shortcutText } from "../shell/keymap";
 import { WithTooltip } from "../shell/with-tooltip";
 import { storyEditorActions } from "../story-editor/store";
+import {
+  recordStoryChange,
+  storyHistoryActions,
+  useStoryHistory,
+} from "../story-editor/story-history";
 import type {
   StudioContext,
   StudioExtensions,
@@ -65,7 +70,6 @@ import {
   freshId,
   lockProps,
   plainDiagnostic,
-  proposalSentence,
   READ_ONLY_ID,
   READ_ONLY_NOTE,
   readStudio,
@@ -77,6 +81,7 @@ import {
   withShownNames,
   type StudioModel,
 } from "./studio-model";
+import { dispatchStoryOperations } from "../spec/story-ops/dispatch";
 import { followMainLine } from "./map-drop";
 import { linkedReading, linkedStateTitles } from "./card-preview";
 import { StudioOutline } from "./studio-outline";
@@ -87,7 +92,12 @@ import {
   studioState,
   useStudioState,
 } from "./studio-store";
-import { dismissStudioChangeToast, studioRefusedToast } from "./studio-toast";
+import {
+  bindStudioText,
+  dismissStudioChangeToast,
+  studioRefusedToast,
+  studioUndoToast,
+} from "./studio-toast";
 
 export const STUDIO_LABELS = {
   region: "Story studio",
@@ -100,9 +110,8 @@ export const STUDIO_LABELS = {
   addScene: "Add stop",
   undo: "Undo",
   redo: "Redo",
-  confirm: "Confirm",
-  cancel: "Cancel",
-  preview: "Change preview",
+  undone: "Undone.",
+  redone: "Redone.",
   emptyTitle: "This story has no stops yet",
   addFirst: "Add first stop",
   outlineTab: "Outline",
@@ -176,7 +185,18 @@ export function StoryStudio({
   // Callbacks read the latest source: a change applies to the text the page holds now.
   const textRef = useRef(text);
   textRef.current = text;
-  const write = onSourceEdit;
+  // The change messages' Undo is refused once any view has changed the text since the change.
+  useEffect(() => bindStudioText(path, () => textRef.current), [path]);
+  // A studio change is one step of the story's one history; Undo and Redo write through
+  // `onSourceEdit` itself, so what they restore is not recorded again.
+  const write = useCallback(
+    (next: string) => {
+      recordStoryChange(path, textRef.current, next);
+      onSourceEdit(next);
+    },
+    [path, onSourceEdit],
+  );
+  const history = useStoryHistory(path, text, onSourceEdit, false);
   // A refusal says why on screen as well as to the live region (studio-toast.ts): a sighted
   // author otherwise sees nothing happen (critic round 3, the outline's Delete on a route's last
   // stop). Every refusal the shell makes goes through here.
@@ -188,25 +208,32 @@ export function StoryStudio({
       ),
     [path],
   );
-  /** An undo or redo the story outran: the store emptied both stacks and said so; show it too. */
-  const staleRefused = useCallback(
-    (done: boolean) => {
-      if (!done && studioState(path).status.message === STUDIO_MESSAGES.stale)
-        refuse(STUDIO_MESSAGES.stale);
-      return done;
-    },
-    [path, refuse],
-  );
-  // Every way back: the toolbar, the keyboard, a message's own Undo. The message goes with the change.
+  // Every way back: the toolbar, the keyboard, a message's own Undo. The message goes with the
+  // change. A step the studio made is said in its own words (its entry moves with it); a step
+  // made in another view is said plainly.
   const undoChange = useCallback(() => {
-    const done = studioActions.undo(path, textRef.current, write);
-    if (done) dismissStudioChangeToast(path);
-    return staleRefused(done);
-  }, [path, write, staleRefused]);
-  const redoChange = useCallback(
-    () => staleRefused(studioActions.redo(path, textRef.current, write)),
-    [path, write, staleRefused],
-  );
+    const current = textRef.current;
+    const entry = studioState(path).undo.at(-1);
+    if (!storyHistoryActions.undo(path, current, onSourceEdit)) {
+      studioActions.announce(path, STUDIO_MESSAGES.nothingToUndo);
+      return false;
+    }
+    if (entry?.after === current) studioActions.undo(path, current, () => {});
+    else studioActions.announce(path, STUDIO_LABELS.undone);
+    dismissStudioChangeToast(path);
+    return true;
+  }, [path, onSourceEdit]);
+  const redoChange = useCallback(() => {
+    const current = textRef.current;
+    const entry = studioState(path).redo.at(-1);
+    if (!storyHistoryActions.redo(path, current, onSourceEdit)) {
+      studioActions.announce(path, STUDIO_MESSAGES.nothingToRedo);
+      return false;
+    }
+    if (entry?.before === current) studioActions.redo(path, current, () => {});
+    else studioActions.announce(path, STUDIO_LABELS.redone);
+    return true;
+  }, [path, onSourceEdit]);
   // A phone edits in the outline (insert, reorder, rename, delete); only its map is read-only.
   const readOnly = readOnlyProp || !editable;
   const [phoneTab, setPhoneTab] = useState<"outline" | "map">("outline");
@@ -226,8 +253,8 @@ export function StoryStudio({
     if (!event.repeat) handedOver.current = false;
     else if (handedOver.current) event.preventDefault();
   };
-  const undoOff = !readOnly && !state.undo.length;
-  const redoOff = !readOnly && !state.redo.length;
+  const undoOff = !readOnly && !history.canUndo;
+  const redoOff = !readOnly && !history.canRedo;
   useLayoutEffect(() => {
     const root = rootRef.current;
     const at = document.activeElement;
@@ -284,25 +311,26 @@ export function StoryStudio({
         return result.ok;
       },
       propose(operations, label, done) {
+        // DG-365 (RS-32 D6): made at once, said in a message with Undo; no Confirm waits. A
+        // refusal is said once, before anything runs (a held key says it once per press).
         if (readOnly) return false;
-        const result = dispatchStoryOperations(textRef.current, operations);
-        if (!result.ok) {
-          refuse(STUDIO_MESSAGES.refused(refusalSentence(result)));
+        const dry = dispatchStoryOperations(textRef.current, operations);
+        if (!dry.ok) {
+          refuse(STUDIO_MESSAGES.refused(refusalSentence(dry)));
           return false;
         }
-        const preview = proposalSentence(
-          model,
+        const said = done ?? `${label}.`;
+        const result = studioActions.apply(
+          path,
+          textRef.current,
           operations,
-          `${label}.`,
-          restricted,
-        );
-        studioActions.propose(path, {
           label,
-          operations,
-          preview,
-          done: done ?? `${label}.`,
-        });
-        studioActions.announce(path, preview);
+          write,
+          said,
+        );
+        if (!result.ok) return false;
+        if (result.changed)
+          studioUndoToast({ path, message: said, undo: undoChange });
         return true;
       },
       select(id, how) {
@@ -413,12 +441,9 @@ export function StoryStudio({
       if (key === "y" || event.shiftKey) redoChange();
       else undoChange();
     } else if (event.key === "Escape" && !event.defaultPrevented) {
-      // The innermost open thing closes first: the change preview, then the panel, then the
-      // selection. An Escape a menu or dialog inside the studio already took closes only that.
-      if (state.pending) {
-        event.preventDefault();
-        studioActions.cancel(path);
-      } else if (state.panel !== null && !phone) {
+      // The innermost open thing closes first: the panel, then the selection. An Escape a menu,
+      // a dialog or a panel field inside the studio already took closes only that.
+      if (state.panel !== null && !phone) {
         event.preventDefault();
         closePanel();
       } else if (state.selection) {
@@ -625,42 +650,6 @@ export function StoryStudio({
           >
             {READ_ONLY_NOTE}
           </p>
-        ) : null}
-        {state.pending ? (
-          <div
-            role="region"
-            aria-label={STUDIO_LABELS.preview}
-            data-slot="studio-pending"
-            className="flex min-w-0 flex-wrap items-center gap-2 border-b bg-muted px-3 py-2 text-body"
-          >
-            <span className="min-w-0 flex-1" data-slot="studio-pending-preview">
-              {state.pending.preview}
-            </span>
-            <Button
-              size="sm"
-              data-slot="studio-confirm"
-              autoFocus
-              onClick={() => {
-                const result = studioActions.confirm(
-                  path,
-                  textRef.current,
-                  write,
-                );
-                if (result && !result.ok)
-                  refuse(STUDIO_MESSAGES.refused(result.message));
-              }}
-            >
-              {STUDIO_LABELS.confirm}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-slot="studio-cancel"
-              onClick={() => studioActions.cancel(path)}
-            >
-              {STUDIO_LABELS.cancel}
-            </Button>
-          </div>
         ) : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           {phone ? (

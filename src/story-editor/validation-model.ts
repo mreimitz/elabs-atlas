@@ -317,3 +317,185 @@ export function measureCanvas(
   if (!slide) return [];
   return measureSlide(slide, chromeZones(manifest), size);
 }
+
+/**
+ * DG-365: a problem as the Slides view words it: a sentence (a capital first, a full stop last),
+ * with no code and no line. Codes and lines are the Source view's (its problem list and the
+ * entries' data attributes keep them); a leading code ("L-003: ") or a trailing line reference
+ * ("(line 12)", "at line 12") in the message is dropped here.
+ */
+export function validationSentence(message: string): string {
+  let text = message
+    .trim()
+    .replace(/^\[?[A-Z]{1,3}-\d{2,4}\]?\s*[:·-]?\s*/, "")
+    .replace(/\s*\((?:at |on )?line \d+(?::\d+)?\)\s*/gi, " ")
+    .replace(/,?\s+(?:at|on) line \d+(?::\d+)?(?=[.!?]?$)/i, "")
+    .trim();
+  if (!text) return message.trim();
+  text = text[0]!.toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** The fields a problem is worded and acted on by (an `EditorDiagnostic`'s). */
+export interface WordedProblem {
+  code: string;
+  severity: EditorDiagnostic["severity"];
+  message: string;
+  region?: string;
+  line?: number;
+}
+
+/** A region as a sentence names it: its design name in quotes, the default region plainly. */
+const area = (region: string | undefined) =>
+  region ? `the “${region.replace(/-/g, " ")}” area` : "the main area";
+const Area = (region: string | undefined) => {
+  const text = area(region);
+  return text[0]!.toUpperCase() + text.slice(1);
+};
+
+/**
+ * DG-365 (RS-32 D8): what the Slides view says for each diagnostic code, in a sentence for a
+ * person. The compiler's message is read only to tell the cases of one code apart (never shown:
+ * it names ids, lines and attributes); the region's design name is the only detail a sentence
+ * carries. Codes, lines and the compiler's words stay in Source.
+ */
+const SENTENCES: Record<string, (d: WordedProblem) => string> = {
+  "L-001": (d) =>
+    /names no template/.test(d.message)
+      ? "This story does not name a design yet."
+      : "The story's settings at the top of its source need a change.",
+  "L-002": () => "This slide's layout is not one the design offers.",
+  "L-003": (d) =>
+    /is required\.$/.test(d.message)
+      ? `${Area(d.region)} of this slide is empty; this layout needs text there.`
+      : /has no default region/.test(d.message) || d.region === undefined
+        ? "This layout has no main area for the slide's text, so it is not shown."
+        : `This layout has no place for the text in ${area(d.region)}, so it is not shown.`,
+  "L-004": (d) =>
+    /over 90 %/.test(d.message)
+      ? `The text in ${area(d.region)} is close to the length the design allows.`
+      : /at least/.test(d.message)
+        ? `The list in ${area(d.region)} needs more items.`
+        : / items;| lines;/.test(d.message)
+          ? `${Area(d.region)} holds more items than the design allows.`
+          : `The text in ${area(d.region)} is longer than the design allows.`,
+  "L-005": (d) =>
+    /past the region's (right|bottom) edge/.test(d.message)
+      ? "A box runs past the edge of its area."
+      : /directly in a region|not positionable|cannot hold boxes/.test(
+            d.message,
+          )
+        ? "A box is in an area that does not take boxes."
+        : "A box's position or size is missing or out of range.",
+  "L-006": (d) =>
+    /Unknown primitive/.test(d.message)
+      ? "This slide uses an element the design does not have."
+      : "Part of this slide is written in a form the design does not know.",
+  "L-007": () =>
+    "A transition or animation on this slide is not one the design offers.",
+  "L-008": (d) =>
+    `${Area(d.region)} holds more boxes or cards than the design recommends.`,
+  "L-009": () => "A build step on this slide is not written correctly.",
+  "L-010": () =>
+    "Two elements on this slide share a name, or a name is not valid.",
+  "L-101": () =>
+    "Custom HTML on this slide uses something the design does not allow.",
+  "L-102": () => "A style on this slide is not one the design offers.",
+  "L-103": () =>
+    "A colour is written directly here; use one of the design's colours.",
+  "L-104": () =>
+    "A font or text size is written directly here; use the design's text sizes.",
+  "L-105": () =>
+    "A picture or icon on this slide is not from the design or the workspace.",
+  "L-106": () =>
+    "This slide mixes more text sizes or accent colours than the design recommends.",
+  "L-107": () => "The title runs longer than two lines.",
+  "L-108": () => "The title highlights more than one phrase.",
+  "L-109": () => "Some text does not stand out enough from its background.",
+  "L-110": () =>
+    "The design's fixed parts, such as its artwork, are moved or changed on this slide.",
+  "L-201": (d) =>
+    d.region
+      ? `The text runs past the edge of ${area(d.region)}.`
+      : "Text runs past the edge of its area.",
+  "L-202": () =>
+    "Something covers the design's fixed parts or reaches past the slide's edge.",
+  "L-203": () => "Boxes overlap each other, or something is too small to see.",
+  "L-204": () =>
+    "A picture is shown larger than its own size and may look blurred.",
+  "L-301": () => "This slide shows something that is a draft or restricted.",
+  "L-302": () => "Two slides show each other, so neither can be drawn.",
+  "L-303": () => "Something shown here is out of date or was withdrawn.",
+  "L-311": () => "Something this story shows is not available.",
+  "L-312": () => "Shared sections link each other in a circle.",
+  "L-313": () => "Something this story shows was withdrawn at its source.",
+  "L-314": () => "Shared sections are nested too deeply.",
+  "L-315": () => "This story shows more than can be gathered at once.",
+  "L-316": () => "A path through a shared section is no longer offered.",
+  "L-401": () =>
+    "Two elements of the story share a name, or a name is not valid.",
+  "L-402": () =>
+    "A connection, section or route points to a scene the story does not have.",
+  "L-403": () => "A scene has more than one way to continue.",
+  "L-404": () => "The scenes' continue connections go round in a circle.",
+  "L-405": () => "No route reaches this scene.",
+  "L-406": () => "A route stops at something that is not in this story.",
+  "L-407": () => "A section exit is used that its section does not declare.",
+  "L-408": () => "The story needs exactly one main route.",
+  "L-409": () => "A demo scene has nothing to show when the demo cannot run.",
+  "L-410": () => "A scene has a type the story does not know.",
+  "L-411": () => "An optional stop is not one of its route's stops.",
+  "L-412": () =>
+    "The story map keeps a place for something the story does not have.",
+  "L-413": () =>
+    "This slide is marked hidden, but in a story with routes a slide is hidden by taking it off the routes.",
+  "L-501": () => "A section's scenes are not all connected to each other.",
+  "L-502": () => "A section is missing something it needs to be filled in.",
+  "L-503": () => "A section is given a value it does not take.",
+  "L-504": () =>
+    "A section in a sequence leads somewhere else when it ends; Continue follows the sequence.",
+  [USES_DEFAULT_DESIGN_CODE]: () => USES_DEFAULT_DESIGN,
+};
+
+/** The sentence for a code with no sentence of its own (rare: the save's generic codes). */
+export const GENERIC_PROBLEM = {
+  error: "Something here needs a change in the source.",
+  warn: "Something here may need a look in the source.",
+} as const;
+
+/** Whether `code` has a sentence of its own (not the generic one). */
+export const hasProblemSentence = (code: string): boolean =>
+  Object.hasOwn(SENTENCES, code);
+
+/**
+ * DG-365 (RS-32 D8): a problem as the Slides view says it, in a sentence with no code, no line
+ * and none of the compiler's words. A code without a sentence of its own gets the generic one.
+ */
+export function problemSentence(d: WordedProblem): string {
+  const own = SENTENCES[d.code];
+  if (own) return own(d);
+  return d.severity === "error" ? GENERIC_PROBLEM.error : GENERIC_PROBLEM.warn;
+}
+
+export const PROBLEM_ACTION_LABELS = {
+  showInSource: "Show in Source",
+} as const;
+
+/** What a problem row offers in the Slides view: its fix, else Show in Source at its line. */
+export type ProblemAction =
+  | { kind: "fix"; label: string }
+  | { kind: "source"; label: string; line: number };
+
+/**
+ * The action of problem `d`: its repair when it has one (`fixFor`), else Show in Source at its
+ * line (the first line when it has none). A note (`info`) is no problem and offers none.
+ */
+export function problemAction(d: EditorDiagnostic): ProblemAction | null {
+  if (d.severity === "info") return null;
+  if (d.fix) return { kind: "fix", label: d.fix.label };
+  return {
+    kind: "source",
+    label: PROBLEM_ACTION_LABELS.showInSource,
+    line: d.line ?? 1,
+  };
+}

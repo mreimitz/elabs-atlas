@@ -5,8 +5,8 @@
  * `harness.edits`), in place of the hosted page's `markdownTextActions.setText` and its save.
  *
  * Query: `theme=light|dark`, `fixture=pilot|mixed|nested|empty`, `phone=1`, `focus=<id>,<id>`
- * (a focused section chain), `reorder=1` (the pilot's s-missing proposed one stop earlier, with
- * the sentence the shell shows), `select=<id>` (selected and framed once the map is up, the scene
+ * (a focused section chain), `reorder=1` (the pilot's s-missing moved one stop earlier, made at
+ * once as the studio makes it: DG-365, no Confirm), `select=<id>` (selected and framed once the map is up, the scene
  * panel open), `readonly=1` (read-only mode: every editing control disabled and labelled).
  */
 import { harnessTheme } from "../../harness-theme";
@@ -21,10 +21,6 @@ import sectionedText from "../../fixtures/story-ops/section-create.after.md?raw"
 import emptyText from "../../fixtures/story-ops/empty.md?raw";
 import { applyStoryOperations } from "../../../src/spec/story-ops/story-ops";
 import { StoryStudio } from "../../../src/story-studio/story-studio";
-import {
-  proposalSentence,
-  readStudio,
-} from "../../../src/story-studio/studio-model";
 import { studioActions } from "../../../src/story-studio/studio-store";
 import { packCheckText } from "../../pack-content";
 
@@ -44,7 +40,14 @@ const FIXTURES: Record<string, string> = {
   nested,
   empty: emptyText,
 };
-const initial = FIXTURES[params.get("fixture") ?? "pilot"] ?? pilotText;
+const fixture = FIXTURES[params.get("fixture") ?? "pilot"] ?? pilotText;
+const reorder =
+  params.get("reorder") === "1"
+    ? applyStoryOperations(fixture, [
+        { op: "moveStop" as const, stop: "s-missing", to: 1 },
+      ])
+    : null;
+const initial = reorder?.ok ? reorder.text : fixture;
 
 const edits: string[] = [];
 let current = initial;
@@ -55,18 +58,7 @@ let current = initial;
 
 const focus = params.get("focus");
 if (focus) studioActions.focus(PATH, focus.split(","));
-if (params.get("reorder") === "1") {
-  const operations = [{ op: "moveStop" as const, stop: "s-missing", to: 1 }];
-  const dry = applyStoryOperations(initial, operations);
-  if (dry.ok)
-    studioActions.propose(PATH, {
-      label: "Move s-missing",
-      operations,
-      preview: proposalSentence(readStudio(initial), operations, "Move."),
-      done: "Moved.",
-    });
-  studioActions.select(PATH, "s-missing");
-}
+if (reorder) studioActions.select(PATH, "s-missing");
 
 const select = params.get("select");
 if (select) {

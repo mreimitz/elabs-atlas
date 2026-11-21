@@ -43,7 +43,10 @@ export interface StudioContext {
     label: string,
     refused?: (reason: string) => void,
   ): boolean;
-  /** Proposes operations with their preview; applied on Confirm. */
+  /**
+   * Makes a change that once waited for Confirm (a reorder, a delete): DG-365 (RS-32 D6) makes it
+   * at once as one undoable step and says `done` in a message with Undo. False when refused.
+   */
   propose(
     operations: AnyStoryOperation[],
     label: string,

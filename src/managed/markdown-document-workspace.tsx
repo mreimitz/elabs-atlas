@@ -29,6 +29,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -206,6 +207,12 @@ import {
   monacoSourceCursor,
   useStorySurface,
 } from "../story-editor/store";
+import {
+  observeStorySource,
+  resetStoryHistory,
+  routeStoryUndoKeys,
+  useStoryHistory,
+} from "../story-editor/story-history";
 import {
   ProfileWorkspaceContext,
   profileArea,
@@ -925,6 +932,19 @@ function SourcePane({
       authoringEditor && bindCursor ? bindCursor(authoringEditor) : undefined,
     [authoringEditor, bindCursor],
   );
+  // DG-365 (RS-32 D6): a story's source has no undo of its own: its keys step the story's one
+  // history, which Story and Slides step too, so one press is one step in every view.
+  useEffect(() => {
+    const node = story && !readOnly ? authoringEditor?.getDomNode() : null;
+    return node
+      ? routeStoryUndoKeys(
+          node,
+          path,
+          () => markdownTextStore.get().text,
+          markdownTextActions.setText,
+        )
+      : undefined;
+  }, [story, readOnly, authoringEditor, path]);
   const [makeSelection, setMakeSelection] = useState<MakeSelection | null>(
     null,
   );
@@ -1816,13 +1836,16 @@ function StoryArea({
   /** The head revision's diagnostics and the text they point into (the Validation tab's save). */
   saved: StorySaved;
 }) {
-  // The Validation tab reveals a problem's line where the source shows beside the slides.
+  // The Validation tab reveals a problem's line where the source shows beside the slides; Show in
+  // Source (Validation and Slide tabs) asks for the line, then the view becomes Source.
   const onRevealLine = useCallback(
     (line: number) => revealStoryLine(path, line),
     [path],
   );
   // DG-293: the result layout shows the story map (the studio) when that surface is chosen.
   const surface = useStorySurface();
+  // DG-365 (RS-32 D6): one undo history for every view of the story while it is edited.
+  const history = editing && editable ? <StoryHistoryHost path={path} /> : null;
   const slides = (
     <StorySlides
       path={path}
@@ -1831,24 +1854,50 @@ function StoryArea({
       editable={editing && editable}
       phone={phone}
       saved={saved}
-      onRevealLine={editing && layout !== "result" ? onRevealLine : undefined}
+      onRevealLine={editing ? onRevealLine : undefined}
     />
   );
   if (!editing) return slides;
-  if (layout === "result")
-    return (
-      <BlockPanelDockProvider>
-        <BlockPanelDocked>{slides}</BlockPanelDocked>
-      </BlockPanelDockProvider>
-    );
+  // The history stays mounted (first, in one fragment) while the views change around it.
   return (
-    <SplitArea
-      editing={editing}
-      source={source}
-      layout={layout}
-      result={slides}
-    />
+    <>
+      {history}
+      {layout === "result" ? (
+        <BlockPanelDockProvider>
+          <BlockPanelDocked>{slides}</BlockPanelDocked>
+        </BlockPanelDockProvider>
+      ) : (
+        <SplitArea
+          editing={editing}
+          source={source}
+          layout={layout}
+          result={slides}
+        />
+      )}
+    </>
   );
+}
+
+/** The load of each story whose history was started, so a remount keeps the history. */
+const storyHistoryLoads = new Map<string, number>();
+
+/**
+ * DG-365 (RS-32 D6): the story's one undo and redo history, whatever view shows it: it observes
+ * the text the page holds (so a change made in Story, Slides or Source is a step of it), binds
+ * Cmd+Z / Shift+Cmd+Z (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y) on the page, and starts again when the story
+ * is loaded again. Draws nothing; the text it writes back autosaves as a typed edit does.
+ */
+function StoryHistoryHost({ path }: { path: string }) {
+  const text = useMarkdownText();
+  const loadCount = useMarkdownLoadCount();
+  useLayoutEffect(() => {
+    if (storyHistoryLoads.get(path) === loadCount) return;
+    storyHistoryLoads.set(path, loadCount);
+    resetStoryHistory(path);
+    observeStorySource(path, markdownTextStore.get().text);
+  }, [path, loadCount]);
+  useStoryHistory(path, text, markdownTextActions.setText, true);
+  return null;
 }
 
 // Imported lazily: the slide renderer and its brand token stylesheet load only for a story's page.

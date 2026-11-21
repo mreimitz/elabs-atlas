@@ -587,7 +587,7 @@ await check(
 );
 
 await check(
-  "a phone offers Source, Slides or the story map (DG-293), the panel opens over the slide",
+  "a phone offers Story, Slides or Source (DG-365), the story map inside Story, Split not at all, the panel opens over the slide",
   async () => {
     const { page, errors, context } = await open({ width: 390, height: 844 });
     const views = await page
@@ -595,7 +595,7 @@ await check(
       .evaluateAll((items) =>
         items.map((i) => i.getAttribute("data-story-view")),
       );
-    assert.deepEqual(views, ["source", "slides", "map"]);
+    assert.deepEqual(views, ["page", "slides", "source"]);
     await view(page, "slides");
     await page
       .locator('[data-slot="story-panel"][data-state="closed"]')

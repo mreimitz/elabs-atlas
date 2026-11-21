@@ -5,18 +5,29 @@
  * plain words, and writes the kind and the label together once the label is there. A line that
  * only shows the route's order (a route-only transition) is explained, not edited.
  *
+ * DG-365 (RS-32 D6): no Save. A kind chosen with a click or Space is written at once; one reached
+ * with the arrow keys is written once, when the kinds are left or on Enter, so walking past a
+ * kind writes nothing. The label is written when the field is left or on Enter; Escape puts back
+ * the label the story has. Each write is one undoable step; going away writes a valid draft.
+ *
  * `connectionPanel` is the panel on its own; `withConnectionPanel(base)` is the scene tab that
  * shows this editor for an edge and the base panel (the scene panel) for anything else.
  */
 import {
-  Button,
   cn,
   Input,
   Label,
   RadioGroup,
   RadioGroupItem,
 } from "@elabs-ai/components-ui";
-import { useId, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import type { StudioContext, StudioPanel } from "./extensions";
 import {
   CONNECTION_LABELS,
@@ -83,30 +94,72 @@ function ConnectionEditor({
     setProblem(null);
   }
 
-  const commit = (next: { meaning: StoryMeaning; label: string }): boolean => {
+  // The draft as last typed or chosen, for a write made outside a render (blur, going away).
+  const latest = useRef({ meaning, label, view, context });
+  latest.current = { meaning, label, view, context };
+  const commit = (
+    next: { meaning: StoryMeaning; label: string },
+    quiet = false,
+  ): boolean => {
+    const { view, context } = latest.current;
+    if (!context.editable) return false;
     const plan = connectionPlan(view, next);
     if (typeof plan === "string") {
-      setProblem(plan);
+      if (!quiet) setProblem(plan);
       return false;
     }
-    setProblem(null);
+    if (!quiet) setProblem(null);
     if (!plan) return true;
     const ok = context.apply(plan.operations, "Edit connection");
     if (ok) context.announce(plan.done);
     return ok;
   };
+  const commitDraft = (quiet = false) =>
+    commit(
+      { meaning: latest.current.meaning, label: latest.current.label },
+      quiet,
+    );
+  // Going away (another selection, the panel closed) writes a draft the story can take.
+  const commitOnLeave = useRef(commitDraft);
+  commitOnLeave.current = commitDraft;
+  useEffect(() => () => void commitOnLeave.current(true), []);
 
-  // Choosing a kind only changes the draft; Save writes kind and label as one undo step.
+  // An arrow key moves through the kinds, and Radix chooses each one it reaches: that is not yet
+  // a decision. A click or Space is.
+  const walking = useRef(false);
   const choose = (next: StoryMeaning) => {
+    const byArrow = walking.current;
+    walking.current = false;
     setMeaning(next);
-    setProblem(labelProblem(next, label));
+    latest.current.meaning = next;
+    if (byArrow) setProblem(labelProblem(next, label));
+    else commit({ meaning: next, label });
+  };
+  const kindKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key.startsWith("Arrow")) walking.current = true;
+    else if (event.key === "Enter") {
+      event.preventDefault();
+      commitDraft();
+    }
+  };
+  const labelKeys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      commitDraft();
+    } else if (event.key === "Escape") {
+      const was = connection.label ?? "";
+      if (label === was) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLabel(was);
+      latest.current.label = was;
+      setProblem(problem ? labelProblem(meaning, was) : null);
+    }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (editable) commit({ meaning, label });
+    commitDraft();
   };
-  const changed =
-    label.trim() !== (connection.label ?? "") || meaning !== connection.meaning;
   const lock = lockProps(!editable);
 
   return (
@@ -128,6 +181,15 @@ function ConnectionEditor({
           value={meaning}
           onValueChange={(next) => {
             if (editable) choose(next as StoryMeaning);
+          }}
+          onKeyDown={kindKeys}
+          onBlur={(event) => {
+            // Written once the kinds are left, not on each kind passed.
+            if (
+              editable &&
+              !event.currentTarget.contains(event.relatedTarget as Node | null)
+            )
+              commitDraft();
           }}
           aria-label={CONNECTION_LABELS.kind}
           className="gap-1.5"
@@ -173,8 +235,13 @@ function ConnectionEditor({
             className={cn("className" in lock && lock.className)}
             onChange={(event) => {
               setLabel(event.target.value);
+              latest.current.label = event.target.value;
               if (problem)
                 setProblem(labelProblem(meaning, event.target.value));
+            }}
+            onKeyDown={labelKeys}
+            onBlur={() => {
+              if (editable) commitDraft();
             }}
           />
           {problem ? (
@@ -188,19 +255,6 @@ function ConnectionEditor({
             </p>
           ) : null}
         </div>
-        {editable ? (
-          <div>
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              data-slot="connection-save"
-              disabled={!changed}
-            >
-              {CONNECTION_LABELS.save}
-            </Button>
-          </div>
-        ) : null}
       </form>
     </div>
   );

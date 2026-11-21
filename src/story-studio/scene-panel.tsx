@@ -11,6 +11,11 @@
  * - a scene whose asset the author may not open shows "Content unavailable", says why and offers
  *   to remove the scene or keep it; keeping it changes nothing.
  *
+ * DG-365 (RS-32 D6): no Save and no Discard. A field is written as one undoable step when it is
+ * left or on Enter (Cmd/Ctrl+Enter in a text area), the lens when it is chosen; Escape in a field
+ * puts back the text it had before the typing, and going away writes what is still typed. A
+ * refusal keeps the typing and says why in the panel's own line.
+ *
  * The panel shows titles and plain words, never ids. Read-only mode shows the same fields, disabled.
  */
 import {
@@ -23,7 +28,14 @@ import {
   ToggleGroupItem,
 } from "@elabs-ai/components-ui";
 import { ExternalLink, Lock, PencilLine } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { StoryScene } from "../../server/managed/story-envelope.mjs";
 import type { SceneOperation } from "../spec/story-ops/scene-ops";
 import type { SceneAccess, StudioContext, StudioPanel } from "./extensions";
@@ -61,9 +73,9 @@ export const SCENE_PANEL_LABELS = {
   fallbackRequired:
     "What the audience sees when the demo cannot be shown. A demo needs one.",
   provisional: "Video stops cannot be edited here yet.",
-  save: "Save changes",
-  discard: "Discard",
+  edit: "Edit stop",
   saved: "Stop saved.",
+  needsFallback: "A demo needs a fallback first.",
   notSaved: (reason: string) =>
     `Not saved: ${reason} Your changes are still here.`,
   readOnly: READ_ONLY_NOTE,
@@ -236,19 +248,76 @@ function SceneEditor({
   const ids = useId();
   const { model, editable } = context;
   const id = scene.id!;
-  const [draft, setDraft] = useState<Draft>(() => draftOf(scene));
-  // The refusal's reason, under Save: the panel's own line, no message (critic round 4).
+  // What is typed and not yet written, per field; a field not here shows the story's value, so
+  // an Undo or an edit elsewhere shows at once in every field not being typed in.
+  const [typed, setTyped] = useState<Partial<Draft>>({});
+  const draft: Draft = { ...draftOf(scene), ...typed };
+  // The refusal's reason: the panel's own line, no message (critic round 4).
   const [refused, setRefused] = useState<string | null>(null);
   const [kept, setKept] = useState(false);
   const stops = model.route?.stops ?? [];
   const stop = stops.indexOf(id);
   const routeTitle = model.route ? routeName(model, model.route) : "Main";
-  const ops = sceneEditOperations(scene, draft);
   const demoNeedsFallback = scene.type === "demo" && !draft.fallback.trim();
+  const latest = useRef({ scene, typed, context });
+  latest.current = { scene, typed, context };
   const set = (patch: Partial<Draft>) => {
-    setDraft((d) => ({ ...d, ...patch }));
+    latest.current.typed = { ...latest.current.typed, ...patch };
+    setTyped(latest.current.typed);
     setRefused(null);
   };
+  /**
+   * Writes what is typed as one undoable step (a field left, Enter, a lens chosen, the panel
+   * going away). A refusal keeps every field as typed and says why.
+   */
+  const commit = useCallback((unmounting = false) => {
+    const { scene, typed, context } = latest.current;
+    if (!Object.keys(typed).length || !context.editable) return;
+    const next = { ...draftOf(scene), ...typed };
+    const ops = sceneEditOperations(scene, next);
+    const done = () => {
+      latest.current.typed = {};
+      if (!unmounting) setTyped({});
+    };
+    if (!ops.length) return done();
+    if (scene.type === "demo" && !next.fallback.trim()) {
+      if (!unmounting) setRefused(SCENE_PANEL_LABELS.needsFallback);
+      return;
+    }
+    const refuse = unmounting ? () => {} : setRefused;
+    if (context.apply(ops, SCENE_PANEL_LABELS.edit, refuse)) {
+      done();
+      if (!unmounting) setRefused(null);
+      context.announce(SCENE_PANEL_LABELS.saved);
+    }
+  }, []);
+  // Going away (another stop selected, the panel closed) writes what is still typed.
+  useEffect(() => () => commit(true), [commit]);
+  /** Enter writes a one-line field (Cmd/Ctrl+Enter a text area); Escape puts its text back. */
+  const fieldKeys =
+    (field: keyof Draft, multiline = false) =>
+    (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (event.key === "Escape") {
+        if (!(field in latest.current.typed)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const { [field]: _dropped, ...rest } = latest.current.typed;
+        latest.current.typed = rest;
+        setTyped(rest);
+        setRefused(null);
+      } else if (
+        event.key === "Enter" &&
+        !event.nativeEvent.isComposing &&
+        (!multiline || event.metaKey || event.ctrlKey)
+      ) {
+        event.preventDefault();
+        commit();
+      }
+    };
+  const fieldProps = (field: keyof Draft, multiline = false) => ({
+    onBlur: () => commit(),
+    onKeyDown: fieldKeys(field, multiline),
+  });
   const ref = scene.entry.ref ?? "";
   const href = ref.startsWith("ws/")
     ? (assetHref?.(ref.replace(HEADING, "")) ?? null)
@@ -339,22 +408,13 @@ function SceneEditor({
       </div>
     );
 
-  const save = () => {
-    if (!ops.length || demoNeedsFallback) return;
-    // One undoable step; a refusal keeps every field as typed.
-    if (context.apply(ops, SCENE_PANEL_LABELS.save, setRefused)) {
-      setRefused(null);
-      context.announce(SCENE_PANEL_LABELS.saved);
-    }
-  };
-
   return (
     <form
       className="flex min-w-0 flex-col gap-4"
       data-slot="scene-panel"
       onSubmit={(event) => {
         event.preventDefault();
-        save();
+        commit();
       }}
     >
       {header}
@@ -419,9 +479,12 @@ function SceneEditor({
             aria-labelledby={`${ids}-lens`}
             value={draft.lens}
             {...lockProps(!editable)}
-            onValueChange={(value) =>
-              editable && value && set({ lens: value as Draft["lens"] })
-            }
+            onValueChange={(value) => {
+              if (!editable || !value) return;
+              // A choice, not typing: written at once.
+              set({ lens: value as Draft["lens"] });
+              commit();
+            }}
             className={cn(
               "justify-start",
               !editable && "cursor-not-allowed opacity-50",
@@ -450,6 +513,7 @@ function SceneEditor({
             {...lockProps(!editable)}
             aria-describedby={`${ids}-alt-hint`}
             onChange={(e) => set({ alt: e.target.value })}
+            {...fieldProps("alt")}
             data-slot="scene-panel-alt"
           />
         </Field>
@@ -467,6 +531,7 @@ function SceneEditor({
             {...lockProps(!editable)}
             aria-describedby={`${ids}-heading-hint`}
             onChange={(e) => set({ heading: e.target.value })}
+            {...fieldProps("heading")}
             data-slot="scene-panel-heading"
           />
         </Field>
@@ -481,6 +546,7 @@ function SceneEditor({
             readOnly={!editable}
             {...lockProps(!editable)}
             onChange={(e) => set({ address: e.target.value })}
+            {...fieldProps("address")}
             data-slot="scene-panel-address"
           />
         </Field>
@@ -499,6 +565,7 @@ function SceneEditor({
           {...lockProps(!editable)}
           aria-describedby={`${ids}-explanation-hint`}
           onChange={(e) => set({ explanation: e.target.value })}
+          {...fieldProps("explanation", true)}
           data-slot="scene-panel-explanation"
         />
       </Field>
@@ -512,6 +579,7 @@ function SceneEditor({
               readOnly={!editable}
               {...lockProps(!editable)}
               onChange={(e) => set({ notes: e.target.value })}
+              {...fieldProps("notes", true)}
               data-slot="scene-panel-notes"
             />
           </Field>
@@ -532,51 +600,21 @@ function SceneEditor({
               aria-invalid={demoNeedsFallback || undefined}
               aria-describedby={`${ids}-fallback-hint`}
               onChange={(e) => set({ fallback: e.target.value })}
+              {...fieldProps("fallback")}
               data-slot="scene-panel-fallback"
             />
           </Field>
         </>
       ) : null}
 
-      {editable ? (
-        // Stays in view at the panel's foot: the one action that keeps what is being typed.
-        <div
-          className="sticky bottom-0 -mx-3 flex flex-col gap-2 border-t bg-card px-3 py-2"
-          data-slot="scene-panel-actions"
+      {editable && refused ? (
+        // Not an alert: the studio's live region already speaks the reason.
+        <p
+          className="text-meta text-destructive-text"
+          data-slot="scene-panel-refused"
         >
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              size="sm"
-              disabled={!ops.length || demoNeedsFallback}
-              data-slot="scene-panel-save"
-            >
-              {SCENE_PANEL_LABELS.save}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!ops.length}
-              data-slot="scene-panel-discard"
-              onClick={() => {
-                setDraft(draftOf(scene));
-                setRefused(null);
-              }}
-            >
-              {SCENE_PANEL_LABELS.discard}
-            </Button>
-          </div>
-          {refused ? (
-            // Not an alert: the studio's live region already speaks the reason.
-            <p
-              className="text-meta text-destructive-text"
-              data-slot="scene-panel-refused"
-            >
-              {SCENE_PANEL_LABELS.notSaved(refused)}
-            </p>
-          ) : null}
-        </div>
+          {SCENE_PANEL_LABELS.notSaved(refused)}
+        </p>
       ) : null}
     </form>
   );

@@ -68,7 +68,6 @@ export const CONNECTION_LABELS = {
   region: "Connection",
   kind: "Kind of connection",
   label: "Label",
-  save: "Save",
   continue: "Continue",
   explore: "Explore",
   goto: "Go to",

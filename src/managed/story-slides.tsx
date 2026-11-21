@@ -6,6 +6,8 @@
 import { Button, StatePanel } from "@elabs-ai/components-ui";
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useMemo } from "react";
+import { managedClient } from "./store";
+import { slideAssetFinder } from "./story-slide-assets";
 import type { DocumentReferences } from "./document-embeds";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { drawResolvedSlideEmbeds } from "./hosted-slide-embeds";
@@ -84,6 +86,8 @@ export default function StorySlides({
       ),
     [references, theme],
   );
+  // DG-365: the Insert menu offers the person's pictures and diagrams by name.
+  const findAssets = useMemo(() => slideAssetFinder(managedClient()), []);
   const template = useStoryTemplate(text);
   const { returnTo } = useStudioState(path);
   const storyId = managedDocumentId(path);
@@ -147,6 +151,7 @@ export default function StorySlides({
         onRevealLine={onRevealLine}
         phone={phone}
         drawEmbeds={drawEmbeds}
+        findAssets={findAssets}
       />
     );
   // Opened from the studio: a way back to the same card, selection and camera (gate 2), also

@@ -2939,19 +2939,19 @@ export function StudioMap({
     },
     [path],
   );
-  /** Shows a proposal with its sentence (the shell's preview bar), applied on Confirm. */
+  /**
+   * A change that once waited in the shell's preview bar for Confirm (a drawn line, a moved arrow
+   * end, an unavailable stop's removal): DG-365 (RS-32 D6) makes it at once, said in a message
+   * with Undo, as the reorder below is.
+   */
   const propose = useCallback(
     (decision: Extract<MapDecision, { kind: "propose" }>) => {
       if (readOnly) return;
-      studioActions.propose(path, {
-        label: decision.label,
-        operations: decision.operations,
-        preview: decision.preview,
-        done: decision.done,
-      });
-      studioActions.announce(path, decision.preview);
+      if (!context.apply(decision.operations, decision.label)) return;
+      studioActions.announce(path, decision.done);
+      studioUndoToast({ path, message: decision.done, undo: onUndo });
     },
-    [path, readOnly],
+    [path, readOnly, context, onUndo],
   );
   /** A decision at a target card or point: proposed, refused there, or "nothing changed". */
   const decide = useCallback(
@@ -3725,9 +3725,16 @@ export function StudioMap({
       dropBlock,
     ],
   );
+  // React Flow calls onConnectEnd for a moved arrow end too, from the line's fixed end and before
+  // onReconnectEnd: that is not a new line. While a proposal waited for Confirm the later one
+  // replaced it; made at once (DG-365) it would add a stray connection.
+  const reconnecting = useRef(false);
+  const onReconnectStart = useCallback(() => {
+    reconnecting.current = true;
+  }, []);
   const onConnectEnd = useCallback<ConnectEnd>(
     (event, connection) => {
-      if (readOnly) return;
+      if (readOnly || reconnecting.current) return;
       const from = connection.fromNode?.id;
       const port = connection.fromHandle?.id;
       if (!from || (port !== "right" && port !== "bottom")) return;
@@ -3747,6 +3754,7 @@ export function StudioMap({
       _handle: unknown,
       connection: Parameters<ConnectEnd>[1],
     ) => {
+      reconnecting.current = false;
       if (readOnly) return;
       const mapEdge = graph.edges.find((e) => e.id === edge.id);
       const id = mapEdge?.connection?.id;
@@ -4204,9 +4212,10 @@ export function StudioMap({
               nodesDraggable={!readOnly}
               nodesConnectable={!readOnly}
               onConnectEnd={onConnectEnd}
-              // The change is made on the source in onReconnectEnd, after its preview; React Flow
+              // The change is made on the source in onReconnectEnd, at once; React Flow
               // needs a handler to draw the arrow ends as draggable.
               onReconnect={RECONNECT_NOOP}
+              onReconnectStart={onReconnectStart}
               onReconnectEnd={onReconnectEnd}
               edgesReconnectable={false}
               elementsSelectable

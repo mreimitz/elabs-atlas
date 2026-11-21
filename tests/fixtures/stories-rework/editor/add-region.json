@@ -1,0 +1,10 @@
+{
+  "description": "Type into the placeholder of an empty region the slide does not open yet: the end layout's contact. The region opens after the slide's last content, one blank line between.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    { "op": "addRegion", "slideId": "s-next", "region": "contact", "body": "pilot@example.com" }
+  ],
+  "after": "tests/fixtures/stories-rework/editor/add-region.after.md",
+  "previews": ["Slide s-next: region contact added."],
+  "repeat": "duplicate-id"
+}

@@ -63,6 +63,7 @@ export { onDrillEscape } from "../../../src/interaction/drill-down-view";
 export { handleStoryKey } from "../../../src/story/story-bar";
 export { storyStore } from "../../../src/story/story-store";
 export { onHistoryKeyDown } from "../../../src/state/history";
+export { claimUndoKeys } from "../../../src/state/undo-keys";
 // Task 12: the list's columns, the sort in every layout, folder counts and the detail times.
 export {
   itemFacts,

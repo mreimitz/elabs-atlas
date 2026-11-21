@@ -14,6 +14,9 @@
  *   `overlay-order.ts`): a press on a text slot reaches the slot over a fixed template zone; a
  *   box frame over a slot takes the press (drag), and a double-click on it opens the slot under
  *   the pointer for typing (`slotTargetAt`). The slot layer's "All settings" opens a panel tab.
+ * - DG-365: in Edit a filmstrip (`filmstrip.tsx`) stands left of the slide, an Insert menu and
+ *   Undo / Redo above it; every change here is one step of the story's one history
+ *   (`story-history.ts`, Cmd+Z / Shift+Cmd+Z while focus is not in a field of its own).
  * - The Validation tab lists the story's problems (`editorDiagnostics`, D4): the last save's
  *   (`saved`) merged with the client compile of the current source on the template's contract,
  *   counted on the tab. Choosing one reveals its line (`onRevealLine`).
@@ -21,8 +24,20 @@
  *   its place, finds it again by id.
  */
 import { Badge, Button } from "@elabs-ai/components-ui";
-import { ChevronLeft, ChevronRight, PanelRight } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  PanelRight,
+  Redo2,
+  Undo2,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   compilePresentation,
   type PresentationCompilation,
@@ -41,6 +56,9 @@ import {
   slideTitle,
 } from "../story-player/slide/slide-view";
 import { BoxLayer } from "./box-layer";
+import { Filmstrip } from "./filmstrip";
+import { InsertMenu, type FindAssets } from "./insert-menu";
+import { markStoryStep, useStoryHistory } from "./story-history";
 import { editorDiagnostics, type ValidationSources } from "./validation-model";
 import { SlotLayer } from "./slot-layer";
 import {
@@ -67,6 +85,8 @@ export const SLIDES_PANE_LABELS = {
   hiddenName: "Hidden from the presentation",
   panel: "Slide panel",
   empty: "This story has no slides yet.",
+  undo: "Undo",
+  redo: "Redo",
 } as const;
 
 /** The editor's deck of a story: every slide, hidden ones included and marked. */
@@ -202,6 +222,10 @@ export interface SlidesPaneProps {
   hideNotes?: boolean;
   /** A nested editor must not publish its canvas into the surrounding story. */
   isolatedStage?: boolean;
+  /** Lists the pictures and diagrams the Insert menu offers; absent, the author types a reference. */
+  findAssets?: FindAssets;
+  /** The filmstrip; off for a one-slide document (the waiting screen). */
+  filmstrip?: boolean;
 }
 
 export function SlidesPane({
@@ -216,7 +240,26 @@ export function SlidesPane({
   drawEmbeds,
   hideNotes = false,
   isolatedStage = false,
+  findAssets,
+  filmstrip = true,
 }: SlidesPaneProps) {
+  // Every change made here is one step of the story's one history (story-history.ts); an undo
+  // writes back through the same text store, so Story and Source see it too.
+  const edit = useCallback<SourceEdit>(
+    (next) => {
+      markStoryStep(path);
+      onSourceEdit(next);
+    },
+    [path, onSourceEdit],
+  );
+  const history = useStoryHistory(
+    path,
+    source,
+    onSourceEdit,
+    // A nested editor (the waiting screen) leaves the keys to the story around it.
+    editable && !isolatedStage,
+  );
+  const [pictureFor, setPictureFor] = useState<string | null>(null);
   const { manifest, contract, defaulted } = template;
   const { compilation, deck, hidden } = useMemo(
     () => editorDeck(source, template),
@@ -319,6 +362,27 @@ export function SlidesPane({
     [editable, iconsLoaded, embeds, manifest],
   );
   const { width, height } = canvasOf(manifest);
+  const filmstripSlides = useMemo(
+    () =>
+      deck.flatMap((d) =>
+        d.id
+          ? [
+              {
+                id: d.id,
+                title: slideTitle(d.slide),
+                layout:
+                  compilation.slides.find((s) => s.index === d.index)?.layout ??
+                  null,
+              },
+            ]
+          : [],
+      ),
+    [deck, compilation],
+  );
+  const layoutIds = useMemo(
+    () => (contract.layouts ?? []).map((l) => l.id),
+    [contract],
+  );
   if (!shown)
     return (
       <div
@@ -333,7 +397,7 @@ export function SlidesPane({
     editable && slideId
       ? {
           source,
-          onSourceEdit,
+          onSourceEdit: edit,
           canvas: stage.canvas,
           scale: stage.scale,
           slideId,
@@ -356,9 +420,71 @@ export function SlidesPane({
       data-slide-id={slideId ?? undefined}
       data-editable={editable || undefined}
       aria-label={SLIDES_PANE_LABELS.region}
-      className="relative flex h-full min-h-0 w-full min-w-0"
+      className={
+        editing && filmstrip && phone
+          ? "relative flex h-full min-h-0 w-full min-w-0 flex-col"
+          : "relative flex h-full min-h-0 w-full min-w-0"
+      }
     >
+      {editing && filmstrip ? (
+        <Filmstrip
+          source={source}
+          onSourceEdit={edit}
+          slides={filmstripSlides}
+          layouts={layoutIds}
+          presented={slideId}
+          onPresent={(id) => {
+            const to = deck.findIndex((d) => d.id === id);
+            if (to >= 0) go(to);
+          }}
+          phone={phone}
+        />
+      ) : null}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {editing && slideId ? (
+          <div
+            data-slot="story-slide-toolbar"
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2"
+          >
+            <InsertMenu
+              source={source}
+              onSourceEdit={edit}
+              slideId={slideId}
+              manifest={manifest}
+              layout={entry?.layout ?? ""}
+              selection={story.selection}
+              findAssets={findAssets}
+              pictureFor={pictureFor}
+              onPictureHandled={() => setPictureFor(null)}
+            />
+            <div className="ms-auto flex items-center gap-1">
+              <WithTooltip label={SLIDES_PANE_LABELS.undo}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-slot="story-undo"
+                  aria-label={SLIDES_PANE_LABELS.undo}
+                  disabled={!history.canUndo}
+                  onClick={history.undo}
+                >
+                  <Undo2 aria-hidden="true" />
+                </Button>
+              </WithTooltip>
+              <WithTooltip label={SLIDES_PANE_LABELS.redo}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-slot="story-redo"
+                  aria-label={SLIDES_PANE_LABELS.redo}
+                  disabled={!history.canRedo}
+                  onClick={history.redo}
+                >
+                  <Redo2 aria-hidden="true" />
+                </Button>
+              </WithTooltip>
+            </div>
+          </div>
+        ) : null}
         <div
           data-slot="story-slide-stage"
           className="grid min-h-0 flex-1 place-items-center overflow-hidden p-4"
@@ -397,6 +523,7 @@ export function SlidesPane({
                     onOpenPanel={(tab) =>
                       storyEditorActions.setPanelTab(path, tab)
                     }
+                    onRequestPicture={setPictureFor}
                   />
                   <BoxLayer
                     {...editing}

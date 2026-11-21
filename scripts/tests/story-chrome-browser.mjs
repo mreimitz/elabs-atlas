@@ -149,7 +149,7 @@ const focusStage = (page) =>
   page.evaluate(() =>
     document
       .querySelector(
-        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
       )
       ?.focus({ preventScroll: true }),
   );
@@ -293,7 +293,7 @@ try {
     // A text field keeps its keys.
     const field = page
       .locator(
-        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
       )
       .getByRole("textbox", { name: "Scene note" });
     await field.focus();

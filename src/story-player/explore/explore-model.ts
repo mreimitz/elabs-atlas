@@ -71,6 +71,7 @@ export const EXPLORE_LABELS = {
   coverOf: (title: string) => `Opening scene: ${title}`,
   restricted: "Content unavailable",
   empty: "This story has no route yet",
+  emptyHint: "A route gives this story its reading order.",
   openInStudio: "Edit story",
   optionalDetail: "Optional detail",
   section: "Section",

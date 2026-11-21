@@ -114,13 +114,31 @@ async function press(page, slot) {
   await control(page, slot).click();
   await idle(page);
 }
-/** Choose a route on the story page (desktop: its radio) and start reading it. */
-async function startRoute(page, routeId) {
+/** Choose a route on the story page (DG-363: in its route picker) and start reading it. */
+async function chooseRoute(page, routeId) {
+  const picker = page.locator("[data-explore='route-picker-button']");
+  if ((await picker.getAttribute("data-route")) === routeId) return;
+  await picker.click();
   await page
-    .locator(
-      `[data-explore='route-choice'][data-route='${routeId}'] [role='radio']`,
-    )
+    .locator(`[data-explore='route-choice'][data-route='${routeId}']`)
     .click();
+  await page
+    .locator(`[data-explore='route-picker-button'][data-route='${routeId}']`)
+    .waitFor();
+}
+/** Opens the route picker's list, runs `read` over it and closes it again. */
+async function inRoutePicker(page, read) {
+  await page.locator("[data-explore='route-picker-button']").click();
+  await page.locator("[data-explore='route-choice']").first().waitFor();
+  const value = await read();
+  await page.keyboard.press("Escape");
+  await page.locator("[data-explore='route-choice']").first().waitFor({
+    state: "detached",
+  });
+  return value;
+}
+async function startRoute(page, routeId) {
+  await chooseRoute(page, routeId);
   await page.locator(`[data-explore='start'][data-route='${routeId}']`).click();
   await idle(page);
 }
@@ -170,42 +188,38 @@ await test("opening: title, promise, audience, scene counts, route choices and t
     await page.locator("[data-explore='story-eyebrow']").textContent(),
     "Story · 2 routes · 14 scenes",
   );
-  // The chosen route's audience, beside Start and on its choice.
-  assert.equal(
-    await page.locator("[data-explore='story-length']").textContent(),
-    "9 scenes · for business leads",
-  );
+  // The chosen route's audience, beside Start and on its choice. DG-363: under the route
+  // picker, "For <audience> · <on> of <all> scenes"; the choices sit in the picker's list.
   assert.match(
-    await page
+    await page.locator("[data-explore='story-length']").textContent(),
+    /^For business leads · 9 of 11 scenes$/,
+  );
+  const picked = await inRoutePicker(page, async () => ({
+    main: await page
       .locator("[data-explore='route-choice'][data-route='rt-main']")
       .innerText(),
-    /For business leads/,
-  );
-  assert.deepEqual(
-    await page
+    tech: await page
+      .locator("[data-explore='route-choice'][data-route='rt-tech']")
+      .innerText(),
+    order: await page
       .locator("[data-explore='route-choice']")
       .evaluateAll((els) => els.map((e) => e.dataset.route)),
-    ["rt-main", "rt-tech"],
-  );
-  assert.equal(
-    await page
-      .locator(
-        "[data-explore='route-choice'][data-route='rt-main'] [role='radio']",
-      )
-      .getAttribute("aria-checked"),
-    "true",
-  );
+    chosen: await page
+      .locator("[data-explore='route-choice'][data-route='rt-main']")
+      .getAttribute("data-state"),
+  }));
+  assert.match(picked.main, /For business leads/);
+  assert.deepEqual(picked.order, ["rt-main", "rt-tech"]);
+  assert.equal(picked.chosen, "on");
   assert.equal(
     await page.locator("[data-explore='start']").textContent(),
     "Start Main story",
   );
-  // The linked section is one stop on the map, named with its scene count.
-  assert.match(
-    await page
-      .locator("[data-explore='map-column'][data-scene='in-gov']")
-      .innerText(),
-    /Governance essentials[\s\S]*2 scenes/,
-  );
+  // DG-363 (RS-32 design, story-page-reading.html: "For executives · 6 scenes · Main
+  // route"): each choice says whom the route is for and how many scenes it takes; the linked
+  // section's two scenes count on the main route.
+  assert.match(picked.main, /For business leads · 9 scenes/);
+  assert.match(picked.tech, /For architects · 4 scenes/);
   assert.equal(
     await page.locator("[data-explore='open-in-studio']").count(),
     0,
@@ -228,10 +242,21 @@ await test("opening: title, promise, audience, scene counts, route choices and t
   await empty.context.close();
 });
 
-// The story page's anatomy (DG-361; was rescore fix 6's opening cards): a 16:9 cover of the
-// route's first scene beside the title (below Start on a phone), the route choices, and one
-// bordered picture card per scene of the chosen route, in light and dark, desktop and phone.
-await test("opening anatomy: a cover beside the title, route choices, one picture card per scene on the route", async () => {
+// The story page's anatomy (DG-363, RS-32 design README "What the markup fixes": a header with
+// eyebrow, title and description, the route picker, one primary action, the preview of the
+// picked scene, then the storyline strip, one column per scene numbered on the chosen route), in
+// light and dark, desktop and phone. Supersedes DG-361's cover-beside-title and card-grid anatomy.
+const MAIN_STOPS = [
+  "s-open",
+  "s-overview",
+  "in-gov",
+  "s-demo",
+  "s-video",
+  "s-locked",
+  "s-gone",
+  "s-next",
+];
+await test("opening anatomy: eyebrow, title and description, the route picker, one primary action, the picked scene's preview, then the strip numbered on the chosen route", async () => {
   for (const theme of ["light", "dark"])
     for (const width of [1280, 390]) {
       const at = `${theme} ${width}`;
@@ -247,106 +272,148 @@ await test("opening anatomy: a cover beside the title, route choices, one pictur
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, w: r.width, h: r.height };
         };
-        const shown = (el) => Boolean(el && el.getBoundingClientRect().width);
-        const cover = document.querySelector("[data-slot='explore-cover']");
+        const shown = (el) => Boolean(el && el.getClientRects().length);
+        const header = document.querySelector("[data-slot='story-header']");
+        const start = document.querySelector("[data-explore='start']");
+        const filled = start ? getComputedStyle(start).backgroundColor : null;
+        const preview = document.querySelector(
+          "[data-slot='scene-inspector'] [data-slot='explore-cover']",
+        );
+        const strip = document.querySelector("[data-slot='storyline']");
         return {
-          title: box(document.querySelector("[data-slot='story-header'] h1")),
-          start: box(document.querySelector("[data-explore='start']")),
-          cover: box(cover),
-          coverScene: cover?.dataset.scene,
-          coverStage: cover?.dataset.stage,
-          coverBand: box(
-            cover?.querySelector("[data-slot='explore-scene-preview']"),
+          eyebrow: document
+            .querySelector("[data-explore='story-eyebrow']")
+            ?.textContent.trim(),
+          eyebrowBox: box(
+            document.querySelector("[data-explore='story-eyebrow']"),
           ),
-          caption: cover
+          title: header?.querySelector("h1")?.textContent.trim(),
+          titleBox: box(header?.querySelector("h1")),
+          promise: header
+            ?.querySelector("[data-explore='promise']")
+            ?.textContent.trim(),
+          promiseBox: box(header?.querySelector("[data-explore='promise']")),
+          pickers: [
+            ...document.querySelectorAll(
+              "[data-explore='route-picker-button']",
+            ),
+          ]
+            .filter(shown)
+            .map((el) => el.dataset.route),
+          pickerBox: box(
+            document.querySelector("[data-explore='route-picker-button']"),
+          ),
+          start: start?.textContent.trim(),
+          startBox: box(start),
+          // One primary action: the only button in the header filled like Start.
+          primary: [...(header?.querySelectorAll("button, a") ?? [])]
+            .filter(shown)
+            .filter((el) => getComputedStyle(el).backgroundColor === filled)
+            .map((el) => el.dataset.explore ?? el.textContent.trim()),
+          filled,
+          page: getComputedStyle(document.body).backgroundColor,
+          previewScene: preview?.dataset.scene,
+          previewStage: preview?.dataset.stage,
+          previewBox: box(preview),
+          previewBand: box(
+            preview?.querySelector("[data-slot='explore-scene-preview']"),
+          ),
+          caption: preview
             ?.querySelector("[data-explore='stage-caption']")
             ?.textContent.trim(),
-          choices: [
-            ...document.querySelectorAll("[data-explore='route-choice']"),
+          headerBottom: header ? header.getBoundingClientRect().bottom : null,
+          stripBox: box(strip),
+          stripRoute: strip?.dataset.route,
+          lines: [
+            ...new Set(
+              [
+                ...(strip?.querySelectorAll("[data-explore='strip-line']") ??
+                  []),
+              ].map((el) => el.dataset.route),
+            ),
+          ],
+          numbered: [
+            ...(strip?.querySelectorAll("[data-slot='storyline-scene']") ?? []),
           ]
-            .filter(shown)
-            .map((e) => e.dataset.route),
-          segments: [
-            ...document.querySelectorAll("[data-explore='route-segment']"),
-          ]
-            .filter(shown)
-            .map((e) => e.dataset.route),
-          page: getComputedStyle(document.body).backgroundColor,
-          cards: [
-            ...document.querySelectorAll("[data-slot='storyline-scene']"),
-          ].map((card) => {
-            const style = getComputedStyle(card);
-            return {
-              scene: card.dataset.scene,
-              box: box(card),
+            .map((li) => ({
+              scene: li.dataset.scene,
+              number: li
+                .querySelector("[data-explore='scene-number']")
+                ?.textContent.trim(),
               band: box(
-                card.querySelector("[data-slot='explore-scene-preview']"),
+                li.querySelector("[data-slot='explore-scene-preview']"),
               ),
-              text: card.innerText,
-              border: parseFloat(style.borderTopWidth),
-              surface: style.backgroundColor,
-            };
-          }),
+            }))
+            .filter((c) => /^\d+$/.test(c.number ?? "")),
+          picked: strip?.querySelector(
+            "[data-slot='storyline-scene'][data-picked]",
+          )?.dataset.scene,
         };
       });
-      assert.ok(m.cover, `${at}: the page shows a cover`);
-      assert.equal(m.coverScene, "s-open", `${at}: cover scene`);
-      assert.equal(m.coverStage, "cover", `${at}: cover stage`);
-      assert.match(
-        m.caption,
-        /^01 \/ 09.*Why decisions wait for data.*Story cover$/,
-        `${at}: cover caption`,
-      );
+      // The header: eyebrow, title, description, in that order.
+      assert.equal(m.eyebrow, "Story · 2 routes · 14 scenes", `${at}: eyebrow`);
+      assert.equal(m.title, "From data to decisions", `${at}: title`);
+      assert.match(m.promise ?? "", /In ten minutes/, `${at}: description`);
       assert.ok(
-        Math.abs(m.coverBand.w / m.coverBand.h - 16 / 9) < 0.02,
-        `${at}: the cover is 16:9`,
+        m.eyebrowBox.y < m.titleBox.y && m.titleBox.y < m.promiseBox.y,
+        `${at}: eyebrow, then title, then description`,
       );
-      if (width === 1280) {
-        assert.ok(
-          m.cover.x >= m.title.x + m.title.w - 1 && m.cover.w >= 400,
-          `${at}: the cover sits beside the title`,
-        );
-        assert.deepEqual(m.choices, ["rt-main", "rt-tech"], `${at}: choices`);
-        assert.deepEqual(m.segments, [], `${at}: no phone segments`);
-      } else {
-        assert.ok(
-          m.cover.y >= m.start.y + m.start.h - 1 && m.cover.w >= 340,
-          `${at}: the cover sits below Start`,
-        );
-        assert.deepEqual(m.segments, ["rt-main", "rt-tech"], `${at}: segments`);
-        assert.deepEqual(m.choices, [], `${at}: no desktop list`);
-      }
-      assert.deepEqual(
-        m.cards.map((c) => c.scene),
-        MAIN_ORDER,
-        `${at}: one card per scene of the main route, in order`,
+      // The route picker: one control, on the chosen route, under the description.
+      assert.deepEqual(m.pickers, ["rt-main"], `${at}: one route picker`);
+      assert.ok(
+        m.pickerBox.y >= m.promiseBox.y + m.promiseBox.h - 1,
+        `${at}: the picker under the description`,
       );
-      for (const [index, c] of m.cards.entries()) {
-        const what = `${at} ${c.scene}`;
+      // One primary action: Start the chosen route, under the picker.
+      assert.equal(m.start, "Start Main story", `${at}: Start`);
+      assert.deepEqual(m.primary, ["start"], `${at}: one primary action`);
+      assert.notEqual(m.filled, m.page, `${at}: Start is filled`);
+      assert.ok(
+        m.startBox.y >= m.pickerBox.y + m.pickerBox.h - 1,
+        `${at}: Start under the picker`,
+      );
+      // The preview of the picked scene (the cover until one is picked), 16:9.
+      assert.equal(m.previewScene, "s-open", `${at}: preview scene`);
+      assert.equal(m.previewStage, "preview", `${at}: preview stage`);
+      assert.equal(m.caption, "Scene 1 of 8 · Slide", `${at}: preview caption`);
+      assert.ok(
+        Math.abs(m.previewBand.w / m.previewBand.h - 16 / 9) < 0.02,
+        `${at}: the preview is 16:9`,
+      );
+      if (width === 1280)
         assert.ok(
-          Math.abs(c.band.w / c.band.h - 16 / 9) < 0.02,
-          `${what}: a 16:9 picture band`,
-        );
-        assert.ok(c.band.w >= c.box.w - 2, `${what}: the band fills the card`);
-        assert.ok(c.border > 0, `${what}: a bordered card`);
-        assert.notEqual(c.surface, m.page, `${what}: a card surface`);
-        assert.match(
-          c.text,
-          new RegExp(`${String(index + 1).padStart(2, "0")} · `),
-          `${what}: its number and kind`,
-        );
-      }
-      if (width === 390)
-        assert.ok(
-          m.cards.every((c) => Math.abs(c.box.w - m.cards[0].box.w) < 1) &&
-            m.cards[1].box.y > m.cards[0].box.y,
-          `${at}: one card per row`,
+          m.previewBox.x >= m.titleBox.x + m.titleBox.w - 1,
+          `${at}: the preview sits beside the title`,
         );
       else
         assert.ok(
-          m.cards[1].box.y === m.cards[0].box.y,
-          `${at}: cards share a row`,
+          m.previewBox.y >= m.startBox.y + m.startBox.h - 1,
+          `${at}: the preview sits below Start`,
         );
+      // The size floors the cover had before the preview replaced it (400 and 340 px wide).
+      assert.ok(
+        m.previewBox.w >= (width === 1280 ? 400 : 340),
+        `${at}: the preview is ${m.previewBox.w} px wide`,
+      );
+      // Then the storyline strip: the chosen route and one comparison route, its scenes
+      // numbered on the chosen route, the picked scene marked.
+      assert.ok(
+        m.stripBox.y >= m.headerBottom - 1,
+        `${at}: the strip under the header`,
+      );
+      assert.equal(m.stripRoute, "rt-main", `${at}: the strip's route`);
+      assert.deepEqual(m.lines, ["rt-main", "rt-tech"], `${at}: route lines`);
+      assert.deepEqual(
+        m.numbered.map((c) => [c.scene, c.number]),
+        MAIN_STOPS.map((scene, index) => [scene, String(index + 1)]),
+        `${at}: one column per scene of the main route, numbered in order`,
+      );
+      for (const c of m.numbered)
+        assert.ok(
+          Math.abs(c.band.w / c.band.h - 16 / 9) < 0.02,
+          `${at} ${c.scene}: a 16:9 thumbnail`,
+        );
+      assert.equal(m.picked, "s-open", `${at}: the picked scene's column`);
       await noHorizontalScroll(page, at);
       await shot(page, `opening-${width}-${theme}`);
       assert.deepEqual(errors, []);
@@ -934,23 +1001,25 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
         return performance.now() - started;
       }, fn.toString());
     // DG-361: choosing a route redraws the chooser, the line map and the cards; Start then
-    // opens the route's first scene.
+    // opens the route's first scene. DG-363: the choice sits in the route picker's list and
+    // redraws the picker, the scene inspector and the strip. Opening the list is timed on its
+    // own (pickerOpen) and kept out of the route switch; study 8 names no budget for it, so it
+    // is reported, not asserted.
+    const pickerOpen = await timed(() =>
+      document.querySelector("[data-explore='route-picker-button']").click(),
+    );
+    await page
+      .locator("[data-explore='route-choice'][data-route='technical']")
+      .waitFor();
     const routeSwitch = await timed(() =>
       document
-        .querySelector(
-          "[data-explore='route-choice'][data-route='technical'] [role='radio']",
-        )
+        .querySelector("[data-explore='route-choice'][data-route='technical']")
         .click(),
     );
-    // A desktop draws the wide map (its chosen lane); a phone only the chosen route's stop list.
+    // The strip draws the chosen route at every width (DG-361: a desktop's chosen lane, a
+    // phone's stop list).
     assert.equal(
-      await page
-        .locator(
-          label === "desktop"
-            ? "[data-explore='map-lane'][aria-pressed='true']"
-            : "[data-explore='route-stops']",
-        )
-        .getAttribute("data-route"),
+      await page.locator("[data-slot='storyline']").getAttribute("data-route"),
       "technical",
       "the page follows the chosen route",
     );
@@ -1010,6 +1079,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
     const less = (ms) => Math.max(0, ms - frame);
     results[label] = {
       shell: Math.round(shell),
+      pickerOpen: Math.round(less(pickerOpen)),
       routeSwitch: Math.round(less(routeSwitch)),
       routeStart: Math.round(less(routeStart)),
       sceneSwitchMax: Math.round(less(Math.max(...switches))),

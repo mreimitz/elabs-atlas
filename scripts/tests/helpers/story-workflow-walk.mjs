@@ -14,6 +14,117 @@ const PACK = loadOrganizationPack({ log: null });
 const LIGHT = PACK.manifest.theme.schemes.light;
 const DARK = PACK.manifest.theme.schemes.dark;
 
+/**
+ * DG-363: the storyline page offers its routes in the route picker's list. `routeIds` opens the
+ * list, reads the routes it offers and closes it; `chooseRoute` picks one.
+ */
+async function routeIds(page) {
+  const picker = page.locator(
+    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
+  );
+  const choices = page.locator('[data-explore="route-choice"]');
+  await picker.click();
+  await expect(choices.first()).toBeVisible();
+  const ids = await choices.evaluateAll((els) =>
+    els.map((el) => el.getAttribute("data-route")),
+  );
+  await page.keyboard.press("Escape");
+  await expect(choices).toHaveCount(0);
+  return ids;
+}
+async function chooseRoute(page, routeId) {
+  const picker = page.locator(
+    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
+  );
+  await picker.click();
+  await page
+    .locator(`[data-explore="route-choice"][data-route="${routeId}"]`)
+    .click();
+  await expect(picker).toHaveAttribute("data-route", String(routeId));
+}
+
+/** The Technical tour's stops in the walk's source. */
+const TECH_STOPS = ["s-arch", "s-engine", "s-security", "s-query"];
+/**
+ * DG-363 (RS-32 D4: a scene's number is its position on the chosen route): the strip as drawn,
+ * its route, its numbered scenes in number order, and the route each column's first line draws.
+ */
+async function storyStrip(page) {
+  return page
+    .locator('[data-slot="explore-opening"] [data-slot="storyline"]')
+    .evaluate((strip) => {
+      const columns = [
+        ...strip.querySelectorAll('[data-slot="storyline-scene"]'),
+      ];
+      return {
+        route: strip.dataset.route ?? null,
+        numbered: columns
+          .flatMap((li) => {
+            const n =
+              li
+                .querySelector('[data-explore="scene-number"]')
+                ?.textContent.trim() ?? "";
+            return /^\d+$/.test(n) ? [[li.dataset.scene, Number(n)]] : [];
+          })
+          .sort((a, b) => a[1] - b[1]),
+        lines: [
+          ...new Set(
+            columns.map(
+              (li) =>
+                li.querySelector('[data-explore="strip-line"]')?.dataset
+                  .route ?? null,
+            ),
+          ),
+        ],
+      };
+    });
+}
+/** The strip draws `routeId`: its line under every column, its stops numbered 1 to n in order. */
+function stripDrawsRoute(drawn, routeId, stops) {
+  return (
+    drawn.route === routeId &&
+    drawn.lines.length === 1 &&
+    drawn.lines[0] === routeId &&
+    JSON.stringify(drawn.numbered) ===
+      JSON.stringify(stops.map((scene, index) => [scene, index + 1]))
+  );
+}
+/**
+ * Opens a route's story map (DG-360) by its address. The story reads the address when it loads,
+ * so the address is loaded afresh. Whether readers keep the route map at all is the owner's call
+ * (RS-32 D4 merges it into the strip).
+ */
+async function openRouteMapAt(page, routeId) {
+  await page.evaluate((routeId) => {
+    location.hash = `${location.hash}&route=${routeId}`;
+  }, routeId);
+  await page.reload({ waitUntil: "domcontentloaded" });
+}
+
+/**
+ * DG-363: a scene is opened from the storyline page by picking its card on the strip (Enter or a
+ * click) and pressing Play from here in the scene inspector.
+ */
+async function playFromStrip(page, scene, { keyboard = false } = {}) {
+  const opening = page.locator('[data-slot="explore-opening"]');
+  const card = opening.locator(
+    `[data-slot="storyline"] [data-explore="scene"][data-scene="${scene}"]`,
+  );
+  const play = opening.locator(
+    `[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="${scene}"]`,
+  );
+  if (keyboard) {
+    await card.focus();
+    await page.keyboard.press("Enter");
+    await play.focus();
+    await page.keyboard.press("Enter");
+  } else {
+    await card.scrollIntoViewIfNeeded();
+    await card.click();
+    await play.click();
+  }
+}
+
 export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   const {
     api,
@@ -131,14 +242,16 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(
       admin.locator('[data-slot="document-file-menu"]'),
     ).toBeVisible();
-    // DG-361: the story page shows a header with its cover, one choice and one map line per
-    // route and, under All scenes, every scene of the story.
+    // DG-361: the story page shows a header with its cover, one choice per route and every
+    // scene of the story. DG-363: the choices sit in the route picker, the strip draws both
+    // routes (the chosen one and one comparison route) over every scene; no Scenes tab.
     await expect(opening.locator('[data-slot="explore-cover"]')).toBeVisible();
-    await expect(opening.locator('[data-explore="route-choice"]')).toHaveCount(
-      2,
-    );
-    await expect(opening.locator('[data-explore="map-lane"]')).toHaveCount(2);
-    await opening.locator('[data-explore="tab-scenes"]').click();
+    expect(await routeIds(admin)).toHaveLength(2);
+    expect(
+      await opening
+        .locator('[data-slot="storyline"] [data-explore="strip-line"]')
+        .evaluateAll((els) => [...new Set(els.map((el) => el.dataset.route))]),
+    ).toHaveLength(2);
     await expect(opening.locator('[data-slot="storyline-scene"]')).toHaveCount(
       10,
     );
@@ -151,10 +264,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     const backToStory = admin.locator('[data-explore="back-to-story"]');
     // DG-361: a scene off the chosen (main) route opens on its own.
     const value = opening.locator(
-      '[data-explore="scene"][data-scene="s-arch"]',
+      '[data-slot="storyline"] [data-explore="scene"][data-scene="s-arch"]',
     );
-    await value.focus();
-    await admin.keyboard.press("Enter");
+    await playFromStrip(admin, "s-arch", { keyboard: true });
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-arch",
@@ -165,18 +277,14 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expectStoryTab();
     await backToStory.click();
     await expect(opening).toBeVisible();
-    await expect(
-      opening.locator('[data-explore="tab-scenes"]'),
-    ).toHaveAttribute("data-state", "active");
+    // DG-363: no Scenes tab; Back to story returns the focus to the scene's card on the strip.
     await expect(value).toBeFocused();
     check(
-      "Keyboard selection opens a scene on its own, and Back to story restores the Scenes tab and its focus",
+      "Keyboard selection opens a scene on its own, and Back to story restores its card's focus",
       true,
     );
 
-    await opening
-      .locator('[data-explore="scene"][data-scene="s-engine"]')
-      .click();
+    await playFromStrip(admin, "s-engine");
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-engine",
@@ -208,16 +316,19 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       true,
     );
     await backToStory.click();
-    await opening.locator('[data-explore="tab-routes"]').click();
+    await expect(opening).toBeVisible();
 
     const routeMap = admin.locator('[data-slot="explore-route-map"]');
     // DG-361: the route's story map opens from the cards' header of the chosen route.
-    await opening
-      .locator('[data-explore="route-choice"][data-route="rt-tech"]')
-      .click();
-    await opening
-      .locator('[data-explore="route"][data-route="rt-tech"]')
-      .click();
+    await chooseRoute(admin, "rt-tech");
+    // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+    const drawn = await storyStrip(admin);
+    check(
+      "Picking a route in the route picker redraws the strip on that route, its numbering and its line (DG-363)",
+      stripDrawsRoute(drawn, "rt-tech", TECH_STOPS),
+      JSON.stringify(drawn),
+    );
+    await openRouteMapAt(admin, "rt-tech");
     await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
     await expect(
       routeMap.locator('[data-slot="explore-route-map-canvas"]'),
@@ -439,9 +550,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         waitUntil: "domcontentloaded",
       });
       await expect(opening).toBeVisible({ timeout: 60000 });
-      await expect(
-        opening.locator('[data-explore="route-choice"]'),
-      ).toHaveCount(2);
+      expect(await routeIds(admin)).toHaveLength(2);
       await expect(
         opening.locator('[data-preview-state="ready"]').first(),
       ).toBeVisible({ timeout: 60000 });
@@ -528,17 +637,17 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       }
       if (theme === LIGHT) {
         const routeMap = admin.locator('[data-slot="explore-route-map"]');
-        // DG-361: below md the route list gives way to a segmented chooser (the same choice).
-        await opening
-          .locator(
-            size === "phone"
-              ? '[data-explore="route-segment"][data-route="rt-tech"]'
-              : '[data-explore="route-choice"][data-route="rt-tech"]',
-          )
-          .click();
-        await opening
-          .locator('[data-explore="route"][data-route="rt-tech"]')
-          .click();
+        // DG-361: below md the route list gave way to a segmented chooser; DG-363: one route
+        // picker at every width.
+        await chooseRoute(admin, "rt-tech");
+        // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+        const drawn = await storyStrip(admin);
+        check(
+          `Picking a route in the route picker redraws the strip on that route, its numbering and its line (${size}, DG-363)`,
+          stripDrawsRoute(drawn, "rt-tech", TECH_STOPS),
+          JSON.stringify(drawn),
+        );
+        await openRouteMapAt(admin, "rt-tech");
         await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
         await routeMap
           .getByRole("button", { name: "Fit view", exact: true })
@@ -891,8 +1000,8 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   });
   const reading = reader.locator('[data-slot="explore-opening"]');
   await expect(reading).toBeVisible({ timeout: 60000 });
-  // DG-360: every scene of the story, readable or not, is listed under the Scenes tab.
-  await reading.locator('[data-explore="tab-scenes"]').click();
+  // DG-360: every scene of the story, readable or not, is listed; DG-363: on the storyline
+  // strip, with no Scenes tab to open first.
   await expect(
     reading.locator('[data-slot="storyline-scene"][data-scene="sc-private"]'),
   ).toContainText("Content unavailable");

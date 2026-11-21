@@ -12,7 +12,7 @@
  * no Discard).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "@elabs-ai/components-ui";
+import { Button, StatePanel } from "@elabs-ai/components-ui";
 import { ArrowRight, FileDown, Pencil } from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { STORY_PDF_LABELS } from "../export/story-pdf";
@@ -232,6 +232,7 @@ export interface StorylinePageProps extends Omit<
 export function StorylinePage({
   model,
   map,
+  studioHref,
   selectedRoute,
   onSelectRoute,
   visited = NO_SCENES,
@@ -360,7 +361,14 @@ export function StorylinePage({
         {edit ? <PageEditBar edit={edit} /> : null}
         <header
           data-slot="story-header"
-          className="grid min-w-0 grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]"
+          className={
+            "grid min-w-0 grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] " +
+            // Edit's inspector lays its preview beside its tools on a wide screen (scene-panel); the
+            // reader's column keeps the picked scene's preview at least 400 px wide inside its card.
+            (edit
+              ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,35rem)]"
+              : "lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]")
+          }
         >
           <div className="flex min-w-0 flex-col gap-3">
             <span
@@ -444,7 +452,22 @@ export function StorylinePage({
             />
           ) : null}
         </header>
-        {model.empty && !edit ? null : (
+        {model.empty && !edit ? (
+          <StatePanel
+            kind="empty"
+            title={EXPLORE_LABELS.empty}
+            description={EXPLORE_LABELS.emptyHint}
+            actions={
+              studioHref ? (
+                <Button asChild variant="outline">
+                  <a href={studioHref} data-explore="open-in-studio">
+                    {EXPLORE_LABELS.openInStudio}
+                  </a>
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
           <StorylineStrip
             storyline={storyline}
             routes={lines}
@@ -452,6 +475,7 @@ export function StorylinePage({
             picked={shownKey}
             onPick={setPicked}
             visited={visited}
+            resume={resume}
             picture={picture}
             onDetour={detour}
             {...(stripEdit ? { edit: stripEdit } : {})}

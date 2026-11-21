@@ -97,35 +97,14 @@ export function ExploreMode({
   );
 
   // Coming back to the opening (Home, Story overview, Back to story) moves focus to its title,
-  // or to the card of the scene just read, so the next Tab starts there; a route map focuses
-  // its title. The first opening keeps the page's own focus.
-  // The opening mounts afresh on each return and draws its scene cards a frame later, so the
-  // card is looked for once the film is shown; the title is the answer only after that.
+  // or to the card of the scene just read on the storyline strip, so the next Tab starts there;
+  // a route map focuses its title. The first opening keeps the page's own focus.
+  // DG-363: the storyline page draws its strip with the page, so the card is there at once;
+  // a scene without a card on the strip falls back to the title.
   const lastView = useRef(view);
-  const returnTo = useRef<{ scene: string | null } | null>(null);
-  const filmShown = useRef(false);
-  const focusReturn = () => {
-    const wanted = returnTo.current;
-    if (!wanted) return;
-    const card = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        "[data-slot='explore-opening'] [data-explore='scene']",
-      ),
-    ).find((each) => each.dataset.scene === wanted.scene);
-    if (!card && wanted.scene !== null && !filmShown.current) return;
-    returnTo.current = null;
-    (
-      card ??
-      document.querySelector<HTMLElement>("[data-slot='explore-opening'] h1")
-    )?.focus({ preventScroll: true });
-  };
   useEffect(() => {
     const was = lastView.current;
     lastView.current = view;
-    if (view !== "opening") {
-      filmShown.current = false;
-      returnTo.current = null;
-    }
     if (view === was) return;
     if (view === "route") {
       document
@@ -134,9 +113,16 @@ export function ExploreMode({
       return;
     }
     if (view !== "opening") return;
-    returnTo.current = { scene: state?.node ?? null };
-    focusReturn();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- focusReturn reads refs only
+    const scene = state?.node ?? null;
+    const card = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[data-slot='explore-opening'] [data-explore='scene']",
+      ),
+    ).find((each) => each.dataset.scene === scene);
+    (
+      card ??
+      document.querySelector<HTMLElement>("[data-slot='explore-opening'] h1")
+    )?.focus({ preventScroll: true });
   }, [view, state?.node]);
 
   return (
@@ -172,6 +158,7 @@ export function ExploreMode({
         </div>
       ) : opening && lines ? (
         <ExploreOpening
+          layout="storyline"
           model={opening}
           map={lines}
           tab={snapshot.openingTab}
@@ -191,10 +178,6 @@ export function ExploreMode({
               ? session.enterBranch(detour.from, detour.connection, routeId)
               : session.enterAlone(entryKey(manifest, detour.to)))
           }
-          onFilmShown={() => {
-            filmShown.current = true;
-            focusReturn();
-          }}
           studioHref={studioHref}
           picture={picture}
           onStart={(routeId) => void session.start(routeId)}

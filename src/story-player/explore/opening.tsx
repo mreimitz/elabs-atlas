@@ -829,7 +829,7 @@ function RoutesOpening({
           <StatePanel
             kind="empty"
             title={EXPLORE_LABELS.empty}
-            description="A route gives this story its reading order."
+            description={EXPLORE_LABELS.emptyHint}
             actions={
               studioHref ? (
                 <Button asChild variant="outline">

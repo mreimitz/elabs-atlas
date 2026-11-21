@@ -180,7 +180,7 @@ const stageText = (page, scope) =>
   page.evaluate(
     (scope) =>
       document.querySelector(
-        `${scope} [data-story-stage]:not([hidden]):not([data-stage-layer="leave"])`,
+        `${scope} [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])`,
       )?.textContent ?? "",
     scope,
   );
@@ -678,7 +678,7 @@ try {
     await act(presenter, audience, "continue", "s-demo");
     for (const page of [presenter, audience])
       await page.waitForSelector(
-        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]) [data-slot="story-stage-placeholder"]',
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [data-slot="story-stage-placeholder"]',
         { timeout: 5000 },
       );
     await presenter.waitForFunction(() =>
@@ -963,7 +963,7 @@ try {
           '[data-slot="present-stop-number"]',
         );
         const scene = frame?.querySelector(
-          '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"])',
+          '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
         );
         const go = document.querySelector('[data-present-control="continue"]');
         return {
@@ -1267,7 +1267,7 @@ try {
         );
         for (const page of [presenter, audience])
           await page.waitForSelector(
-            '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]) [data-slot="story-stage-placeholder"]',
+            '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [data-slot="story-stage-placeholder"]',
             { timeout: 5000, state: "attached" },
           );
         await presenter.waitForFunction(() =>

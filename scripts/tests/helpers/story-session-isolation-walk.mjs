@@ -180,7 +180,7 @@ export async function runStorySessionIsolationWalk(
       [p2, a2, p1, a1],
     ]) {
       const slide = p.locator(
-        '[data-story-stage]:not([hidden]) [aria-roledescription="slide"]',
+        '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [aria-roledescription="slide"]',
       );
       await expect(slide).toBeVisible();
       await p.bringToFront();

@@ -4,8 +4,9 @@
  * today: the route picker finds a route by search, the strip draws two route lines, the picked
  * scene opens its slide editor in one click, the eye control takes a scene off a route and Undo
  * puts it back, the type stays on the ladder, and the page fits one screen without sideways page
- * overflow. `runStoryPageReadingWalk` checks the reader's page; it belongs in the walk once the
- * reader's host draws the storyline layout (the switch is one prop in `explore.tsx`).
+ * overflow. `runStoryPageReadingWalk` checks the reader's page, which the reader's host draws
+ * with `layout="storyline"` (`explore.tsx`): the same page, its control budget kept with the
+ * first scene picked and with `s-overview` (two detours) picked.
  *
  * Follows `story-workflow-walk.mjs`: `deps` are `{ api, check, shot, personalRootId,
  * sessionStatus, wearTheme, openDocumentEditor }`; `people` is `{ admin }` (a signed-in page).
@@ -38,7 +39,7 @@ async function createStory(admin, { api, check, personalRootId }, label) {
     .replace('title: "From data to decisions"', `title: "${label} ${stamp}"`)
     .replace(
       "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]",
-      "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]\n    - title: Technical tour\n      id: rt-tech\n      stops: [s-arch, s-engine, s-security, s-query]",
+      "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]\n    - title: Technical tour\n      id: rt-tech\n      stops: [s-arch, s-engine, s-security, s-query, s-next]",
     );
   const created = await api(admin, "POST", "/api/v1/stories", {
     folderId: await personalRootId(admin),
@@ -180,23 +181,24 @@ export async function runStoryPageWalk(origin, { admin }, deps) {
   ).toHaveAttribute("data-route", "rt-tech");
   check("Story page: the route picker finds a route by search", true);
 
+  // The eye control on s-next, a stop of both routes: off Technical tour it keeps its column
+  // (the main route still stops there), so its Technical tour line changes state in place. Every
+  // other Technical tour stop is also a detour's target, and a detour target on no route is
+  // drawn under the scene it leaves from, not as a column of its own.
   const dot = opening.locator(
-    '[data-explore="strip-line"][data-route="rt-tech"][data-scene="s-engine"]',
+    '[data-explore="strip-line"][data-route="rt-tech"][data-scene="s-next"]',
   );
-  const before = await dot.getAttribute("data-state");
+  await expect(dot).toHaveCount(1);
+  await expect(dot).toHaveAttribute("data-state", "stop");
   await opening
     .locator(
-      '[data-slot="storyline-scene"][data-scene="s-engine"] [data-explore="scene"]',
+      '[data-slot="storyline-scene"][data-scene="s-next"] [data-explore="scene"]',
     )
     .click();
   await opening.locator('[data-explore-edit="eye-off"]').click();
-  await expect(dot).not.toHaveAttribute("data-state", before ?? "", {
-    timeout: 30000,
-  });
+  await expect(dot).toHaveAttribute("data-state", "off", { timeout: 30000 });
   await opening.locator('[data-explore-edit="undo"]').click();
-  await expect(dot).toHaveAttribute("data-state", before ?? "", {
-    timeout: 30000,
-  });
+  await expect(dot).toHaveAttribute("data-state", "stop", { timeout: 30000 });
   check(
     "Story page: the eye control takes a scene off the route and one Undo puts it back",
     true,
@@ -210,9 +212,17 @@ export async function runStoryPageWalk(origin, { admin }, deps) {
   const editScene = opening.locator('[data-explore-edit="edit-scene"]');
   if ((await editScene.textContent())?.includes("Edit slide")) {
     await editScene.click();
+    // The view switch is also a tooltip trigger, whose `data-state` (open/closed) replaces the
+    // toggle's on/off, so the chosen view is read from `aria-checked`, and the editor from the
+    // slide it opened on.
     await expect(
       admin.locator('[data-story-view="slides"]').filter({ visible: true }),
-    ).toHaveAttribute("data-state", "on", { timeout: 30000 });
+    ).toHaveAttribute("aria-checked", "true", { timeout: 30000 });
+    await expect(admin.locator('[data-slot="story-slides"]')).toHaveAttribute(
+      "data-slide-id",
+      "s-engine",
+      { timeout: 30000 },
+    );
     check("Story page: Edit slide opens the slide editor in one click", true);
   } else {
     check(
@@ -223,12 +233,30 @@ export async function runStoryPageWalk(origin, { admin }, deps) {
   }
 }
 
-/** The reader's page; register once the reader's host draws `layout="storyline"`. */
+/** The reader's page (the reader's host draws `layout="storyline"`). */
 export async function runStoryPageReadingWalk(origin, { admin }, deps) {
-  const { check, shot, wearTheme } = deps;
+  const { wearTheme } = deps;
   const id = await createStory(admin, deps, "Story page reading");
   if (!id) return;
   const opening = admin.locator('[data-slot="explore-opening"]');
+  // The walk's next steps share this page: leave it at the size and scheme it was given, not on
+  // the phone in dark (the presenter's Open audience window is hidden below the sm breakpoint).
+  const given = admin.viewportSize();
+  try {
+    await readingPages(origin, admin, deps, id, opening);
+  } finally {
+    if (given) await admin.setViewportSize(given);
+    await wearTheme(admin, origin, LIGHT);
+  }
+}
+
+async function readingPages(
+  origin,
+  admin,
+  { check, shot, wearTheme },
+  id,
+  opening,
+) {
   for (const theme of [LIGHT, DARK]) {
     await wearTheme(admin, origin, theme);
     for (const [size, viewport] of SIZES) {
@@ -241,20 +269,37 @@ export async function runStoryPageReadingWalk(origin, { admin }, deps) {
         timeout: 60000,
       });
       await pageChecks(admin, check, name);
-      const controls = await opening.evaluate(
-        (root) =>
-          [
-            ...root.querySelectorAll(
-              'button, a[href], input, select, textarea, [role="combobox"]',
-            ),
-          ].filter(
-            (el) => el.dataset.explore !== "scene" && el.checkVisibility(),
-          ).length,
-      );
+      const countControls = () =>
+        opening.evaluate(
+          (root) =>
+            [
+              ...root.querySelectorAll(
+                'button, a[href], input, select, textarea, [role="combobox"]',
+              ),
+            ].filter(
+              (el) => el.dataset.explore !== "scene" && el.checkVisibility(),
+            ).length,
+        );
+      const controls = await countControls();
       check(
         `${name}: at most 8 controls besides thumbnails`,
         controls <= 8,
         String(controls),
+      );
+      // The picked scene's detours become buttons, so pick one that has two and count again.
+      const overview = opening.locator(
+        '[data-slot="storyline-scene"][data-scene="s-overview"]',
+      );
+      await overview.locator('[data-explore="scene"]').click();
+      await expect(overview).toHaveAttribute("data-picked", "");
+      const withDetours = await countControls();
+      const detourButtons = await overview
+        .locator('button[data-explore="detour"]')
+        .count();
+      check(
+        `${name}: with s-overview picked, its 2 detours are buttons and the page keeps at most 8 controls besides thumbnails`,
+        detourButtons === 2 && withDetours <= 8,
+        `${detourButtons} detour buttons, ${withDetours} controls`,
       );
       await expect(opening.locator('[data-explore="start"]')).toBeVisible();
       await shot(admin, `story-page-reading-${size}-${theme}`);

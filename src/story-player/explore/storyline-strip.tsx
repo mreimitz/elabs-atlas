@@ -14,6 +14,7 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -29,7 +30,11 @@ import {
 } from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS } from "./explore-model";
-import type { Detour, RouteLine } from "./route-map-model";
+import {
+  ROUTE_PAGE_LABELS,
+  type Detour,
+  type RouteLine,
+} from "./route-map-model";
 import { ScenePreview, type ScenePicture } from "./scene-preview";
 import { StorylineGrid, type GridEdit } from "./storyline-grid";
 import {
@@ -67,6 +72,8 @@ export interface StorylineStripProps {
   readonly picked: SceneKey | null;
   onPick(key: SceneKey): void;
   readonly visited?: ReadonlySet<SceneKey>;
+  /** Where the reader left off on the chosen route in this tab: its card is marked and says so. */
+  readonly resume?: SceneKey | null;
   readonly picture?: ScenePicture;
   onDetour?(detour: Detour): void;
   readonly edit?: StripEdit;
@@ -288,6 +295,85 @@ function DetourChip({
   );
 }
 
+/**
+ * The picked scene's detours while reading: at most `DETOUR_CONTROLS` controls, so the reading
+ * page keeps at most 8 controls besides thumbnails (RS-32 3.2, DG-363 milestone 2) however many
+ * detours a scene has. Past the cap, the first detours stay chips and the rest sit in one menu.
+ */
+const DETOUR_CONTROLS = 3;
+
+function PickedDetours({
+  detours,
+  onDetour,
+}: {
+  detours: readonly Detour[];
+  onDetour(detour: Detour): void;
+}) {
+  const shown =
+    detours.length > DETOUR_CONTROLS
+      ? detours.slice(0, DETOUR_CONTROLS - 1)
+      : detours;
+  const rest = detours.slice(shown.length);
+  return (
+    <>
+      {shown.map((detour) => (
+        <DetourChip
+          key={detour.connection}
+          detour={detour}
+          onDetour={onDetour}
+        />
+      ))}
+      {rest.length ? (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-explore="more-detours"
+              className="flex w-full min-w-0 items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-0.5 text-left text-meta text-muted-foreground hover:bg-muted focus-ring"
+            >
+              <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
+              <span className="min-w-0 truncate">
+                {L.moreDetours(rest.length)}
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            className="max-h-80 overflow-y-auto"
+          >
+            <DropdownMenuLabel className="text-meta">
+              {L.detours}
+            </DropdownMenuLabel>
+            {rest.map((detour) => (
+              <DropdownMenuItem
+                key={detour.connection}
+                data-explore="detour"
+                data-connection={detour.connection}
+                data-scene={detour.to}
+                disabled={detour.restricted}
+                onSelect={() => onDetour(detour)}
+                className="text-caption"
+              >
+                {detour.restricted ? (
+                  <Lock aria-hidden="true" className="size-3 shrink-0" />
+                ) : (
+                  <CornerDownRight
+                    aria-hidden="true"
+                    className="size-3 shrink-0"
+                  />
+                )}
+                <span className="truncate">
+                  {detour.restricted ? EXPLORE_LABELS.restricted : detour.label}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </>
+  );
+}
+
 export function StorylineStrip({
   storyline,
   routes,
@@ -295,6 +381,7 @@ export function StorylineStrip({
   picked,
   onPick,
   visited,
+  resume = null,
   picture,
   onDetour,
   edit,
@@ -422,6 +509,17 @@ export function StorylineStrip({
                 const title = column.title ?? EXPLORE_LABELS.restricted;
                 const isPicked = column.key === picked;
                 const off = column.number === null;
+                // A scene read inside a linked section leaves off at `section/scene`.
+                const here =
+                  resume !== null &&
+                  (resume === column.key ||
+                    resume.startsWith(`${column.key}/`));
+                const name =
+                  column.number !== null
+                    ? `${L.sceneOf(column.number, chosen.stops.length)}: ${title}`
+                    : column.backup
+                      ? `${L.backup}: ${title}`
+                      : `${L.notOnRoute}: ${title}`;
                 return (
                   <li
                     key={column.key}
@@ -429,6 +527,7 @@ export function StorylineStrip({
                     data-scene={column.key}
                     data-picked={isPicked ? "" : undefined}
                     data-backup={column.backup ? "" : undefined}
+                    data-here={here ? "" : undefined}
                     data-over={over === column.key ? "" : undefined}
                     draggable={Boolean(edit) && canDrag(storyline, column)}
                     onDragStart={(event) => {
@@ -467,11 +566,9 @@ export function StorylineStrip({
                       tabIndex={column.key === tabStop ? 0 : -1}
                       aria-pressed={isPicked}
                       aria-label={
-                        column.number !== null
-                          ? `${L.sceneOf(column.number, chosen.stops.length)}: ${title}`
-                          : column.backup
-                            ? `${L.backup}: ${title}`
-                            : `${L.notOnRoute}: ${title}`
+                        here
+                          ? `${name}, ${ROUTE_PAGE_LABELS.leftOff.toLowerCase()}`
+                          : name
                       }
                       onClick={() => onPick(column.key)}
                       onKeyDown={(event) => onKey(event, column)}
@@ -494,6 +591,16 @@ export function StorylineStrip({
                         className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-muted [&_svg]:size-4 [&_.line-clamp-3]:sr-only"
                       />
                     </button>
+                    {here ? (
+                      // The card's name says it; the badge shows it (shape and words, not colour).
+                      <span
+                        aria-hidden="true"
+                        data-explore="left-off"
+                        className="pointer-events-none absolute top-2.5 left-2.5 max-w-[calc(100%-1.25rem)] truncate rounded-sm border border-border bg-background px-1 text-meta font-semibold text-foreground"
+                      >
+                        {ROUTE_PAGE_LABELS.leftOff}
+                      </span>
+                    ) : null}
                     <div className="flex min-w-0 items-baseline gap-1.5 pt-1.5 pb-1">
                       <span
                         data-explore="scene-number"
@@ -533,18 +640,19 @@ export function StorylineStrip({
                       <div className="h-6" />
                     )}
                     <div className="flex h-12 min-w-0 flex-col gap-1 overflow-y-auto pt-1">
-                      {column.detours.map((detour) => (
-                        <DetourChip
-                          key={detour.connection}
-                          detour={detour}
-                          // Only the picked scene's detours are buttons: the reading page
-                          // keeps at most 8 controls besides thumbnails (RS-32 3.2). In
-                          // Edit the inspector relabels and removes them.
-                          {...(isPicked && !edit && onDetour
-                            ? { onDetour }
-                            : {})}
+                      {isPicked && !edit && onDetour ? (
+                        // Only the picked scene's detours are buttons, at most three of them:
+                        // the reading page keeps at most 8 controls besides thumbnails (RS-32
+                        // 3.2). In Edit the inspector relabels and removes them.
+                        <PickedDetours
+                          detours={column.detours}
+                          onDetour={onDetour}
                         />
-                      ))}
+                      ) : (
+                        column.detours.map((detour) => (
+                          <DetourChip key={detour.connection} detour={detour} />
+                        ))
+                      )}
                     </div>
                     {edit && isPicked ? (
                       <Button

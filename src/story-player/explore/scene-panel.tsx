@@ -287,13 +287,26 @@ export function ScenePanel({
       data-slot="scene-inspector"
       data-scene={key}
       aria-label={PAGE_EDIT_LABELS.inspector(title)}
-      className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-sm"
+      className={
+        "flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-sm" +
+        // Edit (RS-32 design, story-page-editing.html): on a wide screen the preview sits beside
+        // the scene's tools, so the header stays short and the strip stays on the first screen
+        // (DG-363 milestone 1).
+        (edit
+          ? " lg:flex-row lg:items-start lg:gap-5"
+          : // A reader's phone gives the preview the page's full width (at least the 340 px the
+            // cover had): the card's frame starts at the sm breakpoint.
+            " max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none")
+      }
     >
       <figure
         data-slot="explore-cover"
         data-scene={key}
         data-stage="preview"
-        className="m-0 flex min-w-0 flex-col gap-2"
+        className={
+          "m-0 flex min-w-0 flex-col gap-2" +
+          (edit ? " lg:w-62 lg:shrink-0" : "")
+        }
       >
         <ScenePreview
           scene={{ key, title: column.title, type: column.type }}
@@ -355,7 +368,7 @@ export function ScenePanel({
       </figure>
 
       {edit && own ? (
-        <>
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
           <Explanation sceneKey={key} edit={edit} />
           <div className="flex min-w-0 flex-col gap-1">
             <span id={`eye-${key}`} className="text-meta text-muted-foreground">
@@ -448,7 +461,7 @@ export function ScenePanel({
               </ul>
             </div>
           ) : null}
-        </>
+        </div>
       ) : null}
       {edit && !own ? (
         <p className="text-caption text-muted-foreground">

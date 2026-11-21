@@ -103,6 +103,7 @@ export const STORYLINE_LABELS = {
   compare: "Compare with another route",
   versus: "vs",
   detours: "Detours",
+  moreDetours: (n: number) => `${n} more detours`,
   legendStop: "Stops here",
   legendPass: "Passes by",
   legendDetour: "Optional detour",

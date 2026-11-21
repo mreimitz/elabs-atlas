@@ -389,7 +389,11 @@ import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
 import { selectSteps } from "./helpers/walk-steps.mjs";
 import { runStoryWorkflowWalk } from "./helpers/story-workflow-walk.mjs";
-import { runStoryPageWalk } from "./helpers/story-page-walk.mjs";
+import {
+  runStoryPageReadingWalk,
+  runStoryPageWalk,
+} from "./helpers/story-page-walk.mjs";
+import { runSceneMotionWalk } from "./helpers/scene-motion-walk.mjs";
 import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
@@ -71177,7 +71181,7 @@ A customer
     presenter.on("request", onRequest);
     audience.on("request", onRequest);
     const slideSelector =
-      '[data-story-stage]:not([hidden]) [aria-roledescription="slide"]';
+      '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [aria-roledescription="slide"]';
     const slide = (page) => page.locator(slideSelector);
     const pointer = (page) =>
       page.locator('[data-slot="story-pointer"][data-active="true"]');
@@ -71611,7 +71615,7 @@ story:
     presenter.on("request", onRequest);
     audience.on("request", onRequest);
     const SCENE =
-      '[data-story-stage]:not([hidden]) [data-slot="canvas-scene"][data-scene="sc-arch"]';
+      '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [data-slot="canvas-scene"][data-scene="sc-arch"]';
     const scene = (page) => page.locator(SCENE).first();
     const node = (page, id) =>
       scene(page).locator(`.react-flow__node[data-id="${id}"]`);
@@ -71941,6 +71945,34 @@ async function storyPageWalk(origin, people) {
 }
 
 /**
+ * DG-363: the storyline page a reader sees, light and dark, desktop and phone
+ * (scripts/tests/helpers/story-page-walk.mjs).
+ */
+async function storyPageReadingWalk(origin, people) {
+  return runStoryPageReadingWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+    sessionStatus,
+    wearTheme,
+  });
+}
+
+/**
+ * DG-367: a scene change in the player draws a leave and an enter layer with the
+ * authored transition (scripts/tests/helpers/scene-motion-walk.mjs).
+ */
+async function sceneMotionWalk(origin, people) {
+  return runSceneMotionWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-365: a person fills a new slide in the Slides view without opening Source
  * (scripts/tests/helpers/slide-editor-walk.mjs).
  */
@@ -71965,6 +71997,110 @@ async function storySessionIsolationWalk(origin, people) {
   });
 }
 
+/**
+ * DG-363: the storyline page offers its routes in the route picker's list. `storyRouteIds`
+ * opens the list, reads the routes it offers and closes it; `chooseStoryRoute` picks one.
+ */
+async function storyRouteIds(page) {
+  const picker = page.locator(
+    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
+  );
+  const choices = page.locator('[data-explore="route-choice"]');
+  await picker.click();
+  await expect(choices.first()).toBeVisible();
+  const ids = await choices.evaluateAll((els) =>
+    els.map((el) => el.getAttribute("data-route")),
+  );
+  await page.keyboard.press("Escape");
+  await expect(choices).toHaveCount(0);
+  return ids;
+}
+async function chooseStoryRoute(page, routeId) {
+  const picker = page.locator(
+    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
+  );
+  await picker.click();
+  await page
+    .locator(`[data-explore="route-choice"][data-route="${routeId}"]`)
+    .click();
+  await expect(picker).toHaveAttribute("data-route", String(routeId));
+  // Picking closes the list (a popover, role dialog); wait until its fade has gone so a check
+  // that counts dialogs afterwards sees only what its own action opened.
+  await expect(page.locator('[data-explore="route-choice"]')).toHaveCount(0);
+}
+/**
+ * DG-363 (RS-32 D4: a scene's number is its position on the chosen route): the strip as drawn,
+ * its route, its numbered scenes in number order, and the route each column's first line draws.
+ */
+async function storyStrip(page) {
+  return page
+    .locator('[data-slot="explore-opening"] [data-slot="storyline"]')
+    .evaluate((strip) => {
+      const columns = [
+        ...strip.querySelectorAll('[data-slot="storyline-scene"]'),
+      ];
+      return {
+        route: strip.dataset.route ?? null,
+        numbered: columns
+          .flatMap((li) => {
+            const n =
+              li
+                .querySelector('[data-explore="scene-number"]')
+                ?.textContent.trim() ?? "";
+            return /^\d+$/.test(n) ? [[li.dataset.scene, Number(n)]] : [];
+          })
+          .sort((a, b) => a[1] - b[1]),
+        lines: [
+          ...new Set(
+            columns.map(
+              (li) =>
+                li.querySelector('[data-explore="strip-line"]')?.dataset
+                  .route ?? null,
+            ),
+          ),
+        ],
+      };
+    });
+}
+/** The strip draws `routeId`: its line under every column, its stops numbered 1 to n in order. */
+function stripDrawsRoute(drawn, routeId, stops) {
+  return (
+    drawn.route === routeId &&
+    drawn.lines.length === 1 &&
+    drawn.lines[0] === routeId &&
+    JSON.stringify(drawn.numbered) ===
+      JSON.stringify(stops.map((scene, index) => [scene, index + 1]))
+  );
+}
+/**
+ * Opens a route's story map (DG-360) by its address. The story reads the address when it loads,
+ * so the address is loaded afresh. Whether readers keep the route map at all is the owner's call
+ * (RS-32 D4 merges it into the strip).
+ */
+async function openRouteMapAt(page, origin, id, routeId) {
+  await page.goto(`${origin}/#story/${id}&route=${routeId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+}
+
+/**
+ * The pilot story plus one scene no route and no detour reaches. On the story page that scene is
+ * the strip's backup column, the one place a reader opens a scene off the route alone (DG-361,
+ * DG-363): a detour target is drawn under its scene and opens as that detour instead, and the
+ * pilot has no other unplaced scene.
+ */
+function withBackupScene(source) {
+  const declared = source.replace(
+    '    - id: s-query\n      type: slide\n      explanation: "One query from question to answer."\n',
+    (entry) =>
+      `${entry}    - id: s-faq\n      type: slide\n      explanation: "Questions people ask afterwards."\n`,
+  );
+  return declared === source
+    ? source
+    : `${declared}\n--- {#s-faq}\n# Questions afterwards\n\nWhat people ask once the pitch is over.\n`;
+}
+
 async function exploreWalk(origin, { admin, reader, readerName }) {
   // The opening slide's presenter note becomes a text only this run has, so the checks below that
   // no note reaches Explore read that very text in the manifest and the page.
@@ -71973,13 +72109,18 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
     join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
     "utf8",
   );
-  const source = fixture.replace(
+  const noted = fixture.replace(
     "::notes\nOpen with the customer's question.\n::\n",
     `::notes\n${note}\n::\n`,
   );
+  const source = withBackupScene(noted);
   check(
     "Setup: the story's opening slide carries a presenter note",
-    source !== fixture,
+    noted !== fixture,
+  );
+  check(
+    "Setup: the story has one scene no route and no detour reaches (s-faq)",
+    source !== noted,
   );
   const created = await api(admin, "POST", "/api/v1/stories", {
     folderId: await personalRootId(admin),
@@ -72060,53 +72201,95 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
   );
   admin.on("request", onRequest);
   try {
-    // DG-361 story page: a header with the route chooser, Start and the cover, the line map
-    // (one line per route), then the chosen route's cards.
+    // DG-363 story page: a header with the route picker, Start and the scene inspector (its
+    // cover), then the storyline strip with the chosen route and one comparison route.
     const routeCount = (manifest.body?.routes ?? []).filter(
       (r) => r.stops?.length,
     ).length;
-    const choices = await opening
-      .locator('[data-explore="route-choice"]')
-      .count();
-    const lanes = await opening.locator('[data-explore="map-lane"]').count();
+    const offered = await storyRouteIds(admin);
+    const choices = offered.length;
+    const lanes = await opening
+      .locator('[data-slot="storyline"] [data-explore="strip-line"]')
+      .evaluateAll((els) => [...new Set(els.map((el) => el.dataset.route))]);
     check(
-      "The story page offers Start, the cover, one route choice and one map line per route (DG-361)",
+      "The story page offers Start, the cover, one route choice per route, and the strip draws the chosen route and one comparison route (DG-363)",
       (await opening.locator('[data-explore="start"]').count()) === 1 &&
         (await opening.locator('[data-slot="explore-cover"]').count()) === 1 &&
         choices === routeCount &&
-        lanes === routeCount,
-      `choices ${choices}, lines ${lanes} of ${routeCount}`,
+        lanes.includes(route.id) &&
+        lanes.length === Math.min(2, routeCount),
+      `choices ${choices} of ${routeCount}, lines ${lanes.join(", ")}`,
     );
-    // The chosen route's story map (DG-360) opens from its cards, with its own link.
-    await opening
-      .locator(`[data-explore="route"][data-route="${route.id}"]`)
-      .click();
-    const routeMap = admin.locator('[data-slot="explore-route-map"]');
-    await expect(routeMap).toBeVisible();
-    await expect(admin).toHaveURL(
-      new RegExp(`#story/${id}&(?:.*&)?route=${route.id}(?:&.*)?$`),
+    // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+    const otherRoute = (manifest.body?.routes ?? []).find(
+      (r) => r.id !== route.id && r.stops?.length,
     );
-    await expect(
-      routeMap.locator('[data-slot="explore-route-map-canvas"]'),
-    ).toBeVisible();
+    let drawnOther = null;
+    if (otherRoute) {
+      await chooseStoryRoute(admin, otherRoute.id);
+      drawnOther = await storyStrip(admin);
+    }
+    await chooseStoryRoute(admin, route.id);
+    const drawn = await storyStrip(admin);
     check(
-      "A route card opens the route's story map at its own address (DG-360)",
-      true,
+      "Picking a route in the route picker redraws the strip on that route, its numbering and its line (DG-363)",
+      (!otherRoute ||
+        stripDrawsRoute(drawnOther, otherRoute.id, otherRoute.stops)) &&
+        stripDrawsRoute(drawn, route.id, route.stops),
+      JSON.stringify({ other: drawnOther, drawn }),
     );
-    await admin.goBack();
-    await expect(opening).toBeVisible();
-    check(
-      "The browser's Back returns from the route map to the story page",
-      true,
-    );
-    // A scene off the chosen route, from All scenes, stands alone: no route steps, only Back
-    // to story (DG-360, DG-361).
+    // The chosen route's story map (DG-360) opens at its own address. Opening an address loads
+    // the story afresh, and a fresh load records a visit, so it opens in a new tab like the deep
+    // link below: this page's reading still writes nothing.
+    const mapTab = await admin.context().newPage();
+    try {
+      await mapTab.goto(`${origin}/#story/${id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const mapTabOpening = mapTab.locator('[data-slot="explore-opening"]');
+      await expect(mapTabOpening).toBeVisible({ timeout: 60000 });
+      await openRouteMapAt(mapTab, origin, id, route.id);
+      const routeMap = mapTab.locator('[data-slot="explore-route-map"]');
+      await expect(routeMap).toBeVisible();
+      await expect(mapTab).toHaveURL(
+        new RegExp(`#story/${id}&(?:.*&)?route=${route.id}(?:&.*)?$`),
+      );
+      await expect(
+        routeMap.locator('[data-slot="explore-route-map-canvas"]'),
+      ).toBeVisible();
+      check("The route's story map draws at its own address (DG-360)", true);
+      await mapTab.goBack();
+      await expect(mapTabOpening).toBeVisible();
+      check(
+        "The browser's Back returns from the route map to the story page",
+        true,
+      );
+    } finally {
+      await mapTab.close();
+    }
+    // A scene off the chosen route, picked on the strip and played from the inspector, stands
+    // alone: no route steps, only Back to story (DG-360, DG-361, DG-363). On the strip, a scene
+    // no route and no placed detour reaches is a backup column; a detour target is drawn under
+    // its scene and opens as that detour instead.
+    const backupScenes = await opening
+      .locator('[data-slot="storyline-scene"][data-backup]')
+      .evaluateAll((els) => els.map((el) => el.dataset.scene));
     const offRoute =
-      scenes.find((s) => !route.stops.includes(s.id) && !s.id.includes("/"))
-        ?.id ?? second;
-    await opening.locator('[data-explore="tab-scenes"]').click();
+      scenes.find(
+        (s) =>
+          !route.stops.includes(s.id) &&
+          !s.id.includes("/") &&
+          backupScenes.includes(s.id),
+      )?.id ?? second;
+    const offCard = opening.locator(
+      `[data-slot="storyline"] [data-explore="scene"][data-scene="${offRoute}"]`,
+    );
+    await offCard.scrollIntoViewIfNeeded();
+    await offCard.click();
     await opening
-      .locator(`[data-explore="scene"][data-scene="${offRoute}"]`)
+      .locator(
+        `[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="${offRoute}"]`,
+      )
       .click();
     await expect(admin).toHaveURL(at(offRoute));
     await expect(admin.locator('[data-explore="back-to-story"]')).toBeVisible();
@@ -72116,17 +72299,15 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
       )
       .count();
     check(
-      "A scene off the route, opened from All scenes, has no Next, Back or Explore (DG-361)",
+      "A scene off the route, played from the strip, has no Next, Back or Explore (DG-361)",
       offRoute !== second && aloneSteps === 0,
       `${offRoute}: steps ${aloneSteps}`,
     );
     await admin.locator('[data-explore="back-to-story"]').click();
     await expect(opening).toBeVisible();
-    await expect(
-      opening.locator('[data-explore="tab-scenes"]'),
-    ).toHaveAttribute("data-state", "active");
-    check("Back to story returns to the Scenes tab", true);
-    await opening.locator('[data-explore="tab-routes"]').click();
+    // DG-363: the page has no Scenes tab; Back to story returns to the scene's card on the strip.
+    await expect(offCard).toBeFocused();
+    check("Back to story returns to the scene's card on the strip", true);
     await opening.locator('[data-explore="start"]').click();
     await expect(admin).toHaveURL(at(route.stops[0]));
     await expect(strip).toBeVisible();
@@ -72234,9 +72415,12 @@ async function storyKeyboardWalk(origin, { admin }) {
   const created = await api(admin, "POST", "/api/v1/stories", {
     folderId: await personalRootId(admin),
     title: `Story keyboard ${Date.now()}`,
-    yaml: readFileSync(
-      join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
-      "utf8",
+    // s-faq: the strip's backup column, the scene opened alone below.
+    yaml: withBackupScene(
+      readFileSync(
+        join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+        "utf8",
+      ),
     ),
   });
   const id = created.body?.id;
@@ -72249,10 +72433,10 @@ async function storyKeyboardWalk(origin, { admin }) {
     : { status: 0, body: null };
   const route = manifest.body?.routes?.find((r) => r.default);
   const second = route?.stops?.[1];
-  // DG-361: a scene off the chosen route opens alone; one on it opens on the route.
-  const offRoute = (manifest.body?.scenes ?? []).find(
-    (s) => !route?.stops?.includes(s.id) && !s.id.includes("/"),
-  )?.id;
+  // DG-361: a scene off the chosen route opens alone; one on it opens on the route. DG-363: on
+  // the storyline strip that is a backup column (no route and no placed detour reaches it); it
+  // is read from the page below.
+  let offRoute = null;
   check(
     "Setup: the pilot story with a main route of at least two scenes",
     created.status === 201 && manifest.status === 200 && Boolean(second),
@@ -72264,8 +72448,11 @@ async function storyKeyboardWalk(origin, { admin }) {
   admin.on("pageerror", onError);
   const opening = admin.locator('[data-slot="explore-opening"]');
   const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
-  /** Tab until `selector` holds the focus (at most 80 presses); whether it shows a focus ring. */
-  const tabTo = async (selector) => {
+  /**
+   * Tab (or `key`, Shift+Tab to go back) until `selector` holds the focus (at most 80 presses);
+   * whether it shows a focus ring.
+   */
+  const tabTo = async (selector, key = "Tab") => {
     for (let press = 0; press < 80; press++) {
       const state = await admin.evaluate((wanted) => {
         const active = document.activeElement;
@@ -72276,13 +72463,13 @@ async function storyKeyboardWalk(origin, { admin }) {
           : null;
       }, selector);
       if (state) return state;
-      await admin.keyboard.press("Tab");
+      await admin.keyboard.press(key);
     }
     return null;
   };
   const reached = [];
-  const reach = async (name, selector) => {
-    const state = await tabTo(selector);
+  const reach = async (name, selector, key) => {
+    const state = await tabTo(selector, key);
     reached.push(`${name}: ${state ?? "never"}`);
     return state === "ring";
   };
@@ -72292,40 +72479,97 @@ async function storyKeyboardWalk(origin, { admin }) {
     });
     await expect(opening).toBeVisible({ timeout: 60000 });
     await expect(
-      opening.locator(`[data-explore="route"][data-route="${route.id}"]`),
+      opening.locator('[data-slot="storyline"] [data-explore="scene"]').first(),
     ).toBeVisible({ timeout: 30000 });
+    const backupScenes = await opening
+      .locator('[data-slot="storyline-scene"][data-backup]')
+      .evaluateAll((els) => els.map((el) => el.dataset.scene));
+    offRoute =
+      (manifest.body?.scenes ?? []).find(
+        (s) =>
+          !route.stops.includes(s.id) &&
+          !s.id.includes("/") &&
+          backupScenes.includes(s.id),
+      )?.id ?? null;
 
-    // A route card opens its map; Back to story returns.
+    // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+    // By keyboard: Tab to the picker, Enter opens its list (focus in its search), the arrow keys
+    // move to a route and Enter picks it.
+    const pickTo =
+      (manifest.body?.routes ?? []).find(
+        (r) => r.id !== route.id && r.stops?.length,
+      ) ?? route;
     let ok = await reach(
-      "route card",
-      `[data-explore="route"][data-route="${route.id}"]`,
+      "route picker",
+      '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
     );
     await admin.keyboard.press("Enter");
+    await expect(
+      admin.locator('[data-explore="route-choice"]').first(),
+    ).toBeVisible();
+    const inSearch = await admin.evaluate(
+      () =>
+        document.activeElement?.getAttribute("data-explore") === "route-search",
+    );
+    reached.push(`route search: ${inSearch ? "focused" : "not focused"}`);
+    for (let press = 0; press < 20; press++) {
+      const onPick = await admin
+        .locator(
+          `[data-explore="route-choice"][data-selected="true"][data-route="${pickTo.id}"]`,
+        )
+        .count();
+      if (onPick) break;
+      await admin.keyboard.press("ArrowDown");
+    }
+    await admin.keyboard.press("Enter");
+    await expect(admin.locator('[data-explore="route-choice"]')).toHaveCount(0);
+    const keyed = await storyStrip(admin);
+    check(
+      "Keyboard: Tab and Enter open the route picker, the arrow keys and Enter pick a route, and the strip redraws on that route (DG-363)",
+      ok && inSearch && stripDrawsRoute(keyed, pickTo.id, pickTo.stops),
+      `${reached.join(", ")}; ${JSON.stringify(keyed)}`,
+    );
+    // The route's story map (DG-360), opened at its address: Back to story returns.
+    await openRouteMapAt(admin, origin, id, route.id);
     const routeMap = admin.locator('[data-slot="explore-route-map"]');
     await expect(routeMap).toBeVisible({ timeout: 30000 });
-    ok =
-      (await reach(
-        "route map back",
-        '[data-slot="explore-route-map"] [data-explore="back-to-story"]',
-      )) && ok;
+    ok = await reach(
+      "route map back",
+      '[data-slot="explore-route-map"] [data-explore="back-to-story"]',
+    );
     await admin.keyboard.press("Enter");
     await expect(opening).toBeVisible({ timeout: 30000 });
     check(
-      "Keyboard: Tab and Enter open a route's map and Back to story returns, each with a focus ring",
+      "Keyboard: on a route's map, Tab and Enter on Back to story return to the story page, with a focus ring",
       ok,
       reached.join(", "),
     );
 
-    // The Scenes tab by arrow key, a lone scene by Enter, Back to story to the Scenes tab.
-    ok = await reach("routes tab", '[data-explore="tab-routes"]');
-    await admin.keyboard.press("ArrowRight");
-    await expect(
-      opening.locator('[data-explore="tab-scenes"]'),
-    ).toHaveAttribute("data-state", "active");
+    // DG-363 (the page has no Scenes tab): the strip is one Tab stop, the arrow keys reach a
+    // scene off the route, Enter picks it, Play from here opens it alone, and Back to story
+    // returns to its card.
+    ok = await reach(
+      "strip",
+      '[data-slot="storyline"] [data-explore="scene"][tabindex="0"]',
+    );
+    for (let press = 0; press < 40; press++) {
+      const scene = await admin.evaluate(() =>
+        document.activeElement?.getAttribute("data-scene"),
+      );
+      if (scene === offRoute) break;
+      await admin.keyboard.press("ArrowRight");
+    }
     ok =
       (await reach(
         "scene card",
-        `[data-explore="scene"][data-scene="${offRoute}"]`,
+        `[data-slot="storyline"] [data-explore="scene"][data-scene="${offRoute}"]`,
+      )) && ok;
+    await admin.keyboard.press("Enter");
+    ok =
+      (await reach(
+        "play from here",
+        `[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="${offRoute}"]`,
+        "Shift+Tab",
       )) && ok;
     await admin.keyboard.press("Enter");
     await expect(admin).toHaveURL(at(offRoute), { timeout: 30000 });
@@ -72333,12 +72577,14 @@ async function storyKeyboardWalk(origin, { admin }) {
     await admin.keyboard.press("Enter");
     await expect(opening).toBeVisible({ timeout: 30000 });
     await expect(
-      opening.locator('[data-explore="tab-scenes"]'),
-    ).toHaveAttribute("data-state", "active");
+      opening.locator(
+        `[data-slot="storyline"] [data-explore="scene"][data-scene="${offRoute}"]`,
+      ),
+    ).toBeFocused();
     check(
-      "Keyboard: the arrow keys switch to Scenes, Enter opens a scene alone, Back to story returns to Scenes",
-      ok,
-      reached.join(", "),
+      "Keyboard: the arrow keys walk the strip, Enter picks a scene off the route, Play from here opens it alone, Back to story returns to its card",
+      ok && offRoute !== null,
+      `${reached.join(", ")}; off route ${offRoute}`,
     );
 
     // Start, then the story keys: ArrowRight moves on, M opens the map, Escape closes it, Home
@@ -72366,22 +72612,34 @@ async function storyKeyboardWalk(origin, { admin }) {
       ok,
       reached.join(", "),
     );
-    // DG-361: having read part of the main route, Start reads Continue. The line map is one Tab
-    // stop; the arrows walk its stops and Enter reads a scene on that route.
+    // DG-361: having read part of the main route, Start reads Continue. DG-363: the strip is
+    // one Tab stop (Home returns focus to the card of the scene just read); the arrows walk its
+    // scenes, Enter picks one and Play from here reads it on the route.
     const resumes = await opening
       .locator('[data-slot="story-header"] [data-explore="start"]')
       .getAttribute("data-state");
     ok = await reach(
-      "map stop",
-      `[data-explore="map-stop"][data-route="${route.id}"][data-scene="${route.stops[0]}"]`,
+      "strip stop",
+      `[data-slot="storyline"] [data-explore="scene"][data-scene="${second}"]`,
+    );
+    await admin.keyboard.press("ArrowLeft");
+    const leftTo = await admin.evaluate(() =>
+      document.activeElement?.getAttribute("data-scene"),
     );
     await admin.keyboard.press("ArrowRight");
     const movedTo = await admin.evaluate(() => ({
       scene: document.activeElement?.getAttribute("data-scene"),
       tabStops: document.querySelectorAll(
-        '[data-explore="route-line-map"] [data-map-item][tabindex="0"]',
+        '[data-slot="storyline"] [data-explore="scene"][tabindex="0"]',
       ).length,
     }));
+    await admin.keyboard.press("Enter");
+    ok =
+      (await reach(
+        "play from here",
+        `[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="${second}"]`,
+        "Shift+Tab",
+      )) && ok;
     await admin.keyboard.press("Enter");
     await expect(admin).toHaveURL(at(second), { timeout: 30000 });
     await expect(
@@ -72392,12 +72650,13 @@ async function storyKeyboardWalk(origin, { admin }) {
     await admin.keyboard.press("Home");
     await expect(opening).toBeVisible({ timeout: 30000 });
     check(
-      "Keyboard: the route map is one Tab stop, ArrowRight moves to the next stop and Enter reads it on the route; Start reads Continue after reading part of the route (DG-361)",
+      "Keyboard: the storyline strip is one Tab stop, ArrowLeft and ArrowRight walk its stops and Enter with Play from here reads it on the route; Start reads Continue after reading part of the route (DG-361, DG-363)",
       ok &&
         resumes === "continue" &&
+        leftTo === route.stops[0] &&
         movedTo.scene === second &&
         movedTo.tabStops === 1,
-      `${reached.join(", ")}; start ${resumes}, moved to ${movedTo.scene}, tab stops ${movedTo.tabStops}`,
+      `${reached.join(", ")}; start ${resumes}, left to ${leftTo}, moved to ${movedTo.scene}, tab stops ${movedTo.tabStops}`,
     );
 
     check(
@@ -72422,8 +72681,9 @@ async function storyKeyboardWalk(origin, { admin }) {
  * description, the main route's audience and its scene count (owner 2026-11-19: stories carry no
  * per-scene time, so no "about N min"); the restricted scene's card shows neither its title nor a
  * picture; a route's map keeps its own address through a reload and opens a scene on that route;
- * at phone width and in both themes the page fits the screen, puts the cover under the title, has
- * one card column and keeps its text legible.
+ * at phone width and in both themes the page fits the screen, puts the cover under the title,
+ * scrolls the storyline strip sideways inside itself (DG-363 milestone 1) and keeps its text
+ * legible.
  */
 async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
   const stamp = Date.now();
@@ -72544,13 +72804,14 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
       said.title === title &&
         said.promise === description &&
         said.text.includes("Architects") &&
-        /^4 scenes(?: · for .+)?$/.test(said.length) &&
+        // rt-tech's 4 stops of the strip's 4 columns (sc-detail is a detour, not a column).
+        said.length === "For Architects · 4 of 4 scenes" &&
         !/\bmin\b/.test(said.text),
       JSON.stringify(said),
     );
 
-    // The restricted scene: no title, no picture, nothing of the colleague's diagram.
-    await opening.locator('[data-explore="tab-scenes"]').click();
+    // The restricted scene: no title, no picture, nothing of the colleague's diagram. DG-363:
+    // the storyline strip shows every scene; there is no Scenes tab to open first.
     const card = opening.locator(
       '[data-slot="storyline-scene"][data-scene="sc-arch"]',
     );
@@ -72579,23 +72840,27 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
     );
 
     // A route's map: its own address survives a reload, and a scene opens on that route.
-    await opening.locator('[data-explore="tab-routes"]').click();
-    // DG-361: the route's map button follows the route chosen on the page.
-    await opening
-      .locator(
-        '[data-explore="route-choice"][data-route="rt-tech"] [role="radio"]',
-      )
-      .click();
-    await opening
-      .locator('[data-explore="route"][data-route="rt-tech"]')
-      .click();
+    // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+    await chooseStoryRoute(reader, "rt-tech");
+    const techStops =
+      manifest.body?.routes?.find((r) => r.id === "rt-tech")?.stops ?? [];
+    const techDrawn = await storyStrip(reader);
+    check(
+      "Story page: picking a route in the route picker redraws the strip on that route, its numbering and its line (DG-363)",
+      techStops.length > 0 && stripDrawsRoute(techDrawn, "rt-tech", techStops),
+      JSON.stringify({ techStops, techDrawn }),
+    );
+    // The map is opened at its address; the reload below reads it.
+    await reader.goto(`${origin}/#story/${id}&route=rt-tech`, {
+      waitUntil: "domcontentloaded",
+    });
     const routeMap = reader.locator('[data-slot="explore-route-map"]');
-    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
     await expect(reader).toHaveURL(/&(?:.*&)?route=rt-tech(?:&.*)?$/);
     await reader.reload({ waitUntil: "domcontentloaded" });
     await expect(routeMap).toHaveAttribute("data-route", "rt-tech", {
       timeout: 60000,
     });
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
     const mapCard = (scene) =>
       routeMap.locator(
         `[data-slot="studio-scene-card"][data-scene-id="${scene}"]`,
@@ -72710,9 +72975,15 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         const promise = header.querySelector('[data-explore="promise"]');
         const cover = header.querySelector('[data-slot="explore-cover"]');
         const ground = getComputedStyle(opening).backgroundColor;
-        const lefts = [
-          ...opening.querySelectorAll('[data-slot="storyline-scene"]'),
-        ].map((el) => Math.round(el.getBoundingClientRect().left));
+        // DG-363 milestone 1: the strip scrolls sideways inside itself, never the page.
+        const strip = opening.querySelector(
+          '[data-slot="storyline"] [data-explore="strip"]',
+        );
+        const numbered = [
+          ...opening.querySelectorAll(
+            '[data-slot="storyline-scene"] [data-explore="scene-number"]',
+          ),
+        ].filter((el) => /^\d+$/.test(el.textContent.trim()));
         return {
           overflow: Math.max(
             document.documentElement.scrollWidth - window.innerWidth,
@@ -72723,19 +72994,28 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
             promise.getBoundingClientRect().bottom - 1,
           coverWithin:
             cover.getBoundingClientRect().right <= window.innerWidth + 1,
-          columns: new Set(lefts).size,
-          cards: lefts.length,
+          stripScrolls: Boolean(
+            strip &&
+            ["auto", "scroll"].includes(getComputedStyle(strip).overflowX) &&
+            strip.scrollWidth > strip.clientWidth,
+          ),
+          stripWithin: Boolean(
+            strip &&
+            strip.getBoundingClientRect().right <= window.innerWidth + 1,
+          ),
+          numbered: numbered.length,
           title: ratio(getComputedStyle(h1).color, ground),
           promise: ratio(getComputedStyle(promise).color, ground),
         };
       });
       check(
-        `Story page (phone, ${theme}): fits the screen, the cover under the title, one card column`,
+        `Story page (phone, ${theme}): fits the screen, the cover under the title, the strip scrolls sideways inside itself with the 4 numbered scenes`,
         facts.overflow <= 0 &&
           facts.coverBelow &&
           facts.coverWithin &&
-          facts.cards === 4 &&
-          facts.columns === 1,
+          facts.stripScrolls &&
+          facts.stripWithin &&
+          facts.numbered === 4,
         JSON.stringify(facts),
       );
       check(
@@ -72746,14 +73026,12 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         JSON.stringify({ surface, title: facts.title, promise: facts.promise }),
       );
       await shot(reader, `story-page-phone-${theme}`);
-      // DG-361 phone layout (once, dark): a segmented route chooser, the chosen route as a
-      // vertical line of stops with its detour as a dashed row, a full-width Start or Continue.
+      // DG-361 phone layout (once, dark), on the DG-363 storyline page: the route picker (one
+      // control for 2 or 20 routes) and the chosen route numbered along the strip replace the
+      // segmented chooser and the vertical line of stops; a detour is a dashed row under its
+      // scene; a full-width Start or Continue.
       if (theme === DARK) {
-        const segment = (route) =>
-          opening.locator(
-            `[role="radio"]:has([data-explore="route-segment"][data-route="${route}"])`,
-          );
-        const phoneStops = opening.locator('[data-explore="route-stops"]');
+        const strip = opening.locator('[data-slot="storyline"]');
         const layout = async () =>
           reader.evaluate(() => {
             const shown = (sel) => {
@@ -72762,29 +73040,32 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
             };
             const start = document.querySelector('[data-explore="start"]');
             const column = start?.parentElement?.getBoundingClientRect();
-            const list = document.querySelector('[data-explore="route-stops"]');
+            const list = document.querySelector('[data-slot="storyline"]');
             return {
-              segments: shown('[data-explore="route-segments"]'),
+              picker: shown('[data-explore="route-picker-button"]'),
               radioList: shown('[data-explore="route-chooser"]'),
               wideMap: shown('[data-explore="route-line-map"]'),
-              stops: shown('[data-explore="route-stops"]'),
+              stops: shown('[data-slot="storyline"]'),
               route: list?.dataset.route ?? null,
               names: [
-                ...(list?.querySelectorAll('[data-explore="route-stop"]') ??
-                  []),
-              ].map((b) => b.getAttribute("aria-label")),
-              detours: [
                 ...(list?.querySelectorAll(
-                  '[data-explore="route-stop-detour"]',
+                  '[data-slot="storyline-scene"]:not([data-backup]) [data-explore="scene"]',
                 ) ?? []),
+              ]
+                .map((b) => b.getAttribute("aria-label"))
+                .filter((label) => /^Scene \d+ of \d+:/.test(label ?? "")),
+              detours: [
+                ...(list?.querySelectorAll('[data-explore="detour"]') ?? []),
               ].map((b) => ({
                 connection: b.dataset.connection,
                 dashed: getComputedStyle(b).borderStyle,
-                under: b
-                  .closest("li")
-                  ?.parentElement?.closest("li")
-                  ?.querySelector('[data-explore="route-stop"]')?.dataset.scene,
+                under: b.closest('[data-slot="storyline-scene"]')?.dataset
+                  .scene,
               })),
+              here:
+                list?.querySelector(
+                  '[data-slot="storyline-scene"][data-picked] [data-explore="scene"]',
+                )?.dataset.scene ?? null,
               start: start?.dataset.state ?? null,
               startText: start?.textContent?.trim() ?? "",
               startFull: Boolean(
@@ -72797,21 +73078,21 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
                 document.documentElement.scrollWidth - window.innerWidth,
             };
           });
+        await chooseStoryRoute(reader, "rt-tech");
+        await expect(strip).toHaveAttribute("data-route", "rt-tech");
         const tech = await layout();
-        await segment("rt-exec").click();
-        await expect(phoneStops).toHaveAttribute("data-route", "rt-exec");
+        await chooseStoryRoute(reader, "rt-exec");
+        await expect(strip).toHaveAttribute("data-route", "rt-exec");
         const exec = await layout();
         check(
-          "Story page (phone): a segmented route chooser and the chosen route as a vertical line of stops replace the list and the wide map",
-          tech.segments &&
+          "Story page (phone): the route picker and the chosen route numbered along the strip replace the list and the wide map",
+          tech.picker &&
             !tech.radioList &&
             !tech.wideMap &&
             tech.stops &&
             tech.route === "rt-tech" &&
             tech.names.length === 4 &&
-            /^Technical, stop 2 of 4: Content unavailable/.test(
-              tech.names[1] ?? "",
-            ) &&
+            /^Scene 2 of 4: Content unavailable/.test(tech.names[1] ?? "") &&
             !JSON.stringify(tech.names).includes("The architecture") &&
             exec.route === "rt-exec" &&
             exec.names.length === 2 &&
@@ -72834,10 +73115,17 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
           JSON.stringify({ tech, exec }),
         );
         await shot(reader, "story-page-phone-route");
-        await segment("rt-tech").click();
-        await expect(phoneStops).toHaveAttribute("data-route", "rt-tech");
-        await phoneStops
-          .locator('[data-explore="route-stop"][data-scene="sc-demo"]')
+        await chooseStoryRoute(reader, "rt-tech");
+        await expect(strip).toHaveAttribute("data-route", "rt-tech");
+        const demo = strip.locator(
+          '[data-slot="storyline-scene"][data-scene="sc-demo"] [data-explore="scene"]',
+        );
+        await demo.scrollIntoViewIfNeeded();
+        await demo.click();
+        await opening
+          .locator(
+            '[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="sc-demo"]',
+          )
           .click();
         await expect(position).toBeVisible({ timeout: 30000 });
         const opened = {
@@ -72853,12 +73141,16 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         // Back to the story page in the app (the reading place lives in the tab, not across a
         // reload): the stop reads "where you left off" and Continue runs the full width.
         await reader.locator('[data-explore="storyline"]').click();
-        await expect(phoneStops).toHaveAttribute("data-route", "rt-tech", {
+        await expect(strip).toHaveAttribute("data-route", "rt-tech", {
           timeout: 30000,
         });
         const back = await layout();
-        const here = await phoneStops
-          .locator('[data-explore="route-stop"][data-here]')
+        // DG-363: the strip card of the scene left off says "where you left off" in its name
+        // (DG-361 said it on the stop) and carries a visible badge.
+        const here = await strip
+          .locator(
+            '[data-slot="storyline-scene"][data-scene="sc-demo"] [data-explore="scene"]',
+          )
           .getAttribute("aria-label");
         check(
           "Story page (phone): after reading, the stop says where you left off and Continue runs the full width",
@@ -72866,7 +73158,7 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
             back.start === "continue" &&
             /^Continue Technical/.test(back.startText) &&
             back.startFull &&
-            /^Technical, stop 3 of 4: .*where you left off$/.test(here ?? "") &&
+            /^Scene 3 of 4: .*where you left off$/.test(here ?? "") &&
             back.overflow <= 0,
           JSON.stringify({ back, here }),
         );
@@ -74812,7 +75104,7 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
   // The stage itself draws the slide, not only the title under it.
   await expect(
     presenting.locator(
-      '[data-slot="present-stage"] [data-story-stage]:not([hidden])',
+      '[data-slot="present-stage"] [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
     ),
   ).toContainText("Pricing", { timeout: 30000 });
   const presented = await readsWell(presenter);
@@ -77053,9 +77345,8 @@ async function storyExportButtons(origin, admin, { id, who, configured }) {
       ended(main),
     said(main),
   );
-  await opening
-    .locator('[data-explore="route-choice"][data-route="rt-short"]')
-    .click();
+  // DG-363: the route is chosen in the story page's route picker.
+  await chooseStoryRoute(admin, "rt-short");
   const short = await press(
     opening.locator('[data-explore="download-pdf"][data-route="rt-short"]'),
   );
@@ -77067,10 +77358,15 @@ async function storyExportButtons(origin, admin, { id, who, configured }) {
   );
 
   // The route map's header carries the same button for its route.
-  await opening
-    .locator('[data-explore="route"][data-route="rt-short"]')
-    .first()
-    .click();
+  // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
+  const shortDrawn = await storyStrip(admin);
+  check(
+    `${who}: picking Short tour in the route picker redraws the strip on that route, its numbering and its line (DG-363)`,
+    stripDrawsRoute(shortDrawn, "rt-short", ["s-open", "s-next"]),
+    JSON.stringify(shortDrawn),
+  );
+  // The route's map is opened at its address.
+  await openRouteMapAt(admin, origin, id, "rt-short");
   const routeMap = admin.locator('[data-slot="explore-route-map"]');
   await expect(routeMap).toBeVisible({ timeout: 30000 });
   const fromMap = await press(
@@ -78373,6 +78669,11 @@ function walkSteps(origin) {
     // DG-363: the storyline page in Edit: route search, two route lines, the eye control with
     // Undo, the type ladder and one screen, light and dark, desktop and phone.
     admin(storyPageWalk, starter),
+    // DG-363: the storyline page a reader sees: at most 8 controls besides thumbnails, Start,
+    // the type ladder, light and dark, desktop and phone.
+    admin(storyPageReadingWalk, starter),
+    // The player's scene change: a leave and an enter layer with the authored transition.
+    admin(sceneMotionWalk, starter),
     // DG-365: a new slide filled end to end in Slides: add it from the filmstrip, type into the
     // empty body, change the layout with its remedy, Cmd/Ctrl+Z, light and dark, no Source.
     admin(slideEditorWalk, starter),

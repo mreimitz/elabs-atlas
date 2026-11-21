@@ -388,9 +388,23 @@ test("without present the route shows Explore: the opening, then a deep link's s
       document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
       0,
     );
+    // DG-363: the storyline page offers its routes in the route picker's list, one per route.
+    assert.equal(
+      $('[data-slot="explore-opening"]').getAttribute("data-layout"),
+      "storyline",
+    );
+    await click($('[data-explore="route-picker-button"]'));
+    await until(
+      () => $('[data-explore="route-choice"]'),
+      "the route picker's list",
+    );
     assert.equal(
       document.querySelectorAll('[data-explore="route-choice"]').length,
       1,
+    );
+    assert.equal(
+      document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
+      0,
     );
     assert.ok(
       !document

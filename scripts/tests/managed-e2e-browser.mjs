@@ -77273,23 +77273,37 @@ function walkSteps(origin) {
     admin(itemTagsWalk),
     // DG-325: the Design area's overview and read screens, as administrator, reader and phone.
     // The release designs are seeded with the starter content (DG-323).
+    // Dana is a design owner of Document designs only, never an administrator (who may change
+    // every section): both steps take away the role handoverWalk gave her and give it back.
     step(designReviewWalk, async (w) => {
       await w.ensureStarterContent();
-      return designReviewWalk(origin, {
-        ...(await w.admin()),
-        ...(await chris(w)),
-        owner: await w.page("dana"),
-        ownerName: PEOPLE.dana,
-      });
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        return await designReviewWalk(origin, {
+          ...people,
+          ...(await chris(w)),
+          owner: await w.page("dana"),
+          ownerName: PEOPLE.dana,
+        });
+      } finally {
+        await giveBack();
+      }
     }),
     step(designAreaWalk, async (w) => {
       await w.ensureStarterContent();
-      return designAreaWalk(origin, {
-        ...(await w.admin()),
-        ...(await chris(w)),
-        owner: await w.page("dana"),
-        ownerName: PEOPLE.dana,
-      });
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        return await designAreaWalk(origin, {
+          ...people,
+          ...(await chris(w)),
+          owner: await w.page("dana"),
+          ownerName: PEOPLE.dana,
+        });
+      } finally {
+        await giveBack();
+      }
     }),
     // DG-329: the design and theme choice in Create and Properties.
     step(designPickerWalk, async (w) => {

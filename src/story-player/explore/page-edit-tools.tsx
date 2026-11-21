@@ -410,7 +410,7 @@ export function RouteTools({
 }
 
 /** One detour of the inspected scene: its label changed in place, or the detour removed. */
-function DetourRow({
+export function DetourRow({
   connection,
   label,
   restricted,

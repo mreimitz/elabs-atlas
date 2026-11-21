@@ -17,7 +17,10 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
-import type { Story } from "../../server/managed/story-envelope.mjs";
+import {
+  effectiveStops,
+  type Story,
+} from "../../server/managed/story-envelope.mjs";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import { storyEditorActions } from "../story-editor/store";
 import type { StoryTemplateState } from "../story-editor/template-load";
@@ -26,8 +29,13 @@ import { routeMapModel } from "../story-player/explore/route-map-model";
 import {
   ExploreOpening,
   type ScenePicture,
-  type StoryPageEdit,
 } from "../story-player/explore/opening";
+import type { StorylinePageEdit } from "../story-player/explore/storyline-page";
+import {
+  NOT_A_PROBLEM,
+  type PageCheck,
+  type Visibility,
+} from "../story-player/explore/storyline-model";
 import type {
   ManifestConnection,
   ManifestScene,
@@ -57,7 +65,13 @@ import {
   useStudioChooser,
   type ChooserAsset,
 } from "../story-studio/studio-chooser";
-import { freshId, readStudio, titleOf } from "../story-studio/studio-model";
+import {
+  diagnosticFix,
+  freshId,
+  plainDiagnostic,
+  readStudio,
+  titleOf,
+} from "../story-studio/studio-model";
 import { studioActions, useStudioState } from "../story-studio/studio-store";
 import { studioRefusedToast } from "../story-studio/studio-toast";
 import { managedPath } from "../state/managed-path";
@@ -99,6 +113,10 @@ export const STORY_PAGE_LABELS = {
   addDetour: "Add a detour",
   relabelDetour: "Rename a detour",
   removeDetour: "Remove a detour",
+  visibility: "Change where a scene plays",
+  explanation: "Change what readers are told",
+  duplicate: "Duplicate a scene",
+  addDetail: "Add a detail scene",
 } as const;
 
 const assetHref = (asset: ChooserAsset) => documentHref(asset.id);
@@ -108,6 +126,23 @@ function frontString(data: unknown, key: string): string | null {
   if (!data || typeof data !== "object") return null;
   const value = (data as Record<string, unknown>)[key];
   return typeof value === "string" && value.trim() ? value : null;
+}
+
+/**
+ * The eye control's state for one scene on one route. An optional stop is always in the route's
+ * `stops` too (L-411), so `optional` is read first: on the route and optional is "optional", on
+ * the route only is "stop", anything else is "off".
+ */
+export function sceneVisibility(
+  story: Story | null | undefined,
+  effective: Record<string, readonly string[]>,
+  route: string,
+  key: string,
+): Visibility {
+  if (!(effective[route] ?? []).includes(key)) return "off";
+  const optional =
+    story?.routes.find((candidate) => candidate.id === route)?.optional ?? [];
+  return optional.includes(key) ? "optional" : "stop";
 }
 
 /**
@@ -127,6 +162,8 @@ export function editManifest(
   const sections: ManifestSection[] = [];
   const connections: ManifestConnection[] = [];
   const linked = new Set<string>();
+  // RS-32 motion contract 7: a routed story's retired `hidden` slide is off every route.
+  const effective = effectiveStops(story);
   for (const scene of story?.scenes ?? []) {
     if (!scene.id) continue;
     scenes.push({
@@ -197,7 +234,7 @@ export function editManifest(
               id: route.id,
               title: route.title ?? "",
               default: route.id === story?.defaultRoute,
-              stops: route.stops,
+              stops: effective[route.id] ?? route.stops,
             },
           ]
         : [],
@@ -384,7 +421,51 @@ export function StoryPageEditor({
     [lines, studio],
   );
 
-  const edit = useMemo<StoryPageEdit>(
+  const effective = useMemo(() => effectiveStops(studio.story), [studio]);
+  const routeOf = useCallback(
+    (id: string) => studio.story?.routes.find((route) => route.id === id),
+    [studio],
+  );
+  const newSlide = useCallback(
+    (id: string, title: string) => {
+      const layout = chooserLayouts(contract, text)[0];
+      return {
+        kind: "slide" as const,
+        id,
+        layout: layout?.name ?? "title-content",
+        ...(layout?.titleRegion === null ? {} : { title }),
+        ...(layout?.titleRegion ? { titleSlot: layout.titleRegion } : {}),
+      };
+    },
+    [contract, text],
+  );
+  const checks = useMemo<PageCheck[]>(
+    () =>
+      studio.diagnostics
+        .filter((d) => !NOT_A_PROBLEM.has(d.code))
+        .map((d, i) => {
+          const fix = diagnosticFix(d);
+          return {
+            id: `${d.code}-${d.sceneId ?? d.routeId ?? ""}-${i}`,
+            code: d.code,
+            sentence: plainDiagnostic(studio, d, restricted),
+            sceneId: d.sceneId ?? null,
+            fix: fix
+              ? {
+                  label: fix.label,
+                  run: () =>
+                    void apply(
+                      fix.operations as AnyStoryOperation[],
+                      STORY_PAGE_LABELS.visibility,
+                    ),
+                }
+              : null,
+          };
+        }),
+    [studio, restricted, apply],
+  );
+
+  const edit = useMemo<StorylinePageEdit>(
     () => ({
       description,
       onTitle: (next) => {
@@ -554,6 +635,87 @@ export function StoryPageEditor({
       },
       renameRoute,
       onRenameShown: () => setRenameRoute(null),
+      // DG-363: the storyline page.
+      optionalStops: (route) => new Set(routeOf(route)?.optional ?? []),
+      visibilityOf: (key, route): Visibility =>
+        sceneVisibility(studio.story, effective, route, key),
+      onVisibility: (id, route, state, at) =>
+        void apply(
+          [
+            {
+              op: "setSceneVisibility",
+              id,
+              route,
+              state,
+              ...(at !== undefined && state !== "off" ? { at } : {}),
+            },
+          ],
+          STORY_PAGE_LABELS.visibility,
+        ),
+      explanationOf: (key) =>
+        studio.story?.scenes.find((scene) => scene.id === key)?.explanation ??
+        null,
+      onExplanation: (id, explanation) =>
+        void apply(
+          [{ op: "setSceneExplanation", id, explanation }],
+          STORY_PAGE_LABELS.explanation,
+        ),
+      onEditScene: (id) => {
+        const scene = studio.story?.scenes.find((s) => s.id === id);
+        if (scene?.type !== "slide") {
+          studioActions.select(path, id, "focus");
+          openMap();
+          return;
+        }
+        const index = parsePresentation(text).slides.findIndex(
+          (slide) => slide.attributes.id === id,
+        );
+        studioActions.leaveFor(path, id);
+        storyEditorActions.present(path, {
+          slideId: id,
+          index: Math.max(0, index),
+        });
+        storyEditorActions.setSurface("slides");
+      },
+      onAddDetailScene: (from, label) =>
+        void apply(
+          [
+            {
+              op: "addDetailScene",
+              from,
+              scene: newSlide(freshId(text, "s-"), label),
+              label,
+            },
+          ],
+          STORY_PAGE_LABELS.addDetail,
+        ),
+      onDuplicate: (id, autoAnimate) =>
+        void apply(
+          [
+            {
+              op: "duplicateScene",
+              id,
+              ...(autoAnimate ? { autoAnimate } : {}),
+            },
+          ],
+          STORY_PAGE_LABELS.duplicate,
+        ),
+      onMoves: (moves) =>
+        void apply(
+          moves.map((m) => ({
+            op: "moveStop" as const,
+            route: m.route,
+            stop: m.stop,
+            to: m.to,
+          })),
+          STORY_PAGE_LABELS.moveScene,
+        ),
+      onOperations: (operations, label) =>
+        void apply(
+          followMainLine(text, [...operations] as AnyStoryOperation[]),
+          label,
+        ),
+      checks,
     }),
     [
       description,
@@ -576,12 +738,17 @@ export function StoryPageEditor({
       restricted,
       leftOf,
       chooserInsert,
+      routeOf,
+      effective,
+      newSlide,
+      checks,
     ],
   );
 
   return (
     <>
       <ExploreOpening
+        layout="storyline"
         model={model}
         map={lines}
         picture={picture}

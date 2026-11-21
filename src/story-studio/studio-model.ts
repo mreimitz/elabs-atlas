@@ -879,9 +879,42 @@ export function plainDiagnostic(
         : "A route marks a stop optional that is not one of its stops.";
     case "L-412":
       return "The map holds a position for a stop this story does not have.";
+    // RS-32 motion contract section 7 (DG-363): `hidden` is retired where routes exist; the fix is
+    // the eye control, which runs setSceneVisibility (every route, off) and removes the flag.
+    case "L-413":
+      return `${scene ?? "A slide"} is marked hidden, which a story with routes no longer uses: readers skip it on every route. Use the eye control to take it off every route; that removes the mark.`;
     default:
       return "The story has a problem in its source.";
   }
+}
+
+/**
+ * DG-363: the fix a diagnostic offers in place on the story page, as the operations it runs; null
+ * when the page can only show the scene. L-413 (the retired hidden flag) runs setSceneVisibility
+ * on every route, off, which removes the stops and the flag (RS-32 motion contract section 7).
+ */
+export function diagnosticFix(diagnostic: StoryDiagnostic): {
+  label: string;
+  operations: {
+    op: "setSceneVisibility";
+    id: string;
+    route: "*";
+    state: "off";
+  }[];
+} | null {
+  if (diagnostic.code === "L-413" && diagnostic.sceneId)
+    return {
+      label: "Take it off every route",
+      operations: [
+        {
+          op: "setSceneVisibility",
+          id: diagnostic.sceneId,
+          route: "*",
+          state: "off",
+        },
+      ],
+    };
+  return null;
 }
 
 export function outline(

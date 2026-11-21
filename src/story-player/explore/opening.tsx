@@ -65,6 +65,7 @@ import {
   type RouteMapModel,
 } from "./route-map-model";
 import { SceneFilm } from "./scene-film";
+import { StorylinePage, type StorylinePageEdit } from "./storyline-page";
 import { ScenePreview, TYPE_FACES, type ScenePicture } from "./scene-preview";
 
 export type { ScenePicture } from "./scene-preview";
@@ -475,6 +476,8 @@ export interface ExploreOpeningProps {
   readonly edit?: StoryPageEdit;
   /** Once the scene film (its cards) is on the page, a frame after the opening mounts. */
   onFilmShown?(): void;
+  /** DG-363: the storyline page (route picker, scene panel, storyline strip). Its Edit needs a `StorylinePageEdit`. */
+  readonly layout?: "routes" | "storyline";
 }
 
 const NO_SCENES: ReadonlySet<SceneKey> = new Set();
@@ -611,7 +614,7 @@ function useAfterFirstFrame(): boolean {
   return ready;
 }
 
-export function ExploreOpening({
+function RoutesOpening({
   model,
   map,
   studioHref,
@@ -924,4 +927,23 @@ export function ExploreOpening({
       </div>
     </div>
   );
+}
+
+const isStorylineEdit = (
+  edit: StoryPageEdit | undefined,
+): edit is StorylinePageEdit =>
+  edit !== undefined && "checks" in edit && "onVisibility" in edit;
+
+/**
+ * DG-363: the story page. `layout="storyline"` draws the RS-32 page; the DG-361 routes page stays
+ * the default until every host and its checks have moved (the switch is one prop).
+ */
+export function ExploreOpening({ layout, ...props }: ExploreOpeningProps) {
+  if (layout === "storyline") {
+    const { edit, ...rest } = props;
+    return (
+      <StorylinePage {...rest} {...(isStorylineEdit(edit) ? { edit } : {})} />
+    );
+  }
+  return <RoutesOpening {...props} />;
 }

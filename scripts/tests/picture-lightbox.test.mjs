@@ -565,6 +565,74 @@ test("the lightbox's top bar ends before the feedback lightbulb drawn above ever
   await escape();
 });
 
+test("on a phone, Close stands in the free strip right of the lightbulb, so the bar's title keeps its room; the focus stays on Close", async () => {
+  // Walk `pictureClickWalk` (390 px, full walk 2026-11-20 and 2026-11-21): the header's controls
+  // right of the lightbulb (the inbox bell, wider with an unread count, and the theme switcher)
+  // lie under the modal, yet the bar reserved that whole strip and the title got no room.
+  const lightbulb = window.document.createElement("button");
+  lightbulb.setAttribute("data-feedback-button", "");
+  window.document.body.append(lightbulb);
+  const original = window.HTMLElement.prototype.getBoundingClientRect;
+  const box = (left, top, width, height) => ({
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+  });
+  // A 390 px phone: the bar spans 4..386, the lightbulb stands at 207..239 with 147 px after it.
+  let bulb = box(207, 6, 32, 32);
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this === lightbulb) return bulb;
+    if (this.getAttribute("data-slot") === "figure-lightbox-bar")
+      return box(
+        4,
+        4 + (parseFloat(this.style.translate.split(" ")[1] ?? "") || 0),
+        382,
+        44,
+      );
+    if (
+      this.getAttribute("aria-label") === "Close" &&
+      this.closest('[data-slot="figure-lightbox-bar"]')
+    )
+      return box(0, 0, 44, 44);
+    return original.call(this);
+  };
+  try {
+    const container = await mount(gallery());
+    await click(container.querySelector(`[data-project-picture="${NORTH}"]`));
+    await frames(3);
+    const bar = dialog().querySelector('[data-slot="figure-lightbox-bar"]');
+    const close = [...bar.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Close",
+    );
+    assert.equal(window.document.activeElement, close, "Close has focus");
+    // The rest of the bar still ends one gap before the lightbulb: 386 - 207 + 8.
+    assert.equal(bar.style.paddingInlineEnd, "187px");
+    // Close stands one gap after the lightbulb (239 + 8 - 4 from the bar's left edge), out of
+    // the bar's row, so the row's room before the lightbulb is the title's and the link's.
+    assert.equal(close.style.position, "absolute");
+    assert.equal(close.style.left, "243px");
+    for (let i = 0; i < 4; i += 1) {
+      await frames(1);
+      assert.equal(close.style.left, "243px", `frame ${i}`);
+    }
+    // Where Close does not fit right of the lightbulb, it is back in the bar's row, before it.
+    bulb = box(330, 6, 32, 32);
+    await frames(3);
+    assert.equal(close.style.position, "");
+    assert.equal(bar.style.paddingInlineEnd, "64px");
+    assert.equal(window.document.activeElement, close, "still the same Close");
+    await escape();
+  } finally {
+    window.HTMLElement.prototype.getBoundingClientRect = original;
+    lightbulb.remove();
+  }
+});
+
 test("in a gallery's lightbox the focus starts on Close, and the arrow keys page through it, wrapping at the ends", async () => {
   const container = await mount(gallery());
   await click(container.querySelector(`[data-project-picture="${SOUTH}"]`));

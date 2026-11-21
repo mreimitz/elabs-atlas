@@ -922,12 +922,26 @@ function BarZoomButton({
  * The bar's centre line moves onto the lightbulb's (`shift`, pixels down), so the two read as
  * one row. The copy follows the header every frame while the header settles (a phone re-lays it
  * after the route opens), so the bar follows the copy every frame too; React only hears a change.
+ *
+ * The header's own controls right of the lightbulb (the inbox bell, wider with an unread count,
+ * and the theme switcher) lie under the modal, so the strip beside the lightbulb is free. Where
+ * Close fits there, it stands one gap after the lightbulb (`closeAt`, pixels from the bar's left
+ * edge) and the rest of the bar keeps the room before it: on a 390 px phone the reserved strip
+ * otherwise left the title no room at all.
  */
-function useFeedbackClearance(bar: { current: HTMLElement | null }): {
+function useFeedbackClearance(
+  bar: { current: HTMLElement | null },
+  closeButton: { current: HTMLElement | null },
+): {
   clearance: number;
   shift: number;
+  closeAt: number | null;
 } {
-  const [placement, setPlacement] = useState({ clearance: 0, shift: 0 });
+  const [placement, setPlacement] = useState<{
+    clearance: number;
+    shift: number;
+    closeAt: number | null;
+  }>({ clearance: 0, shift: 0, closeAt: null });
   useLayoutEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -942,6 +956,8 @@ function useFeedbackClearance(bar: { current: HTMLElement | null }): {
         const bottom = own.bottom - applied;
         let clearance = 0;
         let shift = 0;
+        // The end of the rightmost lightbulb in the bar's way.
+        let after: number | null = null;
         for (const button of document.querySelectorAll(
           "[data-feedback-button]",
         )) {
@@ -953,19 +969,31 @@ function useFeedbackClearance(bar: { current: HTMLElement | null }): {
             clearance,
             Math.ceil(own.right - box.left + LIGHTBULB_GAP_PX),
           );
+          after = Math.max(after ?? box.right, box.right);
           shift = Math.round(box.top + box.height / 2 - (top + bottom) / 2);
         }
+        // Close's width does not depend on where it stands, so placing it never changes this.
+        const closeWidth =
+          closeButton.current?.getBoundingClientRect().width ?? 0;
+        const closeAt =
+          after !== null &&
+          closeWidth > 0 &&
+          own.right - after - LIGHTBULB_GAP_PX >= closeWidth
+            ? Math.ceil(after + LIGHTBULB_GAP_PX - own.left)
+            : null;
         setPlacement((current) =>
-          current.clearance === clearance && current.shift === shift
+          current.clearance === clearance &&
+          current.shift === shift &&
+          current.closeAt === closeAt
             ? current
-            : { clearance, shift },
+            : { clearance, shift, closeAt },
         );
       }
       frame = window.requestAnimationFrame(measure);
     };
     measure();
     return () => window.cancelAnimationFrame(frame);
-  }, [bar]);
+  }, [bar, closeButton]);
   return placement;
 }
 const LIGHTBULB_GAP_PX = 8;
@@ -1062,7 +1090,7 @@ export function FigureLightbox({
   );
   const close = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const lightbulb = useFeedbackClearance(bar);
+  const lightbulb = useFeedbackClearance(bar, close);
   // Half the fitted width of every slide's picture: the neighbours stand one gap beside the one
   // in view and the arrows in that gap (owner-approved mock-up).
   const [halves, setHalves] = useState<readonly (number | null)[]>([]);
@@ -1129,7 +1157,7 @@ export function FigureLightbox({
                 }
               : undefined
           }
-          className="mx-auto mt-2 mb-1 flex min-h-11 w-[min(1240px,calc(100%-24px))] items-center gap-1 py-1 ps-2 text-foreground max-sm:mt-1 max-sm:w-[calc(100%-8px)] max-sm:ps-3"
+          className="relative mx-auto mt-2 mb-1 flex min-h-11 w-[min(1240px,calc(100%-24px))] items-center gap-1 py-1 ps-2 text-foreground max-sm:mt-1 max-sm:w-[calc(100%-8px)] max-sm:ps-3"
         >
           <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
             <DialogTitle className="min-w-0 truncate text-body font-semibold text-foreground">
@@ -1190,6 +1218,18 @@ export function FigureLightbox({
               variant="ghost"
               size="icon"
               aria-label={t("close")}
+              // Beside the lightbulb where it fits (`useFeedbackClearance`); the same element
+              // either way, so the focus that starts on it stays.
+              style={
+                lightbulb.closeAt !== null
+                  ? {
+                      position: "absolute",
+                      left: lightbulb.closeAt,
+                      top: "50%",
+                      translate: "0 -50%",
+                    }
+                  : undefined
+              }
               className="text-foreground hover:bg-foreground/12 hover:text-foreground max-sm:size-11 pointer-coarse:size-11 [&_svg]:size-5"
             >
               <X aria-hidden="true" />

@@ -35,3 +35,4 @@
 * [Stories rework: story page, one player, slide editor, object model and motion](RS-32-stories-rework/) - Browse stories rework: story page, one player, slide editor, object model and motion.
 * [Document reader: reading frame, outline rail, living figures and archetypes](RS-33-document-reader/) - Browse document reader: reading frame, outline rail, living figures and archetypes.
 * [User feedback of 20 November: solutions](RS-34-user-feedback-solutions/) - Browse user feedback of 20 november: solutions.
+* [Open-source distribution: releases, editions, identity and deployment](RS-35-open-source-distribution/) - Browse open-source distribution: releases, editions, identity and deployment.

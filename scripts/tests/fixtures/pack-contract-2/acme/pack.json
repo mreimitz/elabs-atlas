@@ -1,0 +1,28 @@
+{
+  "$schema": "../../../../../schema/organization-pack.v1.json",
+  "contract": 1,
+  "id": "acme",
+  "organization": {
+    "name": "Acme Cartography",
+    "shortName": "Acme"
+  },
+  "product": {
+    "name": "Acme Atlas",
+    "wording": {
+      "shell.name": "acme-atlas",
+      "shell.subtitle": "architecture library"
+    }
+  },
+  "theme": {
+    "schemes": {
+      "light": "light",
+      "dark": "dark"
+    },
+    "storagePrefix": "acme-atlas"
+  },
+  "brand": {
+    "logo": "brand/logo.svg",
+    "mark": "brand/mark.svg",
+    "favicon": "brand/favicon.svg"
+  }
+}

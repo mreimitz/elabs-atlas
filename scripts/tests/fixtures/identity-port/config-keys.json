@@ -1,0 +1,142 @@
+{
+  "$comment": "PROPOSAL (RS-35, contract draft D). Keys marked \"existing\" are read by server/managed/config.mjs today and keep their name; keys marked \"new\" do not exist yet.",
+  "shared": [
+    {
+      "key": "ATLAS_IDENTITY_PROVIDER",
+      "state": "new",
+      "values": ["entra", "better-auth", "development"],
+      "default": "entra",
+      "setupField": "Sign-in method"
+    },
+    {
+      "key": "ATLAS_ADMISSION_POLICY",
+      "state": "new",
+      "values": ["directory-groups", "invitation", "domain", "open"],
+      "default": "directory-groups for entra, invitation otherwise",
+      "setupField": "Who may sign in"
+    },
+    {
+      "key": "ATLAS_ADMISSION_DOMAINS",
+      "state": "new",
+      "setupField": "Allowed email domains"
+    },
+    {
+      "key": "ATLAS_IDENTITY_POOL_MAX",
+      "state": "new",
+      "default": 3,
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_PUBLIC_ORIGIN",
+      "state": "existing",
+      "setupField": "Address of this Atlas"
+    },
+    { "key": "ATLAS_SESSION_IDLE_MS", "state": "existing", "setupField": null },
+    {
+      "key": "ATLAS_SESSION_ABSOLUTE_MS",
+      "state": "existing",
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_LOGIN_ATTEMPT_TTL_MS",
+      "state": "existing",
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS",
+      "state": "existing",
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_IDENTITY_NETWORK_TIMEOUT_MS",
+      "state": "existing",
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_API_KEY_PEPPER",
+      "state": "existing",
+      "secret": true,
+      "setupField": null
+    }
+  ],
+  "entra": [
+    {
+      "key": "ATLAS_ENTRA_TENANT_ID",
+      "state": "existing",
+      "setupField": "Directory (tenant) ID"
+    },
+    {
+      "key": "ATLAS_ENTRA_CLIENT_ID",
+      "state": "existing",
+      "setupField": "Application (client) ID"
+    },
+    {
+      "key": "ATLAS_ENTRA_CLIENT_SECRET",
+      "state": "existing",
+      "secret": true,
+      "setupField": "Client secret"
+    },
+    {
+      "key": "ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS",
+      "state": "existing",
+      "setupField": "Groups that may sign in"
+    },
+    {
+      "key": "ATLAS_ENTRA_MEMBERSHIP_MODE",
+      "state": "existing",
+      "setupField": "Count nested groups"
+    },
+    {
+      "key": "ATLAS_ENTRA_DIRECTORY_ACCESS",
+      "state": "existing",
+      "setupField": "Directory access (application or delegated)"
+    },
+    {
+      "key": "ATLAS_ENTRA_PRINCIPAL_SEARCH",
+      "state": "existing",
+      "setupField": "People and group search"
+    },
+    {
+      "key": "ATLAS_ENTRA_READINESS_OBJECT_ID",
+      "state": "existing",
+      "setupField": "Readiness probe account"
+    }
+  ],
+  "better-auth": [
+    {
+      "key": "ATLAS_AUTH_SECRET",
+      "state": "new",
+      "secret": true,
+      "setupField": null
+    },
+    {
+      "key": "ATLAS_AUTH_EMAIL_PASSWORD",
+      "state": "new",
+      "values": ["on", "off"],
+      "default": "on",
+      "setupField": "Email and password sign-in"
+    },
+    {
+      "key": "ATLAS_AUTH_REQUIRE_EMAIL_VERIFICATION",
+      "state": "new",
+      "values": ["on", "off"],
+      "default": "on",
+      "setupField": "Require a verified email address"
+    },
+    {
+      "key": "ATLAS_TENANT_ID",
+      "state": "new",
+      "setupField": null,
+      "note": "A UUID generated once at setup; never changed."
+    }
+  ],
+  "development": [
+    {
+      "key": "ATLAS_DEV_IDENTITY",
+      "state": "existing",
+      "values": ["1"],
+      "setupField": null,
+      "note": "Refused on a production origin."
+    }
+  ]
+}

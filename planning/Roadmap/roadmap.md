@@ -109,10 +109,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-372-reader-frame-and-type](DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `active`
-* [DG-373-reader-masthead-trust-strip](completed/DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `done`
 * [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
 * [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
-* [DG-376-reader-bands-and-dense-blocks](completed/DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `done`
 * [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`
 * [DG-378-reader-end-and-affordances](DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `planned`
 * [DG-379-reader-changed-since-last-visit](DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `planned`
@@ -125,8 +123,25 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-386-story-status-stamp](DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `planned`
 * [DG-387-compare-scenes-full-size](DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `planned`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`
+* [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
+* [DG-390-builder-image-and-the](DG-390-builder-image-and-the/item.md) — Builder image and the atlas command · `planned`
+* [DG-391-release-scripts-channels-and](DG-391-release-scripts-channels-and/item.md) — Release scripts, channels and the upgrade check · `planned`
+* [DG-392-pack-contract-2-and](DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `planned`
+* [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `planned`
+* [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
+* [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `planned`
+* [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `planned`
+* [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `planned`
+* [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
+* [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
+* [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
+* [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `planned`
+* [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `planned`
+* [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `planned`
+* [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
+* [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
@@ -375,6 +390,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
 * [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
+* [DG-373-reader-masthead-trust-strip](completed/DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `done`
+* [DG-376-reader-bands-and-dense-blocks](completed/DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
@@ -444,6 +461,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-32-stories-rework](../Research/RS-32-stories-rework/topic.md) — Stories rework: story page, one player, slide editor, object model and motion · `active`
 * [RS-33-document-reader](../Research/RS-33-document-reader/topic.md) — Document reader: reading frame, outline rail, living figures and archetypes · `active`
 * [RS-34-user-feedback-solutions](../Research/RS-34-user-feedback-solutions/topic.md) — User feedback of 20 November: solutions · `active`
+* [RS-35-open-source-distribution](../Research/RS-35-open-source-distribution/topic.md) — Open-source distribution: releases, editions, identity and deployment · `active`
 
 ## Documentation
 

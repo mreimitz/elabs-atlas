@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "PROPOSAL (RS-35, contract draft C). No Atlas release reads this schema yet.",
+  "title": "Atlas edition declaration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["edition", "version", "atlas", "pack", "image"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "$comment": { "type": "string" },
+    "edition": {
+      "description": "The edition's ID; equals the pack ID.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "version": {
+      "description": "The edition's own semantic version.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "atlas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "builder", "runtime"],
+      "properties": {
+        "version": {
+          "description": "The exact Atlas release the edition builds from.",
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+        },
+        "builder": {
+          "description": "The builder image, pinned by digest.",
+          "type": "string",
+          "pattern": "^[a-z0-9./:-]+@sha256:[0-9a-f]{64}$"
+        },
+        "runtime": {
+          "description": "The runtime base image, pinned by digest.",
+          "type": "string",
+          "pattern": "^[a-z0-9./:-]+@sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "pack": {
+      "description": "Path of the pack folder.",
+      "type": "string",
+      "pattern": "^pack/[a-z][a-z0-9-]{0,31}$"
+    },
+    "image": {
+      "description": "The edition image's name without tag.",
+      "type": "string",
+      "pattern": "^[a-z0-9./-]+$"
+    },
+    "targets": {
+      "description": "The deploy folders that exist under deploy/.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }
+    }
+  }
+}

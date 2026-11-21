@@ -1,0 +1,14 @@
+{
+  "$schema": "./atlas.edition.schema.json",
+  "$comment": "PROPOSAL (RS-35, contract draft C). Example for the fictional acme edition. The builder digest is a placeholder: no builder image is published yet.",
+  "edition": "acme",
+  "version": "2.3.0",
+  "atlas": {
+    "version": "1.4.2",
+    "builder": "registry.example/atlas/atlas-builder:1.4.2@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "runtime": "node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c"
+  },
+  "pack": "pack/acme",
+  "image": "registry.example/acme/acme-atlas",
+  "targets": ["compose"]
+}

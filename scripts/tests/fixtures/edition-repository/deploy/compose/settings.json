@@ -1,0 +1,6 @@
+{
+  "$comment": "PROPOSAL (RS-35, contract draft C). Names and addresses for this target. No secrets.",
+  "target": "compose",
+  "host": "atlas.example",
+  "project": "acme-atlas"
+}

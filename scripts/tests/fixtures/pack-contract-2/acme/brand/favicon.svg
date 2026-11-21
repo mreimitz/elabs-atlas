@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Fictional mark of the "acme" reference pack (RS-35 fixture): a compass needle in a ring. -->
+  <circle cx="32" cy="32" r="25" stroke="var(--brand-mark-ring, currentColor)" stroke-width="2.4"/>
+  <path d="M32 12 L39 32 L32 52 L25 32 Z" fill="var(--brand-mark-tail, var(--primary, currentColor))" fill-opacity="0.3" stroke="var(--brand-mark-tail, var(--primary, currentColor))" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="2.4" fill="var(--brand-mark-ring, currentColor)"/>
+</svg>

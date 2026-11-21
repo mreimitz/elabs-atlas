@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "PROPOSAL (RS-35, contract draft A). No Atlas release writes this manifest yet.",
+  "title": "Atlas release manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "build",
+    "commit",
+    "channel",
+    "schema",
+    "packContract",
+    "runtimeBase",
+    "migration",
+    "contractChanges",
+    "images"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "$comment": { "type": "string" },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "build": {
+      "description": "The date name.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]{6}\\.[0-9]{6}$"
+    },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "channel": { "enum": ["edge", "rc", "stable"] },
+    "schema": {
+      "description": "The database schema version the code supports.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "packContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oldest", "current"],
+      "properties": {
+        "oldest": { "type": "integer", "minimum": 1 },
+        "current": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "runtimeBase": { "type": "string", "pattern": "@sha256:[0-9a-f]{64}$" },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "previousReleaseRuns"],
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "previousReleaseRuns": { "type": "boolean" }
+      }
+    },
+    "contractChanges": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pack", "api", "mcp", "environment"],
+      "properties": {
+        "pack": { "type": "string" },
+        "api": { "type": "string" },
+        "mcp": { "type": "string" },
+        "environment": { "type": "string" }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atlas", "atlas-ops", "atlas-render", "atlas-builder"],
+      "patternProperties": {
+        "^atlas(-ops|-render|-builder)?$": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

@@ -93,8 +93,25 @@
 * [Story status stamp: Draft on exports of an unpublished version](DG-386-story-status-stamp/) - Browse story status stamp: draft on exports of an unpublished version.
 * [Compare versions: scenes at full size](DG-387-compare-scenes-full-size/) - Browse compare versions: scenes at full size.
 * [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
+* [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
+* [Builder image and the atlas command](DG-390-builder-image-and-the/) - Browse builder image and the atlas command.
+* [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
+* [Pack contract 2 and the pack test kit](DG-392-pack-contract-2-and/) - Browse pack contract 2 and the pack test kit.
+* [Edition repository template](DG-393-edition-repository-template/) - Browse edition repository template.
+* [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first-edition edition from a fork to an edition repository.
+* [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
+* [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
+* [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
+* [Team sign-in: invite anyone by email](DG-398-team-sign-in-invite/) - Browse team sign-in: invite anyone by email.
+* [Enterprise single sign-on over OIDC or SAML](DG-399-enterprise-single-sign-on/) - Browse enterprise single sign-on over oidc or saml.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
+* [SCIM provisioning](DG-400-scim-provisioning/) - Browse scim provisioning.
+* [Setup wizard on an empty database](DG-401-setup-wizard-on-an/) - Browse setup wizard on an empty database.
+* [Deploy kit with the compose and Azure targets](DG-402-deploy-kit-with-the/) - Browse deploy kit with the compose and azure targets.
+* [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
+* [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
+* [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.

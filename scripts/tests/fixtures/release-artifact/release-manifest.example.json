@@ -1,0 +1,24 @@
+{
+  "$schema": "./release-manifest.schema.json",
+  "$comment": "PROPOSAL (RS-35, contract draft A). Invented example: no such release exists and the image digests are placeholders.",
+  "version": "1.4.2",
+  "build": "1.270312.091500",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "channel": "stable",
+  "schema": 101,
+  "packContract": { "oldest": 1, "current": 2 },
+  "runtimeBase": "node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c",
+  "migration": { "added": [100, 101], "previousReleaseRuns": true },
+  "contractChanges": {
+    "pack": "none",
+    "api": "none",
+    "mcp": "none",
+    "environment": "none"
+  },
+  "images": {
+    "atlas": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "atlas-ops": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "atlas-render": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "atlas-builder": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+  }
+}

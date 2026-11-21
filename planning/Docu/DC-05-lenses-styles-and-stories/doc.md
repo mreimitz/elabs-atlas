@@ -317,7 +317,7 @@ Completed 2026-11-20. Roadmap item: [DG-328](/Roadmap/completed/DG-328-document-
 
 **Planned vs delivered:** DG-323 was retired into this item (owner 2026-11-19); DG-178's live-edit page design editing is delivered under review instead of live (owner decision H2).
 
-**Known gaps:** The owner approved the look of the result on 2026-11-21 (AskUserQuestion, "Yes, I approve the look"); the owner's confirmation of the corporate theme 1.0.0 values and DG-323 parity shots stays with DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
+**Known gaps:** The owner approved the look of the result on 2026-11-21 (AskUserQuestion, "Yes, I approve the look"); on 2026-11-21 the owner also accepted the DG-323 machine parity result (0 differing pixels in 11 pairs) without new pictures (AskUserQuestion, "Trust the machine result"); the owner's confirmation of the corporate theme 1.0.0 colour values stays with DG-123 (pilot acceptance).; Follow-ups: line-level review diffs (DG-362); MCP design tools and document_validate wording (DG-335); inherited artwork not listed in a theme draft; Design overview cards draw the pack lockup, not a design's logo override; contents page control in a draft.
 
 **Where the code lives:**
 

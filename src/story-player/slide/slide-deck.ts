@@ -41,6 +41,13 @@ export interface DeckSlide {
 export interface DeckOptions extends SlideBeatOptions {
   omitInternal?: boolean;
   omitDraft?: boolean;
+  /**
+   * DG-367 (RS-32 motion contract section 7, L-413): keep `hidden=true` slides, uncounted. In a
+   * story with routes the flag is retired: the slide is off every route but is a backup scene a
+   * connection or a detail link enters, so the story player's loader must find it. The routed
+   * slides keep the numbers they have without it.
+   */
+  keepHidden?: boolean;
 }
 
 interface PresentationTree {
@@ -88,10 +95,11 @@ export function deckSlides(
   let counted = 0;
   slides.forEach((slide, index) => {
     if (!slide || slide.type !== "slide") return;
-    if (flag(slide, "hidden")) return;
+    const hidden = flag(slide, "hidden");
+    if (hidden && !options.keepHidden) return;
     if (options.omitInternal && flag(slide, "internal")) return;
     if (options.omitDraft && flag(slide, "draft")) return;
-    const uncounted = flag(slide, "uncounted");
+    const uncounted = hidden || flag(slide, "uncounted");
     if (!uncounted) counted++;
     const named = typeof slide.transition === "string" ? slide.transition : "";
     out.push({

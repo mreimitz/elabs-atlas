@@ -64,6 +64,8 @@ export interface StorySessionOptions {
   readonly writeHash?: (hash: string) => void;
   /** The adapter-failure log: the scene key only, never notes or addresses. */
   readonly onAdapterError?: (key: string) => void;
+  /** DG-367: the page draws for capture or print, so no scene change plays a transition. */
+  readonly renderMode?: boolean;
 }
 
 export interface StorySnapshot {
@@ -181,6 +183,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
   const stage = createPlayerStage(options.stage, {
     manifest: () => manifest,
     adapterOf: (key) => runtime.adapterOf(key),
+    ...(options.renderMode ? { renderMode: true } : {}),
   });
 
   const runtime = createSceneRuntime({

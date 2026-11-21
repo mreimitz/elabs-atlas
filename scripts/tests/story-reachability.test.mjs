@@ -125,3 +125,83 @@ test("no story or no routes gives no rows", () => {
   assert.deepEqual(unreachableStops(null), []);
   assert.deepEqual(unreachableStops({ scenes: [], routes: [] }), []);
 });
+
+// DG-367 (RS-32 motion contract section 7, L-413): readiness, the manifest and the player read
+// the same route. A slide a retired `hidden=true` keeps off every route is on none here either.
+test("routeStops leaves out a slide the retired hidden flag keeps off every route, as effectiveStops does", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { effectiveStops } =
+    await import("../../server/managed/story-envelope.mjs");
+  const { parsePresentation } =
+    await import("../../server/managed/story-source.mjs");
+  const fixture = new URL(
+    "../../tests/fixtures/stories-rework/motion/",
+    import.meta.url,
+  );
+  const text = readFileSync(new URL("hidden-retired.md", fixture), "utf8");
+  const expected = JSON.parse(
+    readFileSync(new URL("hidden-retired.expected.json", fixture), "utf8"),
+  ).routed.effectiveStops;
+  const { story } = compileStory(text, parsePresentation(text).slides);
+  assert.deepEqual(effectiveStops(story), expected);
+  const read = Object.fromEntries(
+    routeStops(story).map(({ route, stops }) => [
+      route,
+      stops.flatMap((stop) => stop.keys),
+    ]),
+  );
+  assert.deepEqual(read, expected);
+  // Positions stay the authored ones: the stop after the retired slide keeps its place.
+  const tech = routeStops(story).find(({ route }) => route === "rt-tech");
+  const authored = story.routes.find(({ id }) => id === "rt-tech").stops;
+  for (const { position, stop } of tech.stops)
+    assert.equal(authored[position - 1], stop);
+  assert.deepEqual(
+    unreachableStops(story).flatMap(({ unreachable }) => unreachable),
+    [],
+  );
+});
+
+// DG-367: the rule lives twice, because the envelope may import only its siblings (a browser
+// bundle) and this module only shared spec files: story-envelope.mjs `effectiveStops` and
+// `routeStops` here. They must agree on every rework fixture that compiles.
+test("routeStops and effectiveStops agree on every rework fixture that compiles", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { effectiveStops } =
+    await import("../../server/managed/story-envelope.mjs");
+  const { parsePresentation } =
+    await import("../../server/managed/story-source.mjs");
+  const root = new URL("../../tests/fixtures/stories-rework/", import.meta.url);
+  let compiled = 0;
+  let retired = 0;
+  for (const folder of ["", "motion/", "operations/", "identity/"]) {
+    const dir = new URL(folder, root);
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+      if (name === "README.md") continue;
+      const text = readFileSync(new URL(name, dir), "utf8");
+      let story = null;
+      try {
+        story = compileStory(text, parsePresentation(text).slides).story;
+      } catch {
+        story = null;
+      }
+      if (!story) continue;
+      compiled++;
+      const expected = effectiveStops(story);
+      const read = Object.fromEntries(
+        routeStops(story).map(({ route, stops }) => [
+          route,
+          stops.map(({ stop }) => stop),
+        ]),
+      );
+      assert.deepEqual(read, expected, folder + name);
+      for (const route of story.routes)
+        if (expected[route.id]?.length !== route.stops.length) retired++;
+    }
+  }
+  assert.ok(compiled >= 10, "the fixtures compile: " + compiled);
+  assert.ok(
+    retired > 0,
+    "at least one fixture leaves a retired hidden slide out",
+  );
+});

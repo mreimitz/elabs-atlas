@@ -204,6 +204,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/story-reachability.mjs",
   // DG-366: the element pairing server/managed/story-compile.mjs (L-010) shares with the stage.
   "src/spec/story-pairing.mjs",
+  // DG-367: the stage's transition names server/managed/story-resolution.mjs sends.
+  "src/spec/story-stage.mjs",
   // DG-321: the version grammar server/managed/story-template.mjs shares with src/spec.
   "src/spec/semver.mjs",
   // DG-320: the base theme's token table and extension defaults (theme validation): the
@@ -888,6 +890,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/story-reachability.mjs",
   // DG-366: the element pairing rules (imports nothing).
   "src/spec/story-pairing.mjs",
+  // DG-367: the stage settings, whose transition names the story resolution sends (imports
+  // nothing).
+  "src/spec/story-stage.mjs",
   // DG-321: the version grammar (imports nothing).
   "src/spec/semver.mjs",
   // DG-320: pure data the theme schema reads (base-theme-data.mjs is staged as the active
@@ -1166,6 +1171,8 @@ export function opsImportAllowed(file) {
       "src/spec/theme-css.mjs",
       // DG-366: the element pairing the story compiler (L-010) reaches.
       "src/spec/story-pairing.mjs",
+      // DG-367: the stage's transition names the story resolution reaches.
+      "src/spec/story-stage.mjs",
     ].includes(file)
   );
 }

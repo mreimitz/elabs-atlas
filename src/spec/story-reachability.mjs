@@ -27,7 +27,10 @@
  *   stop's 1-based place in the route as authored, `kind` `"scene" | "instance" | "section" |
  *   null` and `keys` the scene and instance ids the stop opens, in order (an owned section
  *   flattened into its continuation, nested owned sections included, details excluded, as the
- *   resolver flattens a route).
+ *   resolver flattens a route). A slide whose retired `hidden=true` keeps it off every route
+ *   (RS-32 motion contract section 7, L-413) is left out, as the manifest's routes leave it out
+ *   (server/managed/story-envelope.mjs `effectiveStops`): it is a backup scene, reached through a
+ *   connection only. A slides-only story's route already leaves its hidden slides out.
  * - `unreachableStops(story)` per route in the same order: `{ route, title, default,
  *   unreachable: [{ position, stop, cause, fix }] }`. Empty `unreachable` when every stop can
  *   be reached. A story without routes gives `[]`.
@@ -85,18 +88,36 @@ function kindOf(index, id) {
   return section.kind === "linked" ? "instance" : "section";
 }
 
+/**
+ * The slides a retired `hidden=true` keeps off every route: the same rule as
+ * `effectiveStops` (server/managed/story-envelope.mjs), which this pure module cannot import.
+ */
+function retiredHidden(story) {
+  const routed = story?.envelope === true && (story?.routes ?? []).length > 0;
+  return new Set(
+    routed
+      ? (story.scenes ?? [])
+          .filter((scene) => scene?.type === "slide" && scene.hidden)
+          .map((scene) => scene.id)
+      : [],
+  );
+}
+
 export function routeStops(story) {
   const index = indexOf(story);
+  const off = retiredHidden(story);
   return orderedRoutes(story).map(({ route, isDefault }) => ({
     route: route.id,
     title: typeof route.title === "string" ? route.title : "",
     default: isDefault,
-    stops: (route.stops ?? []).map((stop, at) => ({
-      position: at + 1,
-      stop: typeof stop === "string" ? stop : String(stop ?? ""),
-      kind: isId(stop) ? kindOf(index, stop) : null,
-      keys: isId(stop) ? keysOf(index, stop) : [],
-    })),
+    stops: (route.stops ?? [])
+      .map((stop, at) => ({
+        position: at + 1,
+        stop: typeof stop === "string" ? stop : String(stop ?? ""),
+        kind: isId(stop) ? kindOf(index, stop) : null,
+        keys: isId(stop) ? keysOf(index, stop) : [],
+      }))
+      .filter(({ stop }) => !off.has(stop)),
   }));
 }
 

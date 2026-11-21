@@ -21,12 +21,16 @@ import {
   approvedTemplateVersion,
   defaultTemplateName,
   resolveTemplate,
+  templateOf,
 } from "./story-templates.mjs";
 import {
   compileStory,
+  effectiveStops,
   STORY_COMPLETION_EXIT,
   STORY_ID,
 } from "./story-envelope.mjs";
+import { MOTION_DEFAULTS } from "./story-compile.mjs";
+import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
 
 /**
  * DG-288 (RS-26 studies 3 and 6): the story resolver and the session manifest.
@@ -77,6 +81,16 @@ import {
  * scene's `fragment` are clamped. Keys are never clamped (two keys must not collide): an id
  * the compiler refuses (STORY_ID, at most 64 characters, no `/`) is not followed here either,
  * so a key is at most four ids deep and well inside the schema's 400.
+ *
+ * Motion (DG-367, RS-32 motion contract sections 2 and 7): the manifest carries every input of
+ * the transition order the player resolves (`src/story-player/stage/transition-resolve.ts`):
+ * a connection's `transition` (from its `transition:`), a scene's `transition` (a slide header's
+ * `transition=`, a native scene's `transition:`) and a slide's `autoAnimate` (`auto-animate=true`),
+ * the root story's `defaults.transition`, and the design's `stage.transition` and `motion` block
+ * (`storyDesign`, sent by the service when the reader may read the design). Only the four
+ * transition names (`STAGE_TRANSITIONS`) are sent; any other value is the compiler's L-007 and
+ * is left out, so the next place decides. A route's stops are `effectiveStops`: in a story with
+ * routes a slide whose retired `hidden=true` keeps it off every route (L-413) is on none.
  *
  * Exit compatibility (study 3, S22): an exit a linked instance maps that its source section no
  * longer declares is diagnostic L-316 and the mapping is dropped; a connection of the source
@@ -200,18 +214,114 @@ export function compileStorySource(text) {
   const { story, diagnostics } = compileStory(text, parsed.slides);
   const notes = new Map();
   const names = new Map();
+  const motion = new Map();
   for (const slide of parsed.slides) {
     const id = slide.attributes?.id;
     if (id && slide.notes?.text) notes.set(id, slide.notes.text);
     if (id) names.set(id, slideShownName(slide));
+    if (id) {
+      const header = slideHeader(slide);
+      const own = transitionName(header.transition);
+      const said = {
+        ...(own ? { transition: own } : {}),
+        ...(header["auto-animate"] === "true" ? { autoAnimate: true } : {}),
+      };
+      if (Object.keys(said).length) motion.set(id, said);
+    }
   }
-  const title = parsed.frontMatter?.data?.title;
+  const front = parsed.frontMatter?.data;
+  const title = front?.title;
+  const defaults = transitionName(front?.defaults?.transition);
   return {
     title: typeof title === "string" ? title : "",
     story,
     diagnostics,
     notes,
     names,
+    motion,
+    ...(defaults ? { defaults: { transition: defaults } } : {}),
+  };
+}
+
+/**
+ * DG-367: what the manifest sends of a slide's header motion (`said`, `compileStorySource`'s
+ * `motion` entry): its `autoAnimate`, and its `transition` only when the design lists it
+ * (`listed`, the design's `motion.transitions`); else the slide names none.
+ */
+function slideMotion(said, listed) {
+  if (!said) return {};
+  const { transition, ...rest } = said;
+  return {
+    ...(transition && listed.has(transition) ? { transition } : {}),
+    ...rest,
+  };
+}
+
+/** A slide header's attributes as `{ key: value }` (the parser's `{#id key=value}`). */
+function slideHeader(slide) {
+  const out = Object.create(null);
+  for (const attribute of slide.attributes?.attributes ?? [])
+    if (
+      typeof attribute?.key === "string" &&
+      typeof attribute.value === "string" &&
+      !Object.hasOwn(out, attribute.key)
+    )
+      out[attribute.key] = attribute.value;
+  return out;
+}
+
+/** One of the four transition names, else null (another value is the compiler's L-007). */
+export const transitionName = (value) =>
+  typeof value === "string" && STAGE_TRANSITIONS.includes(value) ? value : null;
+
+const NAME = /^[a-z][a-z0-9-]{0,63}$/;
+const MOTION_NAMES_MAX = 64;
+const SPEED_RANGE = [100, 1200];
+
+/**
+ * DG-367: what the player reads of a Story design (`template` the parsed design manifest, the
+ * `story-template` schema's shape), or null without one: `stage.transition` (fade when the
+ * design sets none, as `storyStage` reads it) and the `motion` block with the section 1 defaults
+ * for the keys the design leaves out (`exits`, `speeds`, `easings`; `meaning` empty). Names
+ * only, never a curve or keyframe (owner decision 2026-11-21: the design's named presets).
+ */
+export function storyDesign(template) {
+  if (!template || typeof template !== "object") return null;
+  const motion =
+    template.motion && typeof template.motion === "object"
+      ? template.motion
+      : {};
+  const names = (value, fallback = []) =>
+    (Array.isArray(value) ? value : fallback)
+      .filter((name) => typeof name === "string" && NAME.test(name))
+      .filter((name, index, all) => all.indexOf(name) === index)
+      .slice(0, MOTION_NAMES_MAX);
+  const speeds = { ...MOTION_DEFAULTS.speeds };
+  if (motion.speeds && typeof motion.speeds === "object")
+    for (const key of Object.keys(speeds)) {
+      const ms = motion.speeds[key];
+      if (Number.isInteger(ms) && ms >= SPEED_RANGE[0] && ms <= SPEED_RANGE[1])
+        speeds[key] = ms;
+    }
+  const easings = names(motion.easings, MOTION_DEFAULTS.easings).filter(
+    (name) => MOTION_DEFAULTS.easings.includes(name),
+  );
+  const meaning = {};
+  if (motion.meaning && typeof motion.meaning === "object")
+    for (const key of ["continue", "explore", "goto"]) {
+      const name = transitionName(motion.meaning[key]);
+      if (name) meaning[key] = name;
+    }
+  return {
+    stage: { transition: storyStage(template).transition },
+    motion: {
+      transitions: names(motion.transitions),
+      animations: names(motion.animations),
+      exits: names(motion.exits, MOTION_DEFAULTS.exits),
+      speeds,
+      easings: easings.length ? easings : [...MOTION_DEFAULTS.easings],
+      meaning,
+    },
   };
 }
 
@@ -236,8 +346,10 @@ export const isPlaceholder = (entry) => entry.status !== READABLE_STATUS;
  * for the reader: null (`restricted`) or `{ status: "published" | "draft" | "withdrawn",
  * target: { documentId, revisionId, publicationId }, text, pins }` (`text` and `pins` only
  * needed for a story). `compile(text, revisionId)` reads a source (default
- * `compileStorySource`). Returns `{ title, scenes, sections, routes, connections,
- * diagnostics, usage }`; `usage` counts embeds, bytes and lookups (never part of a response).
+ * `compileStorySource`). `design` the story's parsed design manifest, or null (DG-367: the
+ * manifest's `design`, `storyDesign`). Returns `{ title, scenes, sections, routes, connections,
+ * diagnostics, usage }`, plus `defaults` (the root's `defaults.transition`) and `design` when
+ * set; `usage` counts embeds, bytes and lookups (never part of a response).
  * Throws StoreError `invalid-content` when the root's envelope cannot be read.
  *
  * DG-295 check mode: an optional `observe` hears what the readiness report needs and the
@@ -254,6 +366,7 @@ export async function resolveStory({
   budgets,
   compile = compileStorySource,
   observe,
+  design = null,
 }) {
   const limits = budgetsOf(budgets);
   const usage = {
@@ -274,6 +387,11 @@ export async function resolveStory({
   };
   const charged = new Set();
   const sectionsCharged = new Set();
+  // DG-367: the design as the manifest sends it, and the transitions a slide may name. A slide
+  // header naming one the design does not list (or any, without a readable design) sends none,
+  // as the player's deck draws it (src/story-player/slide/slide-deck.ts `templateTransitions`).
+  const shown = storyDesign(design);
+  const listed = new Set(shown?.motion.transitions ?? []);
   const top = compileOnce(root.revisionId, root.text);
   if (!top.story)
     throw new StoreError("invalid-content", {
@@ -355,6 +473,14 @@ export async function resolveStory({
         ? unfinishedOfRoot.get(scene.id)?.map(unfinishedArea)
         : undefined;
     const beats = positions(scene);
+    // DG-367: the scene's own transition and a slide's auto-animate (the transition order's
+    // place 2); a native scene's comes from its envelope entry, a slide's from its header.
+    const motion =
+      scene.type === "slide"
+        ? slideMotion(ctx.src.motion?.get(scene.id), listed)
+        : transitionName(scene.transition)
+          ? { transition: scene.transition }
+          : {};
     const beatIds =
       scene.type !== "slide" &&
       scene.beats.length > 0 &&
@@ -375,6 +501,7 @@ export async function resolveStory({
       ...(unfinished?.length ? { unfinished: unfinished.join(" ") } : {}),
       ...(scene.fallback ? { fallback: scene.fallback } : {}),
       ...(scene.provisional ? { provisional: true } : {}),
+      ...motion,
       ...extra,
     };
   };
@@ -625,6 +752,7 @@ export async function resolveStory({
     meaning: c.meaning,
     label: clamp(c.label ?? "", MANIFEST_LIMITS.title),
     via,
+    ...(transitionName(c.transition) ? { transition: c.transition } : {}),
   });
 
   const rootCtx = {
@@ -652,16 +780,20 @@ export async function resolveStory({
     if (from && to) connections.push(connection(c.id, from, to, c));
   }
   const routes = [];
+  // RS-32 motion contract section 7: a slide a retired `hidden=true` keeps off every route.
+  const stops = effectiveStops(story);
   for (const route of story.routes) {
     if (!validId(route.id)) continue;
     routes.push({
       id: route.id,
       title: clamp(route.title ?? "", MANIFEST_LIMITS.title),
       default: route.id === story.defaultRoute,
-      stops: await members(rootCtx, route.stops, null),
+      stops: await members(rootCtx, stops[route.id] ?? route.stops, null),
     });
   }
   return {
+    ...(top.defaults ? { defaults: top.defaults } : {}),
+    ...(shown ? { design: shown } : {}),
     title: clamp(top.title, MANIFEST_LIMITS.title),
     scenes: [...scenes.values()].filter(Boolean),
     sections: [...sections.values()].filter(Boolean),
@@ -830,6 +962,13 @@ export function createStoryResolution(config) {
           publicationView || current?.target.revisionId === got.r.id
             ? "publication"
             : "draft";
+        // DG-367: the design is read first, so the manifest carries its motion.
+        const { template, design } = await storyTemplate(tx, c, actor, state, {
+          view,
+          documentId,
+          text: got.r.yaml,
+          publicationId: got.p?.id ?? null,
+        });
         const resolved = await resolveStory({
           root: {
             documentId,
@@ -843,12 +982,7 @@ export function createStoryResolution(config) {
           lookup: probe.lookup(view),
           budgets: config.budgets,
           observe,
-        });
-        const template = await storyTemplate(tx, c, actor, state, {
-          view,
-          documentId,
-          text: got.r.yaml,
-          publicationId: got.p?.id ?? null,
+          design,
         });
         const waitingScreen = await resolveWaitingScreen(tx, c, actor, state, {
           text: got.r.yaml,
@@ -861,6 +995,8 @@ export function createStoryResolution(config) {
           ...(got.p ? { publicationId: got.p.id } : {}),
           ...(template ? { template } : {}),
           ...(waitingScreen ? { waitingScreen } : {}),
+          ...(resolved.defaults ? { defaults: resolved.defaults } : {}),
+          ...(resolved.design ? { design: resolved.design } : {}),
           resolvedAt: new Date(state.now).toISOString(),
           scenes: resolved.scenes,
           sections: resolved.sections,
@@ -939,6 +1075,36 @@ export function createStoryResolution(config) {
 }
 
 /**
+ * DG-367: the as-approved view's design, from the template publication story publication
+ * `recorded` (`tx.presentationTemplates.storyTemplate`) recorded at approval: `{ template,
+ * design }`, both from exactly that publication or both null. Null when the reader may not read
+ * it (`readable`, `publication.read`), when its document is gone (trashed: no live publication
+ * row) or when its text is no valid design, so the player never fades while slides draw with a
+ * design the manifest does not carry. One publication row and one cached parse, never a scan of
+ * every template publication.
+ */
+export async function recordedTemplate(tx, recorded, readable) {
+  const none = { template: null, design: null };
+  if (!(await readable({ publicationId: recorded.publicationId }))) return none;
+  const row = await tx.presentationTemplates.templatePublication(
+    recorded.publicationId,
+  );
+  const design = row
+    ? ((await templateOf(tx, row.revisionId))?.manifest ?? null)
+    : null;
+  if (!design) return none;
+  return {
+    template: {
+      name: recorded.name,
+      version: recorded.version,
+      publicationId: recorded.publicationId,
+      pinned: recorded.pinned,
+    },
+    design,
+  };
+}
+
+/**
  * DG-228 D3: the brand template publication a story view compiles against, for the manifest's
  * optional `template` (`{ name, version, publicationId, pinned }`), or null when the text names
  * no template or the reader may read none. `publication-approved` is the publication the
@@ -947,7 +1113,9 @@ export function createStoryResolution(config) {
  * (never another version). A publication approved before schema 79 has no record and resolves
  * as the live view does: the pinned `template-version`, else the highest version the reader may
  * read (`publication.read`) with the major the story's current publication recorded (DG-321 D2),
- * else the highest.
+ * else the highest. Returns `{ template, design }`: `template` that pointer and `design` the
+ * parsed manifest of exactly that publication (DG-367: the manifest's motion), both set or both
+ * null (`recordedTemplate`: a recorded design whose document is trashed gives neither).
  */
 async function storyTemplate(
   tx,
@@ -962,31 +1130,27 @@ async function storyTemplate(
     ...named,
     name: named.name ?? (await defaultTemplateName(tx, c.settings.tenantId)),
   };
-  if (!front.name) return null;
+  const none = { template: null, design: null };
+  if (!front.name) return none;
   const readable = publicationReader(c, tx, actor, state);
   if (view === "publication-approved" && publicationId) {
     const recorded =
       await tx.presentationTemplates.storyTemplate(publicationId);
-    if (recorded)
-      return (await readable({ publicationId: recorded.publicationId }))
-        ? {
-            name: recorded.name,
-            version: recorded.version,
-            publicationId: recorded.publicationId,
-            pinned: recorded.pinned,
-          }
-        : null;
+    if (recorded) return recordedTemplate(tx, recorded, readable);
   }
   // DG-321 D2: the live and revision views follow the major the story's current publication
   // recorded at approval (same-major follow); a never approved story follows the highest.
   const approved = await approvedTemplateVersion(tx, documentId);
   const found = await resolveTemplate(tx, { ...front, approved, readable });
-  if (!found || found.documentId === documentId) return null;
+  if (!found || found.documentId === documentId) return none;
   return {
-    name: found.name,
-    version: found.version,
-    publicationId: found.publicationId,
-    pinned: front.version !== null,
+    template: {
+      name: found.name,
+      version: found.version,
+      publicationId: found.publicationId,
+      pinned: front.version !== null,
+    },
+    design: found.manifest ?? null,
   };
 }
 

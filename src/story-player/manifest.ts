@@ -26,6 +26,12 @@ export type SceneKey = string;
 export type ConnectionMeaning = "continue" | "explore" | "goto";
 
 /**
+ * DG-367: a transition a connection, a scene or the story may name (RS-32 motion contract
+ * section 4). The producer sends only these; a name the compiler refuses (L-007) is left out.
+ */
+export type ManifestTransition = "none" | "fade" | "slide" | "zoom";
+
+/**
  * The one readable status: everything the reader may see, slides, story-owned scenes, asset
  * scenes and shared sections alike (DG-288 ruling 2).
  */
@@ -128,6 +134,14 @@ export interface ReadableScene {
   readonly fragment?: string;
   /** Optional: true for a `video` scene until RS-26 study 7 settles its source model. */
   readonly provisional?: boolean;
+  /**
+   * Optional (DG-367): the scene's own transition, the transition order's place 2: a slide
+   * header's `transition=` (never the story default or the design's), a native scene's
+   * `transition:`. Absent when the scene names none.
+   */
+  readonly transition?: ManifestTransition;
+  /** Optional (DG-367): true for a slide with `auto-animate=true`; absent otherwise. */
+  readonly autoAnimate?: true;
 }
 
 export type ManifestScene = ReadableScene | PlaceholderEntry;
@@ -175,6 +189,8 @@ export interface ManifestConnection {
   readonly label: string;
   /** Always (null when none): the instance whose exit this connection leaves through. */
   readonly via?: SceneKey | null;
+  /** Optional (DG-367): the connection's `transition:`, place 1 of the order; absent when none. */
+  readonly transition?: ManifestTransition;
 }
 
 export interface ManifestRoute {
@@ -184,7 +200,11 @@ export interface ManifestRoute {
   readonly title: string;
   /** Always (false for every route but the default one). */
   readonly default?: boolean;
-  /** Always. Scene and linked-instance keys; owned sections are flattened to scenes (ruling 9). */
+  /**
+   * Always. Scene and linked-instance keys; owned sections are flattened to scenes (ruling 9).
+   * In a story with routes a slide whose retired `hidden=true` keeps it off every route (L-413,
+   * RS-32 motion contract section 7) is on none, whatever the route lists.
+   */
   readonly stops: readonly SceneKey[];
 }
 
@@ -210,9 +230,41 @@ export interface WaitingScreenPointer {
   };
 }
 
+/**
+ * DG-367: what the player reads of the story's design (RS-32 motion contract section 1), names
+ * only: the engine owns every curve and keyframe.
+ */
+export interface ManifestDesign {
+  /** Always. The design's stage transition (place 5 of the order); `fade` when it sets none. */
+  readonly stage: { readonly transition: ManifestTransition };
+  /** Always. The design's motion block, the section 1 defaults filled in. */
+  readonly motion: {
+    readonly transitions: readonly string[];
+    readonly animations: readonly string[];
+    readonly exits: readonly string[];
+    readonly speeds: {
+      readonly fast: number;
+      readonly base: number;
+      readonly slow: number;
+    };
+    readonly easings: readonly ("standard" | "enter" | "exit")[];
+    /** The transition per navigation meaning (place 4); absent for a meaning the design does not map. */
+    readonly meaning: Readonly<
+      Partial<Record<ConnectionMeaning, ManifestTransition>>
+    >;
+  };
+}
+
 export interface StoryManifest {
   /** Optional authored waiting screen; missing means the built-in neutral screen. */
   readonly waitingScreen?: WaitingScreenPointer;
+  /** Optional (DG-367): the root story's `defaults.transition` (place 3); absent when none. */
+  readonly defaults?: { readonly transition: ManifestTransition };
+  /**
+   * Optional (DG-367): the story's design as the player reads it, when the reader may read the
+   * design (the same one `template` names); absent otherwise, and the player falls back to fade.
+   */
+  readonly design?: ManifestDesign;
   /**
    * Always. The story's document id, the one the route uses; the deep link
    * `#story/<id>/<scene-id>[/<beat>]` names it (ruling 14) and never a revision or publication

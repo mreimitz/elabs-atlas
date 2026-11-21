@@ -4,10 +4,12 @@
  */
 import type {
   ManifestConnection,
+  ManifestDesign,
   ManifestDiagnostic,
   ManifestRoute,
   ManifestScene,
   ManifestSection,
+  ManifestTransition,
   PlaceholderEntry,
   PlaceholderStatus,
   StoryManifest,
@@ -57,13 +59,58 @@ export function wsReference(
   ref: unknown,
 ): { documentId: string; fragment: string | null } | null;
 
+/** DG-367: a slide header's motion, as `compileStorySource` reads it. */
+export interface SlideHeaderMotion {
+  transition?: ManifestTransition;
+  autoAnimate?: true;
+}
+
 export interface CompiledStorySource {
   title: string;
   story: Story | null;
   diagnostics: unknown[];
   notes: Map<string, string>;
+  /** The shown name of each slide, by slide id. */
+  names?: Map<string, string>;
+  /** DG-367: each slide's header motion, by slide id (slides naming none are absent). */
+  motion?: Map<string, SlideHeaderMotion>;
+  /** DG-367: the story's `defaults.transition`, when it names one of the four. */
+  defaults?: { transition: ManifestTransition };
 }
 export function compileStorySource(text: string): CompiledStorySource;
+
+/** DG-367: one of the four transition names, else null (another value is L-007). */
+export function transitionName(value: unknown): ManifestTransition | null;
+
+/**
+ * DG-367: what the player reads of a parsed Story design (`stage.transition` and the `motion`
+ * block with the section 1 defaults), or null without one.
+ */
+export function storyDesign(template: unknown): ManifestDesign | null;
+
+/** DG-367: the template a story publication recorded at approval. */
+export interface RecordedStoryTemplate {
+  publicationId: string;
+  name: string;
+  version: string;
+  pinned: boolean;
+}
+
+/**
+ * DG-367: the as-approved view's `template` pointer and parsed design, both from exactly the
+ * recorded publication or both null (unreadable, trashed or invalid).
+ */
+export function recordedTemplate(
+  tx: unknown,
+  recorded: RecordedStoryTemplate,
+  readable: (publication: { publicationId: string }) => Promise<boolean>,
+): Promise<
+  | {
+      template: RecordedStoryTemplate;
+      design: Record<string, unknown>;
+    }
+  | { template: null; design: null }
+>;
 
 export function placeholder(
   id: string,
@@ -124,6 +171,10 @@ export interface ResolvedStory {
   connections: ManifestConnection[];
   diagnostics: ManifestDiagnostic[];
   usage: StoryUsage;
+  /** DG-367: the root story's `defaults.transition`, when set. */
+  defaults?: { transition: ManifestTransition };
+  /** DG-367: the design as the player reads it, when a design was given. */
+  design?: ManifestDesign;
 }
 
 export function resolveStory(input: {
@@ -139,6 +190,8 @@ export function resolveStory(input: {
   budgets?: Partial<StoryBudgets>;
   compile?: (text: string, revisionId: string | null) => CompiledStorySource;
   observe?: StoryObserver;
+  /** DG-367: the story's parsed design manifest (the reader may read it), or null. */
+  design?: unknown;
 }): Promise<ResolvedStory>;
 
 /** DG-295 check mode: what the resolver saw that the manifest does not carry. */

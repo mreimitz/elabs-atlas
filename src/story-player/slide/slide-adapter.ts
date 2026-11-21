@@ -14,6 +14,11 @@
  * - Keys: none. The adapter binds no key, pointer or gesture; author links in the slide leave
  *   the Tab order (`SlideStage`). Right, Space, Escape and the map key reach the controller.
  * - Controls and progress: none. `SlideStage` draws neither; `mode="render"` also turns motion off.
+ * - Motion (DG-367, RS-32 motion contract section 2): `motion()` tells the player's stage the
+ *   slide's own transition (its header's `transition=`, or the story default the compiler wrote
+ *   into it) and its `auto-animate=true`. It never reports the design's stage transition, which
+ *   the slide draws with when it names none (`data-slide-transition`): the stage reads the
+ *   design itself, below the design's meaning map. A render-mode slide reports `none`.
  * - The draft-versus-publication banner (P37) is drawn here, above the slide, from the scene's
  *   manifest entry, for reader surfaces (`slide-banner.tsx`). Presentation
  *   stages suppress it; only a draft otherwise carries it.
@@ -42,7 +47,8 @@ import {
   sceneRevisionKind,
   type SceneRevisionKind,
 } from "./slide-banner";
-import type { DeckSlide } from "./slide-deck";
+import { templateTransitions, type DeckSlide } from "./slide-deck";
+import type { SceneMotion } from "../stage/player-stage";
 import { clampBeat } from "./slide-steps";
 import { storyStage, storyStageStyle } from "../../spec/story-stage.mjs";
 import {
@@ -117,6 +123,8 @@ export interface SlideSceneAdapter extends SceneAdapter {
   beat(): number;
   /** Which revision the scene shows; a draft draws the banner. */
   readonly revision: SceneRevisionKind;
+  /** DG-367: the slide's own transition and auto-animate, for the player's stage. */
+  motion(): SceneMotion;
 }
 
 export function createSlideAdapter(
@@ -152,6 +160,8 @@ export function createSlideAdapter(
         "data-scene": scene.id,
         "data-revision": revision,
         "data-slide-transition": framed ? transition : "none",
+        "data-slide-auto-animate":
+          framed && motion().autoAnimate ? "true" : undefined,
         style: SCENE_STYLE,
       },
       options.showRevisionBanner === false
@@ -205,6 +215,33 @@ export function createSlideAdapter(
     draw();
   };
 
+  /**
+   * The slide's own motion: the compiled node's transition when the design lists it
+   * (`templateTransitions`, the rule the manifest's producer applies too:
+   * server/managed/story-resolution.mjs `slideMotion`), never the stage fallback; before the
+   * slide is loaded, its manifest entry's.
+   */
+  const motion = (): SceneMotion => {
+    if (mode !== "present") return { transition: "none", autoAnimate: false };
+    if (!loaded)
+      return {
+        transition: scene.transition ?? null,
+        autoAnimate: scene.autoAnimate === true,
+      };
+    const own = loaded.slide.slide.transition;
+    return {
+      transition:
+        typeof own === "string" &&
+        (templateTransitions(loaded.template) as string[]).includes(own)
+          ? own
+          : null,
+      autoAnimate:
+        loaded.slide.autoAnimate ||
+        loaded.slide.slide["auto-animate"] === true ||
+        scene.autoAnimate === true,
+    };
+  };
+
   const title = () =>
     (loaded ? slideTitle(loaded.slide.slide) : null) ?? scene.title;
   const description = () => {
@@ -254,6 +291,8 @@ export function createSlideAdapter(
     },
 
     beat: () => beat,
+
+    motion,
 
     pause() {
       // A slide has no media; leaving only marks it, so a later plain entry opens at beat 0.

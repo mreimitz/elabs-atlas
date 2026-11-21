@@ -19,11 +19,11 @@
  * - the connection taken: the manifest connection named by the step (`edgeId`), else the one
  *   from the scene left to the scene entered with the step's meaning;
  * - the scene entered (going back: the scene left, whose entry is undone): what its adapter
- *   says (`motion()`), else its container's slide (`data-slide-transition`, the slide's header
- *   or the story default as the compiler wrote it), else its manifest entry;
- * - the story default and the design: what the caller's source gives (the manifest does not
- *   carry them yet: without them a slide's own transition, which the slide falls back to the
- *   design's stage transition for, decides, and the design's meaning map is not read);
+ *   says (`motion()`: a slide's own transition, never the design's stage fallback), else its
+ *   container's slide (`data-slide-transition`), else its manifest entry (`transition`,
+ *   `autoAnimate`);
+ * - the story default and the design: what the caller gives, else the manifest's `defaults` and
+ *   `design` (DG-367: the producer sends both; without a design the order ends in fade);
  * - Back and Return: the transition recorded when the scene being left was entered, and the
  *   ordinary result of that step (for Back over `auto` with no pair left);
  * - `auto`: when the scene entered (going back, the scene left) has auto-animate, the pairs of
@@ -149,10 +149,11 @@ function sceneMotionOf(
   const slide = el?.querySelector<HTMLElement>("[data-slide-transition]");
   const drawn = slide?.dataset.slideTransition ?? null;
   const entry = options.manifest().scenes.find((scene) => scene.id === key) as
-    { transition?: unknown } | undefined;
+    { transition?: unknown; autoAnimate?: unknown } | undefined;
   return {
     transition: drawn ?? named(entry?.transition),
-    autoAnimate: slide?.dataset.slideAutoAnimate === "true",
+    autoAnimate:
+      slide?.dataset.slideAutoAnimate === "true" || entry?.autoAnimate === true,
   };
 }
 
@@ -194,6 +195,15 @@ export function createPlayerStage(
       else el.hidden = true;
     },
   });
+  // DG-367: the caller's design and story default, else the manifest's.
+  const designOf = (): PlayerDesign | null =>
+    options.design
+      ? options.design()
+      : ((options.manifest().design as PlayerDesign | undefined) ?? null);
+  const storyOf = (): string | null =>
+    options.story
+      ? options.story()
+      : named(options.manifest().defaults?.transition);
   /** Per scene: what played when it was last entered, and that step's ordinary result. */
   const entered = new Map<SceneKey, { transition: string; ordinary: string }>();
 
@@ -230,7 +240,7 @@ export function createPlayerStage(
     },
     play(step, from, to, given) {
       const backwards = step.nav === "back" || step.nav === "return";
-      const design = options.design?.() ?? null;
+      const design = designOf();
       const duration =
         Number(design?.motion?.speeds?.base) > 0
           ? Number(design?.motion?.speeds?.base)
@@ -248,7 +258,7 @@ export function createPlayerStage(
         const autoAnimate = Boolean(scene.autoAnimate);
         const input: TransitionInput = {
           design,
-          story: options.story?.() ?? null,
+          story: storyOf(),
           scene: scene.transition ?? null,
           connection: backwards ? null : connectionOf(step, options.manifest()),
           nav: step.nav,

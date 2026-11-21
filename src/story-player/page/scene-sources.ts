@@ -628,7 +628,10 @@ export function createHostedSceneSources(
         defaultTemplate: named === null,
       });
       const template = await templateOfPublication(body.publicationId);
-      const deck = deckSlides(compiled.tree ?? {}, template);
+      // DG-367 (L-413): a hidden slide is a backup scene a connection enters; it loads.
+      const deck = deckSlides(compiled.tree ?? {}, template, {
+        keepHidden: true,
+      });
       const slide = deck.find((d) => d.id === elementId(scene.id));
       if (!slide) throw new Error("slide not in its story");
       const refs = new Set<string>();

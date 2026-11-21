@@ -15,7 +15,8 @@ import {
  *   follows, the pinned one for a story that pins.
  * - `GET /api/v1/stories/{id}/manifest` names that template (`StoryManifest.template`): the live
  *   view follows a minor republish, the as-approved view (`view=publication-approved`) keeps the
- *   recorded version.
+ *   recorded version. DG-367: its `design` (the motion the player reads) comes from exactly that
+ *   template publication, the recorded one as approved, and only for a reader who may read it.
  * - `GET /api/v1/stories/{id}/template` (the story's template panel) and
  *   `GET /api/v1/template-publications/{id}/contract`, with their refusals.
  */
@@ -100,8 +101,24 @@ test("template versions: approval record, follow and pin, panel and publication 
     },
   );
 
-  // A minor republish: the live page follows it, the as-approved view keeps 1.0.0.
-  const second = await w.publish(template.id, w.manifest("1.1.0"));
+  // DG-367: 1.0.0's design as the manifest sends it: no meaning map.
+  const designOne = (await manifest(author, follows.id, "publication-live"))
+    .design;
+  assert.ok(designOne?.stage?.transition, "the design's stage transition");
+  assert.deepEqual(designOne.motion.meaning, {});
+
+  // A minor republish: the live page follows it, the as-approved view keeps 1.0.0. DG-367: it
+  // also maps continue to one of the design's transitions, so its motion differs from 1.0.0's.
+  let meaning = null;
+  const second = await w.publish(
+    template.id,
+    w.manifest("1.1.0", (m) => {
+      meaning = m.motion.transitions.find((name) =>
+        ["none", "fade", "slide", "zoom"].includes(name),
+      );
+      m.motion = { ...m.motion, meaning: { continue: meaning } };
+    }),
+  );
   assert.equal(second.status, 201, second.body);
   const two = {
     name: NAME,
@@ -123,12 +140,25 @@ test("template versions: approval record, follow and pin, panel and publication 
     (await manifest(owner, follows.id, "publication-approved")).template,
     { ...one, pinned: false },
   );
-  // A pinned story stays on its version in every view.
-  for (const view of ["publication-live", "publication-approved"])
-    assert.deepEqual((await manifest(author, pinned.id, view)).template, {
-      ...one,
-      pinned: true,
-    });
+  // DG-367: the live view carries 1.1.0's motion; the as-approved view the recorded 1.0.0's,
+  // never the newest publication's.
+  assert.ok(meaning, "the design lists a transition the meaning map may name");
+  assert.deepEqual(
+    (await manifest(author, follows.id, "publication-live")).design.motion
+      .meaning,
+    { continue: meaning },
+  );
+  for (const who of [author, owner])
+    assert.deepEqual(
+      (await manifest(who, follows.id, "publication-approved")).design,
+      designOne,
+    );
+  // A pinned story stays on its version in every view, its design too (DG-367).
+  for (const view of ["publication-live", "publication-approved"]) {
+    const read = await manifest(author, pinned.id, view);
+    assert.deepEqual(read.template, { ...one, pinned: true });
+    assert.deepEqual(read.design, designOne);
+  }
   // The minor publication did not touch the recorded rows.
   assert.equal(
     (
@@ -210,4 +240,32 @@ test("template versions: approval record, follow and pin, panel and publication 
     400,
     "invalid-request",
   );
+
+  // DG-367: a reader who may read a story's publication but not its design's (no grant on the
+  // Brand folder) gets neither `template` nor `design`, in the live and the as-approved view;
+  // the author, who may read the design, gets both.
+  const reader = await w.employee("Reader");
+  const elsewhere = await w.restricted("Elsewhere", owner, [
+    [author, "contributor"],
+    [reader, "reader"],
+  ]);
+  const outside = await w.presentation(
+    author,
+    elsewhere.id,
+    "Outside",
+    w.deck("Outside"),
+  );
+  const outsideApproved = await w.approve(
+    owner,
+    await w.propose(author, outside.id),
+  );
+  assert.equal(outsideApproved.status, 201, outsideApproved.body);
+  for (const view of ["publication-live", "publication-approved"]) {
+    const seen = await manifest(reader, outside.id, view);
+    assert.equal(seen.template, undefined, view);
+    assert.equal(seen.design, undefined, view);
+    const authored = await manifest(author, outside.id, view);
+    assert.deepEqual(authored.template, { ...two, pinned: false }, view);
+    assert.deepEqual(authored.design.motion.meaning, { continue: meaning });
+  }
 });

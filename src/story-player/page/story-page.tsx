@@ -71,6 +71,11 @@ export interface StoryPageProps {
   readonly onAdapterError?: (key: string) => void;
   /** Tests and harnesses: the session once it exists. */
   readonly onSession?: (session: StorySession) => void;
+  /**
+   * DG-367: the page draws for capture or print (its adapters draw in render mode): the stage
+   * plays no transition. Read once, at mount, as the session's other inputs are.
+   */
+  readonly renderMode?: boolean;
 }
 
 const EMPTY_SUBSCRIBE = () => () => undefined;
@@ -84,6 +89,7 @@ export function StoryPage({
   reread,
   onAdapterError,
   onSession,
+  renderMode,
 }: StoryPageProps) {
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const [session, setSession] = useState<StorySession | null>(null);
@@ -96,6 +102,7 @@ export function StoryPage({
     reread,
     onAdapterError,
     onSession,
+    renderMode,
   });
 
   useEffect(() => {
@@ -109,6 +116,7 @@ export function StoryPage({
       hash: o.hash,
       ...(o.reread ? { reread: o.reread } : {}),
       ...(o.onAdapterError ? { onAdapterError: o.onAdapterError } : {}),
+      ...(o.renderMode ? { renderMode: true } : {}),
     });
     setSession(created);
     o.onSession?.(created);

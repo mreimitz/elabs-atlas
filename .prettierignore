@@ -46,3 +46,6 @@ scripts/tests/fixtures/markdown-import/
 
 # DG-323: generated from the corporate theme by the emitter; its test compares the exact text.
 pack/*/theme/themes.css
+
+# The owner's design target pictures and their mock pages (RS-32 v2), kept exactly as given.
+scripts/spikes/rs32/design/

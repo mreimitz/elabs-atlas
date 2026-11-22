@@ -10,7 +10,8 @@
  *
  * Step 5: `lens=visual` draws the diagram page's visual lens the same way (same caption, height,
  * group and "Open in Atlas" link, which keeps `&lens=visual`); a kind of diagram without a
- * visual lens keeps the placeholder with a short note saying so.
+ * visual lens is drawn in its technical lens instead (DG-424), as a story slide's embed is; a
+ * story step asked for with the visual lens keeps the placeholder with a short note.
  *
  * DG-138 step 7: a `:::diagram` override's body (`caption`) is shown in place of the caption; the
  * image's text alternative stays the source caption.
@@ -25,7 +26,14 @@
  * Owner request 2026-10-19: `details=false` turns the details card off for this reference. The
  * draft or withdrawn status is for the author's screen: paper leaves it out.
  */
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Badge, Text, cn } from "@elabs-ai/components-ui";
 import { SurfaceLink } from "../../interaction/surface-link";
 import {
@@ -102,6 +110,57 @@ export function figureRequest(entry: EmbedEntry): FigureRequest | null {
     // DG-177: the reference's look; written none, the clean drawing.
     look: look ?? CLEAN_LOOK,
   };
+}
+
+/**
+ * DG-424: whether a figure refused for its lens is drawn again in the technical lens: the visual
+ * lens of a kind that has none (a marketecture, a tree), as a story slide's embed falls back
+ * (`slide-embed-figures.ts`). A story step asked for with the visual lens is not: the step is
+ * what is refused, and its note says so.
+ */
+export function fallsBackToTechnical(
+  request: FigureRequest | null,
+  state: FigureState,
+): boolean {
+  return (
+    request?.lens === "visual" &&
+    request.step === undefined &&
+    state.status === "unsupported" &&
+    state.reason === "lens"
+  );
+}
+
+/**
+ * The figure an embed draws (DG-424): its own request, or the technical lens once the visual
+ * lens was refused for the part's kind. `drawn` is the embed as drawn, for the lightbox and the
+ * "Open in Atlas" link; the authored embed is never changed.
+ */
+function useEmbedFigure(
+  entry: EmbedEntry,
+  target: RefObject<HTMLDivElement | null>,
+): { request: FigureRequest | null; state: FigureState; drawn: EmbedEntry } {
+  const asked = figureRequest(entry);
+  const partKey = asked ? JSON.stringify(asked.part) : null;
+  // The part whose kind has no visual lens, once the renderer said so.
+  const [single, setSingle] = useState<string | null>(null);
+  const fallen =
+    asked?.lens === "visual" &&
+    asked.step === undefined &&
+    partKey !== null &&
+    single === partKey;
+  const request: FigureRequest | null =
+    fallen && asked ? { ...asked, lens: "technical" } : asked;
+  const state = useFigure(request, target);
+  if (!fallen && partKey !== null && fallsBackToTechnical(request, state))
+    setSingle(partKey);
+  const drawn = useMemo<EmbedEntry>(
+    () =>
+      fallen
+        ? { ...entry, attributes: { ...entry.attributes, lens: "technical" } }
+        : entry,
+    [entry, fallen],
+  );
+  return { request, state, drawn };
 }
 
 /** The hosted route that opens the embedded diagram, in the embed's lens. */
@@ -213,8 +272,7 @@ function WebDiagramFigure({
         : authored,
     [authored, lens, pinned],
   );
-  const request = figureRequest(entry);
-  const state = useFigure(request, target);
+  const { request, state, drawn } = useEmbedFigure(entry, target);
   const display = useFigureDisplay();
   // The kind has a visual lens: known once the part is drawn, kept while another lens draws.
   const [switchable, setSwitchable] = useState(false);
@@ -248,14 +306,14 @@ function WebDiagramFigure({
     { ownSize: true },
   );
   const status = figureStatus(entry);
-  const href = figureHref(entry);
+  const href = figureHref(drawn);
   const pending = state.status === "waiting" || state.status === "loading";
   const note = figureNote(entry, state);
   const alt =
     attributes.caption ?? attributes.title ?? entry.target?.title ?? "";
   const line =
     override ?? attributes.caption ?? attributes.title ?? entry.target?.title;
-  const slides = useMemo(() => diagramSlides(entry, status), [entry, status]);
+  const slides = useMemo(() => diagramSlides(drawn, status), [drawn, status]);
   const figure = useWebFigures(entry.offset, slides)?.[0];
   const number = useFigureNumber(target, { directive: "diagram" });
   const kind = figureKind(entry);
@@ -372,7 +430,7 @@ function WebDiagramFigure({
 function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const target = useRef<HTMLDivElement>(null);
   const captionId = useId();
-  const state = useFigure(figureRequest(entry), target);
+  const { state, drawn } = useEmbedFigure(entry, target);
   // DG-177: the footer is the author's caption only; the text alternative falls back to the
   // reference's title and then the diagram's.
   const attributes = entry.attributes ?? {};
@@ -387,7 +445,7 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
       : null,
     { ownSize: true },
   );
-  const href = figureHref(entry);
+  const href = figureHref(drawn);
   const paper = useFigureDisplay().paper === true;
   // The status is for the author on screen; paper (the page view and the PDF) is what readers
   // get, so a draft's "readers will not see this" is not printed under the figure.
@@ -402,7 +460,7 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const pending = state.status === "waiting" || state.status === "loading";
   const note = figureNote(entry, state);
   // DG-251: a figure of the Web presentation, expandable once it is drawn.
-  const slides = useMemo(() => diagramSlides(entry, status), [entry, status]);
+  const slides = useMemo(() => diagramSlides(drawn, status), [drawn, status]);
   const figure = useWebFigures(entry.offset, slides)?.[0];
   return (
     <div

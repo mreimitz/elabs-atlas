@@ -82,7 +82,7 @@ const ui = (
               `export { FigureDisplayContext } from "${root}src/managed/figures/figure-display.ts";\n` +
               `export { DiagramFigure } from "${root}src/managed/figures/diagram-figure.tsx";\n` +
               `export { StoryFigure } from "${root}src/managed/figures/story-figure.tsx";\n` +
-              `export { replaceFigureRenderer } from "${root}src/managed/figures/render-figure.tsx";\n` +
+              `export { replaceFigureRenderer, FigureUnsupportedError } from "${root}src/managed/figures/render-figure.tsx";\n` +
               `export { createFigureRenderer } from "${root}src/managed/figures/figure-renderer.ts";\n` +
               `export { ElementCard } from "${root}src/managed/figures/element-card.tsx";\n` +
               `export { replacePartReader } from "${root}src/managed/figures/part-content.ts";\n` +
@@ -1319,6 +1319,106 @@ test("DG-374: no lens switch when the embed pins its lens, the kind has no visua
   } finally {
     ui.replaceFigureRenderer(null);
     await paper.unmount();
+  }
+});
+
+/** A part of a kind with only one look: the visual lens is refused when drawn, the technical drawn. */
+function singleLookRenderer() {
+  const log = [];
+  const figure = (lens) => ({
+    url: `blob:${lens}`,
+    width: 800,
+    height: 450,
+    lensSwitch: false,
+  });
+  return {
+    log,
+    render: (request) => {
+      log.push(request.lens);
+      return request.lens === "visual"
+        ? Promise.reject(new ui.FigureUnsupportedError("lens"))
+        : Promise.resolve(figure(request.lens));
+    },
+    peek: () => undefined,
+    story: () => new Promise(() => undefined),
+    peekStory: () => undefined,
+    themeOf: () => "light",
+    hold: () => () => undefined,
+    clear: () => undefined,
+    size: () => 0,
+  };
+}
+
+test("DG-424: lens=visual on a kind with only one look draws its technical lens, on the Web and on the page; a visual step keeps its note", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  const eager = (body) =>
+    h(
+      ui.FigureDisplayContext.Provider,
+      { value: { audience: "internal", eager: true } },
+      body,
+    );
+  const entry = lensEntry({ lens: "visual" });
+  const before = JSON.stringify(entry);
+  const mounts = [
+    [
+      "web",
+      (renderer) => {
+        ui.replaceFigureRenderer(renderer);
+        return mountPane(
+          inBlock(
+            "diagram#0",
+            "diagram",
+            h(ui.DiagramFigure, { entry }),
+            new Map(),
+          ),
+          eager,
+        );
+      },
+    ],
+    [
+      "page",
+      (renderer) => {
+        ui.replaceFigureRenderer(renderer);
+        return mountPane(h(ui.DiagramFigure, { entry }), eager);
+      },
+    ],
+  ];
+  for (const [name, mount] of mounts) {
+    const renderer = singleLookRenderer();
+    const { pane, unmount } = await mount(renderer);
+    try {
+      await settle();
+      const img = pane.querySelector("img");
+      assert.ok(img, `${name}: drawn`);
+      assert.equal(img.getAttribute("src"), "blob:technical", name);
+      assert.deepEqual(renderer.log, ["visual", "technical"], name);
+      assert.equal(pane.querySelector('[role="note"]'), null, name);
+      assert.doesNotMatch(pane.textContent, /no visual lens/, name);
+      assert.equal(
+        JSON.stringify(entry),
+        before,
+        `${name}: the embed is unchanged`,
+      );
+    } finally {
+      ui.replaceFigureRenderer(null);
+      await unmount();
+    }
+  }
+  // A story step asked for with the visual lens is refused for the step: its note stays.
+  const renderer = singleLookRenderer();
+  ui.replaceFigureRenderer(renderer);
+  const { pane, unmount } = await mountPane(
+    h(ui.DiagramFigure, { entry: lensEntry({ lens: "visual", step: "st-1" }) }),
+    eager,
+  );
+  try {
+    assert.equal(pane.querySelector("img"), null);
+    assert.match(pane.textContent, /drawn in the technical lens only/);
+    assert.deepEqual(renderer.log, []);
+  } finally {
+    ui.replaceFigureRenderer(null);
+    await unmount();
   }
 });
 

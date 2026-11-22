@@ -10,7 +10,7 @@
  * kind writes nothing. The label is written when the field is left or on Enter; Escape puts back
  * the label the story has. Each write is one undoable step; going away writes a valid draft.
  *
- * DG-367 milestone 5: the connection's own transition, a thumbnail picker (`TransitionPicker`)
+ * DG-367 milestone 5: the connection's own transition, a compact picker (`TransitionPicker`)
  * beside its kind and label, written at once with `setTransition` (null removes it). It offers
  * the names of the story's design, and says what the connection plays when it sets none. The
  * route-only line keeps no picker: its transition is the destination's, edited on that scene.
@@ -338,6 +338,7 @@ function ConnectionEditor({
         editable={editable}
         onChange={setTransition}
         hint={TRANSITION_LABELS.hint}
+        compact
       />
     </div>
   );

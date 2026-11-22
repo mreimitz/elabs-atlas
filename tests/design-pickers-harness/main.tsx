@@ -1,6 +1,7 @@
 /**
  * DG-367 milestone 5: the transition picker at its four levels (design, story, scene,
- * connection), the story-level popover of the page's edit bar, as a person sees them. Each
+ * connection; the last two compact, as the inspectors mount them), the story-level popover of
+ * the page's edit bar, as a person sees them. Each
  * change is listed under the pickers, so a browser run reads what a click wrote.
  */
 import { harnessTheme } from "../harness-theme";
@@ -82,6 +83,8 @@ function Harness() {
           })}
           editable
           onChange={set("scene")}
+          hint="Plays when a reader arrives here. A connection's own transition wins."
+          compact
         />
         <TransitionPicker
           label="Connection transition"
@@ -95,6 +98,7 @@ function Harness() {
           })}
           editable
           onChange={set("connection")}
+          compact
         />
       </div>
       <p data-log="" className="font-mono text-meta">

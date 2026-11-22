@@ -252,7 +252,8 @@ export async function runSceneMotionWalk(origin, { admin }, helpers) {
 }
 
 /**
- * DG-367: slide, diagram, slide on the story page (`[data-slot="story-stage"]`). Forward and
+ * DG-367: slide, diagram, slide in the reader (since DG-364 the storyline page's scene view,
+ * `[data-slot="explore-scene"] [data-explore="stage"]`). Forward and
  * Back through both changes with motion, then the same route with reduced motion emulated.
  * Deps as `runSceneMotionWalk`.
  */
@@ -298,7 +299,8 @@ export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
     "## A slide, a diagram, a slide",
     "",
     "--- {#s-end layout=end}",
-    "# Thank you",
+    "::slot{name=cta}",
+    "Thank you",
     "",
   ].join("\n");
   const created =
@@ -317,7 +319,7 @@ export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
   if (created.status !== 201) return;
   const id = created.body.id;
 
-  const STAGE = '[data-slot="story-stage"]';
+  const STAGE = '[data-slot="explore-scene"] [data-explore="stage"]';
   const shown = admin.locator(`${STAGE} > [data-stage-layer="enter"]`);
   const control = (op) =>
     admin.locator(`[data-story-control="${op}"]`).filter({ visible: true });

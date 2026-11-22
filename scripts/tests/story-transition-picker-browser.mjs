@@ -2,7 +2,8 @@
  * DG-367 milestone 5 in a real browser, over tests/design-pickers-harness/: the pickers take
  * keyboard (one tab stop, arrows move, Enter chooses), a choice and "Use the default" write,
  * hovering plays two panes (a pane's transform changes), reduced motion plays nothing, the
- * story-level popover opens off the edit bar, and the screenshots (light, dark, phone) go to
+ * story-level popover opens off the edit bar, the scene's and the connection's pickers are one
+ * compact row each that opens the group in a popover, and the screenshots (light, dark, phone) go to
  * `ATLAS_EVIDENCE` (default `.evidence/DG-367-pickers/`).
  *
  * Run: node scripts/tests/story-transition-picker-browser.mjs
@@ -66,32 +67,115 @@ async function open({ theme = "light", width = 1100, reduced = false } = {}) {
 const group = (page, label) =>
   page.locator("[data-transition-picker]").filter({ hasText: label });
 const log = (page) => page.locator("[data-log]").textContent();
+/** The scene's compact row opened, its popover inside the viewport, then a screenshot. */
+async function compactShot(page, file) {
+  await group(page, "Transition into this scene")
+    .locator("[data-transition-trigger]")
+    .click();
+  const popover = page.locator("[data-slot=transition-picker-choices]");
+  await popover.waitFor();
+  await page.waitForTimeout(500);
+  const box = await popover.boundingBox();
+  const width = page.viewportSize().width;
+  assert.ok(
+    box && box.x >= 0 && box.x + box.width <= width,
+    `the popover stays on screen: ${JSON.stringify(box)}`,
+  );
+  await page.screenshot({ path: `${out}${file}` });
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "detached" });
+}
 
 try {
   // Keyboard and writes.
   {
     const { page, context, errors } = await open();
+    // The scene's picker is compact: one row; Enter opens the group with focus on the choice.
     const scene = group(page, "Transition into this scene");
-    await scene.locator("[data-transition-choice]").first().focus();
+    const row = scene.locator("[data-transition-trigger]");
+    assert.equal(await row.count(), 1, "the scene picker is one row");
+    assert.equal(
+      await scene.locator("[data-transition-choice]").count(),
+      0,
+      "no tiles under the row",
+    );
+    const box = await scene.boundingBox();
+    assert.ok(box && box.height <= 80, `the row is short: ${box?.height}`);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    const popover = page.locator("[data-slot=transition-picker-choices]");
+    await popover.waitFor();
+    assert.equal(
+      await page.evaluate(
+        () => document.activeElement?.dataset.transitionChoice,
+      ),
+      "zoom",
+      "focus lands on the chosen transition",
+    );
+    await page.keyboard.press("Home");
     await page.keyboard.press("ArrowRight");
+    assert.equal(
+      await page.evaluate(
+        () => document.activeElement?.dataset.transitionChoice,
+      ),
+      "none",
+    );
     assert.equal(await log(page), "", "arrows write nothing");
     await page.keyboard.press("Enter");
     assert.equal(await log(page), "scene=none");
-    await scene.locator("[data-transition-choice=default]").click();
+    await popover.waitFor({ state: "detached" });
+    assert.equal(
+      await page.evaluate(
+        () => document.activeElement?.dataset.transitionTrigger,
+      ),
+      "none",
+      "choosing closes the popover and returns focus to the row",
+    );
+    await row.click();
+    await page.keyboard.press("Escape");
+    await popover.waitFor({ state: "detached" });
+    assert.equal(await log(page), "scene=none", "Escape writes nothing");
+    await row.click();
+    await popover.locator("[data-transition-choice=default]").click();
     assert.equal(await log(page), "scene=none scene=null");
     assert.match(
-      await scene.textContent(),
+      (await row.getAttribute("aria-label")) ?? "",
+      /Default: (Gentle fade|Slide)/,
+      "an unset level's row names what it plays",
+    );
+    await row.click();
+    assert.match(
+      await popover.textContent(),
       /Plays Gentle fade|Plays Slide/,
       "an unset level says what it plays",
     );
+    await page.keyboard.press("Escape");
+    await popover.waitFor({ state: "detached" });
     // The connection offers only its design's list.
-    const names = await group(page, "Connection transition")
+    await group(page, "Connection transition")
+      .locator("[data-transition-trigger]")
+      .click();
+    const names = await popover
       .locator("[data-transition-choice]")
       .evaluateAll((all) => all.map((el) => el.dataset.transitionChoice));
     assert.deepEqual(names, ["default", "fade", "zoom"]);
+    await page.keyboard.press("Escape");
+    await popover.waitFor({ state: "detached" });
     note(
-      "keyboard: arrows move, Enter chooses, default removes; list is the guard",
+      "compact row: Enter opens, arrows move, Enter chooses and closes, Escape writes nothing, default removes; list is the guard",
     );
+
+    // Hovering the compact row plays the current choice on its thumbnail.
+    await row.hover();
+    assert.ok(
+      await page.waitForFunction(() =>
+        document
+          .querySelector("[data-transition-trigger] [data-pane=enter]")
+          ?.getAnimations()
+          .some((a) => ["running", "finished"].includes(a.playState)),
+      ),
+    );
+    note("hovering the compact row plays its transition");
 
     // Hover plays two panes.
     const slide = group(page, "Story transition").locator(
@@ -117,6 +201,8 @@ try {
     await page.locator("[data-slot=story-transition-settings]").waitFor();
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}pickers-light.png`, fullPage: true });
+    await page.keyboard.press("Escape");
+    await compactShot(page, "compact-light.png");
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -125,6 +211,9 @@ try {
     const { page, context } = await open({ reduced: true });
     await group(page, "Story transition")
       .locator("[data-transition-choice=slide]")
+      .hover();
+    await group(page, "Transition into this scene")
+      .locator("[data-transition-trigger]")
       .hover();
     await page.waitForTimeout(150);
     const animations = await page.evaluate(
@@ -148,6 +237,8 @@ try {
       path: `${out}pickers-dark.png`,
       fullPage: true,
     });
+    await dark.page.keyboard.press("Escape");
+    await compactShot(dark.page, "compact-dark.png");
     await dark.context.close();
     const phone = await open({ width: 390 });
     const overflow = await phone.page.evaluate(
@@ -158,6 +249,7 @@ try {
       path: `${out}pickers-phone.png`,
       fullPage: true,
     });
+    await compactShot(phone.page, "compact-phone.png");
     await phone.context.close();
     note("screenshots: light, dark, phone");
   }

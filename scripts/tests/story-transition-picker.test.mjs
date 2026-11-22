@@ -4,7 +4,9 @@
  * inherits in the contract's order (motion contract section 2); the picker is one tab stop whose
  * arrow keys move focus and play a preview without writing; a choice and "Use the default" each
  * write once; reduced motion plays nothing. The connection panel writes the fixture's operation
- * (`transition-connection`), and the operation writes the fixture's bytes.
+ * (`transition-connection`), and the operation writes the fixture's bytes. The compact variant
+ * (scene inspector, connection panel) is one row that opens the same group in a popover; a
+ * choice writes once and closes it, Escape closes it without writing.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -32,6 +34,9 @@ for (const key of [
   "Element",
   "Node",
   "Event",
+  // Radix's popover dispatches these on the document: they must be jsdom's, not Node's.
+  "CustomEvent",
+  "FocusEvent",
   "KeyboardEvent",
   "MouseEvent",
 ]) {
@@ -71,6 +76,17 @@ document.body.append(host);
 const mounted = createRoot(host);
 const render = async (node) => act(async () => mounted.render(node));
 const choices = () => [...host.querySelectorAll("[data-transition-choice]")];
+// The compact variant's group lives in a popover, portalled to the body.
+const opened = () => [
+  ...document.querySelectorAll(
+    '[data-slot="transition-picker-choices"] [data-transition-choice]',
+  ),
+];
+const trigger = () => host.querySelector("[data-transition-trigger]");
+const openRow = async () => {
+  await act(async () => trigger().click());
+  assert.ok(opened().length > 0, "the row opens the group");
+};
 const key = async (el, name) =>
   act(async () => {
     el.dispatchEvent(
@@ -265,6 +281,140 @@ test("under reduced motion nothing plays and the picker says so", async () => {
   }
 });
 
+test("the compact picker is one row that opens the same group in a popover", async () => {
+  const changes = [];
+  const props = (value) => ({
+    label: "Scene transition",
+    value,
+    offered: ["none", "fade", "slide", "zoom"],
+    inherited: { name: "fade", source: "the built-in default" },
+    editable: true,
+    onChange: (next) => changes.push(next),
+    hint: "Plays when a reader arrives here.",
+    compact: true,
+  });
+  await render(h(TransitionPicker, props(null)));
+  const triggers = host.querySelectorAll("[data-transition-trigger]");
+  assert.equal(triggers.length, 1, "one row, not a tile per transition");
+  assert.equal(choices().length, 0, "no tiles until the row is opened");
+  assert.equal(
+    host.querySelectorAll("[data-transition-thumb]").length,
+    1,
+    "one small thumbnail on the row",
+  );
+  assert.equal(
+    trigger().getAttribute("aria-label"),
+    "Scene transition: Default: Gentle fade. Change",
+  );
+  assert.doesNotMatch(
+    host.textContent,
+    /Plays when a reader arrives here/,
+    "the help sits in the popover, not under the row",
+  );
+
+  await openRow();
+  assert.deepEqual(
+    opened().map((c) => c.dataset.transitionChoice),
+    ["default", "none", "fade", "slide", "zoom"],
+    "the same choices as the grid",
+  );
+  assert.ok(
+    document.querySelector(
+      '[role="radiogroup"][aria-label="Scene transition"]',
+    ),
+  );
+  assert.equal(opened()[0].getAttribute("aria-checked"), "true");
+  assert.equal(opened()[2].getAttribute("aria-label"), "Gentle fade, default");
+  assert.deepEqual(
+    opened().map((c) => c.tabIndex),
+    [0, -1, -1, -1, -1],
+    "one tab stop",
+  );
+  const panel = document.querySelector(
+    '[data-slot="transition-picker-choices"]',
+  );
+  assert.match(panel.textContent, /Plays Gentle fade \(the built-in default\)/);
+  assert.match(panel.textContent, /Plays when a reader arrives here/);
+
+  await act(async () => opened()[0].focus());
+  await key(opened()[0], "ArrowDown");
+  assert.equal(document.activeElement, opened()[1]);
+  assert.deepEqual(changes, [], "arrows write nothing");
+  await key(opened()[1], "Escape");
+  assert.equal(opened().length, 0, "Escape closes the popover");
+  assert.deepEqual(changes, [], "Escape writes nothing");
+
+  await openRow();
+  await act(async () => opened()[3].click());
+  assert.deepEqual(changes, ["slide"], "a choice writes once");
+  assert.equal(opened().length, 0, "a choice closes the popover");
+
+  await render(h(TransitionPicker, props("slide")));
+  assert.equal(trigger().dataset.transitionTrigger, "slide");
+  assert.equal(
+    trigger().getAttribute("aria-label"),
+    "Scene transition: Slide. Change",
+    "the row names the level's own choice",
+  );
+  await openRow();
+  assert.equal(opened()[3].getAttribute("aria-checked"), "true");
+  await act(async () => opened()[3].click());
+  assert.deepEqual(changes, ["slide"], "the chosen one writes nothing again");
+  await openRow();
+  await act(async () => opened()[0].click());
+  assert.deepEqual(changes, ["slide", null], "Use the default removes it");
+
+  await render(h(TransitionPicker, { ...props("swirl"), offered: ["fade"] }));
+  assert.match(
+    host.textContent,
+    /swirl is not in this design's list/,
+    "a name outside the list stays flagged under the closed row",
+  );
+  await render(h("div"));
+});
+
+test("the scene inspector and the connection panel mount the compact picker", () => {
+  for (const path of [
+    "src/story-player/explore/scene-panel.tsx",
+    "src/story-studio/connection-panel.tsx",
+  ])
+    assert.match(
+      read(path),
+      /<TransitionPicker\b(?:(?!\/>)[\s\S])*?\bcompact\b/,
+      `${path} uses the compact row`,
+    );
+});
+
+test("a Slide preview shows the left pane while it moves out", async () => {
+  const played = [];
+  window.HTMLElement.prototype.animate = function (frames) {
+    played.push({ pane: this.dataset.pane, frames });
+    return { cancel() {} };
+  };
+  try {
+    await render(
+      h(TransitionPicker, {
+        label: "T",
+        value: null,
+        offered: ["slide"],
+        inherited: { name: "slide", source: "x" },
+        editable: true,
+        onChange() {},
+      }),
+    );
+    await act(async () => choices()[1].focus());
+    const leave = played.find((p) => p.pane === "leave");
+    assert.ok(leave, "the left pane plays");
+    assert.deepEqual(
+      leave.frames.map((f) => f.opacity),
+      [1, 1],
+      "the left pane is visible while it slides out (it is hidden at rest)",
+    );
+  } finally {
+    delete window.HTMLElement.prototype.animate;
+  }
+});
+
 test("the connection panel writes the fixture's setTransition and null removes it", async () => {
   const fixture = JSON.parse(
     read("tests/fixtures/stories-rework/operations/transition-connection.json"),
@@ -292,11 +442,17 @@ test("the connection panel writes the fixture's setTransition and null removes i
       motion: { design: FIXTURE_DESIGN, storyTransition: null },
     }),
   );
-  const zoom = host.querySelector('[data-transition-choice="zoom"]');
-  assert.ok(zoom, "the picker is in the connection panel");
+  assert.equal(
+    host.querySelectorAll("[data-transition-trigger]").length,
+    1,
+    "the picker is in the connection panel, as one row",
+  );
+  await openRow();
+  const zoom = document.querySelector('[data-transition-choice="zoom"]');
+  assert.ok(zoom, "the row opens the design's list");
   // An Explore connection inherits the design's Explore step.
   assert.match(
-    host.textContent,
+    document.body.textContent,
     /Plays Zoom \(the design's transition for Explore\)/,
   );
   await act(async () => zoom.click());
@@ -312,8 +468,9 @@ test("the connection panel writes the fixture's setTransition and null removes i
       motion: { design: FIXTURE_DESIGN, storyTransition: null },
     }),
   );
+  await openRow();
   await act(async () =>
-    host.querySelector('[data-transition-choice="default"]').click(),
+    document.querySelector('[data-transition-choice="default"]').click(),
   );
   assert.deepEqual(applied.at(-1), [
     {
@@ -362,14 +519,14 @@ test("the Map's connection panel gets the design's list and the story default fr
     announce() {},
   };
   await render(h(ConnectionPanel, { context, motion }));
+  await openRow();
   assert.deepEqual(
-    [...host.querySelectorAll("[data-transition-choice]")].map(
-      (c) => c.dataset.transitionChoice,
-    ),
+    opened().map((c) => c.dataset.transitionChoice),
     ["default", "fade", "zoom"],
     "only the two names the design lists",
   );
-  assert.match(host.textContent, /Plays None \(the story's default\)/);
+  assert.match(document.body.textContent, /Plays None \(the story's default\)/);
+  await render(h("div"));
 });
 
 test("the studio extensions hand that motion to the connection panel", () => {

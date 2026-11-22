@@ -430,6 +430,7 @@ export function ScenePanel({
               editable
               onChange={(next) => edit.onSceneTransition?.(key, next)}
               hint={PAGE_EDIT_LABELS.sceneTransitionHint}
+              compact
             />
           ) : null}
           <div className="flex min-w-0 flex-wrap gap-2">

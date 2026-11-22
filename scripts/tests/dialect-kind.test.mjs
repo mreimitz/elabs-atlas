@@ -405,7 +405,9 @@ test("not-for-kind rejects direction on sequence and marketecture, on the key; p
   const marketecture = check(
     'diagram: "2"\nkind: marketecture\ndirection: TB\nnodes: [{id: a}, {id: b}]\nflows: [a -> b]\n',
   );
+  // DG-426: it writes no regions, so it also says it draws nothing (on kind).
   assert.deepEqual(codes(marketecture), [
+    "empty-marketecture@2:7",
     "not-for-kind@3:1",
     "not-for-kind@4:1",
     "not-for-kind@5:1",

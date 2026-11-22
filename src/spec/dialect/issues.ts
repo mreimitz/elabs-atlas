@@ -72,6 +72,7 @@ export const ISSUE_SEVERITY = {
   "bad-arrow": "error",
   "misplaced-item": "error",
   "bad-span": "warning", // DG-121: a span wider than its grid's row (drawn clamped)
+  "empty-marketecture": "warning", // DG-426: no region to draw (the sheet would be empty)
   // end DG-93
   // DG-94 — process diagrams (docs/dialect-v2.md §9.6)
   "bad-step": "error",

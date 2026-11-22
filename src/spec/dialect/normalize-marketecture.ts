@@ -303,6 +303,33 @@ function legendEntries(
   return out;
 }
 
+/**
+ * DG-426: the keys a guessed marketecture shape writes, by where they stand, and the message
+ * that names the shape to write. The code stays `unknown-prop` (a warning); only its words change.
+ */
+const GUESSED_KEYS: readonly [RegExp, (key: string) => string][] = [
+  [
+    /^(bands|layers|rows)$/,
+    (key) =>
+      `"${key}" is not a key of a marketecture; it draws regions. Write regions: with type: band on each entry, its tiles under children:.`,
+  ],
+  [
+    /^regions\[\d+\](\.children\[\d+\])*\.(tiles|items)$/,
+    (key) =>
+      `"${key}" is not a key here; a region lists its tiles under children: (labels, or { label: … }).`,
+  ],
+];
+
+/** DG-426: rewords the `unknown-prop` issues of GUESSED_KEYS in place. */
+function hintGuessedKeys(issues: ArchIssue[]): void {
+  issues.forEach((i, n) => {
+    if (i.code !== "unknown-prop") return;
+    const hint = GUESSED_KEYS.find(([at]) => at.test(i.path));
+    if (!hint) return;
+    issues[n] = { ...i, message: hint[1](i.path.split(".").pop()!) };
+  });
+}
+
 /** `raw` is the whole root mapping; `rejected` keys are not read. */
 export function normalizeMarketecture(
   raw: Rec,
@@ -707,6 +734,22 @@ export function normalizeMarketecture(
     (MK_DENSITIES as readonly string[]).includes(densityValue)
       ? (densityValue as MkDensity)
       : undefined;
+  // DG-426: a file in a guessed shape (bands of tiles) is told the shape to write, and a sheet
+  // with no region to draw says so instead of drawing an empty frame without a word.
+  hintGuessedKeys(issues);
+  // A `regions` value of the wrong type is already reported (wrong-type); it is not repeated.
+  if (
+    raw.regions === undefined ||
+    raw.regions === null ||
+    (Array.isArray(raw.regions) && raw.regions.length === 0)
+  )
+    issues.push(
+      issue(
+        "empty-marketecture",
+        Object.hasOwn(raw, "regions") ? "regions" : "kind",
+        "This marketecture draws nothing: it has no regions. Write regions: with one entry per box, for example - { type: band, title: Platform, children: [Ingest, Analyze] }.",
+      ),
+    );
   return {
     regions,
     arrows,

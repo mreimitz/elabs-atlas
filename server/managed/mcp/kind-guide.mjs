@@ -71,6 +71,8 @@ export const KIND_GUIDES = Object.freeze({
       `A region or tile takes fill (a theme fill name: ${FILL_NAMES.join(", ")}; its text takes whichever theme ink reads better on it) and outline (solid or dashed, a 2 px line in the canvas line colour; dashed without a fill is clear). Never write a colour (#hex, rgb(), a colour word): a literal is not-in-enum.`,
       // DG-417 (RS-36 contract A4, A6, A7).
       "Arrows: write a -> b for one head, a <-> b (or direction: both in an object arrow) for a head at each end; the default id is a->b either way. A horizontal region (row, band, or role layer, platform or foundation) with a title takes titlePlacement: cell to draw the title as its first cell, filled titleFill (a fill name, infra when omitted). The root legend: auto keys each fill and outline used, in the sheet under the regions; a map { <fill name or solid/dashed>: <label> } keys exactly those; none (the default) draws no key.",
+      // DG-426.
+      "There is no bands, layers, rows or tiles key: write regions: with type: band (or row, column, panel) on each entry and its tiles under children:. A marketecture with no regions draws nothing and warns empty-marketecture.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
     example:

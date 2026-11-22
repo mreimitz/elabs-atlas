@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document blocks hardening"
 description: "Close the non-blocking gaps reviewers found while DG-165 landed: the block page's leave guard on browser Back, its form's small display faults, the MCP error hints and tool text, and the untested block service cases."
 tags: ["roadmap", "DG-414"]
-timestamp: "2026-11-22T11:47:26Z"
+timestamp: "2026-11-22T15:11:06Z"
 status: "planned"
 mcp: "in-item"
 ---

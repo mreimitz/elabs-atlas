@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -36778,7 +36778,7 @@
       },
       "ResolvedEmbed": {
         "type": "object",
-        "description": "One ws/ embed directive. directive is its index in the document's parsed directives. target is present exactly for published, draft and withdrawn; embeds exactly for an include of a resolved document. restricted, cycle, too-deep and over-budget carry only directive, name, reference and status. override (DG-138) is present exactly for a resolved override container: a :::diagram, :::story or :::element with a body.",
+        "description": "One ws/ embed directive. directive is its index in the document's parsed directives. target is present exactly for published, draft and withdrawn; embeds exactly for an include of a resolved document. restricted, cycle, too-deep and over-budget carry only directive, name, reference and status. override (DG-138) is present exactly for a resolved override container: a :::diagram, :::story or :::element with a body. DG-165 (1.13.0): a ::block{ref=\"blk/<id>\"} directive showing a diagram view block the revision pins gets an entry too, as a ::diagram naming that block's ref would: directive is the ::block directive's own index (so it never collides with a body directive's entry), name is diagram, reference is the ref (ws/<id>) of the block revision this revision pins (a block edited since changes nothing until the document is saved, and for a publication published, again), resolved through this revision's own pin of it; a target that is not a diagram or component the reader may see is restricted. Blocks of an included document get none.",
         "properties": {
           "directive": {
             "type": "integer",

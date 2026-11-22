@@ -46,3 +46,16 @@ export function validateBlockDefinition(
 
 /** The attached pictures (`asset:<id>` ids) a valid hero definition names, in order, each once. */
 export function blockImageIds(kind: unknown, yamlText: unknown): string[];
+
+/** The document id (`ws/<id>`) a valid diagram view definition names, else null. */
+export function blockViewTarget(
+  kind: unknown,
+  yamlText: unknown,
+): string | null;
+
+/** A diagram view definition with its `ref` switched by `ids` (source id to Public id), other bytes kept; null when it cannot be. */
+export function rewriteBlockViewRef(
+  kind: unknown,
+  yamlText: string,
+  ids: Readonly<Record<string, string>> | null | undefined,
+): string | null;

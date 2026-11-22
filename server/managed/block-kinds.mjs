@@ -36,7 +36,7 @@
  * over its kind's byte limit, YAML that is not a plain mapping and every schema violation are
  * problems; nothing throws for user input. Messages are fixed text and never quote a value.
  */
-import { stringify } from "yaml";
+import { parseDocument, stringify } from "yaml";
 import { safeYaml } from "./safe-yaml.mjs";
 import {
   BLOCK_CHART_TYPES,
@@ -511,4 +511,46 @@ export function blockImageIds(kind, yamlText) {
     if (id && !ids.includes(id)) ids.push(id);
   }
   return ids;
+}
+
+/**
+ * The document a diagram view block draws: the id in a valid `diagram-view` definition's
+ * `ref` (`ws/<document id>`, a diagram or a component), else null (every other kind, and a
+ * definition that is not valid, draws none). Pure; a save pins it as it pins a `::diagram`
+ * target (block-pins.mjs `pinnedBlockFacts`, source-selection.mjs `documentReferences`).
+ */
+export function blockViewTarget(kind, yamlText) {
+  if (kind !== "diagram-view") return null;
+  const checked = validateBlockDefinition(kind, yamlText);
+  if (!checked.ok) return null;
+  const ref = checked.definition.ref;
+  return typeof ref === "string" && UUID.test(ref.slice(3))
+    ? ref.slice(3)
+    : null;
+}
+
+/**
+ * DG-165 with DG-315: a block definition as a document published along with the parts it
+ * names stores it. A valid `diagram-view` definition whose `ref` names a key of `ids` (a
+ * source document id to the id of the Public document standing for it, lower case) comes
+ * back with that `ref` naming the Public document and every other byte (comments, quoting,
+ * order) kept; every other definition comes back unchanged. Null when the `ref` cannot be
+ * rewritten in place (an escaped scalar): the caller refuses rather than store a view of a
+ * document no reader of the copy may see. Pure.
+ */
+export function rewriteBlockViewRef(kind, yamlText, ids) {
+  const from = blockViewTarget(kind, yamlText);
+  const to = from === null ? undefined : ids?.[from];
+  if (typeof to !== "string") return yamlText;
+  const node = parseDocument(yamlText, { uniqueKeys: true }).contents?.get?.(
+    "ref",
+    true,
+  );
+  const range = node?.range;
+  if (!Array.isArray(range)) return null;
+  const at = yamlText.slice(range[0], range[1]).indexOf(`ws/${from}`);
+  if (at < 0) return null;
+  const start = range[0] + at;
+  const next = `${yamlText.slice(0, start)}ws/${to.toLowerCase()}${yamlText.slice(start + 3 + from.length)}`;
+  return blockViewTarget(kind, next) === to.toLowerCase() ? next : null;
 }

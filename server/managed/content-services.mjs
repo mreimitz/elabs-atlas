@@ -65,7 +65,7 @@ import {
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
-import { pinnedBlockImageIds } from "./block-pins.mjs";
+import { pinnedBlockFacts } from "./block-pins.mjs";
 import {
   addMissingHeadingIds,
   diagnosticsInSent,
@@ -891,6 +891,21 @@ export function createContentServices(config) {
             !h.r.dependencies.some((head) => head.reference === row.reference),
         ),
       ];
+      // DG-165: what the block revisions this save pins name: their pictures
+      // are linked as the text's are, and the diagram each diagram view block
+      // draws is pinned as a ::diagram target is (the commit reads both again
+      // under lock).
+      const blockFacts =
+        follows &&
+        assetKind(h.d.kind)?.format === "markdown" &&
+        h.d.kind === "doc"
+          ? await pinnedBlockFacts(tx, {
+              documentId: h.d.id,
+              text: input.yaml,
+              parentRevisionId: h.r.id,
+              restoredFromRevisionId: options.restoreId ?? null,
+            })
+          : { imageIds: [], viewTargets: [] };
       const captured = await sources.capture(tx, {
         actor,
         state,
@@ -923,6 +938,7 @@ export function createContentServices(config) {
                 ],
                 parentOverrides,
                 restoredOverrides,
+                blockTargets: blockFacts.viewTargets,
               },
             }
           : {}),
@@ -952,17 +968,8 @@ export function createContentServices(config) {
       // project file links no image object (its pictures are pinned Image
       // assets), so it keeps none.
       const markdown = assetKind(h.d.kind)?.format === "markdown";
-      // DG-165: the pictures the block revisions this save pins name are
-      // linked as the text's are (the commit reads them again under lock).
-      const blockImageIds =
-        markdown && h.d.kind === "doc"
-          ? await pinnedBlockImageIds(tx, {
-              documentId: h.d.id,
-              text: input.yaml,
-              parentRevisionId: h.r.id,
-              restoredFromRevisionId: options.restoreId ?? null,
-            })
-          : [];
+      // DG-165: the pictures the block revisions this save pins name (above).
+      const blockImageIds = markdown ? blockFacts.imageIds : [];
       const derived = markdown
         ? await images.derive(tx, actor, state, {
             documentId: h.d.id,
@@ -1045,6 +1052,7 @@ export function createContentServices(config) {
         assetIds: [...ids],
         images: derived?.images ?? null,
         blockImageIds,
+        blockViewTargets: blockFacts.viewTargets,
         restore: options.restoreId ? inherited.r : null,
         baseDocumentIds,
         assetDocumentIds,
@@ -1380,21 +1388,25 @@ export function createContentServices(config) {
     if (assetDocumentIds.some((id) => !p.initial.assetDocumentIds.includes(id)))
       throw new StoreError("precondition-failed");
     // DG-165: a block revised since the prepare would pin other pictures
-    // than the revision links: refused, as a Media delete is (the document
-    // row is held FOR UPDATE now, so the pins hook writes exactly these).
-    if (
-      p.initial.images &&
-      h.d.kind === "doc" &&
-      (
-        await pinnedBlockImageIds(tx, {
-          documentId: p.documentId,
-          text: p.input.yaml,
-          parentRevisionId: h.d.headRevisionId,
-          restoredFromRevisionId: p.initial.restore?.id ?? null,
-        })
-      ).join() !== (p.initial.blockImageIds ?? []).join()
-    )
-      throw new StoreError("precondition-failed");
+    // than the revision links, or a diagram view block would draw another
+    // diagram than the revision pins: refused, as a Media delete is (the
+    // document row is held FOR UPDATE now, so the pins hook writes exactly
+    // these block revisions).
+    if (p.initial.images && h.d.kind === "doc") {
+      const now = await pinnedBlockFacts(tx, {
+        documentId: p.documentId,
+        text: p.input.yaml,
+        parentRevisionId: h.d.headRevisionId,
+        restoredFromRevisionId: p.initial.restore?.id ?? null,
+      });
+      const views = (list) =>
+        list.map((v) => `${v.blockId}:${v.documentId}`).join();
+      if (
+        now.imageIds.join() !== (p.initial.blockImageIds ?? []).join() ||
+        views(now.viewTargets) !== views(p.initial.blockViewTargets ?? [])
+      )
+        throw new StoreError("precondition-failed");
+    }
     // DG-157 (owner decision 10): every picture the new head links is in
     // the document's Media. A picture admitted above that the Media no
     // longer holds (deleted since it was uploaded, or linked by a restored

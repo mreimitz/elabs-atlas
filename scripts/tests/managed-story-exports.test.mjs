@@ -1780,8 +1780,9 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
     ),
   );
   // 1.9.0 added the optional route and revisionId; 1.10.0 (DG-367) the manifest's motion;
-  // 1.11.0 (DG-379) the changed-since-visit read; 1.12.0 (DG-370) the manifest's derived links.
-  assert.equal(contract.info.version, "1.12.0");
+  // 1.11.0 (DG-379) the changed-since-visit read; 1.12.0 (DG-370) the manifest's derived links;
+  // 1.13.0 (DG-165) the references answer's diagram view blocks.
+  assert.equal(contract.info.version, "1.13.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

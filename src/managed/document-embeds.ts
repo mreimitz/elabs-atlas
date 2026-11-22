@@ -431,7 +431,8 @@ const MAX_FIGURE_HEIGHT = 10000;
 /** Decodes the character references a directive value may use for characters it cannot hold. */
 export const decodeValue = decodeDirectiveValue;
 
-function figureAttributes(directive: {
+/** A directive as `figureAttributes` and `resolvedEmbedEntry` read it: its attributes as written. */
+export interface WrittenDirective {
   attributes: Record<string, string>;
   fragment?: {
     step?: string;
@@ -440,7 +441,14 @@ function figureAttributes(directive: {
     section?: string;
     scene?: string;
   };
-}): EmbedAttributes {
+  container?: boolean;
+}
+
+/**
+ * The attributes a figure takes from a directive as written. DG-165: a diagram view block's
+ * fields go through here too, so it applies them exactly as `::diagram` does.
+ */
+export function figureAttributes(directive: WrittenDirective): EmbedAttributes {
   const {
     lens,
     caption,
@@ -602,55 +610,7 @@ export function documentBodyModel(
         embed.name === directive.name &&
         embed.reference === written,
     );
-    if (!match) {
-      out.push({ offset, directive: name, state: "unresolved", ...marks });
-      return;
-    }
-    if (TARGET_STATES.has(match.status) && match.target) {
-      out.push({
-        offset,
-        directive: name,
-        state: match.status,
-        target: {
-          title: match.target.title,
-          kind: match.target.kind,
-          changedSinceApproval: match.target.changedSinceApproval === true,
-          ...(match.target.owner
-            ? { owner: match.target.owner.displayName }
-            : {}),
-          ...(match.target.publicationNumber !== undefined
-            ? { publicationNumber: match.target.publicationNumber }
-            : {}),
-        },
-        part: {
-          documentId: match.target.documentId,
-          revisionId: match.target.revisionId,
-          publicationId: match.target.publicationId,
-        },
-        // DG-258: a product's documentation is its document, whole: no part.
-        attributes: match.via
-          ? withoutPart(figureAttributes(directive))
-          : figureAttributes(directive),
-        ...writtenAttributes(
-          match.via ? withoutPart(directive.attributes) : directive.attributes,
-        ),
-        ...marks,
-        ...(directive.container && match.override
-          ? { override: { ...match.override } }
-          : {}),
-        ...(Array.isArray(match.embeds) ? { embeds: match.embeds } : {}),
-        ...(Array.isArray(match.images) ? { images: match.images } : {}),
-        ...(Array.isArray(match.scenes) ? { scenes: match.scenes } : {}),
-        ...(match.moreScenes === undefined
-          ? {}
-          : { moreScenes: match.moreScenes }),
-      });
-    } else if (BARE_STATES.has(match.status)) {
-      out.push({ offset, directive: name, state: match.status, ...marks });
-    } else {
-      // A published/draft/withdrawn embed without its target, or an unknown status.
-      out.push({ offset, directive: name, state: "unresolved", ...marks });
-    }
+    out.push(resolvedEmbedEntry(offset, name, directive, match, marks));
   });
   const faqQuestions = new Map(
     parsed.headings
@@ -665,6 +625,64 @@ export function documentBodyModel(
     structure,
     faqQuestions,
   };
+}
+
+/**
+ * One `ws/` embed's entry from the resolver's answer for it (`match`, none: unresolved). DG-165:
+ * a diagram view block's figure is built here too, so it takes the same states as `::diagram`.
+ */
+export function resolvedEmbedEntry(
+  offset: number,
+  name: EmbedDirectiveName,
+  directive: WrittenDirective,
+  match: ResolvedEmbed | undefined,
+  marks: Pick<EmbedEntry, "container" | "internal">,
+): EmbedEntry {
+  if (!match) return { offset, directive: name, state: "unresolved", ...marks };
+  if (TARGET_STATES.has(match.status) && match.target) {
+    return {
+      offset,
+      directive: name,
+      state: match.status,
+      target: {
+        title: match.target.title,
+        kind: match.target.kind,
+        changedSinceApproval: match.target.changedSinceApproval === true,
+        ...(match.target.owner
+          ? { owner: match.target.owner.displayName }
+          : {}),
+        ...(match.target.publicationNumber !== undefined
+          ? { publicationNumber: match.target.publicationNumber }
+          : {}),
+      },
+      part: {
+        documentId: match.target.documentId,
+        revisionId: match.target.revisionId,
+        publicationId: match.target.publicationId,
+      },
+      // DG-258: a product's documentation is its document, whole: no part.
+      attributes: match.via
+        ? withoutPart(figureAttributes(directive))
+        : figureAttributes(directive),
+      ...writtenAttributes(
+        match.via ? withoutPart(directive.attributes) : directive.attributes,
+      ),
+      ...marks,
+      ...(directive.container && match.override
+        ? { override: { ...match.override } }
+        : {}),
+      ...(Array.isArray(match.embeds) ? { embeds: match.embeds } : {}),
+      ...(Array.isArray(match.images) ? { images: match.images } : {}),
+      ...(Array.isArray(match.scenes) ? { scenes: match.scenes } : {}),
+      ...(match.moreScenes === undefined
+        ? {}
+        : { moreScenes: match.moreScenes }),
+    };
+  }
+  if (BARE_STATES.has(match.status))
+    return { offset, directive: name, state: match.status, ...marks };
+  // A published/draft/withdrawn embed without its target, or an unknown status.
+  return { offset, directive: name, state: "unresolved", ...marks };
 }
 
 const NAMES: readonly string[] = EMBED_DIRECTIVES;

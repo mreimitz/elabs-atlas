@@ -26,6 +26,10 @@ import {
   referencedTargets,
 } from "../../server/managed/document-references.mjs";
 
+// DG-165 part 8: read as a namespace, so this file loads on code without it.
+const { blockViewTarget } =
+  await import("../../server/managed/block-kinds.mjs");
+
 const ID = "0b7c2a7e-3f4d-4c3a-9a51-1f2e3d4c5b6a";
 const OTHER = "9d8c7b6a-5f4e-4d3c-8b2a-1a2b3c4d5e6f";
 const CSV = "Quarter,Revenue\nQ1,10\nQ2,12\n";
@@ -308,6 +312,29 @@ test("blockImageIds: the attached pictures a valid hero names, in order, each on
   );
   assert.deepEqual(blockImageIds("hero", null), []);
   assert.deepEqual(blockImageIds("nope", "title: Hi\n"), []);
+});
+
+test("blockViewTarget: the document a valid diagram view draws, else none", () => {
+  assert.equal(typeof blockViewTarget, "function");
+  assert.equal(blockViewTarget("diagram-view", `ref: ws/${ID}\n`), ID);
+  assert.equal(
+    blockViewTarget("diagram-view", `ref: ws/${OTHER}\nlens: visual\n`),
+    OTHER,
+  );
+  // An invalid definition (no ref, another form, an unknown key) draws nothing.
+  assert.equal(blockViewTarget("diagram-view", "lens: visual\n"), null);
+  assert.equal(blockViewTarget("diagram-view", `ref: blk/${ID}\n`), null);
+  assert.equal(blockViewTarget("diagram-view", "ref: ws/not-a-uuid\n"), null);
+  assert.equal(
+    blockViewTarget("diagram-view", `ref: ws/${ID}\nnope: 1\n`),
+    null,
+  );
+  // Only a diagram view draws a document.
+  assert.equal(
+    blockViewTarget("hero", `title: Hi\nimage: asset:${ID}\n`),
+    null,
+  );
+  assert.equal(blockViewTarget("diagram-view", null), null);
 });
 
 test("comparison: columns and rows, one value per column", () => {

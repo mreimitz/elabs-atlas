@@ -276,6 +276,8 @@ function deriveWith({
   kind = "doc",
   actor = {},
   now = Date.now(),
+  blockTargets,
+  documentId = null,
 }) {
   const selector = createSourceSelection({
     context: {
@@ -301,8 +303,15 @@ function deriveWith({
       selections: [],
       completion: { kind, yamlText: text },
       ...(catalogKnows ? { catalogKnows } : {}),
-      ...(parentPins
-        ? { references: { documentId: null, excludePrivate: true, parentPins } }
+      ...(parentPins || blockTargets || documentId
+        ? {
+            references: {
+              documentId,
+              excludePrivate: true,
+              parentPins: parentPins ?? [],
+              ...(blockTargets ? { blockTargets } : {}),
+            },
+          }
         : {}),
     },
   );
@@ -718,5 +727,185 @@ story:
       d.message.startsWith('The image scene "sc-pic"'),
     ).length,
     1,
+  );
+});
+
+// DG-165: a diagram view block's target, pinned as a ::diagram target is.
+const BLOCK = "66666666-6666-4666-8666-666666666666";
+const BLOCK_TWO = "77777777-7777-4777-8777-777777777777";
+const blockLine = (id = BLOCK) => `::block{ref="blk/${id}"}`;
+const viewTargets = (documentId = ID, blockId = BLOCK) => [
+  {
+    blockId,
+    blockRevisionId: "88888888-8888-4888-8888-888888888888",
+    documentId,
+  },
+];
+
+test("DG-165: a save pins a diagram view block's target, one pin with a ::diagram of it, in order of first use", async () => {
+  const text = `${blockLine()}\n\n::diagram{ref=ws/${ID}}\n\n${blockLine(BLOCK_TWO)}\n`;
+  const captured = await deriveWith({
+    ...readableAs("diagram"),
+    text,
+    blockTargets: [...viewTargets(), ...viewTargets(ID, BLOCK_TWO)],
+  });
+  assert.deepEqual(
+    captured.referenceDiagnostics.filter((d) => d.severity === "error"),
+    [],
+  );
+  assert.deepEqual(
+    captured.dependencies.map((d) => [d.reference, d.kind, d.authority.type]),
+    [[`ws/${ID}`, "diagram", "publication"]],
+  );
+  // Without the block targets, the block names nothing (the base behaviour).
+  const alone = await deriveWith({
+    ...readableAs("diagram"),
+    text: `${blockLine()}\n`,
+  });
+  assert.deepEqual(alone.dependencies, []);
+  const pinned = await deriveWith({
+    ...readableAs("component"),
+    text: `${blockLine()}\n`,
+    blockTargets: viewTargets(),
+  });
+  assert.deepEqual(
+    pinned.dependencies.map((d) => d.reference),
+    [`ws/${ID}`],
+  );
+});
+
+test("DG-165: a diagram view block's target of the wrong kind is ref-invalid at the ::block head, naming the block", async () => {
+  const text = `# Doc\n\n${blockLine()}\n`;
+  const captured = await deriveWith({
+    ...readableAs("doc"),
+    text,
+    blockTargets: viewTargets(),
+  });
+  assert.deepEqual(
+    captured.referenceDiagnostics.map((d) => [
+      d.code,
+      d.message,
+      text.slice(...d.range),
+    ]),
+    [
+      [
+        "ref-invalid",
+        `Directive 0 (::block ref="blk/${BLOCK}", a diagram view with ref="ws/${ID}"): ${REFERENCE_MESSAGES.wrongKind.diagramView} To find one you may use, use find with kind=diagram.`,
+        blockLine(),
+      ],
+    ],
+  );
+  assert.deepEqual(captured.dependencies, []);
+});
+
+test("DG-165: a diagram view block's missing or unreadable target is ref-missing at the ::block head", async () => {
+  const text = `${blockLine()}\n`;
+  for (const options of [
+    { get: failing("not-found") },
+    { get: targetRow, load: failing("not-found") },
+  ]) {
+    const captured = await deriveWith({
+      ...options,
+      text,
+      blockTargets: viewTargets(),
+    });
+    assert.deepEqual(
+      captured.referenceDiagnostics.map((d) => [
+        d.code,
+        d.message,
+        text.slice(...d.range),
+      ]),
+      [
+        [
+          "ref-missing",
+          `Directive 0 (::block ref="blk/${BLOCK}", a diagram view with ref="ws/${ID}"): ${REFERENCE_MESSAGES.missing} To find one you may use, use find with kind=diagram.`,
+          blockLine(),
+        ],
+      ],
+    );
+    assert.deepEqual(captured.dependencies, []);
+  }
+});
+
+test("DG-165: a diagram view block naming the document itself is ref-cycle at the ::block head", async () => {
+  const text = `${blockLine()}\n`;
+  const captured = await deriveWith({
+    ...readableAs("diagram"),
+    text,
+    documentId: ID,
+    blockTargets: viewTargets(),
+  });
+  assert.deepEqual(
+    captured.referenceDiagnostics.map((d) => [
+      d.code,
+      d.message,
+      text.slice(...d.range),
+    ]),
+    [
+      [
+        "ref-cycle",
+        `Directive 0 (::block ref="blk/${BLOCK}", a diagram view with ref="ws/${ID}"): ${REFERENCE_MESSAGES.self} To find one you may use, use find with kind=diagram.`,
+        blockLine(),
+      ],
+    ],
+  );
+  assert.deepEqual(captured.dependencies, []);
+});
+
+test("DG-165: a diagram view block past the pin limit is out-of-range at the ::block head, naming the block", async () => {
+  const id = (prefix, n) =>
+    `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const many = Array.from({ length: MAX_DOCUMENT_PINS }, (_, n) => n + 1);
+  const facts = { publications: {}, revisions: {}, documents: {} };
+  for (const n of [...many, MAX_DOCUMENT_PINS + 1]) {
+    const doc = id("d0000000", n),
+      pub = id("e0000000", n),
+      rev = id("f0000000", n);
+    facts.publications[pub] = { id: pub, documentId: doc, revisionId: rev };
+    facts.revisions[rev] = {
+      id: rev,
+      documentId: doc,
+      yaml: `diagram: "1"\n`,
+      dependencies: [],
+    };
+    facts.documents[doc] = {
+      id: doc,
+      kind: "diagram",
+      publicationId: pub,
+      visibility: "shared",
+    };
+  }
+  const last = id("d0000000", MAX_DOCUMENT_PINS + 1);
+  const text = `${many.map((n) => `::diagram{ref=ws/${id("d0000000", n)}}`).join("\n\n")}\n\n${blockLine()}\n`;
+  const captured = await deriveWith({
+    text,
+    get: async (documentId) => {
+      const n = Number(documentId.slice(-12));
+      return {
+        id: documentId,
+        kind: "diagram",
+        publicationId: id("e0000000", n),
+        headRevisionId: id("f0000000", n),
+        deletedAt: null,
+      };
+    },
+    load: async (_tx, _actor, _state, action) => {
+      if (action !== "publication.read") throw new StoreError("not-found");
+      return facts;
+    },
+    blockTargets: viewTargets(last),
+  });
+  assert.equal(captured.dependencies.length, MAX_DOCUMENT_PINS);
+  assert.deepEqual(
+    captured.referenceDiagnostics
+      .filter((d) => d.severity === "error")
+      .map((d) => [d.code, d.message, text.slice(...d.range)]),
+    [
+      [
+        "out-of-range",
+        `Directive ${MAX_DOCUMENT_PINS} (::block ref="blk/${BLOCK}", a diagram view with ref="ws/${last}"): ${REFERENCE_MESSAGES.tooMany} To find one you may use, use find with kind=diagram.`,
+        blockLine(),
+      ],
+    ],
   );
 });

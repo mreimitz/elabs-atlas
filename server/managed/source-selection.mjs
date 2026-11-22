@@ -27,6 +27,7 @@ import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import {
   documentBodyStart,
   parseDocumentBody,
+  referencedBlocks,
   referencedTargets,
 } from "./document-references.mjs";
 import {
@@ -41,6 +42,7 @@ import {
   publishedDesignNames,
 } from "./design-names.mjs";
 import {
+  blockViewAccepts,
   directiveAccepts,
   elementIdsOf,
   imageAccepts,
@@ -784,6 +786,15 @@ export function createSourceSelection(config) {
    * names, the saver's catalog as `document_read_flattened` reads it, or null to skip the
    * check): a `::catalog` line whose entry it does not know is a `ref-missing` warning at its
    * ref, since every reader resolves catalog entries in their own catalog at render.
+   *
+   * DG-165: `blockTargets` (`[{ blockId, documentId }]`, block-pins.mjs `pinnedBlockFacts`: the
+   * diagram view blocks the save pins and the document each draws) makes every `::block`
+   * directive naming such a block a use of that target too, as if it were a `::diagram`: the
+   * union in order of first use, one pin per target, counting toward MAX_DOCUMENT_PINS, under
+   * the same rules. A diagram view takes a diagram or a component (`blockViewAccepts`, else
+   * `ref-invalid`); the document itself is `ref-cycle`. Every diagnostic of such a use stands at
+   * the `::block` directive's head and names the block and its `ref` (`referenceRefusal`).
+   * A block use has no fragments and no override container.
    */
   async function documentReferences(
     memo,
@@ -798,6 +809,7 @@ export function createSourceSelection(config) {
       parentOverrides = [],
       restoredOverrides = [],
       catalogKnows = null,
+      blockTargets = [],
     },
   ) {
     const parsed = parseDocumentBody(yamlText, documentBodyStart(yamlText));
@@ -849,6 +861,31 @@ export function createSourceSelection(config) {
           first: image.range[0],
         });
     }
+    // DG-165: the ::block directives showing a diagram view block, by the target it draws.
+    const viewOf = new Map(
+      (Array.isArray(blockTargets) ? blockTargets : []).map((b) => [
+        b.blockId,
+        b.documentId,
+      ]),
+    );
+    if (viewOf.size)
+      for (const { blockId, directives: indexes } of referencedBlocks(parsed)) {
+        const id = viewOf.get(blockId);
+        if (!id) continue;
+        const at = parsed.directives[indexes[0]].range[0];
+        const known = targets.get(id);
+        if (known) {
+          (known.blocks ??= []).push(...indexes);
+          known.first = Math.min(known.first, at);
+        } else
+          targets.set(id, {
+            documentId: id,
+            directives: [],
+            images: [],
+            blocks: [...indexes],
+            first: at,
+          });
+      }
     // Uses as `report` and `refuse` take them: a directive by its head (and its index), an
     // image by its `ws/<id>` text.
     const imageUses = (images, reference) =>
@@ -858,21 +895,37 @@ export function createSourceSelection(config) {
       directive: parsed.directives[index],
       headRange: parsed.directives[index].headRange,
     });
+    // DG-165: a ::block directive showing a diagram view block, at its head.
+    const blockUse = (index, reference) => ({
+      ...directiveUse(index),
+      view: reference,
+    });
     for (const target of [...targets.values()].sort(
       (a, b) => a.first - b.first,
     )) {
       const directives = target.directives.map((i) => parsed.directives[i]),
         reference = `ws/${target.documentId}`,
+        blockUses = (target.blocks ?? []).map((i) => blockUse(i, reference)),
         uses = [
           ...target.directives.map(directiveUse),
           ...imageUses(target.images, reference),
+          ...blockUses,
         ];
+      // A ::block use names the block and its ref, as every block use does.
+      const plainUses = [
+        ...target.directives.map(directiveUse),
+        ...imageUses(target.images, reference),
+      ];
       if (target.documentId === documentId) {
-        report("ref-cycle", REFERENCE_MESSAGES.self, uses);
+        report("ref-cycle", REFERENCE_MESSAGES.self, plainUses);
+        refuse("ref-cycle", REFERENCE_MESSAGES.self, blockUses);
         continue;
       }
       if (pins >= MAX_DOCUMENT_PINS) {
-        if (!overflow) report("out-of-range", REFERENCE_MESSAGES.tooMany, uses);
+        if (!overflow) {
+          report("out-of-range", REFERENCE_MESSAGES.tooMany, plainUses);
+          refuse("out-of-range", REFERENCE_MESSAGES.tooMany, blockUses);
+        }
         overflow = true;
         continue;
       }
@@ -899,7 +952,14 @@ export function createSourceSelection(config) {
             REFERENCE_MESSAGES.wrongKind.image,
             imageUses(target.images, reference),
           );
-        if (!accepted.length && !images.length) continue;
+        const views = blockViewAccepts(got.d.kind) ? blockUses : [];
+        if (!views.length)
+          refuse(
+            "ref-invalid",
+            REFERENCE_MESSAGES.wrongKind.diagramView,
+            blockUses,
+          );
+        if (!accepted.length && !images.length && !views.length) continue;
         if (
           excludePrivate &&
           got.p === null &&
@@ -1638,6 +1698,8 @@ export function createSourceSelection(config) {
         restoredOverrides: references?.restoredOverrides ?? [],
         // DG-331: the saver's catalog, read before the transaction (content-services.mjs).
         catalogKnows,
+        // DG-165: the diagram view blocks this save pins (content-services.mjs).
+        blockTargets: references?.blockTargets ?? [],
       });
       selections = structuredClone(derived.selections);
       additions = undefined;

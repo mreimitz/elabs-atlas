@@ -44,7 +44,7 @@ import {
   type EmbedRequest,
   type PublicationView,
 } from "./document-embeds";
-import { DocumentEmbed } from "./figures/document-embed";
+import { DiagramViewFigure, DocumentEmbed } from "./figures/document-embed";
 import {
   IncludeHost,
   type IncludeExtensions,
@@ -85,20 +85,26 @@ interface DocumentBlockNode extends MarkdownNode {
   type: "atlasDocumentBlock";
   blockId: string;
   internal: boolean;
+  /** Where the `::block` starts in the whole text (a diagram view's figure key). */
+  offset: number;
 }
 
 /**
  * A document block's node, built outside the tree walk so the walk's own frame stays small: it
  * recurses once per nested block (`documentation-markdown-depth.test.mjs`).
  */
-function documentBlockNode(block: {
-  blockId: string;
-  internal: boolean;
-}): DocumentBlockNode {
+function documentBlockNode(
+  block: {
+    blockId: string;
+    internal: boolean;
+  },
+  offset: number,
+): DocumentBlockNode {
   return {
     type: "atlasDocumentBlock",
     blockId: block.blockId,
     internal: block.internal,
+    offset,
   } as DocumentBlockNode;
 }
 
@@ -619,7 +625,7 @@ function embedsExtension(
           container && at !== undefined ? brandBlocks.get(at) : undefined;
         if (brand) return placed(brandBlockNode(brand));
         if (!container && at !== undefined && documentBlocks.has(at))
-          return placed(documentBlockNode(documentBlocks.get(at)!));
+          return placed(documentBlockNode(documentBlocks.get(at)!, at));
         if (!container && at !== undefined && decorations.has(at))
           return placed({
             type: "atlasDecoration",
@@ -745,6 +751,13 @@ function embedsExtension(
         <DocumentBlock
           key={key}
           blockId={(node as DocumentBlockNode).blockId}
+          diagram={(model) => (
+            <DiagramViewFigure
+              model={model}
+              offset={(node as DocumentBlockNode).offset}
+              references={references ?? null}
+            />
+          )}
           internal={(node as DocumentBlockNode).internal}
           documentId={references?.documentId ?? null}
           revisionId={references?.publicationId ? references.revisionId : null}

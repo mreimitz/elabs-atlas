@@ -12,6 +12,12 @@
  * rather than refused. A definition that cannot be read at all is `unreadable`, which draws the
  * "not available" state.
  *
+ * DG-165 part 8b: a diagram view draws through the figure a `::diagram{ref="ws/…"}` directive
+ * draws (`diagramViewFigure`): its fields become that directive's attributes, read by the same
+ * rules (`figureAttributes`), and its `ws/` target is the references answer's entry for that
+ * document (`diagramViewTarget`), taken into the same states (`resolvedEmbedEntry`). `hide` and
+ * `highlight` are modelled but not drawn: no document figure draws either today.
+ *
  * Nothing here draws, fetches or reads Atlas state.
  */
 import {
@@ -21,6 +27,15 @@ import {
 } from "../../../server/managed/document-references.mjs";
 import { readYamlValue } from "../../managed/document-front-matter";
 import type { BlockKind } from "../../managed/document-blocks";
+import {
+  figureAttributes,
+  resolvedEmbedEntry,
+  type DocumentReferences,
+  type EmbedEntry,
+  type EmbedRequest,
+  type ResolvedEmbed,
+  type WrittenDirective,
+} from "../../managed/document-embeds";
 import { brandBlocksOf, type BrandBlockModel } from "./brand-blocks";
 
 /** One `::block` of a document body: the block it names, keyed by where it starts. */
@@ -90,6 +105,13 @@ export interface DiagramViewModel {
   caption: string;
   /** A story step the view shows, as written (`st-…`), else empty. */
   step: string;
+  /** The figure's maximum height in CSS pixels, else null. */
+  height: number | null;
+  /** The crop window as written (`x,y,w,h`), else empty. */
+  crop: string;
+  /** Element ids the view hides and highlights, as written (not drawn yet). */
+  hide: string[];
+  highlight: string[];
 }
 
 /** What one block draws as. */
@@ -182,6 +204,89 @@ function diagramViewModel(d: Obj): DiagramViewModel | null {
     description: textOf(d.description),
     caption: textOf(d.caption),
     step: textOf(d.step),
+    height:
+      typeof d.height === "number" && Number.isInteger(d.height)
+        ? d.height
+        : null,
+    crop: textOf(d.crop),
+    hide: listOf(d.hide, 200).map(textOf).filter(Boolean),
+    highlight: listOf(d.highlight, 200).map(textOf).filter(Boolean),
+  };
+}
+
+/** A value as a directive writes it: `&` as its reference, so reading it back keeps it. */
+const written = (value: string) => value.replaceAll("&", "&amp;");
+
+/** The `::diagram` directive a diagram view stands for, as `figureAttributes` reads one. */
+export function diagramViewDirective(
+  model: DiagramViewModel,
+): WrittenDirective {
+  const attributes: Record<string, string> = {
+    ref: model.ref,
+    lens: model.lens,
+  };
+  if (model.title) attributes.title = written(model.title);
+  if (model.description) attributes.description = written(model.description);
+  if (model.caption) attributes.caption = written(model.caption);
+  if (model.height !== null) attributes.height = String(model.height);
+  if (model.crop) attributes.crop = model.crop;
+  return {
+    attributes,
+    ...(model.step ? { fragment: { step: model.step } } : {}),
+  };
+}
+
+const SHOWN: ReadonlySet<string> = new Set(["published", "draft", "withdrawn"]);
+const DIAGRAM_KINDS: ReadonlySet<string> = new Set(["diagram", "component"]);
+
+/**
+ * The references answer's entry for a diagram view's `ws/` target, keyed by its document id:
+ * the reader's own answer (a revision's or a publication's), so the writer gets what the
+ * document's `::diagram` of that target would show and a reader the pinned one. Only the
+ * answer's own entries count (an include's nested ones belong to another document). First a
+ * `diagram` entry that shows the target, then any entry that shows it as a diagram or component,
+ * then a `diagram` entry for that reference that does not (restricted and the like); none: the
+ * target is unresolved.
+ */
+export function diagramViewTarget(
+  references: DocumentReferences | null | undefined,
+  ref: string,
+): ResolvedEmbed | undefined {
+  const documentId = ref.slice("ws/".length);
+  const embeds = references?.embeds ?? [];
+  const shows = (embed: ResolvedEmbed) =>
+    SHOWN.has(embed.status) && embed.target?.documentId === documentId;
+  return (
+    embeds.find((embed) => embed.name === "diagram" && shows(embed)) ??
+    embeds.find(
+      (embed) => shows(embed) && DIAGRAM_KINDS.has(embed.target?.kind ?? ""),
+    ) ??
+    embeds.find(
+      (embed) =>
+        embed.name === "diagram" && !embed.target && embed.reference === ref,
+    )
+  );
+}
+
+/**
+ * What a diagram view draws: the figure entry and request of the `::diagram` directive it stands
+ * for, at the offset of its `::block` (each figure of a text is keyed by where it starts).
+ */
+export function diagramViewFigure(
+  model: DiagramViewModel,
+  offset: number,
+  references: DocumentReferences | null | undefined,
+): { entry: EmbedEntry; request: EmbedRequest } {
+  const directive = diagramViewDirective(model);
+  return {
+    entry: resolvedEmbedEntry(
+      offset,
+      "diagram",
+      directive,
+      diagramViewTarget(references, model.ref),
+      {},
+    ),
+    request: { ref: model.ref, attributes: figureAttributes(directive) },
   };
 }
 

@@ -180,7 +180,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   const contract = JSON.parse(
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
   );
-  assert.equal(contract.info.version, "1.12.0");
+  // 1.13.0 (DG-165) added the references answer's diagram view blocks after this.
+  assert.equal(contract.info.version, "1.13.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

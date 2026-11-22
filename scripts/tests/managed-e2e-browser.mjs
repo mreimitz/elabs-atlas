@@ -35774,6 +35774,41 @@ async function documentBlocksWalk(
   await verify(`${who}: the diagram view's page says Saved`, () =>
     expect(saveState).toHaveText("Saved", { timeout: 30000 }),
   );
+  // 8c. DG-165 part 8b: shown in the document, the diagram view draws its diagram, the figure a
+  // `::diagram` of it draws (the save pins its target), on its page, in the preview and on paper.
+  const viewHead = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const viewSaved = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${docId}/revisions`,
+    {
+      expectedRevisionId: viewHead.body?.headRevisionId,
+      yaml: `${(await savedText()).trimEnd()}\n\n::block{ref="blk/${viewId}"}\n`,
+      schemaVersion: "1",
+      summary: "A diagram view block",
+    },
+    { "If-Match": viewHead.etag },
+  );
+  check(
+    `${who}: a save naming the diagram view (201)`,
+    viewSaved.status === 201,
+    `${viewSaved.status} ${viewSaved.body?.code ?? ""}`,
+  );
+  /** The diagram view's figure inside `where`, drawn: its picture loaded, never the placeholder. */
+  const viewDrawn = async (where) => {
+    const view = where.locator(
+      `[data-slot="atlas-diagram-view"][data-ref="ws/${diagramId}"]`,
+    );
+    await expect(
+      view.locator('[data-slot="document-figure"][data-figure="ready"] img'),
+    ).toBeVisible({ timeout: 60000 });
+    await expect
+      .poll(() => pictureWidth(view), { timeout: 30000 })
+      .toBeGreaterThan(0);
+    await expect(where).not.toContainText(
+      "This diagram view is not drawn here yet.",
+    );
+  };
   for (const [theme, size, label] of [
     [LIGHT, VIEWPORT, "1440 light"],
     [DARK, VIEWPORT, "1440 dark"],
@@ -35795,6 +35830,10 @@ async function documentBlocksWalk(
         await expect(field(admin, "ref")).toBeVisible();
       },
     );
+    await verify(
+      `${who} (${label}): the diagram view's page draws its diagram, not a placeholder`,
+      () => viewDrawn(drawingOf(admin)),
+    );
     const wide = await admin.evaluate(
       () => document.documentElement.scrollWidth,
     );
@@ -35806,6 +35845,27 @@ async function documentBlocksWalk(
     await shot(admin, `block-page-diagram-view-${label.replace(/\W+/g, "-")}`);
   }
   await admin.setViewportSize(VIEWPORT);
+  for (const [theme, label] of [
+    [LIGHT, "1440 light"],
+    [DARK, "1440 dark"],
+  ]) {
+    await openIn(theme);
+    await verify(
+      `${who} (${label}): the preview draws the diagram view's diagram, not a placeholder`,
+      async () => {
+        await expect(blockIn(preview, viewId)).toHaveAttribute(
+          "data-state",
+          "ready",
+          { timeout: 60000 },
+        );
+        await viewDrawn(blockIn(preview, viewId));
+      },
+    );
+    await shot(
+      admin,
+      `blocks-diagram-view-preview-${label.replace(/\W+/g, "-")}`,
+    );
+  }
   await preferTheme(admin, LIGHT);
 
   // 9. A hero block with a picture from the document's Media, added to the text and saved.
@@ -35876,6 +35936,9 @@ async function documentBlocksWalk(
         { timeout: 60000 },
       );
       await expect(blockIn(preview, heroId)).toContainText(heroTitle);
+      // The hero's picture loads lazily, as a reader reaches it: the diagram view drawn above it
+      // (part 8) puts it below the fold, so the check scrolls there first, as a reader would.
+      await blockIn(preview, heroId).scrollIntoViewIfNeeded();
       await expect
         .poll(() => pictureWidth(blockIn(preview, heroId)), {
           timeout: 30000,
@@ -35892,7 +35955,7 @@ async function documentBlocksWalk(
     .first()
     .click();
   await verify(
-    `${who}: the Pages view draws the chart and the hero (picture loaded), never the pending placeholder`,
+    `${who}: the Pages view draws the chart, the hero (picture loaded) and the diagram view's diagram, never the pending placeholder`,
     async () => {
       await expect(paged).toHaveAttribute("data-status", "ready", {
         timeout: 90000,
@@ -35910,6 +35973,7 @@ async function documentBlocksWalk(
         pages.locator('[data-slot="atlas-block-pending"]'),
       ).toHaveCount(0);
       expect(await pictureWidth(blockIn(pages, heroId))).toBeGreaterThan(0);
+      await viewDrawn(blockIn(pages, viewId));
     },
   );
   await shot(admin, "blocks-pages-1440-light");
@@ -35920,6 +35984,61 @@ async function documentBlocksWalk(
   await expect(paged).toHaveCount(0, { timeout: 30000 });
 
   // 11. Published by its author's approval, then the chart changed again (no document save).
+  // The diagram view (8b) shows the author's own draft diagram, and a document is approved
+  // only once every part it pins is published (contract, DG-137: 409 `dependency-unpublished`).
+  // So the author publishes the diagram first and saves the document again, which pins the
+  // diagram's publication, as the refusal's message tells them to.
+  const approveOwn = async (documentId, revisionId) => {
+    const proposed = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: documentId,
+      submittedDocumentId: documentId,
+      submittedRevisionId: revisionId,
+      expectedPublicationId: null,
+      summary: "Published by its author (end-to-end proof).",
+    });
+    const reviewed = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposed.body?.id}`,
+    );
+    const approved = await api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposed.body?.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: revisionId,
+        comment: "Approved by its author (end-to-end proof).",
+      },
+      { "If-Match": reviewed.etag, "Idempotency-Key": randomUUID() },
+    );
+    return { proposed, approved };
+  };
+  const diagramHead = await api(admin, "GET", `/api/v1/documents/${diagramId}`);
+  const diagramPublished = await approveOwn(
+    diagramId,
+    diagramHead.body?.headRevisionId,
+  );
+  const repinHead = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const repinned = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${docId}/revisions`,
+    {
+      expectedRevisionId: repinHead.body?.headRevisionId,
+      yaml: `${(await savedText()).trimEnd()}\n\nPublished with its diagram.\n`,
+      schemaVersion: "1",
+      summary: "Saved again once the diagram is published",
+    },
+    { "If-Match": repinHead.etag },
+  );
+  check(
+    `${who}: the diagram the view shows is published by its author, and the document saved again (201)`,
+    diagramPublished.proposed.status === 201 &&
+      diagramPublished.approved.status < 300 &&
+      repinned.status === 201,
+    `${diagramPublished.proposed.status} ${diagramPublished.approved.status} ${diagramPublished.approved.body?.code ?? ""} ${repinned.status} ${repinned.body?.code ?? ""}`,
+  );
   const current = await api(admin, "GET", `/api/v1/documents/${docId}`);
   const proposal = await api(admin, "POST", "/api/v1/proposals", {
     targetDocumentId: docId,
@@ -35993,6 +36112,8 @@ async function documentBlocksWalk(
       });
     },
   );
+  // The hero's picture loads lazily, as a reader reaches it (below the diagram view, part 8).
+  await blockIn(readerPreview, heroId).scrollIntoViewIfNeeded();
   const readerPicture = await expect
     .poll(() => pictureWidth(blockIn(readerPreview, heroId)), {
       timeout: 30000,

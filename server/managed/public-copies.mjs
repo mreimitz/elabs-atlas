@@ -152,7 +152,10 @@ export function assertRewriteOnly(engine, original, rewritten, ids) {
  * (`rewriteWsRefs`). Returns the rewritten `sourceBytes`, `dependencies` and
  * `overrideBases`; the bytes keep everything but the rewritten ids, so a
  * comment or a line never moves. An override basis that named a re-pointed
- * pin's revision names its replacement.
+ * pin's revision names its replacement. `pinsRefIds` (DG-165) is `ids` in
+ * lower case, or null for an empty plan: the revision input passes it with
+ * `pinsFromRevisionId`, so the blocks filed into the Public document draw
+ * the Public documents its text names (block-pins.mjs).
  */
 export function publicRevision(engine, r, overrideBases, plan) {
   // An empty plan (DG-315: an approved change written into its Public
@@ -176,6 +179,14 @@ export function publicRevision(engine, r, overrideBases, plan) {
     throw new StoreError("invalid-input");
   return {
     sourceBytes: new Uint8Array(Buffer.from(rewrite(text), "utf8")),
+    pinsRefIds: plan.ids.size
+      ? Object.fromEntries(
+          [...plan.ids].map(([from, to]) => [
+            from.toLowerCase(),
+            to.toLowerCase(),
+          ]),
+        )
+      : null,
     dependencies,
     overrideBases: overrideBases.map((base) => ({
       directive: base.directive,

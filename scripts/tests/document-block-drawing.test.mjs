@@ -57,6 +57,22 @@ const HERO = [
 const DATATABLE =
   "caption: People\nrows: 10\ndata: |\n  Name,Age\n  Ada,36\n  Grace,85\n";
 const DIAGRAM_VIEW = `ref: ws/${uuid(609)}\nlens: visual\ntitle: Checkout flow\n`;
+const TARGET = uuid(609);
+const TARGET_REVISION = uuid(611);
+const TARGET_PUBLICATION = uuid(612);
+const DIAGRAM_VIEW_FULL = [
+  `ref: ws/${TARGET}`,
+  "lens: technical",
+  "step: st-pay1",
+  "title: Checkout & pay",
+  "description: The path a buyer takes",
+  "caption: 'Figure \"one\"'",
+  "height: 320",
+  'crop: "0,0,0.5,0.5"',
+  "hide: [db]",
+  "highlight: [api, web]",
+  "",
+].join("\n");
 
 /** The block as the server answers it: its definition and inline Markdown from its validation. */
 function detail(kind, definition, o = {}) {
@@ -204,7 +220,27 @@ test("each kind's definition becomes its drawing; an unreadable one is unreadabl
     description: "",
     caption: "",
     step: "",
+    height: null,
+    crop: "",
+    hide: [],
+    highlight: [],
   });
+  assert.deepEqual(
+    M.blockDrawingOf(detail("diagram-view", DIAGRAM_VIEW_FULL)),
+    {
+      kind: "diagram-view",
+      ref: `ws/${TARGET}`,
+      lens: "technical",
+      title: "Checkout & pay",
+      description: "The path a buyer takes",
+      caption: 'Figure "one"',
+      step: "st-pay1",
+      height: 320,
+      crop: "0,0,0.5,0.5",
+      hide: ["db"],
+      highlight: ["api", "web"],
+    },
+  );
   for (const [kind, definition] of [
     ["hero", HERO],
     ["datatable", DATATABLE],
@@ -335,17 +371,197 @@ test("a hero block draws as the inline hero, its picture from the body's image r
   assert.match(table, /Ada[\s\S]*Grace/);
 });
 
-test("a diagram view is a placeholder naming the view", async () => {
+/** The resolver's entry for the diagram view's target, as it answers for a `::diagram`. */
+const targetEmbed = (o = {}) => ({
+  directive: 0,
+  name: "diagram",
+  reference: `ws/${TARGET}`,
+  status: "published",
+  target: {
+    documentId: TARGET,
+    kind: "diagram",
+    title: "Checkout",
+    revisionId: TARGET_REVISION,
+    publicationId: TARGET_PUBLICATION,
+  },
+  ...o,
+});
+/**
+ * The `::diagram` directive the full diagram view stands for, field for field. `::diagram` writes
+ * no step: a view's step is the figure request's own (`FigureRequest.step`, a story step drawn as
+ * the diagram page's story mode shows it), added to the same attributes.
+ */
+const DIAGRAM_DIRECTIVE = `::diagram{ref="ws/${TARGET}" lens=technical title="Checkout &amp; pay" description="The path a buyer takes" caption="Figure &quot;one&quot;" height=320 crop="0,0,0.5,0.5"}\n`;
+
+test("a diagram view is the figure of its ::diagram directive, field for field", () => {
+  const model = M.blockDrawingOf(detail("diagram-view", DIAGRAM_VIEW_FULL));
+  for (const [name, embeds] of [
+    ["published", [targetEmbed()]],
+    ["draft", [targetEmbed({ status: "draft" })]],
+    [
+      "restricted",
+      [{ ...targetEmbed({ status: "restricted" }), target: undefined }],
+    ],
+    ["unresolved", []],
+  ]) {
+    const direct = M.documentBodyModel(
+      DIAGRAM_DIRECTIVE,
+      references({ embeds }),
+    );
+    const { entry, request } = M.diagramViewFigure(
+      model,
+      42,
+      // The block's entry in the answer stands at another directive index than a body's.
+      references({ embeds: embeds.map((e) => ({ ...e, directive: 7 })) }),
+    );
+    const stepped = (attributes) =>
+      attributes ? { ...attributes, step: "st-pay1" } : undefined;
+    const expected = { ...direct.embeds[0], offset: 42 };
+    if (expected.attributes) expected.attributes = stepped(expected.attributes);
+    assert.deepEqual(entry, expected, name);
+    const asked = direct.requests.get(0);
+    assert.deepEqual(
+      request,
+      { ...asked, attributes: stepped(asked.attributes) },
+      name,
+    );
+  }
+  const { entry } = M.diagramViewFigure(
+    model,
+    42,
+    references({ embeds: [targetEmbed()] }),
+  );
+  assert.deepEqual(entry.attributes, {
+    lens: "technical",
+    title: "Checkout & pay",
+    description: "The path a buyer takes",
+    caption: 'Figure "one"',
+    height: 320,
+    crop: "0,0,0.5,0.5",
+    step: "st-pay1",
+  });
+  // The drawing it asks for: the target's revision and publication, the lens and the step.
+  assert.deepEqual(M.figureRequest(entry), {
+    part: {
+      documentId: TARGET,
+      revisionId: TARGET_REVISION,
+      publicationId: TARGET_PUBLICATION,
+    },
+    lens: "technical",
+    step: "st-pay1",
+    look: {
+      background: false,
+      dots: false,
+      titleCard: false,
+      legend: false,
+    },
+  });
+});
+
+test("a diagram view's target is the references answer's entry for its document", () => {
+  const ref = `ws/${TARGET}`;
+  const include = targetEmbed({
+    name: "include",
+    reference: ref,
+    target: { ...targetEmbed().target, revisionId: uuid(613) },
+  });
+  const diagram = targetEmbed({ directive: 3 });
+  // A `diagram` entry first, else any entry showing the target as a diagram.
+  assert.equal(
+    M.diagramViewTarget(references({ embeds: [include, diagram] }), ref),
+    diagram,
+  );
+  assert.equal(
+    M.diagramViewTarget(references({ embeds: [include] }), ref),
+    include,
+  );
+  // Another document, a story of it, and a nested include's entries are not its target.
+  const other = targetEmbed({
+    reference: `ws/${OTHER}`,
+    target: { ...targetEmbed().target, documentId: OTHER },
+  });
+  const story = targetEmbed({
+    name: "story",
+    target: { ...targetEmbed().target, kind: "story" },
+  });
+  const nested = targetEmbed({ name: "include", embeds: [targetEmbed()] });
+  nested.target = { ...nested.target, documentId: OTHER, kind: "doc" };
+  nested.reference = `ws/${OTHER}`;
+  assert.equal(
+    M.diagramViewTarget(references({ embeds: [other, story, nested] }), ref),
+    undefined,
+  );
+  // Not shown to this reader: the `diagram` entry's own status.
+  const restricted = {
+    directive: 1,
+    name: "diagram",
+    reference: ref,
+    status: "restricted",
+  };
+  assert.equal(
+    M.diagramViewTarget(references({ embeds: [restricted] }), ref),
+    restricted,
+  );
+  assert.equal(M.diagramViewTarget(null, ref), undefined);
+});
+
+test("a diagram view draws its figure, never the old placeholder", async () => {
   install({
     [`GET ${base}/${BLOCK}`]: () =>
-      respond(200, detail("diagram-view", DIAGRAM_VIEW)),
+      respond(200, detail("diagram-view", DIAGRAM_VIEW_FULL)),
   });
   await M.readDocumentBlock(DOC, BLOCK, null);
-  const html = draw(TEXT, references());
-  assert.match(html, /role="group" aria-label="Diagram view: Checkout flow"/);
-  assert.match(html, /data-lens="visual"/);
-  assert.match(html, new RegExp(L.diagramViewNote.replace(".", "\\.")));
-  assert.match(html, /visual lens/);
+  const at = TEXT.indexOf("::block");
+  const model = M.blockDrawingOf(detail("diagram-view", DIAGRAM_VIEW_FULL));
+  for (const embeds of [[targetEmbed({ directive: 2 })], []]) {
+    const refs = references({ embeds });
+    const html = draw(TEXT, refs);
+    assert.match(html, /data-block-kind="diagram-view"/);
+    assert.match(
+      html,
+      new RegExp(`data-slot="atlas-diagram-view" data-ref="ws/${TARGET}"`),
+    );
+    assert.doesNotMatch(html, /not drawn here yet/);
+    assert.doesNotMatch(html, /Diagram view:/);
+    // Exactly what the `::diagram` it stands for draws there (the missing target too).
+    const direct = M.documentBodyModel(
+      DIAGRAM_DIRECTIVE,
+      references({ embeds: embeds.map((e) => ({ ...e, directive: 0 })) }),
+    );
+    // With the view's step added to its attributes, as above.
+    const entry = { ...direct.embeds[0], offset: at };
+    if (entry.attributes)
+      entry.attributes = { ...entry.attributes, step: "st-pay1" };
+    const asked = direct.requests.get(0);
+    const figure = renderToStaticMarkup(
+      h(M.DocumentEmbed, {
+        entry,
+        request: {
+          ...asked,
+          attributes: { ...asked.attributes, step: "st-pay1" },
+        },
+      }),
+    );
+    assert.ok(html.includes(figure), JSON.stringify(embeds));
+    assert.equal(
+      M.diagramViewFigure(model, at, refs).entry.state,
+      embeds.length ? "published" : "unresolved",
+    );
+  }
+  const shown = draw(TEXT, references({ embeds: [targetEmbed()] }));
+  assert.match(shown, /data-slot="document-figure"/);
+  assert.match(shown, new RegExp(`data-embed-document="${TARGET}"`));
+  assert.match(shown, new RegExp(`data-embed-offset="${at}"`));
+  // On paper (the PDF) too, the figure and no placeholder.
+  const paper = draw(TEXT, references({ embeds: [targetEmbed()] }), {
+    audience: "internal",
+    eager: true,
+    paper: true,
+  });
+  assert.match(
+    paper,
+    /data-slot="atlas-diagram-view"[\s\S]*data-slot="document-figure"/,
+  );
 });
 
 test("a missing, refused or deleted block, or a failed read, says it is not available", async () => {

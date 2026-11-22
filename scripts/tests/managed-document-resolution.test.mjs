@@ -1464,3 +1464,111 @@ story:
     (e) => e.code === "not-found",
   );
 });
+
+// DG-165: diagram view blocks ------------------------------------------------
+
+const blockId = (n) => id(900 + n);
+const blockView = (block, n) => ({
+  blockId: blockId(block),
+  blockRevisionId: id(950 + block),
+  documentId: id(n),
+});
+const blockLine = (n) => `::block{ref="blk/${blockId(n)}"}`;
+const withViews = async (text, parts, blockViews, pins = []) => {
+  const { lookup, calls } = lookupOf(
+    new Map([...parts].map(([n, p]) => [id(n), p])),
+  );
+  const seen = [];
+  const result = await resolveEmbeds({
+    text,
+    pins,
+    path: [ROOT],
+    lookup: async (args) => {
+      seen.push(args);
+      return lookup(args);
+    },
+    blockViews,
+  });
+  return { ...result, calls, seen };
+};
+
+test("DG-165: a pinned diagram view block gets the embed a ::diagram of its target gets, at its own directive and the root's pin", async () => {
+  const pins = [pub(2)];
+  const text = doc(diagram(3), blockLine(1), blockLine(1));
+  const result = await withViews(
+    text,
+    new Map([
+      [2, part(2)],
+      [3, part(3)],
+    ]),
+    [blockView(1, 2)],
+    pins,
+  );
+  assert.deepEqual(result.seen.at(-1).pin, pins[0]);
+  assert.deepEqual(result.embeds, [
+    {
+      directive: 0,
+      name: "diagram",
+      reference: `ws/${id(3)}`,
+      status: "published",
+      target: part(3).target,
+    },
+    {
+      directive: 1,
+      name: "diagram",
+      reference: `ws/${id(2)}`,
+      status: "published",
+      target: part(2).target,
+    },
+    {
+      directive: 2,
+      name: "diagram",
+      reference: `ws/${id(2)}`,
+      status: "published",
+      target: part(2).target,
+    },
+  ]);
+  // One lookup per distinct target (the memo of the real resolver aside).
+  assert.deepEqual(result.calls, [id(3), id(2)]);
+});
+
+test("DG-165: an unreadable or wrong-kind block target is restricted, with no target", async () => {
+  const text = doc(blockLine(1), blockLine(2));
+  const result = await withViews(
+    text,
+    new Map([[3, part(3, { kind: "doc" })]]),
+    [blockView(1, 2), blockView(2, 3)],
+  );
+  assert.deepEqual(result.embeds, [
+    {
+      directive: 0,
+      name: "diagram",
+      reference: `ws/${id(2)}`,
+      status: "restricted",
+    },
+    {
+      directive: 1,
+      name: "diagram",
+      reference: `ws/${id(3)}`,
+      status: "restricted",
+    },
+  ]);
+});
+
+test("DG-165: without blockViews a ::block gets nothing; a block of another kind or unused gets nothing; a changed target counts", async () => {
+  const text = doc(blockLine(1));
+  const plain = await resolve(text, new Map([[2, part(2)]]));
+  assert.deepEqual(plain.embeds, []);
+  // A view of a block the text does not use is not listed.
+  const unused = await withViews(text, new Map([[2, part(2)]]), [
+    blockView(2, 2),
+  ]);
+  assert.deepEqual(unused.embeds, []);
+  const changed = part(2);
+  changed.target = { ...changed.target, changedSinceApproval: true };
+  const result = await withViews(text, new Map([[2, changed]]), [
+    blockView(1, 2),
+  ]);
+  assert.equal(result.changedSinceApproval, 1);
+  assert.equal(result.embeds[0].status, "published");
+});

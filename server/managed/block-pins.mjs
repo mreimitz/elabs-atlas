@@ -1,5 +1,9 @@
 import { registerRevisionHook } from "./revision-hooks.mjs";
-import { BLOCK_LIMITS, blockImageIds } from "./block-kinds.mjs";
+import {
+  BLOCK_LIMITS,
+  blockImageIds,
+  blockViewTarget,
+} from "./block-kinds.mjs";
 import {
   documentBodyStart,
   parseDocumentBody,
@@ -22,7 +26,9 @@ import {
  *   a revision of another document (a publication into a Public folder,
  *   a folder publication's copy, a private copy), those block revisions are
  *   first filed into this document's own Blocks under the same block ids
- *   (`documentBlocks.adopt`, migration 096), as Media files the pictures;
+ *   (`documentBlocks.adopt`, migration 096), as Media files the pictures,
+ *   with a diagram view's `ref` switched as the text's `ws/` ids were
+ *   (`pinsRefIds`, DG-315: the parts published along with it);
  * - a restore: the block revision the restored revision pinned, so the
  *   restored text shows exactly what it showed; a block it did not pin falls
  *   through to the rules of a save;
@@ -97,6 +103,13 @@ async function afterRevision(tx, event) {
     if (from.length && from[0].documentId !== event.documentId)
       reviewed = await blocks.adopt(event.documentId, reviewed, {
         actorId: event.actorId,
+        refIds: event.pinsRefIds ?? null,
+      });
+    // The same document's revision, its text's ws/ ids rewritten (DG-315):
+    // a diagram view naming one is rewritten too.
+    else if (reviewed.length && event.pinsRefIds)
+      reviewed = await blocks.rewriteViews(event.documentId, reviewed, {
+        refIds: event.pinsRefIds,
       });
     await blocks.pin(event.revisionId, event.documentId, reviewed);
     return;
@@ -126,45 +139,97 @@ async function savePins(
 }
 
 /**
- * DG-165: the attached pictures (`asset:<id>`) the block revisions a save of
- * the Markdown document `documentId` with `text` would pin name (a hero's
- * `image` and `picture.src`, block-kinds.mjs `blockImageIds`), in order of
- * the blocks' first use, each once. The save links them into the revision
- * as it links the text's own images (asset-services.mjs
- * `createDocumentImages`); it reads this in its prepare and again under the
+ * DG-165: what the block revisions a save of the Markdown document
+ * `documentId` with `text` would pin name, in order of the blocks' first use:
+ * `imageIds`, the attached pictures (`asset:<id>`, a hero's `image` and
+ * `picture.src`, block-kinds.mjs `blockImageIds`), each once; and
+ * `viewTargets`, one `{ blockId, documentId }` per pinned diagram view block
+ * with a valid `ref` (block-kinds.mjs `blockViewTarget`), the document it
+ * draws. The save links the pictures into the revision as it links the
+ * text's own images (asset-services.mjs `createDocumentImages`) and pins the
+ * view targets as it pins a `::diagram` target (source-selection.mjs
+ * `documentReferences`). It reads this in its prepare and again under the
  * document lock at the commit (the pins the hook then writes are the same),
- * and refuses a change between the two (412). Reads nothing for a body
- * without "::block".
+ * and refuses a change of either between the two (412). Reads nothing for a
+ * body without "::block".
  */
-export async function pinnedBlockImageIds(
+export async function pinnedBlockFacts(
   tx,
   { documentId, text, parentRevisionId, restoredFromRevisionId = null },
 ) {
+  const none = { imageIds: [], viewTargets: [] };
   const referenced = blockIdsOf(text);
-  if (!referenced.length) return [];
+  if (!referenced.length) return none;
   const pins = await savePins(tx, {
     documentId,
     referenced,
     parentRevisionId,
     restoredFromRevisionId,
   });
-  if (!pins.length) return [];
-  const byRevision = new Map(
-    (
-      await tx.documentBlocks.definitions(
-        documentId,
-        pins.map((p) => p.blockRevisionId),
-      )
-    ).map((d) => [d.blockRevisionId, d]),
+  if (!pins.length) return none;
+  return factsOf(
+    pins,
+    await tx.documentBlocks.definitions(
+      documentId,
+      pins.map((p) => p.blockRevisionId),
+    ),
   );
-  const ids = [];
+}
+
+/** The pictures and view targets of `pins` (in order) from their `definitions`. */
+function factsOf(pins, definitions) {
+  const byRevision = new Map(definitions.map((d) => [d.blockRevisionId, d]));
+  const imageIds = [],
+    viewTargets = [];
   for (const pin of pins) {
     const found = byRevision.get(pin.blockRevisionId);
     if (!found) continue;
     for (const id of blockImageIds(found.kind, found.definition))
-      if (!ids.includes(id)) ids.push(id);
+      if (!imageIds.includes(id)) imageIds.push(id);
+    const target = blockViewTarget(found.kind, found.definition);
+    if (target)
+      viewTargets.push({
+        blockId: pin.blockId,
+        blockRevisionId: pin.blockRevisionId,
+        documentId: target,
+      });
   }
-  return ids;
+  return { imageIds, viewTargets };
+}
+
+/** DG-165: the attached pictures of `pinnedBlockFacts`, alone. */
+export async function pinnedBlockImageIds(tx, args) {
+  return (await pinnedBlockFacts(tx, args)).imageIds;
+}
+
+/**
+ * DG-165: the diagram view blocks the stored revision `revisionId` (whose
+ * Markdown is `text`) shows, as its pins name them: one `{ blockId,
+ * blockRevisionId, documentId }` per pinned diagram view block with a valid
+ * `ref`, in order of the blocks' first use, `documentId` being the document
+ * the pinned block revision draws (the target its save pinned as a
+ * `::diagram` target). What a reader of that revision or its publication sees
+ * of a block edited since is unchanged until the next save. Reads nothing
+ * for a body without "::block" or a transaction without Blocks.
+ */
+export async function revisionBlockViews(tx, { revisionId, text }) {
+  if (!tx.documentBlocks) return [];
+  const referenced = blockIdsOf(text);
+  if (!referenced.length) return [];
+  const stored = await tx.documentBlocks.pins(revisionId);
+  if (!stored.length) return [];
+  const byBlock = new Map(stored.map((p) => [p.blockId, p]));
+  const pins = referenced.flatMap((id) =>
+    byBlock.has(id) ? [byBlock.get(id)] : [],
+  );
+  // A revision's pins all name blocks of its own document.
+  return factsOf(
+    pins,
+    await tx.documentBlocks.definitions(
+      stored[0].documentId,
+      pins.map((p) => p.blockRevisionId),
+    ),
+  ).viewTargets;
 }
 
 registerRevisionHook({ name: "blocks.pins", afterRevision });

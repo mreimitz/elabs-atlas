@@ -1621,6 +1621,7 @@ export function createFolderPublicationServices(config) {
         assetIds: r.assetIds,
         // DG-165: the blocks the requested revision pins, filed into the copy.
         pinsFromRevisionId: r.id,
+        pinsRefIds: next.pinsRefIds,
       };
       const docAudit = commandAudit(actor, "publication.approve", requestId);
       const head = copy

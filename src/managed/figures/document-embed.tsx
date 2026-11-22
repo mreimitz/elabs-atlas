@@ -27,9 +27,25 @@
  * so its frame and reserved box stand from the first render; each figure keys its remembered
  * size by that request, the same before and after the answer. Elsewhere (the Pages view, the
  * PDF, outside a Web block) it keeps the status placeholder.
+ *
+ * DG-165 part 8b: a diagram view block is drawn here too (`DiagramViewFigure`), as the
+ * `::diagram` directive its fields stand for (`diagramViewFigure`), its target taken from the
+ * body's references answer: the writer's head, a reader's publication pin. The answer missing or
+ * without the target, it draws the figure's unresolved state, as `::diagram` does. It lives in
+ * this module, not beside `document-block.tsx`: a module of its own that the body extension
+ * imports would join the largest import cycle (`core-ui-imports.test.mjs`, the DG-219 bound), so
+ * the body extension and the block page hand it to `DocumentBlock` as a draw function.
  */
 import type { ReactNode } from "react";
-import type { EmbedEntry, EmbedRequest } from "../document-embeds";
+import {
+  diagramViewFigure,
+  type DiagramViewModel,
+} from "../../document-editor/blocks/block-assets";
+import type {
+  DocumentReferences,
+  EmbedEntry,
+  EmbedRequest,
+} from "../document-embeds";
 import { useWebBlock } from "../document-web/web-block-context";
 import { useFigureDisplay } from "./figure-display";
 import { CatalogCard } from "./catalog-card";
@@ -176,4 +192,20 @@ export function DocumentEmbed({
     </>
   );
   return entry.internal ? <InternalEmbed>{shown}</InternalEmbed> : shown;
+}
+
+/** A diagram view's figure: the `::diagram` its fields stand for, at its `::block`'s offset. */
+export function DiagramViewFigure({
+  model,
+  offset,
+  references,
+}: {
+  model: DiagramViewModel;
+  /** Where the `::block` starts in its text (the figure's key); 0 where it stands alone. */
+  offset: number;
+  /** The references answer the target is read from; null: unresolved. */
+  references: DocumentReferences | null;
+}) {
+  const { entry, request } = diagramViewFigure(model, offset, references);
+  return <DocumentEmbed entry={entry} request={request} />;
 }

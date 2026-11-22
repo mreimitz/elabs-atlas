@@ -10,8 +10,8 @@
  *   option carries a "Recommended" badge.
  * - A pricing table is a row of brand-ui cards, one per plan; the highlighted plan carries a
  *   "Recommended" badge; a call to action is a link on screen and its label on paper.
- * - A diagram view is not drawn here yet: a placeholder names the view (its title, the diagram it
- *   shows and the lens). The drawing is a follow-up of DG-165.
+ * - A diagram view is the figure its `::diagram` directive draws (part 8b), handed in by the
+ *   reader (`diagram`), in a wrapper naming the view's target and lens.
  * - A block that is missing, refused, deleted or unreadable draws "This block is not available."
  *   as an accessible note; while it is read, a reserved box with its label.
  */
@@ -55,10 +55,6 @@ export const BLOCK_ASSET_LABELS = {
   no: "No",
   none: "Not stated",
   feature: "Feature",
-  diagramView: "Diagram view",
-  diagramViewNote: "This diagram view is not drawn here yet.",
-  technical: "technical lens",
-  visual: "visual lens",
 } as const;
 
 const L = BLOCK_ASSET_LABELS;
@@ -230,37 +226,22 @@ export function PricingBlock({ model }: { model: PricingModel }) {
   );
 }
 
-/** The name a diagram view is shown by: its title, else the diagram it shows. */
-function diagramViewName(model: DiagramViewModel): string {
-  return model.title || model.ref;
-}
-
-export function DiagramViewPlaceholder({ model }: { model: DiagramViewModel }) {
-  const lens = model.lens === "visual" ? L.visual : L.technical;
+/** A diagram view: the figure its `::diagram` directive draws, in a wrapper naming its target. */
+export function DiagramViewBlock({
+  model,
+  children,
+}: {
+  model: DiagramViewModel;
+  children?: ReactNode;
+}) {
   return (
     <div
-      role="group"
-      aria-label={`${L.diagramView}: ${diagramViewName(model)}`}
       data-slot="atlas-diagram-view"
       data-ref={model.ref}
       data-lens={model.lens}
-      className="my-4 flex flex-col gap-1 rounded-md border bg-muted px-3 py-2"
+      className="min-w-0"
     >
-      <span className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{L.diagramView}</Badge>
-        <span className="text-body font-semibold text-foreground">
-          {diagramViewName(model)}
-        </span>
-        <Badge variant="outline">{lens}</Badge>
-      </span>
-      {model.description ? (
-        <Text className="text-caption text-muted-foreground">
-          {model.description}
-        </Text>
-      ) : null}
-      <Text role="note" className="text-caption text-muted-foreground">
-        {L.diagramViewNote}
-      </Text>
+      {children ?? <BlockUnavailable title={model.title || undefined} />}
     </div>
   );
 }
@@ -294,15 +275,20 @@ export function BlockPending() {
   );
 }
 
-/** One block's drawing, whichever kind; a hero's picture and fill as the caller drew them. */
+/**
+ * One block's drawing, whichever kind; a hero's picture and fill and a diagram view's figure as
+ * the caller drew them.
+ */
 export function BlockAssetDrawing({
   drawing,
   picture,
   background,
+  diagram,
 }: {
   drawing: BlockDrawing;
   picture?: ReactNode;
   background?: ReactNode;
+  diagram?: ReactNode;
 }) {
   switch (drawing.kind) {
     case "brand":
@@ -318,7 +304,7 @@ export function BlockAssetDrawing({
     case "pricing":
       return <PricingBlock model={drawing} />;
     case "diagram-view":
-      return <DiagramViewPlaceholder model={drawing} />;
+      return <DiagramViewBlock model={drawing}>{diagram}</DiagramViewBlock>;
     default:
       return <BlockUnavailable />;
   }

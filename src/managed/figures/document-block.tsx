@@ -13,8 +13,19 @@
  * is forgotten, so the next drawing asks again. A missing, refused or deleted block, a failed read
  * and a definition that cannot be drawn all draw "This block is not available."; an internal block
  * draws nothing for a customer.
+ *
+ * DG-165 part 8b: a diagram view draws what its caller's `diagram` function draws for it (the
+ * body extension and the block page hand it `DiagramViewFigure`, the `::diagram` figure); without
+ * one it draws "This block is not available.". The figure is not imported here: that would pull
+ * this module into the largest import cycle, through the body extension.
  */
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   BLOCK_ASSET_LABELS,
   BlockAssetDrawing,
@@ -24,6 +35,7 @@ import {
 import {
   blockDrawingOf,
   type BlockDrawing,
+  type DiagramViewModel,
 } from "../../document-editor/blocks/block-assets";
 import type { BrandBlockModel } from "../../document-editor/blocks/brand-blocks";
 import type { BlockKind } from "../document-blocks";
@@ -161,6 +173,8 @@ function heroPictures(
 
 export interface DocumentBlockProps {
   blockId: string;
+  /** Draws a diagram view's figure; absent, a diagram view is not available. */
+  diagram?: DrawDiagramView;
   /** The directive is internal: a customer sees nothing of it. */
   internal: boolean;
   /** The document whose body shows the block; null until the references answer. */
@@ -171,15 +185,21 @@ export interface DocumentBlockProps {
   source: AssetSource | null;
 }
 
+/** A diagram view's figure, drawn by the caller (`DiagramViewFigure`). */
+export type DrawDiagramView = (model: DiagramViewModel) => ReactNode;
+
 /** What one block shows, given what was read of it. */
 export function DocumentBlockView({
   blockId,
   state,
   source,
+  diagram,
 }: {
   blockId: string;
   state: DocumentBlockState;
   source: AssetSource | null;
+  /** Draws a diagram view's figure; absent, a diagram view is not available. */
+  diagram?: DrawDiagramView;
 }) {
   const drawing = state.status === "ready" ? state.drawing : null;
   return (
@@ -206,6 +226,9 @@ export function DocumentBlockView({
           {...(drawing.kind === "brand"
             ? heroPictures(drawing.model, source)
             : {})}
+          {...(drawing.kind === "diagram-view" && diagram
+            ? { diagram: diagram(drawing) }
+            : {})}
         />
       )}
     </div>
@@ -214,6 +237,7 @@ export function DocumentBlockView({
 
 export function DocumentBlock({
   blockId,
+  diagram,
   internal,
   documentId,
   revisionId,
@@ -266,7 +290,12 @@ export function DocumentBlock({
   if (hidden) return null;
   return (
     <div ref={target} className="min-w-0">
-      <DocumentBlockView blockId={blockId} state={state} source={source} />
+      <DocumentBlockView
+        blockId={blockId}
+        state={state}
+        source={source}
+        diagram={diagram}
+      />
     </div>
   );
 }

@@ -21,6 +21,12 @@
  * Navigation API, by another address asks first, and closing or reloading the tab asks the
  * browser's question (`block-form-guard.ts`); Save and Discard changes end it. The browser's
  * own Back is held only where its history move can be cancelled.
+ *
+ * DG-165 part 8b: a diagram view's drawing is the figure of its `::diagram`, its target read from
+ * the references answer of the document revision the block was read on (`BlockDetail.revisionId`:
+ * the head for a writer, the publication's for a reader), the answer the document's own preview
+ * reads. A target that answer does not hold (one just typed, before the document pins it) draws
+ * the figure's unresolved state.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Code2, PanelsTopLeft, Pencil, Trash2 } from "lucide-react";
@@ -63,8 +69,13 @@ import {
   forgetDocumentBlock,
   type DocumentBlockState,
 } from "./figures/document-block";
+import { DiagramViewFigure } from "./figures/document-embed";
 import { PageGrid } from "./page-grid";
 import { managedClient } from "./store";
+import {
+  useDocumentReferences,
+  type ReferencesSource,
+} from "./use-document-references";
 
 export const BLOCK_PAGE_LABELS = {
   back: "Back to document",
@@ -261,6 +272,19 @@ function BlockEditor({
   const formShown = useMemo(() => readForm(text).ok, [text]);
   // The line list is the YAML view's, and the form's when the text is not a form.
   const linesShown = view === "yaml" || !formShown;
+  // Only a diagram view asks for the revision's references: its target is there.
+  const referencesSource = useMemo<ReferencesSource | undefined>(
+    () =>
+      block.kind === "diagram-view"
+        ? {
+            client: managedClient(),
+            documentId,
+            revisionId: block.revisionId,
+          }
+        : undefined,
+    [block.kind, documentId, block.revisionId],
+  );
+  const references = useDocumentReferences(referencesSource, "live");
   const drawn: DocumentBlockState = draft.drawing
     ? {
         status: "ready",
@@ -415,6 +439,13 @@ function BlockEditor({
               blockId={block.id}
               state={drawn}
               source={{ kind: "document" }}
+              diagram={(model) => (
+                <DiagramViewFigure
+                  model={model}
+                  offset={0}
+                  references={references}
+                />
+              )}
             />
           </div>
         </section>

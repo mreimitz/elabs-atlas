@@ -843,6 +843,7 @@ export function createReviewServices(config) {
         assetIds: r.assetIds,
         // DG-165: the submitted revision's blocks, filed into the new document.
         pinsFromRevisionId: r.id,
+        pinsRefIds: next?.pinsRefIds ?? null,
       },
       audit,
     });
@@ -1627,6 +1628,7 @@ export function createReviewServices(config) {
               assetIds: r.assetIds,
               // DG-165: the blocks the head being published pins.
               pinsFromRevisionId: r.id,
+              pinsRefIds: next.pinsRefIds,
             },
             audit: commandAudit(actor, "publication.approve", run.requestId),
           });
@@ -1939,6 +1941,7 @@ export function createReviewServices(config) {
           ),
           dependencies: next.dependencies,
           overrideBases: next.overrideBases,
+          pinsRefIds: next.pinsRefIds,
         },
         audit,
       });
@@ -2010,6 +2013,7 @@ export function createReviewServices(config) {
         assetIds: r.assetIds,
         // DG-165: the blocks the submitted revision pins.
         pinsFromRevisionId: r.id,
+        pinsRefIds: next.pinsRefIds,
       },
       audit,
     });
@@ -3407,6 +3411,7 @@ export function createReviewServices(config) {
               assetIds: r.assetIds,
               // DG-165: the blocks the merged save pins.
               pinsFromRevisionId: r.id,
+              pinsRefIds: next?.pinsRefIds ?? null,
             },
             audit: commandAudit(actor, "publication.approve", requestId),
           });

@@ -17,6 +17,8 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createFolderPublicationServices } from "../../server/managed/folder-publication-services.mjs";
 import { createBlockServices } from "../../server/managed/block-services.mjs";
 import { createAssetServices } from "../../server/managed/asset-services.mjs";
+import { createDocumentResolution } from "../../server/managed/document-resolution.mjs";
+import { REFERENCE_MESSAGES } from "../../server/managed/document-pins.mjs";
 import { createDatabaseByteStore } from "../../server/managed/byte-store.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
@@ -49,7 +51,22 @@ import { personalFolders } from "./personal-folders.mjs";
  *    is linked into the revision that pins it, so a reader of the
  *    publication gets it, and only then (a revision pinning an earlier block
  *    revision without it, or no block, still answers 404); a picture the
- *    document cannot link is left out without failing the save.
+ *    document cannot link is left out without failing the save;
+ * g. a diagram view block's target is pinned like a `::diagram` target: the
+ *    save pins it, a reader of the publication resolves it at the pinned
+ *    revision (an embeds entry at the `::block` directive) and a non-member
+ *    reads nothing; a block edited after publishing changes nothing for the
+ *    reader until saved and published again; a block ref changed between a
+ *    save's prepare and commit is 412; a missing, wrong-kind or self target
+ *    is ref-missing, ref-invalid or ref-cycle at the `::block` head;
+ * h. a folder publication that publishes a diagram view's Personal target
+ *    along with the document files the block naming the target's Public
+ *    copy, so a Public reader resolves it (not "restricted");
+ * i. a Public document's draft whose diagram view names its author's
+ *    Personal diagram, published as itself: the diagram is published along as
+ *    a Public copy and the block's republished revision names that copy (a
+ *    new block revision of the same document, its head when not edited
+ *    since), so a reader resolves it.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -241,7 +258,8 @@ test("document Blocks follow publications and copies on PostgreSQL", async (t) =
         requestId: randomUUID(),
       })
     ).value;
-  const save = async (who, id, text) => {
+  /** `base`: the publication the new revision is reviewed against, when it is to be published again. */
+  const save = async (who, id, text, base) => {
     await content.save({
       actor: who,
       documentId: id,
@@ -250,6 +268,7 @@ test("document Blocks follow publications and copies on PostgreSQL", async (t) =
         yaml: text,
         schemaVersion: "1",
         summary: "Save",
+        ...(base === undefined ? {} : { reviewBasePublicationId: base }),
       },
       ifMatch: await etagOf(id),
       requestId: randomUUID(),
@@ -778,6 +797,530 @@ test("document Blocks follow publications and copies on PostgreSQL", async (t) =
         saved.diagnostics.filter((d) => d.code === "ref-missing"),
         [],
       );
+    },
+  );
+
+  await t.test(
+    "a diagram view block's target is pinned like a ::diagram target and read at that pin",
+    async () => {
+      const resolution = createDocumentResolution(settings);
+      const dan = await employee("Dan");
+      const user = (who) => ({
+        type: "user",
+        tenantId,
+        objectId: who.objectId,
+      });
+      const restricted = async (folderName, readers) =>
+        (
+          await folders.create({
+            actor: alice,
+            input: {
+              parentId: aliceDocuments,
+              name: folderName,
+              accessMode: "restricted",
+              owners: [user(alice)],
+              grants: [
+                { principal: user(alice), role: "folder-owner" },
+                ...readers.map((who) => ({
+                  principal: user(who),
+                  role: "reader",
+                })),
+              ],
+            },
+            requestId: randomUUID(),
+          })
+        ).value.id;
+      const views = await restricted("Views with Bob", [bob]);
+      const hidden = await restricted("Alice alone", []);
+      const diagram = async (folderId, title) => {
+        const made = (
+          await content.create({
+            actor: alice,
+            input: {
+              folderId,
+              title,
+              kind: "diagram",
+              yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a\n  - id: b\n`,
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+        await publishOwn(made.id);
+        return made;
+      };
+      const topology = await diagram(views, "Topology");
+      const other = await diagram(views, "Other");
+      const secret = await diagram(hidden, "Secret");
+      const dependencies = async (revisionId) =>
+        (
+          await db.query(
+            "SELECT reference,document_id,dependency_revision_id FROM revision_dependencies WHERE revision_id=$1 ORDER BY reference",
+            [revisionId],
+          )
+        ).rows.map((r) => [
+          r.reference,
+          r.document_id,
+          r.dependency_revision_id,
+        ]);
+      const page = await create(alice, views, "Page", "# Page\n");
+      const shown = await block(
+        alice,
+        page.id,
+        "diagram-view",
+        "Shown",
+        `ref: ws/${topology.id}\nlens: visual\n`,
+      );
+      const kept = await block(
+        alice,
+        page.id,
+        "diagram-view",
+        "Kept",
+        `ref: ws/${secret.id}\n`,
+      );
+      const text = uses("Page", shown.id, kept.id);
+
+      // (a) The save pins both targets, at their publications.
+      const head = await save(alice, page.id, text);
+      const topologyAt = (await row(topology.id)).published_revision_id,
+        secretAt = (await row(secret.id)).published_revision_id;
+      assert.deepEqual(
+        await dependencies(head),
+        [
+          [`ws/${topology.id}`, topology.id, topologyAt],
+          [`ws/${secret.id}`, secret.id, secretAt],
+        ].sort((a, b) => a[0].localeCompare(b[0])),
+      );
+      const savedRow = (
+        await db.query("SELECT valid,diagnostics FROM revisions WHERE id=$1", [
+          head,
+        ])
+      ).rows[0];
+      assert.deepEqual(
+        savedRow.diagnostics.filter((d) => d.severity === "error"),
+        [],
+      );
+
+      // (b) Bob reads the publication: the Topology at the pinned revision,
+      // the diagram he may not read restricted; Dan, no member, nothing.
+      await publishOwn(page.id);
+      const publicationId = (await row(page.id)).publication_id;
+      const entries = async () =>
+        (
+          await resolution.publicationReferences({
+            actor: bob,
+            publicationId,
+            view: "approved",
+          })
+        ).embeds.map((e) => [
+          e.directive,
+          e.name,
+          e.reference,
+          e.status,
+          e.target?.documentId ?? null,
+          e.target?.revisionId ?? null,
+        ]);
+      const pinnedView = [
+        [
+          0,
+          "diagram",
+          `ws/${topology.id}`,
+          "published",
+          topology.id,
+          topologyAt,
+        ],
+        [1, "diagram", `ws/${secret.id}`, "restricted", null, null],
+      ];
+      assert.deepEqual(await entries(), pinnedView);
+      await assert.rejects(
+        resolution.publicationReferences({
+          actor: dan,
+          publicationId,
+          view: "approved",
+        }),
+        (error) => error.code === "not-found",
+      );
+
+      // A block edited after publishing changes nothing for Bob, until the
+      // document is saved and published again.
+      await edit(alice, page.id, shown.id, `ref: ws/${other.id}\n`);
+      assert.deepEqual(await entries(), pinnedView);
+      const otherAt = (await row(other.id)).published_revision_id;
+      const resaved = await save(
+        alice,
+        page.id,
+        `${text}\nAgain.\n`,
+        publicationId,
+      );
+      assert.deepEqual(
+        (await dependencies(resaved)).map((d) => d[0]),
+        [`ws/${other.id}`, `ws/${secret.id}`].sort(),
+      );
+      assert.deepEqual(await entries(), pinnedView);
+      const writer = await resolution.revisionReferences({
+        actor: alice,
+        documentId: page.id,
+        revisionId: resaved,
+        view: "pinned",
+      });
+      assert.deepEqual(
+        writer.embeds.map((e) => [e.directive, e.status, e.target?.revisionId]),
+        [
+          [0, "published", otherAt],
+          [1, "published", secretAt],
+        ],
+      );
+      // Published again (as itself, over its current publication).
+      const republished = await review.submit({
+        actor: alice,
+        input: {
+          targetDocumentId: page.id,
+          submittedDocumentId: page.id,
+          submittedRevisionId: resaved,
+          expectedPublicationId: publicationId,
+          summary: "Publish it again.",
+        },
+        requestId: randomUUID(),
+      });
+      await review.approve({
+        actor: alice,
+        proposalId: republished.id,
+        input: {
+          expectedPublicationId: publicationId,
+          submittedRevisionId: resaved,
+          comment: "Approved.",
+        },
+        ifMatch: (
+          await review.proposal({ actor: alice, proposalId: republished.id })
+        ).etag,
+        idempotencyKey: randomUUID(),
+        requestId: randomUUID(),
+      });
+      assert.equal((await row(page.id)).published_revision_id, resaved);
+      assert.deepEqual(
+        (
+          await resolution.publicationReferences({
+            actor: bob,
+            publicationId: (await row(page.id)).publication_id,
+            view: "approved",
+          })
+        ).embeds.map((e) => [e.directive, e.status, e.target?.documentId]),
+        [
+          [0, "published", other.id],
+          [1, "restricted", undefined],
+        ],
+      );
+
+      // A block ref changed between the save's prepare and its commit: 412.
+      const before = await row(page.id);
+      const prepared = await content.preparedCommands.prepareSave({
+        actor: alice,
+        documentId: page.id,
+        input: {
+          expectedRevisionId: before.head_revision_id,
+          yaml: `${text}\nThird.\n`,
+          schemaVersion: "1",
+          summary: "Stale",
+        },
+        ifMatch: await etagOf(page.id),
+        requestId: randomUUID(),
+      });
+      await edit(alice, page.id, shown.id, `ref: ws/${topology.id}\n`);
+      await assert.rejects(
+        store.transaction((tx) =>
+          content.preparedCommands.execute(tx, { actor: alice, prepared }),
+        ),
+        (error) => error.code === "precondition-failed",
+      );
+      assert.equal(
+        (await row(page.id)).head_revision_id,
+        before.head_revision_id,
+      );
+    },
+  );
+
+  await t.test(
+    "a diagram view block's missing, wrong-kind or self target is refused at the ::block head, naming the block",
+    async () => {
+      const broken = await create(
+        alice,
+        aliceDocuments,
+        "Broken",
+        "# Broken\n",
+      );
+      const prose = await create(alice, aliceDocuments, "Prose", "# Prose\n");
+      const missingTarget = randomUUID();
+      const lost = await block(
+        alice,
+        broken.id,
+        "diagram-view",
+        "Lost",
+        `ref: ws/${missingTarget}\n`,
+      );
+      const wrong = await block(
+        alice,
+        broken.id,
+        "diagram-view",
+        "Wrong",
+        `ref: ws/${prose.id}\n`,
+      );
+      const self = await block(
+        alice,
+        broken.id,
+        "diagram-view",
+        "Self",
+        `ref: ws/${broken.id}\n`,
+      );
+      const text = uses("Broken", lost.id, wrong.id, self.id);
+      // A shared document refuses a save with a reference error, carrying
+      // the diagnostics; nothing is written.
+      const before = (await row(broken.id)).head_revision_id;
+      let refused;
+      await assert.rejects(save(alice, broken.id, text), (error) => {
+        refused = error;
+        return error.code === "invalid-content";
+      });
+      assert.equal((await row(broken.id)).head_revision_id, before);
+      const named = (index, blockId, target) =>
+        `Directive ${index} (::block ref="blk/${blockId}", a diagram view with ref="ws/${target}"): `;
+      const find = " To find one you may use, use find with kind=diagram.";
+      assert.deepEqual(
+        refused.diagnostics
+          .filter((d) => d.severity === "error")
+          .map((d) => [d.code, d.message, text.slice(...d.range)]),
+        [
+          [
+            "ref-missing",
+            `${named(0, lost.id, missingTarget)}${REFERENCE_MESSAGES.missing}${find}`,
+            `::block{ref="blk/${lost.id}"}`,
+          ],
+          [
+            "ref-invalid",
+            `${named(1, wrong.id, prose.id)}${REFERENCE_MESSAGES.wrongKind.diagramView}${find}`,
+            `::block{ref="blk/${wrong.id}"}`,
+          ],
+          [
+            "ref-cycle",
+            `${named(2, self.id, broken.id)}${REFERENCE_MESSAGES.self}${find}`,
+            `::block{ref="blk/${self.id}"}`,
+          ],
+        ],
+      );
+    },
+  );
+
+  await t.test(
+    "a folder publication that publishes a diagram view's target along files the block naming the Public copy",
+    async () => {
+      const resolution = createDocumentResolution(settings);
+      const bundle = (
+        await folders.create({
+          actor: alice,
+          input: {
+            parentId: aliceDocuments,
+            name: "Bundle",
+            accessMode: "inherited",
+            owners: [{ type: "user", tenantId, objectId: alice.objectId }],
+            grants: [
+              {
+                principal: { type: "user", tenantId, objectId: alice.objectId },
+                role: "folder-owner",
+              },
+            ],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const map = (
+        await content.create({
+          actor: alice,
+          input: {
+            folderId: bundle.id,
+            title: "Map",
+            kind: "diagram",
+            yaml: 'diagram: "1"\ntitle: Map\nnodes:\n  - id: a\n',
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const tour = await create(alice, bundle.id, "Tour", "# Tour\n");
+      const definition = `# the map\nref: "ws/${map.id}" # drawn\nlens: visual\n`;
+      const view = await block(
+        alice,
+        tour.id,
+        "diagram-view",
+        "Map view",
+        definition,
+      );
+      await save(alice, tour.id, uses("Tour", view.id));
+      const requested = await publications.create({
+        actor: alice,
+        input: { sourceFolderId: bundle.id, destinationFolderId: publicAssets },
+        requestId: randomUUID(),
+      });
+      const approved =
+        requested.value.status !== "submitted"
+          ? requested
+          : await publications.approve({
+              actor: erin,
+              folderPublicationId: requested.value.id,
+              input: { comment: "Welcome." },
+              ifMatch: requested.etag,
+              idempotencyKey: randomUUID(),
+              requestId: randomUUID(),
+            });
+      assert.equal(approved.value.status, "approved");
+      const copyOf = (id) =>
+        approved.value.items.find((i) => i.sourceDocumentId === id)
+          .publicDocumentId;
+      const mapCopy = copyOf(map.id),
+        tourCopy = copyOf(tour.id);
+      assert.notEqual(mapCopy, map.id);
+      const copied = await row(tourCopy);
+      // The text and the pins name the Public map; so does the filed block,
+      // every other byte of its definition kept.
+      assert.deepEqual(await shown(copied.head_revision_id), [
+        [
+          view.id,
+          tourCopy,
+          1,
+          `# the map\nref: "ws/${mapCopy}" # drawn\nlens: visual\n`,
+        ],
+      ]);
+      const read = await resolution.publicationReferences({
+        actor: bob,
+        publicationId: copied.publication_id,
+        view: "approved",
+      });
+      assert.deepEqual(
+        read.embeds.map((e) => [
+          e.directive,
+          e.name,
+          e.reference,
+          e.status,
+          e.target?.documentId ?? null,
+          e.target?.revisionId ?? null,
+        ]),
+        [
+          [
+            0,
+            "diagram",
+            `ws/${mapCopy}`,
+            "published",
+            mapCopy,
+            (await row(mapCopy)).published_revision_id,
+          ],
+        ],
+      );
+      // The Personal original keeps its own block as written.
+      assert.equal(
+        (
+          await blocks.get({
+            actor: alice,
+            documentId: tour.id,
+            blockId: view.id,
+          })
+        ).value.definition,
+        definition,
+      );
+    },
+  );
+
+  await t.test(
+    "a Public document published as itself files its diagram view naming the Public copy of its author's Personal diagram",
+    async () => {
+      const resolution = createDocumentResolution(settings);
+      // Erin, who may write in Public, draws from her own Personal diagram.
+      const erinDocuments = (
+        await personalFolders(folders, { actor: erin, requestId: randomUUID() })
+      ).children["personal-documents"].id;
+      const sketch = (
+        await content.create({
+          actor: erin,
+          input: {
+            folderId: erinDocuments,
+            title: "Sketch",
+            kind: "diagram",
+            yaml: 'diagram: "1"\ntitle: Sketch\nnodes:\n  - id: a\n',
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      const atlas = await create(erin, publicAssets, "Atlas", "# Atlas\n");
+      const definition = `ref: ws/${sketch.id} # drawn\nlens: technical\n`;
+      const view = await block(
+        erin,
+        atlas.id,
+        "diagram-view",
+        "Sketch view",
+        definition,
+      );
+      const head = await save(erin, atlas.id, uses("Atlas", view.id));
+      // The draft pins the Personal diagram itself.
+      assert.deepEqual(await shown(head), [[view.id, atlas.id, 1, definition]]);
+      const proposal = await review.submit({
+        actor: erin,
+        input: {
+          targetDocumentId: atlas.id,
+          submittedDocumentId: atlas.id,
+          submittedRevisionId: head,
+          expectedPublicationId: null,
+          summary: "Publish it.",
+        },
+        requestId: randomUUID(),
+      });
+      await review.approve({
+        actor: erin,
+        proposalId: proposal.id,
+        input: {
+          expectedPublicationId: null,
+          submittedRevisionId: head,
+          comment: "Approved.",
+        },
+        ifMatch: (
+          await review.proposal({ actor: erin, proposalId: proposal.id })
+        ).etag,
+        idempotencyKey: randomUUID(),
+        requestId: randomUUID(),
+      });
+      const after = await row(atlas.id);
+      assert.ok(after.publication_id);
+      assert.equal(after.revision_document_id, atlas.id);
+      const sketchCopy = (await row(sketch.id)).published_as;
+      assert.ok(sketchCopy);
+      assert.notEqual(sketchCopy, sketch.id);
+      const rewritten = `ref: ws/${sketchCopy} # drawn\nlens: technical\n`;
+      // The published revision shows a new revision of the same block.
+      assert.deepEqual(await shown(after.published_revision_id), [
+        [view.id, atlas.id, 2, rewritten],
+      ]);
+      const read = await resolution.publicationReferences({
+        actor: bob,
+        publicationId: after.publication_id,
+        view: "approved",
+      });
+      assert.deepEqual(
+        read.embeds.map((e) => [
+          e.directive,
+          e.reference,
+          e.status,
+          e.target?.documentId ?? null,
+        ]),
+        [[0, `ws/${sketchCopy}`, "published", sketchCopy]],
+      );
+      // Not edited since the save, so it is the block's head too.
+      const now = await blocks.get({
+        actor: erin,
+        documentId: atlas.id,
+        blockId: view.id,
+      });
+      assert.equal(now.value.definition, rewritten);
+      assert.equal(now.value.revision.number, 2);
     },
   );
 });

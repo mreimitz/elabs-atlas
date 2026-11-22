@@ -101,6 +101,21 @@ export function contentRepositories(tx) {
     // DG-212: how the revision was made; the service decides, default edit.
     const revisionKind = input.kind ?? "edit";
     if (input.pinsFromRevisionId != null) requireUuid(input.pinsFromRevisionId);
+    // DG-165 with DG-315: the `ws/` ids the text was rewritten by
+    // (public-copies.mjs `publicRevision`), for the blocks it files.
+    const pinsRefIds = input.pinsRefIds ?? null;
+    if (pinsRefIds !== null) {
+      if (
+        input.pinsFromRevisionId == null ||
+        typeof pinsRefIds !== "object" ||
+        Array.isArray(pinsRefIds)
+      )
+        throw new StoreError("invalid-input");
+      for (const [from, to] of Object.entries(pinsRefIds)) {
+        requireUuid(from);
+        requireUuid(to);
+      }
+    }
     if (
       !REVISION_KINDS.has(revisionKind) ||
       typeof input.valid !== "boolean" ||
@@ -140,6 +155,7 @@ export function contentRepositories(tx) {
       // DG-165: the reviewed or published revision this one is built from,
       // whose block pins it takes (block-pins.mjs); trusted callers only.
       pinsFromRevisionId: input.pinsFromRevisionId ?? null,
+      pinsRefIds: pinsRefIds && Object.freeze({ ...pinsRefIds }),
       sourceBytes: bytes,
       revisionKind,
     };

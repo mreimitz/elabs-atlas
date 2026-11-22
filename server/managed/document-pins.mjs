@@ -46,6 +46,9 @@ export const REFERENCE_MESSAGES = Object.freeze({
     product: "::product takes a product file, not this kind of item.",
     // DG-224 (S23): story parts.
     story: "::scene and ::section take a story, not this kind of item.",
+    // DG-165: a diagram view block's `ref`.
+    diagramView:
+      "A diagram view block takes a diagram or a component, not this kind of item.",
   },
   publishFirst:
     "This document is shared and the item it references is a private draft only you can read: publish the item (or move it to a shared folder) first.",
@@ -80,6 +83,8 @@ export const REFERENCE_MESSAGES = Object.freeze({
  */
 export function findKindOf(use) {
   if (use?.image === true) return "image";
+  // DG-165: a diagram view block's `ref` names what `::diagram` does.
+  if (typeof use?.view === "string") return "diagram";
   const name = use?.name;
   if (
     ["diagram", "story", "element", "project", "product", "catalog"].includes(
@@ -101,8 +106,10 @@ export function findKindOf(use) {
  * name; a Markdown image by its destination), the reference exactly as written, `message`
  * (one of REFERENCE_MESSAGES) and the finder call that lists what the use may name. The
  * reference is the author's own text, never anything of the target, so an unknown and an
- * unreadable target still read the same. `use`: `{ index, directive }` (a parsed directive) or
- * `{ image: true, reference }`.
+ * unreadable target still read the same. `use`: `{ index, directive }` (a parsed directive),
+ * `{ image: true, reference }`, or (DG-165) `{ index, directive, view }` for the `::block`
+ * directive showing a diagram view block whose `ref` is `view` (`ws/<id>`, the block's own
+ * text, written by the document's writers), which names the block and its `ref`.
  */
 export function referenceRefusal(message, use) {
   const directive = use?.directive;
@@ -111,8 +118,12 @@ export function referenceRefusal(message, use) {
   );
   const where = use?.image
     ? `The Markdown image ${reference}`
-    : `Directive ${use?.index} (::${directive?.name} ref=${reference})`;
-  const kind = findKindOf(use?.image ? use : directive);
+    : typeof use?.view === "string"
+      ? `Directive ${use?.index} (::${directive?.name} ref=${reference}, a diagram view with ref=${JSON.stringify(use.view)})`
+      : `Directive ${use?.index} (::${directive?.name} ref=${reference})`;
+  const kind = findKindOf(
+    use?.image || typeof use?.view === "string" ? use : directive,
+  );
   return `${where}: ${message} ${findSentence(kind)}`;
 }
 
@@ -229,6 +240,15 @@ export function directiveAccepts(directive, kind) {
  */
 export function imageAccepts(kind) {
   return kind === "image";
+}
+
+/**
+ * DG-165: whether a diagram view block (block-kinds.mjs `diagram-view`) may draw a target of
+ * the document kind `kind`: a diagram or a component, as `::diagram` takes. A refused one
+ * carries `REFERENCE_MESSAGES.wrongKind.diagramView`.
+ */
+export function blockViewAccepts(kind) {
+  return DIAGRAM_KINDS.has(kind);
 }
 
 /** The message a directive refusing its target's kind carries. */

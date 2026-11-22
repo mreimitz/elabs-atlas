@@ -12,15 +12,18 @@ import {
   documentBodyStart,
   isResearchDocument,
   parseDocumentBody,
+  referencedBlocks,
 } from "./document-references.mjs";
 import { INCLUDE_JOIN, includedStretches } from "./document-includes.mjs";
 import {
+  blockViewAccepts,
   directiveAccepts,
   imageAccepts,
   MAX_DOCUMENT_PINS,
   referenceDiagnostic,
 } from "./document-pins.mjs";
 import { documentWorkspaceImages } from "./document-assets.mjs";
+import { revisionBlockViews } from "./block-pins.mjs";
 import {
   IMAGE_DESCRIPTOR_TEXT_LIMITS,
   inspectImageDescriptor,
@@ -144,6 +147,18 @@ import {
  * carries no scenes; one whose target is not a story is `restricted`, as any part of a kind its
  * directive does not take (`directiveAccepts`). Without `storyPart` (the save-time budget walk)
  * nothing changes.
+ *
+ * DG-165 (diagram view blocks): with `blockViews` (`[{ blockId, blockRevisionId, documentId }]`,
+ * block-pins.mjs `revisionBlockViews`: the diagram view blocks the root revision pins and the
+ * document each pinned block revision draws), every root `::block` directive showing such a
+ * block also gets an entry in `embeds`, of the shape a `::diagram` naming that document gets:
+ * `directive` (the `::block` directive's own index, so it never collides with a body
+ * directive's entry), `name` `diagram`, `reference` `ws/<id>` and `status`, resolved through
+ * the same `lookup`, view and root pins. A target that is not a diagram or a component the
+ * reader can see is `restricted` (no `target`, identical for unknown, unreadable and
+ * wrong-kind); a readable one carries `target`. The entries join the root's in document order;
+ * a part flagged `changedSinceApproval` counts in the total once per entry, as an embed does.
+ * Blocks of an included document are not listed. Without `blockViews` nothing changes.
  */
 export const VIEWS = Object.freeze({
   revision: Object.freeze(["live", "pinned"]),
@@ -265,6 +280,7 @@ export async function resolveEmbeds({
   override = null,
   image = null,
   storyPart = null,
+  blockViews = null,
 }) {
   const limits = budgetsOf(budgets);
   // DG-145: the image lists to fill once every embed is walked, in walk order.
@@ -304,11 +320,42 @@ export async function resolveEmbeds({
   const root = {};
   const embeds = await walk(text, pins, path, 0, revisionId, null, root);
   for (const job of imageJobs) job.holder.images = await images(job);
+  const blocks = blockViews?.length ? await views(blockViews) : [];
   return {
-    embeds,
+    embeds: blocks.length
+      ? [...embeds, ...blocks].sort((a, b) => a.directive - b.directive)
+      : embeds,
     ...(image ? { images: root.images } : {}),
     changedSinceApproval: totals.changed,
   };
+  // DG-165: the diagram each pinned diagram view block draws, as a ::diagram naming it would.
+  async function views(list) {
+    const parsed = parseDocumentBody(text, documentBodyStart(text));
+    const drawn = new Map(list.map((view) => [view.blockId, view.documentId]));
+    const pinned = new Map(pins.map((pin) => [pin.reference, pin]));
+    const out = [];
+    for (const { blockId, directives } of referencedBlocks(parsed)) {
+      const documentId = drawn.get(blockId);
+      if (!documentId) continue;
+      const reference = `ws/${documentId}`;
+      const hit = await lookup({
+        documentId,
+        pin: pinned.get(reference) ?? null,
+        directive: null,
+      });
+      const shown = hit && blockViewAccepts(hit.target.kind);
+      for (const directive of directives) {
+        const entry = { directive, name: "diagram", reference };
+        if (!shown) {
+          out.push({ ...entry, status: "restricted" });
+          continue;
+        }
+        if (hit.target.changedSinceApproval === true) totals.changed++;
+        out.push({ ...entry, status: hit.status, target: hit.target });
+      }
+    }
+    return out;
+  }
   async function images({ own, pinned, ranges }) {
     own.images ??= documentWorkspaceImages(own.source, own.parsed);
     const order = [];
@@ -967,6 +1014,15 @@ export function createDocumentResolution(config) {
     validateManagedModel("DocumentReferences", model);
     return model;
   }
+  /**
+   * DG-165: the diagram view blocks a Markdown document's revision `r` pins (none for any other
+   * kind); the block revisions are the pinned ones in every view, so a block edited since is
+   * seen only after the next save (and, for a publication's readers, its publication).
+   */
+  const blockViewsOf = (tx, d, r) =>
+    d.kind === "doc"
+      ? revisionBlockViews(tx, { revisionId: r.id, text: r.yaml })
+      : null;
 
   return Object.freeze({
     /** GET /api/v1/documents/{documentId}/revisions/{revisionId}/references. */
@@ -1005,6 +1061,7 @@ export function createDocumentResolution(config) {
             override: overrides(tx, actor, state),
             image: imageDescriber(tx),
             storyPart: await probe.storyPart(`revision-${view}`),
+            blockViews: await blockViewsOf(tx, d, r),
           });
           return respond({
             view,
@@ -1057,6 +1114,7 @@ export function createDocumentResolution(config) {
             override: overrides(tx, actor, state),
             image: imageDescriber(tx),
             storyPart: await probe.storyPart(`publication-${view}`),
+            blockViews: await blockViewsOf(tx, d, r),
           });
           return respond({
             view,

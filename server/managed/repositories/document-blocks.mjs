@@ -1,7 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
-import { BLOCK_KINDS, BLOCK_LIMITS, isBlockTitle } from "../block-kinds.mjs";
+import {
+  BLOCK_KINDS,
+  BLOCK_LIMITS,
+  isBlockTitle,
+  rewriteBlockViewRef,
+} from "../block-kinds.mjs";
 // DG-165: also registers the blocks.pins revision hook.
 import "../block-pins.mjs";
 
@@ -137,6 +142,13 @@ export function documentBlockRepositories(tx) {
    *   source definition (a publication delivers it as a save would);
    * - a block deleted there is live again (its title freed as above).
    *
+   * With `refIds` (DG-315: a source document id to the Public document
+   * standing for it, as the revision's own text was rewritten), a diagram
+   * view definition whose `ref` names a key is filed with that `ref`
+   * rewritten (block-kinds.mjs `rewriteBlockViewRef`), so the copy draws the
+   * Public document its text and pins name; one that cannot be rewritten in
+   * place is `unavailable`.
+   *
    * Each new block revision keeps the source revision's actor; a new block
    * is created by `actorId`. More than `BLOCK_LIMITS.maxBlocks` live blocks
    * afterwards is `capacity-exceeded`; a block id of another kind there (no
@@ -144,7 +156,7 @@ export function documentBlockRepositories(tx) {
    * UPDATE (a revision in this transaction), which excludes every block
    * write of the document.
    */
-  async function adopt(documentId, sources, { actorId }) {
+  async function adopt(documentId, sources, { actorId, refIds = null }) {
     tx.write();
     requireUuid(documentId);
     requireUuid(actorId);
@@ -153,6 +165,14 @@ export function documentBlockRepositories(tx) {
     for (const { blockId, blockRevisionId } of sources) {
       requireUuid(blockId);
       requireUuid(blockRevisionId);
+    }
+    if (refIds !== null) {
+      if (typeof refIds !== "object" || Array.isArray(refIds))
+        throw new StoreError("invalid-input");
+      for (const [key, value] of Object.entries(refIds)) {
+        requireUuid(key);
+        requireUuid(value);
+      }
     }
     if (!sources.length) return [];
     const from = new Map(
@@ -198,6 +218,14 @@ export function documentBlockRepositories(tx) {
         throw new StoreError("invalid-input");
       const t = held.get(blockId);
       if (t && t.kind !== s.kind) throw new StoreError("conflict");
+      const definition = refIds
+        ? rewriteBlockViewRef(s.kind, s.definition_yaml, refIds)
+        : s.definition_yaml;
+      if (definition === null) throw new StoreError("unavailable");
+      const contentHash =
+        definition === s.definition_yaml
+          ? s.content_hash
+          : `sha256:${createHash("sha256").update(definition, "utf8").digest("hex")}`;
       if (!t) {
         const revisionId = randomUUID();
         live += 1;
@@ -214,7 +242,7 @@ export function documentBlockRepositories(tx) {
         );
         await tx.query(
           "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) VALUES($1,$2,$3,1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5)",
-          [revisionId, documentId, blockId, s.definition_yaml, s.actor_id],
+          [revisionId, documentId, blockId, definition, s.actor_id],
         );
         out.push({ blockId, blockRevisionId: revisionId });
         continue;
@@ -226,7 +254,7 @@ export function documentBlockRepositories(tx) {
           [blockId, documentId, freeTitle(t.title, blockId)],
         );
       }
-      if (t.content_hash === s.content_hash) {
+      if (t.content_hash === contentHash) {
         out.push({ blockId, blockRevisionId: t.head_revision_id });
         continue;
       }
@@ -237,7 +265,7 @@ export function documentBlockRepositories(tx) {
       );
       await tx.query(
         "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,$2,$3,coalesce(max(number),0)+1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3",
-        [revisionId, documentId, blockId, s.definition_yaml, s.actor_id],
+        [revisionId, documentId, blockId, definition, s.actor_id],
       );
       out.push({ blockId, blockRevisionId: revisionId });
     }
@@ -245,10 +273,82 @@ export function documentBlockRepositories(tx) {
       throw new StoreError("capacity-exceeded");
     return out;
   }
+  /**
+   * DG-165 with DG-315: the pins a revision of `documentId` takes when it is
+   * built from another revision of the same document whose text the server
+   * rewrote by `refIds` (a source document id to the Public document
+   * standing for it, public-copies.mjs `publicRevision`): `pins` (that
+   * revision's own `[{blockId, blockRevisionId}]`) in the order given, where
+   * a diagram view whose `ref` names a key gets a new block revision holding
+   * its definition with that `ref` rewritten (block-kinds.mjs
+   * `rewriteBlockViewRef`; one that cannot be rewritten in place is
+   * `unavailable`) and is pinned there. Every other pin is kept as it is.
+   * The new revision keeps the source revision's actor; it becomes the
+   * block's head only when the head is still the source revision of a live
+   * block (a block edited or deleted since keeps its head, and a deleted
+   * block stays deleted). A head already holding the rewritten definition is
+   * pinned instead. The caller holds `documentId` FOR UPDATE.
+   */
+  async function rewriteViews(documentId, pins, { refIds }) {
+    tx.write();
+    requireUuid(documentId);
+    if (!Array.isArray(pins) || pins.length > BLOCK_LIMITS.maxBlocks)
+      throw new StoreError("invalid-input");
+    for (const { blockId, blockRevisionId } of pins) {
+      requireUuid(blockId);
+      requireUuid(blockRevisionId);
+    }
+    if (typeof refIds !== "object" || refIds === null || Array.isArray(refIds))
+      throw new StoreError("invalid-input");
+    for (const [key, value] of Object.entries(refIds)) {
+      requireUuid(key);
+      requireUuid(value);
+    }
+    if (!pins.length) return [];
+    const rows = new Map(
+      (
+        await tx.query(
+          "SELECT r.id,r.block_id,r.definition_yaml,r.actor_id,b.kind,b.deleted_at,b.head_revision_id,h.content_hash AS head_hash FROM document_block_revisions r JOIN document_blocks b ON b.document_id=r.document_id AND b.id=r.block_id JOIN document_block_revisions h ON h.id=b.head_revision_id WHERE r.document_id=$1 AND r.id=ANY($2::uuid[]) AND b.kind='diagram-view'",
+          [documentId, pins.map((p) => p.blockRevisionId)],
+        )
+      ).rows.map((r) => [r.id, r]),
+    );
+    const out = [];
+    for (const { blockId, blockRevisionId } of pins) {
+      const s = rows.get(blockRevisionId);
+      const definition =
+        s && s.block_id === blockId
+          ? rewriteBlockViewRef(s.kind, s.definition_yaml, refIds)
+          : undefined;
+      if (definition === null) throw new StoreError("unavailable");
+      if (definition === undefined || definition === s.definition_yaml) {
+        out.push({ blockId, blockRevisionId });
+        continue;
+      }
+      const hash = `sha256:${createHash("sha256").update(definition, "utf8").digest("hex")}`;
+      if (s.head_hash === hash) {
+        out.push({ blockId, blockRevisionId: s.head_revision_id });
+        continue;
+      }
+      const revisionId = randomUUID();
+      await tx.query(
+        "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,$2,$3,coalesce(max(number),0)+1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3",
+        [revisionId, documentId, blockId, definition, s.actor_id],
+      );
+      if (s.deleted_at === null && s.head_revision_id === blockRevisionId)
+        await tx.query(
+          "UPDATE document_blocks SET head_revision_id=$3,version=version+1 WHERE id=$1 AND document_id=$2",
+          [blockId, documentId, revisionId],
+        );
+      out.push({ blockId, blockRevisionId: revisionId });
+    }
+    return out;
+  }
   return {
     documentBlocks: {
       lock,
       block,
+      rewriteViews,
       /** How many live (not deleted) blocks the document holds. */
       async count(documentId) {
         requireUuid(documentId);

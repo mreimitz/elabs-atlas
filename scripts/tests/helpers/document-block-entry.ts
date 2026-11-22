@@ -19,6 +19,11 @@ export {
 } from "../../../src/managed/figures/document-block";
 export {
   blockDrawingOf,
+  diagramViewFigure,
+  diagramViewTarget,
   documentBlocksOf,
 } from "../../../src/document-editor/blocks/block-assets";
+export { documentBodyModel } from "../../../src/managed/document-embeds";
+export { DocumentEmbed } from "../../../src/managed/figures/document-embed";
+export { figureRequest } from "../../../src/managed/figures/diagram-figure";
 export { BLOCK_ASSET_LABELS } from "../../../src/document-editor/blocks/block-asset-views";

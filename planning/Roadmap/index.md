@@ -106,6 +106,7 @@
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
 * [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
+* [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

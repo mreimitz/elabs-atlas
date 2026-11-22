@@ -191,6 +191,20 @@ export interface ManifestConnection {
   readonly via?: SceneKey | null;
   /** Optional (DG-367): the connection's `transition:`, place 1 of the order; absent when none. */
   readonly transition?: ManifestTransition;
+  /**
+   * Optional (DG-370): "link" on a go-to the producer derived from a slide's scene link (an
+   * element's `link="#scene"` or words `[words](#scene)`, RS-32 linkElement); absent on every
+   * authored connection. One per distinct `from`/`to` pair, none where an authored go-to already
+   * joins the two; id `link:<from>:<to>`, meaning `goto`, label "", via null. The player follows
+   * it from the slide itself, as a go-to with Return (`navigation.ts` `followLink`); the
+   * storyline draws it apart from the authored connections.
+   */
+  readonly derived?: "link";
+}
+
+/** True for a connection derived from a slide link (DG-370), false for an authored one. */
+export function isLinkConnection(connection: ManifestConnection): boolean {
+  return connection.derived === "link";
 }
 
 export interface ManifestRoute {

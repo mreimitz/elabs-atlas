@@ -163,6 +163,12 @@ function nodeAttributes(ctx, node, own = []) {
   const build = node.build && typeof node.build === "object" ? node.build : {};
   for (const key of ["reveal", "only", "animate"])
     if (typeof build[key] === "string") out += attr(`data-${key}`, build[key]);
+  // DG-370: an element's link (linkElement), data only; the player makes it a link.
+  const link = node.link && typeof node.link === "object" ? node.link : null;
+  if (typeof link?.scene === "string" && NAME.test(link.scene))
+    out += attr("data-link-scene", link.scene);
+  else if (typeof link?.url === "string" && /^https?:\/\//i.test(link.url))
+    out += attr("data-link-url", link.url);
   const extra = annotation(ctx, node);
   out += extra.attrs;
   classes.push(...extra.classes);
@@ -171,7 +177,12 @@ function nodeAttributes(ctx, node, own = []) {
 
 // ---- Text -----------------------------------------------------------------------------
 
-/** Inline Markdown on already escaped text: code, strong, em, highlight mark, links. */
+/**
+ * Inline Markdown on already escaped text: code, strong, em, highlight mark, links. A web link
+ * opens in a new tab (`target="_blank"`, `rel="noopener noreferrer"`), never in place of the
+ * page; a link to a scene (`[words](#scene)`, DG-370) keeps its `#scene` address and gains
+ * `data-link-scene`, which the player follows as a go-to.
+ */
 function inlineMarkdown(escaped) {
   const codes = [];
   let text = escaped.replace(/`([^`]+)`/g, (_, code) => {
@@ -182,7 +193,12 @@ function inlineMarkdown(escaped) {
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
       (_, label, url) =>
-        `<a${attr("href", url.replace(/&amp;/g, "&"))}>${label}</a>`,
+        `<a${attr("href", url.replace(/&amp;/g, "&"))} target="_blank" rel="noopener noreferrer">${label}</a>`,
+    )
+    .replace(
+      /(?<!!)\[([^\]]+)\]\(#([a-z][a-z0-9-]{0,63})\)/g,
+      (_, label, scene) =>
+        `<a${attr("href", `#${scene}`)}${attr("data-link-scene", scene)}>${label}</a>`,
     )
     .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/__(?=\S)(.+?)__/g, "<strong>$1</strong>")

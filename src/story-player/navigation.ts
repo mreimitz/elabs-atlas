@@ -16,6 +16,10 @@
  *   as a stop of the active route or of its enclosing section continues that sequence; its
  *   completion exit applies only when it was reached off the sequence (owner decision
  *   2026-11-06, "sequence first").
+ * - A scene link on a slide (DG-370, RS-32 linkElement) is a go-to with Return: `followLink`
+ *   pushes one frame, as Explore does (refused at 8 frames), so Return and Continue at the
+ *   target's end come back to the slide and beat it left. Its derived connection
+ *   (`derived: "link"`) is never offered as a strip go-to: the slide itself carries it.
  * - A deep link `#story/<id>/<scene-id>[/<beat>]` opens with an empty stack and history and
  *   offers only "Story overview" and "Start the main route" (concept §4).
  *
@@ -64,7 +68,7 @@ export interface Frame {
   readonly beat: number;
   readonly capture: Capture;
   readonly routeIndex: number | null;
-  /** The Explore connection taken. */
+  /** The Explore connection taken; for a slide link (DG-370) the derived go-to's id. */
   readonly via: string;
 }
 
@@ -229,6 +233,16 @@ export interface Navigator {
   ): NavState;
   return(s: NavState, options?: CaptureOption): NavState;
   goTo(s: NavState, edgeId: string, options?: CaptureOption): NavState;
+  /**
+   * DG-370: the runtime key a scene link on scene `from` names (`scene` the authored id, read in
+   * `from`'s instance), or null when the session has no such scene.
+   */
+  linkTarget(from: SceneKey, scene: string): SceneKey | null;
+  /**
+   * DG-370: follow a slide's scene link to `key` (from `linkTarget`) as a go-to with Return: one
+   * frame pushed, the detour limit as Explore's. Throws for an unknown key.
+   */
+  followLink(s: NavState, key: SceneKey, options?: CaptureOption): NavState;
   /** Jump from the map: leaves the detour, clears the stack; Back still works. */
   jump(s: NavState, key: SceneKey, options?: CaptureOption): NavState;
   back(s: NavState): NavState;
@@ -591,6 +605,33 @@ export function createNavigator(
       );
     },
 
+    linkTarget(from, scene) {
+      if (!scene || scene.includes("/")) return null;
+      const cut = from.lastIndexOf("/");
+      const key = cut === -1 ? scene : `${from.slice(0, cut)}/${scene}`;
+      return isKnown(key) ? key : null;
+    },
+
+    followLink(s, key, { capture } = {}) {
+      if (!isKnown(key)) throw new Error(`followLink: unknown scene ${key}`);
+      if (s.stack.length >= MAX_FRAMES)
+        return {
+          ...s,
+          notice: { code: "detour-limit", message: DETOUR_LIMIT_MESSAGE },
+        };
+      const derived = outgoing(s.node, "goto").find(
+        (c) => c.derived === "link" && c.to === key,
+      );
+      const frame: Frame = {
+        origin: s.node,
+        beat: s.beat,
+        capture,
+        routeIndex: s.routeIndex,
+        via: derived?.id ?? `link:${s.node}:${key}`,
+      };
+      return visit(s, entryOf(key), { stack: [...s.stack, frame] }, capture);
+    },
+
     jump(s, key, { capture } = {}) {
       if (!isKnown(key)) throw new Error(`jump: unknown scene ${key}`);
       const to = entryOf(key);
@@ -678,12 +719,13 @@ export function createNavigator(
           choices,
         });
       for (const c of outgoing(s.node, "goto"))
-        ops.push({
-          op: "goto",
-          label: c.label,
-          edgeId: c.id,
-          to: entryOf(c.to),
-        });
+        if (c.derived !== "link")
+          ops.push({
+            op: "goto",
+            label: c.label,
+            edgeId: c.id,
+            to: entryOf(c.to),
+          });
       const top = s.stack.at(-1);
       if (top)
         ops.push({

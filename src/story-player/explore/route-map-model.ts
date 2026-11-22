@@ -11,6 +11,10 @@
  *   out-of-order stops marked; its own order (`stops`) still drives its cards and its reader.
  * - Detours are the Explore connections, each on a row so overlapping detours stack. Go to
  *   connections are not drawn on the map.
+ * - Links (DG-370) are the go-tos the manifest derives from slides' scene links
+ *   (`derived: "link"`), listed apart from detours with the column they leave from; the
+ *   storyline draws them (`storyline-model.ts`). They do not place a scene: a scene only a link
+ *   reaches is still unplaced (a backup scene, motion contract section 7).
  * - A restricted scene (any placeholder status) has no title and no type anywhere here, and a
  *   detour to one is labelled "Content unavailable", never by its authored label.
  */
@@ -96,6 +100,19 @@ export interface Detour {
   readonly row: number;
 }
 
+/** DG-370: a slide's link to a scene, drawn under the column it leaves from. */
+export interface SceneLink {
+  readonly connection: string;
+  readonly from: SceneKey;
+  readonly fromColumn: number;
+  readonly to: SceneKey;
+  /** The target's column when it has one, else null. */
+  readonly toColumn: number | null;
+  /** The target's title; the restricted wording when the reader may not read it. */
+  readonly label: string;
+  readonly restricted: boolean;
+}
+
 export interface RouteMapModel {
   readonly columns: readonly MapColumn[];
   /** Main route first, then the authored order. */
@@ -104,6 +121,8 @@ export interface RouteMapModel {
   readonly detourRows: number;
   /** Scenes no route stops at and no detour reaches. */
   readonly unplaced: readonly SceneKey[];
+  /** DG-370: the slides' scene links, in manifest order (absent from older callers' models). */
+  readonly links?: readonly SceneLink[];
 }
 
 export const ROUTE_MAP_LABELS = {
@@ -394,12 +413,35 @@ function build(manifest: StoryManifest, info: ExploreStoryInfo): RouteMapModel {
     .map((s) => s.id)
     .filter((key) => !reached.has(key) && !inColumn(key));
 
+  // DG-370: a link leaves from its slide's column, or from where a detour to it starts.
+  const links: SceneLink[] = [];
+  for (const c of manifest.connections) {
+    if (c.derived !== "link") continue;
+    const fromColumn = columnOf(c.from, c.via);
+    if (fromColumn === undefined) continue;
+    const target = entryKey(manifest, c.to);
+    const destination = sceneOf.get(target) ?? sectionOf.get(c.to);
+    const restricted = !destination || isPlaceholder(destination);
+    links.push({
+      connection: c.id,
+      from: c.from,
+      fromColumn,
+      to: c.to,
+      toColumn: at.get(c.to) ?? at.get(target) ?? null,
+      restricted,
+      label: restricted
+        ? EXPLORE_LABELS.restricted
+        : plainSlideText("title" in destination! ? destination.title : c.to),
+    });
+  }
+
   return {
     columns,
     routes: lines,
     detours: authoredOrder(detours, explore),
     detourRows: rowEnds.length,
     unplaced,
+    links,
   };
 }
 

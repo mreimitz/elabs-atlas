@@ -13,6 +13,10 @@
  *   the navigation controller (DG-289) owns every one. It draws no controls and no progress bar.
  * - Author links (`a[href]`) in the live slide stay clickable but leave the Tab order
  *   (`tabindex="-1"`): Tab never walks into a slide, so focus stays where the controller put it.
+ *   DG-370: a scene link (linked words or a linked element, `data-link-scene`, and an element
+ *   linked to a web address, `data-link-url`) on the presented slide in Present joins the Tab
+ *   order (`markSlideLinks`, `chrome/slide-links.ts`): following it is a navigation step the player
+ *   takes (`bindSlideLinks`), so it must be reachable without a pointer.
  * - `mode="render"` is the option for renders (thumbnails, PNG, the audience copy of a capture):
  *   no motion at all; `mode="present"` plays the template's transitions, entrances and
  *   auto-animate, each off under the reduced-motion setting.
@@ -61,6 +65,7 @@ import {
 import { pairScenes } from "../stage/scene-elements";
 import { playMorph, type StageSpeeds } from "../stage/scene-stage";
 import { attachLiveEmbeds, type LiveEmbedMount } from "./slide-live-embed";
+import { markSlideLinks } from "../chrome/slide-links";
 import { applySlideStep } from "./slide-stepper";
 import { clampBeat } from "./slide-steps";
 import "./slide-fonts";
@@ -338,12 +343,13 @@ function SlideCanvas({
     // Author links stay clickable, out of the Tab order (DG-223b): keys belong to the controller.
     for (const link of Array.from(el.querySelectorAll("a[href]")))
       link.setAttribute("tabindex", "-1");
+    if (live) markSlideLinks(el);
     if (plainHeadings)
       for (const heading of Array.from(
         el.querySelectorAll("h1, h2, h3, h4, h5, h6, [role=heading]"),
       ))
         heading.setAttribute("role", "presentation");
-  }, [beat, markup, settled, plainHeadings]);
+  }, [beat, markup, settled, plainHeadings, live]);
   return (
     <div
       ref={ref}

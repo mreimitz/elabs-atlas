@@ -2,7 +2,10 @@
  * DG-363 (RS-32 D2, D4, 3.2, 3.6, 3.7): the storyline strip. One column per scene (thumbnail,
  * its number on the chosen route, its title), the chosen route's line under it, one comparison
  * route under that, and the scene's detours as dashed chips stacked beneath it. Scrolls
- * sideways; its height does not grow with routes or scenes.
+ * sideways; its height does not grow with routes or scenes. DG-370: a slide's links to scenes
+ * sit under its detours as solid chips with a link mark and the target's number, never a
+ * control (the reading page's control budget stays as it is); the legend names them when the
+ * story has any.
  *
  * In Edit the chosen route's dots add or take a scene off the route (setSceneVisibility), a scene
  * drags to a new place (moveStop on every shown route), Alt with an arrow key moves the picked
@@ -24,6 +27,7 @@ import {
   ChevronDown,
   CornerDownRight,
   LayoutGrid,
+  Link2,
   Lock,
   Plus,
   Rows3,
@@ -43,6 +47,7 @@ import {
   STORYLINE_LABELS as L,
   type StripCell,
   type StripColumn,
+  type StripLink,
   type Storyline,
   type Visibility,
 } from "./storyline-model";
@@ -272,7 +277,7 @@ function DetourChip({
     </>
   );
   const shape =
-    "flex w-full min-w-0 items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-0.5 text-left text-meta text-muted-foreground";
+    "flex h-5 w-full min-w-0 shrink-0 items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-left text-meta text-muted-foreground";
   return onDetour && !detour.restricted ? (
     <button
       type="button"
@@ -295,12 +300,41 @@ function DetourChip({
   );
 }
 
+/** DG-370: a slide's link to a scene, drawn apart from detours: solid edge, link mark, number. */
+function LinkChip({ link }: { link: StripLink }) {
+  const label = link.restricted ? EXPLORE_LABELS.restricted : link.label;
+  return (
+    <span
+      data-explore="link"
+      data-connection={link.connection}
+      data-scene={link.to}
+      title={L.linkTo(label, link.number)}
+      className="flex h-5 w-full min-w-0 shrink-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-meta text-muted-foreground"
+    >
+      {link.restricted ? (
+        <Lock aria-hidden="true" className="size-3 shrink-0" />
+      ) : (
+        <Link2 aria-hidden="true" className="size-3 shrink-0" />
+      )}
+      <span className="sr-only">{L.linkTo(label, link.number)}</span>
+      <span aria-hidden="true" className="min-w-0 truncate">
+        {link.number !== null ? (
+          <span className="font-mono tabular-nums">{link.number} </span>
+        ) : null}
+        {label}
+      </span>
+    </span>
+  );
+}
+
 /**
  * The picked scene's detours while reading: at most `DETOUR_CONTROLS` controls, so the reading
  * page keeps at most 8 controls besides thumbnails (RS-32 3.2, DG-363 milestone 2) however many
  * detours a scene has. Past the cap, the first detours stay chips and the rest sit in one menu.
  */
 const DETOUR_CONTROLS = 3;
+/** DG-370: one chip's height in the detours and links row (`h-5`), in rem: two rows fill `h-12` exactly, as before. */
+const CHIP_REM = 1.25;
 
 function PickedDetours({
   detours,
@@ -329,7 +363,7 @@ function PickedDetours({
             <button
               type="button"
               data-explore="more-detours"
-              className="flex w-full min-w-0 items-center gap-1 rounded-md border border-dashed border-border px-1.5 py-0.5 text-left text-meta text-muted-foreground hover:bg-muted focus-ring"
+              className="flex h-5 w-full min-w-0 shrink-0 items-center gap-1 rounded-md border border-dashed border-border px-1.5 text-left text-meta text-muted-foreground hover:bg-muted focus-ring"
             >
               <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
               <span className="min-w-0 truncate">
@@ -395,6 +429,25 @@ export function StorylineStrip({
 
   // One tab stop for the strip (a roving tabindex): the picked scene, or the first one; the arrow
   // keys move between thumbnails.
+  // DG-370: the row under the routes holds every chip it draws (a column's detours and links,
+  // the picked column's at most `DETOUR_CONTROLS` controls): it grows to its fullest column, the
+  // same height in every column and its label, so no chip is clipped or hidden in a scroll box.
+  const hasLinks = columns.some((column) => column.links.length > 0);
+  const chipRows = Math.max(
+    0,
+    ...columns.map(
+      (column) =>
+        (column.key === picked && !edit && onDetour
+          ? Math.min(column.detours.length, DETOUR_CONTROLS)
+          : column.detours.length) + column.links.length,
+    ),
+  );
+  const chipRowStyle =
+    chipRows > 1
+      ? {
+          minHeight: `max(3rem, calc(${chipRows} * ${CHIP_REM}rem + ${chipRows - 1} * 0.25rem + 0.25rem))`,
+        }
+      : undefined;
   const tabStop = columns.some((column) => column.key === picked)
     ? picked
     : (columns[0]?.key ?? null);
@@ -450,6 +503,15 @@ export function StorylineStrip({
             />
             {L.legendDetour}
           </span>
+          {storyline.columns.some((column) => column.links.length) ? (
+            <span
+              data-explore="legend-link"
+              className="inline-flex items-center gap-1.5"
+            >
+              <Link2 aria-hidden="true" className="size-3" />
+              {L.legendLink}
+            </span>
+          ) : null}
           {edit ? (
             <Button
               type="button"
@@ -495,8 +557,12 @@ export function StorylineStrip({
                 onCompare={onCompare}
               />
             </div>
-            <div className="flex h-12 items-start pt-1 text-meta text-muted-foreground">
-              {L.detours}
+            <div
+              data-explore="chip-row-label"
+              className="flex min-h-12 items-start pt-1 text-meta text-muted-foreground"
+              style={chipRowStyle}
+            >
+              {hasLinks ? L.detoursAndLinks : L.detours}
             </div>
           </div>
           <div
@@ -639,7 +705,11 @@ export function StorylineStrip({
                     ) : (
                       <div className="h-6" />
                     )}
-                    <div className="flex h-12 min-w-0 flex-col gap-1 overflow-y-auto pt-1">
+                    <div
+                      data-explore="chip-row"
+                      className="flex min-h-12 min-w-0 flex-col gap-1 pt-1"
+                      style={chipRowStyle}
+                    >
                       {isPicked && !edit && onDetour ? (
                         // Only the picked scene's detours are buttons, at most three of them:
                         // the reading page keeps at most 8 controls besides thumbnails (RS-32
@@ -653,6 +723,9 @@ export function StorylineStrip({
                           <DetourChip key={detour.connection} detour={detour} />
                         ))
                       )}
+                      {column.links.map((link) => (
+                        <LinkChip key={link.connection} link={link} />
+                      ))}
                     </div>
                     {edit && isPicked ? (
                       <Button

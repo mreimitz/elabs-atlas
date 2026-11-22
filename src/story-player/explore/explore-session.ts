@@ -18,6 +18,8 @@
  * - Scene changes (DG-367): one stage with a leave and an enter layer for every scene kind
  *   (`stage/player-stage.ts`); the transition is resolved per step and mirrored on Back and
  *   Return. A scene entered from the opening page appears at once: there is no scene to leave.
+ * - Slide links (DG-370): a scene link clicked, or Enter on a focused one, on the attached stage
+ *   is a go-to with Return (`followLink`); never a page navigation.
  */
 import {
   createSceneRuntime,
@@ -46,6 +48,7 @@ import {
 } from "../state-storage";
 import { createPlayerStage, type PlayerStage } from "../stage/player-stage";
 import type { NavStep } from "../stage/transition-resolve";
+import { bindSlideLinks } from "../chrome/slide-links";
 import { createCoverage, type CoverageEntry } from "../coverage";
 import {
   announcement,
@@ -152,6 +155,11 @@ export interface ExploreSession {
   run(operation: Operation, choice?: ExploreChoice): Promise<void>;
   /** From the map or the ending: Go there; the stack is cleared and Back still works. */
   jump(key: SceneKey): Promise<void>;
+  /**
+   * DG-370: follows a slide's scene link (`scene` the id written on the slide) as a go-to with
+   * Return; a scene the session lacks, or a scene opened on its own, does nothing.
+   */
+  followLink(scene: string): Promise<void>;
   openOpening(): void;
   setMap(open: boolean): void;
   setViewer(open: boolean): void;
@@ -180,6 +188,7 @@ export function createExploreSession(
   let nav = createNavigator(manifest, navigationOptions);
   const persist = options.persist ?? true;
   let stage: HTMLElement | null = null;
+  let unbindLinks: () => void = () => {};
   let scenes: PlayerStage | null = null;
   const containers = new Map<SceneKey, HTMLElement>();
   const listeners = new Set<() => void>();
@@ -444,6 +453,12 @@ export function createExploreSession(
 
     attachStage(element) {
       if (element !== stage) {
+        unbindLinks();
+        unbindLinks = element
+          ? bindSlideLinks(element, {
+              scene: (id) => void session.followLink(id),
+            })
+          : () => {};
         scenes?.forget();
         scenes = element
           ? createPlayerStage(element, {
@@ -603,6 +618,21 @@ export function createExploreSession(
       return step((c) => nav.jump(s, key, { capture: c }), "goto");
     },
 
+    followLink(scene) {
+      const s = state;
+      if (!s || snap.alone) return queue;
+      const key = nav.linkTarget(s.node, scene);
+      if (!key) return queue;
+      const edge = manifest.connections.find(
+        (c) => c.derived === "link" && c.from === s.node && c.to === key,
+      );
+      return step(
+        (c) => nav.followLink(s, key, { capture: c }),
+        "goto",
+        edge?.id ?? null,
+      );
+    },
+
     openOpening() {
       queue = queue.then(() => {
         if (runtime.active()) runtime.leave();
@@ -655,6 +685,7 @@ export function createExploreSession(
 
     dispose() {
       disposed = true;
+      unbindLinks();
       if (timer) clearInterval(timer);
       scenes?.forget();
       runtime.dispose();

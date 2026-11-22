@@ -8,13 +8,20 @@
  * - Two lines only: the chosen route and one comparison route (D2: never all routes). Each cell
  *   says whether the route stops there (or marks it optional), and whether its line runs past.
  * - Detours stack under the scene they leave from (3.2).
+ * - Links (DG-370, 3.8): a slide's links to scenes sit under it too, apart from its detours
+ *   (`StripColumn.links`), each with the number its target has on the chosen route.
  * - The route picker's search, the comparison default, the eye control's next state, the moves a
  *   drag writes (`moveStop` per route shown) and the grid's range select live here too, so the
  *   components only draw.
  */
 import type { SceneKey, SceneType } from "../manifest";
 import { EXPLORE_LABELS } from "./explore-model";
-import type { Detour, RouteLine, RouteMapModel } from "./route-map-model";
+import type {
+  Detour,
+  RouteLine,
+  RouteMapModel,
+  SceneLink,
+} from "./route-map-model";
 
 /** The type ladder of the page (RS-32 design README): 32, 20, 16, 14, 13, 12 px and nothing else. */
 export const TYPE_LADDER = {
@@ -67,10 +74,18 @@ export interface StripColumn {
   readonly compare: StripCell | null;
   /** Detours that leave from this scene, stacked under it. */
   readonly detours: readonly Detour[];
+  /** DG-370: the scenes this slide links to (a go-to with Return), under its detours. */
+  readonly links: readonly StripLink[];
   /** On no route and reached by no detour. */
   readonly backup: boolean;
   /** The section a scene belongs to (the grid groups by it). */
   readonly section: string | null;
+}
+
+/** DG-370: one link under a strip column. */
+export interface StripLink extends SceneLink {
+  /** The target's number on the chosen route, null off it. */
+  readonly number: number | null;
 }
 
 export interface Storyline {
@@ -103,10 +118,15 @@ export const STORYLINE_LABELS = {
   compare: "Compare with another route",
   versus: "vs",
   detours: "Detours",
+  /** DG-370: the row's label when the story's slides link to scenes. */
+  detoursAndLinks: "Detours and links",
   moreDetours: (n: number) => `${n} more detours`,
   legendStop: "Stops here",
   legendPass: "Passes by",
   legendDetour: "Optional detour",
+  legendLink: "Linked from a slide",
+  linkTo: (title: string, number: number | null) =>
+    number === null ? `Links to ${title}` : `Links to ${number} ${title}`,
   editHelp: "Drag a scene to reorder. Click a dot to add or remove a stop.",
   backup: "Backup",
   backupScenes: "Backup scenes",
@@ -223,6 +243,14 @@ export function storylineModel(
   const a = cellsOf(map, chosen, chosen ? optional(chosen.id) : NONE);
   const b = cellsOf(map, compare, compare ? optional(compare.id) : NONE);
   const sceneOf = new Map(scenes.map((scene) => [scene.key, scene]));
+  const linksFrom = (i: number): StripLink[] =>
+    (map.links ?? [])
+      .filter((link) => link.fromColumn === i)
+      .map((link) => ({
+        ...link,
+        number:
+          link.toColumn === null ? null : (a[link.toColumn]?.position ?? null),
+      }));
   const columns: StripColumn[] = map.columns.map((column, i) => ({
     key: column.key,
     index: i,
@@ -235,6 +263,7 @@ export function storylineModel(
     chosen: a[i] ?? OFF,
     compare: compare ? (b[i] ?? OFF) : null,
     detours: map.detours.filter((d) => d.fromColumn === i),
+    links: linksFrom(i),
     backup: false,
     section: sceneOf.get(column.key)?.sectionTitle ?? null,
   }));
@@ -252,6 +281,7 @@ export function storylineModel(
       chosen: OFF,
       compare: compare ? OFF : null,
       detours: [],
+      links: [],
       backup: true,
       section: scene?.sectionTitle ?? null,
     });

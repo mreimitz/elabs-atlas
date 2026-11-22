@@ -15,6 +15,8 @@
  *   before `navigate` (a hidden element takes no focus) and draws the shared loading surface
  *   until its adapter has drawn; then the resolved transition plays, mirrored on Back and Return.
  * - Steps queue: a key pressed while a scene loads runs after it, in order.
+ * - Slide links (DG-370): a scene link clicked, or Enter on a focused one, in the stage is a
+ *   go-to with Return (`followLink`, the controller's `followLink`); never a page navigation.
  */
 import {
   createSceneRuntime,
@@ -27,6 +29,7 @@ import { renderSceneLoading } from "../adapters/scene-stage";
 import { createPlayerStage } from "../stage/player-stage";
 import type { NavStep } from "../stage/transition-resolve";
 import { storyKeyOperation } from "../chrome/story-keys";
+import { bindSlideLinks } from "../chrome/slide-links";
 import {
   isPlaceholder,
   type ReadableScene,
@@ -98,6 +101,11 @@ export interface StorySession {
   run(operation: Operation, choice?: ExploreChoice): Promise<void>;
   /** Moves to a scene from the map (DG-292): leaves the detour, keeps Back. */
   jump(key: string): Promise<void>;
+  /**
+   * DG-370: follows a slide's scene link (`scene` the id written on the slide) as a go-to with
+   * Return; a scene the session lacks does nothing.
+   */
+  followLink(scene: string): Promise<void>;
   setMapOpen(open: boolean): void;
   setExploreOpen(open: boolean): void;
   /** The page's keydown handler (bound on the document by the page). */
@@ -348,6 +356,23 @@ export function createStorySession(options: StorySessionOptions): StorySession {
     return queue;
   }
 
+  function followLink(scene: string): Promise<void> {
+    const from = state?.node;
+    const key = from ? nav.linkTarget(from, scene) : null;
+    if (!from || !key) return queue;
+    const edge = manifest.connections.find(
+      (c) => c.derived === "link" && c.from === from && c.to === key,
+    );
+    return step(
+      (c) => nav.followLink(state as NavState, key, { capture: c }),
+      "goto",
+      edge?.id ?? null,
+    );
+  }
+  const unbindLinks = bindSlideLinks(options.stage, {
+    scene: (id) => void followLink(id),
+  });
+
   const focusStrip = () =>
     (
       options.stage.ownerDocument.querySelector(
@@ -421,6 +446,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
         "goto",
       );
     },
+    followLink,
     setMapOpen(open) {
       mapOpen = open;
       changed();
@@ -478,6 +504,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
     runtime: () => runtime,
     dispose() {
       disposed = true;
+      unbindLinks();
       recheck?.dispose();
       stage.finish();
       runtime.dispose();

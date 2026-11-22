@@ -10,6 +10,10 @@
  * spelling (`mergeWriteBack`). A title, subtitle or one-line region stays one line: Enter
  * leaves the slot, a pasted line break becomes a space. Escape leaves through the app's layer
  * stack (`useLayer`), so an open menu takes Escape first.
+ *
+ * DG-370: given the story's scenes (`scenes`), the editor shows a Link button over the slot
+ * (`WordsLinkButton`): selected words link to a scene (`[words](#scene)`) or a web address, as a
+ * mark of this editor, so the write is the slot's own (`onCommit`, `setSlot`).
  */
 import { $prose } from "@milkdown/kit/utils";
 import type { MilkdownPlugin } from "@milkdown/kit/ctx";
@@ -42,6 +46,7 @@ import { SlashMenu, slashDismissPlugin } from "../document-editor/slash-menu";
 import type { ToolGroup } from "../document-editor/toolbar/tools";
 import { OVERLAY_Z } from "./overlay-order";
 import { BUDGET_LABELS, type SlotBudget } from "./slot-budget";
+import { WordsLinkButton, type LinkScene } from "./link-control";
 
 /** What a commit did: the slot text the source now holds, or why nothing was written. */
 export type SlotCommit =
@@ -62,6 +67,8 @@ export interface SlotEditorProps {
   onLeave: () => void;
   /** The layout's text budget for the slot's current text (rescore fix 5); none when unset. */
   budget?: SlotBudget | null;
+  /** DG-370: the story's scenes a link may name; when given, the Link button shows. */
+  scenes?: readonly LinkScene[];
 }
 
 const STATE_WATCH = new PluginKey("story-slot-state");
@@ -115,6 +122,7 @@ export function SlotEditor({
   onCommit,
   onLeave,
   budget,
+  scenes,
 }: SlotEditorProps) {
   const root = useRef<HTMLDivElement>(null);
   const [handle, setHandle] = useState<AtlasEditorHandle | null>(null);
@@ -325,6 +333,9 @@ export function SlotEditor({
         >
           {refusal}
         </p>
+      ) : null}
+      {scenes && handle && state ? (
+        <WordsLinkButton view={handle.view()} state={state} scenes={scenes} />
       ) : null}
       {!singleLine && handle && context ? (
         <SlashMenu

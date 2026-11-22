@@ -14,6 +14,7 @@ import { DOCUMENT_BUDGETS } from "./document-references.mjs";
 import { MAX_DOCUMENT_PINS } from "./document-pins.mjs";
 import { partStatus } from "./document-resolution.mjs";
 import { parsePresentation } from "./story-source.mjs";
+import { sceneLinksOf } from "./story-links.mjs";
 import { waitingScreenSource } from "./story-waiting.mjs";
 import {
   presentationFront,
@@ -239,8 +240,41 @@ export function compileStorySource(text) {
     notes,
     names,
     motion,
+    // DG-370: the slides' scene links, each a derived go-to connection of the manifest.
+    links: sceneLinksOf(parsed.slides),
     ...(defaults ? { defaults: { transition: defaults } } : {}),
   };
+}
+
+/**
+ * DG-370: the derived go-to connections of the slides' scene links (`pairs` `[from, to]` runtime
+ * keys, in source order): one per distinct pair, none from a scene to itself and none where an
+ * authored go-to already joins the two. Each is `{ id: "link:<from>:<to>", from, to, meaning:
+ * "goto", label: "", via: null, derived: "link" }`; `:` is in no id or key, so a derived id
+ * never meets an authored one.
+ */
+export function linkConnections(pairs, authored = []) {
+  const seen = new Set(
+    authored
+      .filter((c) => c.meaning === "goto")
+      .map((c) => `${c.from}\n${c.to}`),
+  );
+  const out = [];
+  for (const [from, to] of pairs) {
+    const pair = `${from}\n${to}`;
+    if (from === to || seen.has(pair)) continue;
+    seen.add(pair);
+    out.push({
+      id: `link:${from}:${to}`,
+      from,
+      to,
+      meaning: "goto",
+      label: "",
+      via: null,
+      derived: "link",
+    });
+  }
+  return out;
 }
 
 /**
@@ -714,6 +748,10 @@ export async function resolveStory({
         if (to) connections.push(connection(join(key, c.id), from, to, c));
       }
     }
+    // DG-370: the section's own slides linking its own scenes.
+    for (const link of src.links ?? [])
+      if (own.has(link.slide) && own.has(link.scene))
+        derived.push([join(key, link.slide), join(key, link.scene)]);
     if (
       typeof pin?.revisionId === "string" &&
       pin.revisionId !== hit.target.revisionId
@@ -745,6 +783,8 @@ export async function resolveStory({
     repair: REPAIR,
     ...extra,
   });
+  // DG-370: `[from, to]` of every slide link to a scene, listed once the authored ones are in.
+  const derived = [];
   const connection = (id, from, to, c, via = null) => ({
     id,
     from,
@@ -779,6 +819,13 @@ export async function resolveStory({
     const to = await targetOf(rootCtx, c.to);
     if (from && to) connections.push(connection(c.id, from, to, c));
   }
+  for (const link of top.links ?? []) {
+    if (!validId(link.slide) || !validId(link.scene)) continue;
+    const from = await targetOf(rootCtx, link.slide);
+    const to = await targetOf(rootCtx, link.scene);
+    if (from && to) derived.push([from, to]);
+  }
+  connections.push(...linkConnections(derived, connections));
   const routes = [];
   // RS-32 motion contract section 7: a slide a retired `hidden=true` keeps off every route.
   const stops = effectiveStops(story);

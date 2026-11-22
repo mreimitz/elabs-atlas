@@ -16,6 +16,9 @@
  * - Scene changes (DG-367): one stage with a leave and an enter layer (`stage/player-stage.ts`).
  *   The frame of a step that changes scene carries the transition it resolved (`motion`), so
  *   the audience window plays the same one; a step taken while the screen waits plays nothing.
+ * - Slide links (DG-370): a scene link clicked, or Enter on a focused one, on the presenter's
+ *   stage is a go-to with Return (`followLink`); its frame reaches the audience window as every
+ *   step's does. The audience window's own slide is not a control surface: it follows.
  */
 import {
   createSceneRuntime,
@@ -48,6 +51,7 @@ import {
 } from "../state-storage";
 import { createCoverage, type CoverageEntry } from "../coverage";
 import { createPlayerStage } from "../stage/player-stage";
+import { bindSlideLinks } from "../chrome/slide-links";
 import type { NavStep, ResolvedTransition } from "../stage/transition-resolve";
 import {
   createPresenterLink,
@@ -151,6 +155,11 @@ export interface PresenterSession {
   explore(edgeId?: string | null): Promise<void>;
   /** Search's "Show to audience": a jump, recorded in history. */
   show(key: SceneKey): Promise<void>;
+  /**
+   * DG-370: follows a slide's scene link (`scene` the id written on the slide) as a go-to with
+   * Return; a scene the session lacks does nothing.
+   */
+  followLink(scene: string): Promise<void>;
   /** A scene moved its own beat (`SceneSignals.beat`): mirrored, not re-applied. */
   sceneBeat(beat: number): void;
   toggleBlank(): void;
@@ -601,6 +610,19 @@ export function createPresenterSession(
     show(key) {
       return step((c) => nav.jump(state, key, { capture: c }), "goto");
     },
+    followLink(scene) {
+      const from = state.node;
+      const key = nav.linkTarget(from, scene);
+      if (!key) return queue;
+      const edge = manifest.connections.find(
+        (c) => c.derived === "link" && c.from === from && c.to === key,
+      );
+      return step(
+        (c) => nav.followLink(state, key, { capture: c }),
+        "goto",
+        edge?.id ?? null,
+      );
+    },
     sceneBeat(beat) {
       if (disposed || ended || unavailable || beat === state.beat) return;
       state = { ...state, beat };
@@ -658,6 +680,7 @@ export function createPresenterSession(
     runtime: () => runtime,
     idle: () => queue,
     dispose() {
+      unbindLinks();
       resetPointer();
       pointerResets.clear();
       scenes.finish();
@@ -671,6 +694,10 @@ export function createPresenterSession(
       listeners.clear();
     },
   };
+
+  const unbindLinks = bindSlideLinks(stage, {
+    scene: (id) => void session.followLink(id),
+  });
 
   if (link) {
     link.onChange(() => {

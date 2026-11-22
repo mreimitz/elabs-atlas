@@ -131,7 +131,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
       ["revisionId", "query", false],
     ],
   );
-  assert.equal(managedContract.info.version, "1.11.0");
+  // 1.12.0 (DG-370) added the manifest's derived link go-tos after this read.
+  assert.equal(managedContract.info.version, "1.12.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

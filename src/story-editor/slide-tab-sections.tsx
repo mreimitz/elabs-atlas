@@ -9,12 +9,16 @@
  * DG-365 (RS-32 D8): a problem is said in a sentence (`problemSentence`: no code, no line, none
  * of the compiler's words), and each offers an author its action (`problemAction`): its fix, or
  * Show in Source at its line.
+ *
+ * DG-370: a selected embed, box or element of the design shows its Link (`ElementLinkSection`):
+ * a scene of this story or a web address, one `linkElement` each.
  */
 import { useCallback, useState } from "react";
 import { Alert, AlertDescription, Button } from "@elabs-ai/components-ui";
 import { EMBED_LABELS, EmbedSettingsFields } from "./embed-bubble";
 import { readEmbed, setEmbedAttribute } from "./embed-source";
 import { GeometryFields } from "./geometry-fields";
+import { ElementLinkSection } from "./link-control";
 import { SLOT_LABELS, slotBudgetOnCanvas } from "./slot-layer";
 import { BUDGET_LABELS } from "./slot-budget";
 import { runFix } from "./fix-actions";
@@ -252,6 +256,13 @@ export function SlideTabSections({
             <AlertDescription>{refusal}</AlertDescription>
           </Alert>
         ) : null}
+        <ElementLinkSection
+          source={source}
+          onSourceEdit={onSourceEdit}
+          slideId={slideId}
+          elementId={embedId}
+          editable={editable}
+        />
         <Diagnostics
           acting={acting}
           list={diagnostics.filter(
@@ -286,6 +297,15 @@ export function SlideTabSections({
           selection={selection}
           editable={editable}
         />
+        {boxId ? (
+          <ElementLinkSection
+            source={source}
+            onSourceEdit={onSourceEdit}
+            slideId={slideId}
+            elementId={boxId}
+            editable={editable}
+          />
+        ) : null}
         <Diagnostics
           acting={acting}
           list={diagnostics.filter(
@@ -294,6 +314,39 @@ export function SlideTabSections({
               d.element === boxId &&
               // A refusal shown for this box already names the geometry problem: once.
               !(geometryRefusal === boxId && d.code === "L-005"),
+          )}
+        />
+      </section>
+    );
+  }
+
+  // DG-370: a selected element of the design (a primitive) shows its Link and its diagnostics.
+  if (
+    selection?.slideId === slideId &&
+    selection.kind === "block" &&
+    selection.nodeId
+  ) {
+    const blockId = selection.nodeId;
+    return (
+      <section
+        data-slot="story-slide-tab-block"
+        aria-label={`Element ${blockId}`}
+        className="flex flex-col gap-2"
+      >
+        <h3 className="text-meta font-medium text-foreground">
+          {`Element ${blockId}`}
+        </h3>
+        <ElementLinkSection
+          source={source}
+          onSourceEdit={onSourceEdit}
+          slideId={slideId}
+          elementId={blockId}
+          editable={editable}
+        />
+        <Diagnostics
+          acting={acting}
+          list={diagnostics.filter(
+            (d) => d.slideId === slideId && d.element === blockId,
           )}
         />
       </section>

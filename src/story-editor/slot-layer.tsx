@@ -5,7 +5,9 @@
  * each embed. Click or Enter on a slot opens the one live editor on it (`SlotEditor`); its
  * commits are `setSlotText` splices, so typing in the title rewrites only the `#` line. A slide
  * embed's target selects it and shows its bubble (`EmbedBubble`, P35); the Slide tab shows the
- * same controls. A reader (`editable` false) gets no layer at all.
+ * same controls. A reader (`editable` false) gets no layer at all. DG-370: the open editor gets
+ * the story's scenes (`linkScenes`, memoized on the source text), so its Link button links
+ * selected words to a scene.
  *
  * Stacking, shared with the box layer (D3) inside the stage's overlay, is `OVERLAY_Z`'s
  * (`overlay-order.ts`): the slot and embed targets here sit over the box layer's chrome targets
@@ -28,6 +30,7 @@ import { useLayer } from "../shell/layer-stack";
 import { readSlotText, type SlideSlot } from "../story/slide-source-edit";
 import { applyEditorOperations, fillSlotOperation } from "./slide-actions";
 import { EmbedBubble, EMBED_LABELS } from "./embed-bubble";
+import { linkScenes } from "./link-control";
 import { OVERLAY_Z } from "./overlay-order";
 import { setEmbedAttribute } from "./embed-source";
 import { SlotEditor, type SlotCommit } from "./slot-editor";
@@ -359,6 +362,8 @@ export function SlotLayer({
   /** The source after this layer's last write, until the next render brings it. */
   const latest = useRef(source);
   latest.current = source;
+  /** The scenes the words Link button offers, parsed once per source text. */
+  const scenes = useMemo(() => linkScenes(source), [source]);
   const targets = useRef(new Map<string, HTMLButtonElement>());
 
   const measure = useCallback(() => {
@@ -666,6 +671,7 @@ export function SlotLayer({
           onCommit={(next) => commit(open.slot, next)}
           onLeave={leave}
           budget={budgetOf(open)}
+          scenes={scenes}
         />
       ) : null}
       {embedTarget &&

@@ -16,6 +16,7 @@
  */
 import { onStorageAccount } from "../../managed/account-storage";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { bindSlideLinks } from "../chrome/slide-links";
 import { createRoot } from "react-dom/client";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
 import {
@@ -131,6 +132,9 @@ export function createAudienceFollower(
   const stage = doc.createElement("div");
   stage.dataset.slot = "audience-stage-host";
   stage.className = "relative size-full";
+  // DG-370: the audience follows the presenter; a scene link here neither steps nor moves the
+  // window's address (the presenter's go-to arrives as a frame).
+  bindSlideLinks(stage, { scene: () => {} });
   const containers = new Map<SceneKey, HTMLElement>();
   const container = (key: SceneKey) => {
     let el = containers.get(key);

@@ -55,6 +55,8 @@ export interface EmbedNode {
   id?: unknown;
   attributes?: unknown;
   build?: unknown;
+  /** DG-370: the element's link, `{ scene }` or `{ url }` (compiler `linkOf`). */
+  link?: unknown;
 }
 
 const attributesOf = (node: EmbedNode): Record<string, string> =>
@@ -128,10 +130,28 @@ const img = (
 ) =>
   `<img data-part="${part}" src="${escape(picture.url)}" width="${Math.round(picture.width)}" height="${Math.round(picture.height)}" alt="${escape(alt)}" draggable="false"${extra}>`;
 
+const SCENE_ID = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * DG-370: an embed's link (linkElement) as the renderer writes it for any element:
+ * `data-link-scene` for a scene of the story, `data-link-url` for a web address.
+ */
+export function linkAttributes(node: EmbedNode): string {
+  const { link } = node;
+  if (!link || typeof link !== "object") return "";
+  const { scene, url } = link as { scene?: unknown; url?: unknown };
+  if (typeof scene === "string" && SCENE_ID.test(scene))
+    return ` data-link-scene="${escape(scene)}"`;
+  if (typeof url === "string" && /^https?:\/\//i.test(url))
+    return ` data-link-url="${escape(url)}"`;
+  return "";
+}
+
 /**
  * The trusted markup of a diagram embed, or null to keep the renderer's placeholder (a mode
- * this module does not draw, or nothing drawn yet). The figure carries `data-id` and the node's
- * builds (`data-reveal`, `data-only`, `data-animate`) as the renderer writes them for any element.
+ * this module does not draw, or nothing drawn yet). The figure carries `data-id`, the node's
+ * builds (`data-reveal`, `data-only`, `data-animate`) and its link (`linkAttributes`) as the
+ * renderer writes them for any element.
  */
 export function slideEmbedMarkup(
   node: EmbedNode,
@@ -151,7 +171,7 @@ export function slideEmbedMarkup(
     .filter((key) => typeof build[key] === "string")
     .map((key) => ` data-${key}="${escape(build[key])}"`)
     .join("");
-  const head = `data-embed="${escape(node.name)}" data-embed-mode="${mode}"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}`;
+  const head = `data-embed="${escape(node.name)}" data-embed-mode="${mode}"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}${linkAttributes(node)}`;
   const figcaption = caption
     ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
     : "";
@@ -240,7 +260,7 @@ export function sceneEmbedMarkup(
     .filter((key) => typeof build[key] === "string")
     .map((key) => ` data-${key}="${escape(build[key])}"`)
     .join("");
-  const head = `data-embed="scene" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${a.scene ? ` data-scene="${escape(a.scene)}"` : ""}${id}${builds}`;
+  const head = `data-embed="scene" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${a.scene ? ` data-scene="${escape(a.scene)}"` : ""}${id}${builds}${linkAttributes(node)}`;
   const figcaption = caption
     ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
     : "";

@@ -76429,6 +76429,113 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
 }
 
 /**
+ * DG-370 browser proof: a slide's link to a scene in the hosted reader. The pilot story's opening
+ * slide links words to the security detail (`[the security detail](#s-security)`, a scene only a
+ * detour reaches). The manifest lists the link as a derived go-to, the storyline draws it under
+ * the opening as a link chip apart from detours, a click on the words lands on the scene with
+ * Return offered and no page navigation, and Return comes back to the opening.
+ */
+async function storyLinksWalk(origin, { admin }) {
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const source = fixture.replace(
+    "Decisions wait for answers. Answers wait for data.",
+    "Decisions wait for answers. See [the security detail](#s-security) first.",
+  );
+  check("Setup: the opening slide links words to a scene", source !== fixture);
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story links ${Date.now()}`,
+    yaml: source,
+  });
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=explore`,
+      )
+    : { status: 0, body: null };
+  const link = (manifest.body?.connections ?? []).find(
+    (c) => c.derived === "link",
+  );
+  check(
+    "The manifest lists the slide's scene link as a derived go-to (DG-370)",
+    created.status === 201 &&
+      manifest.status === 200 &&
+      link?.id === "link:s-open:s-security" &&
+      link.from === "s-open" &&
+      link.to === "s-security" &&
+      link.meaning === "goto",
+    `create ${created.status}, manifest ${manifest.status}, ${JSON.stringify(link)}`,
+  );
+  if (!id || !link) return;
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  admin.on("pageerror", onError);
+  const at = (scene) => new RegExp(`#story/${id}/${scene}(?:[/&].*)?$`);
+  try {
+    await admin.goto(`${origin}/#story/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const opening = admin.locator('[data-slot="explore-opening"]');
+    await expect(opening).toBeVisible({ timeout: 60000 });
+    const chip = opening.locator(
+      `[data-explore="link"][data-connection="${link.id}"]`,
+    );
+    await expect(chip).toHaveCount(1, { timeout: 30000 });
+    const chipInfo = await chip.evaluate((el) => ({
+      scene: el.dataset.scene,
+      words: el.querySelector(".sr-only")?.textContent ?? "",
+      control: Boolean(el.closest("button, a, [role='button']")),
+    }));
+    check(
+      "The storyline draws the link under its slide as a chip apart from detours, not a control",
+      chipInfo.scene === "s-security" &&
+        chipInfo.words.startsWith("Links to ") &&
+        !chipInfo.control &&
+        (await opening.locator('[data-explore="legend-link"]').count()) === 1,
+      JSON.stringify(chipInfo),
+    );
+    await shot(admin, "story-links-storyline");
+    await opening.locator('[data-explore="start"]').click();
+    await expect(admin).toHaveURL(at("s-open"));
+    const words = admin.locator(
+      '[data-explore="stage"] a[data-link-scene="s-security"]',
+    );
+    await expect(words).toBeVisible({ timeout: 30000 });
+    const path = await admin.evaluate(
+      () => location.pathname + location.search,
+    );
+    await words.click();
+    await expect(admin).toHaveURL(at("s-security"));
+    const returnControl = admin.locator(
+      '[data-story-control="return"], [data-story-control="continue"][aria-label^="Return"]',
+    );
+    await expect(returnControl.first()).toBeVisible();
+    check(
+      "A click on the linked words lands on the scene with Return offered, and the page does not navigate",
+      (await admin.evaluate(() => location.pathname + location.search)) ===
+        path,
+    );
+    await shot(admin, "story-links-followed");
+    await returnControl.first().click();
+    await expect(admin).toHaveURL(at("s-open"));
+    await expect(words).toBeVisible();
+    check("Return comes back to the slide the link left", true);
+    check(
+      "No page error while following the link",
+      errors.length === 0,
+      errors.join(" | "),
+    );
+  } finally {
+    admin.off("pageerror", onError);
+  }
+}
+
+/**
  * DG-360 browser proof: the pilot story (tests/fixtures/stories/concept-data-to-decisions.md)
  * read with the keyboard alone. Tab reaches each control with a visible focus ring, Enter opens a
  * route's map, the Scenes tab (arrow keys), a lone scene and Start, the story keys move on, open
@@ -82693,6 +82800,9 @@ function walkSteps(origin) {
     }),
     // DG-360: the pilot story read with the keyboard alone.
     admin(storyKeyboardWalk, starter),
+    // DG-370: a slide's link to a scene: the manifest's derived go-to, the storyline's link chip,
+    // the words followed in the reader and Return.
+    admin(storyLinksWalk, starter),
     // DG-360: the story page as a reader sees it: header, a restricted scene, the route map's
     // own address, phone width and both themes.
     step(storyPageReaderWalk, async (w) => {

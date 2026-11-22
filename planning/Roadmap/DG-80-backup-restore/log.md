@@ -1,5 +1,9 @@
 # DG-80 log
 
+## 2026-11-22
+
+* **New tables outside backup and export (DG-165)**: migration 096 adds `document_blocks`, `document_block_revisions` and `revision_block_pins` (landed in `2b795e2d`). The data-handling inventory lists them, but the backup and export paths do not carry them yet, so a restored or exported document loses its Blocks. Open code gap for this item.
+
 ## 2026-10-26
 
 * **Release scope**: This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). The live and owner-only steps (timed live restore, observed backup run, runbook followed by another operator) moved to DG-123; the code gaps stay open as later work.

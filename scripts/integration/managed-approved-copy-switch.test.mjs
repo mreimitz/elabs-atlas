@@ -1084,6 +1084,118 @@ test("approved Public copies take over the author's references on PostgreSQL", a
   );
 
   await t.test(
+    "a private copy in a folder Alice put in the Trash through the folder service stays",
+    async () => {
+      const twig = await create(alice, workshop, "Twig", "# Twig\n\nDraft.\n");
+      const own = await create(
+        alice,
+        aliceDocuments,
+        "Own twig",
+        includes("Own twig", twig.id),
+      );
+      const bin = (await folder(alice, aliceDocuments, "Bin", [])).id;
+      const inner = (
+        await folders.create({
+          actor: alice,
+          input: {
+            parentId: bin,
+            name: "Bin inner",
+            grants: [],
+            accessMode: "inherited",
+          },
+          requestId: randomUUID(),
+        })
+      ).value.id;
+      const copy = await privateCopyIn(bin, twig.id, "Binned copy");
+      await storedIn(copy, inner);
+      const copyBefore = await snapshot(copy);
+      assert.ok(copyBefore.pins.some((p) => p[2] === twig.id && p[4] === null));
+      const binRow = (
+        await db.query("SELECT id,version FROM folders WHERE id=$1", [bin])
+      ).rows[0];
+      // The DELETE /api/v1/folders/{id} path: the folder, the folder below
+      // and the copy inside all go to the Trash.
+      assert.deepEqual(
+        await folders.deleteFolder({
+          actor: alice,
+          folderId: bin,
+          ifMatch: aggregateEtag({
+            tenantId,
+            kind: "folder",
+            id: bin,
+            version: binRow.version,
+          }),
+          requestId: randomUUID(),
+        }),
+        {},
+      );
+      const flags = (
+        await db.query(
+          "SELECT (SELECT deleted_at IS NOT NULL FROM folders WHERE id=$1) AS bin, (SELECT deleted_at IS NOT NULL FROM folders WHERE id=$2) AS inner, (SELECT deleted_at IS NOT NULL FROM documents WHERE id=$3) AS copy",
+          [bin, inner, copy],
+        )
+      ).rows[0];
+      assert.deepEqual(flags, { bin: true, inner: true, copy: true });
+      const ownBefore = await snapshot(own.id);
+      await onlyOwnSwitches(twig.id, own, ownBefore, copy, copyBefore, 0);
+    },
+  );
+
+  await t.test(
+    "the scan reads at most 200 referencing documents: 200 leave no record, 201 are recorded as truncated",
+    async () => {
+      // Bob's Personal documents, which Alice may only read: none of them
+      // switches, so only the scan bound can make the approval record
+      // anything. 200 include both drafts; one more includes only Wide.
+      const narrow = await create(
+        alice,
+        workshop,
+        "Narrow",
+        "# Narrow\n\nDraft.\n",
+      );
+      const wide = await create(alice, workshop, "Wide", "# Wide\n\nDraft.\n");
+      const readers = [];
+      for (let i = 0; i < 200; i += 1)
+        readers.push(
+          (
+            await create(
+              bob,
+              bobDocuments,
+              `Reader ${i}`,
+              `# Reader ${i}\n\n::include{ref=ws/${narrow.id}}\n\n::include{ref=ws/${wide.id}}\n`,
+            )
+          ).id,
+        );
+      readers.push(
+        (
+          await create(
+            bob,
+            bobDocuments,
+            "Reader 200",
+            includes("Reader 200", wide.id),
+          )
+        ).id,
+      );
+      const before = new Map();
+      for (const id of readers) before.set(id, await snapshot(id));
+      const narrowApproval = await approved(narrow.id);
+      // Exactly the bound: every candidate was read, none was writable, so
+      // nothing switched, nothing was held and nothing was cut off.
+      assert.deepEqual(await switchAudit(narrowApproval.requestId), []);
+      const wideApproval = await approved(wide.id);
+      assert.deepEqual(await summaryOf(wideApproval), {
+        proposalId: wideApproval.proposalId,
+        sourceDocumentId: wide.id,
+        publicationId: wideApproval.publicationId,
+        switched: 0,
+        held: 0,
+        truncated: true,
+      });
+      for (const id of readers) await unchanged(id, before.get(id));
+    },
+  );
+
+  await t.test(
     "a document in the Public area the author may write stays and is counted as held",
     async () => {
       const seed = await create(alice, workshop, "Seed", "# Seed\n\nDraft.\n");

@@ -729,6 +729,82 @@
             "minimum": 2,
             "maximum": 6
           }
+        },
+        "table": {
+          "description": "DG-431 (RS-37 T): how Markdown tables on slides look. Without it a table keeps the engine's rules (DG-421).",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "header": {
+              "description": "The header row: background, text token and weight.",
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "$ref": "#/$defs/name"
+                },
+                "ink": {
+                  "$ref": "#/$defs/name"
+                },
+                "weight": {
+                  "$ref": "#/$defs/namedWeight"
+                }
+              }
+            },
+            "stripe": {
+              "description": "The background of every second body row.",
+              "$ref": "#/$defs/name"
+            },
+            "firstColumn": {
+              "description": "The first cell of each body row.",
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "weight": {
+                  "$ref": "#/$defs/namedWeight"
+                },
+                "ink": {
+                  "$ref": "#/$defs/name"
+                }
+              }
+            },
+            "body": {
+              "description": "Every body cell.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["weight"],
+              "properties": {
+                "weight": {
+                  "$ref": "#/$defs/namedWeight"
+                }
+              }
+            },
+            "rule": {
+              "description": "The colour of the rule under every row.",
+              "$ref": "#/$defs/name"
+            },
+            "padding": {
+              "description": "A spacing step (`vocabulary.spacing`) above and below every cell's text; without it the engine's step 1.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
+            },
+            "valign": {
+              "description": "Where a cell's text sits in a taller row; without it at the top.",
+              "enum": ["top", "middle"]
+            },
+            "scale": {
+              "description": "A type-scale step for every cell, header and body; without it the cells keep the region's text size.",
+              "$ref": "#/$defs/name"
+            },
+            "note": {
+              "description": "A type-scale step: a paragraph directly under a table renders as its footnote at that step.",
+              "$ref": "#/$defs/name"
+            }
+          }
         }
       }
     },
@@ -1344,6 +1420,18 @@
             }
           }
         },
+        "looks": {
+          "description": "DG-431 (RS-37 L): named looks a story selects with `look=<name>` on the primitive; the contract adds `look` to the primitive's attributes as an enum of these names. A primitive without `look=` renders as before.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 8,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/look"
+          }
+        },
         "crowd": {
           "type": "integer",
           "minimum": 1,
@@ -1367,6 +1455,100 @@
             "maxLength": 64,
             "pattern": "^(?:@region|[a-z][a-z0-9-]*)$"
           }
+        }
+      }
+    },
+    "namedWeight": {
+      "description": "A name of `fonts.weights` or a number from 100 to 900.",
+      "anyOf": [
+        {
+          "enum": ["light", "regular", "medium", "bold"]
+        },
+        {
+          "$ref": "#/$defs/weight"
+        }
+      ]
+    },
+    "look": {
+      "description": "DG-431 (RS-37 L): one named look of a primitive. Every key is optional; a token key names a design token.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "fill": {
+          "description": "The background token.",
+          "$ref": "#/$defs/name"
+        },
+        "ink": {
+          "description": "The text token.",
+          "$ref": "#/$defs/name"
+        },
+        "border": {
+          "description": "A 1px border in this token, or `none`.",
+          "$ref": "#/$defs/name"
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 48
+        },
+        "titleInk": {
+          "$ref": "#/$defs/name"
+        },
+        "titleWeight": {
+          "$ref": "#/$defs/namedWeight"
+        },
+        "titleScale": {
+          "description": "The title's type-scale step.",
+          "$ref": "#/$defs/name"
+        },
+        "bodyWeight": {
+          "$ref": "#/$defs/namedWeight"
+        },
+        "bodyScale": {
+          "description": "The body's type-scale step, which the parts without their own size (a kicker, a date) share.",
+          "$ref": "#/$defs/name"
+        },
+        "icon": {
+          "description": "`top` (as before) or `inline`: the icon left of the title on one row, the rest below spanning both.",
+          "enum": ["top", "inline"]
+        },
+        "iconSize": {
+          "description": "A key of `icons.sizes`.",
+          "$ref": "#/$defs/name"
+        },
+        "marker": {
+          "description": "A round dot before the title, in this token.",
+          "$ref": "#/$defs/name"
+        },
+        "kickerInk": {
+          "description": "The `kicker` part's text token.",
+          "$ref": "#/$defs/name"
+        },
+        "fit": {
+          "description": "`box`: directly in a positioned box, the primitive fills the box's height instead of its content's.",
+          "enum": ["box"]
+        },
+        "header": {
+          "description": "`chevron`: each child's title is a filled chevron header in a row (a primitive with children).",
+          "enum": ["chevron"]
+        },
+        "headerFill": {
+          "$ref": "#/$defs/name"
+        },
+        "headerInk": {
+          "$ref": "#/$defs/name"
+        },
+        "lastFill": {
+          "description": "The last child's chevron fill.",
+          "$ref": "#/$defs/name"
+        },
+        "bodyFill": {
+          "description": "Each child's panel under its chevron.",
+          "$ref": "#/$defs/name"
+        },
+        "bodyInk": {
+          "$ref": "#/$defs/name"
         }
       }
     },

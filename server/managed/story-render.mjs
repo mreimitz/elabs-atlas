@@ -589,7 +589,10 @@ const PART_ORDER = {
   comparison: ["left", "right", "body", "highlight"],
   badge: ["icon", "title", "text", "label"],
   milestone: ["date", "label", "body"],
-  callout: ["icon", "body"],
+  // DG-431 (RS-37 L): a design may declare a `kicker` on callout and band, a `date` on step.
+  callout: ["icon", "kicker", "body"],
+  band: ["icon", "kicker", "text"],
+  step: ["icon", "title", "date", "body"],
 };
 
 function renderPrimitive(ctx, node) {
@@ -605,8 +608,12 @@ function renderPrimitive(ctx, node) {
   const parts = new Map();
   for (const [key, value] of Object.entries(values)) {
     if (!NAME.test(key) || value === undefined || value === null) continue;
+    // DG-431 (RS-37 L): `look` selects one of the design's looks; it is a flag like an enum.
     const type =
-      schema[key]?.type ?? (typeof value === "string" ? "string" : "enum");
+      key === "look" && def.looks
+        ? "enum"
+        : (schema[key]?.type ??
+          (typeof value === "string" ? "string" : "enum"));
     if (type === "icon") parts.set(key, renderIcon(ctx, String(value)));
     else if (type === "image")
       parts.set(key, renderImage(ctx, String(value), "", key));
@@ -892,6 +899,7 @@ export function rendererCss(manifest) {
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
   const space = (n) => `${steps[Math.min(n, steps.length) - 1] ?? 8 * n}px`;
+  const weightOf = (weight) => regionWeight(manifest, { weight });
   const radius = `${manifest.vocabulary?.panels?.card?.radius ?? 8}px`;
   const out = [];
   const rule = (selector, body) => out.push(`${selector} { ${body} }`);
@@ -1095,6 +1103,7 @@ export function rendererCss(manifest) {
     '.pr-slide table[data-table="markdown"] th',
     `font-weight: ${medium}; color: var(--pr-r-title); border-bottom: 2px solid ${v("accent")};`,
   );
+  tableCss(manifest, rule, { px, weightOf, space });
   rule(
     '.pr-slide table[data-table="markdown"] [data-align="center"]',
     "text-align: center;",
@@ -1342,6 +1351,7 @@ export function rendererCss(manifest) {
   );
   rule('[data-embed="image"]', "border: none;");
   rule("[data-embed] img", "width: 100%; height: 100%; object-fit: contain;");
+  looksCss(manifest, rule, { px, weightOf, space, bold });
 
   // The template's inline parts: a layout's CSS applies only to that layout.
   const parts = [];
@@ -1355,6 +1365,208 @@ export function rendererCss(manifest) {
     );
   }
   return [...out.filter((line) => !line.endsWith("{  }")), ...parts].join("\n");
+}
+
+/**
+ * DG-431 (RS-37 T): the design's table styling (`vocabulary.table`), after the engine's table
+ * rules so it wins; nothing without it.
+ */
+function tableCss(manifest, rule, { px, weightOf, space }) {
+  const table = manifest.vocabulary?.table;
+  if (!table || typeof table !== "object") return;
+  const at = '.pr-slide table[data-table="markdown"]';
+  const weight = (w) =>
+    weightOf(w) === null ? "" : ` font-weight: ${weightOf(w)};`;
+  const ink = (name) => (NAME.test(name ?? "") ? ` color: ${v(name)};` : "");
+  const fill = (name) =>
+    NAME.test(name ?? "") ? ` background-color: ${v(name)};` : "";
+  if (px(table.scale)) rule(at, `font-size: ${px(table.scale)};`);
+  const cell = [
+    Number.isInteger(table.padding)
+      ? `padding-top: ${space(table.padding)}; padding-bottom: ${space(table.padding)};`
+      : "",
+    table.valign === "middle" ? "vertical-align: middle;" : "",
+  ].filter(Boolean);
+  if (cell.length) rule(`${at} :is(th, td)`, cell.join(" "));
+  if (NAME.test(table.rule ?? ""))
+    rule(`${at} :is(th, td)`, `border-bottom-color: ${v(table.rule)};`);
+  if (table.header)
+    rule(
+      `${at} th`,
+      `${fill(table.header.fill)}${ink(table.header.ink)}${weight(table.header.weight)}`.trim(),
+    );
+  if (table.body) rule(`${at} td`, weight(table.body.weight).trim());
+  if (NAME.test(table.stripe ?? ""))
+    rule(`${at} tbody tr:nth-child(even)`, fill(table.stripe).trim());
+  if (table.firstColumn)
+    rule(
+      `${at} tbody td:first-child`,
+      `${weight(table.firstColumn.weight)}${ink(table.firstColumn.ink)}`.trim(),
+    );
+  if (px(table.note))
+    rule(`${at} + p`, `font-size: ${px(table.note)}; margin-top: 8px;`);
+}
+
+/**
+ * DG-431 (RS-37 L): the CSS of every primitive look, `[data-primitive="<id>"][data-look="<name>"]`,
+ * printed after the engine's primitive rules (a look wins over a tone at the same specificity).
+ * A callout or band that declares a `kicker` puts it above the body; nothing for a design
+ * without looks or kickers.
+ */
+function looksCss(manifest, rule, { px, weightOf, space, bold }) {
+  const sizes = manifest.icons?.sizes ?? {};
+  const token = (name) => (NAME.test(name ?? "") ? v(name) : null);
+  if (manifest.primitives?.callout?.attributes?.kicker) {
+    const at = '[data-primitive="callout"]:has(> [data-part="kicker"])';
+    rule(
+      at,
+      `display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: ${space(2)}; row-gap: ${space(1)}; align-items: start;`,
+    );
+    rule(`${at} > *`, "grid-column: 1 / -1;");
+    rule(`${at} > [data-part="icon"]`, "grid-column: 1; grid-row: 1 / span 2;");
+    rule(`${at} > [data-part="icon"] ~ *`, "grid-column: 2;");
+  }
+  for (const id of ["callout", "band"])
+    if (manifest.primitives?.[id]?.attributes?.kicker)
+      rule(
+        `[data-primitive="${id}"] > [data-part="kicker"]`,
+        `font-weight: ${bold};`,
+      );
+  for (const [id, def] of Object.entries(manifest.primitives ?? {})) {
+    if (!NAME.test(id) || !def?.looks) continue;
+    for (const [name, look] of Object.entries(def.looks)) {
+      if (!NAME.test(name) || !look) continue;
+      const at = `[data-primitive="${id}"][data-look="${name}"]`;
+      const own = [];
+      if (token(look.fill)) own.push(`background-color: ${token(look.fill)};`);
+      if (token(look.ink))
+        own.push(
+          `color: ${token(look.ink)}; --pr-icon-base: ${token(look.ink)};`,
+        );
+      if (look.border === "none") own.push("border: none;");
+      else if (token(look.border))
+        own.push(`border: 1px solid ${token(look.border)};`);
+      if (Number.isInteger(look.radius))
+        own.push(`border-radius: ${look.radius}px;`);
+      if (px(look.bodyScale)) own.push(`font-size: ${px(look.bodyScale)};`);
+      if (look.icon === "inline")
+        own.push(
+          `display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: ${space(2)}; row-gap: ${space(2)};`,
+        );
+      if (own.length) rule(at, own.join(" "));
+      if (look.icon === "inline") {
+        rule(`${at} > *`, "grid-column: 1 / -1;");
+        rule(`${at} > [data-part="icon"]`, "grid-column: 1;");
+        rule(
+          `${at} > [data-part="icon"] + [data-part="title"]`,
+          "grid-column: 2;",
+        );
+      }
+      const title = [
+        token(look.titleInk) ? `color: ${token(look.titleInk)};` : "",
+        weightOf(look.titleWeight) === null
+          ? ""
+          : `font-weight: ${weightOf(look.titleWeight)};`,
+        px(look.titleScale) ? `font-size: ${px(look.titleScale)};` : "",
+      ].filter(Boolean);
+      if (title.length) rule(`${at} > [data-part="title"]`, title.join(" "));
+      if (token(look.marker))
+        rule(
+          `${at} > [data-part="title"]::before`,
+          `content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.45em; border-radius: 50%; vertical-align: 0.08em; background-color: ${token(look.marker)};`,
+        );
+      const body = [
+        weightOf(look.bodyWeight) === null
+          ? ""
+          : `font-weight: ${weightOf(look.bodyWeight)};`,
+        px(look.bodyScale) ? `font-size: ${px(look.bodyScale)};` : "",
+      ].filter(Boolean);
+      if (body.length) rule(`${at} > [data-part="body"]`, body.join(" "));
+      if (Number.isFinite(sizes[look.iconSize]))
+        rule(
+          `${at} > [data-part="icon"]`,
+          `width: ${sizes[look.iconSize]}px; height: ${sizes[look.iconSize]}px;`,
+        );
+      if (token(look.kickerInk))
+        rule(
+          `${at} > [data-part="kicker"]`,
+          `color: ${token(look.kickerInk)};`,
+        );
+      if (look.fit === "box")
+        rule(
+          `[data-box] > ${at}`,
+          "flex: 1 1 auto; min-height: 0; align-content: start;",
+        );
+      if (look.header === "chevron")
+        chevronCss(rule, at, look, { token, space, bold });
+    }
+  }
+}
+
+/**
+ * DG-431 (RS-37 L): a look whose children's titles are filled chevron headers in a row. Each
+ * child is a grid: its `::before` is the chevron behind the title and the date, its `::after` the
+ * panel (fill, the look's border and radius) behind the icon and body, a spacing step below it.
+ */
+function chevronCss(rule, at, look, { token, space, bold }) {
+  const child = `${at} > [data-part="body"] > [data-primitive]`;
+  const tip = space(4);
+  const ink = token(look.headerInk) ? ` color: ${token(look.headerInk)};` : "";
+  rule(`${at} > [data-part="body"]`, `gap: ${space(3)}; flex: 1 1 auto;`);
+  if (token(look.border) || Number.isInteger(look.radius))
+    rule(at, "border: none; border-radius: 0;");
+  rule(
+    child,
+    `display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto ${space(1)} auto 1fr; border-top: none; padding-top: 0; gap: 0; counter-increment: none;`,
+  );
+  rule(
+    `${child}::before`,
+    [
+      'content: ""; grid-row: 1 / 3; grid-column: 1;',
+      token(look.headerFill)
+        ? `background-color: ${token(look.headerFill)};`
+        : "",
+      `clip-path: polygon(0 0, calc(100% - ${tip}) 0, 100% 50%, calc(100% - ${tip}) 100%, 0 100%);`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  rule(
+    `${child} > [data-part="title"]`,
+    `grid-row: 1; grid-column: 1; position: relative; font-weight: ${bold}; padding: ${space(2)} calc(${tip} + ${space(1)}) ${space(2)} ${space(2)};${ink}`,
+  );
+  rule(
+    `${child}:has(> [data-part="date"]) > [data-part="title"]`,
+    "padding-bottom: 0;",
+  );
+  rule(
+    `${child} > [data-part="date"]`,
+    `grid-row: 2; grid-column: 1; position: relative; padding: 0 calc(${tip} + ${space(1)}) ${space(2)} ${space(2)};${ink}`,
+  );
+  if (token(look.lastFill))
+    rule(
+      `${child}:last-child::before`,
+      `background-color: ${token(look.lastFill)};`,
+    );
+  rule(
+    `${child}::after`,
+    [
+      'content: ""; grid-row: 4 / 6; grid-column: 1;',
+      token(look.bodyFill) ? `background-color: ${token(look.bodyFill)};` : "",
+      token(look.border) ? `border: 1px solid ${token(look.border)};` : "",
+      Number.isInteger(look.radius) ? `border-radius: ${look.radius}px;` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  rule(
+    `${child} > [data-part="icon"]`,
+    `grid-row: 4; grid-column: 1; position: relative; margin: ${space(2)} ${space(2)} 0;`,
+  );
+  rule(
+    `${child} > [data-part="body"]`,
+    `grid-row: 5; grid-column: 1; position: relative; padding: ${space(2)};${token(look.bodyInk) ? ` color: ${token(look.bodyInk)};` : ""}`,
+  );
 }
 
 /**

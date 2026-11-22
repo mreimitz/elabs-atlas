@@ -72,6 +72,29 @@ const LAYOUT_UTILITIES = [
   ["u-span-4", "grid-column: span 4;"],
 ];
 /** DG-430 (RS-37 P3): the step an arrow label and a legend use: `caption`, else the smallest. */
+/** DG-431 (RS-37 L): the look keys that name a token (`border` may also be `none`). */
+const LOOK_TOKENS = [
+  "fill",
+  "ink",
+  "border",
+  "titleInk",
+  "marker",
+  "kickerInk",
+  "headerFill",
+  "headerInk",
+  "lastFill",
+  "bodyFill",
+  "bodyInk",
+];
+/** DG-431 (RS-37 L): the look keys that only a chevron header uses. */
+const CHEVRON_KEYS = [
+  "headerFill",
+  "headerInk",
+  "lastFill",
+  "bodyFill",
+  "bodyInk",
+];
+
 function labelStep(scale) {
   if (Number.isFinite(scale.caption)) return scale.caption;
   return Math.min(...Object.values(scale));
@@ -225,6 +248,42 @@ function referenceProblems(manifest) {
       `Token ${name} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
     );
   };
+  // DG-431 (RS-37 L, T): a named weight is one the fonts define; a scale step one the scale has.
+  const weightName = (path, weight) => {
+    if (
+      typeof weight === "string" &&
+      manifest.fonts.weights[weight] === undefined
+    )
+      fail(path, `Weight ${weight} is not in fonts.weights.`);
+  };
+  const scaleStep = (path, step) => {
+    if (step === undefined || Object.hasOwn(manifest.scale, step)) return;
+    const nearest = nearestOf(step, Object.keys(manifest.scale));
+    fail(
+      path,
+      `Scale step ${step} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
+    );
+  };
+  // DG-431 (RS-37 T): the table styling names tokens, weights and a scale step.
+  const table = manifest.vocabulary.table;
+  if (table) {
+    for (const [path, name] of [
+      ["header/fill", table.header?.fill],
+      ["header/ink", table.header?.ink],
+      ["stripe", table.stripe],
+      ["firstColumn/ink", table.firstColumn?.ink],
+      ["rule", table.rule],
+    ])
+      if (name !== undefined) token(`/vocabulary/table/${path}`, name);
+    for (const [path, weight] of [
+      ["header/weight", table.header?.weight],
+      ["firstColumn/weight", table.firstColumn?.weight],
+      ["body/weight", table.body?.weight],
+    ])
+      weightName(`/vocabulary/table/${path}`, weight);
+    scaleStep("/vocabulary/table/scale", table.scale);
+    scaleStep("/vocabulary/table/note", table.note);
+  }
   for (const name of tokens)
     if (!ROLE_NAMES.has(name) && RESERVED_TOKEN.test(name))
       fail(
@@ -400,6 +459,49 @@ function referenceProblems(manifest) {
     });
     if (primitive.countsAs !== undefined && !primitives.has(primitive.countsAs))
       fail(`${at}/countsAs`, `Primitive ${primitive.countsAs} is not defined.`);
+    // DG-431 (RS-37 L): a look names tokens, a scale step, weights and an icon size the design
+    // defines; `look` is the attribute the contract adds, so the design cannot declare its own.
+    if (primitive.looks) {
+      if (Object.hasOwn(primitive.attributes, "look"))
+        fail(
+          `${at}/attributes/look`,
+          "Attribute look is reserved for the primitive's looks.",
+        );
+      for (const [name, look] of Object.entries(primitive.looks)) {
+        const here = pointer(`${at}/looks`, name);
+        for (const key of LOOK_TOKENS)
+          if (
+            look[key] !== undefined &&
+            !(key === "border" && look[key] === "none")
+          )
+            token(`${here}/${key}`, look[key]);
+        for (const key of ["titleWeight", "bodyWeight"])
+          weightName(`${here}/${key}`, look[key]);
+        scaleStep(`${here}/titleScale`, look.titleScale);
+        scaleStep(`${here}/bodyScale`, look.bodyScale);
+        if (
+          look.iconSize !== undefined &&
+          !Object.hasOwn(manifest.icons.sizes, look.iconSize)
+        ) {
+          const nearest = nearestOf(
+            look.iconSize,
+            Object.keys(manifest.icons.sizes),
+          );
+          fail(
+            `${here}/iconSize`,
+            `Icon size ${look.iconSize} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
+          );
+        }
+        if (look.header === "chevron" && !primitive.children)
+          fail(
+            `${here}/header`,
+            `A chevron header draws the children's titles; primitive ${id} has no children.`,
+          );
+        for (const key of CHEVRON_KEYS)
+          if (look[key] !== undefined && look.header !== "chevron")
+            fail(`${here}/${key}`, `${key} needs header: chevron.`);
+      }
+    }
   }
   manifest.vocabulary.surfaces.forEach((surface, index) => {
     if (!surfaces.has(surface))
@@ -853,6 +955,14 @@ export function contractFromManifest(manifest, { icons = {} } = {}) {
           dropFalse(attribute, ["required"]),
         ]),
       );
+      // DG-431 (RS-37 L): a primitive with looks takes `look=<name>`; the looks stay the design's.
+      if (rest.looks) {
+        rest.attributes.look = {
+          type: "enum",
+          values: Object.keys(rest.looks),
+        };
+        delete rest.looks;
+      }
       return { id, ...rest };
     }),
     classes: {
@@ -1256,6 +1366,15 @@ export function requiredBump(previous, next) {
         `${path}/description`,
         `Primitive ${id}: the description changed.`,
       );
+      // DG-431 (RS-37 L): a removed look breaks a story that selects it; a changed one restyles.
+      diffMap(
+        a.looks,
+        b.looks,
+        `${path}/looks`,
+        `Primitive ${id}: look`,
+        (x, y, at, name) =>
+          changed(x, y, at, `Primitive ${id}: look ${name} changed.`),
+      );
       for (const name of keysOf(a.attributes))
         if (!Object.hasOwn(b.attributes, name))
           need(
@@ -1432,6 +1551,13 @@ export function requiredBump(previous, next) {
     }
   if (before.css !== after.css)
     need("patch", "/vocabulary", "The generated class CSS changed.");
+  // DG-431 (RS-37 T): the table styling only restyles.
+  changed(
+    previous.vocabulary?.table,
+    next.vocabulary?.table,
+    "/vocabulary/table",
+    "The table styling changed.",
+  );
 
   diffMap(previous.kinds, next.kinds, "/kinds", "Kind", (a, b, path, id) => {
     for (const field of b.fields)

@@ -6,8 +6,8 @@ slide's free HTML may use. `story_contract` lists them (`sections: ["classes"]`)
 page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
 with DG-419, the type scale on a wrapper and Markdown tables fixed with DG-421, and the region
 type keys of RS-37 (DG-429), and the panel frames, layout utilities, arrow labels and legend of
-RS-37 (DG-430). Every design written before keeps its classes, its stylesheet and its
-diagnostics.
+RS-37 (DG-430), and the primitive looks, kickers, step dates and table styling of RS-37
+(DG-431). Every design written before keeps its classes, its stylesheet and its diagnostics.
 
 ## Colour tokens
 
@@ -183,6 +183,59 @@ first blank line or line without a pipe. Cells take inline Markdown and the desi
 HTML; `\|` writes a pipe in a cell. The table spans its region and is ruled in the design's
 roles: header text in the surface's title colour above an `accent` rule, rows divided by `muted`
 hairlines. An HTML `<table>` written in free HTML keeps only its own classes.
+
+### Table styling
+
+A design may restyle every Markdown table with `vocabulary.table` (DG-431). Each key is optional;
+the ones it sets are printed after the engine's table rules, so they win:
+
+```yaml
+vocabulary:
+  table:
+    header: { fill: surface-dark, ink: ink-inverse, weight: bold }
+    stripe: surface-alt # every even body row
+    firstColumn: { weight: medium, ink: ink-strong }
+    body: { weight: regular }
+    rule: muted # the line under every cell
+    scale: small # the text size of every cell
+    padding: 2 # a spacing step above and below every cell's text
+    valign: middle # cell text centred in a taller row (top without it)
+    note: micro # the paragraph straight after the table, as a source note
+```
+
+Colours are token names and weights names of `fonts.weights` (or 100 to 900); an unknown token,
+weight or scale step is a diagnostic naming the nearest one. Changing the styling is a patch
+release. A design without `vocabulary.table` draws its tables as above.
+
+## Primitive looks
+
+A design may give a primitive named looks (`primitives.<id>.looks`, at most eight), which a story
+selects with `look=<name>` on the directive, for example `:::card{title="Scope" look=grey}`. The
+contract reports `look` as an enum attribute of that primitive; a name the design does not define
+is refused like any other enum value, and `look` may not be declared as an ordinary attribute.
+A look sets only what it names:
+
+| Key                                                                                 | What it draws                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fill`, `ink`, `border`                                                             | the primitive's background, text and icon colour, and a 1 px border (`none` removes it)                                                                                                                                                                                              |
+| `radius`                                                                            | the corner radius in px (0 to 48)                                                                                                                                                                                                                                                    |
+| `titleInk`, `titleWeight`, `titleScale`                                             | the title's colour, weight and scale step                                                                                                                                                                                                                                            |
+| `bodyWeight`, `bodyScale`                                                           | the body's weight and scale step; a kicker or date without its own size takes the scale too                                                                                                                                                                                          |
+| `icon: inline`, `iconSize`                                                          | the icon beside the title instead of above it, and its size from `icons.sizes`                                                                                                                                                                                                       |
+| `marker`                                                                            | a dot of that token before the title                                                                                                                                                                                                                                                 |
+| `kickerInk`                                                                         | the colour of a callout's or band's kicker                                                                                                                                                                                                                                           |
+| `fit: box`                                                                          | directly in a positioned box, the primitive fills the box's height with its content at the top (without it, the content's height)                                                                                                                                                    |
+| `header: chevron` with `headerFill`, `headerInk`, `lastFill`, `bodyFill`, `bodyInk` | on a primitive with children (a step list): each child's title and date on one filled chevron in a row, the last in `lastFill`; under it, a spacing step down, the icon and body on a `bodyFill` panel that takes the look's `border` and `radius` (the list itself then draws none) |
+
+A look's rules come after the tone rules, so a look wins over a tone. Adding a look is a minor
+release, changing one a patch and removing one a major. A story without `look=` renders as before.
+
+### Kickers and step dates
+
+A design may declare a string attribute `kicker` on `callout` and `band`, and `date` on `step`. A
+kicker renders above the callout's or band's text in the design's bold weight (beside the icon,
+which then spans both rows); a step's date sits between its title and its body. A design that does
+not declare them is unchanged.
 
 ## Region weight, ink, size and alignment
 

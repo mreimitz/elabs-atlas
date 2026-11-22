@@ -725,6 +725,9 @@ arrows:
 | `direction` | enum: `forward`, `both` (DG-417)                           | `forward`: one head, at `to`                                       |
 
 `direction: both` draws a head at each end; the route and the label are as for a one-way arrow.
+Between two neighbouring entries (adjacent children of one region) a two-way arrow is at least
+40 px long, so its heads never overlap: the gap it crosses widens, counting the padding between
+each end and the gap, unless the region's `gaps` pins that gap (DG-427).
 The sugar takes `->` (one head) or `<->` (`direction: both`, DG-417), between plain ids; the
 default id of `a <-> b` is `a->b`, as for `a -> b`. A `direction` in the value of a `<->` sugar is
 refused (the sugar already says it); another value is `not-in-enum`. The process kind's `next`

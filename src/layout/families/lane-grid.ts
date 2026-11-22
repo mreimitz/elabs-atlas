@@ -181,6 +181,8 @@ export function laneGridDocumentFromScene(
         to: edge.target,
         ...(label ? { label } : {}),
         ...(data?.route ? { route: data.route } : {}),
+        // DG-427: a two-way arrow between neighbours reserves its minimum length.
+        ...(data?.direction === "both" ? { direction: "both" as const } : {}),
       };
     });
   return {

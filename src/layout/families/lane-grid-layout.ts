@@ -56,6 +56,7 @@ import {
   twS,
   widest,
   wrapText,
+  type Entry,
   type Item,
 } from "./lane-grid-util";
 
@@ -127,6 +128,28 @@ function insetsOf(region: LaneGridRegion): LaneGridInsets {
     bottom: padding?.bottom ?? fallback,
     left: padding?.left ?? fallback,
   };
+}
+
+/**
+ * DG-427: the padding on `side` of every region that holds `entry` below `common` (the child of
+ * `common` included, `entry`'s own padding not, as it is inside the end's box): the least
+ * distance from the end's box to `common`'s gap on that side. Headers are not counted, so it
+ * never overstates the distance.
+ */
+function facingInset(
+  common: LaneGridRegion,
+  entry: Entry,
+  side: keyof LaneGridInsets,
+): number {
+  const chain = [...entry.path, entry.item];
+  const below = chain.slice(chain.indexOf(common) + 1);
+  // The end's own padding is inside its box; only the regions around it count.
+  return below
+    .slice(0, -1)
+    .reduce(
+      (sum, item) => sum + (item.item === "region" ? insetsOf(item)[side] : 0),
+      0,
+    );
 }
 
 /** Default gap between children: one 16px rhythm for icon-led stacks and panels. */
@@ -295,25 +318,43 @@ export function layoutLaneGrid(
   }
   const reserve = new Map<LaneGridRegion, Map<number, number>>();
   for (const arrow of arrows) {
-    if ((!arrow.label && !protocolLabelSize(arrow)) || channelOf.has(arrow.id))
-      continue;
+    const labelled = Boolean(arrow.label || protocolLabelSize(arrow));
+    const both = arrow.direction === "both";
+    if ((!labelled && !both) || channelOf.has(arrow.id)) continue;
     const a = index.get(arrow.from);
     const b = index.get(arrow.to);
     const common = a && b ? commonParent(a, b) : null;
     if (
+      !a ||
+      !b ||
       !common ||
       !isFlex(common.region) ||
       Math.abs(common.from - common.to) !== 1
     )
       continue;
-    const labelSize = withProtocolSize(arrow, {
-      width: arrow.label ? Math.min(K.LABEL_MAX_W, tw(arrow.label)) : 0,
-      height: arrow.label ? K.LABEL_H : 0,
-    });
-    const need =
-      directionOf(common.region) === "row"
+    const row = directionOf(common.region) === "row";
+    let need = 0;
+    if (labelled) {
+      const labelSize = withProtocolSize(arrow, {
+        width: arrow.label ? Math.min(K.LABEL_MAX_W, tw(arrow.label)) : 0,
+        height: arrow.label ? K.LABEL_H : 0,
+      });
+      need = row
         ? labelSize.width + K.LABEL_GAP_PAD
         : labelSize.height + K.LABEL_GAP_PAD / 2;
+    }
+    // DG-427: a two-way arrow between neighbours spans the gap plus the padding between each
+    // end and it; the gap grows until that is BOTH_ARROW_MIN, so the two heads never overlap.
+    if (both) {
+      const first = common.from < common.to ? a : b;
+      const second = first === a ? b : a;
+      const facing = row
+        ? facingInset(common.region, first, "right") +
+          facingInset(common.region, second, "left")
+        : facingInset(common.region, first, "bottom") +
+          facingInset(common.region, second, "top");
+      need = Math.max(need, K.BOTH_ARROW_MIN - facing);
+    }
     const gaps = reserve.get(common.region) ?? new Map<number, number>();
     const at = Math.min(common.from, common.to);
     gaps.set(at, Math.max(gaps.get(at) ?? 0, need));

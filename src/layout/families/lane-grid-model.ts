@@ -296,7 +296,10 @@ export interface LaneGridArrow extends ProtocolData {
   /** Widens the gap between two adjacent siblings it crosses to fit (unless `gaps` pins it). */
   label?: string;
   route?: LaneGridRouteKind;
-  /** DG-417: `both` draws a head at each end. Renderer data only. */
+  /**
+   * DG-417: `both` draws a head at each end. DG-427: between adjacent siblings it also widens
+   * the gap it crosses until the arrow is at least `BOTH_ARROW_MIN` long (unless `gaps` pins it).
+   */
   direction?: "both";
 }
 
@@ -602,6 +605,8 @@ export const LANE_GRID_METRICS = {
   LABEL_H: 20,
   LABEL_PAD_X: 16,
   LABEL_GAP_PAD: 32,
+  /** DG-427: the shortest two-way arrow: two 9 px heads and 22 px of line between them. */
+  BOTH_ARROW_MIN: 40,
   /** Ends of a side no port is placed in. */
   PORT_INSET: 12,
   /** Shared span needed for a straight route. */

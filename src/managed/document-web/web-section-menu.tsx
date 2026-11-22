@@ -20,6 +20,7 @@
  * An included document's chapters come from the part's own text, read once for the menu through
  * the figures' part reader (the include draws from the same memory).
  */
+import { focusHeading } from "./focus-heading";
 import {
   useContext,
   useEffect,
@@ -374,12 +375,7 @@ export function useReaderPosition(
       if (Math.abs(delta) > 1) box.scrollTo({ top: box.scrollTop + delta });
       return element;
     };
-    const focus = (element: HTMLElement | null) => {
-      if (!element || element === document.activeElement) return;
-      if (!element.hasAttribute("tabindex"))
-        element.setAttribute("tabindex", "-1");
-      element.focus({ preventScroll: true });
-    };
+    const focus = focusHeading;
     focus(align());
     const until = performance.now() + SETTLE_MS;
     const step = () => {

@@ -42599,6 +42599,14 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
         );
       },
     );
+    // DG-407: the section link is the heading's own; keyboard focus follows it to the heading.
+    await verify(
+      `${who} (${theme}): focus is on the Overview heading after its section link (DG-407)`,
+      async () => {
+        await expect(heading.locator("h2")).toBeFocused();
+        await expect(heading.locator("h2")).toHaveAttribute("tabindex", "-1");
+      },
+    );
   }
 
   await admin.evaluate((views) => {
@@ -43054,29 +43062,61 @@ async function readerChangedSinceVisitWalk(
       await line.scrollIntoViewIfNeeded();
       await shot(reader, `since-visit-${theme}-${width}`);
     }
-    await sizeTo(reader, 1392);
     const changedHeading = previewOf(reader).locator(
       '[data-web-block="heading sv-second-part"]',
     );
-    await line.getByRole("link", { name: "Go to the first change" }).click();
-    await verify(
-      `${who} (${theme}): the link brings the changed heading into view`,
-      async () => {
-        await expect(changedHeading).toBeInViewport({ timeout: 30000 });
+    for (const width of [1392, 390]) {
+      await sizeTo(reader, width);
+      if (width !== 1392) {
+        // Back to the page without a section, so the same link is followed again.
+        await reader.evaluate((id) => {
+          window.location.hash = `#m/doc/${id}`;
+        }, bId);
         await expect
           .poll(() => reader.url(), { timeout: 10000 })
-          .toContain("section=sv-second-part");
-      },
-    );
-    // Where the keyboard's focus is after the link (DG-379 review): logged, not asserted; the
-    // section navigation scrolls to the heading and does not move the focus.
-    const focused = await reader.evaluate(() => {
-      const el = document.activeElement;
-      return el
-        ? `${el.tagName.toLowerCase()}${el.getAttribute("data-slot") ? `[${el.getAttribute("data-slot")}]` : ""} "${(el.textContent ?? "").trim().slice(0, 40)}"`
-        : null;
-    });
-    console.log(`SINCE VISIT FOCUS ${JSON.stringify({ theme, focused })}`);
+          .not.toContain("section=");
+        await reader.evaluate(() => {
+          document.activeElement?.blur();
+          document
+            .querySelector('[data-slot="markdown-preview"]')
+            ?.scrollTo({ top: 0 });
+        });
+      }
+      await line.getByRole("link", { name: "Go to the first change" }).click();
+      await verify(
+        `${who} (${theme}, container ${width}px): the link brings the changed heading into view`,
+        async () => {
+          await expect(changedHeading).toBeInViewport({ timeout: 30000 });
+          await expect
+            .poll(() => reader.url(), { timeout: 10000 })
+            .toContain("section=sv-second-part");
+        },
+      );
+      // DG-407: keyboard focus follows the link to the heading it names.
+      await verify(
+        `${who} (${theme}, container ${width}px): focus is on the changed heading after the link (DG-407)`,
+        () =>
+          expect
+            .poll(
+              () =>
+                reader.evaluate(() => {
+                  const el = document.activeElement;
+                  const block = el?.closest("[data-web-block]");
+                  return {
+                    heading: /^H[1-6]$/.test(el?.tagName ?? ""),
+                    tabindex: el?.getAttribute("tabindex") ?? null,
+                    block: block?.getAttribute("data-web-block") ?? null,
+                  };
+                }),
+              { timeout: 10000 },
+            )
+            .toEqual({
+              heading: true,
+              tabindex: "-1",
+              block: "heading sv-second-part",
+            }),
+      );
+    }
   }
 
   // 5. Dana, without an earlier view: nothing; previous and next skip the draft she cannot open.
@@ -43613,6 +43653,29 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
         expect(await scrollTop()).not.toBe(before);
       },
     );
+    // DG-407: keyboard focus follows the pick to the heading it names.
+    await verify(
+      `${who} (${at}): focus is on the heading "${chapters[1]}" after the pick (DG-407)`,
+      () =>
+        expect
+          .poll(
+            () =>
+              admin.evaluate(() => {
+                const el = document.activeElement;
+                return {
+                  heading: /^H[1-6]$/.test(el?.tagName ?? ""),
+                  tabindex: el?.getAttribute("tabindex") ?? null,
+                  text: (el?.textContent ?? "").trim(),
+                };
+              }),
+            { timeout: 10000 },
+          )
+          .toMatchObject({
+            heading: true,
+            tabindex: "-1",
+            text: expect.stringContaining(chapters[1]),
+          }),
+    );
 
     // A chapter's menu keeps Edit this section (RS-20, DG-254).
     const firstRow = rail
@@ -43725,8 +43788,36 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
           JSON.stringify(rows.edit),
         );
       await shot(admin, `outline-contents-${theme}-${width}`);
-      await admin.keyboard.press("Escape");
+      // DG-407: a pick from the sheet closes it and moves focus to the heading.
+      await menu
+        .locator('[data-slot="web-section-menu-tree-chapter"]')
+        .filter({ hasText: chapters[1] })
+        .click();
       await expect(menu).toHaveCount(0, { timeout: 10000 });
+      // DG-407: keyboard focus follows the pick to the heading it names.
+      await verify(
+        `${who} (${at}): focus is on the heading "${chapters[1]}" after the pick (DG-407)`,
+        () =>
+          expect
+            .poll(
+              () =>
+                admin.evaluate(() => {
+                  const el = document.activeElement;
+                  return {
+                    heading: /^H[1-6]$/.test(el?.tagName ?? ""),
+                    tabindex: el?.getAttribute("tabindex") ?? null,
+                    text: (el?.textContent ?? "").trim(),
+                  };
+                }),
+              { timeout: 10000 },
+            )
+            .toMatchObject({
+              heading: true,
+              tabindex: "-1",
+              text: expect.stringContaining(chapters[1]),
+            }),
+      );
+
       table.push({
         theme,
         width,

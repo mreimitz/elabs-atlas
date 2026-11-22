@@ -6,6 +6,7 @@
  * what the page knows (`WebEndMatter`) comes from `useWebEndMatter` (`web-end-data.ts`). A part
  * with nothing to say draws nothing (its wrapper is empty, `web-end-matter.css`).
  */
+import { focusHeading, headingOfBlock } from "./focus-heading";
 import {
   createContext,
   useContext,
@@ -336,25 +337,35 @@ export function WebHeadingAnchor({ id, title }: { id: string; title: string }) {
     ? WEB_END_LABELS.copied(title)
     : WEB_END_LABELS.copyLink(title);
   return (
-    <Button
-      asChild
-      variant="ghost"
-      size="icon-sm"
-      data-web-heading-anchor=""
-      data-copied={copied ? "" : undefined}
-    >
-      <a
-        href={href}
-        aria-label={label}
-        title={label}
-        onClick={(event) => {
-          event.preventDefault();
-          const { origin, pathname, search } = window.location;
-          void copy(`${origin}${pathname}${search}${href}`);
-        }}
+    <>
+      <Button
+        asChild
+        variant="ghost"
+        size="icon-sm"
+        data-web-heading-anchor=""
+        data-copied={copied ? "" : undefined}
       >
-        {copied ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
-      </a>
-    </Button>
+        <a
+          href={href}
+          aria-label={label}
+          title={label}
+          onClick={(event) => {
+            event.preventDefault();
+            const { origin, pathname, search } = window.location;
+            void copy(`${origin}${pathname}${search}${href}`);
+            // DG-407: the link is the section's; focus follows to its heading.
+            focusHeading(
+              headingOfBlock(event.currentTarget.closest("[data-web-block]")),
+            );
+          }}
+        >
+          {copied ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
+        </a>
+      </Button>
+      {/* DG-407: focus leaves the link for the heading, so the confirmation is said here. */}
+      <span role="status" data-web-heading-status="" className="sr-only">
+        {copied ? label : ""}
+      </span>
+    </>
   );
 }

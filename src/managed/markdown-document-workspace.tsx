@@ -19,6 +19,7 @@
  * (`editing/use-managed-editing.ts`); no YAML parser, schema, completion, layout or canvas
  * code ever reads it.
  */
+import { revealSection } from "./document-web/focus-heading";
 import { useWebEndMatter } from "./document-web/web-end-data";
 import { WebEndMatterContext } from "./document-web/web-end-matter-view";
 import {
@@ -1697,9 +1698,11 @@ function SectionPreview({
   const scrolledFor = useRef<string | null>(null);
   useEffect(() => {
     if (line === null || scrolledFor.current === section) return;
-    const heading = box.current?.querySelector(`[data-heading-line="${line}"]`);
+    const heading = box.current?.querySelector<HTMLElement>(
+      `[data-heading-line="${line}"]`,
+    );
     if (!heading) return;
-    heading.scrollIntoView({ block: "start" });
+    revealSection(heading);
     scrolledFor.current = section;
   }, [section, line]);
   // `contents`: the layout is the plain preview's in every parent. DG-250: a faq opens the

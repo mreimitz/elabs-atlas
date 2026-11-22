@@ -113,3 +113,33 @@ test("drawn blocks are known by include, kind, first words and occurrence; chrom
     landmarkKey("120", "b", "same words", 0),
   ]);
 });
+
+test("DG-375: the outline rail's entries are chrome, never a reading place", () => {
+  const dom = new JSDOM(`<section id="s">
+    <div data-slot="web-outline"><nav><ol>
+      <li><button>01 Getting started</button><ol><li><button>Details</button></li></ol></li>
+    </ol><p>40% read · 3 min left</p></nav></div>
+    <h2>Getting started</h2>
+    <p>Words</p>
+  </section>`);
+  const scroller = dom.window.document.getElementById("s");
+  let y = 0;
+  for (const element of scroller.querySelectorAll("*"))
+    element.getBoundingClientRect = function () {
+      const top = (y += 10);
+      return { top, bottom: top + 10, height: 10, width: 100 };
+    };
+  scroller.getBoundingClientRect = () => ({
+    top: 0,
+    bottom: 800,
+    height: 800,
+    width: 100,
+  });
+  assert.deepEqual(
+    landmarksOf(scroller).map((mark) => mark.key),
+    [
+      landmarkKey(null, "h", "getting started", 0),
+      landmarkKey(null, "b", "words", 0),
+    ],
+  );
+});

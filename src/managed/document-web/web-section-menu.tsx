@@ -1,16 +1,21 @@
 /**
- * DG-248 (RS-20 contract §4, concept board 01): the Web presentation's section menu, a bar that
- * stays at the top of the pane while the document scrolls under it. It names the document (a
- * click goes back to the top), then the chapters (`deriveWebMenu`); a chapter with sections opens
- * a dropdown of them under an eyebrow that goes to the chapter itself. Chapters that do not fit
- * on one line, and any past the seventh, go under "More" (the bar never wraps). The chapter being
- * read is underlined, and a thin line under the bar shows how far the reader is. In a narrow pane
- * the bar is the document's name with a button that opens the whole tree.
+ * DG-248 (RS-20 contract §4), DG-375 (RS-33 contract 3 §3, decision D3): the Web presentation's
+ * section navigation, from the document's own headings (`deriveWebMenu`), so every document with
+ * headings has it without anything new being written; one without chapters has none.
  *
- * A pick scrolls the heading to just under the bar, holds it there while the content above it
- * settles (pictures and includes draw only as they come near), and moves focus to it, as the
- * reading view's contents panel does (`document-contents-panel.tsx`). Every document with
- * headings has the menu without anything new being written; one without chapters has none.
+ * On a reading pane of at least 1040 px it is the outline rail (`web-outline-rail.tsx`) in the
+ * frame's rail column. Below that it is the Contents control in a 40 px bar that stays at the top
+ * of the pane: the control, the heading being read (the document's title above the first
+ * chapter) and the percent read; the control opens the whole tree as a sheet, the title first.
+ * Which one shows is the pane's container query (`web-outline.css`); both read one position.
+ * The bar's chapter row and its "More" overflow (`chaptersThatFit`, DG-248) are retired.
+ *
+ * The heading being read is the last listed heading above the reading line, 140 px under the top
+ * of the pane (`OUTLINE_READING_LINE`). `[` and `]` go to the previous and next listed heading
+ * from anywhere in the document (not while typing). A pick scrolls the heading to just under the
+ * bar (the top of the pane beside the rail), holds it there while the content above it settles
+ * (pictures and includes draw only as they come near), and moves focus to it, as the reading
+ * view's contents panel does (`document-contents-panel.tsx`).
  *
  * An included document's chapters come from the part's own text, read once for the menu through
  * the figures' part reader (the include draws from the same memory).
@@ -22,8 +27,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
-import { ChevronDown, Menu } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,9 +42,7 @@ import { SectionEditContext } from "../section-editing";
 import {
   HEADING_GAP,
   READER_SCROLLS,
-  READING_LINE,
   SETTLE_MS,
-  currentHeading,
   scrolledToEnd,
 } from "../document-contents";
 import {
@@ -48,26 +52,44 @@ import {
 } from "../document-embeds";
 import { partKey, type FigurePart } from "../figures/figure-renderer";
 import { peekPart, readPart } from "../figures/part-content";
+import { bodyWords } from "./reading-time";
+import { useIncludedWords } from "./include-words";
 import {
-  chaptersThatFit,
   deriveWebMenu,
   plainWords,
-  type MenuGroup,
   type MenuSection,
   type WebMenu,
 } from "./web-menu";
+import {
+  OUTLINE_LABELS,
+  OUTLINE_READING_LINE,
+  figuresIn,
+  isTyping,
+  outlineOf,
+  outlineState,
+  railFoot,
+  readProgress,
+  readingStop,
+  sameFigures,
+  stepStop,
+  stopsOf,
+  type OutlineFigure,
+  type Stop,
+} from "./web-outline";
+import { OutlineRail } from "./web-outline-rail";
 
 /** The menu's strings, in one place (`conventions/i18n-strings`). */
 export const WEB_MENU_LABELS = {
   nav: "Sections",
-  more: "More",
-  open: "Open the section menu",
-  editSection: "Edit this section",
+  contents: "Contents",
+  open: "Open the contents",
+  top: "Back to the top",
+  editSection: OUTLINE_LABELS.editSection,
 } as const;
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 
-/** Below this width (the Web grid's phone container, `web-grid.css`) the bar is one button. */
+/** Below this width (the Web grid's phone container, `web-grid.css`) the sheet's rows are touch rows. */
 const COMPACT_WIDTH = 640;
 
 /** The included documents' texts the menu reads, by part (null: the part holds no text). */
@@ -148,24 +170,6 @@ export function useWebMenu(
   );
 }
 
-/** One place the menu goes: a chapter (`section` -1) or a section of chapter `group`. */
-interface Stop {
-  group: number;
-  section: number;
-  entry: MenuGroup | MenuSection;
-}
-
-function stopsOf(menu: WebMenu): Stop[] {
-  return menu.groups.flatMap((group, index) => [
-    { group: index, section: -1, entry: group },
-    ...group.sections.map((section, at) => ({
-      group: index,
-      section: at,
-      entry: section,
-    })),
-  ]);
-}
-
 const sameWords = (element: Element, words: string) =>
   plainWords(element.textContent ?? "").toLowerCase() === words.toLowerCase();
 
@@ -187,7 +191,7 @@ function includeAt(scroller: Element, offset: number): HTMLElement | null {
  * of that name inside the block it stands in), an include's drawn group, or an included chapter's
  * heading inside it (the group until the include has drawn).
  */
-function targetOf(
+export function targetOf(
   scroller: Element,
   menu: WebMenu,
   stop: Stop,
@@ -227,33 +231,34 @@ function targetOf(
   );
 }
 
-const ITEM =
-  "inline-flex h-11 shrink-0 items-center gap-1 whitespace-nowrap border-b-2 border-transparent px-3 text-body text-muted-foreground transition-colors duration-fast hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[active]:border-primary data-[active]:font-medium data-[active]:text-foreground";
-
-/**
- * The section menu of the shown `text` (`references`: the page's resolved embeds; `name`: the
- * document's name, for a text whose front matter names no title). Nothing without chapters.
- */
-export function WebSectionMenu({
-  text,
-  references,
-  name,
-}: {
-  text: string;
-  references: DocumentReferences | null;
-  name: string;
-}) {
-  const menu = useWebMenu(text, references, name);
-  return menu.groups.length > 0 ? <SectionBar menu={menu} text={text} /> : null;
+/** Where the reader is in the pane holding `anchor`, and how the navigation moves them. */
+export interface ReaderPosition {
+  stops: Stop[];
+  /** The stop being read (-1: above the first chapter). */
+  current: number;
+  /** The share of the pane scrolled, 0 to 1. */
+  progress: number;
+  /** Goes to stop `index` (-1: the top of the document). */
+  go: (index: number) => void;
+  /** Brings `element` (a figure) to the reading position and focuses it. */
+  show: (element: HTMLElement) => void;
+  /** Whether a pick is holding the view (a closing menu then leaves focus where the pick put it). */
+  picking: () => boolean;
 }
 
-function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
-  // DG-254 (owner answer 2026-10-29, 1): "Edit this section" at the bottom of a chapter's
-  // dropdown, where the page offers it (a wide screen, a person who may edit the document).
-  const editSection = useContext(SectionEditContext);
-  const bar = useRef<HTMLElement>(null);
-  const room = useRef<HTMLDivElement>(null);
-  const measure = useRef<HTMLDivElement>(null);
+const paneOf = (element: Element | null) =>
+  element?.closest<HTMLElement>('[data-slot="markdown-preview"]') ?? null;
+
+/**
+ * The reading position of the pane holding `anchor`: the stop being read and the share scrolled,
+ * on every scroll of the pane, and the picks. `bar` is the narrow bar, whose height (none while
+ * the rail shows) a pick keeps clear. The reader's own scrolling ends a pick's hold.
+ */
+export function useReaderPosition(
+  anchor: RefObject<HTMLElement | null>,
+  menu: WebMenu,
+  bar: RefObject<HTMLElement | null>,
+): ReaderPosition {
   const stops = useMemo(() => stopsOf(menu), [menu]);
   const stopsRef = useRef(stops);
   stopsRef.current = stops;
@@ -261,14 +266,8 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
   menuRef.current = menu;
   const [current, setCurrent] = useState(-1);
   const [progress, setProgress] = useState(0);
-  const [width, setWidth] = useState(0);
-  const [shown, setShown] = useState(menu.groups.length);
   const pinned = useRef<number | null>(null);
   const hold = useRef(0);
-  const compact = width > 0 && width < COMPACT_WIDTH;
-
-  const scroller = () =>
-    bar.current?.closest<HTMLElement>('[data-slot="markdown-preview"]') ?? null;
 
   const release = () => {
     pinned.current = null;
@@ -276,55 +275,27 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
     hold.current = 0;
   };
 
-  // The bar's width, and how many chapters fit on its line before "More".
-  useLayoutEffect(() => {
-    const element = bar.current;
-    if (!element) return;
-    const fit = () => {
-      setWidth(element.clientWidth);
-      const widths = Array.from(
-        measure.current?.children ?? [],
-        (child) => (child as HTMLElement).offsetWidth,
-      );
-      const more = widths.pop() ?? 0;
-      setShown(chaptersThatFit(widths, room.current?.clientWidth ?? 0, more));
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [menu, compact]);
-
-  // The stop being read and the reading progress, on every scroll of the pane; the reader's own
-  // scrolling ends a pick's hold.
   useEffect(() => {
-    const box = scroller();
+    const box = paneOf(anchor.current);
     if (!box) return;
     let frame = 0;
     const mark = () => {
       frame = 0;
-      const { scrollTop, scrollHeight, clientHeight } = box;
-      const range = scrollHeight - clientHeight;
-      setProgress(range > 0 ? Math.min(1, Math.max(0, scrollTop / range)) : 0);
+      setProgress(readProgress(box));
       if (pinned.current !== null) return setCurrent(pinned.current);
-      const line =
-        box.getBoundingClientRect().top +
-        (bar.current?.offsetHeight ?? 0) +
-        READING_LINE;
+      const line = box.getBoundingClientRect().top + OUTLINE_READING_LINE;
       const tops = stopsRef.current.map(
         (stop) =>
           targetOf(box, menuRef.current, stop)?.getBoundingClientRect().top ??
           Number.POSITIVE_INFINITY,
       );
-      const index = currentHeading(tops, line, scrolledToEnd(box));
-      // Above the first chapter nothing is being read yet.
-      setCurrent(index === 0 && tops[0]! > line + 2 ? -1 : index);
+      setCurrent(readingStop(tops, line, scrolledToEnd(box)));
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(mark);
     };
     const reader = () => {
-      if (pinned.current === null) return;
+      if (pinned.current === null && hold.current === 0) return;
       release();
       schedule();
     };
@@ -340,24 +311,12 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
         box.removeEventListener(type, reader, { capture: true });
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [stops]);
+  }, [stops, anchor]);
 
   useEffect(() => release, []);
 
-  /** Goes to stop `index` (-1: the top of the document). */
-  const go = (index: number) => {
-    const box = scroller();
-    if (!box) return;
-    release();
-    if (index < 0) {
-      setCurrent(-1);
-      box.scrollTo({ top: 0 });
-      return;
-    }
-    pinned.current = index;
-    setCurrent(index);
-    const target = () =>
-      targetOf(box, menuRef.current, stopsRef.current[index]!);
+  /** Scrolls `target` to just under the bar and holds it there while the content settles. */
+  const bring = (box: HTMLElement, target: () => HTMLElement | null) => {
     const align = () => {
       const element = target();
       if (!element) return null;
@@ -378,7 +337,7 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
     focus(align());
     const until = performance.now() + SETTLE_MS;
     const step = () => {
-      if (pinned.current !== index || performance.now() > until) {
+      if (performance.now() > until) {
         hold.current = 0;
         return;
       }
@@ -389,85 +348,291 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
     hold.current = requestAnimationFrame(step);
   };
 
-  const active = current >= 0 ? stops[current] : undefined;
-  const stopIndex = (group: number, section = -1) =>
-    stops.findIndex((stop) => stop.group === group && stop.section === section);
-  // A pick moves focus to the heading; the menu does not take it back when it closes.
-  const keepFocus = (event: Event) => {
-    if (pinned.current !== null) event.preventDefault();
+  const go = (index: number) => {
+    const box = paneOf(anchor.current);
+    if (!box) return;
+    release();
+    if (index < 0) {
+      setCurrent(-1);
+      box.scrollTo({ top: 0 });
+      return;
+    }
+    pinned.current = index;
+    setCurrent(index);
+    bring(box, () => targetOf(box, menuRef.current, stopsRef.current[index]!));
   };
 
-  // DG-284 (RS-24 §4): on a phone the tree's rows are touch rows (44 px) whose long names wrap.
-  const ROW = "min-h-11 whitespace-normal break-words";
-  const sectionItems = (group: MenuGroup, index: number, tall = false) =>
-    group.sections.map((section, at) => (
-      <DropdownMenuItem
-        key={`${index}-${at}`}
-        data-slot="web-section-menu-section"
-        data-active={
-          active?.group === index && active.section === at ? "" : undefined
-        }
-        className={cn("data-[active]:font-medium", tall && ROW)}
-        onSelect={() => go(stopIndex(index, at))}
-      >
-        {section.title}
-      </DropdownMenuItem>
-    ));
+  const show = (element: HTMLElement) => {
+    const box = paneOf(anchor.current);
+    if (!box) return;
+    release();
+    bring(box, () => (element.isConnected ? element : null));
+  };
 
-  const chapter = (group: MenuGroup, index: number) => {
-    const marked = active?.group === index ? "" : undefined;
-    if (group.sections.length === 0)
-      return (
-        <button
-          key={index}
-          type="button"
-          data-slot="web-section-menu-chapter"
-          data-active={marked}
-          aria-current={marked === "" ? "location" : undefined}
-          className={ITEM}
-          onClick={() => go(stopIndex(index))}
-        >
-          {group.title}
-        </button>
-      );
-    return (
-      <DropdownMenu key={index} modal={false}>
+  return {
+    stops,
+    current,
+    progress,
+    go,
+    show,
+    picking: () => pinned.current !== null || hold.current !== 0,
+  };
+}
+
+/** The numbered figures drawn in the pane holding `anchor`, kept as the pane draws. */
+function useFigures(anchor: RefObject<HTMLElement | null>): OutlineFigure[] {
+  const [figures, setFigures] = useState<OutlineFigure[]>([]);
+  useEffect(() => {
+    const box = paneOf(anchor.current);
+    if (!box) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const next = figuresIn(box);
+      setFigures((last) => (sameFigures(last, next) ? last : next));
+    };
+    read();
+    const observer = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(read);
+    });
+    observer.observe(box, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-figure-number", "data-figure-caption"],
+    });
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [anchor]);
+  return figures;
+}
+
+/** Whether a key event's target is in the pane `box`, or nowhere in particular (the page). */
+const fromReading = (target: EventTarget | null, box: HTMLElement) => {
+  const node = target as Node | null;
+  if (!node || typeof node.nodeType !== "number") return false;
+  return (
+    box.contains(node) ||
+    node === box.ownerDocument.body ||
+    node === box.ownerDocument.documentElement
+  );
+};
+
+/**
+ * The navigation of the shown `text` (`references`: the page's resolved embeds; `name`: the
+ * document's name, for a text whose front matter names no title). Nothing without chapters.
+ */
+export function WebSectionMenu({
+  text,
+  references,
+  name,
+}: {
+  text: string;
+  references: DocumentReferences | null;
+  name: string;
+}) {
+  const menu = useWebMenu(text, references, name);
+  return menu.groups.length > 0 ? (
+    <ReaderNavigation menu={menu} text={text} references={references} />
+  ) : null;
+}
+
+function ReaderNavigation({
+  menu,
+  text,
+  references,
+}: {
+  menu: WebMenu;
+  text: string;
+  references: DocumentReferences | null;
+}) {
+  // DG-254 (owner answer 2026-10-29, 1): "Edit this section" on a chapter's menu, where the page
+  // offers it (a wide screen, a person who may edit the document).
+  const editSection = useContext(SectionEditContext);
+  const anchor = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  const position = useReaderPosition(anchor, menu, bar);
+  const figures = useFigures(anchor);
+  const ownWords = useMemo(() => bodyWords(text), [text]);
+  const words = ownWords + useIncludedWords(text, references);
+  const outline = useMemo(() => outlineOf(menu), [menu]);
+  const state = outlineState(position.stops, position.current);
+  const foot = railFoot(words, position.progress);
+  const latest = useRef(position);
+  latest.current = position;
+
+  // `[` and `]`: the previous and next listed heading, from anywhere in the document.
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+      if (event.key !== "[" && event.key !== "]") return;
+      const box = paneOf(anchor.current);
+      if (!box || isTyping(event.target) || !fromReading(event.target, box))
+        return;
+      const { current, stops, go } = latest.current;
+      const next = stepStop(current, stops.length, event.key === "[" ? -1 : 1);
+      if (next === null) return;
+      event.preventDefault();
+      go(next);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const onEdit = editSection
+    ? (group: number) => {
+        const chapter = menu.groups[group];
+        if (!chapter || chapter.include !== undefined) return;
+        editSection(
+          chapter.id !== null ? { id: chapter.id } : { offset: chapter.offset },
+          text,
+        );
+      }
+    : null;
+
+  return (
+    <div ref={anchor} data-slot="web-reader-navigation" className="contents">
+      <OutlineRail
+        outline={outline}
+        state={state}
+        progress={position.progress}
+        foot={foot.text}
+        figures={figures}
+        onGo={position.go}
+        onFigure={position.show}
+        onEdit={onEdit}
+        picking={position.picking}
+      />
+      <ContentsBar
+        barRef={bar}
+        menu={menu}
+        state={state}
+        percent={foot.percent}
+        progress={position.progress}
+        onGo={position.go}
+        onEdit={onEdit}
+        picking={position.picking}
+      />
+    </div>
+  );
+}
+
+/**
+ * Below 1040 px: the Contents control in a 40 px bar, the heading being read (the document's
+ * title above the first chapter) and the percent read. The control opens the whole tree as a
+ * sheet: the title (to the top), every chapter with its sections, and "Edit this section" for the
+ * chapter being read where the page offers it.
+ */
+function ContentsBar({
+  barRef,
+  menu,
+  state,
+  percent,
+  progress,
+  onGo,
+  onEdit,
+  picking,
+}: {
+  barRef: RefObject<HTMLElement | null>;
+  menu: WebMenu;
+  state: ReturnType<typeof outlineState>;
+  percent: number;
+  progress: number;
+  onGo: (index: number) => void;
+  onEdit: ((group: number) => void) | null;
+  picking: () => boolean;
+}) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = barRef.current;
+    if (!element) return;
+    const fit = () => setWidth(element.clientWidth);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [barRef]);
+  // DG-284 (RS-24 §4): on a phone the tree's rows are touch rows (44 px) whose long names wrap.
+  const tall = width > 0 && width < COMPACT_WIDTH;
+  const ROW = "min-h-11 whitespace-normal break-words";
+  const stops = useMemo(() => stopsOf(menu), [menu]);
+  const stopIndex = (group: number, section = -1) =>
+    stops.findIndex((stop) => stop.group === group && stop.section === section);
+  const active = state.current >= 0 ? stops[state.current] : undefined;
+  const reading = active ? active.entry.title : menu.root.title;
+  const open = state.open >= 0 ? menu.groups[state.open] : undefined;
+  // A pick moves focus to the heading; the sheet does not take it back when it closes.
+  const keepFocus = (event: Event) => {
+    if (picking()) event.preventDefault();
+  };
+
+  return (
+    <nav
+      ref={barRef}
+      aria-label={WEB_MENU_LABELS.nav}
+      data-slot="web-section-menu"
+      className="sticky top-0 z-20 flex h-10 items-center gap-2.5 border-b border-border bg-card px-5"
+    >
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger
-          data-slot="web-section-menu-chapter"
-          data-active={marked}
-          aria-current={marked === "" ? "location" : undefined}
-          className={ITEM}
+          data-slot="web-section-menu-open"
+          title={WEB_MENU_LABELS.open}
+          className="-ms-2 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-body font-semibold text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
         >
-          {group.title}
+          {WEB_MENU_LABELS.contents}
           <ChevronDown className="size-3.5" aria-hidden="true" />
         </DropdownMenuTrigger>
+        {/* DG-284 (RS-24 §4): a sheet inset 16 px from the screen's edges, never wider. */}
         <DropdownMenuContent
           align="start"
-          className="min-w-56"
+          collisionPadding={16}
+          className="max-h-[70vh] w-[min(calc(100vw-2rem),24rem)] overflow-x-hidden overflow-y-auto"
           onCloseAutoFocus={keepFocus}
         >
           <DropdownMenuItem
-            data-slot="web-section-menu-eyebrow"
-            className="text-meta font-semibold tracking-wide text-muted-foreground uppercase"
-            onSelect={() => go(stopIndex(index))}
+            data-slot="web-section-menu-title"
+            className={cn("font-semibold", tall && ROW)}
+            onSelect={() => onGo(-1)}
           >
-            {group.title}
+            {menu.root.title || WEB_MENU_LABELS.top}
           </DropdownMenuItem>
-          {sectionItems(group, index)}
+          <DropdownMenuSeparator />
+          {menu.groups.flatMap((group, index) => [
+            <DropdownMenuItem
+              key={index}
+              data-slot="web-section-menu-tree-chapter"
+              data-active={state.open === index ? "" : undefined}
+              className={cn("data-[active]:font-semibold", tall && ROW)}
+              onSelect={() => onGo(stopIndex(index))}
+            >
+              {group.title}
+            </DropdownMenuItem>,
+            ...group.sections.map((section, at) => {
+              const stop = stopIndex(index, at);
+              return (
+                <div key={`${index}-${at}`} className="ps-4">
+                  <DropdownMenuItem
+                    data-slot="web-section-menu-section"
+                    data-active={state.current === stop ? "" : undefined}
+                    className={cn("data-[active]:font-medium", tall && ROW)}
+                    onSelect={() => onGo(stop)}
+                  >
+                    {section.title}
+                  </DropdownMenuItem>
+                </div>
+              );
+            }),
+          ])}
           {/* DG-254: an included document's chapter is that document's to edit. */}
-          {editSection && group.include === undefined ? (
+          {onEdit && open && open.include === undefined ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 data-slot="web-section-menu-edit"
-                onSelect={() =>
-                  editSection(
-                    group.id !== null
-                      ? { id: group.id }
-                      : { offset: group.offset },
-                    text,
-                  )
-                }
+                className={cn(tall && ROW)}
+                onSelect={() => onEdit(state.open)}
               >
                 {WEB_MENU_LABELS.editSection}
               </DropdownMenuItem>
@@ -475,122 +640,19 @@ function SectionBar({ menu, text }: { menu: WebMenu; text: string }) {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-    );
-  };
-
-  /** The whole tree, for "More" (from chapter `from`) and the narrow pane's button. */
-  const tree = (from: number, tall = false) =>
-    menu.groups.slice(from).flatMap((group, at) => {
-      const index = from + at;
-      return [
-        <DropdownMenuItem
-          key={index}
-          data-slot="web-section-menu-tree-chapter"
-          data-active={active?.group === index ? "" : undefined}
-          className={cn("data-[active]:font-semibold", tall && ROW)}
-          onSelect={() => go(stopIndex(index))}
-        >
-          {group.title}
-        </DropdownMenuItem>,
-        ...sectionItems(group, index, tall).map((item) => (
-          <div key={`s${item.key}`} className="ps-4">
-            {item}
-          </div>
-        )),
-      ];
-    });
-
-  const title = (
-    <button
-      type="button"
-      data-slot="web-section-menu-title"
-      className="min-w-0 truncate text-body font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-      onClick={() => go(-1)}
-    >
-      {menu.root.title}
-    </button>
-  );
-
-  return (
-    <nav
-      ref={bar}
-      aria-label={WEB_MENU_LABELS.nav}
-      data-slot="web-section-menu"
-      data-compact={compact ? "" : undefined}
-      className="sticky top-0 z-20 border-b border-border bg-background"
-    >
-      {compact ? (
-        <div className="flex h-11 items-center justify-between gap-2 px-4">
-          {title}
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger
-              data-slot="web-section-menu-open"
-              aria-label={WEB_MENU_LABELS.open}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <Menu className="size-4" aria-hidden="true" />
-            </DropdownMenuTrigger>
-            {/* DG-284 (RS-24 §4): a sheet inset 16 px from the screen's edges, never wider. */}
-            <DropdownMenuContent
-              align="end"
-              collisionPadding={16}
-              className="max-h-[70vh] w-[min(calc(100vw-2rem),24rem)] overflow-x-hidden overflow-y-auto"
-              onCloseAutoFocus={keepFocus}
-            >
-              {tree(0, true)}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ) : (
-        <div className="relative flex h-11 items-center px-6">
-          <div className="flex min-w-0 max-w-64 shrink-0 items-center border-e border-border pe-4">
-            {title}
-          </div>
-          <div
-            ref={room}
-            className="flex min-w-0 flex-1 items-center overflow-hidden ps-2"
-          >
-            {menu.groups.slice(0, shown).map(chapter)}
-            {shown < menu.groups.length ? (
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger
-                  data-slot="web-section-menu-more"
-                  className={ITEM}
-                >
-                  {WEB_MENU_LABELS.more}
-                  <ChevronDown className="size-3.5" aria-hidden="true" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="max-h-[70vh] min-w-56 overflow-y-auto"
-                  onCloseAutoFocus={keepFocus}
-                >
-                  {tree(shown)}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-          </div>
-          {/* Every chapter at its own width, and "More" last, measured off-screen. */}
-          <div
-            ref={measure}
-            aria-hidden="true"
-            className="invisible pointer-events-none absolute start-0 top-0 flex"
-          >
-            {menu.groups.map((group, index) => (
-              <span key={index} className={ITEM}>
-                {group.title}
-                {group.sections.length > 0 ? (
-                  <ChevronDown className="size-3.5" />
-                ) : null}
-              </span>
-            ))}
-            <span className={ITEM}>
-              {WEB_MENU_LABELS.more}
-              <ChevronDown className="size-3.5" />
-            </span>
-          </div>
-        </div>
-      )}
+      <span
+        data-slot="web-section-menu-current"
+        className="min-w-0 flex-1 truncate text-body text-muted-foreground"
+      >
+        {reading}
+      </span>
+      <span
+        data-slot="web-section-menu-percent"
+        aria-label={OUTLINE_LABELS.read(percent)}
+        className="shrink-0 text-meta text-muted-foreground tabular-nums"
+      >
+        {`${percent}%`}
+      </span>
       <div
         aria-hidden="true"
         data-slot="web-section-menu-progress"

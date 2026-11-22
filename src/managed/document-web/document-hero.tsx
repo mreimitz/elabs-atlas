@@ -24,6 +24,7 @@
  */
 import {
   isValidElement,
+  useEffect,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
@@ -36,6 +37,7 @@ import {
 } from "../blocks/whitepaper-blocks";
 import { PersonAvatar } from "../person-avatar";
 import { schemeAttributes } from "../../themes/app-theme";
+import { claimPageTitle } from "../../shell/page-title-store";
 
 export type HeroTone = "light" | "dark" | "teal";
 
@@ -131,6 +133,10 @@ export function DocumentHero({
   const dark = tone === "dark" || tone === "teal";
   const main = position === "main";
   const titled = main && heading;
+  // DG-375 (RS-33 contract 3 §1): a main hero's title is the page's one `h1`; while it is drawn
+  // the top bar names the document without a heading of its own (`page-title-store.ts`).
+  const drawsTitle = main && Boolean(titled || title);
+  useEffect(() => (drawsTitle ? claimPageTitle() : undefined), [drawsTitle]);
   if (main && variant === "masthead")
     return (
       <header

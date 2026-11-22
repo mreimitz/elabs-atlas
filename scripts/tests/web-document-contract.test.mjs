@@ -832,20 +832,20 @@ for (const doc of ["docs/layout-composition.md", "docs/managed-mcp.md"])
     assert.ok(menu.groups.length > 1, "the bar has its chapters");
   });
 
-test("chaptersThatFit: the bar never wraps and keeps room for More", async () => {
-  const { chaptersThatFit } = await load(
-    "src/managed/document-web/web-menu.ts",
-  );
-  assert.equal(chaptersThatFit([50, 50, 50], 200, 40), 3, "all fit");
-  assert.equal(chaptersThatFit([50, 50, 50], 140, 40), 2, "More takes room");
-  assert.equal(chaptersThatFit([50, 50, 50], 60, 40), 0);
+// DG-375 (RS-33 contract 3 §3, "Narrow"): the bar's chapter row and its "More" overflow are
+// retired at every width; the outline rail and the Contents control list every chapter.
+test("chaptersThatFit is retired: no width counts chapters into More", async () => {
+  const menu = await load("src/managed/document-web/web-menu.ts");
   assert.equal(
-    chaptersThatFit(Array(9).fill(10), 1000, 40),
-    7,
-    "at most seven",
+    menu.chaptersThatFit,
+    undefined,
+    "web-menu exports no overflow rule",
   );
-  assert.equal(chaptersThatFit(Array(7).fill(10), 1000, 40), 7);
-  assert.equal(chaptersThatFit([], 100, 40), 0);
+  const source = readFileSync(
+    `${root}src/managed/document-web/web-section-menu.tsx`,
+    "utf8",
+  );
+  assert.doesNotMatch(source, /chaptersThatFit\(|web-section-menu-more/);
 });
 
 // DG-250: the metrics and faq rows of fixtures 01 and 02, ahead of the keys other items own.

@@ -124,9 +124,13 @@ export function placeOf(
 const READABLE =
   "h1, h2, h3, h4, h5, h6, p, li, pre, table, figure, blockquote";
 const HEADING = /^H[1-6]$/;
-/** Never a reading place: the Web menu, text only for screen readers, notices, the cover. */
+/**
+ * Never a reading place: the Web menu and (DG-375) the outline rail, text only for screen
+ * readers, notices, the cover.
+ */
 const NOT_READABLE = [
   '[data-slot="web-section-menu"]',
+  '[data-slot="web-outline"]',
   ".sr-only",
   '[aria-hidden="true"]',
   '[role="status"]',

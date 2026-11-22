@@ -271,6 +271,24 @@ test("the bar of a document in View shows no diagram control either", () => {
     );
 });
 
+// DG-375 (RS-33 contract 3 §1): "In the Web presentation the document's title is the one h1".
+test("the bar's crumb is the page's h1 unless the Web masthead draws the document's title", () => {
+  const headings = (markup) => markup.match(/<h1[\s>]/g)?.length ?? 0;
+  const plain = bar("doc", "view");
+  assert.equal(headings(plain), 1, "the bar names the document as the h1");
+  const release = ui.claimPageTitle();
+  try {
+    const titled = bar("doc", "view");
+    assert.equal(headings(titled), 0, "the masthead's title is the one h1");
+    assert.match(titled, /data-crumb-name=""/);
+    assert.match(titled, /<span aria-current="page">Notes<\/span>/);
+  } finally {
+    release();
+  }
+  release();
+  assert.equal(headings(bar("doc", "view")), 1, "released, the h1 is back");
+});
+
 test("the bar of a diagram, component and catalog entry is unchanged", () => {
   for (const kind of ["diagram", "component", "catalog-entry"]) {
     const markup = bar(kind, "edit");

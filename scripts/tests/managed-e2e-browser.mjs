@@ -25396,11 +25396,17 @@ async function documentExportWalk(
       }),
   );
 
-  // a1. DG-248 (RS-20 contract §4): reading in Web, the default, the section menu at the top of
-  // the page replaces the contents panel. It reaches every chapter the contents panel lists (a2),
-  // a pick brings the chapter just under the bar and focuses it, the address unchanged, and on a
-  // phone the bar is the document's name with a button that opens the whole tree.
+  // a1. DG-248 (RS-20 contract §4), DG-375 (RS-33 contract 3 §3): reading in Web, the default,
+  // the section navigation replaces the contents panel: on a wide pane the outline rail beside
+  // the text, below 1040 px the Contents bar at the top of the page. It reaches every chapter the
+  // contents panel lists (a2), a pick brings the chapter just under the bar (beside the rail, the
+  // top of the pane) and focuses it, the address unchanged, and on a phone the bar is the
+  // Contents control whose sheet opens the whole tree under the document's name.
   const sectionMenu = admin.locator('[data-slot="web-section-menu"]');
+  const rail = admin.locator('[data-slot="web-outline-rail"]');
+  const railChapters = rail.locator(
+    '[data-slot="web-outline-entry"][data-kind="chapter"]',
+  );
   const viewChoice = (view) =>
     admin
       .locator(
@@ -25415,29 +25421,19 @@ async function documentExportWalk(
       timeout: 30000,
     });
   };
-  /** Every entry the menu reaches: the bar's chapters, and each dropdown's items. */
-  const menuEntries = async () => {
-    const entries = await sectionMenu
-      .locator('[data-slot="web-section-menu-chapter"]')
+  /**
+   * Every entry the rail reaches: its chapters. Contract 3 §3 lists every chapter in the rail
+   * (the bar's chapter row and its More overflow, `chaptersThatFit`, are retired), so the rail's
+   * chapter entries are what the bar and its dropdowns reached before.
+   */
+  const menuEntries = () =>
+    rail
+      .locator('[data-slot="web-outline-entry"] [data-part="title"]')
       .evaluateAll((items) => items.map((item) => item.textContent?.trim()));
-    const triggers = sectionMenu.locator(
-      'button[aria-haspopup="menu"]:visible',
-    );
-    for (let at = 0; at < (await triggers.count()); at++) {
-      await triggers.nth(at).click();
-      const items = admin.locator('[role="menu"] [role="menuitem"]');
-      await expect(items.first()).toBeVisible({ timeout: 10000 });
-      entries.push(
-        ...(await items.evaluateAll((all) =>
-          all.map((item) => item.textContent?.trim()),
-        )),
-      );
-      await admin.keyboard.press("Escape");
-      await expect(admin.locator('[role="menu"]')).toHaveCount(0);
-    }
-    return entries;
-  };
-  /** Whether the chapter named `title` lies just under the bar (or the page is at its end) and has focus. */
+  /**
+   * Whether the chapter named `title` lies just under the bar (the top of the pane where the
+   * rail shows and the bar does not), or the page is at its end, and has focus.
+   */
   const underTheBar = (title) =>
     admin.evaluate((title) => {
       const page = document.querySelector('[data-slot="markdown-preview"]');
@@ -25446,9 +25442,11 @@ async function documentExportWalk(
         page?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [],
       ).find((h) => h.textContent?.trim() === title);
       if (!page || !bar || !heading) return "missing";
-      const gap =
-        heading.getBoundingClientRect().top -
-        bar.getBoundingClientRect().bottom;
+      const under =
+        bar.offsetHeight > 0
+          ? bar.getBoundingClientRect().bottom
+          : page.getBoundingClientRect().top;
+      const gap = heading.getBoundingClientRect().top - under;
       const placed =
         (gap >= 0 && gap < 40) ||
         page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
@@ -25458,19 +25456,19 @@ async function documentExportWalk(
     }, title);
   await chooseView("web");
   await verify(
-    `${who}: reading in Web, the section menu is at the top of the page and no contents panel is shown`,
+    `${who}: reading in Web on a wide pane, the outline rail is beside the text, no contents panel is shown, and the document's name is no entry (contract 3 §3)`,
     async () => {
-      await expect(sectionMenu).toBeVisible({ timeout: 30000 });
+      await expect(rail).toBeVisible({ timeout: 30000 });
+      await expect(sectionMenu).toBeHidden();
       await expect(
         admin.locator('[data-slot="document-contents"]'),
       ).toHaveCount(0);
-      await expect(
-        sectionMenu.locator('[data-slot="web-section-menu-title"]'),
-      ).toHaveText(designTitle);
+      await expect(railChapters.first()).toBeVisible({ timeout: 30000 });
+      expect(await menuEntries()).not.toContain(designTitle);
     },
   );
   await verify(
-    `${who}: the section menu reaches every chapter the contents panel lists`,
+    `${who}: the outline rail reaches every chapter the contents panel lists`,
     async () => {
       const reached = await menuEntries();
       expect(headings.filter((heading) => !reached.includes(heading))).toEqual(
@@ -25479,27 +25477,14 @@ async function documentExportWalk(
     },
   );
   const addressInWeb = await admin.evaluate(() => window.location.href);
-  const pick = async (title) => {
-    const onBar = sectionMenu
-      .locator('[data-slot="web-section-menu-chapter"]')
-      .filter({ hasText: title });
-    if (await onBar.count()) {
-      await onBar.first().click();
-      // A chapter with sections opens its dropdown; its first item goes to the chapter itself.
-      const eyebrow = admin.locator('[data-slot="web-section-menu-eyebrow"]');
-      if (await eyebrow.isVisible().catch(() => false)) await eyebrow.click();
-      return;
-    }
-    await sectionMenu.locator('[data-slot="web-section-menu-more"]').click();
-    await admin
-      .locator('[role="menu"] [role="menuitem"]')
-      .filter({ hasText: title })
+  const pick = (title) =>
+    railChapters
+      .filter({ has: admin.locator('[data-part="title"]', { hasText: title }) })
       .first()
       .click();
-  };
   await pick(headings[4]);
   await verify(
-    `${who}: a section menu pick brings its chapter just under the bar, focuses it and leaves the address`,
+    `${who}: a pick in the outline rail brings its chapter to the top of the pane, focuses it and leaves the address`,
     async () => {
       await expect
         .poll(() => underTheBar(headings[4]), { timeout: 10000 })
@@ -25514,18 +25499,27 @@ async function documentExportWalk(
   try {
     const openTree = sectionMenu.locator('[data-slot="web-section-menu-open"]');
     await verify(
-      `${who}: on a phone the section menu is the document's name and a button`,
+      `${who}: on a phone the rail is not drawn and the bar is the Contents control, the heading being read and the percent read (contract 3 §3)`,
       async () => {
-        await expect(sectionMenu).toHaveAttribute("data-compact", "", {
-          timeout: 10000,
-        });
+        await expect(rail).toBeHidden({ timeout: 10000 });
+        await expect(sectionMenu).toBeVisible({ timeout: 10000 });
         await expect(openTree).toBeVisible();
         await expect(
-          sectionMenu.locator('[data-slot="web-section-menu-chapter"]'),
-        ).toHaveCount(0);
+          sectionMenu.locator('[data-slot="web-section-menu-current"]'),
+        ).toBeVisible();
+        await expect(
+          sectionMenu.locator('[data-slot="web-section-menu-percent"]'),
+        ).toHaveText(/^\d+%$/);
       },
     );
     await openTree.click();
+    await verify(
+      `${who}: on a phone the Contents sheet opens under the document's name`,
+      () =>
+        expect(
+          admin.locator('[role="menu"] [data-slot="web-section-menu-title"]'),
+        ).toHaveText(designTitle, { timeout: 10000 }),
+    );
     const treeChapter = admin
       .locator('[data-slot="web-section-menu-tree-chapter"]')
       .filter({ hasText: headings[1] })
@@ -26162,7 +26156,11 @@ async function documentExportWalk(
             : child,
         ),
       );
-      const headings = blocks.filter((block) => /^H[3-6]$/.test(block.tagName));
+      // The Web view draws `#` as an h2 (the masthead title is the page's one h1, DG-372); the
+      // pages and the PDF draw it as an h3. Either way the four levels are four headings.
+      const headings = blocks.filter((block) =>
+        (paged ? /^H[3-6]$/ : /^H[2-5]$/).test(block.tagName),
+      );
       const before = (h) => blocks[blocks.indexOf(h) - 1] ?? null;
       const after = (h) => blocks[blocks.indexOf(h) + 1] ?? null;
       const pre = proses
@@ -41060,6 +41058,595 @@ async function documentReaderWalk(origin, { admin, adminName }) {
   const failed = admin.serverErrors.slice(serverErrorsBefore);
   check(
     `${adminName}: no server error (5xx) during the document reader walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/** RS-33 contract 3 §3 (DG-375): the outline fixture, its model and its states. */
+const OUTLINE_FIXTURE = readFileSync(
+  resolve(root, "tests/fixtures/document-reader/outline/outline.md"),
+  "utf8",
+);
+const OUTLINE_EXPECTED = JSON.parse(
+  readFileSync(
+    resolve(
+      root,
+      "tests/fixtures/document-reader/outline/outline.expected.json",
+    ),
+    "utf8",
+  ),
+);
+/**
+ * The outline fixture with reading text under every heading, so the page scrolls: its headings,
+ * ids and `::menu` lines are the fixture's, in its order; after each heading (and its `::menu`
+ * line) stand five paragraphs of 70 words. The front matter adds the fields its kind (a product
+ * description) requires to be saved, `product` and `audience` (server/managed/document-kinds.mjs).
+ */
+function outlineWalkBody() {
+  const words = ["reading", "outline", "chapter", "section", "product", "team"];
+  const paragraph = (seed) =>
+    `${Array.from(
+      { length: 70 },
+      (_, at) => words[(at * 5 + seed * 3 + ((at * at) % 7)) % words.length],
+    ).join(" ")}.`;
+  const lines = OUTLINE_FIXTURE.replace(
+    /^(title: .*)$/m,
+    '$1\nproduct: "Data products"\naudience: customer',
+  ).split("\n");
+  const out = [];
+  let seed = 0;
+  lines.forEach((line, at) => {
+    out.push(line);
+    const heading = /^#{1,6} /.test(line);
+    const menuNext = (lines[at + 1] ?? "").startsWith("::menu");
+    if ((heading && !menuNext) || line.startsWith("::menu"))
+      for (let n = 0; n < 5; n++) out.push("", paragraph(seed++));
+  });
+  return out.join("\n");
+}
+
+/**
+ * Step 21t3c (DG-375, RS-33 contract 3 §3, decision D3): the outline rail and the narrow Contents
+ * bar of the Web view, on the outline fixture (tests/fixtures/document-reader/outline/outline.md,
+ * reading text added under each heading so the page scrolls), opened in View, Web. In Light and
+ * Dark:
+ *
+ * - At a container of 1392 px the rail is drawn, 248 px wide; its chapters read 01, 02, 03 with
+ *   the fixture's titles, the document's title is no entry; a heading scrolled past the reading
+ *   line (140 px under the top of the pane) is `aria-current="location"`, a heading the outline
+ *   does not list marks the listed one before it, exactly one chapter is open and only its
+ *   sections are shown; the foot reads "N% read · M min left" (or "done") and the progress line
+ *   (a 2 px vertical line, so its drawn height) grows as the page scrolls; `]` and `[` go to the
+ *   next and previous listed heading; Up and Down move focus between entries, which shows a
+ *   visible outline, and Enter goes; a chapter's menu offers Edit this section. Without numbered
+ *   figures the rail draws no figures tab (empty-safe; the tab itself waits for DG-374).
+ * - At containers of 1039 and 390 px the rail is not drawn; the Contents bar is 40 px tall, stays
+ *   at the top of the pane, names the heading being read (the title above the first chapter) and
+ *   the percent read; its control opens the whole tree as a sheet. At 1039 the sheet offers Edit
+ *   this section for the chapter being read; at 390 every row is at least 44 px tall and the
+ *   sheet offers no section editing (DG-254, owner answer 2026-10-29, 4: a wide screen only).
+ *
+ * The person's stored views and theme are restored. No page error and no server error (5xx).
+ */
+async function documentOutlineWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the outline rail (DG-375)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const name = `E2E outline ${suffix}`;
+  const docTitle = OUTLINE_EXPECTED.title.text;
+  const chapters = OUTLINE_EXPECTED.chapters.map((chapter) => chapter.title);
+  const numbers = OUTLINE_EXPECTED.chapters.map((chapter) => chapter.number);
+  const sections = OUTLINE_EXPECTED.chapters.flatMap((chapter) =>
+    chapter.sections.map((section) => section.title),
+  );
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const documents = (personal.body?.children?.items ?? []).find(
+    (item) => item.slot === "personal-documents",
+  );
+  const doc = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: documents?.id,
+    title: name,
+    kind: "doc",
+    yaml: outlineWalkBody(),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${adminName} writes the outline fixture, with reading text under each heading, in Personal / Documents`,
+    doc.status === 201 && Boolean(doc.body?.id),
+    `${doc.status} ${doc.body?.code ?? ""} ${JSON.stringify(doc.body?.diagnostics ?? doc.body?.details ?? "")}`,
+  );
+
+  const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const rail = admin.locator('[data-slot="web-outline-rail"]');
+  const entries = rail.locator('[data-slot="web-outline-entry"]');
+  const chapterEntries = rail.locator(
+    '[data-slot="web-outline-entry"][data-kind="chapter"]',
+  );
+  /** An entry titled `title`, rooted at the page so it also serves inside `has`. */
+  const entryTitled = (title) =>
+    admin.locator('[data-slot="web-outline-entry"]').filter({
+      has: admin.locator('[data-part="title"]', { hasText: title }),
+    });
+  const bar = admin.locator('[data-slot="web-section-menu"]');
+  const editItem = admin.locator('[data-slot="web-section-menu-edit"]');
+  const menu = admin.locator('[role="menu"]');
+
+  const openIn = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(VIEWPORT);
+    await admin.goto(`${origin}/#m/doc/${doc.body?.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(workspace).toHaveAttribute("data-mode", /./, {
+      timeout: 60000,
+    });
+    if ((await workspace.getAttribute("data-mode")) === "edit") {
+      await admin.locator('[data-slot="managed-document-edit"]').click();
+      await expect(workspace).toHaveAttribute("data-mode", "view", {
+        timeout: 30000,
+      });
+    }
+    await verify(
+      `${who} (${theme}): the document opens in View, Web, with its chapters drawn`,
+      async () => {
+        await expect(preview).toBeVisible({ timeout: 60000 });
+        await expect(
+          preview.locator("h2").filter({ hasText: chapters[2] }),
+        ).toBeVisible({ timeout: 60000 });
+      },
+    );
+    await admin.waitForTimeout(600);
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+  };
+  /** Sizes the window so the Web container is `pane` px wide (the chrome beside it is measured). */
+  const paneOf = async (pane, height) => {
+    let now = 0;
+    for (let round = 0; round < 4; round++) {
+      now = await preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+      if (Math.abs(now - pane) <= 1) break;
+      const size = admin.viewportSize() ?? VIEWPORT;
+      await admin.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await admin.waitForTimeout(400);
+      now = await preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+    }
+    await admin.waitForTimeout(400);
+    return now;
+  };
+  /**
+   * The reader scrolls the pane (a wheel, which ends a pick's hold, then the scroll) so that the
+   * heading `words` stands `offset` px under the top of the pane; `words` null: to the top.
+   */
+  const scrollTo = async (words, offset) => {
+    const at = await preview.evaluate(
+      (pane, [words, offset]) => {
+        pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+        if (words === null) {
+          pane.scrollTop = 0;
+          return 0;
+        }
+        const heading = Array.from(
+          pane.querySelectorAll("h1, h2, h3, h4, h5, h6"),
+        ).find((h) => h.textContent?.trim() === words);
+        if (!heading) return null;
+        pane.scrollTop +=
+          heading.getBoundingClientRect().top -
+          (pane.getBoundingClientRect().top + offset);
+        return pane.scrollTop;
+      },
+      [words, offset],
+    );
+    await admin.waitForTimeout(400);
+    return at;
+  };
+  /** Where the heading `words` lies under the bar (the top of the pane beside the rail). */
+  const placed = (words) =>
+    preview.evaluate((pane, words) => {
+      const heading = Array.from(
+        pane.querySelectorAll("h1, h2, h3, h4, h5, h6"),
+      ).find((h) => h.textContent?.trim() === words);
+      if (!heading) return "missing";
+      const shownBar = pane.querySelector('[data-slot="web-section-menu"]');
+      const under =
+        pane.getBoundingClientRect().top + (shownBar?.offsetHeight ?? 0);
+      const gap = heading.getBoundingClientRect().top - under;
+      const atEnd = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
+      return (gap >= 0 && gap < 40) || atEnd
+        ? "ok"
+        : `gap ${Math.round(gap)}, scrollTop ${Math.round(pane.scrollTop)}`;
+    }, words);
+  const scrollTop = () => preview.evaluate((pane) => pane.scrollTop);
+  const currentEntry = () =>
+    rail
+      .locator('[data-slot="web-outline-entry"][aria-current="location"]')
+      .evaluateAll((all) =>
+        all.map((entry) =>
+          entry.querySelector('[data-part="title"]')?.textContent?.trim(),
+        ),
+      );
+  /** The rail's open chapters and the sections it shows. */
+  const railShown = () =>
+    rail.evaluate((nav) => ({
+      open: Array.from(
+        nav.querySelectorAll('[data-slot="web-outline-chapter"][data-open]'),
+      ).map((chapter) =>
+        chapter
+          .querySelector('[data-kind="chapter"] [data-part="title"]')
+          ?.textContent?.trim(),
+      ),
+      sections: Array.from(
+        nav.querySelectorAll(
+          '[data-slot="web-outline-entry"][data-kind="section"] [data-part="title"]',
+        ),
+      ).map((title) => title.textContent?.trim()),
+    }));
+  const fillHeight = () =>
+    rail
+      .locator('[data-slot="web-outline-progress"] [data-part="fill"]')
+      .evaluate((fill) => fill.getBoundingClientRect().height);
+  const foot = rail.locator('[data-slot="web-outline-foot"]');
+  const FOOT = /^\d+% read · (\d+ min left|done)$/;
+  /** The open sheet's rows, read once it has finished opening (it zooms in from 95 %). */
+  const sheetRows = () =>
+    menu.evaluate(async (sheet) => {
+      await Promise.all(
+        sheet
+          .getAnimations({ subtree: true })
+          .map((animation) => animation.finished.catch(() => undefined)),
+      );
+      const read = (slot) =>
+        Array.from(sheet.querySelectorAll(`[data-slot="${slot}"]`)).map(
+          (row) => ({
+            text: row.textContent?.trim() ?? "",
+            height: row.getBoundingClientRect().height,
+          }),
+        );
+      return {
+        title: read("web-section-menu-title"),
+        chapters: read("web-section-menu-tree-chapter"),
+        sections: read("web-section-menu-section"),
+        edit: read("web-section-menu-edit"),
+      };
+    });
+  const table = [];
+
+  for (const theme of [LIGHT, DARK]) {
+    await openIn(theme);
+
+    // 1392: the rail.
+    let at = `${theme}, container 1392px`;
+    const wide = await paneOf(1392, VIEWPORT.height);
+    await scrollTo(null, 0);
+    await verify(
+      `${who} (${at}): the rail is drawn at the pane's start, 248 px wide, and the Contents bar is not`,
+      async () => {
+        expect(Math.abs(wide - 1392)).toBeLessThanOrEqual(1);
+        await expect(rail).toBeVisible({ timeout: 30000 });
+        await expect(bar).toBeHidden();
+        const box = await rail.boundingBox();
+        expect(Math.abs((box?.width ?? 0) - 248)).toBeLessThanOrEqual(1);
+      },
+      `container ${wide}`,
+    );
+    await verify(
+      `${who} (${at}): the chapters read ${numbers.join(", ")} with the fixture's titles, and the title is no entry`,
+      async () => {
+        await expect(chapterEntries.locator('[data-part="number"]')).toHaveText(
+          numbers,
+        );
+        await expect(chapterEntries.locator('[data-part="title"]')).toHaveText(
+          chapters,
+        );
+        const all = await entries.evaluateAll((list) =>
+          list.map((entry) => entry.textContent?.trim()),
+        );
+        for (const never of [docTitle, name])
+          expect(all.some((text) => text?.includes(never))).toBe(false);
+      },
+    );
+    check(
+      `${who} (${at}): without numbered figures the rail draws no figures tab (DG-374 brings the tab)`,
+      (await rail.locator('[data-slot="web-outline-tabs"]').count()) === 0,
+    );
+    const fillTop = await fillHeight();
+    await expect(foot).toHaveText(FOOT, { timeout: 10000 });
+    const footTop = (await foot.textContent())?.trim();
+
+    // The reading line: a listed section scrolled past it is current; its chapter is the one open.
+    await scrollTo(sections[1], 120);
+    await verify(
+      `${who} (${at}): "${sections[1]}" scrolled past the reading line is the current entry, its chapter the one open, only its sections shown`,
+      async () => {
+        await expect
+          .poll(currentEntry, { timeout: 10000 })
+          .toEqual([sections[1]]);
+        expect(await railShown()).toEqual({
+          open: [chapters[0]],
+          sections: OUTLINE_EXPECTED.chapters[0].sections.map((s) => s.title),
+        });
+      },
+    );
+    const fillRead = await fillHeight();
+    const footRead = (await foot.textContent())?.trim();
+    record(
+      `${who} (${at}): the foot reads "N% read · M min left" or "done", and the progress line grows as the page scrolls`,
+      FOOT.test(footTop ?? "") &&
+        FOOT.test(footRead ?? "") &&
+        fillRead > fillTop,
+      JSON.stringify({ footTop, footRead, fillTop, fillRead }),
+    );
+    // A heading the outline does not list (the h4 "A detail") marks the listed one before it.
+    await scrollTo("A detail", 120);
+    await verify(
+      `${who} (${at}): past a heading the outline does not list, the listed heading before it is current`,
+      () =>
+        expect.poll(currentEntry, { timeout: 10000 }).toEqual([sections[0]]),
+    );
+    await shot(admin, `outline-rail-${theme}-1392`);
+
+    // `]` and `[` from the document: the next and the previous listed heading.
+    await scrollTo(sections[1], 120);
+    await expect.poll(currentEntry, { timeout: 10000 }).toEqual([sections[1]]);
+    await admin.evaluate(() => document.activeElement?.blur());
+    let before = await scrollTop();
+    await admin.keyboard.press("]");
+    await verify(
+      `${who} (${at}): ] goes to the next listed heading, "${chapters[1]}", near the top of the pane`,
+      async () => {
+        await expect
+          .poll(placed.bind(null, chapters[1]), { timeout: 10000 })
+          .toBe("ok");
+        await expect
+          .poll(currentEntry, { timeout: 10000 })
+          .toEqual([chapters[1]]);
+        expect(await scrollTop()).not.toBe(before);
+      },
+    );
+    before = await scrollTop();
+    await admin.evaluate(() => document.activeElement?.blur());
+    await admin.keyboard.press("[");
+    await verify(
+      `${who} (${at}): [ goes back to the previous listed heading, "${sections[1]}", near the top of the pane`,
+      async () => {
+        await expect
+          .poll(placed.bind(null, sections[1]), { timeout: 10000 })
+          .toBe("ok");
+        await expect
+          .poll(currentEntry, { timeout: 10000 })
+          .toEqual([sections[1]]);
+        expect(await scrollTop()).not.toBe(before);
+      },
+    );
+
+    // Up, Down and Enter in the rail; the focused entry has a visible outline.
+    await scrollTo(null, 0);
+    await expect.poll(currentEntry, { timeout: 10000 }).toEqual([]);
+    await chapterEntries.first().focus();
+    await admin.keyboard.press("ArrowDown");
+    await verify(
+      `${who} (${at}): Down moves focus from "${chapters[0]}" to the next entry, "${chapters[1]}", drawn with a visible outline`,
+      async () => {
+        const focused = await admin.evaluate(() => {
+          const entry = document.activeElement;
+          const style = entry ? getComputedStyle(entry) : null;
+          return {
+            slot: entry?.getAttribute("data-slot"),
+            title: entry
+              ?.querySelector('[data-part="title"]')
+              ?.textContent?.trim(),
+            outline: style ? parseFloat(style.outlineWidth) : 0,
+            outlineStyle: style?.outlineStyle,
+          };
+        });
+        expect(focused.slot).toBe("web-outline-entry");
+        expect(focused.title).toBe(chapters[1]);
+        expect(focused.outline).toBeGreaterThan(0);
+        expect(focused.outlineStyle).not.toBe("none");
+      },
+    );
+    await admin.keyboard.press("ArrowUp");
+    check(
+      `${who} (${at}): Up moves focus back to "${chapters[0]}"`,
+      (await admin.evaluate(() =>
+        document.activeElement
+          ?.querySelector('[data-part="title"]')
+          ?.textContent?.trim(),
+      )) === chapters[0],
+    );
+    await admin.keyboard.press("ArrowDown");
+    before = await scrollTop();
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${who} (${at}): Enter goes to "${chapters[1]}": the page scrolls it near the top and it is current`,
+      async () => {
+        await expect
+          .poll(placed.bind(null, chapters[1]), { timeout: 10000 })
+          .toBe("ok");
+        await expect
+          .poll(currentEntry, { timeout: 10000 })
+          .toEqual([chapters[1]]);
+        expect(await scrollTop()).not.toBe(before);
+      },
+    );
+
+    // A chapter's menu keeps Edit this section (RS-20, DG-254).
+    const firstRow = rail
+      .locator('[data-slot="web-outline-chapter"]')
+      .filter({ has: entryTitled(chapters[0]) })
+      .locator('[data-part="row"]');
+    await firstRow.hover();
+    await firstRow.locator('[data-slot="web-outline-entry-menu"]').click();
+    await verify(
+      `${who} (${at}): a chapter's menu offers Edit this section`,
+      async () => {
+        await expect(editItem).toBeVisible({ timeout: 10000 });
+        await expect(editItem).toHaveText("Edit this section");
+      },
+    );
+    await admin.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    table.push({ theme, width: 1392, container: wide, footTop, footRead });
+
+    // 1039 and 390: the Contents bar and its sheet.
+    for (const width of [1039, 390]) {
+      at = `${theme}, container ${width}px`;
+      if (width === 390) await admin.setViewportSize(PHONE);
+      const pane = await paneOf(
+        width,
+        width === 390 ? PHONE.height : VIEWPORT.height,
+      );
+      await scrollTo(null, 0);
+      await verify(
+        `${who} (${at}): the rail is not drawn; the Contents bar is 40 px tall and names the title and the percent read`,
+        async () => {
+          expect(Math.abs(pane - width)).toBeLessThanOrEqual(1);
+          await expect(rail).toBeHidden({ timeout: 10000 });
+          await expect(bar).toBeVisible({ timeout: 10000 });
+          const box = await bar.boundingBox();
+          expect(Math.abs((box?.height ?? 0) - 40)).toBeLessThanOrEqual(1);
+          await expect(
+            bar.locator('[data-slot="web-section-menu-current"]'),
+          ).toHaveText(docTitle);
+          await expect(
+            bar.locator('[data-slot="web-section-menu-percent"]'),
+          ).toHaveText(/^\d+%$/);
+        },
+        `container ${pane}`,
+      );
+      await scrollTo(sections[1], 120);
+      await verify(
+        `${who} (${at}): scrolled, the bar stays at the top of the pane and names "${sections[1]}"`,
+        async () => {
+          await expect(
+            bar.locator('[data-slot="web-section-menu-current"]'),
+          ).toHaveText(sections[1], { timeout: 10000 });
+          const stuck = await preview.evaluate((pane) => {
+            const shown = pane.querySelector('[data-slot="web-section-menu"]');
+            return {
+              position: shown ? getComputedStyle(shown).position : null,
+              top: shown
+                ? Math.round(
+                    shown.getBoundingClientRect().top -
+                      pane.getBoundingClientRect().top,
+                  )
+                : null,
+              scrolled: pane.scrollTop,
+            };
+          });
+          expect(stuck.position).toBe("sticky");
+          expect(stuck.scrolled).toBeGreaterThan(0);
+          expect(Math.abs(stuck.top ?? 99)).toBeLessThanOrEqual(1);
+          await expect(
+            bar.locator('[data-slot="web-section-menu-percent"]'),
+          ).not.toHaveText("0%");
+        },
+      );
+      await bar.locator('[data-slot="web-section-menu-open"]').click();
+      await expect(menu).toBeVisible({ timeout: 10000 });
+      const rows = await sheetRows();
+      const all = [
+        ...rows.title,
+        ...rows.chapters,
+        ...rows.sections,
+        ...rows.edit,
+      ];
+      record(
+        `${who} (${at}): the sheet opens the whole tree: the title, the chapters and their sections`,
+        JSON.stringify(rows.title.map((row) => row.text)) ===
+          JSON.stringify([docTitle]) &&
+          JSON.stringify(rows.chapters.map((row) => row.text)) ===
+            JSON.stringify(chapters) &&
+          JSON.stringify(rows.sections.map((row) => row.text)) ===
+            JSON.stringify(sections),
+        JSON.stringify(rows),
+      );
+      if (width === 390) {
+        // DG-284 (RS-24 §4): touch rows; 43.5 as the reading walk's tree reads a 44 px row.
+        record(
+          `${who} (${at}): every row of the sheet is at least 44 px tall`,
+          all.length > 0 && all.every((row) => row.height >= 43.5),
+          JSON.stringify(all.map((row) => Math.round(row.height * 10) / 10)),
+        );
+        // DG-254 (owner answer 2026-10-29, 4): section editing is offered on a wide screen only.
+        record(
+          `${who} (${at}): on a phone the sheet offers no Edit this section (DG-254: a wide screen only)`,
+          rows.edit.length === 0,
+          JSON.stringify(rows.edit),
+        );
+      } else
+        record(
+          `${who} (${at}): the sheet offers Edit this section for the chapter being read`,
+          rows.edit.length === 1 && rows.edit[0].text === "Edit this section",
+          JSON.stringify(rows.edit),
+        );
+      await shot(admin, `outline-contents-${theme}-${width}`);
+      await admin.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0, { timeout: 10000 });
+      table.push({
+        theme,
+        width,
+        container: pane,
+        rows: all.map((row) => Math.round(row.height * 10) / 10),
+      });
+    }
+  }
+  report.outline = table;
+  console.log(`OUTLINE ${JSON.stringify(table)}`);
+
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the outline rail walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the outline rail walk`,
     failed.length === 0,
     failed.join(", "),
   );
@@ -63624,10 +64211,18 @@ async function documentSectionEditWalk(origin, { admin, adminName }) {
   );
 
   const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
-  const sectionMenu = admin.locator('[data-slot="web-section-menu"]');
-  const firstChapter = sectionMenu
-    .locator('[data-slot="web-section-menu-chapter"]')
-    .filter({ hasText: "First chapter" });
+  // DG-375 (RS-33 contract 3 §3, "Edit"): the chapter's menu is its entry's menu in the outline
+  // rail, which a wide pane shows in place of the section bar's chapter dropdowns.
+  const firstRow = admin
+    .locator('[data-slot="web-outline-rail"] [data-slot="web-outline-chapter"]')
+    .filter({
+      has: admin.locator(
+        '[data-slot="web-outline-entry"][data-kind="chapter"] [data-part="title"]',
+        { hasText: "First chapter" },
+      ),
+    })
+    .locator('[data-part="row"]');
+  const firstChapter = firstRow.locator('[data-slot="web-outline-entry-menu"]');
   const editItem = admin.locator('[data-slot="web-section-menu-edit"]');
   const crumbs = admin.locator('[data-slot="section-edit-breadcrumb"]');
   const wholeDocument = admin.locator(
@@ -63655,9 +64250,10 @@ async function documentSectionEditWalk(origin, { admin, adminName }) {
       (await appliedTheme(admin)) === theme,
     );
     await verify(
-      `${who} (${theme}): in View, the first chapter's dropdown ends with Edit this section`,
+      `${who} (${theme}): in View, the first chapter's menu in the outline rail ends with Edit this section`,
       async () => {
-        await expect(firstChapter).toBeVisible({ timeout: 60000 });
+        await expect(firstRow).toBeVisible({ timeout: 60000 });
+        await firstRow.hover();
         await firstChapter.click();
         await expect(editItem).toBeVisible({ timeout: 10000 });
         await expect(editItem).toHaveText("Edit this section");
@@ -65949,9 +66545,20 @@ async function documentCommentsReaderWalk(browser, origin, { ownerName }) {
         await expect(
           dana.locator('[data-slot="document-contents"]'),
         ).toHaveCount(0);
-        await expect(
-          dana.locator('[data-slot="web-section-menu"]'),
-        ).toBeVisible();
+        // DG-375 (RS-33 contract 3 §3): the section navigation is the outline rail on a pane of
+        // at least 1040 px and the Contents bar below; the pane beside the panel says which.
+        const pane = await dana
+          .locator(
+            '[data-slot="markdown-preview"][data-presentation="web"] [data-slot="documentation-prose"]',
+          )
+          .first()
+          .evaluate((prose) => prose.getBoundingClientRect().width);
+        const [shown, hidden] =
+          pane >= 1040
+            ? ["web-outline-rail", "web-section-menu"]
+            : ["web-section-menu", "web-outline-rail"];
+        await expect(dana.locator(`[data-slot="${shown}"]`)).toBeVisible();
+        await expect(dana.locator(`[data-slot="${hidden}"]`)).toBeHidden();
         await expect(webCard).toBeVisible({ timeout: 10000 });
       },
     );
@@ -78243,6 +78850,9 @@ function walkSteps(origin) {
     // Step 21t3b (RS-33: DG-372, DG-373, DG-376): the document reader's frame, type, masthead and
     // bands on a whitepaper at 1440x900 and containers of 1392 and 390 px, both themes.
     admin(documentReaderWalk),
+    // Step 21t3c (DG-375): the outline rail at a container of 1392 px, the Contents bar and its
+    // sheet at 1039 and 390 px, on the outline fixture, both themes.
+    admin(documentOutlineWalk),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),
@@ -85087,6 +85697,7 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
 
   const preview = admin.locator('[data-slot="markdown-preview"]');
   const sectionMenu = admin.locator('[data-slot="web-section-menu"]');
+  const rail = admin.locator('[data-slot="web-outline-rail"]');
   const pagedView = admin.locator('[data-slot="paged-view"]');
   const contents = admin.locator('[data-slot="document-contents"]');
   const viewChoice = (view) =>
@@ -85165,7 +85776,11 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
       );
     }
   };
-  /** Where the heading `words` lies below the Web bar (px), or a reason it cannot be said. */
+  /**
+   * Where the heading `words` lies below the Web bar (px), or a reason it cannot be said. Where
+   * the outline rail shows (DG-375) the bar is not drawn and a pick brings the heading under the
+   * top of the pane instead.
+   */
   const webGap = (words) =>
     admin.evaluate((words) => {
       const page = document.querySelector('[data-slot="markdown-preview"]');
@@ -85174,10 +85789,11 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
         page?.querySelectorAll("h1, h2, h3, h4, h5, h6") ?? [],
       ).find((h) => h.textContent?.trim() === words);
       if (!page || !bar || !heading) return null;
-      return Math.round(
-        heading.getBoundingClientRect().top -
-          bar.getBoundingClientRect().bottom,
-      );
+      const under =
+        bar.offsetHeight > 0
+          ? bar.getBoundingClientRect().bottom
+          : page.getBoundingClientRect().top;
+      return Math.round(heading.getBoundingClientRect().top - under);
     }, words);
   /**
    * Whether the heading `words` is on the pages' desk, in its upper half. Every level, as
@@ -85324,35 +85940,37 @@ async function workspaceReadingWalk(origin, { admin, adminName }) {
   await chooseView("web");
   await includeDrawn();
 
-  // A01, Web: the bar's chapters in the index's order, the renamed one once, no raw names.
+  // A01, Web: the rail's chapters in the index's order, the renamed one once, no raw names. The
+  // bar showed the chapters that fit and counted the rest into More; contract 3 §3 (DG-375) lists
+  // every chapter in the rail, so the rail's chapters are the index's chapters, all of them.
+  const outlineEntry = (kind, words) =>
+    rail
+      .locator(`[data-slot="web-outline-entry"][data-kind="${kind}"]`)
+      .filter({
+        has: admin.locator('[data-part="title"]', { hasText: words }),
+      })
+      .first();
   await verify(
-    `${who}: the Web bar names the chapters in order, "3 Endpoint list" once, never the title, the raw name or the faq`,
+    `${who}: the outline rail names every chapter in order, "3 Endpoint list" once, never the title, the raw name or the faq`,
     async () => {
-      await expect(sectionMenu).toBeVisible({ timeout: 30000 });
-      const shown = await sectionMenu
-        .locator('[data-slot="web-section-menu-chapter"]')
+      await expect(rail).toBeVisible({ timeout: 30000 });
+      await expect(sectionMenu).toBeHidden();
+      const shown = await rail
+        .locator(
+          '[data-slot="web-outline-entry"][data-kind="chapter"] [data-part="title"]',
+        )
         .evaluateAll((items) => items.map((item) => item.textContent?.trim()));
-      expect(shown.length).toBeGreaterThan(0);
-      expect(shown).toEqual(chapters.slice(0, shown.length));
-      expect(shown.filter((t) => t === "3 Endpoint list").length).toBe(
-        shown.includes("3 Endpoint list") ? 1 : 0,
-      );
+      expect(shown).toEqual(chapters);
+      expect(shown.filter((t) => t === "3 Endpoint list").length).toBe(1);
       for (const never of [title, "3 Endpoints", "Is there a sandbox?"])
         expect(shown).not.toContain(never);
     },
   );
 
-  // A02: pick 3.1 in Web; Pages shows it; back in Web it is under the bar again.
-  const endpoints = sectionMenu
-    .locator('[data-slot="web-section-menu-chapter"]')
-    .filter({ hasText: "3 Endpoint list" });
-  if (await endpoints.count()) await endpoints.first().click();
-  else await sectionMenu.locator('[data-slot="web-section-menu-more"]').click();
-  await admin
-    .locator('[role="menu"] [role="menuitem"]')
-    .filter({ hasText: "3.1 Documents" })
-    .first()
-    .click();
+  // A02: pick 3.1 in Web; Pages shows it; back in Web it is under the bar again. In the rail a
+  // chapter's sections show once it is open (contract 3 §3): the chapter first, then 3.1.
+  await outlineEntry("chapter", "3 Endpoint list").click();
+  await outlineEntry("section", "3.1 Documents").click();
   await verify(
     `${who}: a pick of "3.1 Documents" in Web brings it just under the bar`,
     () =>

@@ -144,6 +144,7 @@ import { SEVERITY_STATUS } from "../panes/issues-panel";
 import { InboxButton } from "../managed/inbox-button"; // DG-143: the owner inbox bell
 import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the feedback lightbulb
 import { WithTooltip } from "./with-tooltip";
+import { usePageDrawsTitle } from "./page-title-store"; // DG-375: the Web masthead's h1
 import {
   DocumentViewControls,
   DocumentViewMenuItems,
@@ -989,6 +990,9 @@ function TitleCrumbs({
 }) {
   const shownPath = useDiagram((s) => s.path);
   const browserState = useBrowserState();
+  // DG-375 (RS-33 contract 3 §1): the Web presentation's masthead draws the document's title as
+  // the page's one `h1`; the crumb then names the document without a heading of its own.
+  const pageTitled = usePageDrawsTitle();
   const managedPath =
     route.kind === "story"
       ? storyManagedPath(route.id)
@@ -1115,13 +1119,22 @@ function TitleCrumbs({
           ? { className: "sr-only", "data-crumb-hidden": "" }
           : { className: "min-w-0" })}
       >
-        <h1 className="min-w-0 truncate text-body font-medium">
-          {documentName ? (
+        {documentName && pageTitled ? (
+          <span
+            data-crumb-name=""
+            className="block min-w-0 truncate text-body font-medium"
+          >
             <span aria-current="page">{heading}</span>
-          ) : (
-            <BreadcrumbPage>{heading}</BreadcrumbPage>
-          )}
-        </h1>
+          </span>
+        ) : (
+          <h1 className="min-w-0 truncate text-body font-medium">
+            {documentName ? (
+              <span aria-current="page">{heading}</span>
+            ) : (
+              <BreadcrumbPage>{heading}</BreadcrumbPage>
+            )}
+          </h1>
+        )}
       </BreadcrumbItem>
     </BreadcrumbList>
   );

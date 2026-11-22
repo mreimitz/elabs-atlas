@@ -1,0 +1,212 @@
+/* DG-375 (RS-33 contract 3 §3, decision D3): the outline rail and the narrow Contents bar of the
+ * Web presentation (`web-outline-rail.tsx`, `web-section-menu.tsx`). The reading pane is the
+ * `atlas-web` container (`web-grid.css`): from 1040 px its frame has a 248 px rail column, empty
+ * in the prose grid, and the rail stands over it, held at the top of the pane with its own
+ * scroll; below 1040 px the rail is not drawn and the 40 px Contents bar is. Container queries,
+ * never the window's width. Colours and surfaces are the theme's tokens. The Pages view and the
+ * PDF never draw either. */
+
+/* The holder stays at the top of the pane and takes no room; the rail hangs from it. */
+[data-presentation="web"] [data-slot="web-outline"] {
+  display: none;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: 0;
+}
+
+@container atlas-web (width >= 1040px) {
+  [data-presentation="web"] [data-slot="web-outline"] {
+    display: block;
+  }
+  [data-presentation="web"] [data-slot="web-section-menu"] {
+    display: none;
+  }
+  /* What the pane draws above the prose (the approval summary) starts with the text, beside the
+   * rail, not under it: the rail column and the frame's start gutter. */
+  [data-presentation="web"]:has([data-slot="web-outline"])
+    [data-slot="markdown-preview-header"] {
+    padding-inline-start: 296px;
+  }
+}
+
+[data-presentation="web"] [data-slot="web-outline-rail"] {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 32px;
+  padding-inline: 28px 12px;
+  background-color: var(--card);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+[data-presentation="web"] [data-slot="web-outline-tabs"] {
+  margin-block-end: 14px;
+}
+[data-presentation="web"] [data-slot="web-outline-tab"] [data-part="count"] {
+  margin-inline-start: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The entries, with the progress line beside them. */
+[data-presentation="web"] [data-slot="web-outline-contents"] {
+  position: relative;
+  padding-inline-start: 14px;
+}
+[data-presentation="web"] [data-slot="web-outline-progress"] {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: var(--border);
+}
+[data-presentation="web"]
+  [data-slot="web-outline-progress"]
+  > [data-part="fill"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: top;
+  background-color: var(--primary);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-presentation="web"]
+    [data-slot="web-outline-progress"]
+    > [data-part="fill"] {
+    transition: transform 150ms linear;
+  }
+}
+
+[data-presentation="web"] [data-slot="web-outline-chapters"],
+[data-presentation="web"] [data-slot="web-outline-sections"],
+[data-presentation="web"] [data-slot="web-outline-figures"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-presentation="web"] [data-slot="web-outline-sections"] {
+  margin-block-end: 4px;
+  padding-inline-start: 26px;
+}
+
+[data-presentation="web"]
+  [data-slot="web-outline-chapter"]
+  > [data-part="row"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+[data-presentation="web"] [data-slot="web-outline-entry"],
+[data-presentation="web"] [data-slot="web-outline-figure"] {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+[data-presentation="web"] [data-slot="web-outline-entry"][data-kind="section"] {
+  padding-block: 3px;
+  font-size: 13px;
+  line-height: 20px;
+}
+[data-presentation="web"] [data-slot="web-outline-entry"]:hover,
+[data-presentation="web"] [data-slot="web-outline-figure"]:hover {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
+[data-presentation="web"] [data-slot="web-outline-entry"]:focus-visible,
+[data-presentation="web"] [data-slot="web-outline-figure"]:focus-visible,
+[data-presentation="web"] [data-slot="web-outline-entry-menu"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+}
+[data-presentation="web"] [data-slot="web-outline-entry"][data-marked] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+[data-presentation="web"] [data-slot="web-outline-rail"] [data-part="number"] {
+  flex: none;
+  width: 18px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+[data-presentation="web"]
+  [data-slot="web-outline-entry"][data-marked]
+  [data-part="number"] {
+  color: var(--primary);
+}
+[data-presentation="web"]
+  [data-slot="web-outline-figure"]
+  [data-part="number"] {
+  width: auto;
+  min-width: 18px;
+}
+
+/* A chapter's menu ("Edit this section"): shown while its row is pointed at or focused, open,
+ * or on a screen without hover. */
+[data-presentation="web"] [data-slot="web-outline-entry-menu"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  opacity: 0;
+}
+[data-presentation="web"]
+  [data-part="row"]:hover
+  > [data-slot="web-outline-entry-menu"],
+[data-presentation="web"]
+  [data-part="row"]:focus-within
+  > [data-slot="web-outline-entry-menu"],
+[data-presentation="web"]
+  [data-slot="web-outline-entry-menu"][data-state="open"] {
+  opacity: 1;
+}
+[data-presentation="web"] [data-slot="web-outline-entry-menu"]:hover {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (hover: none) {
+  [data-presentation="web"] [data-slot="web-outline-entry-menu"] {
+    opacity: 1;
+  }
+}
+
+[data-presentation="web"] [data-slot="web-outline-foot"] {
+  margin-block: 18px 0;
+  margin-inline: 14px 0;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}

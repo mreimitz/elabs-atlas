@@ -26,3 +26,4 @@ export {
 } from "../../../src/managed/markdown-document-workspace";
 export { managedEditing } from "../../../src/managed/editing/use-managed-editing";
 export { publishEditProblems } from "../../../src/shell/edit-problems-store";
+export { claimPageTitle } from "../../../src/shell/page-title-store";

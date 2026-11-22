@@ -283,26 +283,3 @@ export function deriveWebMenu(
   }
   return { root, chapterLevel, groups, hiddenIds, includes };
 }
-
-/**
- * How many of the chapters (their widths, in order) the bar shows before "More": as many as fit
- * in `room` with `more` kept for the button when any are left over, and never more than `limit`
- * (concept §4: more than seven chapters go under "More").
- */
-export function chaptersThatFit(
-  widths: readonly number[],
-  room: number,
-  more: number,
-  limit = 7,
-): number {
-  const total = widths.reduce((sum, width) => sum + width, 0);
-  if (widths.length <= limit && total <= room) return widths.length;
-  let used = more;
-  let shown = 0;
-  for (const width of widths) {
-    if (shown === limit || used + width > room) break;
-    used += width;
-    shown++;
-  }
-  return shown;
-}

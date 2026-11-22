@@ -500,7 +500,10 @@ export function MarkdownPreview({
    * the text and never over it. Only the result beside the visual editor asks for it.
    */
   margin?: boolean;
-  /** DG-248: the Web presentation's section menu, held at the top of the pane as it scrolls. */
+  /**
+   * DG-248: the Web presentation's section navigation, held at the top of the pane as it scrolls.
+   * DG-375: the outline rail from a 1040 px pane, the Contents bar below (`WebSectionMenu`).
+   */
   menu?: ReactNode;
   /** DG-284: whose reading place the pane keeps (`reading-anchor.ts`); absent: none is kept. */
   place?: ReadingPlace | null;
@@ -546,7 +549,14 @@ export function MarkdownPreview({
         <h2 id={id} className="sr-only">
           {MARKDOWN_WORKSPACE_LABELS.preview}
         </h2>
-        {web && header ? <div className="px-6">{header}</div> : header}
+        {/* DG-375: beside the outline rail the header starts with the text (`web-outline.css`). */}
+        {web && header ? (
+          <div data-slot="markdown-preview-header" className="px-6">
+            {header}
+          </div>
+        ) : (
+          header
+        )}
         {text.trim() ? (
           <DocumentationMarkdown
             text={text}

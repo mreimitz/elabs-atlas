@@ -395,6 +395,7 @@ import {
   runStoryPageReadingWalk,
   runStoryPageWalk,
 } from "./helpers/story-page-walk.mjs";
+import { storySceneEditStep } from "./helpers/story-scene-edit-walk.mjs";
 import {
   runSceneKindsMotionWalk,
   runSceneMotionWalk,
@@ -82833,6 +82834,9 @@ function walkSteps(origin) {
     // DG-363: the storyline page a reader sees: at most 8 controls besides thumbnails, Start,
     // the type ladder, light and dark, desktop and phone.
     admin(storyPageReadingWalk, starter),
+    // DG-364: E and Edit this slide on the reader open that slide in the slide editor; Done
+    // reads the story at the same slide again.
+    admin(storySceneEditStep({ api, check, shot, personalRootId }), starter),
     // The player's scene change: a leave and an enter layer with the authored transition.
     admin(sceneMotionWalk, starter),
     // Two scene kinds keep a drawn leave layer; Back mirrors; reduced motion plays nothing.

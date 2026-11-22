@@ -342,6 +342,26 @@ export function ManagedDocumentPage({
     takeDocumentOpenIntent(path);
   }, [path]);
   const storyEditStarted = useRef(false);
+  // DG-364: the reader and the document page are one mounted page (`app.tsx` keeps the same
+  // page across `#story/<id>` and `#m/doc/<id>`), so the reader's "Edit this slide" (E) and its
+  // studio link reach the authoring address as a route change, not a mount. An address that
+  // newly asks to edit the story arms the open-in-edit intent again, unless editing already
+  // started (the top bar's Edit story enters edit mode before it leaves the reader).
+  const editStoryAsked =
+    !storyRoute &&
+    route.kind === "doc" &&
+    route.path === path &&
+    Boolean(route.editStory);
+  const editStoryWasAsked = useRef(editStoryAsked);
+  useLayoutEffect(() => {
+    const newlyAsked = editStoryAsked && !editStoryWasAsked.current;
+    editStoryWasAsked.current = editStoryAsked;
+    if (!newlyAsked || (modeStore.get().modes[path] ?? "view") === "edit")
+      return;
+    editStoryOnOpen.current = true;
+    storyIntentApplied.current = false;
+    storyEditStarted.current = false;
+  }, [editStoryAsked, path]);
   const into =
     route.kind === "doc" && route.path === path ? route.into : undefined;
   // DG-146: the research bundle part and chapter the address names (the page's own route only).
@@ -945,7 +965,7 @@ export function ManagedDocumentPage({
       // A bare document URL is a fresh reading entry, even after this story was edited.
       modeActions.dropEdit(path);
     }
-  }, [document?.kind, subjectLoaded, openIntent, id, path]);
+  }, [document?.kind, subjectLoaded, openIntent, id, path, editStoryAsked]);
   useLayoutEffect(() => {
     if (mode !== "edit") {
       editAllowed.current = false;
@@ -1069,6 +1089,11 @@ export function ManagedDocumentPage({
       }
       return;
     }
+    // DG-364: the page's own address can lag the one it is drawn for. Each `useRoute` keeps
+    // its own copy of the hash, and `hashchange` is a discrete event, so React draws the shell's
+    // new route (this page without its story route) before the page's copy catches up. Wait for
+    // it instead of sending the person to the storyline from a story route that has just ended.
+    if (route.kind !== "doc" || route.path !== path) return;
     // An explicit authoring link may be awaiting the Public edit decision. Do not unmount
     // its dialog; Done after real editing does return to reading.
     if (route.kind === "doc" && route.editStory && !storyEditStarted.current)

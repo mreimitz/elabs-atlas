@@ -386,7 +386,7 @@ export function createExploreSession(
     }));
 
   const afterStep = (started: number, entered: boolean, played = false) => {
-    if (!state) return;
+    if (!state || disposed) return;
     rememberBeats(state.node);
     showActive();
     if (entered && !played) scenes?.show(container(state.node));

@@ -7,7 +7,7 @@
 # corporate` opens on either pack. Schema: schema/story-template.v1.json. Role names are fixed by
 # Atlas; the values are this design's.
 template: corporate
-version: 1.0.1
+version: 1.1.0
 theme: corporate
 description: The neutral slide look on the default light and dark component theme.
 canvas: { width: 1920, height: 1080 }
@@ -86,6 +86,8 @@ artwork:
   cover-tiles: { ref: design/deck-cover-tiles, anchor: right, flip: false, width: 800, clearOfFooter: true, clearOfCustomerLogo: true }
   section-bars: { ref: design/deck-section-bars, anchor: right, flip: false, width: 720, clearOfFooter: true }
   section-ring: { ref: design/deck-section-ring, anchor: right, flip: false, width: 760, clearOfFooter: true }
+  # The section bars mirrored to the left edge, for the mirrored section divider (RS-37 F3).
+  section-bars-left: { ref: design/deck-section-bars, anchor: left, flip: true, width: 720, clearOfFooter: true }
   agenda-band: { ref: design/deck-agenda-band, anchor: left, flip: false, width: 560 }
   end-arcs: { ref: design/deck-cover-arcs, anchor: right, flip: false, width: 900, clearOfFooter: true }
   end-tiles: { ref: design/deck-cover-tiles, anchor: right, flip: false, width: 800, clearOfFooter: true }
@@ -122,6 +124,20 @@ layouts:
     regions:
       title: { type: inline, required: true, max: 50, at: { x: 112, y: 400, w: 960, h: 232 } }
       kicker: { type: inline, max: 120, at: { x: 112, y: 656, w: 960, h: 140 } }
+  section-mirrored:
+    description: Section divider mirrored, the art on the left and the title with its kicker in the right half.
+    density: [light]
+    surface: light
+    surfaces: [light, dark]
+    artwork: [section-bars-left]
+    fixed:
+      ticks: false
+    main: kicker
+    # The title sits on the bottom of its box, so a one-line title stands just above the kicker
+    # and a title of up to three lines grows upwards; the kicker flows under it (RS-36 B10).
+    regions:
+      title: { type: inline, required: true, max: 70, lines: 3, valign: bottom, at: { x: 976, y: 300, w: 832, h: 320 } }
+      kicker: { type: inline, max: 120, at: { x: 976, y: 660, w: 832, h: 140 } }
   agenda:
     description: Three to six numbered agenda entries beside the agenda band.
     density: [light, medium]
@@ -149,7 +165,7 @@ layouts:
         required: true
         positionable: true
         allow: [markdown, primitives, embeds, html, box]
-        maxBoxes: 8
+        maxBoxes: 24
         at: { x: 112, y: 296, w: 1696, h: 664 }
   title-content-light:
     description: The title-content layout on the light surface.
@@ -168,9 +184,9 @@ layouts:
       title: { type: inline, required: true, max: 60, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 1696, h: 100 } }
       subtitle: { type: inline, max: 90, lines: 1, at: { x: 112, y: 196, w: 1696, h: 64 } }
       left:
-        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 8, at: { x: 112, y: 296, w: 800, h: 664 } }
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 24, at: { x: 112, y: 296, w: 800, h: 664 } }
       right:
-        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 8, at: { x: 1008, y: 296, w: 800, h: 664 } }
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 24, at: { x: 1008, y: 296, w: 800, h: 664 } }
   title-content-image:
     description: Title, subtitle and content on the left, one full-bleed image or diagram figure on the right.
     density: [light, medium]
@@ -237,7 +253,7 @@ layouts:
     regions:
       title: { type: inline, required: true, max: 60, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 1696, h: 100 } }
       canvas:
-        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 16, at: { x: 112, y: 216, w: 1696, h: 744 } }
+        { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 24, at: { x: 112, y: 216, w: 1696, h: 744 } }
 
 # The primitives Atlas's story compiler knows; tones name roles. `parents`: primitive ids,
 # @region (directly in a region) or box.

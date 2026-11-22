@@ -31,7 +31,11 @@ import {
   validateWaitingScreen,
   waitingScreenDocument,
 } from "./story-waiting.mjs";
-import { MOTION_DEFAULTS, compilePresentation } from "./story-compile.mjs";
+import {
+  MOTION_DEFAULTS,
+  compilePresentation,
+  nearestOf,
+} from "./story-compile.mjs";
 import schema from "./story-template-schema.mjs";
 import {
   createSchemaCheck,
@@ -199,7 +203,13 @@ function referenceProblems(manifest) {
   // a token the design defines (a fixed role or one it adds).
   const tokens = new Set(Object.keys(manifest.tokens));
   const token = (path, name) => {
-    if (!tokens.has(name)) fail(path, `Token ${name} is not defined.`);
+    if (tokens.has(name)) return;
+    // DG-429 (RS-37 F2): the error names the nearest defined token when one is close.
+    const nearest = typeof name === "string" ? nearestOf(name, tokens) : null;
+    fail(
+      path,
+      `Token ${name} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
+    );
   };
   for (const name of tokens)
     if (!ROLE_NAMES.has(name) && RESERVED_TOKEN.test(name))
@@ -337,6 +347,29 @@ function referenceProblems(manifest) {
       !Object.hasOwn(layout.regions, layout.main)
     )
       fail(`${at}/main`, `Region ${layout.main} is not defined.`);
+    // DG-429 (RS-37 F2): a region's ink is a token, its scale a step; a named weight is one the fonts define.
+    for (const [name, region] of Object.entries(layout.regions)) {
+      const here = pointer(`${at}/regions`, name);
+      if (region.ink !== undefined) token(`${here}/ink`, region.ink);
+      if (
+        region.scale !== undefined &&
+        !Object.hasOwn(manifest.scale, region.scale)
+      ) {
+        const nearest = nearestOf(region.scale, Object.keys(manifest.scale));
+        fail(
+          `${here}/scale`,
+          `Scale step ${region.scale} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
+        );
+      }
+      if (
+        typeof region.weight === "string" &&
+        manifest.fonts.weights[region.weight] === undefined
+      )
+        fail(
+          `${here}/weight`,
+          `Weight ${region.weight} is not in fonts.weights.`,
+        );
+    }
   }
   for (const [id, primitive] of Object.entries(manifest.primitives)) {
     const at = pointer("/primitives", id);

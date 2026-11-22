@@ -47,6 +47,8 @@ import {
   logoRegionFit,
   logoFor,
   regionStep,
+  regionTypeCss,
+  regionWeight,
   surfaceRoles,
 } from "./story-look.mjs";
 import { templateVocabulary } from "./story-template.mjs";
@@ -1019,6 +1021,20 @@ export function rendererCss(manifest) {
     '.pr-slide > [data-region="title"], .pr-slide > [data-region="subtitle"]',
     "justify-content: flex-start;",
   );
+  // DG-429 (RS-37 F2): a region's own weight, ink and alignment from the design. The weight
+  // reaches the heading the compiler makes inside a title or subtitle, which otherwise keeps the
+  // browser's bold.
+  for (const [id, layout] of Object.entries(manifest.layouts ?? {})) {
+    if (!NAME.test(id)) continue;
+    for (const [name, def] of Object.entries(layout.regions ?? {})) {
+      const own = NAME.test(name) ? regionTypeCss(manifest, def) : "";
+      if (!own) continue;
+      const at = `.pr-slide[data-layout="${id}"] > [data-region="${name}"]`;
+      rule(at, own);
+      if (regionWeight(manifest, def) !== null)
+        rule(`${at} > :is(h1, h2, h3)`, "font-weight: inherit;");
+    }
+  }
 
   // DG-421 (RS-36 B8): a Markdown table, ruled in the design's roles; an authored HTML table
   // (no data-table) keeps its own classes.

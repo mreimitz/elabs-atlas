@@ -315,7 +315,7 @@ function editDistance(a, b) {
 }
 
 /** The candidate nearest to `value` within a third of its length, or null. */
-function nearestOf(value, candidates) {
+export function nearestOf(value, candidates) {
   let best = null;
   let distance = Math.max(2, Math.ceil(value.length / 3)) + 1;
   for (const candidate of candidates) {

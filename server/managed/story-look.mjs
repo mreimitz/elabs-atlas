@@ -31,8 +31,10 @@ export const REGION_SCALE = Object.freeze({
   contact: "body",
 });
 
-/** The type-scale step a layout's region takes (see `REGION_SCALE`). */
+/** The type-scale step a layout's region takes: its own `scale` (DG-429), else `REGION_SCALE`. */
 export function regionStep(name, def, layout, scale = {}) {
+  if (typeof def.scale === "string" && Object.hasOwn(scale, def.scale))
+    return def.scale;
   return name === "title" &&
     (layout?.artwork ?? []).length &&
     def.at.h >= 2 * TITLE_LEADING * (scale.display ?? Infinity)
@@ -256,6 +258,40 @@ function partLook(css, name) {
  */
 const HEADING_WEIGHT = 700;
 
+/**
+ * DG-429 (RS-37 F2): the weight a region's `weight` key names, as a number, or null when the region
+ * sets none (or names a weight the fonts lack).
+ */
+export function regionWeight(manifest, def) {
+  const weight = def?.weight;
+  if (Number.isInteger(weight)) return weight;
+  const named = manifest.fonts?.weights?.[weight];
+  return typeof weight === "string" && Number.isInteger(named) ? named : null;
+}
+
+const ALIGN = { start: "left", center: "center", end: "right" };
+const VALIGN = { top: "flex-start", middle: "center", bottom: "flex-end" };
+
+/**
+ * DG-429 (RS-37 F2): the CSS declarations of a region's `weight`, `ink`, `align` and `valign`
+ * keys, or "" for a region that sets none of them.
+ */
+export function regionTypeCss(manifest, def) {
+  const weight = regionWeight(manifest, def);
+  const ink =
+    typeof def?.ink === "string" && /^[a-z][a-z0-9-]*$/.test(def.ink)
+      ? def.ink
+      : null;
+  return [
+    weight === null ? "" : `font-weight: ${weight};`,
+    ink ? `color: var(--pr-${ink});` : "",
+    ALIGN[def?.align] ? `text-align: ${ALIGN[def.align]};` : "",
+    VALIGN[def?.valign] ? `justify-content: ${VALIGN[def.valign]};` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** A part's `var(--pr-r-title)`: the surface's own title role, whichever surface it is on. */
 const SURFACE_TITLE = "r-title";
 
@@ -284,17 +320,21 @@ export function regionLook(manifest, layoutId, name, def) {
       ? TITLE_LEADING
       : (part.leading ??
         (def.type === "inline" ? LEADING.inline : LEADING.slide)),
-    weight: heading
-      ? HEADING_WEIGHT
-      : (part.weight ?? manifest.fonts?.weights?.regular ?? 400),
+    weight:
+      regionWeight(manifest, def) ??
+      (heading
+        ? HEADING_WEIGHT
+        : (part.weight ?? manifest.fonts?.weights?.regular ?? 400)),
     colour:
-      name === "title"
-        ? roles.title
-        : name === "subtitle"
-          ? roles.subtitle
-          : part.colour === SURFACE_TITLE
-            ? roles.title
-            : (part.colour ?? roles.ink),
+      typeof def.ink === "string"
+        ? def.ink
+        : name === "title"
+          ? roles.title
+          : name === "subtitle"
+            ? roles.subtitle
+            : part.colour === SURFACE_TITLE
+              ? roles.title
+              : (part.colour ?? roles.ink),
     ...(def.type === "list"
       ? { list: "decimal", listRule: listRule(manifest) }
       : def.type === "blocks"

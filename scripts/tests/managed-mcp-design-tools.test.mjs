@@ -286,7 +286,7 @@ test("the four design tools are admin-group tools with their weights, limits and
     DESIGN_TOOL_KINDS["story-template"].maxLength,
     MAX_TEMPLATE_LENGTH,
   );
-  assert.equal(MCP_CONTRACT_VERSION, "3.13.0");
+  assert.equal(MCP_CONTRACT_VERSION, "3.14.0");
 });
 
 test("without the administration or copy adapter there are no design tools", () => {

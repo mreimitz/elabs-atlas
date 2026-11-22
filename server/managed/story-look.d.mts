@@ -8,7 +8,7 @@ export const LEADING: Readonly<{
 export const REGION_SCALE: Readonly<Record<string, string>>;
 export function regionStep(
   name: string,
-  def: { at: { h: number } },
+  def: { at: { h: number }; scale?: string },
   layout: { artwork?: readonly string[] } | null | undefined,
   scale?: Readonly<Record<string, number>>,
 ): string | undefined;
@@ -51,8 +51,18 @@ export function regionLook(
   manifest: Record<string, unknown>,
   layoutId: string,
   name: string,
-  def: { type?: unknown; at: { h: number } },
+  def: { type?: unknown; weight?: unknown; ink?: unknown; at: { h: number } },
 ): StoryTypeLook;
+export function regionWeight(
+  manifest: Record<string, unknown>,
+  def: { weight?: unknown } | undefined,
+): number | null;
+export function regionTypeCss(
+  manifest: Record<string, unknown>,
+  def:
+    | { weight?: unknown; ink?: unknown; align?: unknown; valign?: unknown }
+    | undefined,
+): string;
 export function fixedLook(
   manifest: Record<string, unknown>,
   def: { text?: unknown },

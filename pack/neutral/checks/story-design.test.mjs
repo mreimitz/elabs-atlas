@@ -105,6 +105,7 @@ test("the neutral story design parses whole, named corporate, with no logo", () 
     "image",
     "quote",
     "section",
+    "section-mirrored",
     "title-2-content",
     "title-content",
     "title-content-image",

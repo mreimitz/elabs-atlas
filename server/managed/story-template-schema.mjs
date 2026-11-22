@@ -755,6 +755,33 @@ export default {
         },
         maxBoxes: { type: "integer", minimum: 0, maximum: 64 },
         at: { $ref: "#/$defs/box" },
+        weight: {
+          description:
+            "DG-429 (RS-37 F2): the region's font weight, a name of `fonts.weights` or a number from 100 to 900. It reaches the heading the compiler makes inside a title or subtitle. Without it the region keeps the engine's weight.",
+          anyOf: [
+            { enum: ["light", "regular", "medium", "bold"] },
+            { $ref: "#/$defs/weight" },
+          ],
+        },
+        ink: {
+          description:
+            "DG-429 (RS-37 F2): a token the region's text takes over the surface's role.",
+          $ref: "#/$defs/name",
+        },
+        scale: {
+          description:
+            "DG-429 (RS-37 F2): the region's type-scale step, over the engine's step for its name.",
+          $ref: "#/$defs/name",
+        },
+        align: {
+          description: "DG-429 (RS-37 F2): horizontal text alignment.",
+          enum: ["start", "center", "end"],
+        },
+        valign: {
+          description:
+            "DG-429 (RS-37 F2): where the content sits in the region's box.",
+          enum: ["top", "middle", "bottom"],
+        },
       },
     },
     primitive: {

@@ -4,8 +4,9 @@ A Story design (`story-template`, schema `schema/story-template.v1.json`) issues
 slide's free HTML may use. `story_contract` lists them (`sections: ["classes"]`) and
 `story_validate` refuses any other class, an inline style, a literal colour and inline SVG. This
 page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
-with DG-419, and the type scale on a wrapper and Markdown tables fixed with DG-421. Every design
-written before keeps its classes, its stylesheet and its diagnostics.
+with DG-419, the type scale on a wrapper and Markdown tables fixed with DG-421, and the region
+type keys of RS-37 (DG-429). Every design written before keeps its classes, its stylesheet and its
+diagnostics.
 
 ## Colour tokens
 
@@ -18,7 +19,8 @@ added name matches `^[a-z][a-z0-9-]*$`; its value is a hex colour like the roles
 Every token becomes the custom property `--pr-<name>`. A token may be named wherever the
 vocabulary names a colour: `vocabulary.ink`, the keys and implied inks of `vocabulary.fills`,
 `vocabulary.outlines`, the surface colours, and both sides of a contrast pair. A name the design
-does not define is an error at its path (`Token <name> is not defined.`). The stage surround and
+does not define is an error at its path (`Token <name> is not defined.`, followed by
+`Did you mean <token>?` when a defined token is close). The stage surround and
 the title key phrase keep the fourteen roles.
 
 ## Outlines
@@ -108,3 +110,22 @@ first blank line or line without a pipe. Cells take inline Markdown and the desi
 HTML; `\|` writes a pipe in a cell. The table spans its region and is ruled in the design's
 roles: header text in the surface's title colour above an `accent` rule, rows divided by `muted`
 hairlines. An HTML `<table>` written in free HTML keeps only its own classes.
+
+## Region weight, ink, size and alignment
+
+A layout's region (`layouts.<id>.regions.<name>`) may set five optional keys. A region without
+them renders exactly as before.
+
+| Key      | Values                                                                         | Effect                                                                                                                                                                     |
+| -------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `weight` | `light`, `regular`, `medium`, `bold` (a name of `fonts.weights`) or 100 to 900 | the region's font weight, which also reaches the heading the compiler makes inside it (a title is an `h1`, a subtitle an `h2`, and both otherwise keep the browser's bold) |
+| `ink`    | a token                                                                        | the region's text colour, over the surface's role                                                                                                                          |
+| `scale`  | a step of the design's `scale`                                                 | the region's text size, over the engine's step for the region's name (a kicker is `lead`, a date `small`)                                                                  |
+| `align`  | `start`, `center`, `end`                                                       | horizontal text alignment                                                                                                                                                  |
+| `valign` | `top`, `middle`, `bottom`                                                      | where the text sits in the region's box (an inline or list region; a positionable content region places its boxes itself)                                                  |
+
+A weight name the design's `fonts.weights` does not define, and a token or scale step it does not
+define, are errors at the key's path. The Design area's slide preview reads the same keys. On a layout whose
+kicker flows under its title (same left edge and width), `valign: bottom` on the title keeps a
+one-line title just above the kicker and lets a longer one grow upwards; the neutral design's
+`section-mirrored` layout uses it.

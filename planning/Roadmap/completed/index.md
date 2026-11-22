@@ -173,6 +173,7 @@
 * [Crosscut bar spans all content beside a support zone](DG-266-crosscut-bar-beside-support/) - Browse crosscut bar spans all content beside a support zone.
 * [History paging survives unrelated tenant changes](DG-267-history-paging-per-document-epoch/) - Browse history paging survives unrelated tenant changes.
 * [Document chart comments name their chart](DG-268-document-chart-comment-identity/) - Browse document chart comments name their chart.
+* [Lockout warning for documents and images that embed a part](DG-269-lockout-document-embeds/) - Browse lockout warning for documents and images that embed a part.
 * [Composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, Open component](DG-27-composite-rendering/) - Browse composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, open component.
 * [Operator export overall time limit](DG-270-operator-export-time-limit/) - Browse operator export overall time limit.
 * [Document comment marks in every view](DG-271-document-comment-marks-every-view/) - Browse document comment marks in every view.

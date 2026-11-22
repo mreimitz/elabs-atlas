@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T06:10:43Z"
+timestamp: "2026-11-22T16:57:47Z"
 status: "current"
 ---
 
@@ -1444,6 +1444,21 @@ Completed 2026-11-22. Roadmap item: [DG-268](/Roadmap/completed/DG-268-document-
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-269 — Lockout warning for documents and images that embed a part
+
+Completed 2026-11-22. Roadmap item: [DG-269](/Roadmap/completed/DG-269-lockout-document-embeds/item.md).
+
+**Shipped:** The lockout warning of a move or a narrower folder access list also counts Markdown documents that embed a moved diagram, component or story (::diagram, ::story, ::element) or show a moved Image asset (ws/ images), and Image assets as moved parts; readers of such a document are warned about before they lose it. Proven on cab9dda7: managed-move-lockout 10/10; with documents dropped from the use query, the two document subtests fail.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/move-lockout.mjs`
+- `scripts/integration/managed-move-lockout.test.mjs`
 
 ### DG-270 — Operator export overall time limit
 

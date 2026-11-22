@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Warn before a move locks people out of diagrams"
 description: "When someone moves a component (or a folder holding components) into a folder that fewer people can read, the move step tells them, before they confirm, that people who use it in their diagrams will lose access to those diagrams. The warning must never reveal a private diagram, its title or its owner to a mover who cannot read it."
 tags: ["roadmap", "DG-132"]
-timestamp: "2026-10-27T11:56:25Z"
+timestamp: "2026-11-22T16:57:47Z"
 status: "done"
 ---
 
@@ -28,7 +28,7 @@ Reading a diagram needs read access to every component it uses (managed platform
 Asked through the supervisor after the first build.
 
 4. **Groups: warn when unsure.** The server stores no group memberships, so when a reader's access to a part may rest on a group that the change drops or does not grant, it counts as a lockout (fail closed). Extra warnings are acceptable; missed ones are not. A group that read the part's folder before and does not read it after warns for every reader of the diagram the new folder does not name.
-5. **Documents and images that embed the part: not now.** Only diagram and component sources and `diagram`-kind reference edges count. Markdown documents that use a diagram, and image targets, are left to [DG-269](/Roadmap/DG-269-lockout-document-embeds/item.md).
+5. **Documents and images that embed the part: not now.** Only diagram and component sources and `diagram`-kind reference edges count. Markdown documents that use a diagram, and image targets, are left to [DG-269](/Roadmap/completed/DG-269-lockout-document-embeds/item.md).
 
 ## Findings
 

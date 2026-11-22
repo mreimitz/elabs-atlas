@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T16:56:28Z"
+timestamp: "2026-11-22T16:57:47Z"
 status: "active"
 ---
 
@@ -45,7 +45,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
 * [DG-154-explorer-sort-group-dates-multiselect](DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `planned`
-* [DG-156-approved-copy-reference-switch](DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `planned`
+* [DG-156-approved-copy-reference-switch](DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
@@ -57,7 +57,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
 * [DG-239-illustration-motion-playback](DG-239-illustration-motion-playback/item.md) — Illustration reveal and step playback · `planned`
 * [DG-241-crosscut-bar-follow-ups](DG-241-crosscut-bar-follow-ups/item.md) — Cross-cutting bar follow-ups · `planned`
-* [DG-269-lockout-document-embeds](DG-269-lockout-document-embeds/item.md) — Lockout warning for documents and images that embed a part · `planned`
 * [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
 * [DG-288-story-resolver-and-session-manifest](DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `active`
 * [DG-289-story-navigation-and-scene-adapters](DG-289-story-navigation-and-scene-adapters/item.md) — Story navigation controller and the scene adapter contract · `active`
@@ -133,10 +132,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-410-document-figures-walk-the](DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `planned`
-* [DG-411-story-page-v2-routes-scenes](DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `planned`
+* [DG-411-story-page-v2-routes-scenes](DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `active`
 * [DG-412-story-player-v2-pad-navigation](DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
-* [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `planned`
+* [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-415-diagram-theme-fills-outlines](DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `planned`
 * [DG-416-dark-canvas-presentation-density](DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `planned`
 * [DG-417-marketecture-arrows-label-cells-legend](DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `planned`
@@ -328,6 +327,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-266-crosscut-bar-beside-support](completed/DG-266-crosscut-bar-beside-support/item.md) — Crosscut bar spans all content beside a support zone · `done`
 * [DG-267-history-paging-per-document-epoch](completed/DG-267-history-paging-per-document-epoch/item.md) — History paging survives unrelated tenant changes · `done`
 * [DG-268-document-chart-comment-identity](completed/DG-268-document-chart-comment-identity/item.md) — Document chart comments name their chart · `done`
+* [DG-269-lockout-document-embeds](completed/DG-269-lockout-document-embeds/item.md) — Lockout warning for documents and images that embed a part · `done`
 * [DG-27-composite-rendering](completed/DG-27-composite-rendering/item.md) — Composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, Open component · `done`
 * [DG-270-operator-export-time-limit](completed/DG-270-operator-export-time-limit/item.md) — Operator export overall time limit · `done`
 * [DG-271-document-comment-marks-every-view](completed/DG-271-document-comment-marks-every-view/item.md) — Document comment marks in every view · `done`

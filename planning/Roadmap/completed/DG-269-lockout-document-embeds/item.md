@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Lockout warning for documents and images that embed a part"
 description: "The lockout warning of a move or a narrower folder access list also counts Markdown documents that embed a diagram or component, and image targets, so their readers are not locked out without a warning."
 tags: ["roadmap", "DG-269"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2026-11-22T16:57:47Z"
+status: "done"
 mcp: "n/a: warning on existing folder moves, no new capability"
 ---
 
@@ -20,8 +20,8 @@ DG-132 checks only diagrams and components that pin a moved part. A document tha
 
 ## Milestones
 
-- [ ] Server: count document embeds and image targets in the lockout decision, with negative-security tests
-- [ ] Proof: a DB case where a document's reader loses an embedded part warns, with fail-without-fix proof
+- [x] Server: count document embeds and image targets in the lockout decision, with negative-security tests
+- [x] Proof: a DB case where a document's reader loses an embedded part warns, with fail-without-fix proof
 
 ## Linked research
 

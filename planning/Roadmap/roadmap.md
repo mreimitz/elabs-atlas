@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T11:47:26Z"
+timestamp: "2026-11-22T16:56:28Z"
 status: "active"
 ---
 
@@ -137,7 +137,14 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-412-story-player-v2-pad-navigation](DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `planned`
+* [DG-415-diagram-theme-fills-outlines](DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `planned`
+* [DG-416-dark-canvas-presentation-density](DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `planned`
+* [DG-417-marketecture-arrows-label-cells-legend](DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `planned`
+* [DG-418-story-design-tokens-outlines-arrows-icons](DG-418-story-design-tokens-outlines-arrows-icons/item.md) — Story design tokens, outlines, arrows, icons and contrast conditions · `planned`
+* [DG-419-story-ink-and-render-fixes](DG-419-story-ink-and-render-fixes/item.md) — Story ink-on-fill and render-unavailable fixes · `planned`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
+* [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `planned`
+* [DG-421-story-slide-rendering-fixes](DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -471,6 +478,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-33-document-reader](../Research/RS-33-document-reader/topic.md) — Document reader: reading frame, outline rail, living figures and archetypes · `active`
 * [RS-34-user-feedback-solutions](../Research/RS-34-user-feedback-solutions/topic.md) — User feedback of 20 November: solutions · `active`
 * [RS-35-open-source-distribution](../Research/RS-35-open-source-distribution/topic.md) — Open-source distribution: releases, editions, identity and deployment · `active`
+* [RS-36-deck-fidelity-base-features](../Research/RS-36-deck-fidelity-base-features/topic.md) — Deck fidelity: brand fills, dark canvas and story design extensions · `active`
 
 ## Documentation
 

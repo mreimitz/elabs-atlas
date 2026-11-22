@@ -56,6 +56,12 @@ The owner explicitly postponed these seven items on 2026-10-02, and on 2026-10-0
 | [DG-257](../completed/DG-257-product-page/item.md) | Product page: default cards with Set default and Create, People with picker and Make co-owner, Attributes with YAML parity, Assets, Sub-products; `product_set_default`, `product_people_set` (order 2 of 4, after DG-256, DG-204) |
 | [DG-258](../completed/DG-258-product-catalog-binding/item.md) | Product catalog binding: `catalog:` projects the default icon into the bound Public entry through the DG-129 write path; `::product` directive for documents and presentations; Used in tab from the reference index (order 3 of 4, after DG-256) |
 | [DG-259](../completed/DG-259-product-seeding/item.md) | Create product from catalog entry and the organization starter products (Analytics Cloud with Answers Assistant, Analytics, Automation Service; Data Integration Cloud) (order 4 of 4, after DG-258) |
+| [DG-415](../DG-415-diagram-theme-fills-outlines/item.md) | Diagram theme fills and outlines: `fill` from theme roles with automatic ink, `outline: solid/dashed`, marketecture and architecture (RS-36, allocated 2026-11-22, order 1 of 6) |
+| [DG-416](../DG-416-dark-canvas-presentation-density/item.md) | Dark diagram canvas (`style.canvas: dark`) in every host and marketecture `density: presentation` (order 2 of 6, after DG-415) |
+| [DG-417](../DG-417-marketecture-arrows-label-cells-legend/item.md) | Marketecture two-way arrows, layer label cells (`titlePlacement: cell`) and legend (order 3 of 6, after DG-415) |
+| [DG-418](../DG-418-story-design-tokens-outlines-arrows-icons/item.md) | Story design custom tokens, outline classes, arrow utilities, icons in free HTML, size-qualified contrast (order 4 of 6, parallel track) |
+| [DG-419](../DG-419-story-ink-and-render-fixes/item.md) | Story fixes: written ink beats a fill's implied ink; `story_render` render-unavailable on hosted (order 5 of 6, parallel track) |
+| [DG-420](../DG-420-admin-mcp-designs-themes/item.md) | Admin MCP read and write of story designs and themes (owner decision 2026-11-22; order 6 of 6, parallel track) |
 
 DG-66 is the formal employee enablement/adoption program. Ordinary V1 workflow verification with approved employee test accounts and operator handover remains in DG-83; the first launch does not wait for cohort recruitment, training videos, office hours, or adoption metrics.
 

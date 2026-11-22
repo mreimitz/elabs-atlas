@@ -60,6 +60,7 @@ import {
   resolveMediaFolderId,
 } from "./explorer-media";
 import { useMediaDocument } from "./media-actions";
+import { blocksCrumbs } from "./explorer-blocks";
 import { useDocumentMedia } from "../managed/media-store";
 import { EXPLORER_LABELS, SORT_KEY_LABELS } from "./explorer-labels";
 import type { NewItem } from "./explorer-new-items";
@@ -337,12 +338,15 @@ export function ExplorerToolbar({
   const layout = useExplorer((s) => s.layout);
   const detailHidden = useExplorer((s) => s.detailHidden);
   const media = useExplorer((s) => s.media);
-  const mediaDocument = useMediaDocument(media?.documentId ?? null);
+  const blocks = useExplorer((s) => s.blocks);
+  const mediaDocument = useMediaDocument(
+    media?.documentId ?? blocks?.documentId ?? null,
+  );
   const mediaListing = useDocumentMedia(media?.documentId ?? "").listing;
   const path = explorerBreadcrumb(folder, known);
   const sharedShown = useExplorer((s) => s.shared !== null);
   const libraryListing = useBrowserListing(
-    media || sharedShown ? null : folder,
+    media || blocks || sharedShown ? null : folder,
     known,
   );
   const { catalogTrail } = libraryListing;
@@ -351,16 +355,18 @@ export function ExplorerToolbar({
   const sharedLocation = useExplorer((s) => s.shared);
   const sharedListing = useSharedBrowserListing(sharedLocation);
   const place = useExplorer((s) => explorerPlace(s, folder.id));
-  const listed = media
-    ? null
-    : sharedLocation
-      ? sharedListing.items
-      : libraryListing.items;
+  const listed =
+    media || blocks
+      ? null
+      : sharedLocation
+        ? sharedListing.items
+        : libraryListing.items;
   const listedTags = useMemo(
     () => distinctTags((listed ?? []).map(itemTags)),
     [listed],
   );
-  const columnsShown = layout === "columns" && !media && !sharedLocation;
+  const columnsShown =
+    layout === "columns" && !media && !blocks && !sharedLocation;
   const tagMenu =
     listed && !(columnsShown && !phone) ? (
       <TagFilterMenu place={place} tags={listedTags} />
@@ -369,6 +375,16 @@ export function ExplorerToolbar({
   const documentFolder = mediaDocument
     ? known.find((f) => f.id === mediaDocument.folderId)
     : undefined;
+  // DG-165: a document's Blocks: library folders, the document, Blocks.
+  const blocksPath = blocks
+    ? blocksCrumbs({
+        libraryPath: documentFolder
+          ? explorerBreadcrumb(documentFolder, known)
+          : [],
+        documentId: blocks.documentId,
+        documentTitle: mediaDocument?.title ?? "",
+      }).filter((crumb) => crumb.kind !== "document" || crumb.name !== "")
+    : null;
   const mediaPath = media
     ? mediaCrumbs({
         libraryPath: documentFolder
@@ -397,6 +413,7 @@ export function ExplorerToolbar({
     >
       <BreadcrumbList className="flex-nowrap">
         {(
+          blocksPath ??
           mediaPath ??
           sharedPath ??
           path.map((step, index) => ({
@@ -425,6 +442,8 @@ export function ExplorerToolbar({
             else if (crumb.kind === "document" && mediaDocument) {
               explorerActions.setFolder(mediaDocument.folderId);
               explorerActions.select(mediaDocument.id);
+            } else if (crumb.kind === "blocks") {
+              // The Blocks location is already shown: the crumb is its current page.
             } else if (crumb.kind === "media")
               explorerActions.setMediaFolder(null);
             else if (crumb.kind === "media-folder")

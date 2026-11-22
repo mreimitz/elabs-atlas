@@ -30,6 +30,8 @@ export type NewItemId =
   /** DG-157: a Media folder and the upload dialog (`media-actions.tsx`). */
   | "new-media-folder"
   | "upload-pictures"
+  /** DG-165: a block of a document's Blocks (`explorer-blocks-actions.tsx`). */
+  | "new-block"
   /** Owner 2026-10-28: a catalog folder's own (`catalog-new-items.tsx`). */
   | CatalogNewItemId;
 

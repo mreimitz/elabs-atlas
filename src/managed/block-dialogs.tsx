@@ -4,16 +4,30 @@
  * kind, starting from the kind's starter definition), Rename and Delete. The server decides
  * every write; a refusal stays in the dialog (a taken title, a full Blocks, and on Delete the
  * 409 `block-in-use` sentence while the document's saved text still shows the block).
+ *
+ * DG-165 part 6: New block offers a diagram view too. It has no starter: the person chooses its
+ * diagram or component with the reference picker (only documents they can read are listed), and
+ * may name a lens and one of that diagram's story steps; its definition is written from them.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AlertDescription,
+  Button,
   Dialog,
   Label,
   RadioGroup,
   RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Text,
 } from "@elabs-ai/components-ui";
+import { createFragmentSource, type FragmentItem } from "./authoring/fragments";
+import { diagramViewDefinition } from "./block-form-model";
+import { ReferencePickerDialog } from "./reference-picker/reference-picker-dialog";
 import { DialogShell } from "../shell/dialog-shell";
 import { managedErrorMessage } from "./client";
 import { NameDialog } from "./name-dialog";
@@ -21,9 +35,9 @@ import { blocksActions } from "./blocks-store";
 import type { BlockSaved, BlockSummary } from "./document-blocks";
 import {
   BLOCK_KIND_LABELS,
-  CREATABLE_BLOCK_KINDS,
+  NEW_BLOCK_KINDS,
   starterDefinition,
-  type CreatableBlockKind,
+  type NewBlockKind,
 } from "./block-page-model";
 import { forgetDocumentBlock } from "./figures/document-block";
 import { managedClient } from "./store";
@@ -47,7 +61,24 @@ export const BLOCK_DIALOG_LABELS = {
   delete: "Delete block",
   deleting: "Deleting…",
   cancel: "Cancel",
+  diagramLabel: "Diagram",
+  chooseDiagram: "Choose…",
+  changeDiagram: "Change…",
+  noDiagram: "No diagram chosen yet.",
+  chooseTitle: "Choose a diagram or component",
+  diagramRequired: "Choose the diagram or component this view shows.",
+  lensLabel: "Lens",
+  lensDefault: "Default",
+  lensTechnical: "Technical",
+  lensVisual: "Visual",
+  stepLabel: "Story step",
+  stepNone: "None (the whole diagram)",
 } as const;
+
+/** The refusal New block shows when a diagram view has no diagram yet. */
+class DiagramMissing extends Error {}
+
+const NO_CHOICE = "__none";
 
 const TITLE_MAX = 200;
 
@@ -62,57 +93,220 @@ export function NewBlockDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (block: BlockSaved) => void;
-  initialKind?: CreatableBlockKind;
+  initialKind?: NewBlockKind;
 }) {
-  const [kind, setKind] = useState<CreatableBlockKind>(initialKind);
+  const [kind, setKind] = useState<NewBlockKind>(initialKind);
+  const [diagram, setDiagram] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [lens, setLens] = useState<"technical" | "visual" | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const steps = useDiagramSteps(kind === "diagram-view" ? diagram?.id : null);
   useEffect(() => {
-    if (open) setKind(initialKind);
+    if (!open) return;
+    setKind(initialKind);
+    setDiagram(null);
+    setLens(null);
+    setStep(null);
   }, [open, initialKind]);
   return (
-    <NameDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={BLOCK_DIALOG_LABELS.newTitle}
-      description={BLOCK_DIALOG_LABELS.newDescription}
-      label={BLOCK_DIALOG_LABELS.titleLabel}
-      submitLabel={BLOCK_DIALOG_LABELS.create}
-      workingLabel={BLOCK_DIALOG_LABELS.creating}
-      maxLength={TITLE_MAX}
-      onSubmit={async (title) => {
-        const { value } = await blocksActions.write(documentId, () =>
-          managedClient().createBlock(documentId, {
-            kind,
-            title,
-            definition: starterDefinition(kind),
-          }),
-        );
-        onCreated(value);
-      }}
-    >
-      <div className="flex flex-col gap-2" data-slot="new-block-kind">
-        <Label id="new-block-kind">{BLOCK_DIALOG_LABELS.kindLabel}</Label>
-        <RadioGroup
-          aria-labelledby="new-block-kind"
-          value={kind}
-          onValueChange={(next) => setKind(next as CreatableBlockKind)}
-          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-        >
-          {CREATABLE_BLOCK_KINDS.map((option) => (
-            <div key={option} className="flex items-center gap-2">
-              <RadioGroupItem
-                value={option}
-                id={`new-block-kind-${option}`}
-                data-block-kind-option={option}
-              />
-              <Label htmlFor={`new-block-kind-${option}`}>
-                {BLOCK_KIND_LABELS[option]}
+    <>
+      <NameDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={BLOCK_DIALOG_LABELS.newTitle}
+        description={BLOCK_DIALOG_LABELS.newDescription}
+        label={BLOCK_DIALOG_LABELS.titleLabel}
+        submitLabel={BLOCK_DIALOG_LABELS.create}
+        workingLabel={BLOCK_DIALOG_LABELS.creating}
+        maxLength={TITLE_MAX}
+        errorMessage={(error) =>
+          error instanceof DiagramMissing
+            ? BLOCK_DIALOG_LABELS.diagramRequired
+            : managedErrorMessage(error)
+        }
+        onSubmit={async (title) => {
+          let definition: string;
+          if (kind === "diagram-view") {
+            if (!diagram) throw new DiagramMissing();
+            definition = diagramViewDefinition({
+              documentId: diagram.id,
+              ...(lens ? { lens } : {}),
+              ...(step ? { step } : {}),
+            });
+          } else definition = starterDefinition(kind);
+          const { value } = await blocksActions.write(documentId, () =>
+            managedClient().createBlock(documentId, {
+              kind,
+              title,
+              definition,
+            }),
+          );
+          onCreated(value);
+        }}
+      >
+        <div className="flex flex-col gap-2" data-slot="new-block-kind">
+          <Label id="new-block-kind">{BLOCK_DIALOG_LABELS.kindLabel}</Label>
+          <RadioGroup
+            aria-labelledby="new-block-kind"
+            value={kind}
+            onValueChange={(next) => setKind(next as NewBlockKind)}
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {NEW_BLOCK_KINDS.map((option) => (
+              <div key={option} className="flex items-center gap-2">
+                <RadioGroupItem
+                  value={option}
+                  id={`new-block-kind-${option}`}
+                  data-block-kind-option={option}
+                />
+                <Label htmlFor={`new-block-kind-${option}`}>
+                  {BLOCK_KIND_LABELS[option]}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        </div>
+        {kind === "diagram-view" ? (
+          <div
+            className="flex flex-col gap-4"
+            data-slot="new-block-diagram-view"
+          >
+            <div className="flex flex-col gap-2">
+              <Label id="new-block-diagram">
+                {BLOCK_DIALOG_LABELS.diagramLabel}
               </Label>
+              <div className="flex min-w-0 items-center gap-2">
+                <Text
+                  aria-labelledby="new-block-diagram"
+                  className={
+                    diagram ? "min-w-0 break-words" : "text-muted-foreground"
+                  }
+                  data-slot="new-block-diagram"
+                  data-document-id={diagram?.id ?? ""}
+                >
+                  {diagram ? diagram.title : BLOCK_DIALOG_LABELS.noDiagram}
+                </Text>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setPicking(true)}
+                  data-slot="new-block-choose-diagram"
+                  aria-describedby="new-block-diagram"
+                >
+                  {diagram
+                    ? BLOCK_DIALOG_LABELS.changeDiagram
+                    : BLOCK_DIALOG_LABELS.chooseDiagram}
+                </Button>
+              </div>
             </div>
-          ))}
-        </RadioGroup>
-      </div>
-    </NameDialog>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="new-block-lens">
+                  {BLOCK_DIALOG_LABELS.lensLabel}
+                </Label>
+                <Select
+                  value={lens ?? NO_CHOICE}
+                  onValueChange={(next) =>
+                    setLens(
+                      next === NO_CHOICE
+                        ? null
+                        : (next as "technical" | "visual"),
+                    )
+                  }
+                >
+                  <SelectTrigger id="new-block-lens" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_CHOICE}>
+                      {BLOCK_DIALOG_LABELS.lensDefault}
+                    </SelectItem>
+                    <SelectItem value="technical">
+                      {BLOCK_DIALOG_LABELS.lensTechnical}
+                    </SelectItem>
+                    <SelectItem value="visual">
+                      {BLOCK_DIALOG_LABELS.lensVisual}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="new-block-step">
+                  {BLOCK_DIALOG_LABELS.stepLabel}
+                </Label>
+                <Select
+                  value={step ?? NO_CHOICE}
+                  disabled={steps.length === 0}
+                  onValueChange={(next) =>
+                    setStep(next === NO_CHOICE ? null : next)
+                  }
+                >
+                  <SelectTrigger
+                    id="new-block-step"
+                    className="w-full"
+                    data-slot="new-block-step"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_CHOICE}>
+                      {BLOCK_DIALOG_LABELS.stepNone}
+                    </SelectItem>
+                    {steps.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.title
+                          ? `${item.title} (${item.value})`
+                          : item.value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </NameDialog>
+      {/* The picker is the dialog's sibling, so its own form never submits New block's. */}
+      <ReferencePickerDialog
+        open={open && picking}
+        selfId={documentId}
+        onClose={() => setPicking(false)}
+        choose={{
+          kinds: ["diagram", "component"],
+          title: BLOCK_DIALOG_LABELS.chooseTitle,
+          onChoose: (pick) => {
+            setPicking(false);
+            if (pick.source !== "ws") return;
+            setDiagram({ id: pick.documentId, title: pick.title });
+            setStep(null);
+          },
+        }}
+      />
+    </>
   );
+}
+
+/** The chosen diagram's story steps (none while no diagram is chosen, or it has none). */
+function useDiagramSteps(
+  documentId: string | null | undefined,
+): FragmentItem[] {
+  const source = useMemo(() => createFragmentSource(managedClient()), []);
+  const [found, setFound] = useState<{
+    id: string;
+    steps: FragmentItem[];
+  } | null>(null);
+  useEffect(() => {
+    if (!documentId) return;
+    const request = new AbortController();
+    void source.items(documentId, "step", request.signal).then((steps) => {
+      if (!request.signal.aborted) setFound({ id: documentId, steps });
+    });
+    return () => request.abort();
+  }, [documentId, source]);
+  return documentId && found?.id === documentId ? found.steps : [];
 }
 
 /** The block's current ETag: the listing's for a writer, else read again. */

@@ -34612,6 +34612,340 @@ const BLOCK_STALE =
   "Someone changed this block since you opened it. Reload to see their version; your text stays here until you do.";
 
 /**
+ * Step 21r3 (DG-165 part 7): a Markdown document's Blocks in the explorer, beside its Media.
+ * `admin` writes a folder under Personal with one Markdown document and one chart block. The
+ * explorer opens on the folder from its Home tile, the document's card offers Blocks, and
+ * entering it lists the block (named, its kind, its version) under the path "document / Blocks".
+ * Selecting the block shows its card; Enter opens the standalone block page
+ * `#m/doc/<document>/block/<block>` and closes the explorer. The Blocks location is photographed
+ * at 1440 in Light and Dark and on a phone (390 px) in both themes.
+ * Adds a folder with a document to Personal.
+ */
+async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
+  const tag = randomUUID().slice(0, 8);
+  const folderName = `Blocks explorer ${tag}`;
+  const documentTitle = `E2E blocks explorer ${tag} notes`;
+  const blockTitle = `Quarterly ${tag}`;
+  const who = `${adminName}: document Blocks in the explorer`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  await admin.setViewportSize(VIEWPORT);
+
+  // 1. Setup: a folder under Personal holding one Markdown document with one chart block.
+  const rootId = await personalRootId(admin);
+  const folder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: rootId,
+    name: folderName,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const made = await api(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: documentTitle,
+    kind: "doc",
+    yaml: `# ${documentTitle}\n\nText before the block ${tag}.\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const docId = made.body?.id;
+  const block = await api(admin, "POST", `/api/v1/documents/${docId}/blocks`, {
+    kind: "chart",
+    title: blockTitle,
+    definition: `type: bar\ntitle: ${blockTitle}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n`,
+  });
+  const blockId = block.body?.id;
+  check(
+    `Setup: ${who}: a folder, a Markdown document and a chart block are saved`,
+    folder.status === 201 && made.status === 201 && block.status === 201,
+    `${folder.status} ${made.status} ${block.status} ${block.body?.code ?? ""}`,
+  );
+  const details = admin.locator('[data-slot="explorer-details"]');
+  const detailsSheet = admin.locator('[data-slot="explorer-details-sheet"]');
+  const homeTile = admin.locator(
+    `[data-managed-home-folder="${folder.body?.id}"]`,
+  );
+  /** The explorer on the folder, the document selected and its card shown (a sheet on a phone). */
+  const openDocumentCard = async (phone) => {
+    await homeTile.click();
+    await verify(
+      `${who}: the explorer opens on the folder and lists the document`,
+      async () => {
+        await showsFolder(admin, folderName);
+        await expect(explorerItem(admin, docId)).toBeVisible({
+          timeout: 30000,
+        });
+      },
+    );
+    await explorerItem(admin, docId).click();
+    if (phone) {
+      await admin.locator("[data-explorer-details-button]").click();
+      await expect(detailsSheet).toBeVisible({ timeout: 10000 });
+    }
+    const card = (phone ? detailsSheet : details).locator(
+      '[data-detail-kind="document"]',
+    );
+    await expect(card).toBeVisible({ timeout: 30000 });
+    return card;
+  };
+
+  for (const [theme, size, label] of [
+    [LIGHT, VIEWPORT, "1440 light"],
+    [DARK, VIEWPORT, "1440 dark"],
+    [LIGHT, PHONE, "390 light"],
+    [DARK, PHONE, "390 dark"],
+  ]) {
+    const phone = size === PHONE;
+    const file = label.replace(" ", "-");
+    await admin.setViewportSize(size);
+    await preferTheme(admin, theme);
+    await freshHome(admin, origin, adminName);
+    check(
+      `${who} (${label}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+
+    // 2. The document's card offers Blocks beside Media; entering it lists the block.
+    const card = await openDocumentCard(phone);
+    await verify(
+      `${who} (${label}): the document's card offers Media and Blocks`,
+      async () => {
+        const actions = await detailActions(card);
+        expect(actions).toContain("open-media");
+        expect(actions).toContain("open-blocks");
+      },
+    );
+    await chooseDetailMenuEntry(admin, card, "open-blocks");
+    if (phone) {
+      // The Details sheet stays over the browser: close it to see the location.
+      await admin.keyboard.press("Escape");
+      await expect(detailsSheet).toBeHidden({ timeout: 10000 });
+    }
+    await verify(
+      `${who} (${label}): the Blocks location is named "Blocks" and lists the one block`,
+      async () => {
+        await expect(admin.locator(EXPLORER)).toBeVisible({ timeout: 30000 });
+        await showsFolder(admin, "Blocks");
+        await expect
+          .poll(() => explorerPath(admin), { timeout: 30000 })
+          .toMatch(new RegExp(`${documentTitle} / Blocks$`));
+        await expect
+          .poll(
+            async () =>
+              (await explorerItems(admin))
+                .map((one) => `${one.kind}:${one.id}`)
+                .join(","),
+            { timeout: 30000 },
+          )
+          .toBe(`block-item:${blockId}`);
+        await expect(explorerItem(admin, blockId)).toContainText(blockTitle);
+        await expect(explorerItem(admin, blockId)).toContainText("Chart");
+        // The list row carries the version (a phone's row shows the name alone).
+        if (!phone)
+          await expect(explorerItem(admin, blockId)).toContainText("v1");
+      },
+    );
+
+    // 3. Selecting the block shows its card (kind and version); Enter opens its page.
+    await explorerItem(admin, blockId).click();
+    if (!phone)
+      await verify(
+        `${who} (${label}): the block's card names it, its kind and its version`,
+        async () => {
+          const blockCard = details.locator('[data-detail-kind="block-item"]');
+          await expect(blockCard).toBeVisible({ timeout: 30000 });
+          await expect(blockCard).toContainText(blockTitle);
+          await expect(blockCard).toContainText("Chart");
+          await expect(blockCard).toContainText("v1");
+        },
+      );
+    const overflow = await admin.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    check(
+      `${who} (${label}): nothing overflows the window's width`,
+      overflow <= size.width,
+      `page ${overflow} px wide, window ${size.width} px`,
+    );
+    await shot(admin, `blocks-explorer-${file}`);
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${who} (${label}): Enter on the block opens its page by its deep link and closes the explorer`,
+      async () => {
+        await expect(admin.locator(EXPLORER)).toHaveCount(0, {
+          timeout: 30000,
+        });
+        await expect(admin).toHaveURL(
+          new RegExp(`#m/doc/${docId}/block/${blockId}$`),
+        );
+        await expect(admin.locator('[data-slot="block-page"]')).toBeVisible({
+          timeout: 60000,
+        });
+      },
+    );
+  }
+
+  // 4. New block…, Rename… and Delete… in the location (nothing the old card section offered is
+  // lost). The saved text then names the first block, so its Delete is refused.
+  await admin.setViewportSize(VIEWPORT);
+  await preferTheme(admin, LIGHT);
+  await freshHome(admin, origin, adminName);
+  /** The explorer in the document's Blocks location, freshly entered. */
+  const enterBlocks = async () => {
+    const card = await openDocumentCard(false);
+    await chooseDetailMenuEntry(admin, card, "open-blocks");
+    await showsFolder(admin, "Blocks");
+  };
+  const listedIds = async () =>
+    (await explorerItems(admin)).map((one) => one.id);
+  const nameInput = admin.locator("#managed-name");
+  const createdTitle = `Created ${tag}`;
+  const renamedTitle = `Renamed ${tag}`;
+  const itemMenuEntry = async (id, entry) => {
+    await explorerItem(admin, id).click({ button: "right" });
+    await admin.locator(`[data-menu-entry="${entry}"]`).click();
+  };
+  await enterBlocks();
+  await verify(
+    `${who} (1440 light): the toolbar's New offers New block…`,
+    async () => {
+      await admin
+        .locator('[data-slot="explorer-toolbar"]')
+        .getByRole("button", { name: "New", exact: true })
+        .click();
+      await expect(
+        admin.getByRole("menuitem", { name: "New block…" }),
+      ).toBeVisible({ timeout: 10000 });
+    },
+  );
+  await admin.getByRole("menuitem", { name: "New block…" }).click();
+  await expect(nameInput).toBeVisible({ timeout: 10000 });
+  await nameInput.fill(createdTitle);
+  await admin
+    .getByRole("button", { name: "Create block", exact: true })
+    .click();
+  let createdId = null;
+  await verify(
+    `${who} (1440 light): New block… creates a block and opens its page`,
+    async () => {
+      await expect(admin.locator('[data-slot="block-page"]')).toBeVisible({
+        timeout: 60000,
+      });
+      await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}/block/`));
+      createdId = admin.url().split("/block/")[1];
+      expect(createdId).toBeTruthy();
+    },
+  );
+  await freshHome(admin, origin, adminName);
+  await enterBlocks();
+  await verify(
+    `${who} (1440 light): the new block is listed beside the first`,
+    async () => {
+      await expect
+        .poll(listedIds, { timeout: 30000 })
+        .toEqual(expect.arrayContaining([blockId, createdId]));
+      await expect(explorerItem(admin, createdId)).toContainText(createdTitle);
+    },
+  );
+  await itemMenuEntry(createdId, "rename");
+  await nameInput.fill(renamedTitle);
+  await admin.getByRole("button", { name: "Rename", exact: true }).click();
+  await verify(
+    `${who} (1440 light): Rename… from the item's menu changes its title in the list`,
+    () =>
+      expect(explorerItem(admin, createdId)).toContainText(renamedTitle, {
+        timeout: 30000,
+      }),
+  );
+  await itemMenuEntry(createdId, "delete");
+  const deleteDialog = admin.locator(
+    '[role="alertdialog"][data-block-delete], [role="dialog"][data-block-delete]',
+  );
+  await expect(deleteDialog).toBeVisible({ timeout: 10000 });
+  await deleteDialog
+    .getByRole("button", { name: "Delete block", exact: true })
+    .click();
+  await verify(
+    `${who} (1440 light): Delete… removes a block the text does not show, and it leaves the list`,
+    async () => {
+      await expect(deleteDialog).toHaveCount(0, { timeout: 30000 });
+      await expect.poll(listedIds, { timeout: 30000 }).toEqual([blockId]);
+    },
+  );
+  // The saved text names the first block: the server refuses to delete it (block-in-use).
+  const head = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const text = (await headOf(admin, docId)).yaml ?? "";
+  const pinned = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${docId}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: `${text.trimEnd()}\n\n::block{ref="blk/${blockId}"}\n`,
+      schemaVersion: "1",
+      summary: "Names the block",
+    },
+    { "If-Match": head.etag },
+  );
+  check(
+    `${who}: a save names the first block (201)`,
+    pinned.status === 201,
+    `${pinned.status} ${pinned.body?.code ?? ""}`,
+  );
+  await itemMenuEntry(blockId, "delete");
+  await expect(deleteDialog).toBeVisible({ timeout: 10000 });
+  await deleteDialog
+    .getByRole("button", { name: "Delete block", exact: true })
+    .click();
+  await verify(
+    `${who} (1440 light): Delete… on a block the text shows is refused with "${BLOCK_IN_USE}" and the block stays listed`,
+    async () => {
+      await expect(
+        deleteDialog.locator('[data-slot="block-delete-refusal"]'),
+      ).toContainText(BLOCK_IN_USE, { timeout: 30000 });
+    },
+  );
+  await admin.keyboard.press("Escape");
+  await expect(deleteDialog).toHaveCount(0, { timeout: 10000 });
+  await expect(explorerItem(admin, blockId)).toBeVisible({ timeout: 30000 });
+
+  // 5. Backspace leaves Blocks for the document's folder, the document selected.
+  await explorerItem(admin, blockId).focus();
+  await admin.keyboard.press("Backspace");
+  await verify(
+    `${who} (1440 light): Backspace leaves Blocks for the folder with the document selected`,
+    async () => {
+      await showsFolder(admin, folderName);
+      await expect
+        .poll(
+          async () =>
+            (await explorerItems(admin))
+              .filter((one) => one.selected)
+              .map((one) => one.id)
+              .join(","),
+          { timeout: 30000 },
+        )
+        .toBe(docId);
+    },
+  );
+  await closeExplorer(admin);
+  await freshHome(admin, origin, adminName);
+
+  const fresh = admin.errors.slice(errorsBefore);
+  record(
+    `${adminName}: no page error during the document Blocks explorer walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  record(
+    `${adminName}: no server error (5xx) during the document Blocks explorer walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
  * Step 21r2 (DG-165 part 3b): a Markdown document's Blocks. `admin` writes a document in
  * Personal / Diagrams and lets `reader` read that one document. In the visual editor Insert /
  * Block… lists the document's (still empty) Blocks; New block… creates a chart, which is inserted
@@ -34722,6 +35056,53 @@ async function documentBlocksWalk(
   const definition = admin.locator('[data-slot="block-definition"]');
   const failure = admin.locator('[data-slot="block-save-failure"]');
   const deepLink = (id) => `${origin}/#m/doc/${docId}/block/${id}`;
+  // DG-165 part 6: the block page's Form / YAML switch, its fields and its leave question.
+  const viewItem = (page, view) =>
+    page.locator(`[data-slot="block-editor-view"] [data-view="${view}"]`);
+  const field = (page, path) =>
+    page.locator(`#block-field-${path.replace(/\./g, "-")}`);
+  const csvRows = (page) =>
+    page.locator('[data-slot="block-page"] [data-slot="block-csv"] tbody tr');
+  const saveState = admin.locator('[data-slot="block-save-state"]');
+  const leave = admin.locator('[data-slot="block-leave"]');
+  const drawingOf = (page) =>
+    page.locator('[data-slot="block-page"] [data-slot="block-page-drawing"]');
+  /** Whether closing or reloading the tab now would ask the browser's question. */
+  const unloadAsks = () =>
+    admin.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  // The chart package animates its bars even then: each block-page shot waits until the
+  // chart's shapes are drawn and stop moving (two reads 250 ms apart agree).
+  const chartSettled = (page) =>
+    expect
+      .poll(
+        async () => {
+          const read = () =>
+            page.evaluate(() =>
+              [
+                ...document.querySelectorAll(
+                  '[data-slot="block-page-drawing"] [data-slot="atlas-chart"] svg *',
+                ),
+              ]
+                .map((shape) => {
+                  const box = shape.getBoundingClientRect();
+                  return `${box.y.toFixed(1)}:${box.height.toFixed(1)}`;
+                })
+                .join("|"),
+            );
+          const first = await read();
+          await page.waitForTimeout(250);
+          return first !== "" && first === (await read());
+        },
+        { timeout: 15000 },
+      )
+      .toBe(true);
+  // Charts draw without their entry animation, so every screenshot shows them settled.
+  await admin.emulateMedia({ reducedMotion: "reduce" });
+  await reader.emulateMedia({ reducedMotion: "reduce" });
   /** The picture inside `where` has loaded (its natural width), else 0. */
   const pictureWidth = (where) =>
     where
@@ -34883,6 +35264,22 @@ async function documentBlocksWalk(
   await shot(admin, "blocks-sidebar-1440-light");
   await sidebar.locator(`[data-block-row="${blockId}"]`).click();
   await verify(
+    `${who}: the block page opens on its Form: the chart's type, title and data rows in their fields`,
+    async () => {
+      await expect(blockPage).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(viewItem(admin, "form")).toHaveAttribute("data-state", "on");
+      await expect(field(admin, "type")).toContainText("Bar");
+      await expect(field(admin, "title")).toHaveValue(starterTitle);
+      await expect(csvRows(admin)).toHaveCount(3);
+      await expect(csvRows(admin).nth(2).locator("input").nth(1)).toHaveValue(
+        "15",
+      );
+    },
+  );
+  await viewItem(admin, "yaml").click();
+  await verify(
     `${who}: the chart's row opens the block page at #m/doc/<document>/block/<block>`,
     async () => {
       await expect(admin).toHaveURL(
@@ -34986,6 +35383,7 @@ async function documentBlocksWalk(
       ).toContainText(savedTitle, { timeout: 30000 });
     },
   );
+  await chartSettled(admin);
   await shot(admin, "block-page-1440-light");
   await admin.locator('[data-slot="block-back"]').focus();
   await admin.keyboard.press("Enter");
@@ -34998,6 +35396,151 @@ async function documentBlocksWalk(
       await expect(blockIn(preview, blockId)).toContainText(savedTitle, {
         timeout: 60000,
       });
+    },
+  );
+
+  // 6b. DG-165 part 6: the Form edits the same draft as the YAML view. A title and a new data row
+  // redraw the chart as typed; the YAML keeps the rest; leaving unsaved asks first; Save (Ctrl/Cmd+S
+  // in the Form) reaches the document's preview. The title is then put back, for the later steps.
+  const formTitle = `Form quarters ${tag}`;
+  const formYaml = (title, last) =>
+    `type: bar\ntitle: ${title}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n  Q3,15\n  Q4,${last}\n`;
+  await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
+  await expect(blockPage).toHaveAttribute("data-state", "ready", {
+    timeout: 60000,
+  });
+  await viewItem(admin, "form").click();
+  await field(admin, "title").fill(formTitle);
+  await blockPage.locator('[data-slot="block-csv-add-row"]').click();
+  await csvRows(admin).nth(3).locator("input").nth(0).fill("Q4");
+  await csvRows(admin).nth(3).locator("input").nth(1).fill("21");
+  await verify(
+    `${who}: a Form edit (the title, a new data row) redraws the chart as typed, unsaved and with no problem`,
+    async () => {
+      await expect(drawingOf(admin)).toContainText(formTitle, {
+        timeout: 30000,
+      });
+      await expect(
+        drawingOf(admin).locator('[data-slot="atlas-chart"]'),
+      ).toBeVisible();
+      await expect(saveState).toHaveText("Not saved");
+      await expect(
+        blockPage.locator(
+          '[data-slot="block-field-problems"], [data-slot="block-form-problems"]',
+        ),
+      ).toHaveCount(0);
+    },
+  );
+  await viewItem(admin, "yaml").click();
+  await verify(
+    `${who}: the YAML view shows the Form's edit, the rest of the definition as it was`,
+    () => expect(definition).toHaveValue(formYaml(formTitle, 21)),
+  );
+  await definition.fill(formYaml(formTitle, 22));
+  await viewItem(admin, "form").click();
+  await verify(`${who}: a YAML edit shows in the Form's data row`, () =>
+    expect(csvRows(admin).nth(3).locator("input").nth(1)).toHaveValue("22"),
+  );
+  await chartSettled(admin);
+  await shot(admin, "block-page-form-1440-light");
+  await admin.locator('[data-slot="block-back"]').focus();
+  await admin.keyboard.press("Enter");
+  await verify(
+    `${who}: Back to document with unsaved changes asks "Discard your changes?"; Keep editing stays with the draft`,
+    async () => {
+      await expect(leave).toBeVisible({ timeout: 10000 });
+      await expect(leave).toContainText("Discard your changes?");
+      await expect(admin).toHaveURL(
+        new RegExp(`#m/doc/${docId}/block/${blockId}$`),
+      );
+      await leave.locator('[data-slot="block-leave-keep"]').click();
+      await expect(leave).toHaveCount(0, { timeout: 10000 });
+      await expect(field(admin, "title")).toHaveValue(formTitle);
+    },
+  );
+  await admin.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `#m/doc/${docId}`);
+  await verify(
+    `${who}: another address with unsaved changes asks too, and the page stays on the block`,
+    async () => {
+      await expect(leave).toBeVisible({ timeout: 10000 });
+      await expect(admin).toHaveURL(
+        new RegExp(`#m/doc/${docId}/block/${blockId}$`),
+      );
+      await leave.locator('[data-slot="block-leave-keep"]').click();
+      await expect(leave).toHaveCount(0, { timeout: 10000 });
+    },
+  );
+  const asksUnsaved = await unloadAsks();
+  check(
+    `${who}: closing or reloading the tab with unsaved changes asks the browser's question`,
+    asksUnsaved === true,
+    String(asksUnsaved),
+  );
+  await field(admin, "title").press("ControlOrMeta+s");
+  await verify(
+    `${who}: Ctrl/Cmd+S in the Form saves the draft; the page says Saved and nothing asks on leaving`,
+    async () => {
+      await expect
+        .poll(
+          async () =>
+            (await api(admin, "GET", `${blocksPath}/${blockId}`)).body
+              ?.definition ?? "",
+          { timeout: 30000 },
+        )
+        .toBe(formYaml(formTitle, 22));
+      await expect(saveState).toHaveText("Saved", { timeout: 30000 });
+      expect(await unloadAsks()).toBe(false);
+    },
+  );
+  await admin.locator('[data-slot="block-back"]').focus();
+  await admin.keyboard.press("Enter");
+  await verify(
+    `${who}: Back to document after the save asks nothing, and the preview draws the Form's title`,
+    async () => {
+      await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}$`), {
+        timeout: 30000,
+      });
+      await expect(leave).toHaveCount(0);
+      await expect(blockIn(preview, blockId)).toContainText(formTitle, {
+        timeout: 60000,
+      });
+    },
+  );
+  await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
+  await expect(blockPage).toHaveAttribute("data-state", "ready", {
+    timeout: 60000,
+  });
+  await field(admin, "title").fill(savedTitle);
+  await admin.locator('[data-slot="block-save"]').click();
+  await verify(`${who}: the Form puts the saved title back (Save)`, () =>
+    expect
+      .poll(
+        async () =>
+          (await api(admin, "GET", `${blocksPath}/${blockId}`)).body
+            ?.definition ?? "",
+        { timeout: 30000 },
+      )
+      .toBe(formYaml(savedTitle, 22)),
+  );
+  await expect(saveState).toHaveText("Saved", { timeout: 30000 });
+  await field(admin, "title").fill(`Discarded ${tag}`);
+  await admin.locator('[data-slot="block-back"]').focus();
+  await admin.keyboard.press("Enter");
+  await expect(leave).toBeVisible({ timeout: 10000 });
+  await leave.locator('[data-slot="block-leave-discard"]').click();
+  await verify(
+    `${who}: Discard changes leaves for the document; the block keeps its saved definition`,
+    async () => {
+      await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}$`), {
+        timeout: 30000,
+      });
+      await expect(blockIn(preview, blockId)).toContainText(savedTitle, {
+        timeout: 60000,
+      });
+      const kept = await api(admin, "GET", `${blocksPath}/${blockId}`);
+      expect(kept.body?.definition).toBe(formYaml(savedTitle, 22));
     },
   );
 
@@ -35063,6 +35606,7 @@ async function documentBlocksWalk(
       overflow <= size.width,
       `page ${overflow} px wide, window ${size.width} px`,
     );
+    await chartSettled(admin);
     await shot(admin, `block-page-${file}`);
     if (size === PHONE)
       await admin
@@ -35073,6 +35617,193 @@ async function documentBlocksWalk(
     await expandBlocks(label);
     await shot(admin, `blocks-sidebar-${file}`);
     if (size === PHONE) await admin.keyboard.press("Escape");
+  }
+  await admin.setViewportSize(VIEWPORT);
+  await preferTheme(admin, LIGHT);
+
+  // 8b. DG-165 part 6: New block… makes a diagram view. Its diagram is chosen with the reference
+  // picker, its lens and one of that diagram's story steps named; its Form edits the lens.
+  const diagramTitle = `E2E blocks ${tag} gateway`;
+  const viewTitle = `Gateway view ${tag}`;
+  const diagramMade = await api(admin, "POST", "/api/v1/documents", {
+    folderId: personalDiagrams?.id,
+    title: diagramTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${diagramTitle}\ndirection: LR\nnodes:\n  - { id: api, title: Gateway }\n  - { id: db, title: Store }\nflows:\n  - api -> db\nstory:\n  steps:\n    - title: Gateway step\n      id: st-aaa1\n      targets: [api]\n      text: The gateway answers.\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const diagramId = diagramMade.body?.id;
+  check(
+    `${who}: a diagram with a story step to show in a diagram view (201)`,
+    diagramMade.status === 201 && typeof diagramId === "string",
+    `${diagramMade.status} ${diagramMade.body?.code ?? ""}`,
+  );
+  await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await expect(blockPage).toHaveAttribute("data-state", "ready", {
+    timeout: 60000,
+  });
+  await expandSidebar(admin);
+  await expandBlocks("1440 light, diagram view");
+  await sidebar.locator(`[data-blocks-new="${docId}"]`).click();
+  await expect(newDialog).toBeVisible({ timeout: 10000 });
+  await newDialog.locator('[data-block-kind-option="diagram-view"]').click();
+  await newDialog.getByLabel("Title", { exact: true }).fill(viewTitle);
+  await newDialog
+    .getByRole("button", { name: "Create block", exact: true })
+    .click();
+  await verify(
+    `${who}: New block offers a diagram view, and refuses one with no diagram chosen`,
+    () =>
+      expect(newDialog.getByRole("alert")).toContainText(
+        "Choose the diagram or component this view shows.",
+        { timeout: 10000 },
+      ),
+  );
+  await newDialog.locator('[data-slot="new-block-choose-diagram"]').click();
+  const diagramPicker = admin.locator(
+    '[data-slot="reference-picker"][data-mode="choose"]',
+  );
+  const diagramRow = diagramPicker.locator(
+    `[data-slot="reference-results"] [data-tree-id$="ws:${diagramId}"]`,
+  );
+  await verify(
+    `${who}: Choose… opens the reference picker, which finds the diagram by its title`,
+    async () => {
+      await expect(
+        admin.getByRole("dialog", { name: "Choose a diagram or component" }),
+      ).toBeVisible({ timeout: 30000 });
+      await diagramPicker
+        .locator('[data-slot="reference-search"]')
+        .fill(diagramTitle);
+      await expect(diagramRow).toBeVisible({ timeout: 30000 });
+      await diagramRow.click();
+      await expect(
+        diagramPicker.locator('[data-slot="reference-choose"]'),
+      ).toBeEnabled({ timeout: 30000 });
+    },
+  );
+  await shot(admin, "block-new-diagram-view-picker-1440-light");
+  await diagramPicker.locator('[data-slot="reference-choose"]').click();
+  await verify(
+    `${who}: the chosen diagram is named in New block, and its story steps are offered`,
+    async () => {
+      await expect(diagramPicker).toHaveCount(0, { timeout: 10000 });
+      await expect(
+        newDialog.locator('[data-slot="new-block-diagram"]'),
+      ).toHaveAttribute("data-document-id", diagramId);
+      await expect(
+        newDialog.locator('[data-slot="new-block-diagram"]'),
+      ).toContainText(diagramTitle);
+      await expect(newDialog.locator("#new-block-step")).toBeEnabled({
+        timeout: 30000,
+      });
+    },
+  );
+  await newDialog.locator("#new-block-lens").click();
+  await admin.getByRole("option", { name: "Visual", exact: true }).click();
+  await newDialog.locator("#new-block-step").click();
+  await admin
+    .getByRole("option", { name: "Gateway step (st-aaa1)", exact: true })
+    .click();
+  await shot(admin, "block-new-diagram-view-1440-light");
+  await newDialog
+    .getByRole("button", { name: "Create block", exact: true })
+    .click();
+  await expect(newDialog).toHaveCount(0, { timeout: 30000 });
+  let viewId = null;
+  await verify(
+    `${who}: the diagram view is created (201) naming the chosen diagram, lens and step, and its page opens`,
+    async () => {
+      await expect
+        .poll(
+          async () => {
+            const listing = await api(admin, "GET", blocksPath);
+            viewId =
+              (listing.body?.blocks ?? []).find(
+                (one) => one.title === viewTitle && one.kind === "diagram-view",
+              )?.id ?? null;
+            return Boolean(viewId);
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true);
+      const made = await api(admin, "GET", `${blocksPath}/${viewId}`);
+      expect(made.body?.definition).toBe(
+        `ref: ws/${diagramId}\nlens: visual\nstep: st-aaa1\n`,
+      );
+      await expect(admin).toHaveURL(
+        new RegExp(`#m/doc/${docId}/block/${viewId}$`),
+        { timeout: 30000 },
+      );
+      await expect(blockPage).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(
+        drawingOf(admin).locator(
+          `[data-slot="atlas-diagram-view"][data-ref="ws/${diagramId}"]`,
+        ),
+      ).toHaveAttribute("data-lens", "visual", { timeout: 30000 });
+      await expect(field(admin, "ref")).toHaveValue(`ws/${diagramId}`);
+      await expect(field(admin, "step")).toContainText("st-aaa1", {
+        timeout: 30000,
+      });
+    },
+  );
+  await field(admin, "lens").click();
+  await admin.getByRole("option", { name: "Technical", exact: true }).click();
+  await verify(
+    `${who}: the diagram view's Form changes its lens, and the drawing follows`,
+    () =>
+      expect(
+        drawingOf(admin).locator('[data-slot="atlas-diagram-view"]'),
+      ).toHaveAttribute("data-lens", "technical", { timeout: 10000 }),
+  );
+  await admin.locator('[data-slot="block-save"]').click();
+  await verify(`${who}: the diagram view's lens is saved`, () =>
+    expect
+      .poll(
+        async () =>
+          (await api(admin, "GET", `${blocksPath}/${viewId}`)).body
+            ?.definition ?? "",
+        { timeout: 30000 },
+      )
+      .toBe(`ref: ws/${diagramId}\nlens: technical\nstep: st-aaa1\n`),
+  );
+  await verify(`${who}: the diagram view's page says Saved`, () =>
+    expect(saveState).toHaveText("Saved", { timeout: 30000 }),
+  );
+  for (const [theme, size, label] of [
+    [LIGHT, VIEWPORT, "1440 light"],
+    [DARK, VIEWPORT, "1440 dark"],
+    [DARK, PHONE, "390 dark"],
+  ]) {
+    await admin.setViewportSize(size);
+    await preferTheme(admin, theme);
+    await admin.goto(deepLink(viewId), { waitUntil: "domcontentloaded" });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who} (${label}): the diagram view's page draws it, with its Form`,
+      async () => {
+        await expect(blockPage).toHaveAttribute("data-state", "ready", {
+          timeout: 60000,
+        });
+        await expect(
+          drawingOf(admin).locator('[data-slot="atlas-diagram-view"]'),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(field(admin, "ref")).toBeVisible();
+      },
+    );
+    const wide = await admin.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    check(
+      `${who} (${label}): the diagram view's page fits the window's width`,
+      wide <= size.width,
+      `page ${wide} px wide, window ${size.width} px`,
+    );
+    await shot(admin, `block-page-diagram-view-${label.replace(/\W+/g, "-")}`);
   }
   await admin.setViewportSize(VIEWPORT);
   await preferTheme(admin, LIGHT);
@@ -35290,6 +36021,24 @@ async function documentBlocksWalk(
     waitUntil: "domcontentloaded",
   });
   await verify(
+    `${readerWho}: the block page opens on its Form, read-only, with no list or table control`,
+    async () => {
+      await expect(readerPage).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(field(reader, "title")).toHaveValue(savedTitle);
+      await expect(field(reader, "title")).toHaveAttribute("readonly", "");
+      await expect(
+        readerPage.locator(
+          '[data-slot="block-csv-add-row"], [data-slot="block-csv-add-column"], [data-slot="block-item-actions"]',
+        ),
+      ).toHaveCount(0);
+    },
+  );
+  await chartSettled(reader);
+  await shot(reader, "block-page-reader-form-1440-light");
+  await viewItem(reader, "yaml").click();
+  await verify(
     `${readerWho}: the block page shows the published definition read-only, with no Save, Rename or Delete`,
     async () => {
       await expect(readerPage).toHaveAttribute("data-state", "ready", {
@@ -35312,8 +36061,11 @@ async function documentBlocksWalk(
       ).toContainText(savedTitle, { timeout: 30000 });
     },
   );
+  await chartSettled(reader);
   await shot(reader, "block-page-reader-1440-light");
 
+  await admin.emulateMedia({ reducedMotion: null });
+  await reader.emulateMedia({ reducedMotion: null });
   await freshHome(admin, origin, adminName);
   const fresh = admin.errors.slice(errorsBefore);
   record(
@@ -83065,6 +83817,8 @@ function walkSteps(origin) {
     // Blocks, the block page (its problems, a stale save, Ctrl/Cmd+S, Back), the in-use delete
     // refusal, the Pages view, and the reader's published version.
     adminAndReader(documentBlocksWalk),
+    // Step 21r3 (DG-165 part 7): a document's Blocks in the explorer, beside its Media.
+    admin(documentBlocksExplorerWalk),
     // Step 21s (DG-166 to DG-169): the whitepaper design in the preview, the paged view and the PDF,
     // the catalog's Design family and the Whitepaper template.
     admin(whitepaperWalk, starter),

@@ -83,6 +83,7 @@ import {
 import { ExplorerPanel } from "./explorer-panel";
 import { ExplorerMenuHandlers } from "./item-context-menu";
 import { MediaDialogs, useMediaNewItems } from "./media-actions";
+import { BlocksDialogs, useBlocksNewItems } from "./explorer-blocks-actions";
 import { SharedTreeDialogs } from "../managed/shared-with-me-tree";
 import { useSharedNewItems } from "./shared-actions";
 import { CatalogNewDialogs, useCatalogNewItems } from "./catalog-new-items";
@@ -352,13 +353,21 @@ export function ExplorerBody({
   const catalogShown = catalogPath !== null && inCatalog;
   const catalogNewItems = useCatalogNewItems(inCatalog, catalogPath);
   const media = useExplorer((s) => s.media);
-  const mediaNewItems = useMediaNewItems(media);
+  const blocks = useExplorer((s) => s.blocks);
+  // DG-165: inside a document's Blocks the New menu offers New block… only; the Media
+  // entries never apply there.
+  const mediaNewItems = useMediaNewItems(blocks ? null : media);
+  const blocksNewItems = useBlocksNewItems(blocks);
   const shared = useExplorer((s) => s.shared);
   const sharedNewItems = useSharedNewItems(shared);
   const newItems = chooseNewItems(
-    { media: media !== null, catalogShown, shared: shared !== null },
     {
-      media: mediaNewItems,
+      media: media !== null || blocks !== null,
+      catalogShown,
+      shared: shared !== null,
+    },
+    {
+      media: blocks ? blocksNewItems : mediaNewItems,
       folder: folderNewItems,
       catalog: catalogNewItems,
       shared: sharedNewItems,
@@ -409,11 +418,13 @@ export function ExplorerBody({
     if (!isMobile) setSheet(null);
   }, [isMobile]);
   // A folder chosen in the tree's sheet is the browser's now: the sheet closes on the browser.
-  const shownFolderId = media
-    ? `media:${media.documentId}`
-    : shared
-      ? `shared:${shared.folderId ?? "top"}`
-      : (folder?.id ?? null);
+  const shownFolderId = blocks
+    ? `blocks:${blocks.documentId}`
+    : media
+      ? `media:${media.documentId}`
+      : shared
+        ? `shared:${shared.folderId ?? "top"}`
+        : (folder?.id ?? null);
   const firstFolder = useRef(true);
   useEffect(() => {
     if (firstFolder.current) {
@@ -590,6 +601,7 @@ export function ExplorerBody({
         </ResizablePanelGroup>
       )}
       <MediaDialogs />
+      <BlocksDialogs />
       <SharedTreeDialogs />
       <CatalogNewDialogs />
     </ExplorerMenuHandlers>

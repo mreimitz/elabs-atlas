@@ -31,8 +31,10 @@ export const BLOCK_KIND_LABELS: Record<BlockKind, string> = {
 };
 
 /**
- * The kinds a new block may start as. A diagram view needs a diagram to name (`ref`), which the
- * page has no picker for yet, so it is not offered; an existing one is edited as YAML.
+ * The kinds a new block may start as from a starter definition alone. A diagram view needs a
+ * diagram to name (`ref`), so it has no starter: New block… offers it (`NEW_BLOCK_KINDS`) with
+ * a picker for that diagram, and writes its definition from the choice
+ * (`diagramViewDefinition` in `block-form-model.ts`).
  */
 export const CREATABLE_BLOCK_KINDS = [
   "chart",
@@ -42,6 +44,13 @@ export const CREATABLE_BLOCK_KINDS = [
   "hero",
 ] as const satisfies readonly BlockKind[];
 export type CreatableBlockKind = (typeof CREATABLE_BLOCK_KINDS)[number];
+
+/** The kinds New block… offers, in its order: the starters, then a diagram view. */
+export const NEW_BLOCK_KINDS = [
+  ...CREATABLE_BLOCK_KINDS,
+  "diagram-view",
+] as const satisfies readonly BlockKind[];
+export type NewBlockKind = (typeof NEW_BLOCK_KINDS)[number];
 
 /** The YAML a new block of `kind` starts from (each passes its kind's schema). */
 export function starterDefinition(kind: CreatableBlockKind): string {

@@ -30,6 +30,7 @@ import { ArchMark } from "../nodes/arch-mark";
 import { formatWhen, useManagedSession } from "../managed/session";
 import { useKnownFolders, useManagedNav } from "../managed/store";
 import { pictureKey, useManagedCover } from "../managed/use-managed-compiled";
+import { BLOCK_KIND_ICONS } from "../managed/sidebar-blocks";
 import { DocumentPreviewCover, MediaItemCover } from "./explorer-card-preview";
 import { watchFolderCount } from "./explorer-count-loads";
 import {
@@ -103,6 +104,7 @@ export function CellValue({ value }: { value: string | null }) {
 export function itemGlyph(item: ExplorerItem) {
   if (item.kind === "document") return kindListIcon(item.listing.kind);
   if (item.kind === "media-item") return ImageIcon;
+  if (item.kind === "block-item") return BLOCK_KIND_ICONS[item.block.kind];
   // DG-260: a project folder shows the project's glyph (its logo where one is drawn); DG-256 a
   // product folder the product's.
   if (item.kind === "folder" && item.folder.profile)

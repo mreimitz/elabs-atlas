@@ -106,6 +106,8 @@ import {
   type MediaEntry,
 } from "./media-actions";
 import { mediaMenuItems, type MediaMenuItem } from "./explorer-media";
+import { blockMenuItems } from "./explorer-blocks";
+import { blocksEntries } from "./explorer-blocks-actions";
 import {
   explorerDragItem,
   explorerDropTarget,
@@ -267,6 +269,8 @@ export function explorerMenuItems(
     return mediaMenuItems(item);
   // DG-300: an own Shared folder's menu is the arrangement's own (`arrangementEntries`).
   if (item.kind === "shared-folder") return [];
+  // DG-165: a block's Open, and for a writer Rename… and Delete….
+  if (item.kind === "block-item") return blockMenuItems(item);
   if (item.kind === "folder")
     return folderMenu(session, item.folder, known, sets, surface).items;
   if (item.kind === "document")
@@ -426,6 +430,8 @@ function itemMenu(
   }
   if (item?.kind === "media-folder" || item?.kind === "media-item")
     return { entries: mediaEntries(item), actions: NO_ACTIONS };
+  if (item?.kind === "block-item")
+    return { entries: blocksEntries(item), actions: NO_ACTIONS };
   if (item)
     return {
       entries: catalogItemEntries(item, known, sets, handlers),
@@ -598,7 +604,9 @@ export function ItemContextMenu({
           else trigger.current?.focus();
         }}
       >
-        {item.kind === "media-folder" || item.kind === "media-item" ? (
+        {item.kind === "media-folder" ||
+        item.kind === "media-item" ||
+        item.kind === "block-item" ? (
           <MediaEntryItems
             entries={entries as MediaEntry[]}
             trigger={() => trigger.current}

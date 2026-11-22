@@ -110,6 +110,8 @@ export type BrowserKeyAction =
   | { kind: "media-parent"; parentId: string | null; from: string }
   /** Backspace at the Media top level: back to the document in its library folder. */
   | { kind: "leave-media" }
+  /** DG-165: Backspace in a document's Blocks: back to the document in its library folder. */
+  | { kind: "leave-blocks" }
   /** DG-300: Backspace in a Shared with me folder: up a level (`null`: the top), `from` selected. */
   | { kind: "shared-parent"; parentId: string | null; from: string }
   /**
@@ -137,6 +139,8 @@ export interface BrowserKeyContext {
    * parent. The same keys apply; Backspace goes up the Media folders, then back to the document.
    */
   media?: { folderId: string | null; parentId: string | null };
+  /** DG-165: a document's Blocks are shown; Backspace leaves them for the document. */
+  blocks?: boolean;
   /**
    * DG-300: the person's Shared with me is shown: the level (`folderId` null: the top, which has
    * no level above) and the one above it. Backspace goes up a level.
@@ -173,6 +177,7 @@ export function browserKeyAction(
   if ("move" in result) return { kind: "move", index: result.move };
   if ("clear" in result) return { kind: "clear" };
   if ("parent" in result) {
+    if (context.blocks) return { kind: "leave-blocks" };
     if (context.media)
       return context.media.folderId === null
         ? { kind: "leave-media" }

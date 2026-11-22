@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document block assets: folder, deep links and MCP"
 description: "Every built-in block a document holds beyond plain Markdown (a chart, a pricing table, a feature comparison, a referenced and modified diagram view, and the blocks DG-162 adds) is a document-scoped asset stored in the document's own Blocks folder beside its Media folder (DG-157), referenced from the body by one directive (::block{ref=\"blk/<uuid>\"}), opened standalone through a deep link (the page URL of the asset) and read and written through MCP tools, so a person or an LLM session works on one block without loading the whole document."
 tags: ["roadmap", "DG-165", "v2", "V2", "documents", "editor"]
-timestamp: "2026-11-22T10:34:00Z"
+timestamp: "2026-11-22T11:43:24Z"
 status: "active"
 milestone: "V2"
 release: "v2"
@@ -37,7 +37,7 @@ Delivery order 3 of 8 in the visual editor track (RS-12 concept §5). Depends on
 - [x] Server: routes to list a document's Blocks folder, create, read, update, rename and delete a block, with database tests including a reader refused every write and a block deleted while an older revision still shows it
 - [ ] Standalone page: the deep link opens the block alone with its own editor form and live drawing, Save and Back to document; the document's preview, viewer and PDF draw the current block
 - [x] MCP: document_block_list, document_block_get and document_block_put acting as the person, validated against the block kind's schema, documented in docs/managed-mcp.md
-- [ ] Sidebar and explorer (on top of DG-153): a document row expands to Media and Blocks; selecting a block opens it standalone
+- [x] Sidebar and explorer (on top of DG-153): a document row expands to Media and Blocks; selecting a block opens it standalone
 - [ ] Gates: pnpm check, the database tests, MCP contract tests, hosted browser walk steps for opening a block by deep link, editing it and seeing the document update, in both themes and on the phone
 
 ## Linked research

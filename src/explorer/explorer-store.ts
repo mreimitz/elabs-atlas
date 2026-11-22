@@ -15,6 +15,8 @@ import { createStore } from "../state/create-store";
 import type { DetailsTab } from "../managed/details-store";
 import { mediaActions } from "../managed/media-store";
 import type { MediaLocation } from "./explorer-media";
+import type { BlocksLocation } from "./explorer-blocks";
+import { blocksActions } from "../managed/blocks-store";
 import {
   DEFAULT_EXPLORER_SORT,
   headerSort,
@@ -60,6 +62,11 @@ export interface ExplorerState {
    */
   media: MediaLocation | null;
   /**
+   * DG-165: a document's Blocks shown in the browser (`null`: not shown). Never persisted;
+   * choosing a library folder leaves it, as it does Media.
+   */
+  blocks: BlocksLocation | null;
+  /**
    * DG-300: the person's Shared with me shown in the browser (`null`: the library). `folderId` is
    * the level: `null` the top, `"everyone"` the group, else one of their own Shared folders.
    * Never persisted; choosing a library folder leaves it.
@@ -79,9 +86,11 @@ export interface ExplorerState {
  * document's Media folder or a Shared with me level. A tag filter belongs to one place.
  */
 export function explorerPlace(
-  state: Pick<ExplorerState, "catalogPath" | "media" | "shared">,
+  state: Pick<ExplorerState, "catalogPath" | "media" | "shared"> &
+    Partial<Pick<ExplorerState, "blocks">>,
   folderId: string,
 ): string {
+  if (state.blocks) return `blocks:${state.blocks.documentId}`;
   if (state.media)
     return `media:${state.media.documentId}:${state.media.folderId ?? ""}`;
   if (state.shared) return `shared:${state.shared.folderId ?? ""}`;
@@ -174,6 +183,7 @@ export const explorerStore = createStore<ExplorerState>({
   detailTab: null,
   catalogPath: null,
   media: null,
+  blocks: null,
   shared: null,
   sort: readSort(),
   tagFilter: null,
@@ -187,6 +197,7 @@ onStorageAccount(() =>
     selection: null,
     catalogPath: null,
     media: null,
+    blocks: null,
     shared: null,
     sort: readSort(),
   }),
@@ -234,6 +245,7 @@ export const explorerActions = {
         selection: null,
         catalogPath: null,
         media: null,
+        blocks: null,
         shared: null,
         ...undismissDetails(),
       });
@@ -268,6 +280,7 @@ export const explorerActions = {
       state.folderId === folderId &&
       state.catalogPath === null &&
       state.media === null &&
+      state.blocks === null &&
       state.shared === null
     )
       return;
@@ -278,6 +291,7 @@ export const explorerActions = {
       selection: null,
       catalogPath: null,
       media: null,
+      blocks: null,
       shared: null,
     });
   },
@@ -292,6 +306,7 @@ export const explorerActions = {
       selection: selectItemId ?? null,
       catalogPath: null,
       media: null,
+      blocks: null,
       ...undismissDetails(),
     });
   },
@@ -308,6 +323,7 @@ export const explorerActions = {
     explorerStore.set({
       open: true,
       media: { documentId, folderId },
+      blocks: null,
       selection: selectItemId ?? null,
       catalogPath: null,
       shared: null,
@@ -315,6 +331,22 @@ export const explorerActions = {
     // A listing held from earlier may be out of date (the text was saved since: "used in the
     // document"): entering Media always reads it again.
     void mediaActions.load(documentId, { force: true });
+  },
+  /**
+   * DG-165: show a document's Blocks. Opens the explorer when it is closed and selects
+   * `selectItemId` (a block id) when given. Nothing of it is remembered across reloads.
+   */
+  openBlocks(documentId: string, selectItemId?: string) {
+    explorerStore.set({
+      open: true,
+      blocks: { documentId },
+      media: null,
+      selection: selectItemId ?? null,
+      catalogPath: null,
+      shared: null,
+    });
+    // Blocks were written elsewhere (the block page, the editor): entering reads them again.
+    void blocksActions.load(documentId, { force: true });
   },
   /** Move to another folder of the Media already shown (`null`: its top level). */
   setMediaFolder(folderId: string | null, selectItemId?: string) {
@@ -332,6 +364,7 @@ export const explorerActions = {
       catalogPath,
       selection: null,
       media: null,
+      blocks: null,
       shared: null,
     });
   },

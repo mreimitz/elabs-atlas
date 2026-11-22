@@ -72,6 +72,7 @@ import { DROP_HIGHLIGHT } from "../managed/folder-drop";
 import type { ManagedFolder } from "../managed/guards";
 import { MenuEntryItems, openMenuFromKeys } from "../managed/menu-entries";
 import { mediaActions } from "../managed/media-store";
+import { blocksActions } from "../managed/blocks-store";
 import { managedNavActions } from "../managed/store";
 import { focusSoon } from "../shell/focus";
 import { ExplorerColumns } from "./explorer-columns";
@@ -99,6 +100,9 @@ import {
 } from "./explorer-store";
 import { MEDIA_LABELS, mediaLeaveTarget } from "./explorer-media";
 import { useMediaBrowserListing, useMediaDocument } from "./media-actions";
+import { BLOCKS_EXPLORER_LABELS } from "./explorer-blocks";
+import { openBlockPage } from "./explorer-blocks-actions";
+import { useBlocksBrowserListing } from "./explorer-blocks-listing";
 import { useSharedBrowserListing } from "./shared-actions";
 import {
   catalogItemHref,
@@ -228,15 +232,19 @@ function ExplorerBrowserView({
   const media = useExplorer((s) => s.media);
   const shared = useExplorer((s) => s.shared);
   // DG-300: Media and Shared with me are views of their own, listed beside the library's folders.
-  const apart = media !== null || shared !== null;
+  const blocks = useExplorer((s) => s.blocks);
+  const apart = media !== null || shared !== null || blocks !== null;
   const libraryListing = useBrowserListing(apart ? null : folder, known);
   const mediaListing = useMediaBrowserListing(media);
   const sharedListing = useSharedBrowserListing(shared);
-  const listing = media
-    ? mediaListing
-    : shared
-      ? sharedListing
-      : libraryListing;
+  const blocksListing = useBlocksBrowserListing(blocks);
+  const listing = blocks
+    ? blocksListing
+    : media
+      ? mediaListing
+      : shared
+        ? sharedListing
+        : libraryListing;
   const { catalogFolder, loading, failed, catalogRow } = listing;
   // DG-202: a vendor's entries as icons, in the grid only (the list and columns are unchanged).
   const icons =
@@ -264,7 +272,9 @@ function ExplorerBrowserView({
         : listed,
     [listed, activeTag],
   );
-  const mediaDocument = useMediaDocument(media?.documentId ?? null);
+  const mediaDocument = useMediaDocument(
+    media?.documentId ?? blocks?.documentId ?? null,
+  );
   const menuOf = useItemMenuResolver();
   const containerRef = useRef<HTMLDivElement>(null);
   const hasDocuments = items.some((item) => item.kind === "document");
@@ -311,6 +321,9 @@ function ExplorerBrowserView({
     } else if (item.kind === "media-folder") {
       explorerActions.setMediaFolder(item.id);
       focusBrowser();
+    } else if (item.kind === "block-item") {
+      // DG-165: a block opens its standalone page.
+      openBlockPage(item);
     } else if (item.kind === "media-item") {
       // A picture has nothing to open: its card previews it.
     } else if (item.kind === "document") onOpenDocument(item.id);
@@ -415,6 +428,7 @@ function ExplorerBrowserView({
         ? { path: catalogFolder.id, parent: catalogParent(catalogFolder.id) }
         : null,
       media: media ? mediaListing.mediaLevel : undefined,
+      blocks: blocks !== null,
       shared: sharedListing.level ?? undefined,
     });
     if (!action) return;
@@ -442,7 +456,10 @@ function ExplorerBrowserView({
     } else if (action.kind === "shared-parent") {
       explorerActions.openShared(action.parentId, action.from);
       focusBrowser();
-    } else if (action.kind === "leave-media") {
+    } else if (
+      action.kind === "leave-media" ||
+      action.kind === "leave-blocks"
+    ) {
       const target = mediaLeaveTarget(mediaDocument, folder.id);
       explorerActions.setFolder(target.folderId);
       explorerActions.select(target.select);
@@ -474,14 +491,17 @@ function ExplorerBrowserView({
       explorerActions.select(null);
   };
 
-  const name = media
-    ? (mediaListing.name ?? MEDIA_LABELS.media)
-    : shared
-      ? (sharedListing.level?.name ?? folder.name)
-      : (catalogFolder?.name ?? folder.name);
+  const name = blocks
+    ? blocksListing.name
+    : media
+      ? (mediaListing.name ?? MEDIA_LABELS.media)
+      : shared
+        ? (sharedListing.level?.name ?? folder.name)
+        : (catalogFolder?.name ?? folder.name);
   const label = EXPLORER_LABELS.folderItems(name);
   const retryListing = () => {
-    if (media) void mediaActions.load(media.documentId, { force: true });
+    if (blocks) void blocksActions.load(blocks.documentId, { force: true });
+    else if (media) void mediaActions.load(media.documentId, { force: true });
     else if (shared) void managedNavActions.loadShared();
     else managedNavActions.retryDocuments(folder.id);
   };
@@ -544,9 +564,9 @@ function ExplorerBrowserView({
     body = (
       <StatePanel
         kind="empty"
-        title={EXPLORER_LABELS.empty}
+        title={blocks ? BLOCKS_EXPLORER_LABELS.empty : EXPLORER_LABELS.empty}
         description={
-          newItems.length === 0 && !catalogFolder
+          newItems.length === 0 && !catalogFolder && !blocks
             ? EXPLORER_LABELS.readOnly
             : undefined
         }
@@ -649,7 +669,14 @@ function ExplorerBrowserView({
                   <SortHead sortKey="modified" />
                 </>
               )}
-              {catalogRow ? null : <SortHead sortKey="status" />}
+              {catalogRow ? null : (
+                <SortHead
+                  sortKey="status"
+                  label={
+                    blocks ? BLOCKS_EXPLORER_LABELS.versionColumn : undefined
+                  }
+                />
+              )}
               <TableHead className="w-0">
                 <span className="sr-only">{EXPLORER_LABELS.actionsColumn}</span>
               </TableHead>
@@ -877,9 +904,12 @@ const NAME_CELL = "w-full max-w-0";
 function SortHead({
   sortKey,
   className,
+  label,
 }: {
   sortKey: ExplorerSortKey;
   className?: string;
+  /** A location's own header for the column (Blocks: the Status cell holds the version). */
+  label?: string;
 }) {
   const sort = useExplorer((s) => s.sort);
   const sorted = sort.key === sortKey;
@@ -892,7 +922,7 @@ function SortHead({
         className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm font-medium hover:text-foreground focus-ring"
         onClick={() => explorerActions.sortBy(sortKey)}
       >
-        {SORT_KEY_LABELS[sortKey]}
+        {label ?? SORT_KEY_LABELS[sortKey]}
         {sorted ? (
           <Arrow aria-hidden="true" className="size-3.5 shrink-0" />
         ) : null}

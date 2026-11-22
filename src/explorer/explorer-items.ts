@@ -36,6 +36,8 @@ import {
 } from "../managed/store";
 import { EXPLORER_LABELS } from "./explorer-labels";
 import { MEDIA_LABELS } from "./explorer-media";
+import { BLOCKS_EXPLORER_LABELS, blockKindLabel } from "./explorer-blocks";
+import type { BlockSummary } from "../managed/document-blocks";
 import type { ExplorerSort, ExplorerSortKey } from "./explorer-sort";
 
 /**
@@ -99,6 +101,14 @@ export type ExplorerItem =
       id: string;
       documentId: string;
       item: MediaItem;
+      canWrite: boolean;
+    }
+  /** DG-165: a block of one document's Blocks. `canWrite` is the listing's. */
+  | {
+      kind: "block-item";
+      id: string;
+      documentId: string;
+      block: BlockSummary;
       canWrite: boolean;
     };
 
@@ -365,6 +375,20 @@ export function itemFacts(
       restricted: false,
       privateDraft: false,
     };
+  // DG-165: a document's block. No owner; the list's Status cell carries its version, and the
+  // last revision is its modified time.
+  if (item.kind === "block-item")
+    return {
+      name: item.block.title,
+      kind: blockKindLabel(item.block),
+      owner: null,
+      ownerId: null,
+      status: BLOCKS_EXPLORER_LABELS.versionText(item.block.revision.number),
+      createdAt: item.block.createdAt,
+      updatedAt: item.block.revision.createdAt,
+      restricted: false,
+      privateDraft: false,
+    };
   // Catalog items: a catalog folder of the Public Catalog folder, or an entry. No owner, no times.
   return {
     name: item.kind === "catalog-folder" ? item.catalog.name : item.entry.label,
@@ -399,6 +423,7 @@ const GROUP: Record<ExplorerItem["kind"], number> = {
   "media-folder": 1,
   document: 2,
   "media-item": 2,
+  "block-item": 2,
   "catalog-entry": 3,
 };
 

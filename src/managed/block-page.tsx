@@ -13,25 +13,34 @@
  * Back to document returns to the document page. A reader sees the drawing and the definition
  * read-only, and no write control.
  *
- * DG-162's own block editors (the chart editor, the brand block form) edit an inline directive in
- * the document text, not a block definition, so the page edits the definition as YAML; a form
- * per kind is a follow-up.
+ * DG-165 part 6: a writer edits the definition with a form per kind (`block-form.tsx`) or as
+ * YAML (the Form / YAML switch). Both edit one draft, the definition text: a form edit rewrites
+ * the YAML and keeps the rest of it, a YAML edit redraws the form, and the drawing and the
+ * problems follow either; in the form a problem shows at its field. While the draft is unsaved,
+ * leaving the page by a link (Back to document, a sidebar row) or, where the browser has the
+ * Navigation API, by another address asks first, and closing or reloading the tab asks the
+ * browser's question (`block-form-guard.ts`); Save and Discard changes end it. The browser's
+ * own Back is held only where its history move can be cancelled.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Code2, PanelsTopLeft, Pencil, Trash2 } from "lucide-react";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Badge,
   Button,
+  Dialog,
   Label,
   StatePanel,
   Text,
   Textarea,
+  ToggleGroup,
+  ToggleGroupItem,
   cn,
   toast,
 } from "@elabs-ai/components-ui";
+import { DialogShell } from "../shell/dialog-shell";
 import { navigate } from "../routes/use-hash";
 import { isManagedApiError, managedErrorMessage } from "./client";
 import type { BlockDetail, BlockProblem } from "./document-blocks";
@@ -45,6 +54,9 @@ import {
   type BlockSaveFailure,
 } from "./block-page-model";
 import { DeleteBlockDialog, RenameBlockDialog } from "./block-dialogs";
+import { BlockForm } from "./block-form";
+import { armLeaveGuard, type LeaveGuard } from "./block-form-guard";
+import { readForm } from "./block-form-model";
 import { blocksActions, useDocumentBlocks } from "./blocks-store";
 import {
   DocumentBlockView,
@@ -60,8 +72,18 @@ export const BLOCK_PAGE_LABELS = {
   failed: "This block could not be opened",
   retry: "Try again",
   definition: "Definition (YAML)",
+  definitionHeading: "Definition",
   definitionHelp:
     "The drawing follows the text as you type. Atlas checks it again when you save.",
+  formHelp:
+    "The drawing follows the form as you edit it. Atlas checks it again when you save.",
+  editWith: "Edit with",
+  form: "Form",
+  yaml: "YAML",
+  leaveTitle: "Discard your changes?",
+  leaveDescription:
+    "This block's changes are not saved. Leaving the page discards them.",
+  keepEditing: "Keep editing",
   readOnly: "You can view this block but not change it.",
   drawing: "Drawing",
   save: "Save",
@@ -85,6 +107,7 @@ export const BLOCK_PAGE_LABELS = {
 } as const;
 
 type Loaded = { block: BlockDetail; etag: string | null };
+type EditorView = "form" | "yaml";
 
 function useBlock(documentId: string, blockId: string) {
   const [state, setState] = useState<
@@ -121,6 +144,8 @@ export function DocumentBlockPage({
 }) {
   const { state, setState, reload } = useBlock(documentId, blockId);
   const listing = useDocumentBlocks(documentId);
+  // The Form / YAML choice outlives a save or a reload (each draws a fresh editor).
+  const [view, setView] = useState<EditorView>("form");
   useEffect(() => {
     void blocksActions.load(documentId);
   }, [documentId]);
@@ -159,6 +184,8 @@ export function DocumentBlockPage({
       documentId={documentId}
       loaded={state}
       canWrite={canWrite}
+      view={view}
+      onView={setView}
       onSaved={(next) => setState({ status: "ready", ...next })}
       onReload={reload}
     />
@@ -182,12 +209,16 @@ function BlockEditor({
   documentId,
   loaded,
   canWrite,
+  view,
+  onView: setView,
   onSaved,
   onReload,
 }: {
   documentId: string;
   loaded: Loaded;
   canWrite: boolean;
+  view: EditorView;
+  onView: (view: EditorView) => void;
   onSaved: (next: Loaded) => void;
   onReload: () => void;
 }) {
@@ -196,9 +227,28 @@ function BlockEditor({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<BlockSaveFailure | null>(null);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const [leaving, setLeaving] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);
   const dirty = text !== block.definition;
+  const dirtyNow = useRef(dirty);
+  dirtyNow.current = dirty;
+  const guard = useRef<LeaveGuard | null>(null);
+
+  // Leaving with an unsaved draft asks first; a saved block (a new key) arms a fresh guard.
+  useEffect(() => {
+    const armed = armLeaveGuard({
+      win: window,
+      here: window.location.hash,
+      dirty: () => dirtyNow.current,
+      ask: setLeaving,
+    });
+    guard.current = armed;
+    return () => {
+      armed.disarm();
+      if (guard.current === armed) guard.current = null;
+    };
+  }, []);
 
   const draft = useMemo(() => draftOf(block.kind, text), [block.kind, text]);
   // The server's problems while the text is the one it refused, else the draft's own.
@@ -208,6 +258,9 @@ function BlockEditor({
       : null;
   const problems: BlockProblem[] = refused ?? draft.problems;
   const placed = useMemo(() => problemLines(text, problems), [text, problems]);
+  const formShown = useMemo(() => readForm(text).ok, [text]);
+  // The line list is the YAML view's, and the form's when the text is not a form.
+  const linesShown = view === "yaml" || !formShown;
   const drawn: DocumentBlockState = draft.drawing
     ? {
         status: "ready",
@@ -245,11 +298,23 @@ function BlockEditor({
   };
 
   const goToLine = (line: number) => {
-    const element = area.current;
-    if (!element) return;
-    const at = offsetOfLine(element.value, line);
-    element.focus();
-    element.setSelectionRange(at, at);
+    const focusLine = () => {
+      const element = area.current;
+      if (!element) return;
+      const at = offsetOfLine(element.value, line);
+      element.focus();
+      element.setSelectionRange(at, at);
+    };
+    if (view === "yaml") focusLine();
+    else {
+      setView("yaml");
+      requestAnimationFrame(focusLine);
+    }
+  };
+
+  const edit = (next: string) => {
+    setText(next);
+    if (failure?.kind === "invalid") setFailure(null);
   };
 
   return (
@@ -353,43 +418,95 @@ function BlockEditor({
             />
           </div>
         </section>
-        <section className="flex min-w-0 flex-col gap-2 lg:order-1">
-          <Label htmlFor="block-definition" className="text-heading">
-            {BLOCK_PAGE_LABELS.definition}
-          </Label>
+        <section
+          aria-labelledby="block-definition-heading"
+          className="flex min-w-0 flex-col gap-2 lg:order-1"
+          onKeyDown={(event) => {
+            if (
+              view === "form" &&
+              (event.metaKey || event.ctrlKey) &&
+              event.key === "s"
+            ) {
+              event.preventDefault();
+              void save();
+            }
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="block-definition-heading" className="text-heading">
+              {BLOCK_PAGE_LABELS.definitionHeading}
+            </h2>
+            <ToggleGroup
+              type="single"
+              variant="segmented"
+              size="sm"
+              aria-label={BLOCK_PAGE_LABELS.editWith}
+              value={view}
+              onValueChange={(next) => {
+                if (next === "form" || next === "yaml") setView(next);
+              }}
+              data-slot="block-editor-view"
+            >
+              <ToggleGroupItem value="form" data-view="form">
+                <PanelsTopLeft aria-hidden="true" />
+                {BLOCK_PAGE_LABELS.form}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="yaml" data-view="yaml">
+                <Code2 aria-hidden="true" />
+                {BLOCK_PAGE_LABELS.yaml}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
           {canWrite ? (
             <Text tone="muted" variant="meta" id="block-definition-help">
-              {BLOCK_PAGE_LABELS.definitionHelp}
+              {view === "form"
+                ? BLOCK_PAGE_LABELS.formHelp
+                : BLOCK_PAGE_LABELS.definitionHelp}
             </Text>
           ) : null}
-          <Textarea
-            ref={area}
-            id="block-definition"
-            data-slot="block-definition"
-            value={text}
-            readOnly={!canWrite}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            rows={16}
-            aria-invalid={problems.length > 0 || undefined}
-            aria-describedby={cn(
-              canWrite && "block-definition-help",
-              problems.length > 0 && "block-problems",
-            )}
-            onChange={(event) => {
-              setText(event.target.value);
-              if (failure?.kind === "invalid") setFailure(null);
-            }}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-                event.preventDefault();
-                void save();
-              }
-            }}
-            className="min-h-64 font-mono text-meta"
-          />
-          {placed.length > 0 ? (
+          {view === "form" ? (
+            <BlockForm
+              kind={block.kind}
+              text={text}
+              problems={problems}
+              readOnly={!canWrite}
+              documentId={documentId}
+              onChange={edit}
+            />
+          ) : (
+            <>
+              <Label htmlFor="block-definition" className="sr-only">
+                {BLOCK_PAGE_LABELS.definition}
+              </Label>
+              <Textarea
+                ref={area}
+                id="block-definition"
+                data-slot="block-definition"
+                value={text}
+                readOnly={!canWrite}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                rows={16}
+                aria-invalid={problems.length > 0 || undefined}
+                aria-describedby={
+                  cn(
+                    canWrite && "block-definition-help",
+                    problems.length > 0 && "block-problems",
+                  ) || undefined
+                }
+                onChange={(event) => edit(event.target.value)}
+                onKeyDown={(event) => {
+                  if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+                    event.preventDefault();
+                    void save();
+                  }
+                }}
+                className="min-h-64 font-mono text-meta"
+              />
+            </>
+          )}
+          {linesShown && placed.length > 0 ? (
             <div
               id="block-problems"
               data-slot="block-problems"
@@ -482,11 +599,40 @@ function BlockEditor({
           documentId={documentId}
           block={{ ...block, ...(loaded.etag ? { etag: loaded.etag } : {}) }}
           onClose={() => setDialog(null)}
-          onDeleted={() =>
-            navigate({ kind: "managed", view: "document", id: documentId })
-          }
+          onDeleted={() => {
+            // The block is gone, and its draft with it: nothing is left to ask about.
+            guard.current?.disarm();
+            navigate({ kind: "managed", view: "document", id: documentId });
+          }}
         />
       ) : null}
+      <Dialog
+        open={leaving !== null}
+        onOpenChange={(open) => {
+          if (!open) setLeaving(null);
+        }}
+      >
+        <DialogShell
+          size="sm"
+          variant="destructive"
+          data-slot="block-leave"
+          title={BLOCK_PAGE_LABELS.leaveTitle}
+          description={BLOCK_PAGE_LABELS.leaveDescription}
+          secondary={{
+            label: BLOCK_PAGE_LABELS.keepEditing,
+            slot: "block-leave-keep",
+          }}
+          primary={{
+            label: BLOCK_PAGE_LABELS.discard,
+            slot: "block-leave-discard",
+            onClick: () => {
+              const target = leaving;
+              setLeaving(null);
+              if (target !== null) guard.current?.leave(target);
+            },
+          }}
+        />
+      </Dialog>
     </PageGrid>
   );
 }

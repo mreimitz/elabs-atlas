@@ -24,7 +24,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Folder, ImageIcon, Images, Library } from "lucide-react";
+import {
+  Folder,
+  ImageIcon,
+  Images,
+  LayoutTemplate,
+  Library,
+} from "lucide-react";
 import {
   Badge,
   Button,
@@ -77,8 +83,13 @@ import { UsedInCardSection } from "../managed/used-in-card";
 import { USED_IN_LABELS } from "../managed/used-in";
 import { LoadFailure, LoadFailureLine } from "../managed/load-failure";
 import { ItemTagsSection } from "../managed/item-tags";
-import { DocumentBlocksList } from "../managed/document-blocks-list"; // DG-165
-import { SIDEBAR_BLOCKS_LABELS } from "../managed/sidebar-blocks"; // DG-165
+import { BLOCK_KIND_ICONS } from "../managed/sidebar-blocks";
+import {
+  BLOCKS_EXPLORER_LABELS,
+  blockKindLabel,
+  type BlocksLocation,
+} from "./explorer-blocks";
+import { useBlocksBrowserListing } from "./explorer-blocks-listing";
 import {
   loaderErrorMessage,
   withDeadline,
@@ -127,13 +138,16 @@ export function detailItem(
 export function ExplorerPanel({ folder }: { folder: ManagedFolder | null }) {
   const media = useExplorer((s) => s.media);
   const shared = useExplorer((s) => s.shared);
+  const blocks = useExplorer((s) => s.blocks);
   return (
     <div
       data-slot="details-panel"
       data-host="explorer"
       className="flex flex-col gap-2"
     >
-      {media ? (
+      {blocks ? (
+        <BlocksDetails blocks={blocks} />
+      ) : media ? (
         <MediaDetails media={media} />
       ) : shared ? (
         <SharedDetails shared={shared} />
@@ -179,6 +193,7 @@ function LibraryDetails({ folder }: { folder: ManagedFolder | null }) {
   if (item.kind === "document")
     return <DocumentCard key={item.id} item={item} known={known} />;
   if (item.kind === "media-folder" || item.kind === "media-item") return null;
+  if (item.kind === "block-item") return null;
   // DG-300: the person's own Shared folders have nothing to describe beyond their name.
   if (item.kind === "shared-folder") return null;
   if (item.kind === "catalog-entry")
@@ -616,6 +631,18 @@ function DocumentCard({
         focusBrowser();
       },
     });
+  // DG-165: and a Blocks location beside it, entered the same way.
+  if (draft && listing.kind === "doc")
+    actions.splice(2, 0, {
+      id: "open-blocks",
+      label: BLOCKS_EXPLORER_LABELS.openBlocks,
+      Icon: LayoutTemplate,
+      dialog: false,
+      run: () => {
+        explorerActions.openBlocks(listing.id);
+        focusBrowser();
+      },
+    });
   const offers = (id: string) => entries.some((entry) => entry.id === id);
   const Icon = kindListIcon(listing.kind);
   // Its saved versions, read once for its contributors and its recent activity.
@@ -666,12 +693,6 @@ function DocumentCard({
         target={{ kind: "document", id: listing.id }}
         initial={listing.tags}
       />
-      {/* DG-165: a Markdown document's Blocks, beside its Media. */}
-      {draft && listing.kind === "doc" ? (
-        <Section heading={SIDEBAR_BLOCKS_LABELS.blocks}>
-          <DocumentBlocksList documentId={listing.id} />
-        </Section>
-      ) : null}
       {history ? <RecentActivity history={history} /> : null}
       {draft && draft.kind === "doc" ? (
         <DocumentFields document={draft} />
@@ -1126,6 +1147,74 @@ function CatalogLinks({
         </a>
       </Button>
     ) : null,
+  );
+}
+
+// ── DG-165: a document's Blocks ────────────────────────────────────────────────────────
+
+/** The detail card of a document's Blocks: the selected block, else a hint. */
+function BlocksDetails({ blocks }: { blocks: BlocksLocation }) {
+  const selection = useExplorer((s) => s.selection);
+  const { items } = useBlocksBrowserListing(blocks);
+  const item = selection
+    ? items.find((entry) => entry.id === selection)
+    : undefined;
+  if (!item || item.kind !== "block-item")
+    return (
+      <Text variant="meta" tone="muted">
+        {BLOCKS_EXPLORER_LABELS.detailEmpty}
+      </Text>
+    );
+  return <BlockCard key={item.id} item={item} />;
+}
+
+function BlockCard({
+  item,
+}: {
+  item: Extract<ExplorerItem, { kind: "block-item" }>;
+}) {
+  const { block } = item;
+  const Icon = BLOCK_KIND_ICONS[block.kind];
+  const kind = blockKindLabel(block);
+  const entries = useItemEntries(item);
+  return (
+    <div data-detail-kind={item.kind} className="flex flex-col gap-3">
+      <Heading
+        icon={
+          <Icon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          />
+        }
+        name={block.title}
+        sub={
+          <Text as="span" variant="meta" tone="muted">
+            {BLOCKS_EXPLORER_LABELS.block}
+          </Text>
+        }
+      />
+      <Actions name={block.title} primary={["open"]} entries={entries} />
+      <Facts
+        rows={[
+          [BLOCKS_EXPLORER_LABELS.kind, kind],
+          [
+            BLOCKS_EXPLORER_LABELS.version,
+            BLOCKS_EXPLORER_LABELS.versionText(block.revision.number),
+          ],
+          [BLOCKS_EXPLORER_LABELS.addedAt, formatWhen(block.createdAt)],
+          [
+            BLOCKS_EXPLORER_LABELS.changedAt,
+            formatWhen(block.revision.createdAt),
+          ],
+          [
+            BLOCKS_EXPLORER_LABELS.inDocument,
+            block.pinnedInHead
+              ? BLOCKS_EXPLORER_LABELS.yes
+              : BLOCKS_EXPLORER_LABELS.no,
+          ],
+        ]}
+      />
+    </div>
   );
 }
 

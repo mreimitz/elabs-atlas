@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Contract: deck rebuild one-to-one"
 description: "The story design keys, issued classes, primitive looks, defaults, drawing rules and diagnostics that let a company rebuild every slide of its corporate deck as a story slide: region weight, ink and alignment, a mirrored section layout and the box budget; panel fill, border and header label; layout and weight utilities; labelled arrows; a generated legend; card, callout and step-list looks; design table styling; and the open story page following a new revision."
 tags: ["research", "output", "RS-37"]
-timestamp: "2026-11-22T23:10:00Z"
+timestamp: "2026-11-23T12:00:00Z"
 status: "review"
 ---
 
@@ -25,7 +25,7 @@ Already supported: a slide's `footnote=` header fills the design's `fixed.<zone>
 
 ### F2. Region type keys [3, 4]
 
-`layouts.<id>.regions.<name>` gains four optional keys:
+`layouts.<id>.regions.<name>` gains five optional keys:
 
 | Key | Values | Effect |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ Already supported: a slide's `footnote=` header fills the design's `fixed.<zone>
 | `ink` | a token name | text colour of the region (`var(--pr-<token>)`), over the surface's role |
 | `align` | `start`, `center`, `end` | horizontal text alignment |
 | `valign` | `top`, `middle`, `bottom` | where the content sits in the region's box |
+| `scale` | a type-scale step | the region's type size, over the engine's step for its name (a kicker set to the subtitle step, for example); an undefined step is an error naming the nearest |
 
 No default: a region without them renders as today. An unknown token is an error naming the nearest token. The Design area's slide preview (`regionLook`) reads the same keys, so preview and slide agree.
 
@@ -93,12 +94,13 @@ Text inside a `u-arrow-*` element (at most 16 characters, plain text, no child e
 | `border` | token or `none` | 1px border, or none |
 | `radius` | 0–48 px | corner radius |
 | `titleInk`, `titleWeight`, `titleScale` | token; weight as F2; scale step | the `title` part |
-| `bodyWeight` | weight as F2 | the body |
+| `bodyWeight`, `bodyScale` | weight as F2; scale step | the body |
+| `fit` | `box` | the primitive grows to fill its positioned box, content kept at the top (cards of equal height) |
 | `icon` | `top` (today) or `inline` | `inline`: the icon sits left of the title on one row, the body below spanning both |
 | `iconSize` | an `icons.sizes` key | the icon size |
 | `marker` | token | a round dot before the title, in that token |
 | `kickerInk` | token | the `kicker` part (callout and band declare a `kicker` string attribute; its part renders before the body) |
-| `header` | `chevron` | step-list: each step's title is a filled chevron header in a row |
+| `header` | `chevron` | step-list: each step's title and date sit on one filled chevron in a row; under it, a spacing step down, the icon and body on a panel that takes the look's `border` and `radius` (the list itself then draws none) |
 | `headerFill`, `headerInk`, `lastFill` | token | chevron fill and text, the last step's fill |
 | `bodyFill`, `bodyInk` | token | each step's body panel under its header |
 
@@ -116,6 +118,9 @@ A look key naming an unknown token or size is an error naming the nearest. The s
 | `body` | `{ weight }` | body cell weight |
 | `rule` | token | the row rule colour |
 | `note` | scale step | a paragraph directly under the table renders as its footnote at that step |
+| `scale` | scale step | the cell type size |
+| `padding` | spacing step 1–99 | top and bottom padding of every cell |
+| `valign` | `top`, `middle` | vertical alignment of every cell |
 
 Without `vocabulary.table` tables render as today.
 

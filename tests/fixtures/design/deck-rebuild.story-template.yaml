@@ -1,0 +1,364 @@
+# Fixture story design `deck-rebuild` (DG-433, RS-37 outputs/fixtures.md): a navy, green and teal
+# slide look for rebuilding a twenty-slide corporate deck one to one with the RS-37 options
+# (region type keys, panel frames, layout utilities, arrow labels, a generated legend, primitive
+# looks, kickers, step dates and table styling). Generic: no organization's name, logo or wording;
+# the colours are this design's values and the artwork is the neutral pack's. Schema:
+# schema/story-template.v1.json.
+template: deck-rebuild
+version: 1.0.0
+theme: corporate
+description: A navy deck look with green and teal accents, for the one-to-one deck rebuild fixture.
+canvas: { width: 1920, height: 1080 }
+fonts:
+  family: Inter
+  weights: { light: 300, regular: 400, medium: 500, bold: 600 }
+
+tokens:
+  surface: "#FFFFFF"
+  surface-alt: "#F6F7F8"
+  surface-dark: "#19416C"
+  surface-dark-deep: "#123A63"
+  ink: "#545659"
+  ink-strong: "#545659"
+  ink-inverse: "#FFFFFF"
+  accent: "#009845"
+  accent-2: "#2C5C91"
+  highlight: "#10CFC9"
+  contrast: "#10CFC9"
+  muted: "#8A8D91"
+  link: "#006580"
+  link-visited: "#545659"
+  # The deck's own names for the same and further values.
+  night: "#19416C" # dark ground, table header
+  deep: "#123A63" # group, callout and step panels
+  frame: "#2C5C91" # panel borders, infrastructure tiles, last chevron
+  steel: "#3B6A9E" # row label tiles
+  leaf: "#009845" # tiles, chevrons, light subtitle, card marker
+  lagoon: "#10CFC9" # tiles, dark subtitle, kickers
+  petrol: "#006580" # cloud tiles
+  violet: "#93579C" # tiles
+  paper: "#FFFFFF" # light ground, data tiles
+  mist: "#F6F7F8" # card fill, table stripe
+  graphite: "#545659" # light title and body
+
+# Canvas px (the reference slides are 1467 px wide: 1 px there is 1.31 px here).
+scale:
+  display: 76
+  title: 66
+  subtitle: 46
+  lead: 40
+  body: 30
+  card-title: 28
+  card-body: 26
+  small: 24
+  caption: 20
+  micro: 18
+  stat: 84
+
+surfaces:
+  dark: { background: night, ink: paper, title: paper, subtitle: lagoon, iconBase: paper, iconAccent: lagoon, keyPhrase: lagoon }
+  light: { background: paper, ink: graphite, title: graphite, subtitle: leaf, iconBase: night, iconAccent: leaf, keyPhrase: leaf }
+defaultSurface: dark
+
+# The deck sets white text on its green and blue tiles and a green subtitle on white; those
+# pairs are allowed for the bold or large text they carry there.
+contrast:
+  minimum: 4.5
+  allowed:
+    - { ink: [paper, ink-inverse], on: [night, deep, frame, steel, petrol, violet, surface-dark, surface-dark-deep, accent-2] }
+    - { ink: [lagoon, highlight, contrast], on: [night, deep, surface-dark, surface-dark-deep] }
+    - { ink: [night, deep], on: [paper, mist, lagoon, surface, surface-alt] }
+    - { ink: [graphite, ink, ink-strong], on: [paper, mist, surface, surface-alt] }
+    - { ink: [paper, ink-inverse], on: [leaf, accent], minPx: 20, weight: bold }
+    - { ink: [leaf, accent], on: [paper, surface], minPx: 26 }
+  forbidden:
+    - { ink: [lagoon, highlight, contrast], on: [paper, mist, surface, surface-alt] }
+    - { ink: [paper, ink-inverse], on: [lagoon, paper, mist] }
+
+# Fixed zones, canvas px: the footnote beside where the deck's logo sits, the page number on the
+# right. The neutral pack ships no logo, so the logo corner stays empty.
+fixed:
+  footnote: { x: 256, y: 1004, w: 1300, h: 30, text: footnote }
+  page-number: { x: 1608, y: 1008, w: 240, h: 40, text: page-number }
+
+artwork:
+  cover-arcs: { ref: design/deck-cover-arcs, anchor: right, flip: false, width: 900, clearOfFooter: true }
+  section-bars: { ref: design/deck-section-bars, anchor: right, flip: false, width: 720, clearOfFooter: true }
+  section-bars-left: { ref: design/deck-section-bars, anchor: left, flip: true, width: 720, clearOfFooter: true }
+  end-arcs: { ref: design/deck-cover-arcs, anchor: right, flip: false, width: 900, clearOfFooter: true }
+
+layouts:
+  cover:
+    description: Opening slide with a title of up to four lines, a subtitle, the presenter and the date.
+    density: [light]
+    surface: dark
+    surfaces: [dark]
+    artwork: [cover-arcs]
+    fixed:
+      footnote: false
+    main: null
+    regions:
+      title: { type: inline, required: true, max: 80, lines: 4, weight: bold, at: { x: 86, y: 290, w: 820, h: 360 } }
+      subtitle: { type: inline, max: 80, weight: regular, ink: lagoon, at: { x: 86, y: 655, w: 820, h: 120 } }
+      presenter: { type: lines, max: 2, each: 40, weight: regular, at: { x: 86, y: 810, w: 820, h: 84 } }
+      date: { type: inline, max: 30, weight: regular, at: { x: 86, y: 975, w: 820, h: 40 } }
+  section:
+    description: Section divider with a title of up to three lines and a kicker under it.
+    density: [light]
+    surface: dark
+    surfaces: [dark]
+    artwork: [section-bars]
+    fixed:
+      footnote: false
+    main: kicker
+    regions:
+      title: { type: inline, required: true, max: 70, lines: 3, weight: bold, valign: bottom, at: { x: 86, y: 300, w: 760, h: 320 } }
+      kicker: { type: inline, max: 120, weight: regular, ink: lagoon, at: { x: 86, y: 652, w: 1040, h: 140 } }
+  section-mirrored:
+    description: Section divider mirrored, the art on the left and the title with its kicker in the right half.
+    density: [light]
+    surface: light
+    surfaces: [light]
+    artwork: [section-bars-left]
+    fixed:
+      footnote: false
+    main: kicker
+    regions:
+      title: { type: inline, required: true, max: 70, lines: 3, weight: bold, valign: bottom, at: { x: 974, y: 300, w: 860, h: 320 } }
+      kicker: { type: inline, max: 120, weight: regular, ink: leaf, scale: subtitle, at: { x: 974, y: 652, w: 860, h: 160 } }
+  title-content:
+    description: Title, one-line subtitle and a content area, on the dark or the light surface.
+    density: [light, medium, heavy]
+    surface: dark
+    surfaces: [dark, light]
+    main: content
+    regions: &title-content-regions
+      title: { type: inline, required: true, max: 60, lines: 1, weight: bold, mark: key-phrase, at: { x: 86, y: 70, w: 1748, h: 86 } }
+      subtitle: { type: inline, max: 90, lines: 1, weight: light, at: { x: 86, y: 172, w: 1748, h: 64 } }
+      content:
+        type: blocks
+        required: true
+        positionable: true
+        allow: [markdown, primitives, embeds, html, box]
+        maxBoxes: 24
+        at: { x: 72, y: 280, w: 1776, h: 700 }
+  title-content-light:
+    description: The title-content layout on the light surface, for tables.
+    density: [light, medium, heavy]
+    surface: light
+    surfaces: [light]
+    main: content
+    regions: *title-content-regions
+  title-2-content:
+    description: Title, subtitle and two content columns of equal width.
+    density: [medium, heavy]
+    surface: dark
+    surfaces: [dark, light]
+    main: null
+    regions:
+      title: { type: inline, required: true, max: 60, lines: 1, weight: bold, at: { x: 86, y: 70, w: 1748, h: 86 } }
+      subtitle: { type: inline, max: 90, lines: 1, weight: light, at: { x: 86, y: 160, w: 1748, h: 64 } }
+      left: { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 24, at: { x: 72, y: 280, w: 864, h: 700 } }
+      right: { type: blocks, required: true, positionable: true, allow: [markdown, primitives, embeds, html, box], maxBoxes: 24, at: { x: 984, y: 280, w: 864, h: 700 } }
+  agenda:
+    description: Three to six agenda entries.
+    density: [light, medium]
+    surface: light
+    surfaces: [light, dark]
+    main: items
+    regions:
+      title: { type: inline, max: 40, weight: bold, at: { x: 86, y: 70, w: 1748, h: 86 } }
+      items: { type: list, required: true, min: 3, max: 6, at: { x: 86, y: 260, w: 1600, h: 700 } }
+  quote:
+    description: One quotation in large type with its attribution.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    main: quote
+    regions:
+      quote: { type: inline, required: true, max: 180, lines: 4, weight: light, at: { x: 260, y: 280, w: 1400, h: 400 } }
+      attribution: { type: inline, required: true, max: 80, weight: bold, at: { x: 260, y: 720, w: 1400, h: 60 } }
+  image:
+    description: One full-bleed figure or screenshot.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    main: image
+    regions:
+      image: { type: image, required: true, at: { x: 0, y: 0, w: 1920, h: 1080 } }
+  appendix:
+    description: Appendix divider with one title.
+    density: [light]
+    surface: dark
+    surfaces: [dark, light]
+    fixed:
+      footnote: false
+    main: null
+    regions:
+      title: { type: inline, required: true, max: 50, weight: bold, at: { x: 148, y: 600, w: 1000, h: 180 } }
+  end:
+    description: Closing slide with a large closing line and a second line.
+    density: [light]
+    surface: light
+    surfaces: [light, dark]
+    artwork: [end-arcs]
+    fixed:
+      footnote: false
+      page-number: false
+    main: null
+    regions:
+      cta: { type: inline, required: true, max: 50, weight: regular, at: { x: 148, y: 780, w: 900, h: 64 } }
+      contact: { type: inline, max: 60, weight: regular, at: { x: 148, y: 880, w: 900, h: 48 } }
+
+primitives:
+  card:
+    form: container
+    attributes:
+      title: { type: string, max: 48 }
+      icon: { type: icon }
+      tone: { type: enum, values: [neutral, accent], default: neutral }
+    body: { max: 700, bullets: 6 }
+    parents: ["@region", column, box]
+    looks:
+      inline:
+        fill: mist
+        ink: graphite
+        border: none
+        radius: 8
+        titleInk: night
+        titleWeight: bold
+        titleScale: body
+        bodyWeight: regular
+        icon: inline
+        iconSize: lg
+        fit: box
+      inline-large:
+        fill: mist
+        ink: graphite
+        border: none
+        radius: 8
+        titleInk: night
+        titleWeight: bold
+        titleScale: body
+        bodyWeight: regular
+        bodyScale: body
+        icon: inline
+        iconSize: lg
+        fit: box
+      marked:
+        fill: mist
+        ink: graphite
+        border: none
+        radius: 8
+        titleInk: night
+        titleWeight: bold
+        titleScale: card-title
+        bodyWeight: regular
+        bodyScale: body
+        marker: leaf
+        fit: box
+  step-list:
+    form: container
+    attributes:
+      direction: { type: enum, values: [row, column], default: row }
+    children: { of: [step], min: 3, max: 6 }
+    parents: ["@region", column, box]
+    looks:
+      chevron:
+        header: chevron
+        headerFill: leaf
+        headerInk: paper
+        lastFill: frame
+        bodyFill: deep
+        bodyInk: paper
+        border: frame
+        radius: 4
+        fit: box
+  step:
+    form: container
+    attributes:
+      title: { type: string, max: 40 }
+      date: { type: string, max: 24 }
+    body: { max: 200 }
+    parents: [step-list]
+  columns:
+    form: container
+    attributes:
+      ratio: { type: enum, values: ["1:1", "2:1", "1:2", "1:1:1"], default: "1:1" }
+    children: { of: [column], min: 2, max: 3 }
+    parents: ["@region", box]
+  column:
+    form: container
+    attributes: {}
+    parents: [columns]
+  callout:
+    form: container
+    attributes:
+      tone: { type: enum, values: [info, success, warning], default: info }
+      icon: { type: icon }
+      kicker: { type: string, max: 40 }
+    body: { max: 240 }
+    parents: ["@region", column, box]
+    looks:
+      kicker: { fill: deep, ink: paper, border: frame, radius: 6, kickerInk: lagoon, bodyScale: caption, fit: box }
+  band:
+    form: leaf
+    attributes:
+      text: { type: string, max: 140 }
+      tone: { type: enum, values: [accent], default: accent }
+      kicker: { type: string, max: 40 }
+    parents: ["@region", column, box]
+    looks:
+      kicker: { fill: night, ink: paper, radius: 8, kickerInk: lagoon }
+
+icons:
+  sets:
+    lucide:
+      strokes: { base: "#19416C", accent: "#009845" }
+  sizes: { sm: 32, md: 40, lg: 64 }
+
+motion:
+  transitions: [none, fade]
+  animations: [appear]
+
+tones:
+  accents: [accent, accent-2, highlight, contrast]
+
+vocabulary:
+  ink: [paper, night, graphite, leaf, lagoon, ink, ink-strong, ink-inverse]
+  fills: { leaf: paper, lagoon: night, petrol: paper, violet: paper, frame: paper, steel: paper, deep: paper, night: paper, paper: night, mist: night }
+  outlines: [paper, lagoon]
+  surfaces: [dark, light]
+  panels:
+    group: { padding: 2, gap: 2, radius: 6, fill: deep, border: frame, label: { scale: micro, weight: bold, ink: paper, caps: true } }
+    tile: { padding: 1, gap: 1, radius: 4 }
+    card: { padding: 3, gap: 2, radius: 8, fill: mist }
+  spacing: { 1: 8, 2: 16, 3: 24, 4: 32 }
+  grid: [2, 3, 4, 5]
+  table:
+    header: { fill: night, ink: paper, weight: bold }
+    stripe: mist
+    firstColumn: { weight: bold }
+    body: { weight: regular }
+    rule: mist
+    scale: small
+    padding: 2
+    valign: middle
+    note: micro
+
+kinds:
+  internal-update:
+    description: An update for colleagues; the team that gives it is required.
+    fields: [team]
+    defaultLayout: title-content
+    outline: [cover, title-content, end]
+    keyPhrase: accent
+    pdf: internal
+
+parts:
+  master:
+    css: |
+      p + ul, p + ol { margin-top: 8px; }
+  end:
+    css: |
+      [data-region="cta"] { font-size: 46px; }

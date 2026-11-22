@@ -76740,6 +76740,205 @@ async function deckFidelityWalk(origin, { admin }) {
 }
 
 /**
+ * DG-433 (RS-37, hosted proof of DG-429 to DG-431): the generic deck-rebuild fixture design and
+ * its 20-slide story present in hosted Atlas. Each slide's stage shows its title (or its closing
+ * line) with no raw markup and no page error, and is saved as `dg433-slide-NN.png` for the
+ * side-by-side sheet against the reference deck. The design is seeded through the harness
+ * database and published by its author's approved proposal, as deckFidelityWalk does.
+ */
+async function deckRebuildWalk(origin, { admin }) {
+  const who = "Deck rebuild";
+  if (!ready) {
+    const msg = `${who} needs the harness database (a seeded story design); not run against --origin`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+    return;
+  }
+  const { CONTENT_RENDERER } =
+    await import("../../server/managed/source-selection.mjs");
+  const suffix = randomUUID().slice(0, 8);
+  const designName = `deck-rebuild-${suffix}`;
+  const designText = readFileSync(
+    join(root, "tests/fixtures/design/deck-rebuild.story-template.yaml"),
+    "utf8",
+  ).replace(/^template: deck-rebuild$/m, `template: ${designName}`);
+  const storyText = readFileSync(
+    join(root, "tests/fixtures/story/deck-rebuild.story.md"),
+    "utf8",
+  ).replace(/^template: deck-rebuild$/m, `template: ${designName}`);
+  check(
+    `Setup: ${who}: the fixture design and story name the walk's design`,
+    designText.includes(`template: ${designName}`) &&
+      storyText.includes(`template: ${designName}`),
+  );
+  const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+  const storiesSlot = area.body?.children?.items?.find(
+    (folder) => folder.slot === "design-stories",
+  )?.id;
+  const ownerId = (await sessionStatus(admin)).body?.subject?.id;
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const made = [];
+  try {
+    const store = createPostgresStore({
+      connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+      ssl: false,
+    });
+    try {
+      const created = await store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          folderId: storiesSlot,
+          ownerId,
+          title: designName,
+          kind: "story-template",
+          visibility: "shared",
+          revision: {
+            sourceBytes: Buffer.from(designText),
+            actorId: ownerId,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: {
+            actorId: ownerId,
+            action: "deck-rebuild.walk-fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      made.push(created.document?.id ?? created.id);
+    } finally {
+      await store.close();
+    }
+    const [designId] = made;
+    const head = (await api(admin, "GET", `/api/v1/documents/${designId}`)).body
+      ?.headRevisionId;
+    const proposal = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: designId,
+      submittedDocumentId: designId,
+      submittedRevisionId: head,
+      expectedPublicationId: null,
+      summary: "The walk's deck-rebuild design.",
+    });
+    const review = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    const published = await api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: head,
+        comment: "Approved by its author (DG-433 walk).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+    check(
+      `Setup: ${who}: the fixture design is published`,
+      published.status === 201,
+      `${published.status} ${JSON.stringify(published.body?.code ?? "")}`,
+    );
+    if (published.status !== 201) return;
+    const story = await api(admin, "POST", "/api/v1/stories", {
+      folderId: await personalRootId(admin),
+      title: `Deck rebuild ${suffix}`,
+      yaml: storyText,
+    });
+    if (story.status === 201) made.push(story.body.id);
+    check(
+      `Setup: ${who}: the 20-slide fixture story is saved`,
+      story.status === 201,
+      `${story.status} ${JSON.stringify(story.body?.code ?? story.body?.diagnostics ?? "")}`.slice(
+        0,
+        600,
+      ),
+    );
+    if (story.status !== 201) return;
+
+    // What each slide shows: its title, or the end slide's closing line.
+    const expected = [
+      ...storyText.matchAll(
+        /^--- \{#(s-\d\d) [^}]*\}\n(?:# (.+)|[^]*?\n(Thank You))/gm,
+      ),
+    ].map((m) => ({ id: m[1], text: (m[2] ?? m[3]).replace(/==/g, "") }));
+    const presenting = await admin.context().newPage();
+    await presenting.setViewportSize({ width: 1920, height: 1200 });
+    const crashes = [];
+    presenting.on("pageerror", (error) => crashes.push(error.message));
+    const RAW_MARKUP = /\{#s-|::slot|--- \{|:::|<div/;
+    const STAGE =
+      '[data-slot="present-stage"] [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])';
+    const shown = [];
+    try {
+      for (const { id, text } of expected) {
+        await presenting.goto(`${origin}/#blank`, {
+          waitUntil: "domcontentloaded",
+        });
+        await presenting.goto(
+          `${origin}/#story/${story.body.id}/${id}&present`,
+          {
+            waitUntil: "domcontentloaded",
+          },
+        );
+        await presenting.reload({ waitUntil: "domcontentloaded" });
+        const stage = presenting.locator(STAGE).first();
+        const fine = await expect(stage)
+          .toContainText(text, { timeout: 60000 })
+          .then(
+            () => true,
+            () => false,
+          );
+        await presenting.waitForTimeout(800);
+        const words = fine ? await stage.innerText() : "";
+        // The slide itself, without the stage's letterbox, to sit next to its reference.
+        const slide = stage.locator(".pr-slide").first();
+        await (
+          (await slide.count())
+            ? slide
+            : presenting.locator('[data-slot="present-stage-frame"]')
+        ).screenshot({ path: join(out, `dg433-slide-${id.slice(2)}.png`) });
+        report.screenshots.push(join(out, `dg433-slide-${id.slice(2)}.png`));
+        shown.push({ id, fine: fine && !RAW_MARKUP.test(words) });
+      }
+    } finally {
+      await presenting.close();
+    }
+    check(
+      `${who}: Present shows all 20 fixture slides with their titles and no raw markup`,
+      expected.length === 20 && shown.every((slide) => slide.fine),
+      JSON.stringify(shown.filter((slide) => !slide.fine)),
+    );
+    check(
+      `${who}: no page error while presenting the fixture slides`,
+      crashes.length === 0,
+      crashes.join(" | ").slice(0, 600),
+    );
+  } finally {
+    const statuses = [];
+    for (const id of made.reverse()) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      statuses.push(removed.status);
+    }
+    check(
+      `Cleanup: ${who}: its design and story are deleted`,
+      statuses.every((status) => status === 204),
+      statuses.join(" "),
+    );
+  }
+}
+
+/**
  * DG-289 (hosted proof of the story navigation controller and its control strip): the
  * administrator opens the concept §5 story (tests/fixtures/stories/concept-data-to-decisions.md)
  * in the story player, continues on the main route, takes a detour, reloads (the tab keeps its
@@ -84926,6 +85125,9 @@ function walkSteps(origin) {
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,
     // in a document and on a slide; a design's fill, outline, arrow and icon classes; the slide fixes.
     admin(deckFidelityWalk),
+    // DG-433 (RS-37): the generic deck-rebuild fixture design and its 20-slide story in Present,
+    // each slide saved for the side-by-side sheet against the reference deck.
+    admin(deckRebuildWalk),
     // Step 21v, continued (DG-171): the Catalog's Illustration Primitives folder, its drawings drawn.
     admin(illustrationPrimitivesWalk),
     // Step 21w (owner report 2026-10-18): a layout grid's columns side by side and a block dragged

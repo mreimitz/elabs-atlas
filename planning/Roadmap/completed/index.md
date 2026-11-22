@@ -263,6 +263,7 @@
 * [Story design tokens, outlines, arrows, icons and contrast conditions](DG-418-story-design-tokens-outlines-arrows-icons/) - Browse story design tokens, outlines, arrows, icons and contrast conditions.
 * [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
 * [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
+* [Visual lens on a diagram kind without one draws the technical lens in documents](DG-424-visual-lens-on-a/) - Browse visual lens on a diagram kind without one draws the technical lens in documents.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

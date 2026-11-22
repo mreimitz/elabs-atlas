@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-11-22T18:12:51Z"
+timestamp: "2026-11-22T20:27:02Z"
 status: "current"
 ---
 
@@ -280,6 +280,20 @@ Completed 2026-11-22. Roadmap item: [DG-416](/Roadmap/completed/DG-416-dark-canv
 - `src/layout/families/`
 - `src/style/`
 - `src/viewer/`
+
+### DG-424 — Visual lens on a diagram kind without one draws the technical lens in documents
+
+Completed 2026-11-22. Roadmap item: [DG-424](/Roadmap/completed/DG-424-visual-lens-on-a/item.md).
+
+**Shipped:** A document embed asking for lens=visual on a diagram kind with only one look (marketecture) draws its technical lens on the page, in the web frame and in the lightbox, as story slides do; an embed of a story step with the visual lens keeps its note. Landed as main 12d50c9c (squash of bed5cc26); pnpm gate green (415 of 1062 unit tests); web-figures DG-424 test fails without the fix; reproduced and checked on pnpm dev:managed before and after with screenshots.
+
+**Planned vs delivered:** Fixed by falling back at render time (the owner's first option), not by rejecting the lens in validation, so existing documents keep working.
+
+**Known gaps:** The document editor's settings-window preview builds its own figure request without the fallback and was not checked; no hosted e2e browser check added (DG-423 carries the deck-fidelity browser checks).
+
+**Where the code lives:**
+
+- `src/managed/figures/`
 
 ### DG-43 — Publish
 

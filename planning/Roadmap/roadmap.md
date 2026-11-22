@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T20:03:31Z"
+timestamp: "2026-11-22T20:27:02Z"
 status: "active"
 ---
 
@@ -138,7 +138,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `active`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-423-hosted-browser-checks-for](DG-423-hosted-browser-checks-for/item.md) — Hosted browser checks for the deck fidelity features · `planned`
-* [DG-424-visual-lens-on-a](DG-424-visual-lens-on-a/item.md) — Visual lens on a diagram kind without one draws the technical lens in documents · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -412,6 +411,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-418-story-design-tokens-outlines-arrows-icons](completed/DG-418-story-design-tokens-outlines-arrows-icons/item.md) — Story design tokens, outlines, arrows, icons and contrast conditions · `done`
 * [DG-419-story-ink-and-render-fixes](completed/DG-419-story-ink-and-render-fixes/item.md) — Story ink-on-fill and render-unavailable fixes · `done`
 * [DG-421-story-slide-rendering-fixes](completed/DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `done`
+* [DG-424-visual-lens-on-a](completed/DG-424-visual-lens-on-a/item.md) — Visual lens on a diagram kind without one draws the technical lens in documents · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

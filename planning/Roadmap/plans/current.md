@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-21T12:22:30Z"
+timestamp: "2026-11-22T21:07:53Z"
 status: "active"
 ---
 
@@ -231,4 +231,4 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 ## Stories UI v2 (2026-11-22)
 
-[RS-32 stories UI v2](../../Research/RS-32-stories-rework/outputs/2026-11-22-stories-ui-v2.md): the story page, the player and the flow component rebuilt to a rendered target with visual acceptance, after the owner rejected the first round. Order: [DG-411](../DG-411-story-page-v2-routes-scenes/item.md) (story page), [DG-412](../DG-412-story-player-v2-pad-navigation/item.md) (player), [DG-413](../DG-413-flow-component-navigator-routes/item.md) (flow component; its last two milestones wait for the owner). They take over the look of DG-363 and DG-364 and the Map entry of DG-293.
+[RS-32 stories UI v2](../../Research/RS-32-stories-rework/outputs/2026-11-22-stories-ui-v2.md): the story page, the player and the flow component rebuilt to a rendered target with visual acceptance, after the owner rejected the first round. Order: [DG-411](../completed/DG-411-story-page-v2-routes-scenes/item.md) (story page), [DG-412](../DG-412-story-player-v2-pad-navigation/item.md) (player), [DG-413](../DG-413-flow-component-navigator-routes/item.md) (flow component; its last two milestones wait for the owner). They take over the look of DG-363 and DG-364 and the Map entry of DG-293.

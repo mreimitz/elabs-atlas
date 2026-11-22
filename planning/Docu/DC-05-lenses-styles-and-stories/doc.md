@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-22T21:05:22Z"
+timestamp: "2026-11-22T21:07:53Z"
 status: "current"
 ---
 
@@ -445,6 +445,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-38](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-411 — Story page v2: routes as rows, a Scenes tab and the control rules
+
+Completed 2026-11-22. Roadmap item: [DG-411](/Roadmap/completed/DG-411-story-page-v2-routes-scenes/item.md).
+
+**Shipped:** Story page v2 (landed as 577b1c15): routes as rows with their detours, a Scenes tab, reading and Edit on one board with one inspector, drag along and across routes, the route checklist of a scene, '+' inserting after a frame, the v2 document bar (Private draft, Saved, Story/Slides/Source, Undo, Redo, Done, More; Download PDF behind Export, Rehearse in More, page problems in Done's list), template tokens never shown, and insertScene taking a section (MCP contract 3.13.0). Reviewer round 3 PASS; side-by-side visual review of targets 01 to 12 PASS; pnpm gate exit 0 (838 s); the 14 reached walk steps green. Proof batch (DB all, gate --full, full walk) running on 577b1c15 by the test supervisor.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-418 — Story design tokens, outlines, arrows, icons and contrast conditions
 

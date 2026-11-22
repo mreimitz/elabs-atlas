@@ -42979,6 +42979,27 @@ async function documentReaderWalk(origin, { admin, adminName }) {
       await shot(admin, `reader-${theme}-${width}-metrics`);
     }
   }
+  // g. Between the phone and the wide pane nothing scrolls sideways either: at 760 px the
+  // Contents bar shows, at 1040 px the outline rail starts. The Web view's earlier chapter row
+  // laid every chapter out in one hidden measuring line from 640 px on, and that line made the
+  // pane scroll sideways whenever the chapters' names were wider than the pane (owner report
+  // 2026-11-22); 1392 and 390 px never showed it.
+  await admin.setViewportSize(VIEWPORT);
+  for (const width of [760, 1040]) {
+    await paneOf(width, VIEWPORT.height);
+    const seen = await preview.evaluate(readerFacts);
+    record(
+      `${who} (container ${width}px): the six chapters' navigation fits, nothing scrolls sideways`,
+      near(seen.container, width) &&
+        seen.chapters.length === 6 &&
+        !seen.sideways,
+      JSON.stringify({
+        container: seen.container,
+        chapters: seen.chapters.length,
+        sideways: seen.sideways,
+      }),
+    );
+  }
   report.reader = table;
 
   await admin.evaluate((views) => {

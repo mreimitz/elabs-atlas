@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T18:58:09Z"
+timestamp: "2026-11-22T20:03:31Z"
 status: "active"
 ---
 
@@ -130,7 +130,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-408-remaining-heading-id-writes](DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `planned`
 * [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
-* [DG-410-document-figures-walk-the](DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `planned`
 * [DG-411-story-page-v2-routes-scenes](DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `active`
 * [DG-412-story-player-v2-pad-navigation](DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
@@ -406,6 +405,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
+* [DG-410-document-figures-walk-the](completed/DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `done`
 * [DG-415-diagram-theme-fills-outlines](completed/DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `done`
 * [DG-416-dark-canvas-presentation-density](completed/DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `done`
 * [DG-417-marketecture-arrows-label-cells-legend](completed/DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `done`

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-22T04:40:18Z"
+timestamp: "2026-11-22T20:03:31Z"
 status: "current"
 ---
 
@@ -962,6 +962,21 @@ Completed 2026-11-22. Roadmap item: [DG-407](/Roadmap/completed/DG-407-document-
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-410 — Document figures walk: the figure step stays attached
+
+Completed 2026-11-22. Roadmap item: [DG-410](/Roadmap/completed/DG-410-document-figures-walk-the/item.md).
+
+**Shipped:** In the Web presentation, Markdown nested inside a document (included documentation under a ## heading) now takes the outer heading base, so its # heading sits one level below the heading it is under (h3 under h2); Pages and PDF keep their levels. Landed as main 2d470c85 with the unit test 'nested Markdown under a ## heading sits one level below it, in Web and in Pages' (fails without the fix). The walk step documentFiguresWalk passed 28 of 28 checks in 44 s on the landed head (before: 17 of 18, the heading at level 5 under level 3).
+
+**Planned vs delivered:** The step's failure on its current head was the heading-level check, not the detach error the item was opened for; the fix is in the product, not in the walk step.
+
+**Known gaps:** The 'Element is not attached to the DOM' detach error the item was opened for did not recur in any run on this head, and its cause is not traced.; pnpm gate on 77bfe38b exited 1 after 822 s: 4 Pages-view unit tests (paged-tab-switch, paged-view-contents-zoom) failed under load and passed 9 of 9 run alone on the same head; tonight's whole unit run on merged main confirms.
+
+**Where the code lives:**
+
+- `src/documentation/documentation-markdown.tsx`
+- `scripts/tests/web-heading-elements.test.mjs`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document figures walk: the figure step stays attached"
 description: "The hosted browser walk step documentFiguresWalk passes all its checks again: the element it scrolls to stays attached to the page, or the step finds it again after the view redraws, with the product bug fixed if the redraw is one."
 tags: ["roadmap", "DG-410"]
-timestamp: "2026-11-22T21:20:00Z"
-status: "active"
+timestamp: "2026-11-22T20:03:31Z"
+status: "done"
 mcp: "n/a: a walk failure fix; it adds no hosted capability"
 ---
 
@@ -20,9 +20,9 @@ The step fails on main 76b336cd with 'locator.scrollIntoViewIfNeeded: Element is
 
 ## Milestones
 
-- [ ] Cause traced: which redraw detaches the element (product rerender or a stale locator in the step), recorded in the log with the commit that introduced it
-- [ ] Fix: a product bug is fixed in the product with a test that fails without it; a stale locator is re-queried, with no check removed, loosened or skipped
-- [ ] Gate: pnpm gate and pnpm gate --walk -- --only documentFiguresWalk green, 8 of 8 checks
+- [x] Cause traced: which redraw detaches the element (product rerender or a stale locator in the step), recorded in the log with the commit that introduced it
+- [x] Fix: a product bug is fixed in the product with a test that fails without it; a stale locator is re-queried, with no check removed, loosened or skipped
+- [x] Gate: pnpm gate and pnpm gate --walk -- --only documentFiguresWalk green, 8 of 8 checks
 
 ## Linked research
 

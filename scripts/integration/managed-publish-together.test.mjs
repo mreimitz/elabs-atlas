@@ -34,6 +34,15 @@ import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { personalFolders } from "./personal-folders.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 
+// DG-317: the server gives every stored heading a generated comment id, so a
+// published or copied text carries `{#s-…}` on its heading. Compare the rest
+// exactly and require the id to be there.
+function assertStampedText(actual, expected) {
+  const id = /^#[^\n]* \{#(s-[a-z0-9]{3,8})\}\n/.exec(actual)?.[1];
+  assert.ok(id, `expected a generated heading id in ${JSON.stringify(actual)}`);
+  assert.equal(actual, expected.replace(/^(#[^\n]*)\n/, `$1 {#${id}}\n`));
+}
+
 /**
  * DG-315 (owner decision 2026-11-05): whoever publishes a project, a
  * product or any document that names parts publishes those parts with it,
@@ -725,7 +734,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
       // The created document names the copy only, pinned at its
       // publication; the rest of its text is what Bob submitted.
       const text = await textOf(notesNow.published_revision_id);
-      assert.equal(text, `# Bob's other notes\n\n${part(copy.id)}\n`);
+      assertStampedText(text, `# Bob's other notes\n\n${part(copy.id)}\n`);
       assert.deepEqual(
         (await pinsOf(notesNow.published_revision_id)).map((pin) => [
           pin.reference,
@@ -735,7 +744,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
         [[ws(copy.id), copy.id, copy.publication_id]],
       );
       // Bob's notes and sketch stay his drafts as he wrote them.
-      assert.equal(
+      assertStampedText(
         await headText(notes.id),
         `# Bob's other notes\n\n${part(sketch.id)}\n`,
       );
@@ -1405,7 +1414,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
       const created = await publishedForReaders(
         (await publicationOf(proposal.id)).document_id,
       );
-      assert.equal(
+      assertStampedText(
         await textOf(created.published_revision_id),
         `# Known notes\n\n${part(twin)}\n`,
       );
@@ -1477,7 +1486,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
         /Known sketch, third/,
       );
       const guideText = await publishedText(folder.copyOf(guide.id));
-      assert.equal(guideText, `# Known kit guide\n\n${part(twin)}\n`);
+      assertStampedText(guideText, `# Known kit guide\n\n${part(twin)}\n`);
     },
   );
 

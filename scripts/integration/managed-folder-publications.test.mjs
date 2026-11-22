@@ -46,6 +46,15 @@ import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 
+// DG-317: the server gives every stored heading a generated comment id, so a
+// published or copied text carries `{#s-…}` on its heading. Compare the rest
+// exactly and require the id to be there.
+function assertStampedText(actual, expected) {
+  const id = /^#[^\n]* \{#(s-[a-z0-9]{3,8})\}\n/.exec(actual)?.[1];
+  assert.ok(id, `expected a generated heading id in ${JSON.stringify(actual)}`);
+  assert.equal(actual, expected.replace(/^(#[^\n]*)\n/, `$1 {#${id}}\n`));
+}
+
 /**
  * DG-181 folder publications on PostgreSQL (owner decisions 2026-10-19).
  * Alice publishes a folder of her Personal area into Dana's Public folder:
@@ -729,7 +738,10 @@ test("folder publications on PostgreSQL", async (t) => {
         folderPublicationId: first.value.id,
         documentId: b.id,
       });
-      assert.equal(snapshot.text, `# B\n\n${part(aItem.publicDocumentId)}\n`);
+      assertStampedText(
+        snapshot.text,
+        `# B\n\n${part(aItem.publicDocumentId)}\n`,
+      );
       // One open request per folder.
       await rejectsWith(request_(alice, project.id, teamSpace.id), [
         "conflict",
@@ -874,7 +886,7 @@ test("folder publications on PostgreSQL", async (t) => {
       assert.equal((await row(copyOf(c.id))).folder_id, subCopy.publicFolderId);
       // B's copy names A's copy, pinned on A's publication.
       const bCopy = await row(copyOf(b.id));
-      assert.equal(
+      assertStampedText(
         await publishedText(bCopy.id),
         `# B\n\n${part(copyOf(a.id))}\n`,
       );
@@ -1066,12 +1078,15 @@ test("folder publications on PostgreSQL", async (t) => {
       await approveIt();
       const now_ = await row(bCopy.id);
       assert.notEqual(now_.publication_id, bCopy.publication_id);
-      assert.equal(
+      assertStampedText(
         await publishedText(bCopy.id),
         `# B\n\nMore.\n\n${part(aCopy.id)}\n`,
       );
       // Alice's draft keeps naming her own A.
-      assert.equal(await headText(b.id), `# B\n\nMore.\n\n${part(a.id)}\n`);
+      assertStampedText(
+        await headText(b.id),
+        `# B\n\nMore.\n\n${part(a.id)}\n`,
+      );
     },
   );
 

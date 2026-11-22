@@ -1,0 +1,166 @@
+/* DG-378 (RS-33 contract 4 section 5, contract 2 section 4): the Web reader's end of the document
+ * and its affordances (`web-end-matter.ts`, `web-end-matter-view.tsx`). Scoped to the Web
+ * presentation, which the Pages view and the PDF never draw; theme tokens only. */
+
+/* A note's copy in the lane: drawn only where its lane group stands in a lane (below); anywhere
+ * else the reference opens its note in a popover and the list at the end has it. */
+[data-presentation="web"] [data-web-footnote-copy] {
+  display: none;
+}
+@container atlas-web ((width >= 960px) and (width < 1040px)) or (width >= 1208px) {
+  [data-presentation="web"]
+    [data-web-lane-group]:not([data-conditional])
+    > [data-web-lane-stack]
+    > [data-web-footnote-copy] {
+    display: block;
+  }
+}
+/* A heading's copy, hidden, does not take the heading's place before the block that follows. */
+[data-presentation="web"]
+  [data-web-block][data-role="heading"]
+  + [data-web-footnote-copy]
+  + :is([data-web-block], [data-web-lane-group]) {
+  --atlas-space-before: 0.75rem;
+}
+
+/* The end matter: a part with nothing to say draws no box. */
+[data-presentation="web"] [data-web-end]:empty {
+  display: none;
+}
+[data-presentation="web"] [data-web-block]:has(> [data-web-notes]),
+[data-presentation="web"] [data-web-end] {
+  --atlas-space-before: 2.5rem;
+}
+[data-presentation="web"] [data-web-end="colophon"] {
+  --atlas-space-before: 1.25rem;
+}
+/* A part not known yet and never drawn before holds nothing and takes no space; one drawn before
+ * keeps its remembered height and its space (`WebEnd`, RS-33 contract 2 section 3). */
+[data-presentation="web"] [data-web-end]:has(> [data-web-end-held=""]) {
+  --atlas-space-before: 0px;
+}
+
+/* The end matter is the caption, note and provenance role of contract 1 section 3, 14/20, like a
+ * figure's caption (`web-grid.css`); the prototype's 13 px labels give way to the contract. The
+ * prose's own `p` line height is overruled. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  :is(
+    [data-slot="atlas-web-end-label"],
+    [data-slot="atlas-web-asset"],
+    [data-slot="atlas-web-neighbour"] [data-field="label"],
+    [data-slot="atlas-web-colophon"]
+  ) {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* The labels: "Notes", "Built from live assets" (the prototype's small upper case). */
+[data-presentation="web"] [data-slot="atlas-web-end-label"] {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* The assets: one row per resolved embed, its title above its kind, publication and state. */
+[data-presentation="web"] [data-slot="atlas-web-assets"] ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-presentation="web"] [data-slot="atlas-web-asset"] {
+  display: flex;
+  flex-direction: column;
+}
+[data-presentation="web"] [data-slot="atlas-web-asset"] [data-field="title"] {
+  font-weight: 600;
+  color: var(--foreground);
+}
+[data-presentation="web"] [data-slot="atlas-web-asset"] [data-field="facts"] {
+  color: var(--muted-foreground);
+}
+[data-presentation="web"] [data-web-block]:has(> [data-web-notes]),
+[data-presentation="web"]
+  [data-web-lane-stack]
+  > [data-web-end="assets"]:not(:empty, :has(> [data-web-end-held=""])) {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 1rem;
+}
+
+/* Previous and next in the folder: two cards on the text track, next at the end. */
+[data-presentation="web"] [data-slot="atlas-web-neighbours"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 1.5rem;
+}
+[data-presentation="web"] [data-slot="atlas-web-neighbour"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  color: var(--foreground);
+  text-decoration: none;
+}
+[data-presentation="web"] [data-slot="atlas-web-neighbour"][data-rel="next"] {
+  align-items: flex-end;
+  text-align: end;
+  grid-column-end: -1;
+}
+[data-presentation="web"] [data-slot="atlas-web-neighbour"]:hover {
+  background-color: var(--muted);
+}
+[data-presentation="web"] [data-slot="atlas-web-neighbour"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+[data-presentation="web"]
+  [data-slot="atlas-web-neighbour"]
+  [data-field="label"] {
+  color: var(--muted-foreground);
+}
+[data-presentation="web"]
+  [data-slot="atlas-web-neighbour"]
+  [data-field="title"] {
+  font-weight: 600;
+}
+
+/* The colophon: the publication record, faint, small. */
+[data-presentation="web"] [data-slot="atlas-web-colophon"] {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+/* A heading's section link: beside the heading in the start gutter, outside its text, shown
+ * when the heading is hovered or the link has the keyboard's focus. */
+[data-presentation="web"] [data-web-block]:has(> [data-web-heading-anchor]) {
+  position: relative;
+}
+[data-presentation="web"] [data-web-heading-anchor] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  opacity: 0;
+}
+@container atlas-web (width >= 760px) {
+  [data-presentation="web"] [data-web-heading-anchor] {
+    inset-inline-end: calc(100% + 0.25rem);
+  }
+}
+[data-presentation="web"] [data-web-block]:hover > [data-web-heading-anchor],
+[data-presentation="web"] [data-web-heading-anchor]:focus-visible,
+[data-presentation="web"] [data-web-heading-anchor][data-copied] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-presentation="web"] [data-web-heading-anchor] {
+    transition: opacity 150ms ease-out;
+  }
+}

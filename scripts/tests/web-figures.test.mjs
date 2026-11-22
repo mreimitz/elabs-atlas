@@ -94,6 +94,8 @@ const ui = (
               `export { DocumentationMarkdown } from "${root}src/documentation/documentation-markdown.tsx";\n` +
               `export { bodyExtensionsOf } from "${root}src/managed/use-document-references.ts";\n` +
               `export { readerWebLayoutExtension, mastheadSizeKey } from "${root}src/managed/document-web/masthead-extension.tsx";\n` +
+              `export { webLayoutExtension } from "${root}src/managed/document-web/web-layout-extension.tsx";\n` +
+              `export { WebEndMatterContext, endPartSizeKey } from "${root}src/managed/document-web/web-end-matter-view.tsx";\n` +
               `export { figuresIn } from "${root}src/managed/document-web/web-outline.ts";`
             : null,
       },
@@ -1415,6 +1417,118 @@ test("DG-374: a gallery after Figure 1 is Figure 2, its items lettered 2a, 2b, 2
   window.location.hash = "";
 });
 
+// DG-378, carried over from the DG-374 figures review: every numbered figure kind marks its element
+// for the rail's figures tab (`figureMarks`), not only pictures and galleries.
+const marksOf = (pane) =>
+  ui
+    .figuresIn(pane)
+    .map((figure) => [
+      figure.element.getAttribute("data-slot"),
+      figure.number,
+      figure.caption,
+      figure.element.getAttribute("data-figure-caption"),
+    ]);
+
+test("DG-378: a drawn diagram and each step of a read story mark their number and caption for the figures tab", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  ui.replaceFigureRenderer(storyRenderer());
+  const chapter = await mountPane(storyPage(new Map()));
+  try {
+    assert.deepEqual(marksOf(chapter.pane), [
+      ["web-figure", "1", "How orders move", "How orders move"],
+      ["story-figure-step", "2", "Request", "Request"],
+      ["story-figure-step", "3", "Query", "Query"],
+      ["story-figure-step", "4", "Assets", "Assets"],
+      ["framed-picture", "5", "After the story", "After the story"],
+    ]);
+  } finally {
+    await chapter.unmount();
+  }
+  // A lone step is marked with the reference's caption, as its caption line says it.
+  const lone = await mountPane(
+    storyPage(new Map(), storyEntry({ step: "st-c", caption: "One step" })),
+  );
+  try {
+    assert.deepEqual(marksOf(lone.pane), [
+      ["web-figure", "1", "How orders move", "How orders move"],
+      ["story-figure-step", "2", "One step", "One step"],
+      ["framed-picture", "3", "After the story", "After the story"],
+    ]);
+  } finally {
+    ui.replaceFigureRenderer(null);
+    await lone.unmount();
+  }
+});
+
+test("DG-378: a story not read yet marks its placeholder with the number it will take", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  ui.replaceFigureRenderer(storyRenderer({ known: false }));
+  const { pane, unmount } = await mountPane(storyPage(new Map()));
+  try {
+    assert.deepEqual(marksOf(pane), [
+      ["web-figure", "1", "How orders move", "How orders move"],
+      ["web-figure", "2", "Checkout", "Checkout"],
+      ["framed-picture", "3", "After the story", "After the story"],
+    ]);
+    const [, placeholder] = ui.figuresIn(pane);
+    assert.ok(
+      placeholder.element.closest('[data-slot="story-figure"]'),
+      "the story's own frame",
+    );
+  } finally {
+    ui.replaceFigureRenderer(null);
+    await unmount();
+  }
+});
+
+test("DG-378: an element card, drawn or not read yet, marks its number and caption for the figures tab", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  const content = ui.partContentOf({
+    yaml: ELEMENT_YAML,
+    files: new Map(),
+    catalog: new Map(),
+  });
+  const previous = ui.replacePartReader({
+    peek: (p) => (p.revisionId === "rev-element" ? content : undefined),
+    read: () => new Promise(() => undefined),
+  });
+  const unread = { ...ELEMENT_PART, revisionId: "rev-unread" };
+  const { pane, unmount } = await mountPane(
+    [
+      inBlock(
+        "element#0",
+        "element",
+        h(ui.ElementCard, {
+          entry: elementEntry(60, { caption: "The API" }, "draft"),
+        }),
+        new Map(),
+      ),
+      inBlock(
+        "element#1",
+        "element",
+        h(ui.ElementCard, { entry: elementEntry(70, {}, "published", unread) }),
+        new Map(),
+      ),
+    ].map((node, key) => h("div", { key }, node)),
+  );
+  try {
+    assert.deepEqual(marksOf(pane), [
+      ["web-figure", "1", "The API", "The API"],
+      ["web-figure", "2", "Shop", "Shop"],
+    ]);
+    const [card, waiting] = pane.querySelectorAll('[data-card="element"]');
+    const [first, second] = ui.figuresIn(pane);
+    assert.ok(card.contains(first.element), "the drawn card");
+    assert.ok(waiting.contains(second.element), "the card not read yet");
+  } finally {
+    ui.replacePartReader(previous);
+    await unmount();
+  }
+});
+
 // DG-374 fix round 3: a reload draws every figure's frame at once, before the references answer.
 const RELOAD_STORY = "22222222-2222-4222-8222-222222222222";
 const RELOAD_CARD = "33333333-3333-4333-8333-333333333333";
@@ -1570,6 +1684,110 @@ test("DG-374: a story read before takes its chapter's track and exactly its heig
   );
 });
 
+// DG-378, carried over from the DG-374 figures review: a story read before holds its chapter's
+// remembered height on the next visit; the hold holds the figure, never its caption, and is
+// lifted once the story is read.
+async function heldStory(run) {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  const frame = ui.reader.resolveFrame(PANE);
+  let read;
+  const arrives = new Promise((resolve) => (read = resolve));
+  ui.replaceFigureRenderer({
+    ...storyRenderer({ known: false }),
+    story: () => arrives,
+  });
+  const key = ui.memory.figureSizeKey({
+    revisionId: STORY_PART.revisionId,
+    lens: "technical",
+    step: "story",
+    audience: "internal",
+  });
+  try {
+    await withRects(
+      (node) =>
+        node.getAttribute("data-slot") === "story-figure"
+          ? { width: frame.text, height: 0 }
+          : null,
+      async () => {
+        // Below the reserve's cap, so the placeholder's own ratio claims the whole held height.
+        ui.memory.rememberFigureBox(key, { width: frame.text, height: 500 });
+        const { pane, unmount } = await mountPane(storyPage(new Map()));
+        try {
+          const story = () => pane.querySelector('[data-slot="story-figure"]');
+          assert.equal(story().style.height, "500px", "held until it is read");
+          await run({
+            pane,
+            story,
+            read: async () => {
+              await act(async () => {
+                read(STORY);
+                await arrives;
+              });
+              await settle();
+            },
+          });
+        } finally {
+          await unmount();
+        }
+      },
+    );
+  } finally {
+    ui.replaceFigureRenderer(null);
+  }
+}
+
+test("DG-378: a held story's hold is lifted once the story is read", async () => {
+  await heldStory(async ({ pane, story, read }) => {
+    await read();
+    assert.equal(story().getAttribute("data-story"), "ready");
+    assert.equal(
+      pane.querySelectorAll('[data-slot="story-figure-step"]').length,
+      3,
+      "the chapter's steps are drawn",
+    );
+    assert.equal(story().style.height, "", "no height is held once read");
+    assert.equal(story().style.overflow, "", "nothing is clipped once read");
+  });
+});
+
+test("DG-378: a held story holds its figure, never its caption lines", async () => {
+  await heldStory(async ({ story }) => {
+    const held = story();
+    const group = held.querySelector(':scope > [data-slot="document-embed"]');
+    const figure = group?.querySelector(':scope > [data-slot="web-figure"]');
+    const frame = figure?.querySelector(
+      ':scope > [data-slot="web-figure-frame"]',
+    );
+    const placeholder = frame?.querySelector(
+      '[data-slot="web-figure-placeholder"]',
+    );
+    const caption = figure?.querySelector(
+      ':scope > [data-slot="web-figure-caption"]',
+    );
+    assert.ok(placeholder && caption, "the frame and its caption line");
+    assert.match(caption.textContent, /Checkout/);
+    // The remembered height is the whole chapter's: the placeholder does not claim it all (its
+    // reserved ratio would push the caption past the held box, where it is clipped) but takes
+    // what the caption leaves, through a column that fills the held box.
+    assert.equal(placeholder.style.aspectRatio, "", "no ratio of its own");
+    assert.equal(placeholder.style.alignSelf, "stretch");
+    for (const [name, node] of [
+      ["the embed", group],
+      ["the figure", figure],
+      ["the frame", frame],
+    ])
+      assert.match(node.className, /(^| )flex-1( |$)/, `${name} fills`);
+    for (const [name, node] of [
+      ["the embed", group],
+      ["the figure", figure],
+      ["the frame", frame],
+    ])
+      assert.match(node.className, /(^| )min-h-0( |$)/, `${name} may shrink`);
+    assert.doesNotMatch(caption.className, /(^| )(min-h-0|flex-1)( |$)/);
+  });
+});
+
 /** `getBoundingClientRect` answering `sizeOf(element)` (else nothing drawn) while `run` runs. */
 async function withRects(sizeOf, run) {
   const rect = HTMLElement.prototype.getBoundingClientRect;
@@ -1593,6 +1811,102 @@ async function withRects(sizeOf, run) {
     localStorage.clear();
   }
 }
+
+test("DG-378: the end matter drawn before holds its remembered height from the first render until the page's facts arrive", async () => {
+  const place = "Personal/End";
+  const text = "The body.[^one]\n\n[^one]: The note.\n";
+  const pending = {
+    place,
+    assets: undefined,
+    neighbours: undefined,
+    colophon: undefined,
+    sectionHref: null,
+  };
+  const known = {
+    place,
+    assets: [{ key: "a", title: "Checkout flow", facts: ["Diagram"] }],
+    neighbours: {
+      folder: "Guides",
+      previous: { title: "Alpha", href: "#m/doc/alpha" },
+      next: null,
+    },
+    colophon: "Updated 1 November 2026",
+    sectionHref: null,
+  };
+  const page = (end) =>
+    h(
+      ui.WebEndMatterContext.Provider,
+      { value: end },
+      h(ui.DocumentationMarkdown, {
+        text,
+        variant: "document",
+        extensions: [ui.webLayoutExtension(text)],
+      }),
+    );
+  const HEIGHT = { assets: 120, neighbours: 90, colophon: 20 };
+  const part = (pane, name) =>
+    pane.querySelector(`[data-web-end="${name}"]`)?.firstElementChild ?? null;
+  const key = ui.endPartSizeKey(place, "assets");
+  assert.match(key, /^end-assets\|d:/);
+  assert.equal(key.includes(place), false, "the path is kept as a digest");
+  await withRects(
+    (node) => {
+      const name = node.parentElement?.getAttribute("data-web-end");
+      return name
+        ? {
+            width: 600,
+            height: node.matches("[data-web-end-box]") ? HEIGHT[name] + 1 : 0,
+          }
+        : { width: 600, height: 0 };
+    },
+    async () => {
+      for (const name of Object.keys(HEIGHT))
+        ui.memory.rememberFigureSize(ui.endPartSizeKey(place, name), {
+          width: 600,
+          height: HEIGHT[name],
+        });
+      const { pane, rerender, unmount } = await mountPane(page(pending));
+      try {
+        // Before the facts: each part a box at its remembered height, nothing drawn in it.
+        for (const name of Object.keys(HEIGHT)) {
+          const held = part(pane, name);
+          assert.equal(held?.getAttribute("data-web-end-held"), "held", name);
+          assert.equal(held.style.minHeight, `${HEIGHT[name]}px`, name);
+          assert.equal(held.innerHTML, "", name);
+        }
+        // Whole: drawn, nothing held, the drawn box remembered for the next visit.
+        await rerender(page(known));
+        for (const name of Object.keys(HEIGHT)) {
+          const box = part(pane, name);
+          assert.ok(box?.matches("[data-web-end-box]"), name);
+          assert.equal(box.style.minHeight, "", name);
+          assert.deepEqual(
+            {
+              ...ui.memory.rememberedFigureSize(ui.endPartSizeKey(place, name)),
+            },
+            { width: 600, height: HEIGHT[name] + 1 },
+            name,
+          );
+        }
+      } finally {
+        await unmount();
+      }
+      // Another page, never drawn: nothing held.
+      const other = await mountPane(
+        page({ ...pending, place: "Personal/Other" }),
+      );
+      try {
+        for (const name of Object.keys(HEIGHT)) {
+          const held = part(other.pane, name);
+          assert.equal(held?.getAttribute("data-web-end-held"), "", name);
+          assert.equal(held.style.minHeight, "", name);
+        }
+      } finally {
+        await other.unmount();
+      }
+    },
+  );
+});
 
 test("DG-374: the masthead is drawn from the first render and holds its remembered height until the page's facts arrive", async () => {
   ui.setManagedRoutes(true);

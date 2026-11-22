@@ -284,6 +284,7 @@ export function StoryFigure({
             box={box}
             label={number.label}
             busy={pending}
+            held={chapter !== null}
           />
         ) : story.steps.length === 0 ? (
           <NotedPlaceholder entry={entry} note={STORY_FIGURE_LABELS.noStory} />
@@ -605,18 +606,25 @@ export function StoryStepFigure({
   );
 }
 
-/** DG-374: a story not read yet, in the Web figure frame at its reserved box. */
+/**
+ * DG-374: a story not read yet, in the Web figure frame at its reserved box. DG-378: while the
+ * chapter holds its remembered height (`held`, the whole chapter's), the frame takes what the
+ * caption line leaves of it instead of its own ratio, so the hold never clips the caption.
+ */
 function WebStoryPlaceholder({
   entry,
   box,
   label,
   busy,
+  held,
 }: {
   entry: EmbedEntry;
   box: ReturnType<typeof useFigureBox>;
   label: string | null;
   busy: boolean;
+  held: boolean;
 }) {
+  const fill = held ? "min-h-0 flex-1" : undefined;
   return (
     <div
       role="group"
@@ -624,7 +632,7 @@ function WebStoryPlaceholder({
       data-slot="document-embed"
       data-state={entry.state}
       {...embedDataProps(entry)}
-      className="min-w-0"
+      className={cn("min-w-0", held && "flex flex-col", fill)}
     >
       <figure
         data-slot="web-figure"
@@ -634,11 +642,23 @@ function WebStoryPlaceholder({
             entry.attributes?.title ??
             entry.target?.title,
         )}
-        className="m-0 flex min-w-0 flex-col gap-2"
+        className={cn("m-0 flex min-w-0 flex-col gap-2", fill)}
       >
-        <WebFigureFrame track={box.track} status={figureStatus(entry)}>
+        <WebFigureFrame
+          track={box.track}
+          status={figureStatus(entry)}
+          className={fill}
+        >
           <WebFigurePlaceholder
-            style={reservedBox(box, "story")}
+            style={
+              held
+                ? {
+                    ...reservedBox(box, "story"),
+                    aspectRatio: undefined,
+                    alignSelf: "stretch",
+                  }
+                : reservedBox(box, "story")
+            }
             title={entry.target?.title}
             kind={L.names.story}
             busy={busy}

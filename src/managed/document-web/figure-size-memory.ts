@@ -79,31 +79,54 @@ const storage = (): Storage | null => {
 const sane = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0 && n < 100000;
 
+/**
+ * DG-378: the entries as last parsed, with the stored text they were parsed from. A figure reads
+ * its size on every render and a drawn box is offered at every resize, so the stored text is
+ * parsed again only when it is not the text last parsed (this page wrote it, another tab did, or
+ * it was cleared); within one page a use only reorders this copy, which the next write stores.
+ */
+let parsed: { raw: string; entries: Entries } | null = null;
+
 /** The stored entries, oldest first; anything unreadable counts as none. */
 function readAll(): Entries {
+  let raw: string | null | undefined;
   try {
-    const raw = storage()?.getItem(FIGURE_SIZE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e): e is [string, [number, number]] =>
-        Array.isArray(e) &&
-        typeof e[0] === "string" &&
-        Array.isArray(e[1]) &&
-        sane(e[1][0]) &&
-        sane(e[1][1]),
-    );
+    raw = storage()?.getItem(FIGURE_SIZE_KEY);
   } catch {
     return [];
   }
+  if (!raw) {
+    parsed = null;
+    return [];
+  }
+  if (parsed?.raw === raw) return parsed.entries;
+  let entries: Entries = [];
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (Array.isArray(value))
+      entries = value.filter(
+        (e): e is [string, [number, number]] =>
+          Array.isArray(e) &&
+          typeof e[0] === "string" &&
+          Array.isArray(e[1]) &&
+          sane(e[1][0]) &&
+          sane(e[1][1]),
+      );
+  } catch {
+    entries = [];
+  }
+  parsed = { raw, entries };
+  return entries;
 }
 
 function writeAll(entries: Entries): void {
+  const raw = JSON.stringify(entries);
   try {
-    storage()?.setItem(FIGURE_SIZE_KEY, JSON.stringify(entries));
+    storage()?.setItem(FIGURE_SIZE_KEY, raw);
+    parsed = { raw, entries };
   } catch {
     // A full or refused storage remembers nothing; the default box applies.
+    parsed = null;
   }
 }
 
@@ -129,15 +152,12 @@ export function rememberFigureSize(
   const height = round(size.height);
   const entries = readAll();
   const at = entries.findIndex(([k]) => k === key);
-  const last = entries.at(-1);
-  // Unchanged and already the most recent: nothing to write.
-  if (
-    at === entries.length - 1 &&
-    last &&
-    last[1][0] === width &&
-    last[1][1] === height
-  )
+  const kept = at >= 0 ? entries[at]![1] : null;
+  // DG-378: unchanged, nothing to write; the use makes it the most recent in this page's copy.
+  if (kept && kept[0] === width && kept[1] === height) {
+    if (at !== entries.length - 1) entries.push(...entries.splice(at, 1));
     return;
+  }
   if (at >= 0) entries.splice(at, 1);
   entries.push([key, [width, height]]);
   writeAll(entries.slice(-FIGURE_SIZE_LIMIT));

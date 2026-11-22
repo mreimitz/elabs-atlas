@@ -346,8 +346,12 @@ test("Web main title by its data-part hook, and the reading pane on the card sur
  * footnotes after the last paragraph): those paragraphs and lists are still the body, 19/31
  * (17/28 below 640 px), never the prose components' 14 px role. The reader walk's last
  * paragraph before the footnotes was drawn 14 px.
+ * DG-378 (contract change): RS-33 contract 4 section 5, item 1: "Notes: the footnotes. On a
+ * container with a lane each footnote is also drawn in the lane beside the paragraph that refers
+ * to it". The list of footnotes stands on the text track and no longer groups the last paragraph;
+ * the last paragraph refers to its own note, whose lane copy stands beside it.
  */
-test("Web body in a lane group: the paragraphs and lists beside a margin block or the footnotes are body", async () => {
+test("Web body in a lane group: the paragraphs and lists beside a margin block or a footnote's lane copy are body", async () => {
   const { wide, phone } = TOKENS.type;
   const text = `# A chapter
 
@@ -362,9 +366,10 @@ A note beside it.
 
 ## A section
 
-The last paragraph, which the footnotes stand beside.
+The last paragraph, which its own note stands beside.[^2]
 
 [^1]: The footnote.
+[^2]: The last paragraph's footnote.
 `;
   const { DocumentationMarkdown } = await load(
     "src/documentation/documentation-markdown.tsx",

@@ -16,6 +16,10 @@
  *   inside the fragments is the reader's (a page's running head and number are not).
  * - A chart's or a figure's text is not a reader's words (the server leaves a chart's CSV out of
  *   them), so the text inside a drawn picture (`svg`) is never indexed.
+ * - DG-378: the Web reader draws what the text does not hold twice or at all: a footnote's copy
+ *   in the lane beside its paragraph (`data-web-footnote-copy`; the note itself is the end list's)
+ *   and the end matter (`data-web-end`: the assets, the folder's neighbours, the colophon). Their
+ *   words are never indexed, so no anchor attaches to them.
  */
 import {
   documentBodyStart,
@@ -50,6 +54,8 @@ export interface PreviewSection {
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6";
 const PROSE = '[data-slot="documentation-prose"]';
+/** What the Web reader draws beside the text, not from it (DG-378). */
+const NOT_TEXT = "svg, [data-web-footnote-copy], [data-web-end]";
 
 /**
  * The rendered text's fragments under `root`, in reading order: `root` itself when it is the
@@ -152,7 +158,10 @@ export function previewSectionLabel(section: PreviewSection): string {
   return text ? `Section${DOCUMENT_TARGET_LABELS.separator}${text}` : "Section";
 }
 
-/** The text nodes a reader reads inside `range` (none inside a drawn picture). */
+/**
+ * The text nodes a reader reads inside `range` (none inside a drawn picture, a lane copy of a
+ * footnote or the end matter).
+ */
 function textNodes(prose: Element, range: Range): Text[] {
   const found: Text[] = [];
   for (const part of proseParts(prose)) {
@@ -162,7 +171,7 @@ function textNodes(prose: Element, range: Range): Text[] {
     );
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node as Text;
-      if (text.parentElement?.closest("svg")) continue;
+      if (text.parentElement?.closest(NOT_TEXT)) continue;
       if (!range.intersectsNode(text)) continue;
       found.push(text);
     }

@@ -46,6 +46,20 @@ import { WebBandFormContext } from "./web-band-form";
 import { layoutWebBody, type WebPlacement } from "./web-layout";
 import { laneGroups, type FigureTrack, type LaneBlock } from "./figure-rules";
 import {
+  arrangeEndMatter,
+  footnoteCopies,
+  type EndPart,
+} from "./web-end-matter";
+import {
+  WebEnd,
+  WebFootnoteCopy,
+  WebFootnoteCopyItem,
+  WebFootnoteMark,
+  WebFootnoteRef,
+  WebHeadingAnchor,
+  WebNotes,
+} from "./web-end-matter-view";
+import {
   FIGURE_ROLES,
   WebBlockContext,
   authorSized,
@@ -129,6 +143,12 @@ interface WebBlockNode extends MarkdownNode {
   laneTrack?: "margin";
   /** DG-374: the block's track in a container with a lane, whatever it is (lane grouping). */
   laneLayoutTrack?: string;
+  /** DG-378: an end matter part (`web-end-matter.ts`): no block id, no offset. */
+  end?: EndPart;
+  /** DG-378: a lane copy of notes: no block id, no offset, drawn only in an active lane stack. */
+  copy?: true;
+  /** DG-378: a heading's title, for its section link. */
+  title?: string;
 }
 
 /**
@@ -268,10 +288,11 @@ function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
 
 /**
  * DG-372: the footnotes list (`atlasFootnotes`, which `document-footnotes-extension.tsx` adds
- * after the body, with no place in the text) is the role table's `footnotes` block: wrapped like
- * any block, it falls back to the body without a lane and takes the margin track with one
- * (RS-33 contract 1 section 4). It had no wrapper, so it always stood on the body track.
- * `offset` is the end of the text, where the list is drawn.
+ * after the body, with no place in the text) is the role table's `footnotes` block, wrapped like
+ * any block. DG-378 (RS-33 contract 4 section 5): it is listed at the end on the text track at
+ * every width; with a lane each note stands beside the block that refers to it instead
+ * (`footnoteCopies`), so the list no longer takes the margin track. `offset` is the end of the
+ * text, where the list is drawn.
  */
 function wrapFootnotes(
   nodes: readonly MarkdownNode[],
@@ -290,18 +311,13 @@ function wrapFootnotes(
     if (node.type !== "atlasFootnotes") return node;
     const [placement] = layoutWebBody([block]).placements;
     const [wide] = layoutWebBody([block], { wide: true }).placements;
-    const [lane] = layoutWebBody([block], {
-      wide: true,
-      lane: true,
-    }).placements;
     return {
       type: "atlasWebBlock",
       placement: placement!,
       ...(wide && wide.track !== placement!.track
         ? { wideTrack: wide.track }
         : {}),
-      ...(lane?.track === "margin" ? { laneTrack: "margin" } : {}),
-      laneLayoutTrack: lane?.track,
+      laneLayoutTrack: placement!.track,
       children: [node],
     } as WebBlockNode;
   });
@@ -670,7 +686,7 @@ export function webLayoutExtension(
   text: string,
   meta?: WebHeroMeta | null,
 ): MarkdownExtension {
-  return layoutExtension(text, meta, readWebBody);
+  return layoutExtension(text, meta, readWebBody, true);
 }
 
 /**
@@ -694,10 +710,23 @@ export function includedWebLayoutExtension(text: string): MarkdownExtension {
   });
 }
 
+/** A heading block's title, for its section link (`headingText`). */
+function titled(nodes: MarkdownNode[]): MarkdownNode[] {
+  return nodes.map((node) => {
+    if (!isBlockNode(node) || node.placement.role !== "heading") return node;
+    const heading = node.children?.[0];
+    return heading && isHeading(heading)
+      ? { ...node, title: headingText(heading) }
+      : node;
+  });
+}
+
 function layoutExtension(
   text: string,
   meta: WebHeroMeta | null | undefined,
   read: (text: string) => WebBody,
+  /** DG-378: the page's own text (its end matter, its section links); an include is not. */
+  page = false,
 ): MarkdownExtension {
   return {
     transform: (tree) => {
@@ -710,16 +739,20 @@ function layoutExtension(
       // DG-372: only the margin blocks of this layout are drawn from it (`data-lane-track`).
       const lane = layoutWebBody(blocks, { wide: true, lane: true });
       const frontMatter = readFrontMatter(text).value;
+      // DG-378: each note beside the block that refers to it, then a page's end matter.
+      const wrapped = footnoteCopies(
+        titled(
+          wrap(
+            drawHeroes(tree.children ?? [], body, frontMatter, meta),
+            byOffset(narrow.placements, wide.placements, lane.placements),
+          ),
+        ),
+      );
+      const arranged = page ? arrangeEndMatter(wrapped, text.length) : wrapped;
       return {
         ...tree,
         children: groupLanes(
-          wrapFootnotes(
-            wrap(
-              drawHeroes(tree.children ?? [], body, frontMatter, meta),
-              byOffset(narrow.placements, wide.placements, lane.placements),
-            ),
-            text.length,
-          ),
+          wrapFootnotes(arranged, text.length),
           blocksById(blocks),
         ),
       };
@@ -797,8 +830,69 @@ function layoutExtension(
           {children}
         </div>
       ),
+      atlasWebFootnoteRef: (node, children, key) => {
+        const { number, occurrence, scope } = node as MarkdownNode & {
+          number: number;
+          occurrence: number;
+          scope: string;
+        };
+        return (
+          <WebFootnoteRef
+            key={key}
+            number={number}
+            occurrence={occurrence}
+            scope={scope}
+          >
+            {children}
+          </WebFootnoteRef>
+        );
+      },
+      atlasWebFootnoteMark: (node, _children, key) => (
+        <WebFootnoteMark
+          key={key}
+          number={(node as MarkdownNode & { number: number }).number}
+        />
+      ),
+      atlasWebFootnoteCopy: (_node, children, key) => (
+        <WebFootnoteCopy key={key}>{children}</WebFootnoteCopy>
+      ),
+      atlasWebFootnoteCopyItem: (node, children, key) => {
+        const { number, scope } = node as MarkdownNode & {
+          number: number;
+          scope: string;
+        };
+        return (
+          <WebFootnoteCopyItem key={key} number={number} scope={scope}>
+            {children}
+          </WebFootnoteCopyItem>
+        );
+      },
+      atlasFootnotes: (node, children, key) => (
+        <WebNotes
+          key={key}
+          end={Boolean(
+            (node as MarkdownNode & { endNotes?: boolean }).endNotes,
+          )}
+        >
+          {children}
+        </WebNotes>
+      ),
+      atlasWebEnd: (node, _children, key) => (
+        <WebEnd
+          key={key}
+          part={(node as MarkdownNode & { part: string }).part}
+        />
+      ),
       atlasWebBlock: (node, children) => {
-        const { placement, wideTrack, laneTrack } = node as WebBlockNode;
+        const { placement, wideTrack, laneTrack, end, copy, title } =
+          node as WebBlockNode;
+        // DG-378: a section link beside a page's heading that has an id (`heading <id>`).
+        const section =
+          page && title !== undefined && placement.block.startsWith("heading ")
+            ? placement.block.slice("heading ".length)
+            : null;
+        // DG-378: an end part and a lane copy are no authored block: no id, no offset.
+        const authored = !end && !copy;
         // Keyed by its block, never by its place: a node drawn before it later (the main hero,
         // once the page's name is known) must not hand this block another block's wrapper.
         return (
@@ -806,8 +900,11 @@ function layoutExtension(
             key={placement.block}
             block={placement.block}
             sizes={FIGURE_ROLES.has(placement.role)}
-            data-web-block={placement.block}
-            data-offset={placement.offset}
+            data-web-block={authored ? placement.block : undefined}
+            data-offset={authored ? placement.offset : undefined}
+            data-web-end={end}
+            data-web-footnote-copy={copy ? "" : undefined}
+            copy={copy === true}
             data-role={placement.role}
             data-track={placement.track}
             data-wide-track={wideTrack}
@@ -824,6 +921,9 @@ function layoutExtension(
             ) : (
               children
             )}
+            {section !== null ? (
+              <WebHeadingAnchor id={section} title={title ?? ""} />
+            ) : null}
           </WebBlockView>
         );
       },
@@ -840,11 +940,14 @@ function WebBlockView({
   block,
   sizes,
   children,
+  copy = false,
   ...data
 }: {
   block: string;
   sizes: boolean;
   children?: ReactNode;
+  /** DG-378: a lane copy of notes, which the end list already gives assistive technology. */
+  copy?: boolean;
 } & Record<`data-${string}`, string | number | undefined>) {
   const [size, setSize] = useState<FigureTrack | null>(null);
   const role = String(data["data-role"] ?? "");
@@ -853,7 +956,11 @@ function WebBlockView({
     [block, role, sizes],
   );
   return (
-    <div {...data} data-size={size ?? undefined}>
+    <div
+      {...data}
+      data-size={size ?? undefined}
+      aria-hidden={copy ? true : undefined}
+    >
       <WebBlockContext.Provider value={value}>
         {children}
       </WebBlockContext.Provider>

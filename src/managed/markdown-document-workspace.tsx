@@ -19,6 +19,8 @@
  * (`editing/use-managed-editing.ts`); no YAML parser, schema, completion, layout or canvas
  * code ever reads it.
  */
+import { useWebEndMatter } from "./document-web/web-end-data";
+import { WebEndMatterContext } from "./document-web/web-end-matter-view";
 import { useKnownHead } from "./known-head";
 import {
   Fragment,
@@ -1215,6 +1217,9 @@ export function LivePreview({
   // DG-377 (RS-33 contract 4): the Web view's archetype, from the kind, the `reader` key and the
   // directory blocks of the text and of the texts its includes draw; and its hub blocks (directory
   // rows, route cards, shared tables, M2), run just before the layout.
+  // DG-378 (RS-33 contract 4 §5): the end matter's facts and the section links, from the page's
+  // document, its references and its folder's listing.
+  const endMatter = useWebEndMatter(web ? paged?.path : null, references);
   const included = useIncludedTexts(web ? shown : null, references);
   const archetype = useMemo(
     () => (web ? documentArchetype(shown, included).archetype : null),
@@ -1267,7 +1272,9 @@ export function LivePreview({
   return web ? (
     <IncludeLayoutContext.Provider value={includedWebLayoutExtension}>
       <WebIncludeRulesContext.Provider value={rules}>
-        <FigureLightboxProvider>{preview}</FigureLightboxProvider>
+        <WebEndMatterContext.Provider value={endMatter}>
+          <FigureLightboxProvider>{preview}</FigureLightboxProvider>
+        </WebEndMatterContext.Provider>
       </WebIncludeRulesContext.Provider>
     </IncludeLayoutContext.Provider>
   ) : (

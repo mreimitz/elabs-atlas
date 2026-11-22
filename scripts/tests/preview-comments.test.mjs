@@ -1794,3 +1794,69 @@ test("DG-374: the margin + beside a block inside an active lane group addresses 
     host.remove();
   }
 });
+
+test("DG-378: no comment anchor attaches to a footnote's lane copy or to the end matter; the note is found in the end list", () => {
+  const text = [
+    "## Claims {#claims}",
+    "",
+    "A claim with a source.[^n]",
+    "",
+    "[^n]: The note of the claim.",
+    "",
+  ].join("\n");
+  const host = document.createElement("div");
+  // The Web reader's tree (`web-layout-extension.tsx`, `web-end-matter.ts`): the lane copy of the
+  // note right after its paragraph, then the end list, the assets, the neighbours, the colophon.
+  host.innerHTML = [
+    '<div data-slot="documentation-prose">',
+    '<div data-web-block="heading#0"><h2>Claims</h2></div>',
+    '<div data-web-block="paragraph#0"><p>A claim with a source.<sup>1</sup></p></div>',
+    '<div data-web-footnote-copy="" data-role="footnotes"><ol data-slot="atlas-web-footnote-copy"><li id="copy">The note of the claim.</li></ol></div>',
+    '<div data-web-block="footnotes#0"><section data-slot="document-footnotes"><ol><li id="listed"><p>The note of the claim.</p></li></ol></section></div>',
+    '<div data-web-end="assets"><section data-slot="atlas-web-assets"><p data-slot="atlas-web-end-label">Built from live assets</p><ul><li id="asset">The claim chart, a chart, ready</li></ul></section></div>',
+    '<div data-web-end="neighbours"><nav data-slot="atlas-web-neighbours"><a href="#next">Next, The claim register</a></nav></div>',
+    '<div data-web-end="colophon"><p data-slot="atlas-web-colophon" id="colophon">Published by the claim desk</p></div>',
+    "</div>",
+  ].join("");
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  try {
+    const sections = m.previewSections(prose, text);
+    assert.deepEqual(
+      sections.map((s) => s.id),
+      ["claims"],
+    );
+    const found = m.locatePreviewQuote(prose, sections[0], {
+      quote: "The note of the claim",
+    });
+    assert.ok(found, "the note's words are found");
+    assert.equal(
+      found.startContainer.parentElement?.closest("li")?.id,
+      "listed",
+      "on the end list, never on its lane copy",
+    );
+    for (const [where, quote] of [
+      ["the lane copy", "The note of the claim"],
+      ["the assets", "The claim chart"],
+      ["the neighbours", "The claim register"],
+      ["the colophon", "Published by the claim desk"],
+    ]) {
+      const element =
+        where === "the lane copy" ? prose.querySelector("#copy") : prose;
+      assert.equal(
+        m.previewAnchorOfSelection(prose, text, rangeOf(element, quote)),
+        null,
+        `a selection in ${where} anchors no comment`,
+      );
+    }
+    const read = m.readRange(prose, m.sectionRange(prose, sections[0]));
+    assert.equal(
+      read.split("The note of the claim").length - 1,
+      1,
+      `the note's words are read once: ${read}`,
+    );
+    assert.doesNotMatch(read, /claim chart|claim register|claim desk/);
+  } finally {
+    host.remove();
+  }
+});

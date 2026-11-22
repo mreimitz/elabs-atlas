@@ -40789,11 +40789,17 @@ function readerFacts(root) {
     const slot = element.closest("[data-slot]")?.getAttribute("data-slot");
     return `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.trim().split(/\s+/).slice(0, 2).join(".")}` : ""} in ${slot} ${getComputedStyle(element).fontSize}/${getComputedStyle(element).lineHeight} "${(element.textContent ?? "").trim().slice(0, 32)}"`;
   };
+  // DG-378 (contract change): the end matter's labels, asset rows, neighbour labels and colophon
+  // are the caption role, floor 14 px. Contract 1 section 3: "Caption, note, provenance | 14/20";
+  // contract 4 section 5 makes them the page's provenance. Everything else keeps the 16 px floor.
+  const END_CAPTION =
+    '[data-slot="atlas-web-end-label"], [data-slot="atlas-web-asset"], [data-slot="atlas-web-neighbour"] > [data-field="label"], [data-slot="atlas-web-colophon"]';
   const small = running
     .filter(
       (element) =>
         !element.closest('[data-slot="document-figure"]') &&
-        parseFloat(getComputedStyle(element).fontSize) < 15.95,
+        parseFloat(getComputedStyle(element).fontSize) <
+          (element.closest(END_CAPTION) ? 13.95 : 15.95),
     )
     .map(describe);
   const figureSmall = running
@@ -41239,7 +41245,7 @@ async function documentReaderWalk(origin, { admin, adminName }) {
       );
       // d. Running text under 16 px.
       record(
-        `${who} (${at}): no running text is under 16 px, captions, notes, eyebrow, trust strip, attribution and controls aside (DG-372, DG-376)`,
+        `${who} (${at}): no running text is under 16 px, captions, notes, eyebrow, trust strip, attribution and controls aside, the end matter's captions not under 14 px (DG-372, DG-376, DG-378)`,
         seen.running > 20 && seen.small.length === 0,
         `${seen.running} running-text elements; under 16 px: ${seen.small.join(" | ")}`,
       );
@@ -41464,8 +41470,12 @@ function archetypeFacts(root) {
     );
   const OUT =
     'svg, button, [role="button"], [data-slot="badge"], sup, sub, [data-part="eyebrow"], [data-part="strip"], [data-slot="document-figure"], [data-slot="reference-footer"], [data-slot="document-footnotes"], .atlas-quote__by';
+  // DG-378 (contract change): the end matter's labels, asset rows, neighbour labels and colophon
+  // are this role too. Contract 1 section 3: "Caption, note, provenance | 14/20"; contract 4
+  // section 5 makes them the page's provenance ("Built from live assets", "Colophon: the
+  // publication record").
   const PROVENANCE =
-    'figcaption, [data-slot="atlas-directory"] > [data-part="count"], [data-slot="atlas-directory-row"] > [data-part="meta"], [data-slot="atlas-route-card"] > [data-part="count"]';
+    'figcaption, [data-slot="atlas-directory"] > [data-part="count"], [data-slot="atlas-directory-row"] > [data-part="meta"], [data-slot="atlas-route-card"] > [data-part="count"], [data-slot="atlas-web-end-label"], [data-slot="atlas-web-asset"], [data-slot="atlas-web-neighbour"] > [data-field="label"], [data-slot="atlas-web-colophon"]';
   const texts = [...prose.querySelectorAll("*")].filter(
     (element) => ownText(element) && visible(element) && !element.closest(OUT),
   );
@@ -42064,7 +42074,7 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
         JSON.stringify(entries),
       );
       record(
-        `${who} (${at}): no text under its floor (running text 16 px, counts and meta 14 px)`,
+        `${who} (${at}): no text under its floor (running text 16 px, counts, meta and the end matter's captions 14 px)`,
         seen.texts > 20 && seen.under.length === 0,
         `${seen.texts} texts; under: ${seen.under.join(" | ")}`,
       );
@@ -42170,7 +42180,7 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
         `${seen.tokens.muted}; ${JSON.stringify(numbers)}`,
       );
       record(
-        `${who} (${at}): no text under its floor (running text 16 px)`,
+        `${who} (${at}): no text under its floor (running text 16 px, the end matter's captions 14 px)`,
         seen.texts >= 5 && seen.under.length === 0,
         `${seen.texts} texts; under: ${seen.under.join(" | ")}`,
       );
@@ -42206,6 +42216,411 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
   const failed = admin.serverErrors.slice(serverErrorsBefore);
   check(
     `${adminName}: no server error (5xx) during the reader archetypes walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * Step 21t3f (RS-33 contract 4 §5, contract 2 §4: DG-378): the Web reader's end of the document
+ * and its affordances, on a document written for it in the Personal documents folder beside two
+ * neighbours (`E2E end <suffix> A`, `B`, `C`: B is read), with two footnotes, an include (its one
+ * resolved embed) and a closing band. In Light and Dark, at containers of 1392 px (lane), 900 px
+ * (no lane) and 390 px (phone):
+ *
+ * - The end matter in the contract's order: the notes, the assets, the closing band (drawn after
+ *   the notes), previous and next, the colophon.
+ * - The footnotes list is drawn at every width. With a lane each note's copy stands in the lane
+ *   beside the paragraph that refers to it (its top that paragraph's top, its start past the
+ *   text's end). Without one no copy is drawn; a reference opens its note in a popover, Escape
+ *   closes it and the focus is back on the reference.
+ * - The assets: one row, the include, its title and kind. Previous is A, next is C, each named
+ *   "Previous in <folder>" / "Next in <folder>", each linking that document.
+ * - A heading's section link is hidden, shown on hover; reached with Tab after the heading it is
+ *   shown and focused; Enter copies the page's address at the section (`&section=`).
+ *
+ * The person's stored view and theme are restored. No page error and no server error (5xx).
+ */
+async function readerEndMatterWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the reader's end matter (DG-378)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+  await admin
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const folder = (personal.body?.children?.items ?? []).find(
+    (item) => item.slot === "personal-documents",
+  );
+  const make = (title, text) =>
+    apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: folder?.id,
+      title,
+      kind: "doc",
+      yaml: text,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  // One prefix per run, the letter last: nothing another run left sorts between A, B and C.
+  const name = (letter) => `E2E end ${suffix} ${letter}`;
+  const before = await make(name("A"), "# Before\n\nThe document before.\n");
+  const after = await make(name("C"), "# After\n\nThe document after.\n");
+  const part = await make(name("Z part"), "The included part's words.\n");
+  const read = await make(
+    name("B"),
+    [
+      "# Overview {#end-overview}",
+      "",
+      "The first claim of the walk.[^one]",
+      "",
+      "A paragraph that refers to nothing.",
+      "",
+      "The second claim, with its own note.[^two]",
+      "",
+      `::include{ref="ws/${part.body?.id ?? ""}"}`,
+      "",
+      ":::band{tone=dark}",
+      "Closing legal text of the walk.",
+      ":::",
+      "",
+      "[^one]: The first note of the walk.",
+      "[^two]: The second note of the walk.",
+      "",
+    ].join("\n"),
+  );
+  check(
+    `Setup: ${adminName} writes a document with two notes, an include and a closing band, beside two neighbours`,
+    Boolean(folder?.id) &&
+      [before, after, part, read].every((made) => made.status === 201),
+    [before, after, part, read].map((made) => made.status).join(" "),
+  );
+
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  /** Sizes the window so the Web container is `pane` px wide (as `readerArchetypesWalk` does). */
+  const paneOf = async (pane, height) => {
+    for (let round = 0; round < 4; round++) {
+      const now = await preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+      if (Math.abs(now - pane) <= 1) break;
+      const size = admin.viewportSize() ?? VIEWPORT;
+      await admin.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await admin.waitForTimeout(400);
+    }
+    await admin.waitForTimeout(400);
+  };
+  const sizeTo = async (width) => {
+    await admin.setViewportSize(width === 390 ? PHONE : VIEWPORT);
+    await paneOf(width, width === 390 ? PHONE.height : VIEWPORT.height);
+  };
+  /** What the end of the document draws, read from the page. */
+  const endFacts = () =>
+    preview.evaluate((root) => {
+      const prose = root.querySelector('[data-slot="documentation-prose"]');
+      const shown = (el) =>
+        Boolean(el) &&
+        el.getClientRects().length > 0 &&
+        getComputedStyle(el).visibility !== "hidden";
+      const parts = [
+        ["notes", '[data-slot="document-footnotes"]'],
+        ["assets", '[data-web-end="assets"]'],
+        ["band", '[data-web-block][data-role="band"]'],
+        ["neighbours", '[data-web-end="neighbours"]'],
+        ["colophon", '[data-web-end="colophon"]'],
+      ]
+        .map(([part, selector]) => [part, prose?.querySelector(selector)])
+        .filter(([, el]) => el)
+        .sort(([, a], [, b]) =>
+          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+            ? -1
+            : 1,
+        )
+        .map(([part, el]) => `${part}${shown(el) ? "" : "(hidden)"}`);
+      const paragraphs = [
+        ...(prose?.querySelectorAll('[data-web-block^="paragraph#"]') ?? []),
+      ];
+      const lane = [
+        ...(prose?.querySelectorAll("[data-web-footnote-copy]") ?? []),
+      ].map((copy) => {
+        const n = copy
+          .querySelector("[data-footnote-copy]")
+          ?.getAttribute("value");
+        const p = paragraphs.find((paragraph) =>
+          paragraph.querySelector(`sup[data-footnote-number="${n}"]`),
+        );
+        const c = copy.getBoundingClientRect();
+        const r = p?.getBoundingClientRect();
+        return {
+          n,
+          shown: shown(copy),
+          text: copy.textContent.trim(),
+          top: r ? Math.round(c.top - r.top) : null,
+          past: r ? Math.round(c.left - r.right) : null,
+        };
+      });
+      const list = prose?.querySelector('[data-slot="document-footnotes"]');
+      return {
+        parts,
+        lane,
+        list: shown(list),
+        items:
+          list?.querySelectorAll('[data-slot="document-footnote-item"]')
+            .length ?? 0,
+        assets: [
+          ...(prose?.querySelectorAll('[data-slot="atlas-web-asset"]') ?? []),
+        ].map((row) => row.textContent.trim()),
+        neighbours: [
+          ...(prose?.querySelectorAll('[data-slot="atlas-web-neighbour"]') ??
+            []),
+        ].map((a) => ({
+          rel: a.getAttribute("data-rel"),
+          label: a.querySelector('[data-field="label"]')?.textContent ?? "",
+          title: a.querySelector('[data-field="title"]')?.textContent ?? "",
+          href: a.getAttribute("href"),
+        })),
+        colophon:
+          prose?.querySelector('[data-slot="atlas-web-colophon"]')
+            ?.textContent ?? "",
+      };
+    });
+  const anchor = preview.locator("[data-web-heading-anchor]").first();
+  const opacity = () => anchor.evaluate((el) => getComputedStyle(el).opacity);
+
+  for (const theme of [LIGHT, DARK]) {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(VIEWPORT);
+    await admin.goto(`${origin}/#m/doc/${read.body?.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who} (${theme}): the Web view draws its end matter`,
+      async () => {
+        await expect(preview).toBeVisible({ timeout: 60000 });
+        await expect(
+          preview.locator('[data-slot="atlas-web-neighbours"]'),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          preview.locator('[data-slot="atlas-web-asset"]'),
+        ).toHaveCount(1, { timeout: 60000 });
+      },
+    );
+    await admin.waitForTimeout(600);
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+    for (const width of [1392, 900, 390]) {
+      await sizeTo(width);
+      const at = `${theme}, container ${width}px`;
+      const seen = await endFacts();
+      console.log(`END MATTER ${JSON.stringify({ at, ...seen })}`);
+      record(
+        `${who} (${at}): notes, assets, the closing band, previous and next, the colophon, in that order (contract 4 §5)`,
+        JSON.stringify(seen.parts) ===
+          JSON.stringify(["notes", "assets", "band", "neighbours", "colophon"]),
+        seen.parts.join(", "),
+      );
+      record(
+        `${who} (${at}): the footnotes are listed at the end, both notes`,
+        seen.list && seen.items === 2,
+        `${seen.list} ${seen.items}`,
+      );
+      if (width === 1392)
+        record(
+          `${who} (${at}): each note stands in the lane beside the paragraph that refers to it`,
+          seen.lane.length === 2 &&
+            seen.lane.every(
+              (copy, i) =>
+                copy.shown &&
+                copy.n === String(i + 1) &&
+                Math.abs(copy.top) <= 2 &&
+                copy.past >= 24 &&
+                copy.text.includes(i === 0 ? "first note" : "second note"),
+            ),
+          JSON.stringify(seen.lane),
+        );
+      else
+        record(
+          `${who} (${at}): without a lane no note is drawn beside the text`,
+          seen.lane.length === 2 && seen.lane.every((copy) => !copy.shown),
+          JSON.stringify(seen.lane),
+        );
+      record(
+        `${who} (${at}): the assets list the include, its title and kind`,
+        seen.assets.length === 1 &&
+          seen.assets[0].includes(name("Z part")) &&
+          seen.assets[0].includes("Document"),
+        seen.assets.join(" | "),
+      );
+      const [previous, next] = seen.neighbours;
+      record(
+        `${who} (${at}): previous is A and next is C, in the folder ${folder?.name}`,
+        seen.neighbours.length === 2 &&
+          previous.rel === "previous" &&
+          previous.title === name("A") &&
+          previous.label === `Previous in ${folder?.name}` &&
+          previous.href.includes(before.body?.id) &&
+          next.rel === "next" &&
+          next.title === name("C") &&
+          next.label === `Next in ${folder?.name}` &&
+          next.href.includes(after.body?.id),
+        JSON.stringify(seen.neighbours),
+      );
+      record(
+        `${who} (${at}): the colophon gives the publication record`,
+        /^Updated /.test(seen.colophon),
+        seen.colophon,
+      );
+      if (width !== 1392) {
+        const ref = preview
+          .locator('sup[data-slot="document-footnote-ref"] a')
+          .first();
+        await ref.click();
+        const popover = admin.locator(
+          '[data-slot="atlas-web-footnote-popover"]',
+        );
+        await verify(
+          `${who} (${at}): a reference opens its note in a popover`,
+          async () => {
+            await expect(popover).toBeVisible({ timeout: 10000 });
+            await expect(popover).toContainText("The first note of the walk.");
+          },
+        );
+        await admin.keyboard.press("Escape");
+        await verify(
+          `${who} (${at}): Escape closes the popover and the focus is back on the reference`,
+          async () => {
+            await expect(popover).toHaveCount(0, { timeout: 10000 });
+            await expect(ref).toBeFocused();
+          },
+        );
+      }
+      await shot(admin, `end-matter-${theme}-${width}`);
+    }
+    // The section link: hidden, shown on hover, reached with Tab, Enter copies the address.
+    await sizeTo(1392);
+    const heading = preview.locator('[data-web-block="heading end-overview"]');
+    await heading.scrollIntoViewIfNeeded();
+    await admin.mouse.move(0, 0);
+    await admin.waitForTimeout(300);
+    record(
+      `${who} (${theme}): the section link is hidden until asked for`,
+      (await opacity()) === "0",
+      await opacity(),
+    );
+    await heading.locator("h2").hover();
+    await admin.waitForTimeout(300);
+    record(
+      `${who} (${theme}): hovering the heading shows its section link`,
+      (await opacity()) === "1",
+      await opacity(),
+    );
+    // The keyboard path (DG-378 item: "Heading anchor on hover and focus copies the section link;
+    // keyboard reachable"): from the control just before the heading in the Tab order, one Tab
+    // reaches the heading's section link. It was: a click on the heading's text, then Tab; the
+    // click focuses the shell's workspace region (`tabindex="-1"`, the skip link's target), so Tab
+    // began at the region's first control, which the outline rail (DG-375) now is.
+    const previous = await heading.locator("h2").evaluate((h2) => {
+      const tabbable = [
+        ...document.querySelectorAll(
+          "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]",
+        ),
+      ].filter(
+        (element) =>
+          element.tabIndex >= 0 &&
+          element.getClientRects().length > 0 &&
+          !element.closest('[inert], [aria-hidden="true"]') &&
+          h2.compareDocumentPosition(element) &
+            Node.DOCUMENT_POSITION_PRECEDING,
+      );
+      const last = tabbable.at(-1) ?? null;
+      last?.focus();
+      return last === document.activeElement
+        ? `${last.tagName.toLowerCase()} "${(last.getAttribute("aria-label") ?? last.textContent ?? "").trim().slice(0, 40)}"`
+        : null;
+    });
+    record(
+      `${who} (${theme}): a control before the heading takes the keyboard's focus`,
+      previous !== null,
+      previous ?? "none focused",
+    );
+    await admin.mouse.move(0, 0);
+    await admin.keyboard.press("Tab");
+    await admin.waitForTimeout(300);
+    await verify(
+      `${who} (${theme}): Tab from the control before the heading reaches its section link`,
+      async () => {
+        await expect(anchor).toBeFocused();
+        await expect(anchor).toHaveAttribute(
+          "aria-label",
+          "Copy link to section Overview",
+        );
+      },
+    );
+    record(
+      `${who} (${theme}): the focused section link is shown`,
+      (await opacity()) === "1",
+      await opacity(),
+    );
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${who} (${theme}): Enter copies the page's address at the section`,
+      async () => {
+        await expect
+          .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+            timeout: 10000,
+          })
+          .toContain("&section=end-overview");
+        await expect(anchor).toHaveAttribute(
+          "aria-label",
+          "Link to section Overview copied",
+        );
+      },
+    );
+  }
+
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the reader's end matter walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the reader's end matter walk`,
     failed.length === 0,
     failed.join(", "),
   );
@@ -44405,7 +44820,10 @@ async function customerStoryWalk(origin, { admin, adminName }) {
  * document holds an aside, a margin callout, a footnote and a wide figure (a diagram) with a
  * caption. In Light and Dark, at pane widths 800, 1200, 1600 and 2200 px, the aside, the margin
  * callout and the list of footnotes stand on a body paragraph's edges where the reader's frame
- * has no lane (800, 1200) and on the lane track where it has one (1600, 2200); the figure's
+ * has no lane (800, 1200), and the footnote's lane copy is not drawn; where it has one (1600,
+ * 2200) the aside, the margin callout and the footnote's lane copy stand on the lane track and the
+ * list of footnotes stays on a body paragraph's edges (DG-378, RS-33 contract 4 section 5 item 1:
+ * the list is the end matter's notes, on the text track); the figure's
  * caption stays under its figure from the body's start line; nothing scrolls sideways; narrow and wide are photographed. The Pages view, the
  * print preview, prints the note at the foot of the page that holds its call, with no end list.
  * The person's stored view and theme are restored. No page error and no server error (5xx).
@@ -44487,12 +44905,16 @@ async function documentNotesWalk(origin, { admin, adminName }) {
   const preview = admin.locator(
     '[data-slot="markdown-preview"][data-presentation="web"]',
   );
-  const caught = preview.locator(
-    '[data-web-block^="diagram"] [data-slot="reference-footer"]',
-  );
+  // The figure's caption line (contract change, DG-374): RS-33 contract 2 section 5, "Caption
+  // line | "Figure N", a middle dot, then the authored caption ... 14/20, starts on the frame's
+  // left edge, under the frame"; the Web view draws it as `web-figure-caption`, no longer the
+  // reference's footer (`reference-footer`, which the Pages view keeps).
+  const CAPTION =
+    '[data-web-block^="diagram"] figcaption[data-slot="web-figure-caption"]';
+  const caught = preview.locator(CAPTION);
   /** The pane's width and the horizontal extent of each note and of a body paragraph. */
   const edges = () =>
-    preview.evaluate((root) => {
+    preview.evaluate((root, caption) => {
       const prose = root.querySelector('[data-slot="documentation-prose"]');
       const extent = (element) => {
         const box = element?.getBoundingClientRect();
@@ -44514,15 +44936,18 @@ async function documentNotesWalk(origin, { admin, adminName }) {
         footnotes: extent(
           prose?.querySelector('[data-slot="document-footnotes"]'),
         ),
-        caption: extent(
-          prose?.querySelector(
-            '[data-web-block^="diagram"] [data-slot="reference-footer"]',
-          ),
-        ),
+        // DG-378: the footnote's lane copy, measured only where it is drawn.
+        copy: (() => {
+          const copy = prose?.querySelector("[data-web-footnote-copy]");
+          return copy && copy.getClientRects().length > 0 ? extent(copy) : null;
+        })(),
+        copies:
+          prose?.querySelectorAll("[data-web-footnote-copy]").length ?? -1,
+        caption: extent(prose?.querySelector(caption)),
         margin: prose?.querySelectorAll('[data-track="margin"]').length ?? -1,
         sideways: root.scrollWidth > root.clientWidth + 1,
       };
-    });
+    }, CAPTION);
   const same = (a, b) =>
     Boolean(a && b) &&
     Math.abs(a.left - b.left) <= 1 &&
@@ -44566,6 +44991,10 @@ async function documentNotesWalk(origin, { admin, adminName }) {
       // paragraph's edges. The wide figure's caption stays under its figure, from its start line
       // (`figcaption[of wide]` left the role table). It was: all four on a body paragraph's edges
       // at every width.
+      // DG-378 (RS-33 contract 4 section 5 item 1, a contract change): the list of footnotes is the
+      // end matter's notes and stands on the text track at every width; with a lane each footnote
+      // is also drawn in the lane beside the paragraph that refers to it (its lane copy), and
+      // without one the copy is not drawn. It was: with a lane, the list on the lane track.
       const frame = readerFrame(
         seen.grid ? seen.grid.right - seen.grid.left : 0,
       );
@@ -44575,13 +45004,15 @@ async function documentNotesWalk(origin, { admin, adminName }) {
         Math.abs(extent.right - seen.grid.left - frame.laneEnd) <= 1;
       const noted = frame.lane ? inLane : (extent) => same(extent, seen.body);
       check(
-        `${who} (${theme}, pane ${pane}px): the aside, the margin callout and the footnotes stand ${frame.lane ? "on the lane track" : "on a body paragraph's edges"}, the wide figure's caption under its figure, no block is on a margin track, nothing scrolls sideways`,
+        `${who} (${theme}, pane ${pane}px): the aside and the margin callout stand ${frame.lane ? "on the lane track" : "on a body paragraph's edges"}, the list of footnotes on a body paragraph's edges, the footnote's lane copy ${frame.lane ? "on the lane track" : "not drawn"}, the wide figure's caption under its figure, no block is on a margin track, nothing scrolls sideways`,
         Math.abs(seen.pane - pane) <= 2 &&
           Boolean(seen.body) &&
           seen.body.right - seen.body.left > 0 &&
           noted(seen.aside) &&
           noted(seen.callout) &&
-          noted(seen.footnotes) &&
+          same(seen.footnotes, seen.body) &&
+          seen.copies === 1 &&
+          (frame.lane ? inLane(seen.copy) : seen.copy === null) &&
           Boolean(seen.caption && seen.figure) &&
           Math.abs(seen.caption.left - seen.figure.left) <= 1 &&
           seen.caption.right <= seen.figure.right + 1 &&
@@ -80964,6 +81395,11 @@ function walkSteps(origin) {
     // routes cards, a restricted link, dropped include headings out of the outline; 1392 and
     // 390 px, both themes.
     admin(readerArchetypesWalk),
+    // Step 21t3f (RS-33 contract 4 §5, contract 2 §4: DG-378): the reader's end matter: notes,
+    // assets, the closing band, previous and next, the colophon in that order; notes in the lane
+    // beside their paragraph at 1392 px, a popover at 900 and 390 px; a heading's section link
+    // on hover and Tab copies its address; both themes.
+    admin(readerEndMatterWalk),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),
@@ -80973,8 +81409,9 @@ function walkSteps(origin) {
     // Step 21t8b (owner report 2026-11-03): a click on a picture opens the lightbox, never a
     // tab, on a project page, a product page and in a document.
     admin(pictureClickWalk, publicArea),
-    // Step 21t9 (DG-253, DG-372): an aside, a margin callout and the footnotes on the body's edges
-    // or, with a lane, the lane track, at four pane widths, a wide figure's caption under its
+    // Step 21t9 (DG-253, DG-372, DG-378): an aside and a margin callout on the body's edges or,
+    // with a lane, the lane track; the footnotes list on the body's edges and, with a lane, the
+    // footnote's copy on the lane track; at four pane widths, a wide figure's caption under its
     // figure, both themes; the note at the page foot in Pages.
     admin(documentNotesWalk),
     // Step 21t10 (DG-255): a customer story from its template: the split hero with the customer

@@ -146,22 +146,23 @@ test("DG-253, DG-372: asides and a margin callout are notes on the body track wi
   );
 });
 
-test("DG-372: the footnotes list is the role table's footnotes block, on the side column where the frame has a lane and on the body track without one", async () => {
+test("DG-372, DG-378: the footnotes list is the role table's footnotes block, on the body track at every width; with a lane its note stands beside the paragraph that refers to it", async () => {
   const markup = await draw("A claim.[^n]\n\n[^n]: The note.\n");
   const wrapper = wrapperOf(markup, "footnotes#0");
   assert.match(wrapper ?? "", /data-role="footnotes"/);
   assert.match(wrapper ?? "", /data-track="body"/);
-  assert.match(wrapper ?? "", /data-lane-track="margin"/);
+  // DG-378 (RS-33 contract 4 section 5): the list is the end matter's notes, on the text track
+  // with the lane beside it; it no longer takes the margin track.
+  assert.doesNotMatch(wrapper ?? "", /data-lane-track/);
   assert.doesNotMatch(markup, /data-track="margin"/);
-  // RS-33 contract 1 section 4: `footnotes: "margin"`, falling back to the body without a lane
-  // (`reader-frame.ts`: a lane for panes from 960 to 1039 px and from 1208 px).
-  const css = readFileSync(
-    `${root}src/managed/document-web/web-grid.css`,
-    "utf8",
-  );
-  // DG-374 (RS-33 contract 2 section 4): the lane group replaces DG-372's R3. With a lane the
-  // footnotes stand in the stack of a group spanning text and lane, beside the paragraph they
-  // anchor to; without one neither box draws and the footnotes are on the body track.
+  const css = ["web-grid.css", "web-end-matter.css"]
+    .map((file) =>
+      readFileSync(`${root}src/managed/document-web/${file}`, "utf8"),
+    )
+    .join("\n");
+  // DG-374 (RS-33 contract 2 section 4): the lane group. With a lane the note's copy stands in the
+  // stack of a group spanning text and lane, beside the paragraph that refers to it; without one
+  // neither box draws and the copy is not drawn. The list is on the body track at every width.
   for (const [pane, lane] of [
     [800, false],
     [1000, true],
@@ -176,14 +177,17 @@ test("DG-372: the footnotes list is the role table's footnotes block, on the sid
     const prose = document.querySelector(
       '[data-slot="documentation-prose"][data-variant="document"]',
     );
-    const list = document.querySelector('[data-slot="document-footnotes"]');
+    const copy = document.querySelector("[data-web-footnote-copy]");
     const item = Array.from(prose.children).find((child) =>
-      child.contains(list),
+      child.contains(copy),
     );
     assert.equal(item.getAttribute("data-web-lane-group"), "paragraph#0");
     const stack = item.querySelector(":scope > [data-web-lane-stack]");
-    assert.ok(stack?.contains(list), `${pane}px: the footnotes are stacked`);
+    assert.ok(stack?.contains(copy), `${pane}px: the note's copy is stacked`);
+    assert.equal(copy.textContent, "The note.");
     const footnotes = document.querySelector('[data-web-block="footnotes#0"]');
+    assert.equal(footnotes.closest("[data-web-lane-stack]"), null);
+    assert.equal(style(footnotes).gridColumn, "body", `${pane}px: the list`);
     if (lane) {
       assert.equal(style(item).display, "grid", `${pane}px`);
       assert.equal(
@@ -193,10 +197,11 @@ test("DG-372: the footnotes list is the role table's footnotes block, on the sid
       );
       assert.equal(style(item).gridTemplateColumns, "subgrid", `${pane}px`);
       assert.equal(style(stack).gridColumn, "lane", `${pane}px`);
+      assert.equal(style(copy).display, "block", `${pane}px`);
     } else {
       assert.equal(style(item).display, "contents", `${pane}px`);
       assert.equal(style(stack).display, "contents", `${pane}px`);
-      assert.equal(style(footnotes).gridColumn, "body", `${pane}px`);
+      assert.equal(style(copy).display, "none", `${pane}px`);
     }
     assert.equal(
       style(document.querySelector('[data-web-block="paragraph#0"]'))

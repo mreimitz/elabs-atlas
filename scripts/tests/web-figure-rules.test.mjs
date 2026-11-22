@@ -191,3 +191,78 @@ test("without storage, or with an unreadable value, nothing is remembered and no
     assert.equal(memory.rememberedFigureSize("r:1|technical||internal"), null);
   });
 });
+
+test("DG-378: the stored sizes are parsed once while they stay as written, and an unchanged size is never written again", () => {
+  const storage = fakeStorage();
+  const writes = [];
+  const setItem = storage.setItem;
+  storage.setItem = (k, v) => (writes.push(k), setItem(k, v));
+  const parse = JSON.parse;
+  let parses = 0;
+  withStorage(storage, () => {
+    const a = "r:a|technical|story|internal";
+    const b = "r:b|technical|story|internal";
+    memory.rememberFigureBox(a, { width: 640, height: 778.25 });
+    memory.rememberFigureBox(b, { width: 320, height: 200 });
+    assert.equal(writes.length, 2);
+    JSON.parse = (...args) => {
+      if (args[0] === storage.items.get(memory.FIGURE_SIZE_KEY)) parses += 1;
+      return parse(...args);
+    };
+    try {
+      // Every render reads its size: the text this page wrote is not parsed again.
+      for (let i = 0; i < 3; i += 1) {
+        assert.deepEqual(memory.rememberedFigureSize(a), {
+          width: 640,
+          height: 778.25,
+        });
+        assert.deepEqual(memory.rememberedFigureSize(b), {
+          width: 320,
+          height: 200,
+        });
+      }
+      assert.equal(parses, 0, "no read parses the text this page wrote");
+      // A resize observer offers the same boxes again, the older one too: nothing is written.
+      memory.rememberFigureBox(a, { width: 640, height: 778.25 });
+      memory.rememberFigureBox(b, { width: 320, height: 200 });
+      memory.rememberFigureBox(a, { width: 640.001, height: 778.25 });
+      assert.equal(writes.length, 2, "an unchanged size is not written");
+      assert.equal(parses, 0);
+      // A new size is written once, and the use of `a` above made it more recent than `b`.
+      const c = "r:c|technical|story|internal";
+      memory.rememberFigureBox(c, { width: 100, height: 100 });
+      assert.equal(writes.length, 3);
+      assert.deepEqual(
+        parse(storage.items.get(memory.FIGURE_SIZE_KEY)).map(([k]) => k),
+        [b, a, c],
+      );
+      // A changed size is written once.
+      memory.rememberFigureBox(b, { width: 320, height: 210 });
+      assert.equal(writes.length, 4);
+      assert.deepEqual(memory.rememberedFigureSize(b), {
+        width: 320,
+        height: 210,
+      });
+      assert.equal(parses, 0);
+      // Text written elsewhere (another tab, a cleared storage) is read again, once.
+      storage.items.set(
+        memory.FIGURE_SIZE_KEY,
+        JSON.stringify([[a, [500, 400]]]),
+      );
+      assert.deepEqual(memory.rememberedFigureSize(a), {
+        width: 500,
+        height: 400,
+      });
+      assert.deepEqual(memory.rememberedFigureSize(a), {
+        width: 500,
+        height: 400,
+      });
+      assert.equal(parses, 1, "a text written elsewhere is parsed once");
+      assert.equal(memory.rememberedFigureSize(b), null);
+      storage.items.clear();
+      assert.equal(memory.rememberedFigureSize(a), null);
+    } finally {
+      JSON.parse = parse;
+    }
+  });
+});

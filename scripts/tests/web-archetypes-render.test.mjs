@@ -430,7 +430,11 @@ test("the stylesheet is Web only, from theme tokens, without !important or an ht
   );
 });
 
-test("a reference's paragraphs and lists in a lane group (beside a note or the footnotes) are 17/27 too", async () => {
+// DG-378 (contract change): RS-33 contract 4 section 5, item 1: "Notes: the footnotes. On a
+// container with a lane each footnote is also drawn in the lane beside the paragraph that refers
+// to it". The list of footnotes stands on the text track and no longer groups the last paragraph;
+// the last paragraph refers to its own note, whose lane copy stands beside it.
+test("a reference's paragraphs and lists in a lane group (beside a note or a footnote's lane copy) are 17/27 too", async () => {
   const text = `---
 title: Reference
 reader: reference
@@ -448,9 +452,10 @@ A note.
 
 ## A
 
-The last words, beside the footnotes.
+The last words, beside their own note.[^2]
 
 [^1]: The footnote.
+[^2]: The last words' footnote.
 `;
   for (const pane of [1200, 600]) {
     const { archetype, document, style } = await page(text, { pane });

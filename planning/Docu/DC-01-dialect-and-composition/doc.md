@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Dialect and composition"
 description: "The YAML dialect: parser, validator, schema, compiler, reference-first composition and the visual layer block."
 tags: ["documentation", "DC-01"]
-timestamp: "2026-11-22T18:13:06Z"
+timestamp: "2026-11-22T21:47:23Z"
 status: "current"
 ---
 
@@ -364,6 +364,21 @@ Completed 2026-11-22. Roadmap item: [DG-417](/Roadmap/completed/DG-417-marketect
 - `src/spec/dialect/`
 - `src/edges/`
 - `src/nodes/marketecture/`
+
+### DG-426 — Marketecture: an empty diagram warns, and bands or tiles point to the right key
+
+Completed 2026-11-22. Roadmap item: [DG-426](/Roadmap/completed/DG-426-marketecture-an-empty-diagram/item.md).
+
+**Shipped:** A marketecture with no regions (absent, null or an empty list) gets one empty-marketecture warning on regions (else on kind) and still compiles; unknown-prop on root bands/layers/rows names regions with type: band and children:, and on a region's tiles/items (any depth) names children:, code and severity unchanged. Landed as 0cb1e781; pnpm gate green (861 of 1068 unit files, 803 s); new scripts/tests/marketecture-guessed-shape.test.mjs with fail-without-fix proof; every shipped marketecture stays free of both.
+
+**Planned vs delivered:** Milestone 3's dialect guide row is a marketecture rule line in the MCP kind guide plus a dialect-v2 section 8.6 row, not a contract diagnostic-meanings row: marketecture codes are not in the managed-api Diagnostic enum, so the tool contract stays 3.13.0 (only the capabilities snapshot's kind-guide hash changed).; The three DB suites the gate reports as reached (managed-facts-reads, managed-listing-cost, managed-review-publication) were not run per branch; they run in the next proof batch on merged main, not tonight's on 577b1c15.
+
+**Known gaps:** No editor quick fix rewrites a guessed bands/tiles file into regions; the warning names the shape only.
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `server/managed/mcp/kind-guide.mjs`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

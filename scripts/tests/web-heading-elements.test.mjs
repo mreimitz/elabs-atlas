@@ -99,3 +99,54 @@ test("an in-page anchor finds a Web chapter (h2); Pages searches h3 to h6 as bef
   assert.equal(anchorHeading(other, "a-chapter"), undefined);
   assert.equal(anchorHeading(other, "a-chapter", 2)?.tagName, "H2");
 });
+
+// DG-410: Markdown drawn inside the body (an included documentation part, a catalog card's
+// documentation) keeps counting from the body's levels: its `#`, shifted under the `##` it
+// stands under, is one level below that heading in the Web view as in the Pages view.
+test("nested Markdown under a ## heading sits one level below it, in Web and in Pages", async () => {
+  const { DocumentationMarkdown } = await load(
+    "src/documentation/documentation-markdown.tsx",
+  );
+  const { webLayoutExtension } = await load(
+    "src/managed/document-web/web-layout-extension.tsx",
+  );
+  const { shiftedHeadings } = await load(
+    "src/managed/figures/documentation-part.tsx",
+  );
+  const outer = "## Operations\n\nText.\n";
+  // The same shape as an embed: a node of the body drawn as its own Markdown, shifted under 2.
+  const part = {
+    transform: (tree) => ({
+      ...tree,
+      children: [...(tree.children ?? []), { type: "nestedPart" }],
+    }),
+    nodes: {
+      nestedPart: (_node, _children, key) =>
+        h(DocumentationMarkdown, {
+          key,
+          text: "# Orders runbook\n\nRestart the API.\n",
+          extensions: [shiftedHeadings(2)],
+        }),
+    },
+  };
+  const levelsOf = (web) => {
+    const markup = renderToStaticMarkup(
+      h(DocumentationMarkdown, {
+        text: outer,
+        variant: "document",
+        extensions: web ? [webLayoutExtension(outer), part] : [part],
+      }),
+    );
+    const document = new JSDOM(`<!doctype html><body>${markup}</body>`).window
+      .document;
+    return ["Operations", "Orders runbook"].map((text) => {
+      const node = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6")].find(
+        (item) => item.textContent === text,
+      );
+      assert.ok(node, `${text} is drawn`);
+      return node.tagName.toLowerCase();
+    });
+  };
+  assert.deepEqual(levelsOf(true), ["h3", "h4"]);
+  assert.deepEqual(levelsOf(false), ["h4", "h5"]);
+});

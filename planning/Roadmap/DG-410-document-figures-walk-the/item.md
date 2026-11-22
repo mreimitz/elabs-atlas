@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document figures walk: the figure step stays attached"
 description: "The hosted browser walk step documentFiguresWalk passes all its checks again: the element it scrolls to stays attached to the page, or the step finds it again after the view redraws, with the product bug fixed if the redraw is one."
 tags: ["roadmap", "DG-410"]
-timestamp: "2026-11-22T10:35:04Z"
-status: "planned"
+timestamp: "2026-11-22T21:20:00Z"
+status: "active"
 mcp: "n/a: a walk failure fix; it adds no hosted capability"
 ---
 

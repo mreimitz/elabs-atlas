@@ -1,5 +1,5 @@
 /** The editor's Markdown dialect, rendered as safe brand prose without HTML or media fetches. */
-import { useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { parseMarkdown } from "@elabs-ai/components-editor/markdown/parse";
 import {
   ProseBlockquote,
@@ -49,9 +49,14 @@ export interface MarkdownExtension {
    * DG-372 (RS-33 contract 3, section 1): the element a `#` heading is drawn as, the deeper
    * levels following it (at most h6). Without it `#` is an h3 (the page's h1 and h2 are the
    * app's own); the Web presentation's layout sets 2, and the last extension that sets it wins.
+   * Markdown drawn inside another (an included documentation part, a catalog card) that sets
+   * none keeps the base of the Markdown around it (DG-410).
    */
   headingBase?: 2 | 3;
 }
+
+/** DG-410: the heading base of the Markdown being drawn, for Markdown nested inside it. */
+const HeadingBaseContext = createContext<2 | 3>(3);
 
 /**
  * The heading an in-page `#anchor` link scrolls to: the first body heading of `scope` whose text,
@@ -338,12 +343,13 @@ export function DocumentationMarkdown({
   /** A document's body: its headings take the document scale (index.css). */
   variant?: "document";
 }) {
+  const around = useContext(HeadingBaseContext);
   const { tree, nodes, headingBase } = useMemo(() => {
     let tree = parseCapped(text);
     if (!extensions?.length)
-      return { tree, nodes: NO_NODES, headingBase: 3 as const };
+      return { tree, nodes: NO_NODES, headingBase: around };
     const nodes = new Map<string, NodeRenderer>();
-    let headingBase: 2 | 3 = 3;
+    let headingBase: 2 | 3 = around;
     for (const extension of extensions) {
       if (extension.transform) tree = extension.transform(tree);
       for (const [type, draw] of Object.entries(extension.nodes ?? {}))
@@ -352,14 +358,16 @@ export function DocumentationMarkdown({
     }
     // A transform can nest again (blocks that the Atlas grammar keeps open), so cap once more.
     return { tree: capDepth(tree), nodes, headingBase };
-  }, [text, extensions]);
+  }, [text, extensions, around]);
   return (
     <div
       data-slot="documentation-prose"
       data-variant={variant}
       className="flex min-w-0 flex-col gap-4 break-words [&_table]:min-w-0 [&_p]:leading-relaxed"
     >
-      {render(tree, 0, nodes, headingBase)}
+      <HeadingBaseContext.Provider value={headingBase}>
+        {render(tree, 0, nodes, headingBase)}
+      </HeadingBaseContext.Provider>
     </div>
   );
 }

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T03:48:44Z"
+timestamp: "2026-11-22T06:10:43Z"
 status: "current"
 ---
 
@@ -1431,6 +1431,20 @@ Completed 2026-11-02. Roadmap item: [DG-267](/Roadmap/completed/DG-267-history-p
 
 - `server/managed/history-services.mjs`
 
+### DG-268 — Document chart comments name their chart
+
+Completed 2026-11-22. Roadmap item: [DG-268](/Roadmap/completed/DG-268-document-chart-comment-identity/item.md).
+
+**Shipped:** Document chart comments name their chart: charts carry a hidden id written by the visual editor, chart anchors take chartId (chartIndex for an older chart without one) and re-anchor by id across reorders and retitles; proven by DB suites with two charts in one section and the document comments walk.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-270 — Operator export overall time limit
 
 Completed 2026-11-02. Roadmap item: [DG-270](/Roadmap/completed/DG-270-operator-export-time-limit/item.md).
@@ -1796,6 +1810,20 @@ Completed 2026-11-05. Roadmap item: [DG-315](/Roadmap/completed/DG-315-public-ed
 - `src/managed/`
 - `scripts/tests/managed-e2e-browser.mjs`
 
+### DG-317 — Every stored heading gets its comment id
+
+Completed 2026-11-22. Roadmap item: [DG-317](/Roadmap/completed/DG-317-server-heading-ids-every-write/item.md).
+
+**Shipped:** The server gives every id-less Markdown heading a {#id} on REST and MCP create and save, the Markdown folder import, private copies and the starter seed, keeping existing ids and all other bytes, so a reader or publication viewer can comment on every section; the Web reader's margin + beside a heading now belongs to that heading's section (5f124026).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Not covered yet: the git-history import, folder-publication copies, and the comment, move and component services' prepared saves store text without adding heading ids; the refused-write diagnostic mapping has no DB test.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-319 — Tags on every asset
 
 Completed 2026-11-07. Roadmap item: [DG-319](/Roadmap/completed/DG-319-tags-on-every-asset/item.md).
@@ -1888,6 +1916,20 @@ Completed 2026-11-12. Roadmap item: [DG-344](/Roadmap/completed/DG-344-hosted-ap
 
 - `server/managed/facts.mjs`
 - `server/managed/folder-services.mjs`
+
+### DG-362 — Line-level review diffs
+
+Completed 2026-11-22. Roadmap item: [DG-362](/Roadmap/completed/DG-362-line-level-review-diffs/item.md).
+
+**Shipped:** Proposal and history review diffs stay one whole-file unified hunk but mark only changed lines as removed and added, with unchanged lines as context, through a bounded exact line edit script (server/managed/line-diff.mjs); a one-line change reviews as one line in the browser and over MCP, and the review's line counter counts a changed line that reads like a file line. Commit 937101a2.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-372 — Document reader: reading frame and type
 

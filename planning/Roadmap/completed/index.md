@@ -172,6 +172,7 @@
 * [DB suites run in the full run's order when selected](DG-265-db-suites-run-in/) - Browse db suites run in the full run's order when selected.
 * [Crosscut bar spans all content beside a support zone](DG-266-crosscut-bar-beside-support/) - Browse crosscut bar spans all content beside a support zone.
 * [History paging survives unrelated tenant changes](DG-267-history-paging-per-document-epoch/) - Browse history paging survives unrelated tenant changes.
+* [Document chart comments name their chart](DG-268-document-chart-comment-identity/) - Browse document chart comments name their chart.
 * [Composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, Open component](DG-27-composite-rendering/) - Browse composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, open component.
 * [Operator export overall time limit](DG-270-operator-export-time-limit/) - Browse operator export overall time limit.
 * [Document comment marks in every view](DG-271-document-comment-marks-every-view/) - Browse document comment marks in every view.
@@ -204,6 +205,7 @@
 * [Product page fits the shared layout; icon and asset pickers fixed](DG-311-product-page-fits-the/) - Browse product page fits the shared layout; icon and asset pickers fixed.
 * [MCP product facts and catalog tools](DG-314-mcp-product-facts-and/) - Browse mcp product facts and catalog tools.
 * [Public edit workflow: copy, suggest, approve, no publish step](DG-315-public-edit-workflow/) - Browse public edit workflow: copy, suggest, approve, no publish step.
+* [Every stored heading gets its comment id](DG-317-server-heading-ids-every-write/) - Browse every stored heading gets its comment id.
 * [Link previews for Atlas pages and a card for sites that refuse framing](DG-318-link-previews-atlas-pages-cards/) - Browse link previews for atlas pages and a card for sites that refuse framing.
 * [Tags on every asset](DG-319-tags-on-every-asset/) - Browse tags on every asset.
 * [Theme resolution, light and dark, versions across content](DG-321-theme-resolution-versions/) - Browse theme resolution, light and dark, versions across content.
@@ -234,6 +236,7 @@
 * [Open-source split: neutral story design, document template and starters](DG-357-open-source-split-neutral-content/) - Browse open-source split: neutral story design, document template and starters.
 * [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
+* [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
 * [Element identity: ids on primitives, pairing and duplicate operations](DG-366-element-identity/) - Browse element identity: ids on primitives, pairing and duplicate operations.
 * [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
 * [Document reader: reading frame and type](DG-372-reader-frame-and-type/) - Browse document reader: reading frame and type.
@@ -245,6 +248,7 @@
 * [Document reader: the end of the document and reader affordances](DG-378-reader-end-and-affordances/) - Browse document reader: the end of the document and reader affordances.
 * [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
+* [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

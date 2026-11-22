@@ -27,7 +27,6 @@
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Illustration reveal and step playback](DG-239-illustration-motion-playback/) - Browse illustration reveal and step playback.
 * [Cross-cutting bar follow-ups](DG-241-crosscut-bar-follow-ups/) - Browse cross-cutting bar follow-ups.
-* [Document chart comments name their chart](DG-268-document-chart-comment-identity/) - Browse document chart comments name their chart.
 * [Lockout warning for documents and images that embed a part](DG-269-lockout-document-embeds/) - Browse lockout warning for documents and images that embed a part.
 * [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
 * [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.
@@ -49,7 +48,6 @@
 * [Announcement emails to all Atlas users](DG-312-announcement-emails/) - Browse announcement emails to all atlas users.
 * [MCP picture upload](DG-313-mcp-picture-upload/) - Browse mcp picture upload.
 * [Equal line labels share only where the lines run together](DG-316-line-labels-share-by-side/) - Browse equal line labels share only where the lines run together.
-* [Every stored heading gets its comment id](DG-317-server-heading-ids-every-write/) - Browse every stored heading gets its comment id.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
@@ -69,7 +67,6 @@
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
-* [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
 * [Story page: one storyline strip, a route picker and a scene inspector](DG-363-story-page-storyline-strip/) - Browse story page: one storyline strip, a route picker and a scene inspector.
 * [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
 * [Slide editor shell: filmstrip, insert, placeholders, one undo](DG-365-slide-editor-shell/) - Browse slide editor shell: filmstrip, insert, placeholders, one undo.
@@ -106,7 +103,7 @@
 * [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
-* [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
+* [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.

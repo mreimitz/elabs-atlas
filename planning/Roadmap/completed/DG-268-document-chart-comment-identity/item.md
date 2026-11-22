@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document chart comments name their chart"
 description: "A comment on a chart in a document stays on that chart when its section holds two or more charts."
 tags: ["roadmap", "DG-268"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-11-22T05:12:05Z"
+status: "done"
 mcp: "n/a: fix to comment identity, no new capability"
 ---
 
@@ -20,8 +20,8 @@ A chart anchor in a document names its section, series and category but not the 
 
 ## Milestones
 
-- [ ] Chart anchors carry the chart's own id and re-anchor by it, with older anchors still resolving.
-- [ ] Database and browser proof with two charts in one section.
+- [x] Chart anchors carry the chart's own id and re-anchor by it, with older anchors still resolving.
+- [x] Database and browser proof with two charts in one section.
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T03:54:19Z"
+timestamp: "2026-11-22T06:11:02Z"
 status: "active"
 ---
 
@@ -57,7 +57,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
 * [DG-239-illustration-motion-playback](DG-239-illustration-motion-playback/item.md) — Illustration reveal and step playback · `planned`
 * [DG-241-crosscut-bar-follow-ups](DG-241-crosscut-bar-follow-ups/item.md) — Cross-cutting bar follow-ups · `planned`
-* [DG-268-document-chart-comment-identity](DG-268-document-chart-comment-identity/item.md) — Document chart comments name their chart · `active`
 * [DG-269-lockout-document-embeds](DG-269-lockout-document-embeds/item.md) — Lockout warning for documents and images that embed a part · `planned`
 * [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
 * [DG-288-story-resolver-and-session-manifest](DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `active`
@@ -79,7 +78,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-312-announcement-emails](DG-312-announcement-emails/item.md) — Announcement emails to all Atlas users · `active`
 * [DG-313-mcp-picture-upload](DG-313-mcp-picture-upload/item.md) — MCP picture upload · `active`
 * [DG-316-line-labels-share-by-side](DG-316-line-labels-share-by-side/item.md) — Equal line labels share only where the lines run together · `active`
-* [DG-317-server-heading-ids-every-write](DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-320-design-theme-seams](DG-320-design-theme-seams/item.md) — Theme and design seams: schemas, kinds, slots, migrations, routes · `active`
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
@@ -99,7 +97,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
-* [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `active`
 * [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `planned`
 * [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `active`
@@ -136,7 +133,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `planned`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
-* [DG-407-document-reader-keyboard-focus](DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `active`
+* [DG-408-remaining-heading-id-writes](DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
@@ -321,6 +318,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-265-db-suites-run-in](completed/DG-265-db-suites-run-in/item.md) — DB suites run in the full run's order when selected · `done`
 * [DG-266-crosscut-bar-beside-support](completed/DG-266-crosscut-bar-beside-support/item.md) — Crosscut bar spans all content beside a support zone · `done`
 * [DG-267-history-paging-per-document-epoch](completed/DG-267-history-paging-per-document-epoch/item.md) — History paging survives unrelated tenant changes · `done`
+* [DG-268-document-chart-comment-identity](completed/DG-268-document-chart-comment-identity/item.md) — Document chart comments name their chart · `done`
 * [DG-27-composite-rendering](completed/DG-27-composite-rendering/item.md) — Composite rendering: collapsed node with inner ports, inline zone, expand transition, drill-down with breadcrumb, Open component · `done`
 * [DG-270-operator-export-time-limit](completed/DG-270-operator-export-time-limit/item.md) — Operator export overall time limit · `done`
 * [DG-271-document-comment-marks-every-view](completed/DG-271-document-comment-marks-every-view/item.md) — Document comment marks in every view · `done`
@@ -353,6 +351,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-311-product-page-fits-the](completed/DG-311-product-page-fits-the/item.md) — Product page fits the shared layout; icon and asset pickers fixed · `done`
 * [DG-314-mcp-product-facts-and](completed/DG-314-mcp-product-facts-and/item.md) — MCP product facts and catalog tools · `done`
 * [DG-315-public-edit-workflow](completed/DG-315-public-edit-workflow/item.md) — Public edit workflow: copy, suggest, approve, no publish step · `done`
+* [DG-317-server-heading-ids-every-write](completed/DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `done`
 * [DG-318-link-previews-atlas-pages-cards](completed/DG-318-link-previews-atlas-pages-cards/item.md) — Link previews for Atlas pages and a card for sites that refuse framing · `done`
 * [DG-319-tags-on-every-asset](completed/DG-319-tags-on-every-asset/item.md) — Tags on every asset · `done`
 * [DG-321-theme-resolution-versions](completed/DG-321-theme-resolution-versions/item.md) — Theme resolution, light and dark, versions across content · `done`
@@ -383,6 +382,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-357-open-source-split-neutral-content](completed/DG-357-open-source-split-neutral-content/item.md) — Open-source split: neutral story design, document template and starters · `done`
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
+* [DG-362-line-level-review-diffs](completed/DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `done`
 * [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
 * [DG-372-reader-frame-and-type](completed/DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `done`
@@ -394,6 +394,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-378-reader-end-and-affordances](completed/DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `done`
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
+* [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

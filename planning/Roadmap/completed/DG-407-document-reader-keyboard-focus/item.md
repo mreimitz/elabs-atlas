@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Document reader: keyboard focus follows section links"
 description: "In the Web view, following any in-page section link (a heading's section link, an outline rail or Contents entry, the masthead's first-change link, a footnote back link) moves keyboard focus to the target heading, so the next Tab and a screen reader continue from where the reader landed."
 tags: ["roadmap", "DG-407"]
-timestamp: "2026-11-22T04:39:00Z"
-status: "active"
+timestamp: "2026-11-22T04:40:18Z"
+status: "done"
 mcp: "n/a: keyboard focus in the Web view only, no hosted capability"
 ---
 

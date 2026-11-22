@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Comments on documents: text, block, chart and embed anchors"
 description: "Markdown documents take comments on text ranges, blocks, chart parts and embedded figures, shown as marks and gutter pins, re-anchored on every write with an orphaned state and Re-attach, and an on vN pill for threads made on a publication."
 tags: ["roadmap", "DG-208"]
-timestamp: "2026-11-05T13:18:07Z"
+timestamp: "2026-11-22T05:12:05Z"
 status: "done"
 ---
 
@@ -110,7 +110,7 @@ Decided 2026-10-27 by the owner (asked through the coordinating session at 11:05
 3. The missing marker styles are built before landing: an underline for a short passage, a circle on a chart value label, chart chips near the axis, and a category bracket under the bars.
 4. Chips must not overlap the text in the narrow layout (split view with the panel open); fixed before landing.
 5. Text above the first heading can be commented on; fixed before landing.
-6. A chart anchor names its section, not its chart, so two charts in one section are ambiguous. Not fixed here: follow-up [DG-268](../../DG-268-document-chart-comment-identity/item.md).
+6. A chart anchor names its section, not its chart, so two charts in one section are ambiguous. Not fixed here: follow-up [DG-268](../DG-268-document-chart-comment-identity/item.md).
 7. Commenting on unsaved text saves the document first and then comments; no "invalid input" refusal.
 8. After posting on an embedded figure, the panel does what diagram comments do after posting.
 9. The right-click comment entries carry an icon when the menu's other entries do.

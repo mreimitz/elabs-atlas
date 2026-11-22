@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-22T03:48:44Z"
+timestamp: "2026-11-22T04:40:18Z"
 status: "current"
 ---
 
@@ -948,6 +948,20 @@ Completed 2026-11-22. Roadmap item: [DG-379](/Roadmap/completed/DG-379-reader-ch
 - `server/managed/document-section-changes.mjs`
 - `server/managed/view-services.mjs`
 - `src/managed/document-web/since-visit.tsx`
+
+### DG-407 — Document reader: keyboard focus follows section links
+
+Completed 2026-11-22. Roadmap item: [DG-407](/Roadmap/completed/DG-407-document-reader-keyboard-focus/item.md).
+
+**Shipped:** In the Web view, following an in-page section link (a heading's section link, an outline rail or Contents entry, the masthead's first-change link) moves keyboard focus to the target heading through one helper; the heading's section link announces the copy in a status region; footnote back links keep returning focus to their reference. Pages, PDF, the visual editor and product and project pages are unchanged. Commit c9ceda76.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Edit Slides: scene keys, notes that keep their size, a resizable story panel"
 description: "In Edit, Slides a person changes scene from the keyboard as in a slide editor, the speaker notes field fills its panel and keeps its size from scene to scene, and the story panel can be made wider and stays that wide."
 tags: ["roadmap", "DG-381"]
-timestamp: "2026-11-21T12:22:04Z"
+timestamp: "2026-11-22T10:21:14Z"
 status: "planned"
 mcp: "n/a: editor ergonomics in the browser, no hosted capability"
 ---
@@ -35,4 +35,4 @@ Three notes of the review of 2026-11-20: the notes field has to be enlarged agai
 - Solution: [RS-34 solutions paper](../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), sections 3.6 and 3.7.
 - Files: `src/story-editor/slides-pane.tsx` (Previous and Next), `src/story-editor/rect-layer.tsx` (the arrow keys nudge a selected box), `src/story-editor/story-panel.tsx` (`NotesField`, the panel body keyed by slide), `src/shell/sidebar-sash.tsx` (the behaviour to reuse), `src/compat/flow/inspector-panel.tsx` (the published panel).
 - Open decision: D6 (the wheel over the stage). The other milestones do not wait for it.
-- Order: any time; independent of [DG-365](../DG-365-slide-editor-shell/item.md), which this entry does not change. Proposed for DG-365 when it is built: the wheel over its filmstrip scrolls the filmstrip, and the notes move under the stage as a strip.
+- Order: any time; independent of [DG-365](../completed/DG-365-slide-editor-shell/item.md), which this entry does not change. Proposed for DG-365 when it is built: the wheel over its filmstrip scrolls the filmstrip, and the notes move under the stage as a strip.

@@ -1,5 +1,13 @@
 # DC-05 log
 
+## 2026-11-22
+
+* **Increment**: Recorded DG-363 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-365 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-367 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-369 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-370 delivery in [doc.md](doc.md).
+
 ## 2026-11-21
 
 * **Increment**: Recorded the owner's confirmation of the corporate theme 1.0.0 colour values in [doc.md](doc.md); no DG-328 owner step remains.

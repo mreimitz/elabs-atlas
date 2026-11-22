@@ -237,8 +237,13 @@
 * [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
 * [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
+* [Story page: one storyline strip, a route picker and a scene inspector](DG-363-story-page-storyline-strip/) - Browse story page: one storyline strip, a route picker and a scene inspector.
+* [Slide editor shell: filmstrip, insert, placeholders, one undo](DG-365-slide-editor-shell/) - Browse slide editor shell: filmstrip, insert, placeholders, one undo.
 * [Element identity: ids on primitives, pairing and duplicate operations](DG-366-element-identity/) - Browse element identity: ids on primitives, pairing and duplicate operations.
+* [Motion in the player: one stage, transitions for every scene kind](DG-367-motion-one-stage/) - Browse motion in the player: one stage, transitions for every scene kind.
+* [Auto-animate: morph paired elements between scenes](DG-369-auto-animate-morph/) - Browse auto-animate: morph paired elements between scenes.
 * [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
+* [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.
 * [Document reader: reading frame and type](DG-372-reader-frame-and-type/) - Browse document reader: reading frame and type.
 * [Document reader: masthead and trust strip](DG-373-reader-masthead-trust-strip/) - Browse document reader: masthead and trust strip.
 * [Document reader: figure system](DG-374-reader-figure-system/) - Browse document reader: figure system.

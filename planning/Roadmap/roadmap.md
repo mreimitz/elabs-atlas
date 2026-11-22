@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T06:12:49Z"
+timestamp: "2026-11-22T10:21:39Z"
 status: "active"
 ---
 
@@ -47,7 +47,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-154-explorer-sort-group-dates-multiselect](DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `planned`
 * [DG-156-approved-copy-reference-switch](DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
-* [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `planned`
+* [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
@@ -97,13 +97,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
-* [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `active`
-* [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `planned`
-* [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `active`
-* [DG-367-motion-one-stage](DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `active`
+* [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`
 * [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `active`
-* [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
-* [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-380-audience-connection-probe](DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `planned`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `planned`
@@ -384,8 +379,13 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
 * [DG-362-line-level-review-diffs](completed/DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `done`
+* [DG-363-story-page-storyline-strip](completed/DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `done`
+* [DG-365-slide-editor-shell](completed/DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `done`
 * [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
+* [DG-367-motion-one-stage](completed/DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `done`
+* [DG-369-auto-animate-morph](completed/DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
+* [DG-370-slide-links](completed/DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `done`
 * [DG-372-reader-frame-and-type](completed/DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `done`
 * [DG-373-reader-masthead-trust-strip](completed/DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `done`
 * [DG-374-reader-figure-system](completed/DG-374-reader-figure-system/item.md) — Document reader: figure system · `done`

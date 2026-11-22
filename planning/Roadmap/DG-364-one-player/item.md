@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "One player for reading and presenting"
 description: "One Play button opens one player. Presenter view (notes, next scene, timer, audience window) is a layout of that player, switched with S; the caret next to Play offers presenter view and rehearse. Around the scene there are two bars instead of seven, and Edit from a scene opens that scene's editor."
 tags: ["roadmap", "DG-364"]
-timestamp: "2026-11-21T11:20:00Z"
-status: "planned"
+timestamp: "2026-11-22T10:20:53Z"
+status: "active"
 depends_on: ["DG-363"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
 ---
@@ -22,10 +22,10 @@ The owner asked on 2026-11-21 why the page has both Start and Present. Today rea
 ## Milestones
 
 - [x] Owner confirms decision D1 (one player) before work starts (owner, 2026-11-21, next-wp brief)
-- [ ] One Play entry with a caret menu; the reader's chrome is one bar above and one below the scene; Draft is a badge, the next button names the next scene
+- [x] One Play entry with a caret menu; the reader's chrome is one bar above and one below the scene; Draft is a badge, the next button names the next scene
 - [ ] Presenter view as a layout of the same session (S): labelled controls, next build as well as next scene, diagrams fitted to the stage, one step to end
-- [ ] Edit from a scene opens that scene in the slide editor; Done returns to the same scene
-- [ ] Readiness, follow-up, pointer, waiting screen and the audience window keep working (their existing walk steps pass)
+- [x] Edit from a scene opens that scene in the slide editor; Done returns to the same scene
+- [x] Readiness, follow-up, pointer, waiting screen and the audience window keep working (their existing walk steps pass)
 
 ## Linked research
 
@@ -39,4 +39,4 @@ The owner asked on 2026-11-21 why the page has both Start and Present. Today rea
 - Design: `scripts/spikes/rs32/design/playing-a-scene.html` and the README beside it.
 - Keeps: the session manifest, navigation controller, presenter channel, readiness and
   follow-up as they are. This item changes layout and entry points, not the session model.
-- Depends on [DG-363](../DG-363-story-page-storyline-strip/item.md) for the page's Play entry.
+- Depends on [DG-363](../completed/DG-363-story-page-storyline-strip/item.md) for the page's Play entry.

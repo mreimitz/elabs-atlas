@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-21T18:52:00Z"
+timestamp: "2026-11-22T10:21:39Z"
 status: "current"
 ---
 
@@ -339,6 +339,34 @@ Completed 2026-11-19. Roadmap item: [DG-360](/Roadmap/completed/DG-360-story-ope
 - `src/story-player/page/`
 - `src/managed/story-library-title.ts`
 
+### DG-363 — Story page: one storyline strip, a route picker and a scene inspector
+
+Completed 2026-11-22. Roadmap item: [DG-363](/Roadmap/completed/DG-363-story-page-storyline-strip/item.md).
+
+**Shipped:** The story page is one storyline strip with a route picker (search, one comparison route) and a scene inspector with Edit slide in one click; edit mode on the same page (inline title, description, audience; add, detail and duplicate scene; eye per route; grid with drag, range select, bulk actions; Undo); sentence validation, backup scenes listed, L-413 for hidden in routed stories; operations duplicateScene, addDetailScene, setSceneVisibility in story_write and the guide; walk storyPageWalk light and dark, desktop and phone (commits 382ef9e, c6a8d52, 8da2181).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-365 — Slide editor shell: filmstrip, insert, placeholders, one undo
+
+Completed 2026-11-22. Roadmap item: [DG-365](/Roadmap/completed/DG-365-slide-editor-shell/item.md).
+
+**Shipped:** The slide editor has a click target for every region of every layout, placeholders that take typed text, an Insert menu (text, picture, each primitive, diagram, box; duplicateBlock), a filmstrip grouped by route and section with add, duplicate, hide and delete, a layout picker with thumbnails and a remedy before a layout change blanks a slide, one undo and redo for Story, Slides and Source, sentence validation, and Split as a toggle in Source; walk slideEditorWalk (commits e87b8dc, 2c88a3e).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-366 — Element identity: ids on primitives, pairing and duplicate operations
 
 Completed 2026-11-21. Roadmap item: [DG-366](/Roadmap/completed/DG-366-element-identity/item.md).
@@ -356,6 +384,34 @@ Completed 2026-11-21. Roadmap item: [DG-366](/Roadmap/completed/DG-366-element-i
 - `server/managed/story-render.mjs`
 - `src/spec/story-ops/scene-structure-ops.ts`
 
+### DG-367 — Motion in the player: one stage, transitions for every scene kind
+
+Completed 2026-11-22. Roadmap item: [DG-367](/Roadmap/completed/DG-367-motion-one-stage/item.md).
+
+**Shipped:** The player keeps two layers for every scene kind (slide, diagram, illustration, document excerpt, image, demo, video) with at most one leave layer on quick steps; transitions resolve per the 15 RS-32 cases with mirrored Back and Return; the design motion block (exits, speeds, easings, meaning) reaches story_contract and setTransition; transition pickers with hover preview in the Design area, story settings, scene inspector and connection panel; reduced motion and render mode play nothing; presenter and audience show the same transition; walks sceneKindsMotionWalk and sceneMotionWalk (commits d3dd9aa, d79b3c2, 3b5cb93, f3b51ac, a953873).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-369 — Auto-animate: morph paired elements between scenes
+
+Completed 2026-11-22. Roadmap item: [DG-369](/Roadmap/completed/DG-369-auto-animate-morph/item.md).
+
+**Shipped:** Auto-animate morphs paired elements between two slides by translate and width/height with fill interpolated and no text stretch, pairing by the step taken (route, detour, go-to, back), with per-element speed, delay and easing from setBuild; Duplicate and animate in the scene inspector menu and the filmstrip; hosted browser proof at the midpoint forward, back and after a detour, light and dark (commit 76b336c).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-37 — Style system
 
 Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-37](../../Roadmap/completed/DG-37-style-system/item.md).
@@ -365,6 +421,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-37](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-37.md (in the source repository)
+
+### DG-370 — Links from slide elements and text to scenes and addresses
+
+Completed 2026-11-22. Roadmap item: [DG-370](/Roadmap/completed/DG-370-slide-links/item.md).
+
+**Shipped:** A link key on a directive and Markdown links to a scene id compile (unknown target is a diagnostic); linkElement is in story_write and the guide; the player follows a scene link as a go-to with Return in reader and presenter, the manifest lists it as a derived connection (managed API 1.12.0) and the storyline draws link chips; the slide editor has a Link control with a scene picker and a web address (commits e87b8dc, 96daed9, d0ec955).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-38 — Lens switch
 

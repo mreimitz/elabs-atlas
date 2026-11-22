@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Element identity: ids on primitives, pairing and duplicate operations"
 description: "Every directive of a slide has an id written at save (primitives gain the p- prefix), the renderer marks text blocks, one pairing function implements the four rules of the identity contract, and duplicateScene keeps element ids so a copy pairs with its source."
 tags: ["roadmap", "DG-366"]
-timestamp: "2026-11-21T14:03:17Z"
+timestamp: "2026-11-22T10:21:14Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -37,5 +37,5 @@ Auto-animate, builds on primitives and links all need an element that can be nam
   `tests/fixtures/stories-rework/operations/duplicate-slide.*`, `duplicate-asset-scene.*` and their refusals.
 - Reference for the pairing rules: `scripts/spikes/rs32/morph/morph.js` (`pairElements`).
 - Small and without UI of its own; it can run in parallel to
-  [DG-363](../../DG-363-story-page-storyline-strip/item.md) and
-  [DG-365](../../DG-365-slide-editor-shell/item.md).
+  [DG-363](../DG-363-story-page-storyline-strip/item.md) and
+  [DG-365](../DG-365-slide-editor-shell/item.md).

@@ -2,9 +2,10 @@
  * DG-365 (RS-32 D6): the Slides view's filmstrip. The story's slides grouped by route (the
  * default route first, a section's slides under its title), then the slides no route stops at;
  * a slides-only story is one group in source order (`filmstripGroups`). Choosing a slide
- * presents it. Each slide's menu adds a slide after it, duplicates, hides or shows, and deletes
- * it, all as story operations (`filmstripOperations`, `applyEditorOperations`), so one action is
- * one change and one undo step. In a story with routes, Hide takes the slide off every route
+ * presents it. Each slide's menu adds a slide after it, duplicates (DG-369: also "Duplicate and
+ * animate", a copy with auto-animate on that Play morphs into), hides or shows, and deletes it,
+ * all as story operations (`filmstripOperations`, `applyEditorOperations`), so one action is one
+ * change and one undo step. In a story with routes, Hide takes the slide off every route
  * (owner decision 2026-11-21: `hidden` is retired there); a slides-only story sets `hidden`.
  */
 import {
@@ -16,7 +17,15 @@ import {
   DropdownMenuTrigger,
   cn,
 } from "@elabs-ai/components-ui";
-import { Copy, Eye, EyeOff, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  MoreHorizontal,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   applyEditorOperations,
@@ -41,6 +50,7 @@ export const FILMSTRIP_LABELS = {
   add: "Add slide after",
   addFirst: "Add slide",
   duplicate: "Duplicate slide",
+  duplicateAnimate: "Duplicate and animate",
   hide: "Hide slide",
   show: "Show slide",
   delete: "Delete slide",
@@ -216,6 +226,19 @@ export function Filmstrip({
                           >
                             <Copy aria-hidden="true" />
                             {FILMSTRIP_LABELS.duplicate}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            data-filmstrip-action="duplicate-animate"
+                            onSelect={() =>
+                              act(
+                                "duplicate-animate",
+                                entry.slideId,
+                                group.route,
+                              )
+                            }
+                          >
+                            <Sparkles aria-hidden="true" />
+                            {FILMSTRIP_LABELS.duplicateAnimate}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             data-filmstrip-action={shown ? "hide" : "show"}

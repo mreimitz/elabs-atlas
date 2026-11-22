@@ -5,8 +5,9 @@
  *
  * - transitions `none`, `fade`, `slide`, `zoom` between two slides, on the stage's layers;
  * - entrance animations `appear`, `slide-up`, `grow` for `animate=` blocks as they enter;
- * - `auto-animate` by `{#id}`: a matched element moves from its place on the previous slide
- *   (the stage measures it and sets `--sv-aa-from`); unmatched elements fade in.
+ * - `auto-animate`: the leaving layer fades out here; the paired elements' morph (a translate
+ *   plus width and height, never a scale) and the unpaired ones' fade-in are the player's own,
+ *   played by script (`playMorph`, `../stage/scene-stage.ts`, DG-369).
  *
  * Visibility rules are `!important`: in the lowest layer that beats every normal declaration of
  * the template's layers, so a layout's `display` can never show a hidden build, while the fixed
@@ -115,8 +116,6 @@ export function slidePlayerCss(
 .sv-layer[data-phase="enter"][data-transition="zoom"] { animation: sv-zoom-in var(--sv-slide) var(--sv-ease) both; }
 .sv-layer[data-phase="leave"][data-transition="zoom"] { animation: sv-zoom-out var(--sv-slide) var(--sv-ease) both; }
 .sv-layer[data-phase="leave"][data-transition="auto"] { animation: sv-fade-out var(--sv-slide) var(--sv-ease) both; }
-.sv-layer[data-transition="auto"] [data-sv-aa] { transform-origin: 0 0; animation: sv-auto-move var(--sv-slide) var(--sv-ease) both; }
-.sv-layer[data-phase="enter"][data-transition="auto"] [data-sv-aa-new] { animation: sv-fade-in var(--sv-slide) var(--sv-ease) both; }
 
 @keyframes sv-exit-disappear { from { opacity: 1; } to { opacity: 0; visibility: hidden; } }
 @keyframes sv-exit-slide-down { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(48px); visibility: hidden; } }
@@ -132,7 +131,6 @@ export function slidePlayerCss(
 @keyframes sv-slide-out-back { from { transform: none; } to { transform: translateX(100%); } }
 @keyframes sv-zoom-in { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
 @keyframes sv-zoom-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.2); } }
-@keyframes sv-auto-move { from { transform: var(--sv-aa-from, none); } to { transform: none; } }
 
 ${timingCss(speeds)}
 

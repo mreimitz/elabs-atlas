@@ -381,11 +381,14 @@ function newSlideLayout(
     : (layouts[0] ?? "title-content");
 }
 
-export type FilmstripAction = "add" | "duplicate" | "hide" | "show" | "delete";
+export type FilmstripAction =
+  "add" | "duplicate" | "duplicate-animate" | "hide" | "show" | "delete";
 
 /**
  * The operations of a filmstrip action on slide `slideId`. Add puts a slide after it (on
- * `route` when the group is a route other than the default); hide, in a story with routes,
+ * `route` when the group is a route other than the default); duplicate and animate copies it
+ * with `auto-animate=true` on the copy (DG-369: the copy keeps every element id, so the two
+ * slides pair and Play morphs them; RS-32 identity contract section 6); hide, in a story with routes,
  * takes the slide off every route (`setSceneVisibility`, owner decision 2026-11-21: `hidden` is
  * retired there) and, in a slides-only story, sets `hidden`.
  */
@@ -421,6 +424,8 @@ export function filmstripOperations(
     }
     case "duplicate":
       return [{ op: "duplicateScene", id: slideId }];
+    case "duplicate-animate":
+      return [{ op: "duplicateScene", id: slideId, autoAnimate: true }];
     case "hide":
       return routes.length
         ? [{ op: "setSceneVisibility", id: slideId, route: "*", state: "off" }]

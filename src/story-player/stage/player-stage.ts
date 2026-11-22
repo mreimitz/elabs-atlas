@@ -27,7 +27,10 @@
  * - Back and Return: the transition recorded when the scene being left was entered, and the
  *   ordinary result of that step (for Back over `auto` with no pair left);
  * - `auto`: when the scene entered (going back, the scene left) has auto-animate, the pairs of
- *   the two drawn scenes (`scene-elements.ts`, inside their shadow roots).
+ *   the two drawn scenes (`scene-elements.ts`, inside their shadow roots). The two are the
+ *   containers of the step actually taken (DG-369): the scene left and the scene entered, on a
+ *   route, a detour, a go-to or Back alike, never the previous slide in source order. A paired
+ *   element's `speed=` is read against the design's `motion.speeds`.
  *
  * `authored` is the result without this window's reduced-motion setting: the presenter sends it
  * to the audience window, which plays it under its own setting.
@@ -37,6 +40,7 @@ import { pairScenes } from "./scene-elements";
 import {
   createSceneStage,
   DEFAULT_SPEEDS,
+  nextFrame,
   type SceneStage,
   type StageSpeeds,
 } from "./scene-stage";
@@ -155,6 +159,34 @@ function sceneMotionOf(
     autoAnimate:
       slide?.dataset.slideAutoAnimate === "true" || entry?.autoAnimate === true,
   };
+}
+
+/** The longest a morph waits for the scene entered to fit its stage, in ms. */
+const FIT_LIMIT_MS = 1000;
+
+/**
+ * DG-369: resolves once the scene entered says it is drawn at its stage's size (its adapter's
+ * `fitted()`: a slide's canvas scaled to its box), or after `FIT_LIMIT_MS` at the latest. A
+ * scene whose adapter says nothing about its fit gets two frames to lay out.
+ */
+async function sceneFitted(
+  adapter: unknown,
+  view: Window | null,
+): Promise<void> {
+  const said = adapter as { fitted?: () => Promise<void> } | null | undefined;
+  if (typeof said?.fitted !== "function") {
+    await nextFrame(view);
+    await nextFrame(view);
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    said.fitted(),
+    new Promise<void>((done) => {
+      timer = setTimeout(done, FIT_LIMIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 /** The connection a step follows: by id, else from the scene left to the one entered. */
@@ -288,10 +320,31 @@ export function createPlayerStage(
         transition: instant && from ? "none" : authored.transition,
         direction: authored.direction,
       };
+      const view = host.ownerDocument.defaultView;
       void stage.go(to, {
         transition: instant ? "none" : played.transition,
         direction: played.direction,
+        // DG-369: a morph measures both scenes. The scene entered was hidden until this step
+        // (`prepare`) and fits its canvas to the stage only after it is first laid out (a
+        // slide's ResizeObserver, then a render; late on a slow first load): measured before,
+        // its boxes are at a stale scale, the morph travels to the wrong place and the slide
+        // jumps when it ends. The scene left becomes the leave layer, whose box may differ from
+        // the one it was drawn in, so it may refit too. The pairs are measured once both scenes
+        // say they are fitted; the scene entered stays invisible beneath meanwhile.
+        ready:
+          !instant && played.transition === "auto"
+            ? async () => {
+                await Promise.all([
+                  sceneFitted(options.adapterOf?.(step.to), view),
+                  step.from
+                    ? sceneFitted(options.adapterOf?.(step.from), view)
+                    : undefined,
+                ]);
+              }
+            : undefined,
         duration,
+        // DG-369: an element's `speed=` (a morph's, an entering element's) is the design's.
+        speeds: design?.motion?.speeds ?? null,
       });
       return { ...played, duration: instant ? 0 : duration, authored };
     },

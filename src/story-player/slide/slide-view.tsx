@@ -58,6 +58,8 @@ import {
   slidePlayerCss,
   type BuildSpeeds,
 } from "./slide-motion";
+import { pairScenes } from "../stage/scene-elements";
+import { playMorph, type StageSpeeds } from "../stage/scene-stage";
 import { attachLiveEmbeds, type LiveEmbedMount } from "./slide-live-embed";
 import { applySlideStep } from "./slide-stepper";
 import { clampBeat } from "./slide-steps";
@@ -359,40 +361,35 @@ interface Outgoing {
   direction: "forward" | "back";
 }
 
-/** Sets `--sv-aa-from` on every element of `enter` whose `data-id` is also on `leave`. */
-function measureAutoAnimate(
+/**
+ * DG-369: the deck preview's auto-animate is the player's own morph (`playMorph`,
+ * `../stage/scene-stage.ts`), paired by the player's own rules (`pairScenes`: id, then role, text,
+ * reference): each paired element is placed by a translate and sized by width and height, never a
+ * scale, so text is never stretched; unpaired entering elements fade in. The editor takes no
+ * route step, so the slide paired with is the one shown before (stepping through the deck, the
+ * previous slide in source order); the player pairs the scenes of the step actually taken. Once
+ * the morph ends its fill is released, so a later edit of the slide shows at once. Returns the
+ * number of pairs.
+ */
+function playAutoAnimate(
   enter: HTMLElement,
   leave: HTMLElement,
-  scale: number,
+  speeds: StageSpeeds,
 ): number {
-  const before = new Map<string, DOMRect>();
-  for (const el of Array.from(leave.querySelectorAll("[data-id]"))) {
-    const id = el.getAttribute("data-id");
-    if (id) before.set(id, el.getBoundingClientRect());
-  }
-  let matched = 0;
-  const s = scale > 0 ? scale : 1;
-  for (const el of Array.from(
-    enter.querySelectorAll<HTMLElement>(".pr-slide [data-id]"),
-  )) {
-    const old = before.get(el.getAttribute("data-id") ?? "");
-    const now = el.getBoundingClientRect();
-    if (!old || !now.width || !now.height || !old.width || !old.height) {
-      el.setAttribute("data-sv-aa-new", "");
-      continue;
-    }
-    const dx = (old.left - now.left) / s;
-    const dy = (old.top - now.top) / s;
-    const sx = old.width / now.width;
-    const sy = old.height / now.height;
-    el.style.setProperty(
-      "--sv-aa-from",
-      `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
-    );
-    el.setAttribute("data-sv-aa", "");
-    matched++;
-  }
-  return matched;
+  const { pairs, enter: fresh } = pairScenes(leave, enter);
+  const { morphed, animations } = playMorph(
+    pairs,
+    fresh,
+    SLIDE_MOTION.slideMs,
+    speeds,
+  );
+  void Promise.all(
+    animations.map((animation) => animation.finished.catch(() => undefined)),
+  ).then(() => {
+    for (const animation of animations) animation.cancel();
+    for (const el of morphed) el.removeAttribute("data-morph");
+  });
+  return pairs.length;
 }
 
 /**
@@ -474,13 +471,17 @@ export function SlideStage({
       enterLayer.current &&
       leaveLayer.current
     )
-      measureAutoAnimate(enterLayer.current, leaveLayer.current, scale);
+      playAutoAnimate(
+        enterLayer.current,
+        leaveLayer.current,
+        designSpeeds(manifest),
+      );
     const timer = setTimeout(
       () => setOutgoing(null),
       SLIDE_MOTION.slideMs + 200,
     );
     return () => clearTimeout(timer);
-    // `scale` is read once per transition; a resize mid-transition does not restart it.
+    // The design is read once per transition; a change mid-transition does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outgoing]);
   useEffect(() => {

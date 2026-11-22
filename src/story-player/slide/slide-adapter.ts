@@ -125,6 +125,12 @@ export interface SlideSceneAdapter extends SceneAdapter {
   readonly revision: SceneRevisionKind;
   /** DG-367: the slide's own transition and auto-animate, for the player's stage. */
   motion(): SceneMotion;
+  /**
+   * DG-369: resolves once the slide is drawn at the scale its stage's width asks for. A scene
+   * shown only now (`prepare`) fits its canvas a render after it is first laid out; the player's
+   * stage waits for this before an `auto` morph measures the scene entered.
+   */
+  fitted(): Promise<void>;
 }
 
 export function createSlideAdapter(
@@ -140,6 +146,34 @@ export function createSlideAdapter(
   let beat = 0;
   /** Left and not yet told a beat or a capture: the next `focus` opens it at beat 0. */
   let left = false;
+  /** DG-369: the scale the slide view last drew its canvas at (0: none drawn). */
+  let drawnScale = 0;
+  /** DG-369: `fitted()` calls waiting for the canvas to fit its stage. */
+  let fitWaiters: (() => void)[] = [];
+
+  /**
+   * Whether the canvas is drawn at the scale the slide's box asks for now: the slide view's own
+   * rule (its box's width over the canvas width), read against the scale it last reported.
+   */
+  const isFitted = () => {
+    const box = host?.querySelector<HTMLElement>(
+      '[aria-roledescription="slide"]',
+    );
+    if (!loaded || !box || box.clientWidth === 0 || drawnScale <= 0)
+      return false;
+    const { width } = canvasOf(loaded.template);
+    return Math.abs(drawnScale - box.clientWidth / width) < 1e-6;
+  };
+  const release = () => {
+    const waiting = fitWaiters;
+    fitWaiters = [];
+    for (const done of waiting) done();
+  };
+  /** The slide view reports each new canvas scale once it is drawn (`onCanvas`). */
+  const onCanvas = (canvas: HTMLElement | null, scale: number) => {
+    drawnScale = canvas ? scale : 0;
+    if (fitWaiters.length > 0 && isFitted()) release();
+  };
 
   const count = () => Math.max(1, loaded?.slide.beats ?? scene.beats ?? 1);
 
@@ -191,6 +225,7 @@ export function createSlideAdapter(
           contentTheme: loaded.contentTheme,
           mode,
           focusable: true,
+          onCanvas,
           // The largest box of the canvas's ratio that fits the stage (letterboxed).
           style: {
             width: `min(100cqw, calc(100cqh * ${width} / ${height}))`,
@@ -294,6 +329,11 @@ export function createSlideAdapter(
 
     motion,
 
+    fitted() {
+      if (isFitted()) return Promise.resolve();
+      return new Promise<void>((done) => fitWaiters.push(done));
+    },
+
     pause() {
       // A slide has no media; leaving only marks it, so a later plain entry opens at beat 0.
       left = true;
@@ -309,6 +349,7 @@ export function createSlideAdapter(
 
     dispose() {
       generation++;
+      release();
       const r = root;
       root = null;
       r?.unmount();

@@ -404,12 +404,34 @@ try {
   const from = await boxOf();
   await go(page, "probe", moveA + 1, 0);
   const running = await pauseAll(page);
-  assert.ok(running.includes("sv-auto-move"), String(running));
+  // DG-369: the box's morph is the player's own (playMorph): an animation on the box itself,
+  // marked data-morph while it plays.
+  const morphOf = () =>
+    inShadow(page, (shadow) => {
+      const box = shadow.querySelector(
+        '.sv-layer:not([data-phase="leave"]) [data-id="b-move"]',
+      );
+      const m = new DOMMatrixReadOnly(getComputedStyle(box).transform);
+      return {
+        marked: box.hasAttribute("data-morph"),
+        animations: box.getAnimations().length,
+        unscaled: m.a === 1 && m.d === 1 && m.b === 0 && m.c === 0,
+        transform: getComputedStyle(box).transform,
+        width: box.offsetWidth,
+      };
+    });
+  const playing = await morphOf();
+  assert.ok(
+    playing.marked && playing.animations > 0,
+    JSON.stringify({ running, playing }),
+  );
   await seekAll(page, 0);
   const start = await boxOf();
+  const startMorph = await morphOf();
   await shot(page, "auto-animate-0");
   await seekAll(page, 0.5);
   const mid = await boxOf();
+  const midMorph = await morphOf();
   await shot(page, "auto-animate-50");
   await finishAll(page);
   const end = await boxOf();
@@ -423,7 +445,22 @@ try {
     JSON.stringify({ from, mid, end }),
   );
   assert.ok(end.w > from.w);
-  note("auto-animate moves b-move from its old place to its new one");
+  // DG-369: placed by a translate, sized by width and height: no scale at any point, so text in
+  // the box is never stretched; at the midpoint its own width is between its two widths.
+  const endMorph = await morphOf();
+  for (const [name, morph] of [
+    ["start", startMorph],
+    ["midpoint", midMorph],
+  ])
+    assert.ok(morph.unscaled, `${name}: ${morph.transform}`);
+  assert.ok(
+    startMorph.width < midMorph.width && midMorph.width < endMorph.width,
+    JSON.stringify({ startMorph, midMorph, endMorph }),
+  );
+  assert.ok(!endMorph.marked, "the morph's mark is gone once it ends");
+  note(
+    "auto-animate moves b-move from its old place to its new one by a translate and its width, never a scale",
+  );
 
   // No key does anything.
   await go(page, "probe", forms, 1);

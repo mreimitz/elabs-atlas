@@ -107,6 +107,11 @@ export interface StageStep {
   readonly ready?: () => void | Promise<void>;
   /** Overrides the scene transition's length in ms (tests and previews). */
   readonly duration?: number;
+  /**
+   * The design's speeds for this step (DG-369: the design may change while the player is open),
+   * over the stage's own: an element's `data-speed` is read against them.
+   */
+  readonly speeds?: Partial<StageSpeeds> | null;
 }
 
 export interface SceneStage {
@@ -190,7 +195,7 @@ const MORPH_ATTRIBUTE = "data-morph";
  * Resolves at the next animation frame, or after 50 ms at the latest: a window in the
  * background (an audience window behind the presenter's) draws no frames.
  */
-const nextFrame = (view: Window | null) =>
+export const nextFrame = (view: Window | null) =>
   new Promise<void>((done) => {
     const timer = setTimeout(done, 50);
     view?.requestAnimationFrame?.(() => {
@@ -198,6 +203,18 @@ const nextFrame = (view: Window | null) =>
       done();
     });
   });
+
+/** The speeds of `given` that are a length in ms (a design may name some, or none). */
+function validSpeeds(
+  given: Partial<StageSpeeds> | null | undefined,
+): Partial<StageSpeeds> {
+  const out: Partial<Record<keyof StageSpeeds, number>> = {};
+  for (const name of ["fast", "base", "slow"] as const) {
+    const ms = Number(given?.[name]);
+    if (Number.isFinite(ms) && ms > 0) out[name] = ms;
+  }
+  return out;
+}
 
 /** Viewport pixels per own pixel of `el` (the slide canvas is scaled to fit its stage). */
 function scaleOf(el: Element, rect: DOMRect): number {
@@ -214,11 +231,118 @@ function insideOneOf(el: Element, set: ReadonlySet<Element>): boolean {
   return false;
 }
 
+/** An element's own `speed`, `delay` and `easing` (setBuild's keys), else the step's timing. */
+export function elementTiming(
+  el: Element,
+  duration: number,
+  speeds: StageSpeeds,
+): KeyframeAnimationOptions {
+  const speed = el.getAttribute("data-speed");
+  const easing = el.getAttribute("data-easing");
+  const delay = Number(el.getAttribute("data-delay") ?? 0);
+  return {
+    duration:
+      speed === "fast" || speed === "base" || speed === "slow"
+        ? speeds[speed]
+        : duration,
+    delay:
+      Number.isInteger(delay) && delay > 0 && delay <= 30 ? delay * 100 : 0,
+    easing:
+      easing && easing in STAGE_EASINGS
+        ? STAGE_EASINGS[easing as StageEasing]
+        : STAGE_EASINGS.standard,
+    fill: "both",
+  };
+}
+
+/** The keyframes of one pair: `b` starts where and how `a` was. Reads, never writes. */
+function morphFrames(a: Element, b: Element, nested: boolean): Keyframe[] {
+  const rectA = a.getBoundingClientRect();
+  const rectB = b.getBoundingClientRect();
+  const styleA = getComputedStyle(a);
+  const styleB = getComputedStyle(b);
+  const scaleA = scaleOf(a, rectA);
+  const scaleB = scaleOf(b, rectB);
+  const from: Keyframe = {};
+  const to: Keyframe = {};
+  if (!nested) {
+    from.transform = `translate(${(rectA.left - rectB.left) / scaleB}px, ${(rectA.top - rectB.top) / scaleB}px)`;
+    to.transform = "none";
+  }
+  if (
+    Math.abs(rectA.width - rectB.width) > 0.5 ||
+    Math.abs(rectA.height - rectB.height) > 0.5
+  ) {
+    from.width = `${rectA.width / scaleB}px`;
+    from.height = `${rectA.height / scaleB}px`;
+    to.width = `${rectB.width / scaleB}px`;
+    to.height = `${rectB.height / scaleB}px`;
+    from.boxSizing = to.boxSizing = "border-box";
+  }
+  for (const [read, write] of MORPH_STYLE)
+    if (styleA[read] !== styleB[read]) {
+      from[write] = styleA[read];
+      to[write] = styleB[read];
+    }
+  // Type size as seen: the two canvases may be scaled differently.
+  const sizeA = (parseFloat(styleA.fontSize) * scaleA) / scaleB;
+  const sizeB = parseFloat(styleB.fontSize);
+  if (
+    Number.isFinite(sizeA) &&
+    Number.isFinite(sizeB) &&
+    Math.abs(sizeA - sizeB) > 0.01
+  ) {
+    from.fontSize = `${sizeA}px`;
+    to.fontSize = styleB.fontSize;
+  }
+  return [from, to];
+}
+
+/**
+ * DG-369: the `auto` morph of one step (RS-32 motion contract section 5), shared by the player's
+ * stage and the editor's deck preview (`SlideStage`). Every pair is measured first (a parent's
+ * morph would otherwise move its children before they are read); then each element of the scene
+ * entered starts where and how its partner was: placed by a translate, sized by width and height
+ * (never a scale, so text is never stretched), colours and opacity interpolated. Only the
+ * outermost pair moves. Unpaired entering elements fade in. Each morphed element is marked
+ * `data-morph`; the caller removes the mark.
+ */
+export function playMorph(
+  pairs: readonly StagePair[],
+  enter: readonly Element[],
+  duration: number,
+  speeds: StageSpeeds,
+): { morphed: Element[]; animations: Animation[] } {
+  const partners = new Set<Element>(pairs.map((p) => p[1]));
+  const morphs = pairs.map(([a, b]) => ({
+    b,
+    frames: morphFrames(a, b, insideOneOf(b, partners)),
+  }));
+  const fresh = new Set<Element>(enter);
+  const entering = enter.filter(
+    (el) => !insideOneOf(el, fresh) && !insideOneOf(el, partners),
+  );
+  const animations = morphs.map(({ b, frames }) => {
+    b.setAttribute(MORPH_ATTRIBUTE, "");
+    return b.animate(frames, elementTiming(b, duration, speeds));
+  });
+  for (const el of entering)
+    animations.push(
+      el.animate(LAYER.fade.enter.forward, elementTiming(el, duration, speeds)),
+    );
+  return { morphed: morphs.map(({ b }) => b), animations };
+}
+
 export function createSceneStage(
   host: HTMLElement,
   options: SceneStageOptions = {},
 ): SceneStage {
-  const speeds: StageSpeeds = { ...DEFAULT_SPEEDS, ...options.speeds };
+  const speeds: StageSpeeds = {
+    ...DEFAULT_SPEEDS,
+    ...validSpeeds(options.speeds),
+  };
+  const stepSpeeds = (given: StageStep["speeds"]): StageSpeeds =>
+    given ? { ...speeds, ...validSpeeds(given) } : speeds;
   const reduced = options.reducedMotion ?? prefersReducedMotion;
   const view = host.ownerDocument.defaultView;
   if (view && view.getComputedStyle(host).position === "static")
@@ -235,28 +359,6 @@ export function createSceneStage(
   const placeLayer = (el: HTMLElement) => {
     el.style.position = "absolute";
     el.style.inset = "0";
-  };
-
-  const timingOf = (
-    el: Element,
-    duration: number,
-  ): KeyframeAnimationOptions => {
-    const speed = el.getAttribute("data-speed");
-    const easing = el.getAttribute("data-easing");
-    const delay = Number(el.getAttribute("data-delay") ?? 0);
-    return {
-      duration:
-        speed === "fast" || speed === "base" || speed === "slow"
-          ? speeds[speed]
-          : duration,
-      delay:
-        Number.isInteger(delay) && delay > 0 && delay <= 30 ? delay * 100 : 0,
-      easing:
-        easing && easing in STAGE_EASINGS
-          ? STAGE_EASINGS[easing as StageEasing]
-          : STAGE_EASINGS.standard,
-      fill: "both",
-    };
   };
 
   function finish() {
@@ -283,55 +385,13 @@ export function createSceneStage(
     host.removeAttribute("data-direction");
   }
 
-  /** The keyframes of one pair: `b` starts where and how `a` was. Reads, never writes. */
-  function morphFrames(a: Element, b: Element, nested: boolean): Keyframe[] {
-    const rectA = a.getBoundingClientRect();
-    const rectB = b.getBoundingClientRect();
-    const styleA = getComputedStyle(a);
-    const styleB = getComputedStyle(b);
-    const scaleA = scaleOf(a, rectA);
-    const scaleB = scaleOf(b, rectB);
-    const from: Keyframe = {};
-    const to: Keyframe = {};
-    if (!nested) {
-      from.transform = `translate(${(rectA.left - rectB.left) / scaleB}px, ${(rectA.top - rectB.top) / scaleB}px)`;
-      to.transform = "none";
-    }
-    if (
-      Math.abs(rectA.width - rectB.width) > 0.5 ||
-      Math.abs(rectA.height - rectB.height) > 0.5
-    ) {
-      from.width = `${rectA.width / scaleB}px`;
-      from.height = `${rectA.height / scaleB}px`;
-      to.width = `${rectB.width / scaleB}px`;
-      to.height = `${rectB.height / scaleB}px`;
-      from.boxSizing = to.boxSizing = "border-box";
-    }
-    for (const [read, write] of MORPH_STYLE)
-      if (styleA[read] !== styleB[read]) {
-        from[write] = styleA[read];
-        to[write] = styleB[read];
-      }
-    // Type size as seen: the two canvases may be scaled differently.
-    const sizeA = (parseFloat(styleA.fontSize) * scaleA) / scaleB;
-    const sizeB = parseFloat(styleB.fontSize);
-    if (
-      Number.isFinite(sizeA) &&
-      Number.isFinite(sizeB) &&
-      Math.abs(sizeA - sizeB) > 0.01
-    ) {
-      from.fontSize = `${sizeA}px`;
-      to.fontSize = styleB.fontSize;
-    }
-    return [from, to];
-  }
-
   function play(
     previous: HTMLElement,
     next: HTMLElement,
     transition: StageTransition,
     direction: TransitionDirection,
     duration: number,
+    speeds: StageSpeeds,
   ): Promise<void> {
     const layer: KeyframeAnimationOptions = {
       duration,
@@ -343,29 +403,11 @@ export function createSceneStage(
     host.setAttribute("data-direction", direction);
     if (name === "auto" && options.pair) {
       const { pairs, enter } = options.pair(previous, next);
-      const partners = new Set<Element>(pairs.map((p) => p[1]));
-      // Every pair is measured before the first animation moves a box: a parent's morph
-      // would otherwise move its children before they are read.
-      const morphs = pairs.map(([a, b]) => ({
-        b,
-        frames: morphFrames(a, b, insideOneOf(b, partners)),
-      }));
-      const fresh = new Set<Element>(enter);
-      const entering = enter.filter(
-        (el) => !insideOneOf(el, fresh) && !insideOneOf(el, partners),
-      );
-      const made = morphs.map(({ b, frames }) => {
-        b.setAttribute(MORPH_ATTRIBUTE, "");
-        morphed.push(b);
-        return b.animate(frames, timingOf(b, duration));
-      });
+      const morph = playMorph(pairs, enter, duration, speeds);
+      morphed.push(...morph.morphed);
       next.style.visibility = "";
       running.push(previous.animate(LAYER.fade.leave[direction], layer));
-      running.push(...made);
-      for (const el of entering)
-        running.push(
-          el.animate(LAYER.fade.enter[direction], timingOf(el, duration)),
-        );
+      running.push(...morph.animations);
     } else if (name !== "auto" && name !== "none") {
       next.style.visibility = "";
       running.push(next.animate(LAYER[name].enter[direction], layer));
@@ -452,12 +494,14 @@ export function createSceneStage(
         }
         return;
       }
+      const own = stepSpeeds(step.speeds);
       await play(
         previous,
         next,
         transition,
         direction,
-        step.duration ?? speeds.base,
+        step.duration ?? own.base,
+        own,
       );
     },
   };

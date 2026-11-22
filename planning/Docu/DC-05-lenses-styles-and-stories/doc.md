@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-22T18:13:57Z"
+timestamp: "2026-11-22T21:05:22Z"
 status: "current"
 ---
 
@@ -491,6 +491,20 @@ Completed 2026-11-22. Roadmap item: [DG-421](/Roadmap/completed/DG-421-story-sli
 
 - `server/managed/`
 - `src/story-player/`
+
+### DG-423 — Hosted browser checks for the deck fidelity features
+
+Completed 2026-11-22. Roadmap item: [DG-423](/Roadmap/completed/DG-423-hosted-browser-checks-for/item.md).
+
+**Shipped:** The hosted browser walk has a deckFidelityWalk step: with a seeded walk design it checks a dark-canvas marketecture (fills, dashed outline, two-way arrow with both heads, cell titles, legend) alone, in a document figure and on a story slide embed; the slide classes for fill, outline, two-way arrow, written ink and an HTML icon; and the four slide fixes (Markdown table, section kicker under a long title, grid type scale, product card in an excerpt scene). Landed as main 65da79d8 (squash of c3667b8d); pnpm gate green; pnpm gate --walk -- --only deckFidelityWalk passed all 19 step checks.
+
+**Planned vs delivered:** The walk ran before a lint-only change (four regexes written with {2} instead of two literal spaces, same match); the post-fix proof is the supervisor's full walk on merged main. That walk run's harness teardown check exited 130 (container already gone); the run before passed it.
+
+**Known gaps:** The step leaves its product behind, as productTreeWalk does; the standalone diagram page uses the built-in theme, so the design's added fills are checked on the slide, not on the diagram page.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

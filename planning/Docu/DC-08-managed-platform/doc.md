@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T20:58:16Z"
+timestamp: "2026-11-22T23:55:29Z"
 status: "current"
 ---
 
@@ -2110,6 +2110,20 @@ Completed 2026-11-22. Roadmap item: [DG-419](/Roadmap/completed/DG-419-story-ink
 
 - `server/managed/`
 - `docs/managed-runbooks.md`
+
+### DG-428 — DB suites build the managed engine bundle when it is missing or stale
+
+Completed 2026-11-22. Roadmap item: [DG-428](/Roadmap/completed/DG-428-engine-bundle-before-tests/item.md).
+
+**Shipped:** The gate and the DB suite runner build the private content engine bundle when it is missing or its recorded source digest is stale, and leave a current one alone; landed as 3e601390 (builder gate exit 0 in 247 s; managed-proposal-routes with the bundle moved aside rebuilt it and passed 21/21).
+
+**Planned vs delivered:** The ensure step lives in its own script, scripts/ensure-managed-engine.mjs, shared by the gate and the DB runner, rather than inline in each.
+
+**Known gaps:** No guard for a bundle edited by hand without a source change; the digest covers sources only.
+
+**Where the code lives:**
+
+- `scripts/`
 
 ### DG-56 — Folder access and ownership management UI
 

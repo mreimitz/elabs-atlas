@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T22:51:11Z"
+timestamp: "2026-11-22T23:55:29Z"
 status: "active"
 ---
 
@@ -136,7 +136,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `active`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `planned`
-* [DG-428-engine-bundle-before-tests](DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `planned`
 * [DG-429-story-slide-frame-region](DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `planned`
 * [DG-430-story-panels-layout-utilities](DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `planned`
 * [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
@@ -421,6 +420,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-424-visual-lens-on-a](completed/DG-424-visual-lens-on-a/item.md) — Visual lens on a diagram kind without one draws the technical lens in documents · `done`
 * [DG-426-marketecture-an-empty-diagram](completed/DG-426-marketecture-an-empty-diagram/item.md) — Marketecture: an empty diagram warns, and bands or tiles point to the right key · `done`
 * [DG-427-marketecture-a-two-way](completed/DG-427-marketecture-a-two-way/item.md) — Marketecture: a two-way arrow between neighbours keeps a minimum length · `done`
+* [DG-428-engine-bundle-before-tests](completed/DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

@@ -106,7 +106,6 @@
 * [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
 * [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.
-* [DB suites build the managed engine bundle when it is missing or stale](DG-428-engine-bundle-before-tests/) - Browse db suites build the managed engine bundle when it is missing or stale.
 * [Story slide frame: region weight, ink and alignment, mirrored section, box budget](DG-429-story-slide-frame-region/) - Browse story slide frame: region weight, ink and alignment, mirrored section, box budget.
 * [Story panels, layout utilities, labelled arrows and a generated legend](DG-430-story-panels-layout-utilities/) - Browse story panels, layout utilities, labelled arrows and a generated legend.
 * [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.

@@ -299,9 +299,15 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
   const read = (path) =>
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const mcp = read("docs/managed-mcp.md");
+  // DG-165 moved the current contract to 3.11.0; 3.10.0 stays in the history.
   assert.ok(
     mcp.includes(
-      "The hosted tool contract is now `3.10.0`; `3.10.0` (RS-33 document reader: DG-379) adds the read-only tool `document_changed_since_visit",
+      "The hosted tool contract is now `3.11.0`; `3.11.0` (DG-165) adds the four Blocks tools",
+    ),
+  );
+  assert.ok(
+    mcp.includes(
+      "`3.10.0` (RS-33 document reader: DG-379) adds the read-only tool `document_changed_since_visit",
     ),
   );
   assert.match(

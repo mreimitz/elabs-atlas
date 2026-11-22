@@ -57,6 +57,8 @@ const ADAPTERS = {
   copies: stub,
   stories: { contract() {}, manifest() {}, createStory() {} },
   tags: stub,
+  // DG-165: the document_block_* tools need the block adapter.
+  blocks: stub,
   flow: {
     fromDirection() {},
     placeholders() {},

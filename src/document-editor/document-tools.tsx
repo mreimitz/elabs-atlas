@@ -80,6 +80,7 @@ import {
   Strikethrough,
   Table,
   Undo2,
+  Blocks,
   Link as Reference,
   MessageSquarePlus,
 } from "lucide-react";
@@ -229,6 +230,8 @@ export interface DocumentToolContext {
   insertPicture(): void;
   /** Starts a reference insert (the page's picker). */
   insertReference(): void;
+  /** DG-165: starts a block insert (the page's Blocks); absent: no Block… choice. */
+  insertBlock?(): void;
   /** DG-161: opens the media editor for the selected picture or figure (DG-177: any reference). */
   openMedia(): void;
   /**
@@ -294,6 +297,8 @@ export const DOCUMENT_TOOL_LABELS = {
   insert: "Insert",
   picture: "Picture…",
   reference: "Diagram or reference…",
+  /** DG-165: one of the document's blocks (a chart, a table, a pricing table…). */
+  documentBlock: "Block…",
   insertMedia: "Media",
   insertText: "Text blocks",
   insertLayout: "Bands and layout",
@@ -1364,6 +1369,15 @@ export function documentToolGroups(): ToolGroup<DocumentToolContext>[] {
               group: t.insertMedia,
               aliases: ["diagram", "story", "element", "catalog", "embed"],
               run: (c) => c.insertReference(),
+            },
+            {
+              id: "document-block",
+              label: t.documentBlock,
+              icon: Blocks,
+              group: t.insertMedia,
+              aliases: ["chart", "table", "comparison", "pricing", "hero"],
+              isShown: (c) => c.insertBlock !== undefined,
+              run: (c) => c.insertBlock?.(),
             },
             // DG-167: the whitepaper blocks.
             ...WHITEPAPER_INSERTS.map((insert) => ({

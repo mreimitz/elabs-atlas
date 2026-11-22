@@ -65,6 +65,7 @@ import {
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import { pinnedBlockImageIds } from "./block-pins.mjs";
 import {
   addMissingHeadingIds,
   diagnosticsInSent,
@@ -951,6 +952,17 @@ export function createContentServices(config) {
       // project file links no image object (its pictures are pinned Image
       // assets), so it keeps none.
       const markdown = assetKind(h.d.kind)?.format === "markdown";
+      // DG-165: the pictures the block revisions this save pins name are
+      // linked as the text's are (the commit reads them again under lock).
+      const blockImageIds =
+        markdown && h.d.kind === "doc"
+          ? await pinnedBlockImageIds(tx, {
+              documentId: h.d.id,
+              text: input.yaml,
+              parentRevisionId: h.r.id,
+              restoredFromRevisionId: options.restoreId ?? null,
+            })
+          : [];
       const derived = markdown
         ? await images.derive(tx, actor, state, {
             documentId: h.d.id,
@@ -964,6 +976,7 @@ export function createContentServices(config) {
               : null,
             linkedEarlier: (list) =>
               assets(tx, actor, state, list, h.r, inherited),
+            blockImageIds,
           })
         : null;
       if (derived) captured.referenceDiagnostics.push(...derived.diagnostics);
@@ -1031,6 +1044,7 @@ export function createContentServices(config) {
         explicitBase,
         assetIds: [...ids],
         images: derived?.images ?? null,
+        blockImageIds,
         restore: options.restoreId ? inherited.r : null,
         baseDocumentIds,
         assetDocumentIds,
@@ -1364,6 +1378,22 @@ export function createContentServices(config) {
           r: p.initial.restore ?? h.r,
         });
     if (assetDocumentIds.some((id) => !p.initial.assetDocumentIds.includes(id)))
+      throw new StoreError("precondition-failed");
+    // DG-165: a block revised since the prepare would pin other pictures
+    // than the revision links: refused, as a Media delete is (the document
+    // row is held FOR UPDATE now, so the pins hook writes exactly these).
+    if (
+      p.initial.images &&
+      h.d.kind === "doc" &&
+      (
+        await pinnedBlockImageIds(tx, {
+          documentId: p.documentId,
+          text: p.input.yaml,
+          parentRevisionId: h.d.headRevisionId,
+          restoredFromRevisionId: p.initial.restore?.id ?? null,
+        })
+      ).join() !== (p.initial.blockImageIds ?? []).join()
+    )
       throw new StoreError("precondition-failed");
     // DG-157 (owner decision 10): every picture the new head links is in
     // the document's Media. A picture admitted above that the Media no
@@ -1819,6 +1849,8 @@ export function createContentServices(config) {
             : [],
           manifest: r.manifest.version === 2 ? r.manifest : undefined,
           assetIds: r.assetIds,
+          // DG-165: the publication's blocks, filed into the copy's own Blocks.
+          pinsFromRevisionId: r.id,
         },
         audit: commandAudit(actor, "copy.create", requestId),
       });

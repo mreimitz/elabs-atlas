@@ -23,6 +23,7 @@ import { commentRoutes } from "./comments.mjs";
 import { exportRecordRoutes } from "./export-records.mjs";
 import { imageAssetRoutes } from "./image-assets.mjs";
 import { mediaRoutes } from "./media.mjs";
+import { blockRoutes } from "./blocks.mjs";
 import { sharedArrangementRoutes } from "./shared-arrangement.mjs";
 import { folderPublicationRoutes } from "./folder-publications.mjs";
 import { viewRoutes } from "./views.mjs";
@@ -104,6 +105,8 @@ const coreRoutes = defineRoutes([
  * `imageAssetRoutes` (DG-145) promote an image a Markdown document uses to an Image asset document.
  * `mediaRoutes` (DG-157) list and change a Markdown document's Media folder; 503 until the
  * composition provides `dependencies.media`.
+ * `blockRoutes` (DG-165) list, create, read, update, rename and delete a Markdown document's
+ * blocks; 503 until the composition provides `dependencies.blocks`.
  * `sharedArrangementRoutes` (DG-300) list and change the caller's own folders in Shared with me
  * and place a shared item; 503 until the composition provides `dependencies.sharedArrangement`.
  * `folderPublicationRoutes` (DG-181) publish a whole Personal folder to Public as a copy;
@@ -173,6 +176,7 @@ const match = compileRoutes([
   exportRecordRoutes,
   imageAssetRoutes,
   mediaRoutes,
+  blockRoutes,
   sharedArrangementRoutes,
   folderPublicationRoutes,
   commentRoutes,

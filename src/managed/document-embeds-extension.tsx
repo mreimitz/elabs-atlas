@@ -76,6 +76,31 @@ import {
   documentDecorations,
 } from "./figures/decoration";
 import type { DecorationMarker } from "../catalog/design-catalog";
+import { documentBlocksOf } from "../document-editor/blocks/block-assets";
+import { DocumentBlock } from "./figures/document-block";
+import { assetSourceOf } from "./document-asset-images-extension";
+
+/** DG-165: a `::block{ref="blk/<id>"}` in the drawn tree, read by `DocumentBlock`. */
+interface DocumentBlockNode extends MarkdownNode {
+  type: "atlasDocumentBlock";
+  blockId: string;
+  internal: boolean;
+}
+
+/**
+ * A document block's node, built outside the tree walk so the walk's own frame stays small: it
+ * recurses once per nested block (`documentation-markdown-depth.test.mjs`).
+ */
+function documentBlockNode(block: {
+  blockId: string;
+  internal: boolean;
+}): DocumentBlockNode {
+  return {
+    type: "atlasDocumentBlock",
+    blockId: block.blockId,
+    internal: block.internal,
+  } as DocumentBlockNode;
+}
 
 /** DG-168: a `::decoration` in the drawn tree: its marker, or null for an unknown piece. */
 interface DecorationNode extends MarkdownNode {
@@ -475,6 +500,9 @@ function embedsExtension(
   const brandBlocks = brandBlocksOf(text);
   // DG-168: decorations, drawn as their hidden marker on every surface.
   const decorations = documentDecorations(text);
+  // DG-165: document blocks, read and drawn where the embeds are (not where they keep the
+  // renderer's own drawing: no references, so no document to read the block from).
+  const documentBlocks = embeds ? documentBlocksOf(text) : new Map();
   // The Markdown parser skips a leading byte order mark without counting it; the Atlas parser
   // counts it, and the store keeps a document's BOM.
   const bom = text.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -590,6 +618,8 @@ function embedsExtension(
         const brand =
           container && at !== undefined ? brandBlocks.get(at) : undefined;
         if (brand) return placed(brandBlockNode(brand));
+        if (!container && at !== undefined && documentBlocks.has(at))
+          return placed(documentBlockNode(documentBlocks.get(at)!));
         if (!container && at !== undefined && decorations.has(at))
           return placed({
             type: "atlasDecoration",
@@ -710,6 +740,17 @@ function embedsExtension(
           />
         );
       },
+      // DG-165: the latest version in the document's own views, a publication's pin in its own.
+      atlasDocumentBlock: (node, _children, key) => (
+        <DocumentBlock
+          key={key}
+          blockId={(node as DocumentBlockNode).blockId}
+          internal={(node as DocumentBlockNode).internal}
+          documentId={references?.documentId ?? null}
+          revisionId={references?.publicationId ? references.revisionId : null}
+          source={assetSourceOf(references ?? null)}
+        />
+      ),
       atlasBackground: (_node, children, key) => (
         <div key={key} data-part="background" aria-hidden="true">
           {children}

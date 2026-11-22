@@ -45,6 +45,7 @@ const full = () =>
         "copies",
         "stories",
         "tags",
+        "blocks",
       ].map((key) => [
         key,
         key === "flow"

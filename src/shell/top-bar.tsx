@@ -220,6 +220,7 @@ const TOP_BAR_LABELS = {
   review: "Review",
   "folder-review": "Review", // DG-181
   publication: "Published version", // DG-58
+  block: "Block", // DG-165
   story: "Story", // DG-289
   // DG-68 (review F1, fix-r1): the breadcrumb's location labels for a path-less doc — it
   // never shows the diagram's own title (that reads once, in the title block).

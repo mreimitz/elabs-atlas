@@ -40,6 +40,7 @@ const hosted = createManagedTools({
   copies: stub,
   stories: { contract() {}, manifest() {}, createStory() {} },
   tags: stub,
+  blocks: stub,
   flow: {
     fromDirection() {},
     placeholders() {},

@@ -9570,6 +9570,627 @@
         }
       }
     },
+    "/api/v1/documents/{documentId}/blocks": {
+      "get": {
+        "operationId": "listBlocks",
+        "summary": "list Blocks",
+        "description": "DG-165: the document's Blocks folder in one answer (no paging: at most limits.maxBlocks blocks). A caller whom policy allows document.write gets every live block at its latest block revision, under document.read on the head revision, and each with its etag. Anyone else gets only the blocks the current publication's revision pins, at the pinned block revision (deleted ones included, without etag), under document.read on that revision directly; a document with no publication or one approved from a private copy, someone who reads only a publication of it, a non-member and an unknown or trashed document get the same 404. A document of another kind than doc is 400 once the caller may read it. Any query parameter is 400. Blocks are ordered by title ignoring case. canWrite tells the browser whether to offer changes; every write is decided again. The response has no ETag header.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.read",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document's Blocks.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBlock",
+        "summary": "create block",
+        "description": "DG-165: adds a block to the document's Blocks: its kind, its title and its YAML definition, checked against the kind's schema; the body text references it as ::block{ref=\"blk/<id>\"}. Order: session (401), block services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match refused (400), a JSON CreateBlock body of at most 3,211,264 bytes (400, 413), then document.write on the document. A reader, a non-member, someone who reads only a publication, an unknown or trashed document, and a block that is unknown, deleted or of another document are the same 404 not-found, and nothing is written. A read-only session (G-REVOCATION grace) is 503 session-read-only. A document of another kind than doc is 400 once the caller may write it. A title that is not a BlockTitle is 400. A definition the kind refuses, or an unknown kind, is 422 validation-failed with problems ({path, message}, the first 16). 409 block-title-taken when a live block of the document has the title, ignoring case; 409 blocks-full when the document already holds limits.maxBlocks live blocks. 201 with the BlockSaved (its first block revision) and its ETag. The block, its first revision and one audit row (block.create) commit together; a refusal writes nothing. Creating a block changes no document text and appends no document revision. Not idempotent: a retry after a lost answer creates a second block, which the listing shows.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.write",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBlock"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The block's strong opaque ETag; the same value as the body's etag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{documentId}/blocks/{blockId}": {
+      "get": {
+        "operationId": "getBlock",
+        "summary": "get block",
+        "description": "DG-165: one block with its YAML definition and, for a chart, data table or hero, the inline directive it stands for. Without revisionId, a caller whom policy allows document.write gets the live block at its latest block revision (a deleted block is 404), and anyone else the block as the current publication's revision pins it (404 when that revision pins no such block). With revisionId (a revision of this document), the block revision that document revision pins, a deleted block included: for a writer any revision of the document, for anyone else only the current publication's revision (any other is 404). So a block deleted after an older revision showed it still reads at that revision. Any other query parameter, a repeated one or a non-canonical UUID is 400. The answer's revisionId is the document revision it was decided on. A writer's answer for a block that is not deleted carries the live block's ETag (also with revisionId: it guards the live block, not the revision shown); anyone else's carries none.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.read",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "required": false,
+            "description": "A revision of this document: answer with the block revision it pins.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The block.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The live block's strong opaque ETag, for a caller who may write the document and a block that is not deleted; the same value as the body's etag. Absent otherwise."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateBlock",
+        "summary": "update block",
+        "description": "DG-165: saves a new definition of a block under the block's If-Match, as its next block revision. Order: session (401), block services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match required (428 absent, 400 malformed, 412 stale), a JSON UpdateBlock body of at most 3,211,264 bytes (400, 413), then document.write on the document. A reader, a non-member, someone who reads only a publication, an unknown or trashed document, and a block that is unknown, deleted or of another document are the same 404 not-found, and nothing is written. A read-only session (G-REVOCATION grace) is 503 session-read-only. A document of another kind than doc is 400 once the caller may write it. A definition the block's kind refuses is 422 validation-failed with problems ({path, message}, the first 16); the kind never changes. 200 with the BlockSaved and its new ETag. The block revision and one audit row (block.update) commit together. A block change appends a block revision and never a document revision: the document's head and its publications keep the block revision they pin until the document is next saved (and, for a publication, published again).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.write",
+        "x-precondition-resource": "document-block",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBlock"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The block's strong opaque ETag; the same value as the body's etag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "renameBlock",
+        "summary": "rename block",
+        "description": "DG-165: changes a block's title under the block's If-Match. Order: session (401), block services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match required (428 absent, 400 malformed, 412 stale), a JSON RenameBlock body of at most 16 KiB (400, 413), then document.write on the document. A reader, a non-member, someone who reads only a publication, an unknown or trashed document, and a block that is unknown, deleted or of another document are the same 404 not-found, and nothing is written. A read-only session (G-REVOCATION grace) is 503 session-read-only. A document of another kind than doc is 400 once the caller may write it. A title that is not a BlockTitle is 400; 409 block-title-taken when another live block of the document has the title, ignoring case. The title is a label only: the text references the block by its id, so a rename changes no document and appends no block revision. 200 with the BlockSummary and its new ETag; one audit row (block.rename).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.write",
+        "x-precondition-resource": "document-block",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBlock"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The block's strong opaque ETag; the same value as the body's etag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteBlock",
+        "summary": "delete block",
+        "description": "DG-165: removes a block from the document's Blocks under its If-Match. Order: session (401), block services present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key refused (400), If-Match required (428 absent, 400 malformed, 412 stale), then document.write on the document. A reader, a non-member, someone who reads only a publication, an unknown or trashed document, and a block that is unknown, deleted or of another document are the same 404 not-found, and nothing is written. A read-only session (G-REVOCATION grace) is 503 session-read-only. A document of another kind than doc is 400 once the caller may write it. 409 block-in-use while the document's head revision pins the block (its saved text references it): remove it from the text and save first. The delete is soft: the block leaves the listing and can no longer be changed, while every older document revision that pins it still shows it (getBlock with revisionId). One audit row (block.delete). 204 without a body or ETag.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-165",
+        "x-authorization-action": "document.write",
+        "x-precondition-resource": "document-block",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "blockId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted. No body and no ETag: the block is no longer in Blocks.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/assets/{assetId}/content": {
       "get": {
         "operationId": "getAssetBytes",
@@ -24425,7 +25046,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
             "maxLength": 4096
           },
           "requestId": {
@@ -24434,29 +25055,36 @@
             "maxLength": 4096
           },
           "problems": {
-            "description": "A refused story save's problems: each one's sentence and the slide or shared section it is about, for a client to open.",
+            "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
             "type": "array",
             "maxItems": 16,
             "items": {
-              "type": "object",
-              "properties": {
-                "message": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4096
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "sceneId": {
+                      "type": ["string", "null"],
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "line": {
+                      "type": ["integer", "null"],
+                      "minimum": 1
+                    }
+                  },
+                  "required": ["message", "sceneId", "line"],
+                  "additionalProperties": false
                 },
-                "sceneId": {
-                  "type": ["string", "null"],
-                  "minLength": 1,
-                  "maxLength": 4096
-                },
-                "line": {
-                  "type": ["integer", "null"],
-                  "minimum": 1
+                {
+                  "$ref": "#/components/schemas/BlockProblem"
                 }
-              },
-              "required": ["message", "sceneId", "line"],
-              "additionalProperties": false
+              ]
             }
           }
         },
@@ -32465,6 +33093,449 @@
         "maxProperties": 2,
         "additionalProperties": false,
         "description": "DG-157: updateMediaItem's body: a new name, a new folder, or both."
+      },
+      "BlockKind": {
+        "type": "string",
+        "enum": [
+          "chart",
+          "datatable",
+          "comparison",
+          "pricing",
+          "diagram-view",
+          "hero"
+        ],
+        "maxLength": 32,
+        "description": "DG-165: the kind of a document block; each has its own YAML schema."
+      },
+      "BlockTitle": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^\\p{Cc}\\p{Cs}\\s](?:[^\\p{Cc}\\p{Cs}]*[^\\p{Cc}\\p{Cs}\\s])?$",
+        "description": "DG-165: a block's title: 1 to 200 characters on one line, no control character, no lone surrogate and no white space at either end. Unique among the document's live blocks ignoring case. A label only: the text references a block by its id."
+      },
+      "BlockProblem": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "The dotted key of the definition the problem is about (kind for an unknown kind); empty for the whole definition."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "A fixed sentence that never quotes a value."
+          }
+        },
+        "required": ["path", "message"],
+        "additionalProperties": false,
+        "description": "DG-165: one problem or warning of a block definition."
+      },
+      "BlockLimits": {
+        "type": "object",
+        "properties": {
+          "maxBlocks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "titleCharacters": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "definitionBytes": {
+            "type": "object",
+            "properties": {
+              "chart": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 262144
+              },
+              "datatable": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              "comparison": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 131072
+              },
+              "pricing": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              },
+              "diagram-view": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16384
+              },
+              "hero": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16384
+              }
+            },
+            "required": [
+              "chart",
+              "datatable",
+              "comparison",
+              "pricing",
+              "diagram-view",
+              "hero"
+            ],
+            "additionalProperties": false,
+            "description": "The largest definition of each kind, in UTF-8 bytes."
+          }
+        },
+        "required": ["maxBlocks", "titleCharacters", "definitionBytes"],
+        "additionalProperties": false,
+        "description": "DG-165: the bounds the server enforces on a document's Blocks: the most live blocks, the longest title and each kind's largest definition."
+      },
+      "BlockRevision": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1 for the block's first definition, one more for each update."
+          },
+          "contentHash": {
+            "type": "string",
+            "minLength": 71,
+            "maxLength": 71,
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "description": "SHA-256 of the definition's UTF-8 bytes."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/SubjectDisplay",
+            "description": "Who saved this definition."
+          }
+        },
+        "required": ["id", "number", "contentHash", "createdAt", "createdBy"],
+        "additionalProperties": false,
+        "description": "DG-165: the block revision shown: the latest for a writer, the pinned one for a reader and for an answer with revisionId."
+      },
+      "BlockSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 40,
+            "maxLength": 40,
+            "pattern": "^blk/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The body reference: the text shows the block as ::block{ref=\"blk/<id>\"}."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockTitle"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Whether the block was deleted. Only a block an older document revision (or the publication a reader reads) still pins is shown deleted; a writer's listing holds live blocks only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/SubjectDisplay",
+            "description": "Who created the block."
+          },
+          "revision": {
+            "$ref": "#/components/schemas/BlockRevision"
+          },
+          "pinnedInHead": {
+            "type": "boolean",
+            "description": "For a caller who may write the document (and no revisionId), whether its head revision pins the block; while true, deleteBlock is 409 block-in-use. Anyone else is shown only pinned blocks, and an answer with revisionId only what that revision pins, so it is always true there and says nothing about the head."
+          },
+          "etag": {
+            "$ref": "#/components/schemas/MutationETag",
+            "description": "The live block's ETag for the If-Match of updateBlock, renameBlock and deleteBlock: present for a caller who may write the document and a block that is not deleted, absent otherwise."
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "title",
+          "deleted",
+          "createdAt",
+          "createdBy",
+          "revision",
+          "pinnedInHead"
+        ],
+        "additionalProperties": false,
+        "description": "DG-165: a block of a document's Blocks, without its definition."
+      },
+      "BlockDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 40,
+            "maxLength": 40,
+            "pattern": "^blk/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The body reference: the text shows the block as ::block{ref=\"blk/<id>\"}."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockTitle"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Whether the block was deleted. Only a block an older document revision (or the publication a reader reads) still pins is shown deleted; a writer's listing holds live blocks only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/SubjectDisplay",
+            "description": "Who created the block."
+          },
+          "revision": {
+            "$ref": "#/components/schemas/BlockRevision"
+          },
+          "pinnedInHead": {
+            "type": "boolean",
+            "description": "For a caller who may write the document (and no revisionId), whether its head revision pins the block; while true, deleteBlock is 409 block-in-use. Anyone else is shown only pinned blocks, and an answer with revisionId only what that revision pins, so it is always true there and says nothing about the head."
+          },
+          "etag": {
+            "$ref": "#/components/schemas/MutationETag",
+            "description": "The live block's ETag for the If-Match of updateBlock, renameBlock and deleteBlock: present for a caller who may write the document and a block that is not deleted, absent otherwise."
+          },
+          "definition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "description": "The block's YAML definition, checked against its kind's schema (server/managed/block-kinds.mjs). At most BlockLimits.definitionBytes[kind] UTF-8 bytes."
+          },
+          "markdown": {
+            "type": ["string", "null"],
+            "maxLength": 1048576,
+            "description": "The inline directive a chart, data table or hero definition stands for, which the document's preview draws; null for the other kinds."
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The document revision the answer was decided on: the revisionId asked for, else the head for a writer and the current publication's revision for anyone else."
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "title",
+          "deleted",
+          "createdAt",
+          "createdBy",
+          "revision",
+          "pinnedInHead",
+          "definition",
+          "markdown",
+          "revisionId"
+        ],
+        "additionalProperties": false,
+        "description": "DG-165: one block with its definition (getBlock)."
+      },
+      "BlockSaved": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 40,
+            "maxLength": 40,
+            "pattern": "^blk/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "description": "The body reference: the text shows the block as ::block{ref=\"blk/<id>\"}."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockTitle"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Whether the block was deleted. Only a block an older document revision (or the publication a reader reads) still pins is shown deleted; a writer's listing holds live blocks only."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/SubjectDisplay",
+            "description": "Who created the block."
+          },
+          "revision": {
+            "$ref": "#/components/schemas/BlockRevision"
+          },
+          "pinnedInHead": {
+            "type": "boolean",
+            "description": "For a caller who may write the document (and no revisionId), whether its head revision pins the block; while true, deleteBlock is 409 block-in-use. Anyone else is shown only pinned blocks, and an answer with revisionId only what that revision pins, so it is always true there and says nothing about the head."
+          },
+          "etag": {
+            "$ref": "#/components/schemas/MutationETag",
+            "description": "The live block's ETag for the If-Match of updateBlock, renameBlock and deleteBlock: present for a caller who may write the document and a block that is not deleted, absent otherwise."
+          },
+          "definition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "description": "The block's YAML definition, checked against its kind's schema (server/managed/block-kinds.mjs). At most BlockLimits.definitionBytes[kind] UTF-8 bytes."
+          },
+          "markdown": {
+            "type": ["string", "null"],
+            "maxLength": 1048576,
+            "description": "The inline directive a chart, data table or hero definition stands for, which the document's preview draws; null for the other kinds."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockProblem"
+            },
+            "maxItems": 50,
+            "description": "What the document grammar warns about the inline form, the first 50; the block is saved."
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "kind",
+          "title",
+          "deleted",
+          "createdAt",
+          "createdBy",
+          "revision",
+          "pinnedInHead",
+          "definition",
+          "markdown",
+          "warnings",
+          "etag"
+        ],
+        "additionalProperties": false,
+        "description": "DG-165: a block as createBlock and updateBlock saved it."
+      },
+      "BlockListing": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The document revision the listing was decided on: the head revision for a caller who may write the document, the current publication's revision for anyone else."
+          },
+          "canWrite": {
+            "type": "boolean",
+            "description": "Whether the caller may change these Blocks now: document.write allowed and a full, not read-only, session. A display hint: every write is decided again."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/BlockLimits"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockSummary"
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "documentId",
+          "revisionId",
+          "canWrite",
+          "limits",
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "description": "DG-165: a document's Blocks. A caller who may write the document gets every live block at its latest block revision; anyone else only what the current publication's revision pins, at the pinned block revision. Ordered by title ignoring case."
+      },
+      "CreateBlock": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/BlockKind"
+          },
+          "title": {
+            "$ref": "#/components/schemas/BlockTitle"
+          },
+          "definition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "description": "The block's YAML definition, checked against its kind's schema (server/managed/block-kinds.mjs). At most BlockLimits.definitionBytes[kind] UTF-8 bytes."
+          }
+        },
+        "required": ["kind", "title", "definition"],
+        "additionalProperties": false,
+        "description": "DG-165: createBlock's body."
+      },
+      "UpdateBlock": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "description": "The block's YAML definition, checked against its kind's schema (server/managed/block-kinds.mjs). At most BlockLimits.definitionBytes[kind] UTF-8 bytes."
+          }
+        },
+        "required": ["definition"],
+        "additionalProperties": false,
+        "description": "DG-165: updateBlock's body: the block's whole new definition."
+      },
+      "RenameBlock": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "$ref": "#/components/schemas/BlockTitle"
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false,
+        "description": "DG-165: renameBlock's body."
       },
       "StagedAsset": {
         "type": "object",
@@ -42580,7 +43651,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.10.0"
+      "version": "3.11.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -43621,6 +44692,34 @@
         "operations": [],
         "actions": ["mcp.connect", "document.create"],
         "authorization": "DG-313. No HTTP twin: the image asset services' add (image-asset-services.mjs) authorizes document.create on the folder before it replays an idempotency key, downloads or writes anything, so a reader is refused with nothing written. data is checked as a web upload (validateImageUpload); a url is downloaded only over public https by image-fetch.mjs (the link-info address policy, pinned DNS, every redirect re-checked, size, time and per-person rate limits), then checked the same way. The asset is created through the normal create (document.create audit) plus one image.add audit row; idempotent per key, actor and tenant."
+      },
+      {
+        "name": "document_block_list",
+        "group": "documents",
+        "operations": ["listBlocks"],
+        "actions": ["mcp.connect", "document.read"],
+        "authorization": "DG-165. Same block services as listBlocks: document.read decided in the service's transaction on every call. Someone who may edit the document (document.write) gets every live block at its latest version with its etag; anyone else only the blocks the current publication's revision pins, at the pinned version, without etag; a document they cannot read (or that is not a Markdown document) is not-found. Writes nothing."
+      },
+      {
+        "name": "document_block_get",
+        "group": "documents",
+        "operations": ["getBlock"],
+        "actions": ["mcp.connect", "document.read"],
+        "authorization": "DG-165. Same block services as getBlock: a writer reads any live block (or any revision's pinned version), anyone else only a block the current publication pins, at that version, and only that publication's revisionId; any other block or revision is not-found. The definition is user data. Writes nothing."
+      },
+      {
+        "name": "document_block_put",
+        "group": "documents",
+        "operations": ["createBlock", "updateBlock", "renameBlock"],
+        "actions": ["mcp.connect", "document.write"],
+        "authorization": "DG-165. Without blockId the same service as createBlock; with blockId updateBlock for definition, then renameBlock for title (two transactions, as the routes: a refused rename after a saved definition answers definitionSaved with the new etag). document.write decided in each transaction; a reader or stranger is not-found with nothing written. The definition is checked against its kind's schema (block-kinds.mjs; validation-failed with bounded value-free problems); every change appends a block revision with an audit row. Argument combinations are checked before any read. A block of a Public document changes only with editLive (no Personal copy exists for a block)."
+      },
+      {
+        "name": "document_block_delete",
+        "group": "documents",
+        "operations": ["deleteBlock"],
+        "actions": ["mcp.connect", "document.write"],
+        "authorization": "DG-165. Same service as deleteBlock: document.write in the transaction, If-Match from etag, a soft delete with an audit row, refused block-in-use while the document's head revision pins the block; a reader or stranger is not-found with nothing deleted. Every revision that pinned the block keeps showing it. A block of a Public document is deleted only with editLive."
       },
       {
         "name": "illustration_build",

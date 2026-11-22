@@ -26,6 +26,16 @@ import {
 } from "../../server/managed/routes/auth.mjs";
 import { MCP_BODY_BYTES, MCP_PATH } from "../../server/managed/routes/mcp.mjs";
 import {
+  BLOCK_BODY_BYTES,
+  BLOCK_DEFINITION_BODY_BYTES,
+  BLOCK_SHOWN_PROBLEMS,
+  BLOCK_SHOWN_WARNINGS,
+} from "../../server/managed/routes/blocks.mjs";
+import {
+  BLOCK_KINDS,
+  BLOCK_LIMITS,
+} from "../../server/managed/block-kinds.mjs";
+import {
   ADMINISTRATION_SCHEMAS,
   ADMIN_BULK_LIMIT,
   ADMIN_USER_STATUSES,
@@ -237,7 +247,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !STATS_ROUTES[route] &&
       !FEEDBACK_ROUTES[route] &&
       !ANNOUNCEMENT_ROUTES[route] &&
-      !TAG_ROUTES[route],
+      !TAG_ROUTES[route] &&
+      !BLOCK_ROUTES[route],
   );
   assert.deepEqual(others.sort(), [
     "DELETE /api/v1/admin/users/{subjectId}/invitation",
@@ -975,6 +986,152 @@ test("DG-319 tag operations: mounted, actions, bodies and closed models", () => 
   assert.equal(schemas.ItemTags.additionalProperties, false);
   assert.equal(schemas.Tag.maxLength, 40);
   assert.equal(schemas.SearchHit.properties.tags.maxItems, 32);
+});
+
+// DG-165: a Markdown document's Blocks.
+const BLOCK_ROUTES = {
+  "GET /api/v1/documents/{documentId}/blocks": "blocks-list",
+  "POST /api/v1/documents/{documentId}/blocks": "blocks-create",
+  "GET /api/v1/documents/{documentId}/blocks/{blockId}": "blocks-get",
+  "PUT /api/v1/documents/{documentId}/blocks/{blockId}": "blocks-update",
+  "PATCH /api/v1/documents/{documentId}/blocks/{blockId}": "blocks-rename",
+  "DELETE /api/v1/documents/{documentId}/blocks/{blockId}": "blocks-delete",
+};
+// operationId: [action, request body, success status, success model, ETag header]
+const BLOCK_OPERATIONS = {
+  listBlocks: ["document.read", null, "200", "BlockListing", false],
+  createBlock: ["document.write", "CreateBlock", "201", "BlockSaved", true],
+  getBlock: ["document.read", null, "200", "BlockDetail", true],
+  updateBlock: ["document.write", "UpdateBlock", "200", "BlockSaved", true],
+  renameBlock: ["document.write", "RenameBlock", "200", "BlockSummary", true],
+  deleteBlock: ["document.write", null, "204", null, false],
+};
+
+test("DG-165 block operations: mounted, actions, bodies, preconditions and closed models", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) => BLOCK_OPERATIONS[op.operationId]);
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(BLOCK_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const [action, body, status, model, etag] =
+      BLOCK_OPERATIONS[op.operationId];
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-165", key);
+    assert.equal(op["x-authorization-action"], action, key);
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, BLOCK_ROUTES[key], key);
+    const parameters = (op.parameters ?? []).map(
+      (parameter) => parameter.$ref ?? `${parameter.in}:${parameter.name}`,
+    );
+    // Create is not keyed and refuses If-Match; every change of an existing
+    // block requires the block's If-Match.
+    const guarded = ["put", "patch", "delete"].includes(op.method);
+    assert.equal(
+      op["x-precondition-resource"],
+      guarded ? "document-block" : undefined,
+      key,
+    );
+    assert.equal(
+      parameters.includes("#/components/parameters/IfMatch"),
+      guarded,
+      key,
+    );
+    assert.equal(
+      parameters.includes("#/components/parameters/IdempotencyKey"),
+      false,
+      key,
+    );
+    if (guarded)
+      for (const code of ["412", "428"])
+        assert.ok(op.responses[code], `${key} ${code}`);
+    assert.deepEqual(
+      parameters.filter((parameter) => parameter.startsWith("query:")),
+      op.operationId === "getBlock" ? ["query:revisionId"] : [],
+      key,
+    );
+    assert.equal(
+      op.requestBody?.content["application/json"].schema.$ref,
+      body ? `#/components/schemas/${body}` : undefined,
+      key,
+    );
+    assert.equal(
+      route.maxBodyBytes,
+      body === "RenameBlock"
+        ? BLOCK_BODY_BYTES
+        : body
+          ? BLOCK_DEFINITION_BODY_BYTES
+          : undefined,
+      key,
+    );
+    if (["createBlock", "updateBlock"].includes(op.operationId))
+      assert.ok(op.responses["422"], `${key} 422`);
+    assert.ok(op.responses[status], `${key} ${status}`);
+    assert.equal(
+      op.responses[status].content?.["application/json"].schema.$ref,
+      model ? `#/components/schemas/${model}` : undefined,
+      key,
+    );
+    assert.equal(Boolean(op.responses[status].headers.ETag), etag, key);
+  }
+  // A body of the largest definition, JSON-escaped, still fits the route.
+  assert.ok(
+    BLOCK_DEFINITION_BODY_BYTES >= 3 * BLOCK_LIMITS.definitionBytes.datatable,
+  );
+  assert.deepEqual(schemas.BlockKind.enum, [...BLOCK_KINDS]);
+  assert.equal(schemas.BlockTitle.maxLength, BLOCK_LIMITS.titleCharacters);
+  assert.equal(
+    schemas.BlockListing.properties.blocks.maxItems,
+    BLOCK_LIMITS.maxBlocks,
+  );
+  assert.equal(
+    schemas.BlockLimits.properties.maxBlocks.maximum,
+    BLOCK_LIMITS.maxBlocks,
+  );
+  for (const kind of BLOCK_KINDS)
+    assert.equal(
+      schemas.BlockLimits.properties.definitionBytes.properties[kind].maximum,
+      BLOCK_LIMITS.definitionBytes[kind],
+      kind,
+    );
+  assert.equal(
+    schemas.CreateBlock.properties.definition.maxLength,
+    Math.max(...Object.values(BLOCK_LIMITS.definitionBytes)),
+  );
+  assert.equal(
+    schemas.BlockSaved.properties.warnings.maxItems,
+    BLOCK_SHOWN_WARNINGS,
+  );
+  assert.equal(
+    schemas.Error.properties.problems.maxItems,
+    BLOCK_SHOWN_PROBLEMS,
+  );
+  assert.deepEqual(schemas.Error.properties.problems.items.anyOf[1], {
+    $ref: "#/components/schemas/BlockProblem",
+  });
+  for (const name of [
+    "BlockSummary",
+    "BlockDetail",
+    "BlockSaved",
+    "BlockListing",
+    "BlockLimits",
+    "BlockRevision",
+    "BlockProblem",
+    "CreateBlock",
+    "UpdateBlock",
+    "RenameBlock",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+  for (const code of ["block-title-taken", "blocks-full", "block-in-use"])
+    assert.match(
+      schemas.Error.properties.code.description,
+      new RegExp(`409 ${code}`),
+    );
 });
 
 const ANNOUNCEMENT_OPERATIONS = {
@@ -2640,6 +2797,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     stories: { contract() {}, manifest() {}, createStory() {} },
     // DG-319: the tag tools need the tag adapter.
     tags: stub,
+    // DG-165: the document_block_* tools need the block adapter.
+    blocks: stub,
     flow: {
       fromDirection() {},
       placeholders() {},

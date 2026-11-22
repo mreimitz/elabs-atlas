@@ -182,6 +182,7 @@ import {
   type MediaRow,
 } from "./sidebar-media";
 import { explorerActions, useExplorer } from "../explorer/explorer-store"; // DG-153
+import { DocumentBlocksNode } from "./sidebar-blocks"; // DG-165
 import { PersonCardAvatar } from "./person-card";
 import {
   isProfileFolder,
@@ -982,6 +983,8 @@ function DocumentMediaTree({ documentId }: { documentId: string }) {
   return (
     <SidebarMenuSub className="me-0 pe-0">
       <MediaNode row={row} documentId={documentId} state={state} />
+      {/* DG-165: the document's Blocks, beside its Media. */}
+      <DocumentBlocksNode documentId={documentId} />
     </SidebarMenuSub>
   );
 }

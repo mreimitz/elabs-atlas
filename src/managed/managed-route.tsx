@@ -6,6 +6,7 @@ import { ReviewsRouteRedirect } from "../reviews/reviews-modal";
 import { ManagedProjectsPage } from "./project/projects-board";
 import { ManagedPublicationPage } from "./publication-view";
 import { DesignAreaPage } from "../design/design-area-page";
+import { DocumentBlockPage } from "./block-page";
 
 /**
  * A managed page for a managed session; anything else renders `fallback` unchanged. A managed
@@ -40,6 +41,15 @@ export function ManagedRoute({
       return <ManagedPublicationPage key={route.id} id={route.id} />;
     case "document":
       return <>{fallback}</>;
+    // DG-165: one block of a document's Blocks, opened alone.
+    case "block":
+      return (
+        <DocumentBlockPage
+          key={`${route.documentId}:${route.blockId}`}
+          documentId={route.documentId}
+          blockId={route.blockId}
+        />
+      );
     // DG-325: the Design area's overview and read screens.
     case "design":
       return <DesignAreaPage route={route} />;

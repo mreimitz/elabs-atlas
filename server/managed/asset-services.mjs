@@ -74,6 +74,13 @@ const byteCount = (value) => {
  * first reference. One diagnostic per id keeps the count within the
  * inspection's 1000-diagnostic bound.
  *
+ * DG-165: `blockImageIds` (the pictures the block revisions the save pins
+ * name, block-pins.mjs `pinnedBlockImageIds`) follow the text's ids in
+ * `order` and are admitted by the same four rules and limits; one that is
+ * not admitted, or past a limit, is left unlinked with no diagnostic (a
+ * block's definition is not part of the saved text, so it never makes a
+ * save fail).
+ *
  * The classes are tried in that order, so an id is accepted only through
  * the Media (`images.media`) when no other rule admits it: that is the one
  * class a Media delete can take away before the commit (`recheck`, 412).
@@ -90,6 +97,7 @@ export function createDocumentImages(c) {
       inherited,
       linkedEarlier,
       lineage,
+      blockImageIds = [],
     } = input;
     const references = documentImageReferences(text);
     const order = [];
@@ -116,10 +124,23 @@ export function createDocumentImages(c) {
       }
       at.get(reference.id).push(reference.range);
     }
-    const report = (id, message, code = "ref-missing") =>
-      diagnostics.push(
-        referenceDiagnostic(code, "error", message, at.get(id)[0]),
-      );
+    // DG-165: then the pictures the pinned block revisions name, after the
+    // text's own, under the same rules and limits but without a diagnostic:
+    // one the document cannot link is left out (its block draws the alt).
+    const quiet = new Set();
+    for (const id of blockImageIds) {
+      if (at.has(id)) continue;
+      if (order.length >= MAX_DOCUMENT_IMAGES) break;
+      order.push(id);
+      at.set(id, []);
+      quiet.add(id);
+    }
+    const report = (id, message, code = "ref-missing") => {
+      if (!quiet.has(id))
+        diagnostics.push(
+          referenceDiagnostic(code, "error", message, at.get(id)[0]),
+        );
+    };
     const staged = new Set(
       documentId === null
         ? []

@@ -28,6 +28,7 @@ export const LINK_LABELS = {
     review: "Review",
     "folder-review": "Folder review",
     publication: "Published version",
+    block: "Document block",
     trash: "Trash",
     workspace: "Workspace",
     present: "Presentation",

@@ -31,6 +31,7 @@ import {
   Table,
   Undo2,
   SquarePlus,
+  Blocks,
   Link as Reference,
 } from "lucide-react";
 import type { MonacoCodeEditor } from "@elabs-ai/components-editor";
@@ -53,6 +54,8 @@ export interface SourceToolContext {
   canRedo: boolean;
   insertPicture: () => void;
   insertReference: () => void;
+  /** DG-165: inserts one of the document's blocks; absent: no Block… choice. */
+  insertBlock?: () => void;
 }
 
 /**
@@ -61,7 +64,7 @@ export interface SourceToolContext {
  */
 export type SourceInserts = Pick<
   SourceToolContext,
-  "insertPicture" | "insertReference"
+  "insertPicture" | "insertReference" | "insertBlock"
 >;
 
 /** The context for the editor as it is now (the page rebuilds it on every cursor change). */
@@ -464,6 +467,13 @@ export function sourceToolGroups(): ToolGroup<SourceToolContext>[] {
               label: t.reference,
               icon: Reference,
               run: (c) => c.insertReference(),
+            },
+            {
+              id: "document-block",
+              label: t.documentBlock,
+              icon: Blocks,
+              isShown: (c) => c.insertBlock !== undefined,
+              run: (c) => c.insertBlock?.(),
             },
             // DG-167: the whitepaper blocks, the same text the visual editor writes.
             ...WHITEPAPER_INSERTS.map((insert) => ({

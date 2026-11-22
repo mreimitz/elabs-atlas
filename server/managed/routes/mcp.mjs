@@ -4,6 +4,7 @@ import { requireJsonContentType } from "./body.mjs";
 import { UUID } from "./domain.mjs";
 import { SHARED_ARRANGEMENT_ADAPTER_METHODS } from "./shared-arrangement.mjs";
 import { TAG_ADAPTER_METHODS } from "./tags.mjs";
+import { BLOCK_SERVICE_METHODS } from "./blocks.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { createManagedTools } from "../mcp/tools.mjs";
 import { viewRecorder } from "../mcp/stats-tools.mjs";
@@ -454,7 +455,9 @@ async function headStepIds(loaded, yaml, head) {
  *   optional and adds document_copy and the Personal copy a write to a
  *   Public document without editLive saves into. `tags` (tagsAdapter,
  *   DG-319) is optional and adds tags_get, tags_set and tags_suggest.
- *   Any other key is ignored, so composition may pass its whole
+ *   `blocks` (blockAdapter, DG-165) is optional and adds
+ *   document_block_list, document_block_get, document_block_put and
+ *   document_block_delete. Any other key is ignored, so composition may pass its whole
  *   dependency object.
  * - `allowedOrigins`: exact origins a browser request may come from
  *   (default none: any request with an Origin header is refused).
@@ -500,6 +503,7 @@ export function mcpAdapter({
   copies,
   stories,
   tags,
+  blocks,
   toolGroups,
 } = {}) {
   const adapters = {
@@ -554,6 +558,7 @@ export function mcpAdapter({
       (typeof stories?.contract !== "function" ||
         typeof stories.manifest !== "function")) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
+    (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
     !Array.isArray(allowedOrigins) ||
     !allowedOrigins.every(validOrigin) ||
     (appOrigin !== undefined && !validOrigin(appOrigin)) ||
@@ -613,6 +618,7 @@ export function mcpAdapter({
       copies,
       stories: mcpStories,
       tags,
+      blocks,
       toolGroups,
       appOrigin,
       clock,

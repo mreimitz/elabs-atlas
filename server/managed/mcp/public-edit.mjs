@@ -165,6 +165,10 @@ const LIVE_TOOLS = Object.freeze({
   project_set: byDocument("documentId"),
   project_stage_set: byDocument("documentId"),
   project_release_add: byDocument("documentId"),
+  // DG-165: a block change has no Personal copy; the document's next save
+  // shows it to its readers.
+  document_block_put: byDocument("documentId"),
+  document_block_delete: byDocument("documentId"),
 });
 
 /** The names of every tool this module guards (docs and tests). */

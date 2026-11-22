@@ -1174,6 +1174,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // request, answer and takeover; each gates through enter(tx), which calls
     // c.authenticate(tx) first.
     "lock-services.mjs": 6,
+    // DG-165 document Blocks: create, update, rename and delete (each gates
+    // through writable(tx), which calls c.authenticate(tx) first).
+    "block-services.mjs": 4,
     // DG-157 document Media: upload, folder create/update/delete and picture
     // update/delete (each gates through writable(tx), which calls
     // c.authenticate(tx) first); the upload's pre-authorization is a read.

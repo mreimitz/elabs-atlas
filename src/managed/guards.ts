@@ -299,12 +299,18 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-/** One problem of a refused story save: its sentence and what it is about, if a scene. */
+/**
+ * One problem of a refused write: its sentence and what it is about. A refused story save names a
+ * scene (`sceneId`, `line`); DG-165: a refused block definition names the dotted key (`path`,
+ * `BlockProblem`), its `sceneId` and `line` then null.
+ */
 export interface RefusedProblem {
   message: string;
   sceneId: string | null;
   /** The slide's first line in the refused text. */
   line: number | null;
+  /** DG-165: the dotted key of a block definition the problem is about ("" for the whole). */
+  path?: string;
 }
 
 export interface ErrorBody {
@@ -1308,6 +1314,16 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
       ...("problems" in v
         ? {
             problems: array(v.problems, "Error.problems", 16, (item, where) => {
+              // DG-165: a block definition's problem (`BlockProblem`) names its key.
+              if (item !== null && typeof item === "object" && "path" in item) {
+                const b = shape(item, where, ["path", "message"]);
+                return {
+                  message: string(b.message, `${where}.message`, { min: 1 }),
+                  sceneId: null,
+                  line: null,
+                  path: string(b.path, `${where}.path`, { max: 256 }),
+                };
+              }
               const p = shape(item, where, ["message", "sceneId", "line"]);
               return {
                 message: string(p.message, `${where}.message`, { min: 1 }),

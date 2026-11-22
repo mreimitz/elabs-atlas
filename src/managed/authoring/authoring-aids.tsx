@@ -69,6 +69,8 @@ import type { ReferenceReads } from "./items";
 import { createPickerSession, type PickerSession } from "./picker-session";
 import { createReferenceProvider } from "./provider";
 import { insertPickedSource } from "./source-mention";
+import { BlockInsertDialog } from "../block-insert-dialog"; // DG-165
+import { blockRefOf } from "../document-blocks";
 import { SourceMentionMenu } from "./source-mention-menu";
 import { createInsertionRecord } from "./title-decorations";
 import { attachTitleDecorations } from "./title-decorations-editor";
@@ -336,15 +338,31 @@ export default function AuthoringAids({
     };
   }, [session]);
   const commands = useMemo(() => slashCommands(host), [host]);
+  // DG-165: Block… for a Markdown document (kind "doc"), opened for the caret's line.
+  const [blockPicker, setBlockPicker] = useState<{
+    editor: MonacoCodeEditor;
+    line: number;
+  } | null>(null);
+  const blocksOf = shown?.document.kind === "doc" ? selfId : undefined;
   const onInsertsRef = useRef(onInserts);
   onInsertsRef.current = onInserts;
   useEffect(() => {
     onInsertsRef.current?.({
       insertPicture: () => host.chooseImage(editor),
       insertReference: () => host.openPicker(editor),
+      ...(blocksOf
+        ? {
+            insertBlock: () => {
+              const line = editor.getPosition()?.lineNumber ?? 1;
+              host.later(() =>
+                afterMenusClose(() => setBlockPicker({ editor, line })),
+              );
+            },
+          }
+        : {}),
     });
     return () => onInsertsRef.current?.(null);
-  }, [host, editor]);
+  }, [host, editor, blocksOf]);
   useEffect(() => {
     const pending = timers.current;
     return () => {
@@ -594,6 +612,22 @@ export default function AuthoringAids({
         onClose={() => setPicker(null)}
         onInsert={insertPicked}
       />
+      {blocksOf ? (
+        <BlockInsertDialog
+          documentId={blocksOf}
+          open={blockPicker !== null}
+          onClose={() => setBlockPicker(null)}
+          onInsert={(blockId) => {
+            if (!blockPicker) return;
+            insertPickedSource(
+              blockPicker.editor,
+              blockPicker.line,
+              { name: "block", attributes: { ref: blockRefOf(blockId) } },
+              SOURCE,
+            );
+          }}
+        />
+      ) : null}
       <MonacoSlashMenu
         editor={editor}
         commands={commands}

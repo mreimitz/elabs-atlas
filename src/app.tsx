@@ -141,6 +141,7 @@ const APP_LABELS = {
   review: "Review",
   "folder-review": "Review", // DG-181
   publication: "Published version", // DG-58
+  block: "Block", // DG-165
   story: "Story", // DG-289
   openFailed: (path: string) => `Could not open ${path}`,
   notOpened: (current: string, other: string) =>

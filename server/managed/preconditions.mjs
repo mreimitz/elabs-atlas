@@ -18,7 +18,8 @@ function version(v) {
  * `shared-folder` (DG-300) is one of a person's own folders in Shared with
  * me, visible to that person only. `asset-access` (DG-301) is one
  * document's own sharing (asset grants), versioned apart from the document
- * so a sharing change never conflicts with an edit.
+ * so a sharing change never conflicts with an edit. `document-block`
+ * (DG-165) is one block of a document's Blocks, versioned per block.
  */
 export const ETAG_KINDS = Object.freeze([
   "folder",
@@ -29,6 +30,7 @@ export const ETAG_KINDS = Object.freeze([
   "folder-publication",
   "shared-folder",
   "asset-access",
+  "document-block",
 ]);
 export function aggregateEtag({ tenantId, kind, id, version: v }) {
   requireUuid(tenantId);

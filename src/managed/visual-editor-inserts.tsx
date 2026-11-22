@@ -57,6 +57,8 @@ import {
 } from "./reference-picker/reference-picker-dialog";
 import { afterMenusClose } from "./reference-picker/after-menus";
 import { insertDirective } from "./reference-picker/insert-directive";
+import { BlockInsertDialog } from "./block-insert-dialog"; // DG-165
+import { blockRefOf } from "./document-blocks";
 import { useMentionResults } from "./reference-picker/use-mentions";
 import { managedEditing } from "./editing/use-managed-editing";
 import { folderTrail } from "../shell/palette-model";
@@ -251,6 +253,10 @@ export function useVisualInserts(
     handle: AtlasEditorHandle;
     inserted?: () => void;
   } | null>(null);
+  // DG-165: the block insert, opened for one editor.
+  const [blockPicker, setBlockPicker] = useState<AtlasEditorHandle | null>(
+    null,
+  );
   const live = useRef({ documentId, readOnly });
   live.current = { documentId, readOnly };
 
@@ -266,6 +272,7 @@ export function useVisualInserts(
       },
       insertReference: (handle, inserted) =>
         afterMenusClose(() => setPicker({ handle, inserted })),
+      insertBlock: (handle) => afterMenusClose(() => setBlockPicker(handle)),
       // DG-195: the settings window's Replace step: the picker's list and preview, in place.
       ReferenceList: function ReferenceList({ onChoice }: ReferenceListProps) {
         return (
@@ -363,6 +370,20 @@ export function useVisualInserts(
           picker.inserted?.();
         }}
       />
+      {documentId ? (
+        <BlockInsertDialog
+          documentId={documentId}
+          open={blockPicker !== null}
+          onClose={() => setBlockPicker(null)}
+          onInsert={(blockId) => {
+            if (!blockPicker) return;
+            insertDirective(blockPicker, {
+              name: "block",
+              attributes: { ref: blockRefOf(blockId) },
+            });
+          }}
+        />
+      ) : null}
     </>
   );
   const onReady = useCallback((handle: AtlasEditorHandle | null) => {

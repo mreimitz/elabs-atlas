@@ -87,7 +87,10 @@ export function decorationSize(value: unknown): number | null;
 export function decorationPosition(value: unknown): number | null;
 
 export type DocumentReference =
-  { form: "ws"; documentId: string } | { form: "catalog"; ref: string };
+  | { form: "ws"; documentId: string }
+  | { form: "catalog"; ref: string }
+  /** DG-165: a block of the document's own Blocks folder. */
+  | { form: "blk"; blockId: string };
 
 export interface DirectiveFragment {
   step?: string;
@@ -258,6 +261,10 @@ export function referencedTargets(
   documents: { documentId: string; directives: number[] }[];
   catalog: { ref: string; directives: number[] }[];
 };
+/** DG-165: the distinct `blk/` references of a parsed body, the blocks a save pins. */
+export function referencedBlocks(
+  parsed: Pick<ParsedDocumentBody, "directives">,
+): { blockId: string; directives: number[] }[];
 
 /** DG-162: the chart types of `:::chart{type}`; DG-176 adds brand-ui's ChartSpec types. */
 export type BlockChartType =

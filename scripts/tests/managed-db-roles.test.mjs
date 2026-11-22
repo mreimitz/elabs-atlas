@@ -240,6 +240,9 @@ const LOCK_SITES = {
   // DG-157 added the shared document lock every Media write holds
   // (documents.lockShared, FOR SHARE).
   "repositories/content.mjs": ["documents", "documents", "documents"],
+  // DG-165: one block of a document's Blocks, before its update, rename or
+  // delete.
+  "repositories/document-blocks.mjs": ["document_blocks"],
   // DG-157: one Media folder (FOR UPDATE or FOR SHARE), one picture and
   // every folder of a document before a move.
   // DG-181: a folder publication, locked before its decision.
@@ -316,6 +319,46 @@ test("document Media (DG-157): the runtime reads, files, renames, moves and dele
     );
     assert.ok(TABLES.includes(table), table);
   }
+});
+
+test("document Blocks (DG-165): the runtime reads, creates, revises, renames and soft-deletes, never deletes or truncates", () => {
+  // UPDATE only on what an update, rename or delete sets: never the
+  // document, kind, creator or creation time.
+  assert.deepEqual([...grants.tables.document_blocks].sort(), [
+    "INSERT",
+    "SELECT",
+  ]);
+  assert.deepEqual(
+    Object.keys(grants.columns)
+      .filter((key) => key.startsWith("document_blocks."))
+      .map((key) => [
+        key.slice("document_blocks.".length),
+        [...grants.columns[key]],
+      ])
+      .sort(),
+    ["deleted_at", "deleted_by", "head_revision_id", "title", "version"].map(
+      (column) => [column, ["UPDATE"]],
+    ),
+  );
+  // Block revisions and pins are append-only.
+  for (const table of ["document_block_revisions", "revision_block_pins"]) {
+    assert.deepEqual(
+      [...grants.tables[table]].sort(),
+      ["INSERT", "SELECT"],
+      table,
+    );
+    assert.deepEqual(
+      Object.keys(grants.columns).filter((key) => key.startsWith(`${table}.`)),
+      [],
+      table,
+    );
+  }
+  for (const table of [
+    "document_blocks",
+    "document_block_revisions",
+    "revision_block_pins",
+  ])
+    assert.ok(TABLES.includes(table), table);
 });
 
 test("seals, receipts and migration records are read-only; nothing is truncatable", () => {
@@ -686,6 +729,12 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "document_media_items.folder_id": "UPDATE",
     "document_media_items.name": "UPDATE",
     "document_media_items.version": "UPDATE",
+    // DG-165: a block's update, rename and soft delete.
+    "document_blocks.deleted_at": "UPDATE",
+    "document_blocks.deleted_by": "UPDATE",
+    "document_blocks.head_revision_id": "UPDATE",
+    "document_blocks.title": "UPDATE",
+    "document_blocks.version": "UPDATE",
     // DG-312: a batch's claim and outcome, an announcement's end, a test's end.
     "announcement_batches.addressed": "UPDATE",
     "announcement_batches.attempts": "UPDATE",

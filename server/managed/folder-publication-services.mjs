@@ -1619,6 +1619,8 @@ export function createFolderPublicationServices(config) {
         overrideBases: next.overrideBases,
         manifest: r.manifest.version === 2 ? r.manifest : undefined,
         assetIds: r.assetIds,
+        // DG-165: the blocks the requested revision pins, filed into the copy.
+        pinsFromRevisionId: r.id,
       };
       const docAudit = commandAudit(actor, "publication.approve", requestId);
       const head = copy

@@ -63,6 +63,7 @@ import { projectTools } from "./project-tools.mjs";
 import { productTools } from "./product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
+import { blockTools } from "./block-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { naturalCompare, naturalPathCompare } from "../natural-order.mjs";
@@ -182,6 +183,12 @@ export const TOOL_COSTS = Object.freeze({
   image_create: 5,
   // DG-315: the publication read, the copy transaction and the copy's read.
   document_copy: 3,
+  // DG-165: a block list or read authorizes, then reads the document's head
+  // or publication and its blocks; a put with blockId may run two write
+  // transactions (the definition, then the title).
+  document_block_list: 2,
+  document_block_get: 2,
+  document_block_put: 3,
 });
 
 /** JSON-RPC envelope allowance on top of an HTTP route's body limit. */
@@ -536,7 +543,8 @@ const STEP_IDS_ON_SAVE =
  * adds document_copy and lets a write to a Public document without editLive
  * save into the person's Personal copy (public-edit.mjs); without it such a
  * write is refused. `tags` (tagsAdapter, DG-319) adds tags_get, tags_set and
- * tags_suggest.
+ * tags_suggest. `blocks` (routes/blocks.mjs blockAdapter, DG-165) adds the
+ * document_block_* tools (block-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -569,6 +577,7 @@ export function createManagedTools({
   copies,
   stories,
   tags,
+  blocks,
   toolGroups,
   appOrigin,
   clock = Date.now,
@@ -3427,6 +3436,10 @@ export function createManagedTools({
     tools.push(
       ...imageTools({ tool, envelope: withEnvelope, images, addresses }),
     );
+  // DG-165: a Markdown document's Blocks, over the same adapter as the
+  // /api/v1/documents/{documentId}/blocks routes.
+  if (blocks)
+    tools.push(...blockTools({ tool, envelope: withEnvelope, blocks }));
   if (illustrationBuild)
     tools.push(
       ...illustrationTools({ tool, envelope: withEnvelope, illustrationBuild }),

@@ -100,6 +100,7 @@ export function contentRepositories(tx) {
     const bytes = exactBytes(input.sourceBytes);
     // DG-212: how the revision was made; the service decides, default edit.
     const revisionKind = input.kind ?? "edit";
+    if (input.pinsFromRevisionId != null) requireUuid(input.pinsFromRevisionId);
     if (
       !REVISION_KINDS.has(revisionKind) ||
       typeof input.valid !== "boolean" ||
@@ -136,6 +137,9 @@ export function contentRepositories(tx) {
       actorId: input.actorId,
       parentRevisionId,
       restoredFromRevisionId: input.restoredFromRevisionId ?? null,
+      // DG-165: the reviewed or published revision this one is built from,
+      // whose block pins it takes (block-pins.mjs); trusted callers only.
+      pinsFromRevisionId: input.pinsFromRevisionId ?? null,
       sourceBytes: bytes,
       revisionKind,
     };

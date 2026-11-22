@@ -34603,6 +34603,738 @@ async function documentMediaWalk(origin, { admin, adminName }) {
   );
 }
 
+// Atlas's own sentences, as the client defines them: a refused delete of a block the saved text
+// shows (MANAGED_ERROR_MESSAGES "block-in-use" in src/managed/client.ts) and a save over a block
+// changed since it was opened (BLOCK_SAVE_LABELS.stale in src/managed/block-page-model.ts).
+const BLOCK_IN_USE =
+  "This block is used in the document's saved text. Remove it from the text and save, then delete it.";
+const BLOCK_STALE =
+  "Someone changed this block since you opened it. Reload to see their version; your text stays here until you do.";
+
+/**
+ * Step 21r2 (DG-165 part 3b): a Markdown document's Blocks. `admin` writes a document in
+ * Personal / Diagrams and lets `reader` read that one document. In the visual editor Insert /
+ * Block… lists the document's (still empty) Blocks; New block… creates a chart, which is inserted
+ * as `::block{ref="blk/<id>"}` (read from the saved text) and drawn in the preview. In the sidebar
+ * the document's row expands to Blocks with the chart and New block…; the chart's row opens the
+ * block page, `#m/doc/<document>/block/<block>`, with its drawing and its definition. A definition
+ * its kind refuses lists its problem at its line, first as typed and then as the server's 422 after
+ * Save, and nothing is saved; a block changed elsewhere since the page opened is never overwritten:
+ * Save shows the reload message and Reload shows the other version. Saved with Ctrl/Cmd+S, the new
+ * version draws on the page, and Back to document (by keyboard) shows it in the preview. Delete…
+ * on a block the saved text shows is refused with the in-use sentence and the block stays. A hero
+ * block with a picture from the document's Media draws its picture in the preview, and the Pages
+ * view (the PDF's layout, which waits for every block) draws both blocks, never the pending
+ * placeholder. Published by its author's approval and then changed again, the chart keeps its
+ * published version for `reader` in the Web view, hero picture included, while `admin`'s preview
+ * shows the latest; `reader`'s block page shows the published definition with no write control.
+ * The block page and the sidebar are photographed at 1440 in Light and Dark and on a phone.
+ * Adds a document to Personal/Diagrams.
+ */
+async function documentBlocksWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const tag = randomUUID().slice(0, 8);
+  const documentTitle = `E2E blocks ${tag} notes`;
+  const intro = `Before the blocks ${tag}.`;
+  const blockTitle = `Revenue ${tag}`;
+  const heroTitle = `Hero ${tag}`;
+  const starterTitle = "Revenue by quarter";
+  const savedTitle = `Saved quarters ${tag}`;
+  const elsewhereTitle = `Elsewhere quarters ${tag}`;
+  const laterTitle = `Later quarters ${tag}`;
+  const chartYaml = (title, last = 15) =>
+    `type: bar\ntitle: ${title}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n  Q3,${last}\n`;
+  const who = `${adminName}: document Blocks`;
+  const readerWho = `${readerName}: document Blocks`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const readerErrorsBefore = reader.errors.length;
+  await admin.setViewportSize(VIEWPORT);
+  await reader.setViewportSize(VIEWPORT);
+
+  // 1. Setup: a Markdown document in Personal / Diagrams; the reader may read this one document.
+  const personal = await api(admin, "GET", "/api/v1/personal?limit=50");
+  const personalDiagrams = (personal.body?.children?.items ?? []).find(
+    (folder) => folder.slot === "personal-diagrams",
+  );
+  const made = await api(admin, "POST", "/api/v1/documents", {
+    folderId: personalDiagrams?.id,
+    title: documentTitle,
+    kind: "doc",
+    yaml: `# ${documentTitle}\n\n${intro}\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const docId = made.body?.id;
+  const rootId = await personalRootId(admin);
+  const found = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(readerName)}&type=user`,
+  );
+  const hit = found.body?.items?.find((p) => p.displayName === readerName);
+  const access = await api(admin, "GET", `/api/v1/documents/${docId}/access`);
+  const granted = await api(
+    admin,
+    "PUT",
+    `/api/v1/documents/${docId}/access`,
+    {
+      grants: [
+        ...(access.body?.items ?? []).map((row) => ({
+          principal: {
+            type: row.principal.type,
+            tenantId: row.principal.tenantId,
+            objectId: row.principal.objectId,
+          },
+          role: row.role,
+        })),
+        {
+          principal: {
+            type: "user",
+            tenantId: hit?.tenantId,
+            objectId: hit?.objectId,
+          },
+          role: "reader",
+        },
+      ],
+    },
+    { "If-Match": access.etag },
+  );
+  check(
+    `Setup: ${adminName} writes a Markdown document in Personal / Diagrams that ${readerName} may read`,
+    personal.status === 200 &&
+      Boolean(personalDiagrams) &&
+      made.status === 201 &&
+      Boolean(hit) &&
+      granted.status === 200,
+    `${personal.status} ${made.status} ${made.body?.code ?? ""} ${access.status} ${granted.status} ${granted.body?.code ?? ""}`,
+  );
+  const blocksPath = `/api/v1/documents/${docId}/blocks`;
+  const savedText = async () => (await headOf(admin, docId)).yaml ?? "";
+  const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
+  const visual = admin.locator('[data-slot="markdown-visual"]');
+  const preview = admin.locator('[data-slot="markdown-preview"]');
+  const blockIn = (where, id) =>
+    where.locator(`[data-slot="document-block"][data-block-id="${id}"]`);
+  const blockPage = admin.locator('[data-slot="block-page"]');
+  const definition = admin.locator('[data-slot="block-definition"]');
+  const failure = admin.locator('[data-slot="block-save-failure"]');
+  const deepLink = (id) => `${origin}/#m/doc/${docId}/block/${id}`;
+  /** The picture inside `where` has loaded (its natural width), else 0. */
+  const pictureWidth = (where) =>
+    where
+      .locator("img")
+      .first()
+      .evaluate((img) => (img.complete ? img.naturalWidth : 0))
+      .catch(() => 0);
+  /** The document in Edit beside its Web preview, freshly loaded, in `theme`. */
+  const openIn = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.goto(`${origin}/#m/doc/${docId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(workspace).toBeVisible({ timeout: 60000 });
+    await openDocumentEditor(admin);
+    const choice = admin
+      .locator('[data-slot="document-view-controls"] [data-editor="visual"]')
+      .first();
+    await expect(choice).toBeVisible({ timeout: 60000 });
+    if ((await choice.getAttribute("aria-checked")) !== "true")
+      await choice.click();
+    const split = admin
+      .locator('[data-slot="document-view-controls"] [data-layout="split"]')
+      .first();
+    if ((await split.getAttribute("aria-checked")) !== "true")
+      await split.click();
+    const web = admin
+      .locator('[data-slot="document-view-controls"] [data-preview-view="web"]')
+      .first();
+    if ((await web.getAttribute("aria-checked")) !== "true") await web.click();
+    await expect(visual.locator(".ProseMirror")).toBeVisible({
+      timeout: 60000,
+    });
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+  };
+
+  // 2. Insert / Block… with no block yet; New block… creates a chart and inserts it.
+  await openIn(LIGHT);
+  await visual.locator(".ProseMirror").getByText(intro).click();
+  await admin.locator('[data-tool="insert"]:visible').first().click();
+  await admin.locator('[data-tool-choice="document-block"]:visible').click();
+  const insertDialog = admin.locator(
+    '[role="dialog"][data-slot="block-insert"]',
+  );
+  await verify(
+    `${who}: Insert / Block… opens the document's Blocks, empty, with New block…`,
+    async () => {
+      await expect(insertDialog).toBeVisible({ timeout: 30000 });
+      await expect(insertDialog).toContainText("No blocks yet", {
+        timeout: 30000,
+      });
+      await expect(
+        insertDialog.locator('[data-slot="block-insert-submit"]'),
+      ).toBeDisabled();
+    },
+  );
+  await insertDialog.locator('[data-slot="block-insert-new"]').click();
+  const newDialog = admin.getByRole("dialog", { name: "New block" });
+  await expect(newDialog).toBeVisible({ timeout: 10000 });
+  await verify(`${who}: New block starts as a chart`, () =>
+    expect(
+      newDialog.locator('[data-block-kind-option="chart"]'),
+    ).toHaveAttribute("aria-checked", "true"),
+  );
+  await newDialog.getByLabel("Title", { exact: true }).fill(blockTitle);
+  await newDialog
+    .getByRole("button", { name: "Create block", exact: true })
+    .click();
+  await expect(newDialog).toHaveCount(0, { timeout: 30000 });
+  let blockId = null;
+  await verify(
+    `${who}: the new chart is created (201) and listed in the document's Blocks`,
+    () =>
+      expect
+        .poll(
+          async () => {
+            const listing = await api(admin, "GET", blocksPath);
+            const chart = (listing.body?.blocks ?? []).find(
+              (one) => one.title === blockTitle && one.kind === "chart",
+            );
+            blockId = chart?.id ?? null;
+            return Boolean(blockId);
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true),
+  );
+  await verify(
+    `${who}: the document's saved text holds ::block{ref="blk/<id>"} after the intro`,
+    () =>
+      expect
+        .poll(
+          async () => {
+            const text = await savedText();
+            const at = text.indexOf(`::block{ref="blk/${blockId}"}`);
+            return at > text.indexOf(intro) && text.indexOf(intro) >= 0;
+          },
+          { timeout: 60000 },
+        )
+        .toBe(true),
+  );
+  await verify(
+    `${who}: the preview draws the inserted chart with its starter title`,
+    async () => {
+      await expect(blockIn(preview, blockId)).toHaveAttribute(
+        "data-state",
+        "ready",
+        { timeout: 60000 },
+      );
+      await expect(
+        blockIn(preview, blockId).locator('[data-slot="atlas-chart"]'),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(blockIn(preview, blockId)).toContainText(starterTitle);
+    },
+  );
+  await shot(admin, "blocks-inserted-1440-light");
+
+  // 3. The sidebar: the document's row expands to its Blocks; the chart's row opens its page.
+  const sidebar = admin.locator('[data-sidebar="sidebar"]').filter({
+    visible: true,
+  });
+  /** Opens the document's row and its Blocks in the visible sidebar. */
+  const expandBlocks = async (label) => {
+    const docRow = sidebar.locator(`a[data-managed-document="${docId}"]`);
+    const diagrams = sidebar.locator(
+      `[data-managed-folder-toggle="${personalDiagrams.id}"]`,
+    );
+    await expect(diagrams).toBeVisible({ timeout: 30000 });
+    if (!(await docRow.isVisible().catch(() => false))) await diagrams.click();
+    await expect(docRow).toBeVisible({ timeout: 30000 });
+    const docToggle = sidebar.locator(
+      `[data-media-toggle="media-doc:${docId}"]`,
+    );
+    if ((await docToggle.getAttribute("aria-label"))?.startsWith("Expand"))
+      await docToggle.click();
+    const blocksToggle = sidebar.locator(`[data-blocks-toggle="${docId}"]`);
+    await expect(blocksToggle).toBeVisible({ timeout: 30000 });
+    if ((await blocksToggle.getAttribute("aria-label")) === "Expand Blocks")
+      await blocksToggle.click();
+    await verify(
+      `${who} (${label}): the document's row expands to Blocks with the chart and New block…`,
+      async () => {
+        await expect(
+          sidebar.locator(`[data-block-row="${blockId}"]`),
+        ).toContainText(blockTitle, { timeout: 30000 });
+        await expect(
+          sidebar.locator(`[data-blocks-new="${docId}"]`),
+        ).toBeVisible();
+      },
+    );
+  };
+  await expandSidebar(admin);
+  await expandBlocks("1440 light");
+  await shot(admin, "blocks-sidebar-1440-light");
+  await sidebar.locator(`[data-block-row="${blockId}"]`).click();
+  await verify(
+    `${who}: the chart's row opens the block page at #m/doc/<document>/block/<block>`,
+    async () => {
+      await expect(admin).toHaveURL(
+        new RegExp(`#m/doc/${docId}/block/${blockId}$`),
+        { timeout: 30000 },
+      );
+      await expect(blockPage).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(blockPage).toHaveAttribute("data-can-write", "true");
+      await expect(
+        admin.getByRole("heading", { level: 1, name: blockTitle, exact: true }),
+      ).toBeVisible();
+      await expect(
+        blockPage.locator(
+          '[data-slot="block-page-drawing"] [data-slot="atlas-chart"]',
+        ),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(definition).toHaveValue(/type: bar/);
+    },
+  );
+
+  // 4. A definition its kind refuses: its problem at its line as typed, then the server's 422.
+  const before = await api(admin, "GET", `${blocksPath}/${blockId}`);
+  await definition.fill("type: pie-ish\ndata: |\n  a,b\n  1,2\n");
+  const problemAt = (source) =>
+    admin.locator(
+      `[data-slot="block-problems"][data-source="${source}"] [data-problem-path="type"][data-problem-line="1"]`,
+    );
+  await verify(
+    `${who}: an unknown chart type is listed at line 1 as typed, and the drawing says it cannot draw`,
+    async () => {
+      await expect(problemAt("draft")).toBeVisible({ timeout: 10000 });
+      await expect(
+        blockPage.locator(
+          '[data-slot="block-page-drawing"] [data-slot="atlas-chart"]',
+        ),
+      ).toHaveCount(0);
+    },
+  );
+  await admin.locator('[data-slot="block-save"]').click();
+  await verify(
+    `${who}: Save of that definition is refused (422) with the server's problem at line 1, and nothing is saved`,
+    async () => {
+      await expect(failure).toHaveAttribute("data-failure", "invalid", {
+        timeout: 30000,
+      });
+      await expect(problemAt("server")).toBeVisible();
+      const after = await api(admin, "GET", `${blocksPath}/${blockId}`);
+      expect(after.body?.definition).toBe(before.body?.definition);
+    },
+  );
+
+  // 5. Changed elsewhere since the page opened: Save shows the reload message, never overwrites.
+  const elsewhere = await api(
+    admin,
+    "PUT",
+    `${blocksPath}/${blockId}`,
+    { definition: chartYaml(elsewhereTitle) },
+    { "If-Match": before.etag },
+  );
+  await definition.fill(chartYaml(savedTitle));
+  await admin.locator('[data-slot="block-save"]').click();
+  await verify(
+    `${who}: a save over a block changed elsewhere shows "${BLOCK_STALE}" and keeps the typed text`,
+    async () => {
+      expect(elsewhere.status).toBe(200);
+      await expect(failure).toHaveAttribute("data-failure", "stale", {
+        timeout: 30000,
+      });
+      await expect(failure).toContainText(BLOCK_STALE);
+      await expect(definition).toHaveValue(new RegExp(savedTitle));
+      const after = await api(admin, "GET", `${blocksPath}/${blockId}`);
+      expect(after.body?.definition).toContain(elsewhereTitle);
+    },
+  );
+  await admin.locator('[data-slot="block-reload"]').click();
+  await verify(`${who}: Reload shows the other version`, () =>
+    expect(definition).toHaveValue(new RegExp(elsewhereTitle), {
+      timeout: 30000,
+    }),
+  );
+
+  // 6. Saved by keyboard; the page draws the new version, and Back to document shows it.
+  await definition.fill(chartYaml(savedTitle));
+  await definition.press("ControlOrMeta+s");
+  await verify(
+    `${who}: Ctrl/Cmd+S saves the definition (If-Match) and the page draws the new version`,
+    async () => {
+      await expect
+        .poll(
+          async () =>
+            (await api(admin, "GET", `${blocksPath}/${blockId}`)).body
+              ?.definition ?? "",
+          { timeout: 30000 },
+        )
+        .toContain(savedTitle);
+      await expect(failure).toHaveCount(0);
+      await expect(
+        blockPage.locator('[data-slot="block-page-drawing"]'),
+      ).toContainText(savedTitle, { timeout: 30000 });
+    },
+  );
+  await shot(admin, "block-page-1440-light");
+  await admin.locator('[data-slot="block-back"]').focus();
+  await admin.keyboard.press("Enter");
+  await verify(
+    `${who}: Back to document (Enter) returns to the document, whose preview draws the saved version`,
+    async () => {
+      await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}$`), {
+        timeout: 30000,
+      });
+      await expect(blockIn(preview, blockId)).toContainText(savedTitle, {
+        timeout: 60000,
+      });
+    },
+  );
+
+  // 7. Delete… on a block the saved text shows is refused; the block stays.
+  await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
+  await expect(blockPage).toHaveAttribute("data-state", "ready", {
+    timeout: 60000,
+  });
+  await admin.locator('[data-slot="block-delete"]').click();
+  const deleteDialog = admin.locator(
+    '[role="alertdialog"][data-block-delete], [role="dialog"][data-block-delete]',
+  );
+  await expect(deleteDialog).toBeVisible({ timeout: 10000 });
+  await deleteDialog
+    .getByRole("button", { name: "Delete block", exact: true })
+    .click();
+  await verify(
+    `${who}: Delete… on a block the saved text shows is refused: "${BLOCK_IN_USE}"`,
+    async () => {
+      await expect(
+        deleteDialog.locator('[data-slot="block-delete-refusal"]'),
+      ).toContainText(BLOCK_IN_USE, { timeout: 30000 });
+      const still = await api(admin, "GET", `${blocksPath}/${blockId}`);
+      expect(still.status).toBe(200);
+    },
+  );
+  await admin.keyboard.press("Escape");
+  await expect(deleteDialog).toHaveCount(0, { timeout: 10000 });
+
+  // 8. Dark and a phone: the deep link opens the page in each, nothing overflows the width.
+  for (const [theme, size, label] of [
+    [DARK, VIEWPORT, "1440 dark"],
+    [LIGHT, PHONE, "390 light"],
+    [DARK, PHONE, "390 dark"],
+  ]) {
+    const file = label.replace(/\W+/g, "-");
+    await admin.setViewportSize(size);
+    await preferTheme(admin, theme);
+    await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who} (${label}): the deep link opens the block page with its drawing and Save`,
+      async () => {
+        await expect(blockPage).toHaveAttribute("data-state", "ready", {
+          timeout: 60000,
+        });
+        await expect(
+          blockPage.locator('[data-slot="block-page-drawing"]'),
+        ).toContainText(savedTitle, { timeout: 30000 });
+        await expect(admin.locator('[data-slot="block-save"]')).toBeVisible();
+      },
+    );
+    check(
+      `${who} (${label}): ${theme} is applied`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+    const overflow = await admin.evaluate(
+      () => document.documentElement.scrollWidth,
+    );
+    check(
+      `${who} (${label}): nothing overflows the window's width`,
+      overflow <= size.width,
+      `page ${overflow} px wide, window ${size.width} px`,
+    );
+    await shot(admin, `block-page-${file}`);
+    if (size === PHONE)
+      await admin
+        .getByRole("button", { name: "Toggle Sidebar" })
+        .first()
+        .click();
+    else await expandSidebar(admin);
+    await expandBlocks(label);
+    await shot(admin, `blocks-sidebar-${file}`);
+    if (size === PHONE) await admin.keyboard.press("Escape");
+  }
+  await admin.setViewportSize(VIEWPORT);
+  await preferTheme(admin, LIGHT);
+
+  // 9. A hero block with a picture from the document's Media, added to the text and saved.
+  const upload = await admin.evaluate(
+    async ({ path, base64 }) => {
+      const csrf = (
+        await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
+      ).token;
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const form = new FormData();
+      form.append("contentType", "image/png");
+      form.append("name", "Hero picture");
+      form.append("file", new Blob([bytes], { type: "image/png" }), "hero.png");
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "X-CSRF-Token": csrf },
+        body: form,
+      });
+      let body = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+      return { status: response.status, body };
+    },
+    {
+      path: `/api/v1/documents/${docId}/media/items`,
+      base64: AUTHORING_PNG_BASE64,
+    },
+  );
+  const assetId = upload.body?.assetId ?? upload.body?.item?.assetId;
+  const hero = await api(admin, "POST", blocksPath, {
+    kind: "hero",
+    title: heroTitle,
+    definition: `title: ${heroTitle}\npicture:\n  src: asset:${assetId}\n  alt: ${heroTitle} picture\n`,
+  });
+  const heroId = hero.body?.id;
+  const head = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const withHero = `${(await savedText()).trimEnd()}\n\n::block{ref="blk/${heroId}"}\n`;
+  const resaved = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${docId}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: withHero,
+      schemaVersion: "1",
+      summary: "A hero block",
+    },
+    { "If-Match": head.etag },
+  );
+  check(
+    `${who}: a picture in Media (201), a hero block using it (201) and a save naming it (201)`,
+    upload.status === 201 &&
+      Boolean(assetId) &&
+      hero.status === 201 &&
+      resaved.status === 201,
+    `${upload.status} ${hero.status} ${hero.body?.code ?? ""} ${resaved.status} ${resaved.body?.code ?? ""}`,
+  );
+  await openIn(LIGHT);
+  await verify(
+    `${who}: the preview draws the hero block with its picture loaded`,
+    async () => {
+      await expect(blockIn(preview, heroId)).toHaveAttribute(
+        "data-state",
+        "ready",
+        { timeout: 60000 },
+      );
+      await expect(blockIn(preview, heroId)).toContainText(heroTitle);
+      await expect
+        .poll(() => pictureWidth(blockIn(preview, heroId)), {
+          timeout: 30000,
+        })
+        .toBeGreaterThan(0);
+    },
+  );
+
+  // 10. The Pages view, the PDF's own layout, waits for each block: both are drawn, none pending.
+  const paged = admin.locator('[data-slot="paged-view"]');
+  const pages = paged.locator(".pagedjs_page");
+  await admin
+    .locator('[data-slot="document-view-controls"] [data-preview-view="paged"]')
+    .first()
+    .click();
+  await verify(
+    `${who}: the Pages view draws the chart and the hero (picture loaded), never the pending placeholder`,
+    async () => {
+      await expect(paged).toHaveAttribute("data-status", "ready", {
+        timeout: 90000,
+      });
+      await expect(blockIn(pages, blockId)).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
+      await expect(blockIn(pages, blockId)).toContainText(savedTitle);
+      await expect(blockIn(pages, heroId)).toHaveAttribute(
+        "data-state",
+        "ready",
+      );
+      await expect(
+        pages.locator('[data-slot="atlas-block-pending"]'),
+      ).toHaveCount(0);
+      expect(await pictureWidth(blockIn(pages, heroId))).toBeGreaterThan(0);
+    },
+  );
+  await shot(admin, "blocks-pages-1440-light");
+  await admin
+    .locator('[data-slot="document-view-controls"] [data-preview-view="web"]')
+    .first()
+    .click();
+  await expect(paged).toHaveCount(0, { timeout: 30000 });
+
+  // 11. Published by its author's approval, then the chart changed again (no document save).
+  const current = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const proposal = await api(admin, "POST", "/api/v1/proposals", {
+    targetDocumentId: docId,
+    submittedDocumentId: docId,
+    submittedRevisionId: current.body?.headRevisionId,
+    expectedPublicationId: null,
+    summary: "A document with blocks (end-to-end proof).",
+  });
+  const review = await api(
+    admin,
+    "GET",
+    `/api/v1/proposals/${proposal.body?.id}`,
+  );
+  const approval = await api(
+    admin,
+    "POST",
+    `/api/v1/proposals/${proposal.body?.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: current.body?.headRevisionId,
+      comment: "Approved by its author (end-to-end proof).",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  const latest = await api(admin, "GET", `${blocksPath}/${blockId}`);
+  const later = await api(
+    admin,
+    "PUT",
+    `${blocksPath}/${blockId}`,
+    { definition: chartYaml(laterTitle, 18) },
+    { "If-Match": latest.etag },
+  );
+  check(
+    `${who}: the document is published by its author's approval, then the chart is changed (200)`,
+    proposal.status === 201 && approval.status < 300 && later.status === 200,
+    `${proposal.status} ${approval.status} ${approval.body?.code ?? ""} ${later.status}`,
+  );
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: the author's preview draws the latest chart`, () =>
+    expect(blockIn(preview, blockId)).toContainText(laterTitle, {
+      timeout: 60000,
+    }),
+  );
+
+  // 12. The reader: the published version in the Web view, and the block page without writes.
+  await preferTheme(reader, LIGHT);
+  await reader.goto(`${origin}/#m/doc/${docId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await reader.reload({ waitUntil: "domcontentloaded" });
+  const readerPreview = reader.locator('[data-slot="markdown-preview"]');
+  const readerWeb = reader
+    .locator('[data-slot="document-view-controls"] [data-preview-view="web"]')
+    .first();
+  if (
+    (await readerWeb.isVisible().catch(() => false)) &&
+    (await readerWeb.getAttribute("aria-checked")) !== "true"
+  )
+    await readerWeb.click();
+  await verify(
+    `${readerWho}: the Web view draws the chart as published (not the later change) and the hero`,
+    async () => {
+      await expect(blockIn(readerPreview, blockId)).toContainText(savedTitle, {
+        timeout: 60000,
+      });
+      await expect(blockIn(readerPreview, blockId)).not.toContainText(
+        laterTitle,
+      );
+      await expect(blockIn(readerPreview, heroId)).toContainText(heroTitle, {
+        timeout: 30000,
+      });
+    },
+  );
+  const readerPicture = await expect
+    .poll(() => pictureWidth(blockIn(readerPreview, heroId)), {
+      timeout: 30000,
+    })
+    .toBeGreaterThan(0)
+    .then(
+      () => "",
+      (error) => error?.message?.split("\n")[0] ?? "not loaded",
+    );
+  check(
+    `${readerWho}: the Web view's hero draws its picture from the document's Media`,
+    readerPicture === "",
+    readerPicture,
+  );
+  await shot(reader, "blocks-reader-web-1440-light");
+  const readerListing = await api(reader, "GET", blocksPath);
+  check(
+    `${readerWho}: the Blocks listing offers no write (canWrite false) and lists the published blocks`,
+    readerListing.status === 200 &&
+      readerListing.body?.canWrite === false &&
+      (readerListing.body?.blocks ?? []).some((one) => one.id === blockId),
+    `${readerListing.status} ${readerListing.body?.canWrite}`,
+  );
+  const readerPage = reader.locator('[data-slot="block-page"]');
+  await reader.goto(`${origin}/#m/doc/${docId}/block/${blockId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await verify(
+    `${readerWho}: the block page shows the published definition read-only, with no Save, Rename or Delete`,
+    async () => {
+      await expect(readerPage).toHaveAttribute("data-state", "ready", {
+        timeout: 60000,
+      });
+      await expect(readerPage).toHaveAttribute("data-can-write", "false");
+      await expect(
+        reader.locator('[data-slot="block-read-only"]'),
+      ).toBeVisible();
+      await expect(
+        reader.locator('[data-slot="block-definition"]'),
+      ).toHaveValue(new RegExp(savedTitle));
+      await expect(
+        reader.locator('[data-slot="block-definition"]'),
+      ).toHaveAttribute("readonly", "");
+      for (const slot of ["block-save", "block-rename", "block-delete"])
+        await expect(reader.locator(`[data-slot="${slot}"]`)).toHaveCount(0);
+      await expect(
+        readerPage.locator('[data-slot="block-page-drawing"]'),
+      ).toContainText(savedTitle, { timeout: 30000 });
+    },
+  );
+  await shot(reader, "block-page-reader-1440-light");
+
+  await freshHome(admin, origin, adminName);
+  const fresh = admin.errors.slice(errorsBefore);
+  record(
+    `${adminName}: no page error during the document Blocks walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  record(
+    `${adminName}: no server error (5xx) during the document Blocks walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+  const readerFresh = reader.errors.slice(readerErrorsBefore);
+  record(
+    `${readerName}: no page error during the document Blocks walk`,
+    readerFresh.length === 0,
+    readerFresh.join(" | "),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Step 21s: the whitepaper look (DG-166 to DG-169) and the hero, chart and data table blocks
 // (DG-162).
@@ -82329,6 +83061,10 @@ function walkSteps(origin) {
     // Step 21r (DG-157): a document's Media folder, the upload dialog, the paste notice and the
     // expanded document in the sidebar and the explorer.
     admin(documentMediaWalk),
+    // Step 21r2 (DG-165 part 3b): a Markdown document's Blocks: Insert / Block…, the sidebar's
+    // Blocks, the block page (its problems, a stale save, Ctrl/Cmd+S, Back), the in-use delete
+    // refusal, the Pages view, and the reader's published version.
+    adminAndReader(documentBlocksWalk),
     // Step 21s (DG-166 to DG-169): the whitepaper design in the preview, the paged view and the PDF,
     // the catalog's Design family and the Whitepaper template.
     admin(whitepaperWalk, starter),

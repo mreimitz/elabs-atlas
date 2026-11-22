@@ -87,6 +87,7 @@ import {
   imageSource,
 } from "../../server/managed/mcp/image-tools.mjs";
 import { ImageFetchError } from "../../server/managed/image-fetch.mjs";
+import { BLOCK_DEFINITION_BODY_BYTES } from "../../server/managed/routes/blocks.mjs";
 import {
   MANAGED_PROMPTS,
   PROMPT_ARGUMENT_CHARS,
@@ -412,6 +413,51 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         value: documentOf(ID(60), ID(1), "Logo", { kind: "image" }),
         etag: ETAG,
       }),
+    },
+    // DG-165: a Markdown document's Blocks (routes/blocks.mjs blockAdapter).
+    blocks: {
+      list: method("listBlocks", ({ documentId }) => ({
+        value: {
+          documentId,
+          revisionId: ID(3),
+          canWrite: true,
+          limits: {},
+          blocks: [],
+        },
+      })),
+      get: method("getBlock", ({ blockId }) => ({
+        value: {
+          id: blockId,
+          ref: `blk/${blockId}`,
+          kind: "chart",
+          title: "Sales",
+          definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+          markdown: null,
+          revisionId: ID(3),
+          etag: ETAG,
+        },
+        etag: ETAG,
+      })),
+      create: method("createBlock", ({ input }) => ({
+        value: { id: ID(80), ref: `blk/${ID(80)}`, ...input, warnings: [] },
+        etag: ETAG,
+      })),
+      update: method("updateBlock", ({ blockId, input }) => ({
+        value: {
+          id: blockId,
+          ref: `blk/${blockId}`,
+          kind: "chart",
+          title: "Sales",
+          ...input,
+          warnings: [],
+        },
+        etag: ETAG2,
+      })),
+      rename: method("renameBlock", ({ blockId, input }) => ({
+        value: { id: blockId, ref: `blk/${blockId}`, kind: "chart", ...input },
+        etag: ETAG2,
+      })),
+      remove: method("removeBlock", undefined),
     },
     // DG-300: the person's own Shared with me arrangement.
     sharedArrangement: {
@@ -1149,6 +1195,15 @@ const VALID = {
     data: PIXEL_PNG,
     mediaType: "image/png",
   },
+  document_block_list: { documentId: ID(2) },
+  document_block_get: { documentId: ID(2), blockId: ID(80) },
+  document_block_put: {
+    documentId: ID(2),
+    kind: "chart",
+    title: "Sales",
+    definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+  },
+  document_block_delete: { documentId: ID(2), blockId: ID(80), etag: ETAG },
   diagram_read: { documentId: ID(2) },
   diagram_create: {
     folderId: ID(1),
@@ -1401,6 +1456,10 @@ test("mcpAdapter refuses an incomplete or unsafe configuration", () => {
     // DG-319: a tag adapter needs all five methods.
     { ...base, tags: {} },
     { ...base, tags: { ...adapters.tags, tagSuggestions: undefined } },
+    // DG-165: a block adapter needs all six methods.
+    { ...base, blocks: {} },
+    { ...base, blocks: null },
+    { ...base, blocks: { ...adapters.blocks, remove: undefined } },
     // DG-313: an image adapter needs addImage.
     { ...base, images: {} },
     { ...base, images: null },
@@ -1459,7 +1518,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.10.0",
+    version: "3.11.0",
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1552,7 +1611,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.10.0",
+    version: "3.11.0",
   },
 };
 
@@ -1959,7 +2018,7 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
-      !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue)$/.test(
+      !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );
     assert.equal(hints.readOnlyHint, readOnly, entry.name);
@@ -1973,6 +2032,7 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
     "admin_user_sign_out",
     "admin_set_administrator",
     "admin_recover_owner",
+    "document_block_delete",
   ])
     assert.equal(
       tools.find((entry) => entry.name === destructive).annotations
@@ -1992,6 +2052,7 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       "components",
       "layout",
       "folderPublications",
+      "blocks",
     ],
   });
   const reducedPort = await serve(t, { mcp: reduced.mcp });
@@ -2010,6 +2071,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
           !(name.startsWith("catalog_") && name !== "catalog_area_get") &&
           !name.startsWith("component_") &&
           !name.startsWith("folder_publi") &&
+          // DG-165: the block tools need the block adapter.
+          !name.startsWith("document_block_") &&
           ![
             "session_get",
             "spec_validate",
@@ -4758,6 +4821,9 @@ test("each tool bounds its request by its HTTP route's body limit, before valida
     product_create: PRODUCT_BODY_BYTES + ENVELOPE_BYTES,
     // DG-313: base64 of a 3 MiB picture plus its fields.
     image_create: IMAGE_CREATE_BODY_BYTES + ENVELOPE_BYTES,
+    // DG-165: a 1 MiB definition, every byte escaped, as the block routes.
+    document_block_put: BLOCK_DEFINITION_BODY_BYTES + ENVELOPE_BYTES,
+    document_block_delete: READ_BODY_BYTES,
     // Whole documents: the transport limit itself.
     diagram_write: MCP_BODY_BYTES,
     spec_validate: MCP_BODY_BYTES,

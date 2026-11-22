@@ -313,6 +313,24 @@ GRANT UPDATE (name, parent_id, version) ON public.document_folders TO atlas_runt
 GRANT SELECT, INSERT, DELETE ON public.document_media_items TO atlas_runtime;
 GRANT UPDATE (name, folder_id, version) ON public.document_media_items TO atlas_runtime;
 
+-- Document Blocks (schema 96, DG-165): a Markdown document's blocks
+-- (server/managed/block-services.mjs), their revision log and the block
+-- revision each document revision pins. A block row is created, renamed,
+-- updated (a new head revision) and soft-deleted, never removed: UPDATE only
+-- on the title, the head revision, the deletion columns and the row version,
+-- which also covers the FOR UPDATE row lock the services take; a row never
+-- changes document, kind, creator or creation time. The revision log and the
+-- pins are append-only (SELECT and INSERT; their immutability triggers refuse
+-- every change). Pins are written by the save's revision hook
+-- (server/managed/block-pins.mjs) in the revision's own transaction. The
+-- per-document Blocks lock is a transaction advisory lock and needs no
+-- grant; neither trigger function needs EXECUTE for the runtime. The backup
+-- role has no access yet.
+GRANT SELECT, INSERT ON public.document_blocks TO atlas_runtime;
+GRANT UPDATE (title, head_revision_id, deleted_at, deleted_by, version) ON public.document_blocks TO atlas_runtime;
+GRANT SELECT, INSERT ON public.document_block_revisions TO atlas_runtime;
+GRANT SELECT, INSERT ON public.revision_block_pins TO atlas_runtime;
+
 -- Folder publications (schema 37, DG-181): a request or direct publication
 -- of a whole Personal folder to Public. The publication row is inserted and
 -- decided once (approved, rejected or withdrawn); UPDATE is granted only on

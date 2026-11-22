@@ -236,6 +236,17 @@ import {
   type MediaListing,
 } from "./document-media";
 import {
+  parseBlockDetail,
+  parseBlockListing,
+  parseBlockSaved,
+  parseBlockSummary,
+  type BlockDetail,
+  type BlockListing,
+  type BlockSaved,
+  type BlockSummary,
+  type CreateBlockInput,
+} from "./document-blocks";
+import {
   defaultUploadTransport,
   UPLOAD_NETWORK_MESSAGE,
   UploadNetworkError,
@@ -304,6 +315,13 @@ export const MANAGED_ERROR_MESSAGES = {
   "media-full": "This document's Media folder is full.",
   "media-move-invalid":
     "A folder can't be moved into itself or nested more than four levels deep.",
+  // DG-165: a document's Blocks (the contract's sentences).
+  "block-title-taken":
+    "Another block of this document already has this title. Choose another title.",
+  "blocks-full":
+    "This document cannot hold more blocks. Delete blocks it no longer needs, then try again.",
+  "block-in-use":
+    "This block is used in the document's saved text. Remove it from the text and save, then delete it.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */
@@ -713,6 +731,46 @@ export interface ManagedClient {
     itemId: string,
     etag: string,
   ): Promise<void>;
+  /**
+   * `GET /api/v1/documents/{id}/blocks` (DG-165, `listBlocks`): the document's Blocks, limits and
+   * write access, without paging or an ETag.
+   */
+  listDocumentBlocks(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<BlockListing>;
+  /**
+   * `GET .../blocks/{blockId}` (`getBlock`): the block with its definition. Without `revisionId` a
+   * writer gets the latest block revision (the editor and preview draw it); with one, the block
+   * revision that document revision pins (a publication draws it). `etag` is the live block's,
+   * absent for a reader and a deleted block.
+   */
+  getBlock(
+    documentId: string,
+    blockId: string,
+    options?: { revisionId?: string; signal?: AbortSignal },
+  ): Promise<{ value: BlockDetail; etag: string | null }>;
+  /** `POST .../blocks` (`createBlock`): 201 with the block and its ETag, no If-Match. */
+  createBlock(
+    documentId: string,
+    input: CreateBlockInput,
+  ): Promise<Tagged<BlockSaved>>;
+  /** `PUT .../blocks/{blockId}` (`updateBlock`): the whole new definition, under If-Match. */
+  updateBlock(
+    documentId: string,
+    blockId: string,
+    definition: string,
+    etag: string,
+  ): Promise<Tagged<BlockSaved>>;
+  /** `PATCH .../blocks/{blockId}` (`renameBlock`): the title only, under If-Match. */
+  renameBlock(
+    documentId: string,
+    blockId: string,
+    title: string,
+    etag: string,
+  ): Promise<Tagged<BlockSummary>>;
+  /** `DELETE .../blocks/{blockId}` (`deleteBlock`): 204, under If-Match. */
+  deleteBlock(documentId: string, blockId: string, etag: string): Promise<void>;
   listFolders(options?: ListOptions): Promise<Page<ManagedFolder>>;
   getFolder(id: string, signal?: AbortSignal): Promise<Tagged<ManagedFolder>>;
   listDocuments(
@@ -2003,6 +2061,9 @@ export function createManagedClient(
   const media = (documentId: string) =>
     `${V1}/documents/${id(documentId)}/media`;
 
+  const blocks = (documentId: string) =>
+    `${V1}/documents/${id(documentId)}/blocks`;
+
   async function mediaCommand<T>(
     method: "POST" | "PATCH",
     path: string,
@@ -2062,6 +2123,48 @@ export function createManagedClient(
       ),
     deleteMediaItem: async (documentId, itemId, etag) => {
       await command("DELETE", `${media(documentId)}/items/${id(itemId)}`, {
+        etag,
+      });
+    },
+    listDocumentBlocks: async (documentId, signal) =>
+      get(blocks(documentId), parseBlockListing, signal),
+    getBlock: async (documentId, blockId, { revisionId, signal } = {}) => {
+      const path = `${blocks(documentId)}/${id(blockId)}${query({
+        revisionId: revisionId === undefined ? undefined : id(revisionId),
+      })}`;
+      const response = await send(path, { signal });
+      // A reader's answer and a deleted block carry no ETag.
+      const etag = parseEtag(response.headers.get("ETag"));
+      return { value: await json(response, parseBlockDetail), etag };
+    },
+    createBlock: async (documentId, input) =>
+      mediaCommand(
+        "POST",
+        blocks(documentId),
+        { kind: input.kind, title: input.title, definition: input.definition },
+        parseBlockSaved,
+      ),
+    updateBlock: async (documentId, blockId, definition, etag) => {
+      const response = await command(
+        "PUT",
+        `${blocks(documentId)}/${id(blockId)}`,
+        { body: { definition }, etag },
+      );
+      return {
+        value: await json(response, parseBlockSaved),
+        etag: etagOf(response),
+      };
+    },
+    renameBlock: async (documentId, blockId, title, etag) =>
+      mediaCommand(
+        "PATCH",
+        `${blocks(documentId)}/${id(blockId)}`,
+        { title },
+        parseBlockSummary,
+        etag,
+      ),
+    deleteBlock: async (documentId, blockId, etag) => {
+      await command("DELETE", `${blocks(documentId)}/${id(blockId)}`, {
         etag,
       });
     },

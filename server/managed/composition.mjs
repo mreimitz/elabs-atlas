@@ -136,6 +136,8 @@ import { createContentCompatibility } from "./content-compatibility.mjs";
 import { imageAssetAdapter } from "./routes/image-assets.mjs";
 import { createMediaServices } from "./media-services.mjs";
 import { mediaAdapter } from "./routes/media.mjs";
+import { createBlockServices } from "./block-services.mjs";
+import { blockAdapter } from "./routes/blocks.mjs";
 import { createRenderGrants } from "./render-grant.mjs";
 import {
   createRenderServiceClient,
@@ -1224,6 +1226,11 @@ function composeWith({
           byteStore: createDatabaseByteStore({ store }),
         }),
       );
+      // DG-165 document Blocks: the chart, table and other block assets of
+      // a Markdown document, each with its own revision log.
+      dependencies.blocks = blockAdapter(
+        (seams.createBlockServices ?? createBlockServices)(serviceConfig),
+      );
       // DG-145 step 2: promote an image a Markdown document uses to an Image
       // asset document over the same content and read services. A seam
       // without prepared commands (test doubles) leaves the route 503.
@@ -1766,6 +1773,8 @@ function composeWith({
           sharedArrangement: dependencies.sharedArrangement,
           // DG-315: document_copy and the Personal copy of a Public save.
           copies: dependencies.copies,
+          // DG-165: the document_block_* tools over the block routes' adapter.
+          blocks: dependencies.blocks,
           // DG-227: the story tools over the story-contract and manifest services.
           ...(typeof dependencies.presentationContracts?.contract ===
             "function" &&

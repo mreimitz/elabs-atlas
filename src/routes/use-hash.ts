@@ -94,6 +94,8 @@ export type DesignSection = (typeof DESIGN_SECTIONS)[number];
 const MANAGED_REVIEW_PREFIX = "m/review/";
 const MANAGED_FOLDER_REVIEW_PREFIX = "m/folder-review/";
 const MANAGED_PUBLICATION_PREFIX = "m/pub/";
+/** DG-165: `m/doc/<documentId>/block/<blockId>`, the part after the document id. */
+const MANAGED_BLOCK_SEGMENT = "/block/";
 
 /**
  * DG-56: `#m/…` routes exist only for a managed (version 2) session. The session gate sets
@@ -186,6 +188,11 @@ export type Route =
   | { kind: "managed"; view: "folder-review"; id: string }
   /** DG-58: `#m/pub/<uuid>`, a stable link to one pinned publication snapshot (read-only). */
   | { kind: "managed"; view: "publication"; id: string }
+  /**
+   * DG-165: `#m/doc/<documentId>/block/<blockId>`, one block of a Markdown document's Blocks,
+   * opened alone (its drawing, its definition editor, Save and Back to document).
+   */
+  | { kind: "managed"; view: "block"; documentId: string; blockId: string }
   /**
    * DG-289: the story player, `#story/<uuid>[/<scene-key>[/<beat>]][&present]`. `at` is the
    * deep-link remainder (scene key and beat, segments decoded), read by the navigation
@@ -406,6 +413,10 @@ export function parseRoute(hash: string): Route {
       view: "publication",
       id: head.slice(MANAGED_PUBLICATION_PREFIX.length),
     };
+  if (managedRoutes && head.startsWith(MANAGED_DOC_PREFIX)) {
+    const block = blockRouteOf(head.slice(MANAGED_DOC_PREFIX.length));
+    if (block) return block;
+  }
   if (
     managedRoutes &&
     head.startsWith(MANAGED_DOC_PREFIX) &&
@@ -499,6 +510,22 @@ export function parseRoute(hash: string): Route {
   return { kind: "home", browser: parseBrowserParams(hash) };
 }
 
+/**
+ * DG-165: `<documentId>/block/<blockId>` (the part after `m/doc/`) as the block page's route;
+ * anything else (another suffix, a non-canonical id) is null and the hash is read as before.
+ */
+function blockRouteOf(
+  rest: string,
+): Extract<Route, { kind: "managed"; view: "block" }> | null {
+  const at = rest.indexOf(MANAGED_BLOCK_SEGMENT);
+  if (at < 0) return null;
+  const documentId = rest.slice(0, at);
+  const blockId = rest.slice(at + MANAGED_BLOCK_SEGMENT.length);
+  return isCanonicalUuid(documentId) && isCanonicalUuid(blockId)
+    ? { kind: "managed", view: "block", documentId, blockId }
+    : null;
+}
+
 /** The canonical hash of a route (`parseRoute(toHash(r))` equals `r`). */
 export function toHash(route: Route): string {
   switch (route.kind) {
@@ -589,6 +616,8 @@ export function toHash(route: Route): string {
           return `#${MANAGED_PUBLICATION_PREFIX}${route.id}`;
         case "document":
           return `#${MANAGED_DOC_PREFIX}${route.id}`;
+        case "block":
+          return `#${MANAGED_DOC_PREFIX}${route.documentId}${MANAGED_BLOCK_SEGMENT}${route.blockId}`;
       }
   }
 }

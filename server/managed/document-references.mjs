@@ -20,7 +20,7 @@
  *   (the same fences as document-inspection.mjs `frontMatterOf`; an unclosed
  *   front matter leaves no body) or after a leading BOM.
  * - `documentReferenceOf(value)` `{ form: "ws", documentId }`,
- *   `{ form: "catalog", ref }` or null.
+ *   `{ form: "catalog", ref }`, `{ form: "blk", blockId }` (DG-165) or null.
  * - `isResearchDocument(text)` whether `text` is a research document
  *   (DG-146): its front matter has a line `kind: research` (below).
  * - `parseDocumentBody(text, bodyStart = 0)` `{ directives, headings,
@@ -35,7 +35,8 @@
  * - `freshChartId(taken, { randomId })` a new chart id not in `taken` (DG-268).
  * - `referencedTargets(parsed)` `{ documents: [{ documentId, directives }],
  *   catalog: [{ ref, directives }] }`, `directives` being indexes into
- *   `parsed.directives`, in order of first use.
+ *   `parsed.directives`, in order of first use; `referencedBlocks(parsed)`
+ *   `[{ blockId, directives }]` the same for `blk/` references (DG-165).
  * - `parseBlockCsv(body)` `{ header, rows, records, problems }`: the CSV body
  *   of a `:::chart` or `:::datatable` block (DG-162, below); `csvNumber(field)`
  *   the number a field writes, or null; `parseHeroBody(body)` `{ picture,
@@ -102,6 +103,10 @@
  *            internal, title, description, caption (DG-224, S23): the
  *            thumbnails of that section's scenes or, without section, of
  *            the scenes on the story's default route
+ *   block    ref (blk/, a block of this document's Blocks folder), internal
+ *            (DG-165): a leaf; the block's YAML definition lives in its own
+ *            revision log, and each document revision pins the block
+ *            revision it shows
  *   internal, guidance   containers that take no attributes
  *   part     path (a part path); a part boundary, never an embed
  *   pagebreak            a leaf with no attributes: the page breaks here (DG-159)
@@ -216,7 +221,9 @@
  * `notes`, `outputs` or `sources`; `documentation` is not one. A `ws/`
  * reference is exactly `ws/` and a lower-case canonical UUID (as the
  * server writes document ids); anything after the UUID is
- * refused, because fragments are attributes. A `catalog/` reference is
+ * refused, because fragments are attributes. A `blk/` reference (DG-165) is
+ * exactly `blk/` and a lower-case canonical UUID, a block id; only `::block`
+ * takes it, and `::block` takes nothing else. A `catalog/` reference is
  * `catalog/<pack>/<entry>` with 2-9 segments `[a-z0-9][a-z0-9-]*` (the
  * dialect's CATALOG_REF_SOURCE, src/spec/dialect/ids.ts), never `lucide`.
  * A directive is internal when its own `internal` attribute is `true`, or it
@@ -561,6 +568,14 @@ const SPECS = {
   internal: { keys: [], required: [], containerOnly: true },
   guidance: { keys: [], required: [], containerOnly: true },
   part: { keys: ["path"], required: ["path"], leafOnly: true },
+  // DG-165: a block of the document's own Blocks folder (block-services.mjs), by its id. Not
+  // an embed: the save pins the block revision it shows (block-pins.mjs), never a ws/ target.
+  block: {
+    ref: "blk",
+    keys: ["ref", "internal"],
+    required: ["ref"],
+    leafOnly: true,
+  },
   // DG-159: structure directives; none is an embed.
   pagebreak: { keys: [], required: [], leafOnly: true },
   // Owner request 2026-10-21: one line of space, an empty line of the visual editor.
@@ -1220,12 +1235,27 @@ export function decodeDirectiveValue(value) {
   );
 }
 
-/** The reference a `ref` value names, or null when it is neither form. */
+/**
+ * The sentence naming the reference form a directive's `ref` takes, ending in
+ * a full stop (the ws/ and catalog/ wording predates DG-165 and is unchanged).
+ */
+function referenceRule(name, spec) {
+  if (spec.ref === "ws") return `${name} takes a reference ws/<document id>.`;
+  if (spec.ref === "blk") return `${name} takes a reference blk/<block id>.`;
+  return "catalog takes a reference catalog/<pack>/<entry>.";
+}
+
+/** The reference a `ref` value names, or null when it is no known form. */
 export function documentReferenceOf(value) {
   if (typeof value !== "string") return null;
   if (value.startsWith("ws/")) {
     const id = value.slice(3);
     return UUID.test(id) ? { form: "ws", documentId: id } : null;
+  }
+  // DG-165: a block of the document's own Blocks folder.
+  if (value.startsWith("blk/")) {
+    const id = value.slice(4);
+    return UUID.test(id) ? { form: "blk", blockId: id } : null;
   }
   if (
     value.length <= 512 &&
@@ -1850,18 +1880,16 @@ export function parseDocumentBody(text, bodyStart = 0) {
           "error",
           ref.startsWith("ws/")
             ? "A ws/ reference is ws/ followed by one document id and nothing else; put a step, node, section or part in its own attribute."
-            : spec.ref === "ws"
-              ? `${name} takes a reference ws/<document id>.`
-              : "catalog takes a reference catalog/<pack>/<entry>.",
+            : ref.startsWith("blk/")
+              ? "A blk/ reference is blk/ followed by one block id and nothing else."
+              : referenceRule(name, spec),
           at("ref"),
         );
       else if (parsed.form !== spec.ref)
         report(
           "bad-ref",
           "error",
-          spec.ref === "ws"
-            ? `${name} takes a reference ws/<document id>, not a catalog/ reference.`
-            : "catalog takes a reference catalog/<pack>/<entry>, not a ws/ reference.",
+          `${referenceRule(name, spec).slice(0, -1)}, not a ${parsed.form}/ reference.`,
           at("ref"),
         );
       else directive.ref = parsed;
@@ -3271,7 +3299,8 @@ export function referencedTargets(parsed) {
   const catalog = new Map();
   parsed.directives.forEach((directive, index) => {
     const ref = directive.ref;
-    if (!ref) return;
+    // DG-165: a blk/ reference is no ws/ or catalog/ target (`referencedBlocks`).
+    if (!ref || ref.form === "blk") return;
     const [map, key] =
       ref.form === "ws" ? [documents, ref.documentId] : [catalog, ref.ref];
     if (!map.has(key)) map.set(key, []);
@@ -3284,4 +3313,19 @@ export function referencedTargets(parsed) {
     })),
     catalog: [...catalog].map(([ref, directives]) => ({ ref, directives })),
   };
+}
+
+/**
+ * DG-165: the distinct blocks a parsed body references (`::block{ref="blk/<id>"}`), in order of
+ * first use, each with the indexes of the directives that name it: the blocks a save pins.
+ */
+export function referencedBlocks(parsed) {
+  const blocks = new Map();
+  parsed.directives.forEach((directive, index) => {
+    if (directive.ref?.form !== "blk") return;
+    const key = directive.ref.blockId;
+    if (!blocks.has(key)) blocks.set(key, []);
+    blocks.get(key).push(index);
+  });
+  return [...blocks].map(([blockId, directives]) => ({ blockId, directives }));
 }

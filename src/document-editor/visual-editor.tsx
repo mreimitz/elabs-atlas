@@ -149,6 +149,8 @@ export interface VisualEditorHooks {
    * the surface opens its settings.
    */
   insertReference?: (handle: AtlasEditorHandle, inserted?: () => void) => void;
+  /** DG-165: inserts one of the document's blocks (or a new one); without it no Block… shows. */
+  insertBlock?: (handle: AtlasEditorHandle) => void;
   /**
    * DG-195: the reference list and preview the settings window's Replace step draws inside its
    * own dialog (DG-177's "Change…" opened the picker as a second dialog). A component: give one
@@ -687,6 +689,9 @@ function Surface({
             openLink,
             insertPicture: () => hooks?.insertPicture?.(handle),
             insertReference: () => hooks?.insertReference?.(handle, openMedia),
+            ...(hooks?.insertBlock
+              ? { insertBlock: () => hooks.insertBlock?.(handle) }
+              : {}),
             openMedia,
             ...(hooks?.ReferenceList ? { replaceReference } : {}),
             ...(hooks?.replacePicture ? { replacePicture } : {}),

@@ -39,6 +39,7 @@ export type AtlasPage =
   | "review"
   | "folder-review"
   | "publication"
+  | "block"
   | "trash"
   | "workspace"
   | "present"

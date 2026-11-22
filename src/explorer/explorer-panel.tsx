@@ -77,6 +77,8 @@ import { UsedInCardSection } from "../managed/used-in-card";
 import { USED_IN_LABELS } from "../managed/used-in";
 import { LoadFailure, LoadFailureLine } from "../managed/load-failure";
 import { ItemTagsSection } from "../managed/item-tags";
+import { DocumentBlocksList } from "../managed/document-blocks-list"; // DG-165
+import { SIDEBAR_BLOCKS_LABELS } from "../managed/sidebar-blocks"; // DG-165
 import {
   loaderErrorMessage,
   withDeadline,
@@ -664,6 +666,12 @@ function DocumentCard({
         target={{ kind: "document", id: listing.id }}
         initial={listing.tags}
       />
+      {/* DG-165: a Markdown document's Blocks, beside its Media. */}
+      {draft && listing.kind === "doc" ? (
+        <Section heading={SIDEBAR_BLOCKS_LABELS.blocks}>
+          <DocumentBlocksList documentId={listing.id} />
+        </Section>
+      ) : null}
       {history ? <RecentActivity history={history} /> : null}
       {draft && draft.kind === "doc" ? (
         <DocumentFields document={draft} />

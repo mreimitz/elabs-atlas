@@ -449,6 +449,8 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     copies: stub,
     stories: { contract() {}, manifest() {}, createStory() {} },
     tags: stub,
+    // DG-165: the document_block_* tools need the block adapter.
+    blocks: stub,
     flow: {
       fromDirection() {},
       placeholders() {},

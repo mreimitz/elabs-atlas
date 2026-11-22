@@ -13,6 +13,7 @@ import { profileRepositories } from "./profiles.mjs";
 import { starterContentRepositories } from "./starter-content.mjs";
 import { assetUploadRepositories } from "./asset-uploads.mjs";
 import { documentMediaRepositories } from "./document-media.mjs";
+import { documentBlockRepositories } from "./document-blocks.mjs";
 import { designChangeRepositories } from "./design-changes.mjs";
 import { folderPublicationRepositories } from "./folder-publications.mjs";
 import { heldDirectoryTokenRepositories } from "./held-directory-tokens.mjs";
@@ -43,6 +44,7 @@ export function attachRepositories(tx) {
     starterContentRepositories(tx),
     assetUploadRepositories(tx),
     documentMediaRepositories(tx),
+    documentBlockRepositories(tx),
     designChangeRepositories(tx),
     folderPublicationRepositories(tx),
     heldDirectoryTokenRepositories(tx),

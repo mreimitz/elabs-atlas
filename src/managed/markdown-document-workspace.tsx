@@ -1008,6 +1008,7 @@ function SourcePane({
         sourceToolContext(editor, readOnly, {
           insertPicture: inserts?.insertPicture ?? none,
           insertReference: inserts?.insertReference ?? none,
+          ...(inserts?.insertBlock ? { insertBlock: inserts.insertBlock } : {}),
         }),
       );
     refresh();

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Document reader: reading frame and type"
 description: "The Web view reads on a frame of its own: one text edge at a 608 px measure, a lane beside it, wide blocks across both, a type scale built for reading (body 19/31, dense blocks never below 16/26), spacing by role, a paper surface, and no print rules."
 tags: ["roadmap", "DG-372"]
-timestamp: "2026-11-21T18:00:28Z"
+timestamp: "2026-11-22T01:32:43Z"
 status: "done"
 mcp: "n/a: presentation of the Web view only, no hosted capability"
 ---
@@ -39,4 +39,4 @@ Measured on 2026-11-21: body text runs 1024 px wide at 16 px (about 140 characte
 - Files: `src/managed/document-web/web-grid.css`, `role-tracks.ts`, `web-layout.ts`, the Web container in `src/managed/markdown-document-workspace.tsx`, the page-break rule in `src/index.css`.
 - Design: the [interactive prototype](../../../Research/RS-33-document-reader/outputs/document-reader-prototype.md) is the reference for structure, order and sizes. Colours, surfaces and components come from the active theme and brand-ui (RS-20 decision); nothing is hard-coded and no organisation name enters code.
 - Order: first. It reaches the hosted app only together with [DG-373](../DG-373-reader-masthead-trust-strip/item.md) (the frame alone makes the hero taller) and [DG-376](../DG-376-reader-bands-and-dense-blocks/item.md) follows directly (the long band grows on the new frame).
-- Not in this item: lane groups and figure sizes ([DG-374](../../DG-374-reader-figure-system/item.md)); the rail's content ([DG-375](../../DG-375-reader-outline-rail/item.md)); the product and project pages' measure (they keep today's).
+- Not in this item: lane groups and figure sizes ([DG-374](../DG-374-reader-figure-system/item.md)); the rail's content ([DG-375](../DG-375-reader-outline-rail/item.md)); the product and project pages' measure (they keep today's).

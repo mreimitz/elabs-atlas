@@ -238,7 +238,12 @@
 * [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
 * [Document reader: reading frame and type](DG-372-reader-frame-and-type/) - Browse document reader: reading frame and type.
 * [Document reader: masthead and trust strip](DG-373-reader-masthead-trust-strip/) - Browse document reader: masthead and trust strip.
+* [Document reader: figure system](DG-374-reader-figure-system/) - Browse document reader: figure system.
+* [Document reader: outline rail](DG-375-reader-outline-rail/) - Browse document reader: outline rail.
 * [Document reader: bands, tinted sections and dense blocks](DG-376-reader-bands-and-dense-blocks/) - Browse document reader: bands, tinted sections and dense blocks.
+* [Document reader: archetypes and the hub](DG-377-reader-archetypes-and-hub/) - Browse document reader: archetypes and the hub.
+* [Document reader: the end of the document and reader affordances](DG-378-reader-end-and-affordances/) - Browse document reader: the end of the document and reader affordances.
+* [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.

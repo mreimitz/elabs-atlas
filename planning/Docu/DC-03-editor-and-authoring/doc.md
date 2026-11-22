@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-21T18:00:28Z"
+timestamp: "2026-11-22T03:48:44Z"
 status: "current"
 ---
 
@@ -861,6 +861,34 @@ Completed 2026-11-21. Roadmap item: [DG-373](/Roadmap/completed/DG-373-reader-ma
 - `src/managed/document-web/hero-picture.ts`
 - `src/managed/document-web/reading-time.ts`
 
+### DG-374 — Document reader: figure system
+
+Completed 2026-11-22. Roadmap item: [DG-374](/Roadmap/completed/DG-374-reader-figure-system/item.md).
+
+**Shipped:** Every figure in the Web view sits in one frame with a size class (wide, body or lane, from its natural width unless an authored width, align or crop wins), a reserved box before it draws, a number, a caption line, provenance and a draft or withdrawn badge; stories take one number per step, galleries letter their items, element cards are numbered, and the lens switch sits in a drawn figure's controls. Lane groups replace R3, and comments and section editing still address the blocks inside a group. Every figure draws its frame before the references answer and remembers its drawn size (atlas:figure-size:v1, 500 entries), so a repeat visit keeps its scroll height from first paint. Landed as d6b461f.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-375 — Document reader: outline rail
+
+Completed 2026-11-22. Roadmap item: [DG-375](/Roadmap/completed/DG-375-reader-outline-rail/item.md).
+
+**Shipped:** The Web view has an outline rail from 1040 px wide (chapters and sections from the document's outline, progress line, percent read and minutes left, the current heading by the reading line, one open chapter, a figures tab, Up, Down, Enter and the [ and ] keys) and below that width a 40 px Contents bar with the current heading and percent; the older chapter overflow is retired. On a Web document route the masthead's title is the page's one h1 and the top bar keeps the name as a plain crumb. Landed as f0e954d.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
 ### DG-376 — Document reader: bands, tinted sections and dense blocks
 
 Completed 2026-11-21. Roadmap item: [DG-376](/Roadmap/completed/DG-376-reader-bands-and-dense-blocks/item.md).
@@ -876,6 +904,50 @@ Completed 2026-11-21. Roadmap item: [DG-376](/Roadmap/completed/DG-376-reader-ba
 - `src/managed/document-web/band-form.ts`
 - `src/managed/document-web/web-bands.css`
 - `src/managed/document-web/web-blocks.ts`
+
+### DG-377 — Document reader: archetypes and the hub
+
+Completed 2026-11-22. Roadmap item: [DG-377](/Roadmap/completed/DG-377-reader-archetypes-and-hub/item.md).
+
+**Shipped:** A document reads as an article, a reference or a hub: the front matter's reader key chooses (another value is a warning) or the document's shape decides. A reference sets its body at 17/27 with numbered sections, the numbers also in the headings' accessible names; a hub draws directory rows (meta from the resolved asset, restricted links as plain text) and routes cards; tables with equal headers share one column template. In the Web view an include right under a heading becomes one outline chapter named by that heading and draws no opener that repeats the included title (M1, M2); the Pages view keeps today's levels. The document guide the MCP serves teaches reader, hub blocks and include headings; MCP contract 3.9.0, no tool or argument changes. Landed as 691f378.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-378 — Document reader: the end of the document and reader affordances
+
+Completed 2026-11-22. Roadmap item: [DG-378](/Roadmap/completed/DG-378-reader-end-and-affordances/item.md).
+
+**Shipped:** The Web reader ends with its end matter in the contract's order: notes, the assets the page uses (one row per resolved embed with title, kind and state), a closing band, previous and next in the folder by the folder's order for documents the reader may open, and a colophon, on the text track in the caption role. Footnotes stand in the lane beside the paragraph that refers to them, open as a popover without a lane, and are always listed at the end. Every heading's anchor copies its section link on hover and focus and is keyboard reachable. A repeat visit keeps its scroll height from first paint. Landed as 3f234fd.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** No walk check yet with a second reader who cannot open a neighbouring document; previous and next read the reader's own server-scoped folder listing. Carried to DG-379's browser step with its two readers.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-379 — Document reader: changed since your last visit
+
+Completed 2026-11-22. Roadmap item: [DG-379](/Roadmap/completed/DG-379-reader-changed-since-last-visit/item.md).
+
+**Shipped:** DB suite managed-changed-since-visit and walk step readerChangedSinceVisitWalk (two revisions, two readers and the owner); DG-378 carry-overs: failed references read lifts the assets hold, failed folder listing gives no neighbours, previous and next skip a draft the reader cannot open.
+
+**Planned vs delivered:** Sections are compared by heading id in a new linear-time pure function rather than history.compareRevisions, which is line-based and carries no heading ids; a research part boundary ends a section.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/document-section-changes.mjs`
+- `server/managed/view-services.mjs`
+- `src/managed/document-web/since-visit.tsx`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

@@ -78,11 +78,6 @@
 * [Auto-animate: morph paired elements between scenes](DG-369-auto-animate-morph/) - Browse auto-animate: morph paired elements between scenes.
 * [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
-* [Document reader: figure system](DG-374-reader-figure-system/) - Browse document reader: figure system.
-* [Document reader: outline rail](DG-375-reader-outline-rail/) - Browse document reader: outline rail.
-* [Document reader: archetypes and the hub](DG-377-reader-archetypes-and-hub/) - Browse document reader: archetypes and the hub.
-* [Document reader: the end of the document and reader affordances](DG-378-reader-end-and-affordances/) - Browse document reader: the end of the document and reader affordances.
-* [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
 * [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.

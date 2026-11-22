@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Document reader concept: reading frame, outline rail, living figures and archetypes"
 description: "The concept for the Web presentation of Atlas documents after the owner review of 2026-11-21: what the review measured, a benchmark of Confluence, SharePoint pages and Notion, the reader's parts with checkable numbers, the earlier decisions it reverses, and a proposed order of work packages. The interactive prototype beside this file shows the article and hub archetypes."
 tags: ["research", "output", "RS-33"]
-timestamp: "2026-11-21T18:00:28Z"
+timestamp: "2026-11-22T03:48:44Z"
 status: "review"
 ---
 
@@ -278,11 +278,11 @@ Allocated on 2026-11-21 as roadmap items, in delivery order: 1 is
 [DG-372](../../../Roadmap/completed/DG-372-reader-frame-and-type/item.md), 3 is
 [DG-373](../../../Roadmap/completed/DG-373-reader-masthead-trust-strip/item.md), 5 is
 [DG-376](../../../Roadmap/completed/DG-376-reader-bands-and-dense-blocks/item.md), 2 is
-[DG-374](../../../Roadmap/DG-374-reader-figure-system/item.md), 4 is
-[DG-375](../../../Roadmap/DG-375-reader-outline-rail/item.md), 6 is
-[DG-377](../../../Roadmap/DG-377-reader-archetypes-and-hub/item.md), 7 is
-[DG-378](../../../Roadmap/DG-378-reader-end-and-affordances/item.md), 8 is
-[DG-379](../../../Roadmap/DG-379-reader-changed-since-last-visit/item.md). The frame and the masthead
+[DG-374](../../../Roadmap/completed/DG-374-reader-figure-system/item.md), 4 is
+[DG-375](../../../Roadmap/completed/DG-375-reader-outline-rail/item.md), 6 is
+[DG-377](../../../Roadmap/completed/DG-377-reader-archetypes-and-hub/item.md), 7 is
+[DG-378](../../../Roadmap/completed/DG-378-reader-end-and-affordances/item.md), 8 is
+[DG-379](../../../Roadmap/completed/DG-379-reader-changed-since-last-visit/item.md). The frame and the masthead
 ship together and the bands follow directly (live spike F2 and F3). Each item is bound to one of the
 four contracts beside this paper ([frame and type](./2026-11-21-contract-frame-and-type.md),
 [figures](./2026-11-21-contract-figures.md),

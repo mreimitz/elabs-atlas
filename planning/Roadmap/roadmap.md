@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-21T18:00:28Z"
+timestamp: "2026-11-22T03:48:44Z"
 status: "active"
 ---
 
@@ -108,11 +108,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-369-auto-animate-morph](DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `planned`
 * [DG-370-slide-links](DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
-* [DG-374-reader-figure-system](DG-374-reader-figure-system/item.md) — Document reader: figure system · `planned`
-* [DG-375-reader-outline-rail](DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `planned`
-* [DG-377-reader-archetypes-and-hub](DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `planned`
-* [DG-378-reader-end-and-affordances](DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `planned`
-* [DG-379-reader-changed-since-last-visit](DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `planned`
 * [DG-380-audience-connection-probe](DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `planned`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `planned`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
@@ -391,7 +386,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
 * [DG-372-reader-frame-and-type](completed/DG-372-reader-frame-and-type/item.md) — Document reader: reading frame and type · `done`
 * [DG-373-reader-masthead-trust-strip](completed/DG-373-reader-masthead-trust-strip/item.md) — Document reader: masthead and trust strip · `done`
+* [DG-374-reader-figure-system](completed/DG-374-reader-figure-system/item.md) — Document reader: figure system · `done`
+* [DG-375-reader-outline-rail](completed/DG-375-reader-outline-rail/item.md) — Document reader: outline rail · `done`
 * [DG-376-reader-bands-and-dense-blocks](completed/DG-376-reader-bands-and-dense-blocks/item.md) — Document reader: bands, tinted sections and dense blocks · `done`
+* [DG-377-reader-archetypes-and-hub](completed/DG-377-reader-archetypes-and-hub/item.md) — Document reader: archetypes and the hub · `done`
+* [DG-378-reader-end-and-affordances](completed/DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `done`
+* [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`

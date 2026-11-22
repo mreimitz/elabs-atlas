@@ -601,6 +601,11 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         targetRevisionId: headId,
       });
       assert.match(compared.exactYamlDiff, /worker/);
+      // DG-362: the one added line reads as one line, every other line context.
+      assert.equal(
+        compared.exactYamlDiff,
+        '--- before.yaml\n+++ after.yaml\n@@ -1,5 +1,6 @@\n # Exact\r\n diagram: "1"\n nodes:\n   - id: root # Ω  \n+  - id: worker\n edges: []\n',
+      );
     },
   );
 

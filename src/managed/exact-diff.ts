@@ -2,8 +2,9 @@
  * Both texts of a comparison, rebuilt from the server's exact YAML difference.
  *
  * The server writes a changed file as one standard whole-file unified hunk with
- * missing-final-newline markers (docs/managed-storage.md), so both texts come back byte for
- * byte. Anything else (several hunks, a hunk that starts past the first line, counts that do
+ * missing-final-newline markers (docs/managed-storage.md): unchanged lines as context, changed
+ * lines removed then added (DG-362; an earlier server replaced every line, which reads the same
+ * way). Every line of both texts is in it, so both come back byte for byte. Anything else (several hunks, a hunk that starts past the first line, counts that do
  * not match its lines) is refused with `null`: the lines it leaves out are unknown, never
  * guessed.
  */

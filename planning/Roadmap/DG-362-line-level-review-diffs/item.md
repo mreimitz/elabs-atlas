@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Line-level review diffs"
 description: "The review screen shows a proposal's changed lines only, so a one-line design or document change reads as one line, not a whole-file replacement."
 tags: ["roadmap", "DG-362"]
-timestamp: "2026-11-22T03:55:00Z"
+timestamp: "2026-11-22T05:09:00Z"
 status: "active"
 mcp: "n/a: changes how an existing review diff is computed; no new hosted capability"
 ---
@@ -20,8 +20,8 @@ Moving cover art changes one line of a draft, but the review diff shows every ol
 
 ## Milestones
 
-- [ ] The proposal review diff for a one-line change shows one changed line, with unchanged lines as context.
-- [ ] MCP and the browser read the same line-level diff; a walk check proves a one-line design change reviews as one line.
+- [x] The proposal review diff for a one-line change shows one changed line, with unchanged lines as context.
+- [x] MCP and the browser read the same line-level diff; a walk check proves a one-line design change reviews as one line.
 
 ## Linked research
 

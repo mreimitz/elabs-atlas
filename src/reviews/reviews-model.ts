@@ -170,16 +170,21 @@ export function folderMatches(
   return matches([entry.name, entry.summary], terms);
 }
 
-/** The lines a unified diff adds and removes (its `+++`/`---` file lines excluded). */
+/**
+ * The lines a unified diff adds and removes. Its `---`/`+++` file lines, before the first
+ * hunk, are excluded; inside a hunk a removed "-- x" or an added "++ y" still counts.
+ */
 export function diffLineCounts(diff: string): {
   added: number;
   removed: number;
 } {
   let added = 0;
   let removed = 0;
+  let inHunk = false;
   for (const line of diff.split("\n")) {
-    if (line.startsWith("+++ ") || line.startsWith("--- ")) continue;
-    if (line.startsWith("+")) added += 1;
+    if (line.startsWith("@@ ")) inHunk = true;
+    else if (!inHunk) continue;
+    else if (line.startsWith("+")) added += 1;
     else if (line.startsWith("-")) removed += 1;
   }
   return { added, removed };

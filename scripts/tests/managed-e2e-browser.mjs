@@ -59509,6 +59509,31 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
         await expect(tile("lines")).toHaveText(/^\+[1-9]\d* \/ −\d+$/);
       },
     );
+    // DG-362: v2 adds one node line to v1, so the review shows one line, not the whole file.
+    // The review route's comparison is the one MCP's proposal_review returns (the same read).
+    const mainReview = await apiAgain(
+      owner,
+      "GET",
+      `/api/v1/proposals/${main.body?.id}/review`,
+    );
+    await verify(
+      "Reviews modal: a one-line change reviews as one line (DG-362) — the tile reads +1 / −0, and the review's diff adds the one node line with every other line as context",
+      async () => {
+        expect(mainReview.status).toBe(200);
+        const body = (mainReview.body?.comparison?.exactYamlDiff ?? "")
+          .split("\n")
+          .slice(3, -1);
+        expect(body.filter((line) => line.startsWith("+"))).toEqual([
+          `+  - { id: ${checkout.id}, title: ${checkout.title} }`,
+        ]);
+        expect(body.filter((line) => line.startsWith("-"))).toEqual([]);
+        expect(body.filter((line) => line.startsWith(" "))).toHaveLength(4);
+        await expect(
+          entry.locator('[data-slot="reviews-tile-lines"] dd'),
+        ).toHaveText("+1 / −0");
+      },
+      `${mainReview.status}`,
+    );
     await verify(
       `Reviews modal: the audience line reads "${audience}" (the views API's v1 count and people)`,
       async () => {
@@ -85556,6 +85581,54 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       submitted.status(),
     );
     const proposalId = (await submitted.json().catch(() => ({}))).id;
+    // DG-362: the review diff of this design change holds only the lines the proposal changes
+    // (its version, the moved art, the cover logo, and any line the draft left out of the
+    // published text), every other line as context. The expected lines come from the two texts
+    // themselves: the lines of one that the other does not have, counted. The review route's
+    // comparison is the one MCP's proposal_review returns (the same read).
+    const designReview = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposalId}/review`,
+    );
+    await verify(
+      `${who}: the design proposal's review diff changes only its version and the lines the walk changed, every other line context (DG-362)`,
+      async () => {
+        expect(designReview.status).toBe(200);
+        const body = (designReview.body?.comparison?.exactYamlDiff ?? "")
+          .split("\n")
+          .slice(3, -1);
+        const linesOf = (text) => text.replace(/\n$/, "").split("\n");
+        /** The lines of `from` that `other` does not have, each counted once per copy. */
+        const without = (from, other) => {
+          const left = new Map();
+          for (const line of other) left.set(line, (left.get(line) ?? 0) + 1);
+          return from.filter((line) => {
+            const copies = left.get(line) ?? 0;
+            if (copies > 0) left.set(line, copies - 1);
+            return copies === 0;
+          });
+        };
+        const base = linesOf(shipped?.yaml ?? ""),
+          next = linesOf(proposed);
+        const removed = body
+          .filter((line) => line.startsWith("-"))
+          .map((line) => line.slice(1));
+        const added = body
+          .filter((line) => line.startsWith("+"))
+          .map((line) => line.slice(1));
+        expect([...removed].sort()).toEqual(without(base, next).sort());
+        expect([...added].sort()).toEqual(without(next, base).sort());
+        const version = (line) => line.startsWith("version: ");
+        expect(removed.filter(version)).toHaveLength(1);
+        expect(added.filter(version)).toHaveLength(1);
+        expect(body.filter((line) => line.startsWith(" "))).toHaveLength(
+          base.length - removed.length,
+        );
+        expect(removed.length).toBeLessThan(base.length);
+      },
+      `${designReview.status}`,
+    );
     const afterSuggest = await publishedOf(designId);
     check(
       `${who}: the published Whitepaper is unchanged while the proposal waits`,

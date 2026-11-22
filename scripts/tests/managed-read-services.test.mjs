@@ -46,9 +46,14 @@ function rebuild(diff) {
     } else if (line.startsWith("+")) {
       after += line.slice(1) + "\n";
       previous = "after";
+    } else if (line.startsWith(" ")) {
+      // DG-362: an unchanged line is context, in both texts.
+      before += line.slice(1) + "\n";
+      after += line.slice(1) + "\n";
+      previous = "both";
     } else if (line === "\\ No newline at end of file") {
-      if (previous === "before") before = before.slice(0, -1);
-      else after = after.slice(0, -1);
+      if (previous !== "after") before = before.slice(0, -1);
+      if (previous !== "before") after = after.slice(0, -1);
     }
   }
   return { before, after };

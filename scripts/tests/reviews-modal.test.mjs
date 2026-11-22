@@ -331,6 +331,20 @@ test("a diff's added and removed lines exclude its file lines", () => {
   assert.deepEqual(model.diffLineCounts(""), { added: 0, removed: 0 });
 });
 
+test("DG-362: a changed line that reads like a file line still counts", () => {
+  const diff = [
+    "--- before.md",
+    "+++ after.md",
+    "@@ -1,3 +1,3 @@",
+    " # Notes",
+    "--- an aside",
+    "+++ a new aside",
+    " end",
+    "",
+  ].join("\n");
+  assert.deepEqual(model.diffLineCounts(diff), { added: 1, removed: 1 });
+});
+
 test("a search matches every word in a proposal's title, author, note or destination", () => {
   const proposal = {
     submittedTitle: "Payments platform",

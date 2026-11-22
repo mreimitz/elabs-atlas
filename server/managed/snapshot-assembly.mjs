@@ -5,6 +5,7 @@ import { mapScopedDiagnostic, validateManagedModel } from "./projections.mjs";
 import { factFailure } from "./facts.mjs";
 import { safeYaml } from "./safe-yaml.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
+import { hunkBody, lineScript } from "./line-diff.mjs";
 
 const token = () => `snapshot:${randomBytes(24).toString("base64url")}`;
 const key = (r) => JSON.stringify([r.documentId, r.id]);
@@ -255,11 +256,15 @@ export function assembleRenderSnapshot({
   validateManagedModel("RenderSnapshotModel", model);
   return model;
 }
-// No LCS/quadratic work: changed files use one whole-file unified hunk. LF is
-// the framing separator; an authored CR remains in its line payload. Explicit
-// markers preserve missing final LF, including lone trailing CR and BOM.
-// The neutral file labels carry the compared kind's extension (DG-136):
-// `before.yaml`/`after.yaml` for YAML, `before.md`/`after.md` for Markdown.
+// Changed files use one whole-file unified hunk (DG-362: unchanged lines are
+// context, changed lines "-"/"+", from the bounded edit script in
+// line-diff.mjs, which falls back to replacing the changed middle past its
+// caps). LF is the framing separator; an authored CR remains in its line
+// payload. Explicit markers preserve missing final LF, including lone trailing
+// CR and BOM. The neutral file labels carry the compared kind's extension
+// (DG-136): `before.yaml`/`after.yaml` for YAML, `before.md`/`after.md` for
+// Markdown. The byte cap is checked against the whole-replacement bound
+// (never smaller than the line-level output) before any line is written.
 function exactDiff(before, after, extension = ".yaml") {
   if (before === after) return "";
   const byteCap = 4000000;
@@ -284,22 +289,7 @@ function exactDiff(before, after, extension = ".yaml") {
     missing(before) +
     missing(after);
   if (measured > byteCap) factFailure("read-budget-exceeded");
-  function lines(s) {
-    if (!s) return [];
-    const a = s.split("\n");
-    if (s.endsWith("\n")) a.pop();
-    return a;
-  }
-  const old = lines(before),
-    next = lines(after);
-  const emit = (a, s, prefix) =>
-    a
-      .map(
-        (line, i) =>
-          `${prefix}${line}\n${i === a.length - 1 && !s.endsWith("\n") ? "\\ No newline at end of file\n" : ""}`,
-      )
-      .join("");
-  const out = h + emit(old, before, "-") + emit(next, after, "+");
+  const out = h + hunkBody(lineScript(before, after));
   if (out.length > 4000000 || Buffer.byteLength(out) > byteCap)
     factFailure("read-budget-exceeded");
   return out;

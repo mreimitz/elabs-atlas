@@ -90,6 +90,18 @@
   margin-inline-start: auto;
 }
 
+/* DG-379: "N sections changed since you read this on (date)", under the strip, only when the
+ * page says so: a quiet well across the strip's width, 14/20, with its link to the first change.
+ * Nothing changed: no element, so no room is kept. */
+[data-presentation="web"]
+  .atlas-web-hero[data-position="main"][data-variant="masthead"]
+  [data-part="since"] {
+  margin-block-start: 1rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
 /* A picture that passed `heroPicture`. The cap (at 1440 by 900 the whole masthead, picture
  * included, is at most 400 px tall): on a wide track the picture sits beside the text, never
  * under it, and its box is at most 16rem tall, so the picture adds no height to the text's.

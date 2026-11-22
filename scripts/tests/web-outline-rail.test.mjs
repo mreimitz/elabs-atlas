@@ -287,7 +287,7 @@ test("the four states of outline.expected.json, measured as the rail measures th
   }
 });
 
-test("changed since the last visit: one state per chapter, the seam DG-379 draws (nothing drawn yet)", () => {
+test("changed since the last visit: one state per chapter, and the rail draws one dot on each changed chapter (DG-379)", () => {
   const menu = menuOf(TEXT);
   const outline = outlineOf(menu, EXPECTED.changed.input);
   assert.deepEqual(
@@ -295,7 +295,20 @@ test("changed since the last visit: one state per chapter, the seam DG-379 draws
     EXPECTED.changed.dots,
   );
   const rail = railMarkup(menu, -1, { outline });
-  assert.equal(rail.querySelectorAll("[data-changed]").length, 0);
+  const stops = stopsOf(menu);
+  assert.deepEqual(
+    [...rail.querySelectorAll("[data-changed]")].map((dot) => {
+      const entry = dot.closest('[data-slot="web-outline-entry"]');
+      assert.equal(entry.dataset.kind, "chapter");
+      return stops[Number(entry.dataset.stop)].entry.id;
+    }),
+    EXPECTED.changed.dots,
+  );
+  assert.equal(
+    railMarkup(menu, -1).querySelectorAll("[data-changed]").length,
+    0,
+    "no change, no dot",
+  );
 });
 
 test("the foot: percent read and minutes left by reading-time.cases.json, or done", () => {

@@ -95,6 +95,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-document-comments.test.mjs",
   "scripts/integration/managed-comment-suggestions.test.mjs",
   "scripts/integration/managed-asset-views.test.mjs",
+  "scripts/integration/managed-changed-since-visit.test.mjs",
   "scripts/integration/managed-revision-digest.test.mjs",
   "scripts/integration/managed-search-index.test.mjs",
   "scripts/integration/managed-comment-search.test.mjs",

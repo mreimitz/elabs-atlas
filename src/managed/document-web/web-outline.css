@@ -164,6 +164,14 @@
   min-width: 18px;
 }
 
+/* DG-379: a chapter that changed since the reader's previous view: one dot at the row's end. */
+[data-presentation="web"]
+  [data-slot="web-outline-entry"]
+  [data-part="changed"] {
+  align-self: center;
+  margin-inline-start: auto;
+}
+
 /* A chapter's menu ("Edit this section"): shown while its row is pointed at or focused, open,
  * or on a screen without hover. */
 [data-presentation="web"] [data-slot="web-outline-entry-menu"] {

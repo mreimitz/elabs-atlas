@@ -267,6 +267,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/documents",
     "GET /api/v1/documents/{documentId}",
     "GET /api/v1/documents/{documentId}/access",
+    "GET /api/v1/documents/{documentId}/changed-since-visit",
     "GET /api/v1/documents/{documentId}/compare",
     "GET /api/v1/documents/{documentId}/component",
     "GET /api/v1/documents/{documentId}/component/replacements",

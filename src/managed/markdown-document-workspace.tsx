@@ -21,6 +21,13 @@
  */
 import { useWebEndMatter } from "./document-web/web-end-data";
 import { WebEndMatterContext } from "./document-web/web-end-matter-view";
+import {
+  SinceVisitContext,
+  sinceVisitShown,
+  useChangedSinceVisit,
+} from "./document-web/since-visit";
+import { managedClient } from "./store";
+import { toHash } from "../routes/use-hash";
 import { useKnownHead } from "./known-head";
 import {
   Fragment,
@@ -117,7 +124,7 @@ import { ApprovalSummary } from "./document-embeds-extension";
 import {
   referencesScope,
   useBodyExtensions,
-  useDocumentReferences,
+  useDocumentReferencesState,
   type ReferencesSource,
 } from "./use-document-references";
 import { useShownManagedDocument } from "./document-store";
@@ -1151,6 +1158,13 @@ const VisualPane = lazy(() =>
   })),
 );
 
+/** DG-379: the hosted read of what changed since the reader's previous view. */
+const readChangedSinceVisit = (
+  documentId: string,
+  shown: { publicationId: string } | { revisionId: string },
+  signal: AbortSignal,
+) => managedClient().getDocumentChangedSinceVisit(documentId, shown, signal);
+
 /** What the page's references add to the live preview: the saved revision's parts and a header. */
 export const PreviewReferencesContext = createContext<{
   references: DocumentReferences | null;
@@ -1159,6 +1173,11 @@ export const PreviewReferencesContext = createContext<{
   scope: string | null;
   /** DG-208: what the reading view draws over its text (`ReadingOverlayContext`). */
   reading?: ((text: string, paged?: boolean) => ReactNode) | null;
+  /**
+   * Whether the references read has answered (`useDocumentReferencesState`): a `null` answer
+   * then is a failure, not a read still on its way. Absent: not known, as while loading.
+   */
+  settled?: boolean;
 }>({ references: null, header: null, scope: null });
 
 /**
@@ -1178,7 +1197,9 @@ export function LivePreview({
   drawn?: string;
 } = {}) {
   const text = useMarkdownText();
-  const { references, header, scope } = useContext(PreviewReferencesContext);
+  const { references, header, scope, settled } = useContext(
+    PreviewReferencesContext,
+  );
   const web = useContext(WebPresentationContext);
   const reading = useContext(ReadingOverlayContext);
   const margin = useContext(CommentMarginContext);
@@ -1219,7 +1240,11 @@ export function LivePreview({
   // rows, route cards, shared tables, M2), run just before the layout.
   // DG-378 (RS-33 contract 4 §5): the end matter's facts and the section links, from the page's
   // document, its references and its folder's listing.
-  const endMatter = useWebEndMatter(web ? paged?.path : null, references);
+  const endMatter = useWebEndMatter(
+    web ? paged?.path : null,
+    references,
+    settled === true,
+  );
   const included = useIncludedTexts(web ? shown : null, references);
   const archetype = useMemo(
     () => (web ? documentArchetype(shown, included).archetype : null),
@@ -2167,7 +2192,10 @@ export function MarkdownDocumentWorkspace({
 }) {
   const phone = useIsMobile();
   const [view, setView] = useState<PublicationView>("live");
-  const references = useDocumentReferences(referencesSource, view);
+  const { references, settled: referencesSettled } = useDocumentReferencesState(
+    referencesSource,
+    view,
+  );
   // DG-141 step 7: the bar's Export menu exports exactly what this shows.
   const publicationId =
     referencesSource && "publicationId" in referencesSource
@@ -2207,8 +2235,10 @@ export function MarkdownDocumentWorkspace({
           />
         ) : null,
       reading: readingOverlay ?? null,
+      // DG-378 review: a failed references read lets the parts that wait for it stop waiting.
+      settled: referencesSettled,
     }),
-    [references, referencesSource, view, readingOverlay],
+    [references, referencesSource, view, readingOverlay, referencesSettled],
   );
   // DG-163: the paged view draws the document as the export names it.
   const shownDocument = useShownManagedDocument(path);
@@ -2217,6 +2247,38 @@ export function MarkdownDocumentWorkspace({
   const subject = useManagedSession()?.subject;
   const mode = useMode((s) => s.modes[path] ?? "view");
   const editing = mode === "edit" && !presentation && !canvasOnly;
+  // DG-379 (RS-33 contract 3 §4): what changed since this reader's previous view of the version
+  // shown, asked as the page loaded it (the publication a reader reads, or the head revision),
+  // and only where the Web reader of a document draws it (`sinceVisitShown`).
+  const previewView = usePreviewPreferences().view;
+  const holdsParts = useHoldsParts();
+  const sinceKind = shownDocument?.document.kind;
+  const sinceShown = useMemo(
+    () =>
+      sinceVisitShown({
+        view: previewView,
+        kind: sinceKind,
+        parts: holdsParts,
+        editing: editing || canvasOnly,
+        publicationId,
+        revisionId,
+      }),
+    [
+      previewView,
+      sinceKind,
+      holdsParts,
+      editing,
+      canvasOnly,
+      publicationId,
+      revisionId,
+    ],
+  );
+  const sinceVisit = useChangedSinceVisit(
+    shownDocument?.document.id,
+    sinceShown,
+    readChangedSinceVisit,
+    (section) => toHash({ kind: "doc", path, section }),
+  );
   // DG-271: presenting runs outside the shell and its keymap; Escape still closes an open
   // layer (the comments reader) and nothing else.
   useEffect(() => {
@@ -2392,117 +2454,119 @@ export function MarkdownDocumentWorkspace({
           <TemplatePreviewContext.Provider value={template}>
             <PagedInputContext.Provider value={pagedInput}>
               <PreviewReferencesContext.Provider value={preview}>
-                <BundlePlaceContext.Provider value={bundle}>
-                  <div
-                    ref={rowRef}
-                    role="region"
-                    aria-label={MARKDOWN_WORKSPACE_LABELS.region}
-                    data-slot="markdown-document-workspace"
-                    data-compare={
-                      layout === "split" && editing && !phone
-                        ? row.docked
-                          ? "docked"
-                          : "alternate"
-                        : undefined
-                    }
-                    data-mode={editing ? "edit" : "view"}
-                    className={cn(
-                      "relative flex min-h-0 min-w-0 flex-1",
-                      (presentation || canvasOnly) && "h-svh",
-                    )}
-                    aria-busy={busy}
-                    data-document-loading={loading || undefined}
-                  >
+                <SinceVisitContext.Provider value={sinceVisit}>
+                  <BundlePlaceContext.Provider value={bundle}>
                     <div
+                      ref={rowRef}
+                      role="region"
+                      aria-label={MARKDOWN_WORKSPACE_LABELS.region}
+                      data-slot="markdown-document-workspace"
+                      data-compare={
+                        layout === "split" && editing && !phone
+                          ? row.docked
+                            ? "docked"
+                            : "alternate"
+                          : undefined
+                      }
+                      data-mode={editing ? "edit" : "view"}
                       className={cn(
-                        "flex min-h-0 min-w-0 flex-1 transition-none",
-                        loading && "opacity-0",
+                        "relative flex min-h-0 min-w-0 flex-1",
+                        (presentation || canvasOnly) && "h-svh",
                       )}
-                      inert={loading || undefined}
-                      aria-hidden={loading || undefined}
+                      aria-busy={busy}
+                      data-document-loading={loading || undefined}
                     >
-                      {profile && shownProfile ? (
-                        <ProfileContent
-                          profile={profile}
-                          area={shownProfile}
-                          path={path}
-                          editable={editable}
-                          source={source}
-                        />
-                      ) : presentation || canvasOnly ? (
-                        <main
-                          aria-label={MARKDOWN_WORKSPACE_LABELS.preview}
-                          className="relative h-full w-full"
-                        >
-                          <DocumentPreview
-                            list={false}
-                            comments={presentation}
+                      <div
+                        className={cn(
+                          "flex min-h-0 min-w-0 flex-1 transition-none",
+                          loading && "opacity-0",
+                        )}
+                        inert={loading || undefined}
+                        aria-hidden={loading || undefined}
+                      >
+                        {profile && shownProfile ? (
+                          <ProfileContent
+                            profile={profile}
+                            area={shownProfile}
+                            path={path}
+                            editable={editable}
+                            source={source}
                           />
-                          {/* DG-271: a presented document's threads open read-only, as a
+                        ) : presentation || canvasOnly ? (
+                          <main
+                            aria-label={MARKDOWN_WORKSPACE_LABELS.preview}
+                            className="relative h-full w-full"
+                          >
+                            <DocumentPreview
+                              list={false}
+                              comments={presentation}
+                            />
+                            {/* DG-271: a presented document's threads open read-only, as a
                               presented diagram's (DG-218); the canvas-only preview draws none. */}
-                          {presentation && readingOverlay ? (
-                            <CommentsReader />
-                          ) : null}
-                        </main>
-                      ) : (
-                        <EditorHeaderWhenVisual
-                          visual={editing && shownLayout !== "result"}
-                          lead={
-                            sourceShown ? (
-                              <SectionBreadcrumb
+                            {presentation && readingOverlay ? (
+                              <CommentsReader />
+                            ) : null}
+                          </main>
+                        ) : (
+                          <EditorHeaderWhenVisual
+                            visual={editing && shownLayout !== "result"}
+                            lead={
+                              sourceShown ? (
+                                <SectionBreadcrumb
+                                  path={path}
+                                  name={
+                                    shownDocument?.document.title ||
+                                    MARKDOWN_WORKSPACE_LABELS.region
+                                  }
+                                />
+                              ) : null
+                            }
+                          >
+                            {story ? (
+                              <StoryArea
                                 path={path}
-                                name={
-                                  shownDocument?.document.title ||
-                                  MARKDOWN_WORKSPACE_LABELS.region
-                                }
+                                editing={editing}
+                                editable={editable}
+                                phone={phone}
+                                source={source}
+                                layout={shownLayout}
+                                saved={storySaved}
                               />
-                            ) : null
-                          }
-                        >
-                          {story ? (
-                            <StoryArea
-                              path={path}
-                              editing={editing}
-                              editable={editable}
-                              phone={phone}
-                              source={source}
-                              layout={shownLayout}
-                              saved={storySaved}
-                            />
-                          ) : (
-                            <SplitArea
-                              editing={editing}
-                              source={source}
-                              layout={shownLayout}
-                            />
-                          )}
-                        </EditorHeaderWhenVisual>
-                      )}
+                            ) : (
+                              <SplitArea
+                                editing={editing}
+                                source={source}
+                                layout={shownLayout}
+                              />
+                            )}
+                          </EditorHeaderWhenVisual>
+                        )}
+                      </div>
+                      {/* The Properties window when no editor pane is open to own it (see the panes). */}
+                      {picture === null &&
+                      profile === null &&
+                      !presentation &&
+                      !canvasOnly &&
+                      !(editing && shownLayout !== "result") ? (
+                        <WorkspaceProperties
+                          readOnly={!editable}
+                          editing={editing}
+                        />
+                      ) : null}
+                      {editing ? (
+                        <PublishedProblems
+                          path={path}
+                          savedIssues={saved}
+                          descriptor={picture !== null || profile !== null}
+                          sourceOnly={picture !== null}
+                          story={story}
+                        />
+                      ) : null}
+                      {overlay}
+                      <FloatingComposer />
                     </div>
-                    {/* The Properties window when no editor pane is open to own it (see the panes). */}
-                    {picture === null &&
-                    profile === null &&
-                    !presentation &&
-                    !canvasOnly &&
-                    !(editing && shownLayout !== "result") ? (
-                      <WorkspaceProperties
-                        readOnly={!editable}
-                        editing={editing}
-                      />
-                    ) : null}
-                    {editing ? (
-                      <PublishedProblems
-                        path={path}
-                        savedIssues={saved}
-                        descriptor={picture !== null || profile !== null}
-                        sourceOnly={picture !== null}
-                        story={story}
-                      />
-                    ) : null}
-                    {overlay}
-                    <FloatingComposer />
-                  </div>
-                </BundlePlaceContext.Provider>
+                  </BundlePlaceContext.Provider>
+                </SinceVisitContext.Provider>
               </PreviewReferencesContext.Provider>
             </PagedInputContext.Provider>
           </TemplatePreviewContext.Provider>

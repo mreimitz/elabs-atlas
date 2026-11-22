@@ -78,6 +78,7 @@ import {
   type Stop,
 } from "./web-outline";
 import { OutlineRail } from "./web-outline-rail";
+import { ChangedDot, changedChapters, useSinceVisit } from "./since-visit";
 import type { Archetype } from "./archetype";
 
 /** The menu's strings, in one place (`conventions/i18n-strings`). */
@@ -93,6 +94,9 @@ const HEADINGS = "h1, h2, h3, h4, h5, h6";
 
 /** Below this width (the Web grid's phone container, `web-grid.css`) the sheet's rows are touch rows. */
 const COMPACT_WIDTH = 640;
+
+/** DG-379: no chapter changed since the reader's previous view. */
+const NO_DOTS: ReadonlySet<number> = new Set();
 
 /** The included documents' texts the menu reads, by part (null: the part holds no text). */
 function useIncludeTexts(
@@ -502,7 +506,19 @@ function ReaderNavigation({
   const figures = useFigures(anchor);
   const ownWords = useMemo(() => bodyWords(text), [text]);
   const words = ownWords + useIncludedWords(text, references);
-  const outline = useMemo(() => outlineOf(menu), [menu]);
+  // DG-379: one dot per chapter that holds a change since the reader's previous view.
+  const since = useSinceVisit();
+  const dots = useMemo(
+    () => changedChapters(menu, text, since?.changed ?? []),
+    [menu, text, since],
+  );
+  const outline = useMemo(
+    () =>
+      outlineOf(menu).map((chapter) =>
+        dots.has(chapter.group) ? { ...chapter, changed: true } : chapter,
+      ),
+    [menu, dots],
+  );
   const state = outlineState(position.stops, position.current);
   const foot = railFoot(words, position.progress);
   const latest = useRef(position);
@@ -559,6 +575,7 @@ function ReaderNavigation({
         state={state}
         percent={foot.percent}
         progress={position.progress}
+        dots={dots}
         onGo={position.go}
         onEdit={onEdit}
         picking={position.picking}
@@ -579,6 +596,7 @@ function ContentsBar({
   state,
   percent,
   progress,
+  dots = NO_DOTS,
   onGo,
   onEdit,
   picking,
@@ -588,6 +606,8 @@ function ContentsBar({
   state: ReturnType<typeof outlineState>;
   percent: number;
   progress: number;
+  /** DG-379: the chapters (`menu.groups` indices) that changed since the previous view. */
+  dots?: ReadonlySet<number>;
   onGo: (index: number) => void;
   onEdit: ((group: number) => void) | null;
   picking: () => boolean;
@@ -656,6 +676,7 @@ function ContentsBar({
               onSelect={() => onGo(stopIndex(index))}
             >
               {group.title}
+              {dots.has(index) ? <ChangedDot /> : null}
             </DropdownMenuItem>,
             ...group.sections.map((section, at) => {
               const stop = stopIndex(index, at);

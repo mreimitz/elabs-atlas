@@ -1772,6 +1772,49 @@ export function parseAssetViews(
   return out;
 }
 
+/**
+ * DG-379 `DocumentChangedSinceVisit` (`GET /api/v1/documents/{id}/changed-since-visit`): the
+ * caller's own previous view of the document and the heading ids of the shown revision whose
+ * sections changed since, in document order. `previous` null and `changed` empty: nothing is
+ * shown.
+ */
+export interface DocumentChangedSinceVisit {
+  documentId: string;
+  revisionId: string;
+  previous: { revisionId: string; endedAt: string } | null;
+  changed: string[];
+}
+
+const HEADING_ID = /^[a-z][a-z0-9-]{0,63}$/;
+
+export function parseDocumentChangedSinceVisit(
+  value: unknown,
+  where = "DocumentChangedSinceVisit",
+): DocumentChangedSinceVisit {
+  const v = shape(value, where, [
+    "documentId",
+    "revisionId",
+    "previous",
+    "changed",
+  ]);
+  const changed = array(v.changed, `${where}.changed`, 10000, (item, at) =>
+    string(item, at, { max: 64, pattern: HEADING_ID }),
+  );
+  if (new Set(changed).size !== changed.length) fail(`${where}.changed`);
+  return {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    revisionId: shortUuid(v.revisionId, `${where}.revisionId`),
+    previous: nullable(v.previous, `${where}.previous`, (item, at) => {
+      const row = shape(item, at, ["revisionId", "endedAt"]);
+      return {
+        revisionId: shortUuid(row.revisionId, `${at}.revisionId`),
+        endedAt: shortDateTime(row.endedAt, `${at}.endedAt`),
+      };
+    }),
+    changed,
+  };
+}
+
 export function parseReviewProposal(
   value: unknown,
   where = "ReviewProposal",

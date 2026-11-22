@@ -11,6 +11,8 @@ import { assetKind } from "./asset-kinds.mjs";
 import { ROLE_MAP_FOLDERS } from "./role-map-cache.mjs";
 // The six read counters of one facts load.
 import { READ_BUDGET_COUNTERS } from "./repositories/read-models.mjs";
+// DG-379: the sections that differ between two revisions of a document.
+import { changedSections } from "./document-section-changes.mjs";
 
 /**
  * DG-205: asset views. One `public.asset_views` row per real opening of an
@@ -111,6 +113,70 @@ export function requireUserSource(source = "viewer") {
 }
 
 const iso = (value) => (value === null ? null : new Date(value).toISOString());
+
+/**
+ * DG-379 (RS-33 contract 3 section 4): "changed since your last visit".
+ *
+ * - The view shown is the revision the request names (`publicationId` or
+ *   `revisionId`, at most one; neither: the head when the caller may author
+ *   it, else the current publication), authorized exactly as a visit of it.
+ * - The current view began at the `started_at` of the caller's own open
+ *   view of the document: their latest `user` channel row, not an embed,
+ *   last seen at most 30 minutes ago (the row a visit now would extend);
+ *   with none, now.
+ * - The previous view is the caller's latest `user` channel row of the
+ *   document, not an embed, that ended (`last_seen_at`) more than 30 minutes
+ *   before the current one began. Only the caller's own rows are read.
+ * - Nothing is shown (`previous: null`, `changed: []`) for an asset that is
+ *   not a Markdown document, when there is no previous view, when it showed
+ *   the same revision, when it was the owner's own draft view (`own`, so an
+ *   owner who edited their draft since is not told about their own edits),
+ *   when the view shown is the owner's own draft, and when no section's text
+ *   differs. Otherwise `previous` is that view's revision and end time and
+ *   `changed` the heading ids of the shown revision whose sections differ,
+ *   in document order (document-section-changes.mjs).
+ */
+export function previousViewCutoff(currentStartedAt, now) {
+  const start =
+    currentStartedAt === null || currentStartedAt === undefined
+      ? now
+      : Math.min(new Date(currentStartedAt).getTime(), now);
+  return new Date(start - DEDUP_MS);
+}
+
+export function sinceVisitAnswer({
+  documentId,
+  revisionId,
+  ownShown = false,
+  previous = null,
+  before,
+  after,
+}) {
+  const nothing = { documentId, revisionId, previous: null, changed: [] };
+  if (
+    ownShown ||
+    previous === null ||
+    previous.own ||
+    previous.revisionId === null ||
+    previous.revisionId === revisionId ||
+    typeof before !== "string" ||
+    typeof after !== "string"
+  )
+    return nothing;
+  const changed = changedSections(before, after);
+  if (changed.length === 0) return nothing;
+  return {
+    documentId,
+    revisionId,
+    previous: {
+      revisionId: previous.revisionId,
+      endedAt: new Date(previous.endedAt).toISOString(),
+    },
+    changed,
+  };
+}
+
+const utf8 = new TextDecoder("utf-8");
 const plain = (row) => ({
   total: Number(row?.total ?? 0),
   uniqueViewers: Number(row?.viewers ?? 0),
@@ -448,6 +514,35 @@ export function createViewServices(config) {
   }
   const sinceOf = (state, days) => new Date(state.now - days * 86400000);
 
+  /**
+   * DG-379: the revision this caller is shown, authorized as a visit of it
+   * (`openedWithoutParts`, any kind): `{ revisionId, publication }` or null.
+   */
+  async function shownRevision(tx, found, documentId, shown) {
+    const publicationId =
+      shown.publicationId ??
+      (shown.revisionId === undefined && !found.head
+        ? found.d.publicationId
+        : undefined);
+    if (publicationId) {
+      if (publicationId !== found.d.publicationId && !found.head) return null;
+      const { rows } = await tx.query(
+        `SELECT revision_id FROM public.publications WHERE id=$1 AND document_id=$2`,
+        [publicationId, documentId],
+      );
+      return rows.length === 1
+        ? { revisionId: rows[0].revision_id, publication: true }
+        : null;
+    }
+    if (!found.head) return null;
+    const revisionId = shown.revisionId ?? found.d.headRevisionId;
+    const { rows } = await tx.query(
+      `SELECT id FROM public.revisions WHERE id=$1 AND document_id=$2`,
+      [revisionId, documentId],
+    );
+    return rows.length === 1 ? { revisionId, publication: false } : null;
+  }
+
   return Object.freeze({
     record,
     /** Whether `record` may be called for this reader (the same rule as reading). */
@@ -578,6 +673,94 @@ export function createViewServices(config) {
           }));
         }
         return validateManagedModel("AssetViews", body);
+      });
+    },
+
+    /**
+     * DG-379: GET /api/v1/documents/{documentId}/changed-since-visit and MCP
+     * document_changed_since_visit. The caller's own previous view and the
+     * heading ids that changed since (`sinceVisitAnswer`); an unknown or
+     * unreadable document, or a shown revision the caller may not visit, is
+     * the same not-found as the document read. Never another reader's views.
+     */
+    async changedSinceVisit({ actor, documentId, publicationId, revisionId }) {
+      requireUuid(documentId);
+      if (publicationId !== undefined && revisionId !== undefined)
+        throw invalid();
+      if (publicationId !== undefined) requireUuid(publicationId);
+      if (revisionId !== undefined) requireUuid(revisionId);
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const found = await readable(tx, actor, state, documentId);
+        if (!found) throw new StoreError("not-found");
+        const shown = await shownRevision(tx, found, documentId, {
+          publicationId,
+          revisionId,
+        });
+        if (!shown) throw new StoreError("not-found");
+        const answer = (facts) =>
+          validateManagedModel(
+            "DocumentChangedSinceVisit",
+            sinceVisitAnswer({
+              documentId,
+              revisionId: shown.revisionId,
+              ...facts,
+            }),
+          );
+        const ownShown = !shown.publication && found.d.ownerId === actor.id;
+        if (ownShown) return answer({ ownShown });
+        if (assetKind(found.d.kind)?.format !== "markdown") return answer({});
+        const now = new Date(state.now);
+        // The caller's open view: the row a visit now would extend.
+        const { rows: open } = await tx.query(
+          `SELECT started_at FROM public.asset_views
+            WHERE viewer_id=$1 AND document_id=$2 AND channel='user'
+              AND source NOT LIKE 'embed:%'
+              AND last_seen_at >= $3::timestamptz - make_interval(secs => $4)
+              AND last_seen_at <= $3::timestamptz
+            ORDER BY last_seen_at DESC LIMIT 1`,
+          [actor.id, documentId, now, DEDUP_MS / 1000],
+        );
+        const cutoff = previousViewCutoff(
+          open[0]?.started_at ?? null,
+          state.now,
+        );
+        const { rows: before } = await tx.query(
+          `SELECT revision_id, last_seen_at, own FROM public.asset_views
+            WHERE viewer_id=$1 AND document_id=$2 AND channel='user'
+              AND source NOT LIKE 'embed:%'
+              AND last_seen_at < $3::timestamptz
+            ORDER BY last_seen_at DESC LIMIT 1`,
+          [actor.id, documentId, cutoff],
+        );
+        const previous = before[0]
+          ? {
+              revisionId: before[0].revision_id,
+              endedAt: before[0].last_seen_at,
+              own: before[0].own,
+            }
+          : null;
+        if (
+          !previous ||
+          previous.own ||
+          previous.revisionId === null ||
+          previous.revisionId === shown.revisionId
+        )
+          return answer({ previous });
+        const { rows: texts } = await tx.query(
+          `SELECT id, source_bytes FROM public.revisions
+            WHERE document_id=$1 AND id = ANY($2::uuid[])`,
+          [documentId, [previous.revisionId, shown.revisionId]],
+        );
+        const textOf = (id) => {
+          const row = texts.find((r) => r.id === id);
+          return row ? utf8.decode(row.source_bytes) : undefined;
+        };
+        return answer({
+          previous,
+          before: textOf(previous.revisionId),
+          after: textOf(shown.revisionId),
+        });
       });
     },
 

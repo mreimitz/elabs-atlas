@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -18744,6 +18744,103 @@
           }
         },
         "description": "DG-205: how often the asset was opened in the window (default 30d, 1 to 365 days), split by channel (user or mcp), source and publication. Authorized as reading the document (its head or its current publication); an unknown, trashed or unreadable document is the same 404. The owner's own views of their draft are stored but never counted. readers (name, last viewed, count) is returned only to the document's owner, a folder owner of its folder and an administrator in the Public area; for anyone else the key is absent. Reads only: no CSRF, If-Match or audit."
+      }
+    },
+    "/api/v1/documents/{documentId}/changed-since-visit": {
+      "get": {
+        "operationId": "getDocumentChangedSinceVisit",
+        "summary": "getDocumentChangedSinceVisit",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-379",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "publicationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            },
+            "description": "The publication shown. At most one of publicationId and revisionId; neither: the head for a caller who may author it, else the current publication."
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            },
+            "description": "The revision shown (a caller who may author the document)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentChangedSinceVisit"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-379 (RS-33 contract 3 section 4): which sections of a Markdown document changed since the caller last read it. The shown view is the named publication or revision, authorized exactly as a visit of it (the current publication for a reader; any publication or revision of the document for a caller who may author it); an unknown, trashed or unreadable document and a shown revision the caller may not open are the same 404 as the document read; both publicationId and revisionId are 400. The caller's current view began when their open user-channel view of the document (not an embed, last seen at most 30 minutes ago) began, or now when there is none; their previous view is their latest user-channel view of it, not an embed, that ended more than 30 minutes before that. Nothing is shown (previous null, changed empty) for another kind, without a previous view, when it showed the same revision, when it or the view shown is the owner's own draft view, and when no section's text differs. Otherwise previous is that view's revision and end time and changed the heading ids ({#id}) of the shown revision whose sections differ, in document order: a section is a heading with an id up to the next heading of any level or, in a research document, the next part boundary; a heading added since counts, a removed one is left out. Only the caller's own views are read; never another reader's, never counts. previous.revisionId is reported from the caller's own past view even when they may no longer open that revision; the answer holds only heading ids of the shown revision, never text of either. Reads only: no CSRF, If-Match, view or audit."
       }
     },
     "/api/v1/stats/views": {
@@ -39439,6 +39536,58 @@
         "required": ["window", "items"],
         "additionalProperties": false
       },
+      "DocumentChangedSinceVisit": {
+        "type": "object",
+        "description": "DG-379: the caller's previous view and the heading ids changed since. previous is null and changed empty when nothing is shown. previous.revisionId is the revision of the caller's own past view, reported even when they may no longer open it; changed holds only heading ids of the shown revision.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The revision shown."
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "revisionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  "endedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": ["revisionId", "endedAt"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "changed": {
+            "type": "array",
+            "maxItems": 10000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        },
+        "required": ["documentId", "revisionId", "previous", "changed"],
+        "additionalProperties": false
+      },
       "DocumentVisit": {
         "type": "object",
         "properties": {
@@ -42427,7 +42576,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.9.0"
+      "version": "3.10.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -43209,6 +43358,13 @@
         "operations": ["getDocumentViews"],
         "actions": ["mcp.connect", "document.read"],
         "authorization": "DG-205. The same service and rules as getDocumentViews: the asset must be readable as the key's person (otherwise not-found), the owner's own draft views are never counted, and the readers list is returned only to an owner, co-owner or administrator."
+      },
+      {
+        "name": "document_changed_since_visit",
+        "group": "documents",
+        "operations": ["getDocumentChangedSinceVisit"],
+        "actions": ["mcp.connect", "document.read"],
+        "authorization": "DG-379. The same service and rules as getDocumentChangedSinceVisit: the document must be readable as the key's person and the named publication or revision one that person may open (otherwise not-found; both named is invalid-request). Reads only that person's own user-channel views, never another reader's; not a read of the document, so it records no view."
       },
       {
         "name": "tags_get",

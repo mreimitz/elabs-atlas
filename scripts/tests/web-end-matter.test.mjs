@@ -34,7 +34,7 @@ const ui = (
               `export { bodyExtensionsOf } from "${root}src/managed/use-document-references.ts";\n` +
               `export { webLayoutExtension, includedWebLayoutExtension } from "${root}src/managed/document-web/web-layout-extension.tsx";\n` +
               `export { WebEndMatterContext, WEB_END_LABELS } from "${root}src/managed/document-web/web-end-matter-view.tsx";\n` +
-              `export { endAssets, endNeighbours, endNeighbourFacts } from "${root}src/managed/document-web/web-end-data.ts";\n` +
+              `export { endAssets, endAssetsFacts, endNeighbours, endNeighbourFacts } from "${root}src/managed/document-web/web-end-data.ts";\n` +
               `export { toHash, setManagedRoutes } from "${root}src/routes/use-hash.ts";\n` +
               `export { managedPath } from "${root}src/state/managed-path.ts";`
             : null,
@@ -447,6 +447,27 @@ test("the assets are one row per resolved document, in text order, with title, k
   assert.equal(ui.endAssets(null), null);
 });
 
+// DG-378 review: the assets part holds its place while the references read is on its way, and
+// lets go of it once the read answered, with embeds or not, or failed.
+test("the assets hold their place only while the references read is on its way", () => {
+  assert.equal(ui.endAssetsFacts(null, false), undefined, "loading");
+  assert.equal(ui.endAssetsFacts(null, true), null, "the read failed");
+  assert.deepEqual(ui.endAssetsFacts({ embeds: [] }, true), []);
+  const embeds = [
+    {
+      status: "published",
+      target: {
+        documentId: "a",
+        kind: "diagram",
+        title: "A",
+        revisionId: "r",
+        publicationId: null,
+      },
+    },
+  ];
+  assert.deepEqual(ui.endAssetsFacts({ embeds }, true), ui.endAssets(embeds));
+});
+
 test("previous and next are the folder's Markdown documents around this one, in the folder's order", () => {
   const doc = (id, title, kind = "doc") => ({ id, title, kind });
   const docs = [
@@ -495,6 +516,11 @@ test("previous and next stay not known until both the folder's listing and the f
   );
   assert.equal(
     ui.endNeighbourFacts("1", "f", { status: "error", items: [] }, folder),
+    null,
+  );
+  // DG-378 review: a listing that failed before the folder came never comes; nothing to hold.
+  assert.equal(
+    ui.endNeighbourFacts("1", "f", { status: "error", items: [] }, undefined),
     null,
   );
   assert.deepEqual(ui.endNeighbourFacts("1", "f", listing, folder), {

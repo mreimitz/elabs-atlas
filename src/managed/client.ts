@@ -55,6 +55,7 @@ import {
   parsePublicArea,
   parseProposal,
   parseAssetViews,
+  parseDocumentChangedSinceVisit,
   parsePublication,
   parsePublicationPage,
   parseUsedInPage,
@@ -89,6 +90,7 @@ import {
   type Proposal,
   type ProposalStatus,
   type AssetViews,
+  type DocumentChangedSinceVisit,
   type Publication,
   type UsedInEntry,
   type InboxEntry,
@@ -1368,6 +1370,16 @@ export interface ManagedClient {
     documentId: string,
     options?: { window?: string; signal?: AbortSignal },
   ): Promise<AssetViews>;
+  /**
+   * DG-379: `GET /api/v1/documents/{id}/changed-since-visit` (`getDocumentChangedSinceVisit`,
+   * `document.read`): the caller's own previous view and the heading ids changed since, for the
+   * version shown (the publication a reader reads, or the revision of the head).
+   */
+  getDocumentChangedSinceVisit(
+    documentId: string,
+    shown: { publicationId: string } | { revisionId: string },
+    signal?: AbortSignal,
+  ): Promise<DocumentChangedSinceVisit>;
   /** DG-145: the image objects `GET /publications/{id}/snapshot` links, with their publication addresses. */
   publicationImages(
     publicationId: string,
@@ -3052,6 +3064,16 @@ export function createManagedClient(
         })}`,
         parseAssetViews,
         options.signal,
+      ),
+    getDocumentChangedSinceVisit: async (documentId, shown, signal) =>
+      get(
+        `${V1}/documents/${id(documentId)}/changed-since-visit${query(
+          "publicationId" in shown
+            ? { publicationId: shown.publicationId }
+            : { revisionId: shown.revisionId },
+        )}`,
+        parseDocumentChangedSinceVisit,
+        signal,
       ),
     publicationImages: async (publicationId, signal) =>
       get(

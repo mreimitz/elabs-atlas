@@ -11,6 +11,8 @@
  * one brings it into view. Up and Down (Home, End) move between entries, Enter goes; one entry
  * is in the Tab order (the last focused, else the one being read). A chapter's own menu keeps
  * "Edit this section" where the page offers it (DG-254). The document's title is not an entry.
+ * DG-379: a chapter that holds a change since the reader's previous view carries one dot after
+ * its title (`ChangedDot`, with its words for assistive technology); the others carry none.
  */
 import {
   useEffect,
@@ -37,6 +39,7 @@ import {
   type OutlineFigure,
   type OutlineState,
 } from "./web-outline";
+import { ChangedDot } from "./since-visit";
 
 /** The entries of `list` that keyboard moves between, in order. */
 const entriesOf = (list: Element) =>
@@ -137,6 +140,7 @@ export function OutlineRail({
     kind: "chapter" | "section",
     title: string,
     number?: string,
+    changed = false,
   ) => (
     <button
       type="button"
@@ -156,6 +160,7 @@ export function OutlineRail({
         </span>
       ) : null}
       <span data-part="title">{title}</span>
+      {changed ? <ChangedDot /> : null}
     </button>
   );
 
@@ -174,7 +179,13 @@ export function OutlineRail({
               data-open={open ? "" : undefined}
             >
               <div data-part="row">
-                {entry(chapter.stop, "chapter", chapter.title, chapter.number)}
+                {entry(
+                  chapter.stop,
+                  "chapter",
+                  chapter.title,
+                  chapter.number,
+                  chapter.changed,
+                )}
                 {/* DG-254: an included document's chapter is that document's to edit; one named by its host heading (M1) edits the host's section. */}
                 {onEdit && (chapter.include === undefined || chapter.host) ? (
                   <DropdownMenu modal={false}>

@@ -13,6 +13,10 @@ import { uuid } from "./schemas.mjs";
  *   person can read the asset and records nothing otherwise.
  * - `assetStatsTools` offers `asset_stats`, the same numbers as
  *   GET /api/v1/documents/{documentId}/views, with the same rule for names.
+ * - DG-379: `changedSinceVisitTools` offers `document_changed_since_visit`,
+ *   the same answer as GET /api/v1/documents/{documentId}/changed-since-visit
+ *   for the key's person. It reads that person's own browser views only, and
+ *   is not a read of the document: it records no view.
  */
 
 const id = (value) => (typeof value === "string" ? value : undefined);
@@ -67,6 +71,38 @@ export function assetStatsTools({ tool, views }) {
           actor,
           documentId: args.assetId,
           ...(args.window === undefined ? {} : { window: args.window }),
+        }),
+    }),
+  ];
+}
+
+export function changedSinceVisitTools({ tool, views }) {
+  return [
+    tool({
+      name: "document_changed_since_visit",
+      title: "Changed since my last visit",
+      description:
+        "Which sections of a Markdown document changed since you last read it in Atlas: {documentId, revisionId, previous: {revisionId, endedAt} | null, changed: [headingId]}. revisionId is the version compared: the publicationId or revisionId you name (at most one), else the head when you may author the document, else its current publication. previous is your latest browser view of the document that ended more than 30 minutes before your current one began; changed lists the heading ids ({#id}) of the compared version whose section (the heading up to the next heading) differs from what you read then, in document order, a new heading included. previous is null and changed empty when there is nothing to show: another kind, no earlier view, the same version, your own draft views as the owner, or no section changed. Only your own views are read, never another reader's; this records no view. A document you cannot read is not-found. Same answer as GET /api/v1/documents/{documentId}/changed-since-visit.",
+      properties: {
+        documentId: uuid("The document ID."),
+        publicationId: uuid(
+          "The publication you are reading (omit revisionId).",
+        ),
+        revisionId: uuid(
+          "The revision you are reading, when you may author the document (omit publicationId).",
+        ),
+      },
+      required: ["documentId"],
+      run: ({ actor, args }) =>
+        views.changedSinceVisit({
+          actor,
+          documentId: args.documentId,
+          ...(args.publicationId === undefined
+            ? {}
+            : { publicationId: args.publicationId }),
+          ...(args.revisionId === undefined
+            ? {}
+            : { revisionId: args.revisionId }),
         }),
     }),
   ];

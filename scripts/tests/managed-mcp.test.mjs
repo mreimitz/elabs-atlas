@@ -465,6 +465,16 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         bySource: [],
         byPublication: [],
       })),
+      // DG-379: document_changed_since_visit.
+      changedSinceVisit: method(
+        "changedSinceVisit",
+        ({ documentId, revisionId }) => ({
+          documentId,
+          revisionId: revisionId ?? ID(3),
+          previous: null,
+          changed: [],
+        }),
+      ),
     },
     reads: {
       ...paged,
@@ -1045,6 +1055,7 @@ const VALID = {
   folder_get: { folderId: ID(1) },
   document_list: { view: "mine" },
   asset_stats: { assetId: ID(2) },
+  document_changed_since_visit: { documentId: ID(2), publicationId: ID(4) },
   tags_get: { kind: "document", id: ID(2) },
   tags_set: { kind: "folder", id: ID(1), add: ["ai"] },
   tags_suggest: {},
@@ -1448,7 +1459,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.9.0",
+    version: "3.10.0",
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1541,7 +1552,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.9.0",
+    version: "3.10.0",
   },
 };
 

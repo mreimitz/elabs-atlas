@@ -113,6 +113,17 @@ Include headings in the Web view:
   section is exactly one directory block is not drawn. It keeps its `{#id}`, so links still land,
   and it leaves the section menu.
 
+## What changed since the person last read it
+
+`document_changed_since_visit {documentId, publicationId?, revisionId?}` (tool contract 3.10.0,
+`documents` group) answers which sections of a Markdown document changed since the key's person
+last read it in the browser: `previous` (`{revisionId, endedAt}`, their latest browser view that
+ended more than 30 minutes before their current one) and `changed`, the heading ids (`{#id}`) of
+the compared version whose section differs, in document order. Use it to tell a returning reader
+what to re-read; link a section as `#<id>`. `previous: null` and `changed: []` mean nothing to
+show: no earlier view, the same version, the owner's own draft views, or no section changed. It
+reads only that person's own views and records no view.
+
 ## What the page view does for you
 
 - Bands stick to the page edges and colour the header or footer area they cover.

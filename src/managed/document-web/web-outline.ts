@@ -11,8 +11,8 @@
  * headings only (`readingStop`). The open chapter is the one that holds that stop; only its
  * sections are shown. Cases: `tests/fixtures/document-reader/outline/outline.expected.json`.
  *
- * Every chapter carries a `changed` state, the seam for "changed since your last visit" (DG-379);
- * the rail draws nothing for it yet.
+ * Every chapter carries a `changed` state, "changed since your last visit" (DG-379): the rail
+ * draws one dot on a chapter that holds a change (`since-visit.tsx`, `changedChapters`).
  */
 import { minutesLeft } from "./reading-time";
 import type { MenuGroup, MenuSection, WebMenu } from "./web-menu";

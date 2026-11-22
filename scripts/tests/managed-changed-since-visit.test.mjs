@@ -1,0 +1,318 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  changedSinceVisitTools,
+  viewedBy,
+} from "../../server/managed/mcp/stats-tools.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import {
+  DEDUP_MS,
+  READ_TOOLS,
+  createViewServices,
+  previousViewCutoff,
+  sinceVisitAnswer,
+} from "../../server/managed/view-services.mjs";
+import { viewRoutes } from "../../server/managed/routes/views.mjs";
+import managedContract from "../../server/managed/managed-contract.mjs";
+
+/**
+ * DG-379 (RS-33 contract 3 section 4) without a database: the rules that decide
+ * whether anything is shown, the route's and the tool's input, and that the
+ * tool records no view. The stored views, the 30-minute window, two readers
+ * and the permission run in scripts/integration/managed-changed-since-visit.test.mjs.
+ */
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const R1 = ID(101),
+  R2 = ID(102);
+const BEFORE = "# One {#one}\n\nA.\n\n## Two {#two}\n\nB.\n";
+const AFTER =
+  "# One {#one}\n\nA.\n\n## Two {#two}\n\nC.\n\n## Three {#three}\n";
+const NOW = Date.parse("2026-11-22T12:00:00.000Z");
+const ENDED = new Date(NOW - 2 * 86400000);
+const base = {
+  documentId: ID(1),
+  revisionId: R2,
+  previous: { revisionId: R1, endedAt: ENDED, own: false },
+  before: BEFORE,
+  after: AFTER,
+};
+const NOTHING = {
+  documentId: ID(1),
+  revisionId: R2,
+  previous: null,
+  changed: [],
+};
+
+test("the current view began at the open view's start, else now; the previous one ended 30 minutes before", () => {
+  assert.equal(DEDUP_MS, 30 * 60 * 1000);
+  assert.equal(
+    previousViewCutoff(null, NOW).toISOString(),
+    "2026-11-22T11:30:00.000Z",
+  );
+  assert.equal(
+    previousViewCutoff(new Date("2026-11-22T11:50:00.000Z"), NOW).toISOString(),
+    "2026-11-22T11:20:00.000Z",
+  );
+  // A start after the service clock never moves the cutoff past now - 30 min.
+  assert.equal(
+    previousViewCutoff(new Date("2026-11-22T13:00:00.000Z"), NOW).toISOString(),
+    "2026-11-22T11:30:00.000Z",
+  );
+});
+
+test("a previous view of another revision names the changed sections, in document order", () => {
+  assert.deepEqual(sinceVisitAnswer(base), {
+    documentId: ID(1),
+    revisionId: R2,
+    previous: { revisionId: R1, endedAt: ENDED.toISOString() },
+    changed: ["two", "three"],
+  });
+});
+
+test("nothing is shown without a previous view, for the same revision, or for the owner's own draft views", () => {
+  assert.deepEqual(sinceVisitAnswer({ ...base, previous: null }), NOTHING);
+  assert.deepEqual(
+    sinceVisitAnswer({
+      ...base,
+      previous: { ...base.previous, revisionId: R2 },
+    }),
+    NOTHING,
+  );
+  // The previous view was the owner's own draft view.
+  assert.deepEqual(
+    sinceVisitAnswer({ ...base, previous: { ...base.previous, own: true } }),
+    NOTHING,
+  );
+  // The view shown is the owner's own draft.
+  assert.deepEqual(sinceVisitAnswer({ ...base, ownShown: true }), NOTHING);
+  // A view row without a revision, and a text that could not be read.
+  assert.deepEqual(
+    sinceVisitAnswer({
+      ...base,
+      previous: { ...base.previous, revisionId: null },
+    }),
+    NOTHING,
+  );
+  assert.deepEqual(sinceVisitAnswer({ ...base, before: undefined }), NOTHING);
+  assert.deepEqual(sinceVisitAnswer({ ...base, after: undefined }), NOTHING);
+});
+
+test("another revision whose sections all read the same shows nothing", () => {
+  assert.deepEqual(
+    sinceVisitAnswer({
+      ...base,
+      after: `---\ntitle: New\n---\n${BEFORE}\n\n`,
+    }),
+    NOTHING,
+  );
+});
+
+test("every answer fits the contract's DocumentChangedSinceVisit", () => {
+  const model = managedContract.components.schemas.DocumentChangedSinceVisit;
+  assert.deepEqual(model.required, [
+    "documentId",
+    "revisionId",
+    "previous",
+    "changed",
+  ]);
+  assert.equal(model.additionalProperties, false);
+  const op =
+    managedContract.paths["/api/v1/documents/{documentId}/changed-since-visit"]
+      .get;
+  assert.equal(op.operationId, "getDocumentChangedSinceVisit");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-authorization-action"], "document.read");
+  assert.deepEqual(
+    op.parameters.map((p) => [p.name, p.in, p.required]),
+    [
+      ["documentId", "path", true],
+      ["publicationId", "query", false],
+      ["revisionId", "query", false],
+    ],
+  );
+  assert.equal(managedContract.info.version, "1.11.0");
+  const tool = managedContract["x-managed-mcp"].tools.find(
+    (entry) => entry.name === "document_changed_since_visit",
+  );
+  assert.deepEqual(tool.operations, ["getDocumentChangedSinceVisit"]);
+  assert.equal(tool.group, "documents");
+});
+
+test("the service refuses both a publication and a revision before reading anything", async () => {
+  const views = createViewServices({
+    context: {
+      store: {
+        read: () => assert.fail("no read for a refused input"),
+      },
+    },
+  });
+  for (const input of [
+    { documentId: ID(1), publicationId: ID(2), revisionId: ID(3) },
+    { documentId: "x" },
+    { documentId: ID(1), publicationId: "x" },
+    { documentId: ID(1), revisionId: "" },
+  ])
+    await assert.rejects(
+      views.changedSinceVisit({ actor: { id: ID(9) }, ...input }),
+      { code: "invalid-input" },
+      JSON.stringify(input),
+    );
+});
+
+function routeCall(url, service) {
+  const route = viewRoutes.find(
+    (r) => r.name === "documents-changed-since-visit",
+  );
+  assert.equal(route.method, "GET");
+  assert.equal(
+    route.path,
+    "/api/v1/documents/{documentId}/changed-since-visit",
+  );
+  const res = {
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    writeHead(status) {
+      this.status = status;
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+  const req = {
+    url,
+    method: "GET",
+    headers: { cookie: "__Host-atlas_session=s" },
+    headersDistinct: { cookie: ["__Host-atlas_session=s"] },
+  };
+  return route
+    .handler({
+      req,
+      res,
+      params: { documentId: ID(1) },
+      dependencies: {
+        identity: { authenticate: async () => ({ id: ID(9) }) },
+        viewStats: {
+          forDocument() {},
+          forDocuments() {},
+          changedSinceVisit: service,
+        },
+      },
+    })
+    .then(
+      () => ({ res }),
+      (error) => ({ res, error }),
+    );
+}
+
+test("the route passes the caller and at most one shown version; anything else is 400", async () => {
+  const seen = [];
+  const service = async (input) => {
+    seen.push(input);
+    return NOTHING;
+  };
+  const path = `/api/v1/documents/${ID(1)}/changed-since-visit`;
+  await routeCall(`${path}?publicationId=${ID(4)}`, service);
+  await routeCall(path, service);
+  assert.deepEqual(seen, [
+    {
+      actor: { id: ID(9) },
+      documentId: ID(1),
+      publicationId: ID(4),
+      revisionId: undefined,
+    },
+    {
+      actor: { id: ID(9) },
+      documentId: ID(1),
+      publicationId: undefined,
+      revisionId: undefined,
+    },
+  ]);
+  for (const query of [
+    `?publicationId=${ID(4)}&revisionId=${ID(5)}`,
+    "?revisionId=nope",
+    `?publicationId=${ID(4)}&publicationId=${ID(4)}`,
+    "?window=30d",
+  ]) {
+    const { error } = await routeCall(`${path}${query}`, service);
+    assert.equal(error?.status, 400, query);
+  }
+  assert.equal(seen.length, 2, "a refused query never reaches the service");
+});
+
+test("document_changed_since_visit takes a document and at most one version, and records no view", async () => {
+  const calls = [];
+  const [definition] = changedSinceVisitTools({
+    tool: (d) => d,
+    views: {
+      changedSinceVisit: async (input) => {
+        calls.push(input);
+        return NOTHING;
+      },
+    },
+  });
+  assert.equal(definition.name, "document_changed_since_visit");
+  assert.deepEqual(definition.required, ["documentId"]);
+  assert.deepEqual(Object.keys(definition.properties), [
+    "documentId",
+    "publicationId",
+    "revisionId",
+  ]);
+  await definition.run({
+    actor: { id: ID(9) },
+    args: { documentId: ID(1), revisionId: ID(5) },
+  });
+  assert.deepEqual(calls, [
+    { actor: { id: ID(9) }, documentId: ID(1), revisionId: ID(5) },
+  ]);
+  // Not a read of the document: the view hook never records it.
+  assert.equal(READ_TOOLS.includes("document_changed_since_visit"), false);
+  assert.equal(
+    viewedBy("document_changed_since_visit", { documentId: ID(1) }, NOTHING),
+    null,
+  );
+  // Offered with the view services, read-only.
+  const stub = {};
+  const tools = createManagedTools({
+    reads: stub,
+    writes: stub,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    proposals: stub,
+    moves: stub,
+    references: stub,
+    views: {
+      forDocument: async () => ({}),
+      changedSinceVisit: async () => ({}),
+    },
+  });
+  const offered = tools.find((t) => t.name === "document_changed_since_visit");
+  assert.ok(offered);
+  assert.equal(offered.annotations?.readOnlyHint ?? true, true);
+});
+
+test("the MCP docs and the skill reference document the tool at contract 3.10.0", () => {
+  const read = (path) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const mcp = read("docs/managed-mcp.md");
+  assert.ok(
+    mcp.includes(
+      "The hosted tool contract is now `3.10.0`; `3.10.0` (RS-33 document reader: DG-379) adds the read-only tool `document_changed_since_visit",
+    ),
+  );
+  assert.match(
+    mcp,
+    /^\| `document_changed_since_visit` +\| \*\*`documentId`\*\*/m,
+  );
+  assert.match(
+    read("mcp/skills/atlas/references/documents.md"),
+    /`document_changed_since_visit \{documentId, publicationId\?, revisionId\?\}` \(tool contract 3\.10\.0/,
+  );
+  assert.match(
+    read("docs/managed-platform-contract.md"),
+    /1\.11\.0 \(DG-379, RS-33 contract 3 section 4\) adds `getDocumentChangedSinceVisit`/,
+  );
+});

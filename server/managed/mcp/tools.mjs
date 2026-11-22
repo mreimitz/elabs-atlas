@@ -56,7 +56,7 @@ import {
 } from "./authoring-tools.mjs";
 import { componentTools } from "./component-tools.mjs";
 import { documentTools } from "./document-tools.mjs";
-import { assetStatsTools } from "./stats-tools.mjs";
+import { assetStatsTools, changedSinceVisitTools } from "./stats-tools.mjs";
 import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
 import { projectTools } from "./project-tools.mjs";
@@ -133,6 +133,8 @@ export const TOOL_COSTS = Object.freeze({
   publication_read: 2,
   // DG-205: one authorization and a few aggregate reads.
   asset_stats: 2,
+  // DG-379: one authorization, two view reads and two revisions compared.
+  document_changed_since_visit: 2,
   // DG-260: a project list reads up to 200 candidate projects; get resolves
   // the file's people and assets; create checks the file, then writes the
   // folder and the file; set reads, saves and reads again.
@@ -3377,8 +3379,12 @@ export function createManagedTools({
     tools.push(
       ...storyTools({ tool, reads, writes, stories, flow, personalRootId }),
     );
-  // DG-205: asset view counts.
-  if (views) tools.push(...assetStatsTools({ tool, views }));
+  // DG-205: asset view counts; DG-379: changed since the last visit.
+  if (views)
+    tools.push(
+      ...assetStatsTools({ tool, views }),
+      ...changedSinceVisitTools({ tool, views }),
+    );
   // DG-319: tags on documents and folders, over the same adapter as the
   // /api/v1/.../tags routes.
   if (tags) tools.push(...tagTools({ tool, tags }));

@@ -15,6 +15,8 @@
  *   document, typographic: eyebrow, title and dek on the text measure, then the trust strip
  *   (`strip`). A picture only when `heroPicture` says so; brand artwork only as a corner
  *   `decoration`, never stretched into a picture box. The lead is drawn under it, not in it.
+ *   DG-379: under the strip, the line "N sections changed since you read this on (date)" when
+ *   the page says so (`SinceVisitNotice`); otherwise nothing, and no room kept for it.
  *
  * A background picture fills the hero under its tone. DG-373 (RS-33 D6): a main hero's title is
  * the document's one `h1`; it keeps no heading id, so the outline and the heading ids never see
@@ -39,6 +41,7 @@ import {
 import { PersonAvatar } from "../person-avatar";
 import { schemeAttributes } from "../../themes/app-theme";
 import { claimPageTitle } from "../../shell/page-title-store";
+import { SinceVisitNotice } from "./since-visit";
 
 export type HeroTone = "light" | "dark" | "teal";
 
@@ -180,6 +183,8 @@ export function DocumentHero({
             </p>
           ) : null}
           {strip}
+          {/* DG-379: what changed since the reader's previous view, when anything did. */}
+          <SinceVisitNotice />
         </div>
         {/* The masthead's picture is its own checked frame (`MastheadPicture`). */}
         {picture}

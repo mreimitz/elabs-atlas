@@ -42626,6 +42626,554 @@ async function readerEndMatterWalk(origin, { admin, adminName }) {
   );
 }
 
+/**
+ * DG-379 (RS-33 contract 3 §4): "changed since your last visit" in the Web reader, and the
+ * second reader's previous and next (DG-378 review). In a restricted team folder of the
+ * administrator's, read by Chris and Dana, four documents `E2E since <suffix> A`..`D`: A, B and
+ * D published, C a draft only (a reader of a team folder reads published documents only).
+ *
+ * - Chris reads B's first publication (no line: no earlier view). That view is then aged two
+ *   hours in the database, as if it had ended long ago (no waiting).
+ * - The administrator publishes B again with one section changed (`sv-second-part`, a section
+ *   of the second chapter).
+ * - Chris opens B again: under the masthead "1 section changed since you read this on (date)"
+ *   with "Go to the first change"; in the outline rail one dot, on the second chapter, with its
+ *   words; below 1040 px the Contents sheet marks the same chapter. In Light and Dark, at
+ *   containers of 1392 px and 390 px. The link brings the changed heading into view.
+ * - Dana, with no earlier view, sees no line and no dot. Her previous is A and her next is D:
+ *   C, which she cannot open, is skipped (the administrator's next is C).
+ * - The administrator, on their own draft, sees nothing although they read the first revision.
+ *
+ * Stored views and themes are restored. No page error and no server error (5xx).
+ */
+async function readerChangedSinceVisitWalk(
+  origin,
+  { admin, adminName, reader, readerName, second, secondName },
+) {
+  const who = `${readerName}: changed since the last visit (DG-379)`;
+  const people = [admin, reader, second];
+  const errorsBefore = people.map((page) => page.errors.length);
+  const serverErrorsBefore = people.map((page) => page.serverErrors.length);
+  const suffix = randomUUID().slice(0, 8);
+  const kept = [];
+  for (const page of people)
+    kept.push({
+      theme: await keepTheme(page),
+      views: await page.evaluate(() => {
+        const views = {};
+        for (const key of Object.keys(localStorage))
+          if (key.startsWith("atlas.managed.document-preview.")) {
+            views[key] = localStorage.getItem(key);
+            localStorage.removeItem(key);
+          }
+        return views;
+      }),
+    });
+
+  // Setup: the folder, its readers, the documents; A, B and D published, C a draft.
+  const session = (await sessionStatus(admin)).body;
+  const rootId = await personalRootId(admin);
+  const principal = async (displayName) => {
+    const found = await api(
+      admin,
+      "GET",
+      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
+    );
+    const hit = found.body?.items?.find((p) => p.displayName === displayName);
+    return (
+      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+    );
+  };
+  const self = await principal(session?.subject?.displayName ?? adminName);
+  const chris = await principal(readerName);
+  const dana = await principal(secondName);
+  const folderName = `E2E since ${suffix}`;
+  const folder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: folderName,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: chris, role: "reader" },
+      { principal: dana, role: "reader" },
+    ],
+  });
+  const make = (title, text) =>
+    api(admin, "POST", "/api/v1/documents", {
+      folderId: folder.body?.id,
+      title,
+      kind: "doc",
+      yaml: text,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const publish = async (documentId, revisionId, expected) => {
+    const proposal = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: documentId,
+      submittedDocumentId: documentId,
+      submittedRevisionId: revisionId,
+      expectedPublicationId: expected,
+      summary: "Changed since the last visit (end-to-end proof).",
+    });
+    const review = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    const approved = await api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: expected,
+        submittedRevisionId: revisionId,
+        comment: "Approved by its author (end-to-end proof).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+    const read = await api(admin, "GET", `/api/v1/documents/${documentId}`);
+    return { status: approved.status, publicationId: read.body?.publicationId };
+  };
+  const name = (letter) => `E2E since ${suffix} ${letter}`;
+  const filler = (topic) =>
+    Array.from(
+      { length: 4 },
+      (_, n) =>
+        `Paragraph ${n + 1} about ${topic}. ${"The reader keeps reading this text, which stands here so the page scrolls. ".repeat(6)}`,
+    ).join("\n\n");
+  const textOf = (changedWords) =>
+    [
+      "# First chapter {#sv-first}",
+      "",
+      filler("the first chapter"),
+      "",
+      "## The first chapter's section {#sv-first-part}",
+      "",
+      filler("the first chapter's section"),
+      "",
+      "# Second chapter {#sv-second}",
+      "",
+      filler("the second chapter"),
+      "",
+      "## The second chapter's section {#sv-second-part}",
+      "",
+      changedWords,
+      "",
+      filler("the second chapter's section"),
+      "",
+      "# Third chapter {#sv-third}",
+      "",
+      filler("the third chapter"),
+      "",
+    ].join("\n");
+  const textOne = textOf("The section as it was first published.");
+  const textTwo = textOf("The section as it was published again, rewritten.");
+  const docA = await make(name("A"), "# Before\n\nThe document before.\n");
+  const docB = await make(name("B"), textOne);
+  const docC = await make(name("C"), "# Draft\n\nA draft only.\n");
+  const docD = await make(name("D"), "# After\n\nThe document after.\n");
+  const firstA = await publish(docA.body?.id, docA.body?.headRevisionId, null);
+  const firstB = await publish(docB.body?.id, docB.body?.headRevisionId, null);
+  const firstD = await publish(docD.body?.id, docD.body?.headRevisionId, null);
+  check(
+    `Setup: ${adminName} shares a team folder with ${readerName} and ${secondName}, with A, B and D published and C a draft`,
+    Boolean(self && chris && dana) &&
+      folder.status === 201 &&
+      [docA, docB, docC, docD].every((made) => made.status === 201) &&
+      [firstA, firstB, firstD].every(
+        (made) => made.status === 201 && Boolean(made.publicationId),
+      ),
+    `${folder.status} ${[docA, docB, docC, docD].map((made) => made.status).join(" ")} ${[firstA, firstB, firstD].map((made) => `${made.status}/${made.publicationId ?? "none"}`).join(" ")}`,
+  );
+  const bId = docB.body?.id;
+  const cannotOpen = await api(
+    second,
+    "GET",
+    `/api/v1/documents/${docC.body?.id}`,
+  );
+  check(
+    `Setup: ${secondName} cannot open the draft C (404)`,
+    cannotOpen.status === 404,
+    cannotOpen.status,
+  );
+
+  const previewOf = (page) =>
+    page.locator('[data-slot="markdown-preview"][data-presentation="web"]');
+  const lineOf = (page) =>
+    page.locator('[data-slot="markdown-preview"] [data-part="since"]');
+  const dotsOf = (page) =>
+    page.locator('[data-slot="markdown-preview"] [data-changed]');
+  /** The page's read of what changed since its previous view, with the server's answer. */
+  const sinceOf = (page) =>
+    page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname ===
+            `/api/v1/documents/${bId}/changed-since-visit`,
+        { timeout: 60000 },
+      )
+      .then(async (response) => ({
+        status: response.status(),
+        body: await response.json().catch(() => null),
+      }))
+      .catch(() => null);
+  const visitOf = (page) =>
+    page
+      .waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `/api/v1/documents/${bId}/visit`,
+        { timeout: 60000 },
+      )
+      .then((response) => response.status())
+      .catch(() => null);
+  /** Opens B on `page` afresh; answers its visit and its changed-since-visit read. */
+  const openB = async (page) => {
+    const visit = visitOf(page);
+    const since = sinceOf(page);
+    await page.goto(`${origin}/#m/doc/${bId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(previewOf(page)).toBeVisible({ timeout: 60000 });
+    await expect(
+      previewOf(page).locator('[data-web-block="heading sv-third"]'),
+    ).toBeAttached({ timeout: 60000 });
+    return { visit: await visit, since: await since };
+  };
+  /** Sizes the window so the Web container is `pane` px wide (as `readerEndMatterWalk` does). */
+  const sizeTo = async (page, pane) => {
+    const height = pane === 390 ? PHONE.height : VIEWPORT.height;
+    await page.setViewportSize(pane === 390 ? PHONE : VIEWPORT);
+    for (let round = 0; round < 4; round++) {
+      const now = await previewOf(page).evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+      if (Math.abs(now - pane) <= 1) break;
+      const size = page.viewportSize() ?? VIEWPORT;
+      await page.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await page.waitForTimeout(400);
+    }
+    await page.waitForTimeout(400);
+  };
+  const noLineNoDots = async (page, label) => {
+    record(
+      `${label}: no line under the masthead`,
+      (await lineOf(page).count()) === 0,
+      `${await lineOf(page).count()} lines`,
+    );
+    record(
+      `${label}: no dot in the outline`,
+      (await dotsOf(page).count()) === 0,
+      `${await dotsOf(page).count()} dots`,
+    );
+  };
+
+  // 1. Chris reads the first publication; the administrator reads their first revision.
+  await preferTheme(reader, LIGHT);
+  const firstRead = await openB(reader);
+  record(
+    `${who}: the first reading is recorded (visit 2xx) and the page asks what changed (200, no previous view)`,
+    firstRead.visit >= 200 &&
+      firstRead.visit < 300 &&
+      firstRead.since?.status === 200 &&
+      firstRead.since.body?.previous === null &&
+      firstRead.since.body?.changed?.length === 0,
+    `${firstRead.visit} ${JSON.stringify(firstRead.since)}`,
+  );
+  await noLineNoDots(reader, `${who} (first reading)`);
+  const ownFirst = await openB(admin);
+  record(
+    `${adminName}: the owner's reading of the first revision is recorded (visit 2xx)`,
+    ownFirst.visit >= 200 && ownFirst.visit < 300,
+    String(ownFirst.visit),
+  );
+  for (const page of [reader, admin])
+    await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+
+  // 2. Those views ended two hours ago (the database, as the DB suite does; no waiting).
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  let aged = 0;
+  try {
+    aged = await store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        `UPDATE public.asset_views
+            SET started_at = started_at - interval '2 hours',
+                last_seen_at = last_seen_at - interval '2 hours'
+          WHERE document_id = $1
+          RETURNING id`,
+        [bId],
+      );
+      return rows.length;
+    });
+  } finally {
+    await store.close();
+  }
+  check(
+    `Setup: the earlier views of B ended two hours ago`,
+    aged >= 2,
+    `${aged} rows`,
+  );
+
+  // 3. The administrator publishes B again, one section of the second chapter changed.
+  const head = await api(admin, "GET", `/api/v1/documents/${bId}`);
+  const saved = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${bId}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: textTwo,
+      schemaVersion: "1",
+      summary: "One section rewritten.",
+      reviewBasePublicationId: firstB.publicationId,
+    },
+    { "If-Match": head.etag },
+  );
+  const secondB = await publish(bId, saved.body?.id, firstB.publicationId);
+  check(
+    `Setup: ${adminName} publishes B again with the second chapter's section rewritten`,
+    saved.status === 201 &&
+      secondB.status === 201 &&
+      Boolean(secondB.publicationId) &&
+      secondB.publicationId !== firstB.publicationId,
+    `${saved.status} ${secondB.status} ${secondB.publicationId}`,
+  );
+
+  // 4. Chris opens B again: the line, the dot on the second chapter, the link.
+  for (const theme of [LIGHT, DARK]) {
+    await preferTheme(reader, theme);
+    await reader.setViewportSize(VIEWPORT);
+    const again = await openB(reader);
+    record(
+      `${who} (${theme}): the server names the one changed section since the earlier reading`,
+      again.since?.status === 200 &&
+        again.since.body?.previous?.revisionId === docB.body?.headRevisionId &&
+        JSON.stringify(again.since.body?.changed) ===
+          JSON.stringify(["sv-second-part"]),
+      JSON.stringify(again.since),
+    );
+    record(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(reader)) === theme,
+      await appliedTheme(reader),
+    );
+    const line = lineOf(reader);
+    for (const width of [1392, 390]) {
+      await sizeTo(reader, width);
+      const at = `${theme}, container ${width}px`;
+      await verify(
+        `${who} (${at}): under the masthead "1 section changed since you read this on (date)" with a link to the first change`,
+        async () => {
+          await expect(line).toHaveCount(1, { timeout: 30000 });
+          await expect(line).toBeVisible();
+          await expect(line).toContainText("1 section changed");
+          await expect(line).toContainText(/since you read this on \S/);
+          await expect(
+            line.getByRole("link", { name: "Go to the first change" }),
+          ).toHaveAttribute("href", /section=sv-second-part/);
+        },
+      );
+      const placed = await line.evaluate((el) => ({
+        hero: Boolean(el.closest('[data-slot="atlas-web-hero"]')),
+        before: el.previousElementSibling?.getAttribute("data-part") ?? null,
+      }));
+      record(
+        `${who} (${at}): the line stands in the masthead, right under its trust strip`,
+        placed.hero && placed.before === "strip",
+        JSON.stringify(placed),
+      );
+      if (width === 1392) {
+        const rail = reader.locator('[data-slot="web-outline-rail"]');
+        const dots = await rail.evaluate((nav) =>
+          [...nav.querySelectorAll("[data-changed]")].map((dot) => ({
+            chapter:
+              dot
+                .closest('[data-slot="web-outline-entry"]')
+                ?.querySelector('[data-part="title"]')?.textContent ?? null,
+            kind:
+              dot
+                .closest('[data-slot="web-outline-entry"]')
+                ?.getAttribute("data-kind") ?? null,
+            words: dot.textContent.trim(),
+          })),
+        );
+        record(
+          `${who} (${at}): the outline rail draws one dot, on the second chapter, with its words`,
+          dots.length === 1 &&
+            dots[0].chapter === "Second chapter" &&
+            dots[0].kind === "chapter" &&
+            dots[0].words === "Changed since your last visit",
+          JSON.stringify(dots),
+        );
+        await verify(
+          `${who} (${at}): the dot's words name the chapter's entry for assistive technology`,
+          () =>
+            expect(
+              rail.getByRole("button", {
+                name: /Second chapter.*Changed since your last visit/,
+              }),
+            ).toHaveCount(1),
+        );
+      } else {
+        await reader.locator('[data-slot="web-section-menu-open"]').click();
+        const sheetDots = reader.locator(
+          '[data-slot="web-section-menu-tree-chapter"] [data-changed]',
+        );
+        await verify(
+          `${who} (${at}): the Contents sheet marks the second chapter, and only it`,
+          async () => {
+            await expect(sheetDots).toHaveCount(1, { timeout: 10000 });
+            await expect(sheetDots).toHaveText("Changed since your last visit");
+            // `has` is read inside each chapter row: the dot itself, not a path from the page.
+            const marked = reader
+              .locator('[data-slot="web-section-menu-tree-chapter"]')
+              .filter({ has: reader.locator("[data-changed]") });
+            await expect(marked).toHaveCount(1);
+            await expect(marked).toContainText("Second chapter");
+          },
+        );
+        await shot(reader, `since-visit-sheet-${theme}`);
+        await reader.keyboard.press("Escape");
+        await expect(sheetDots).toHaveCount(0, { timeout: 10000 });
+      }
+      await line.scrollIntoViewIfNeeded();
+      await shot(reader, `since-visit-${theme}-${width}`);
+    }
+    await sizeTo(reader, 1392);
+    const changedHeading = previewOf(reader).locator(
+      '[data-web-block="heading sv-second-part"]',
+    );
+    await line.getByRole("link", { name: "Go to the first change" }).click();
+    await verify(
+      `${who} (${theme}): the link brings the changed heading into view`,
+      async () => {
+        await expect(changedHeading).toBeInViewport({ timeout: 30000 });
+        await expect
+          .poll(() => reader.url(), { timeout: 10000 })
+          .toContain("section=sv-second-part");
+      },
+    );
+    // Where the keyboard's focus is after the link (DG-379 review): logged, not asserted; the
+    // section navigation scrolls to the heading and does not move the focus.
+    const focused = await reader.evaluate(() => {
+      const el = document.activeElement;
+      return el
+        ? `${el.tagName.toLowerCase()}${el.getAttribute("data-slot") ? `[${el.getAttribute("data-slot")}]` : ""} "${(el.textContent ?? "").trim().slice(0, 40)}"`
+        : null;
+    });
+    console.log(`SINCE VISIT FOCUS ${JSON.stringify({ theme, focused })}`);
+  }
+
+  // 5. Dana, without an earlier view: nothing; previous and next skip the draft she cannot open.
+  await preferTheme(second, LIGHT);
+  await second.setViewportSize(VIEWPORT);
+  const fresh = await openB(second);
+  const by = `${secondName}: changed since the last visit (DG-379)`;
+  record(
+    `${by}: with no earlier view the server names nothing`,
+    fresh.since?.status === 200 &&
+      fresh.since.body?.previous === null &&
+      fresh.since.body?.changed?.length === 0,
+    JSON.stringify(fresh.since),
+  );
+  await sizeTo(second, 1392);
+  await expect(
+    previewOf(second).locator('[data-slot="atlas-web-neighbours"]'),
+  ).toBeVisible({ timeout: 60000 });
+  await noLineNoDots(second, by);
+  const neighboursOf = (page) =>
+    previewOf(page).evaluate((root) =>
+      [...root.querySelectorAll('[data-slot="atlas-web-neighbour"]')].map(
+        (a) => ({
+          rel: a.getAttribute("data-rel"),
+          title: a.querySelector('[data-field="title"]')?.textContent ?? "",
+          href: a.getAttribute("href"),
+        }),
+      ),
+    );
+  const danaNeighbours = await neighboursOf(second);
+  record(
+    `${by}: previous is A and next is D; C, which ${secondName} cannot open, is skipped (DG-378 review)`,
+    danaNeighbours.length === 2 &&
+      danaNeighbours[0].rel === "previous" &&
+      danaNeighbours[0].title === name("A") &&
+      danaNeighbours[0].href.includes(docA.body?.id) &&
+      danaNeighbours[1].rel === "next" &&
+      danaNeighbours[1].title === name("D") &&
+      danaNeighbours[1].href.includes(docD.body?.id) &&
+      !JSON.stringify(danaNeighbours).includes(docC.body?.id),
+    JSON.stringify(danaNeighbours),
+  );
+  await shot(second, "since-visit-second-reader");
+
+  // 6. The owner on their own draft: nothing, though their earlier view read revision 1.
+  await preferTheme(admin, LIGHT);
+  await admin.setViewportSize(VIEWPORT);
+  const own = await openB(admin);
+  record(
+    `${adminName}: on their own draft the server names nothing (DG-379)`,
+    own.since?.status === 200 &&
+      own.since.body?.previous === null &&
+      own.since.body?.changed?.length === 0,
+    JSON.stringify(own.since),
+  );
+  await sizeTo(admin, 1392);
+  await expect(
+    previewOf(admin).locator('[data-slot="atlas-web-neighbours"]'),
+  ).toBeVisible({ timeout: 60000 });
+  await noLineNoDots(admin, `${adminName}: on their own draft (DG-379)`);
+  const ownNeighbours = await neighboursOf(admin);
+  record(
+    `${adminName}: the owner, who opens C, has C as B's next`,
+    ownNeighbours.at(-1)?.rel === "next" &&
+      ownNeighbours.at(-1)?.title === name("C"),
+    JSON.stringify(ownNeighbours),
+  );
+
+  for (const [index, page] of people.entries()) {
+    await page.evaluate((views) => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("atlas.managed.document-preview."))
+          localStorage.removeItem(key);
+      for (const [key, value] of Object.entries(views))
+        localStorage.setItem(key, value);
+    }, kept[index].views);
+    await restoreTheme(page, kept[index].theme);
+    await page.setViewportSize(VIEWPORT);
+    await page.reload({ waitUntil: "domcontentloaded" });
+  }
+  for (const [index, page] of people.entries()) {
+    const person = [adminName, readerName, secondName][index];
+    const errors = page.errors.slice(errorsBefore[index]);
+    check(
+      `${person}: no page error during the changed-since-visit walk`,
+      errors.length === 0,
+      errors.join(" | "),
+    );
+    const failed = page.serverErrors.slice(serverErrorsBefore[index]);
+    check(
+      `${person}: no server error (5xx) during the changed-since-visit walk`,
+      failed.length === 0,
+      failed.join(", "),
+    );
+  }
+}
+
 /** RS-33 contract 3 §3 (DG-375): the outline fixture, its model and its states. */
 const OUTLINE_FIXTURE = readFileSync(
   resolve(root, "tests/fixtures/document-reader/outline/outline.md"),
@@ -81400,6 +81948,16 @@ function walkSteps(origin) {
     // beside their paragraph at 1392 px, a popover at 900 and 390 px; a heading's section link
     // on hover and Tab copies its address; both themes.
     admin(readerEndMatterWalk),
+    // DG-379: changed since the last visit, two readers and the owner; the second reader's
+    // previous and next skip a draft it cannot open (DG-378 review).
+    step(readerChangedSinceVisitWalk, async (w) =>
+      readerChangedSinceVisitWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+        second: await w.page("dana"),
+        secondName: PEOPLE.dana,
+      }),
+    ),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),

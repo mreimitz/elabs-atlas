@@ -539,7 +539,8 @@ export function mcpAdapter({
         typeof references.publicationReferences !== "function")) ||
     (views !== undefined &&
       (typeof views?.recordMcp !== "function" ||
-        typeof views.forDocument !== "function")) ||
+        typeof views.forDocument !== "function" ||
+        typeof views.changedSinceVisit !== "function")) ||
     (comments !== undefined && !hasMethods(comments, COMMENT_METHODS)) ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||

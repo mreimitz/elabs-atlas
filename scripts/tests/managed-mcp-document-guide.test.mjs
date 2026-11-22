@@ -212,11 +212,12 @@ test("DG-194: the guide teaches the highlight, and the server takes it as ordina
 test("DG-377: the MCP docs and the skill reference document the reader key at the current contract", () => {
   const read = (path) =>
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-  assert.equal(MCP_CONTRACT_VERSION, "3.9.0");
+  // DG-379 moved the current contract to 3.10.0; 3.9.0 stays in the history.
+  assert.equal(MCP_CONTRACT_VERSION, "3.10.0");
   const mcp = read("docs/managed-mcp.md");
   assert.ok(
     mcp.includes(
-      "The hosted tool contract is now `3.9.0`; `3.9.0` (RS-33 document reader: DG-377)",
+      "`3.9.0` (RS-33 document reader: DG-377) adds the front matter's `reader`",
     ),
   );
   assert.match(mcp, /DG-377, 3\.9\.0: the front matter's `reader`/);

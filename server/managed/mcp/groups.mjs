@@ -121,6 +121,7 @@ const MEMBERS = {
     "published_read",
     "publication_read",
     "asset_stats",
+    "document_changed_since_visit",
     "tags_get",
     "tags_set",
     "tags_suggest",

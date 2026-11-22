@@ -11,11 +11,19 @@ import { BATCH_LIMIT, parseWindow } from "../view-services.mjs";
  *   only) the readers list.
  * - `GET /api/v1/stats/views?documentIds=a,b,...&window=30d` → `AssetViewsBatch`
  *   for up to 100 assets; an id the caller cannot open is left out.
+ * - DG-379: `GET /api/v1/documents/{documentId}/changed-since-visit` with at
+ *   most one of `publicationId` and `revisionId` (the view shown) →
+ *   `DocumentChangedSinceVisit`: the caller's own previous view and the
+ *   heading ids whose sections changed since (`changedSinceVisit`).
  *
  * Browser session reads, no CSRF. The owner's own draft views are never
  * counted. `window` is `Nd` (1 to 365), default `30d`.
  */
-const ADAPTER_METHODS = Object.freeze(["forDocument", "forDocuments"]);
+const ADAPTER_METHODS = Object.freeze([
+  "forDocument",
+  "forDocuments",
+  "changedSinceVisit",
+]);
 
 /** - `views`: `createViewServices(config)`. */
 export function viewsAdapter({ views } = {}) {
@@ -24,6 +32,7 @@ export function viewsAdapter({ views } = {}) {
   return Object.freeze({
     forDocument: (input) => views.forDocument(input),
     forDocuments: (input) => views.forDocuments(input),
+    changedSinceVisit: (input) => views.changedSinceVisit(input),
   });
 }
 
@@ -86,12 +95,36 @@ const getViewStats = withViews(
   ),
 );
 
+const getDocumentChangedSinceVisit = withViews(
+  protectedRead(
+    { query: { publicationId: queryValue.uuid, revisionId: queryValue.uuid } },
+    async ({ actor, params, query, reads }) => {
+      if (query.publicationId !== undefined && query.revisionId !== undefined)
+        throw invalid();
+      return {
+        body: await reads.changedSinceVisit({
+          actor,
+          documentId: params.documentId,
+          publicationId: query.publicationId,
+          revisionId: query.revisionId,
+        }),
+      };
+    },
+  ),
+);
+
 export const viewRoutes = defineRoutes([
   {
     name: "documents-views",
     method: "GET",
     path: "/api/v1/documents/{documentId}/views",
     handler: getDocumentViews,
+  },
+  {
+    name: "documents-changed-since-visit",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/changed-since-visit",
+    handler: getDocumentChangedSinceVisit,
   },
   {
     name: "stats-views",

@@ -152,6 +152,19 @@ export function useDocumentReferences(
   source: ReferencesSource | undefined,
   view: PublicationView,
 ): DocumentReferences | null {
+  return useDocumentReferencesState(source, view).references;
+}
+
+/**
+ * `useDocumentReferences` and whether its answer is settled: true once the source's read has
+ * answered (references, or `null` after a failure) and without a source; false while it loads.
+ * DG-378 review: a part that waits for the references (the Web end matter's assets) must stop
+ * waiting when the read failed.
+ */
+export function useDocumentReferencesState(
+  source: ReferencesSource | undefined,
+  view: PublicationView,
+): { references: DocumentReferences | null; settled: boolean } {
   const key = !source
     ? null
     : "publicationId" in source
@@ -170,7 +183,11 @@ export function useDocumentReferences(
       setAnswer({ key, references }),
     );
   }, [key, view]);
-  return answer && answer.key === key ? answer.references : null;
+  const current = answer !== null && answer.key === key;
+  return {
+    references: current ? answer.references : null,
+    settled: key === null || current,
+  };
 }
 
 /**

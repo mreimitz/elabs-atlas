@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Heading ids on the remaining write paths"
 description: "The git-history import, folder-publication copies and the comment, move and component services' prepared saves give every id-less Markdown heading a {#id}, as the five paths DG-317 covered do."
 tags: ["roadmap", "DG-408"]
-timestamp: "2026-11-22T22:50:00Z"
-status: "active"
+timestamp: "2026-11-22T20:58:16Z"
+status: "done"
 mcp: "n/a: server writes stay inside existing calls, no new capability"
 ---
 
@@ -20,8 +20,8 @@ DG-317 (retired 2026-11-22, main 5f124026) added heading ids on REST and MCP cre
 
 ## Milestones
 
-- [ ] Each remaining write path stores ids through addMissingHeadingIds, with a DB test per path that fails without its wiring.
-- [ ] A DB test saves an id-less shared document that pins an unknown ws/ target and asserts the refused diagnostic's range selects the directive in the sent text.
+- [x] Each remaining write path stores ids through addMissingHeadingIds, with a DB test per path that fails without its wiring.
+- [x] A DB test saves an id-less shared document that pins an unknown ws/ target and asserts the refused diagnostic's range selects the directive in the sent text.
 
 ## Linked research
 

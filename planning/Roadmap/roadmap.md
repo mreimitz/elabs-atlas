@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T20:57:42Z"
+timestamp: "2026-11-22T20:58:17Z"
 status: "active"
 ---
 
@@ -127,7 +127,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
-* [DG-408-remaining-heading-id-writes](DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `active`
 * [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-411-story-page-v2-routes-scenes](DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `active`
@@ -405,6 +404,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
+* [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-410-document-figures-walk-the](completed/DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `done`
 * [DG-415-diagram-theme-fills-outlines](completed/DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `done`
 * [DG-416-dark-canvas-presentation-density](completed/DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `done`

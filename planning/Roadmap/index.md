@@ -97,7 +97,6 @@
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
-* [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.

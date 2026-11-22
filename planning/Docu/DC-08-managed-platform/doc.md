@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T18:58:08Z"
+timestamp: "2026-11-22T20:58:16Z"
 status: "current"
 ---
 
@@ -2079,6 +2079,22 @@ Completed 2026-11-22. Roadmap item: [DG-379](/Roadmap/completed/DG-379-reader-ch
 - `server/managed/document-section-changes.mjs`
 - `server/managed/view-services.mjs`
 - `src/managed/document-web/since-visit.tsx`
+
+### DG-408 — Heading ids on the remaining write paths
+
+Completed 2026-11-22. Roadmap item: [DG-408](/Roadmap/completed/DG-408-remaining-heading-id-writes/item.md).
+
+**Shipped:** Landed as main cf70b0a7. The git-history import (private draft, shared, and both history chains, each version given the previous version's ids back), an accepted comment suggestion and a merged Public suggestion now store every id-less Markdown heading with its {#id}, as DG-317's five paths do; import receipts keep the file's sourceContentHash and byteLength while the stored-revision check compares the stored text; import diagnostics are reported in the file as sent. The move and component saves pass the same option (YAML only, so nothing changes there). A refused save's diagnostic range is positioned in the text the caller sent, proven by a DB test. DB suites: managed-document-references 25/25, managed-comment-suggestions 2/2, managed-folder-publications 20/20, managed-public-merge 8/8; pnpm gate exit 0 (251 s).
+
+**Planned vs delivered:** Folder-publication copies and single-document approvals into Public moved to DG-425: migration 084's check_folder_publication_outcome trigger requires each copy to equal the snapshot's exact bytes, so ids must be added inside the snapshot, deterministically. Restore, project profile files and the Markdown import's update stay unwired by design.
+
+**Known gaps:** Published copies of heads stored before DG-317 still carry no heading ids until DG-425.; Of the 90 DB suites the change reaches, 4 were run on the branch; the rest ride the supervisor's --db all proof run.
+
+**Where the code lives:**
+
+- `server/managed/import-services.mjs`
+- `server/managed/comment-services.mjs`
+- `server/managed/review-services.mjs`
 
 ### DG-419 — Story ink-on-fill and render-unavailable fixes
 

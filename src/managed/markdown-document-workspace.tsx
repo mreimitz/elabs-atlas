@@ -1193,6 +1193,7 @@ export function LivePreview({
               updatedAt: paged?.updatedAt,
             },
             masthead,
+            paged?.path,
           )
         : null,
     [web, shown, paged, masthead],

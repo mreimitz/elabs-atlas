@@ -28,7 +28,7 @@ import {
   type AssetSource,
 } from "./document-assets";
 import { DOCUMENT_EMBED_LABELS } from "./figures/embed-placeholder";
-import { FramedPicture } from "./figures/framed-picture";
+import { FramedPicture, PendingPicture } from "./figures/framed-picture";
 import { ExpandablePicture } from "./figures/figure-lightbox";
 import type { IllustrationSlots } from "../illustration/inline";
 import type { Framing } from "./figures/framing";
@@ -147,36 +147,60 @@ export function workspaceImageDrawing(
   };
 }
 
-function retarget(
+/** What `retarget` draws an image node with, passed as one object to keep its frame small. */
+interface Retargeting {
+  source: AssetSource | null;
+  entries: ReadonlyMap<string, ResolvedImage>;
+  /** The references have not answered yet. */
+  unread: boolean;
+}
+
+/** One image node, drawn as an asset, a pending picture, a workspace image or itself. */
+function retargetImage(
   node: MarkdownNode,
-  source: AssetSource | null,
-  entries: ReadonlyMap<string, ResolvedImage>,
+  { source, entries, unread }: Retargeting,
 ): MarkdownNode {
-  if (node.type === "image") {
-    if (source) {
-      const assetId = assetIdOfUrl(node.url);
-      if (assetId !== null)
-        return {
-          ...node,
-          type: "atlasAssetImage",
-          url: assetUrlFor(source, assetId),
-        };
-    }
-    if (
-      imageAssetIdOfUrl(node.url) !== null &&
-      workspaceImageDrawing(entries.get(node.url!), node.alt)
-    )
-      return { ...node, type: "atlasWorkspaceImage" };
-    return node;
+  if (source) {
+    const assetId = assetIdOfUrl(node.url);
+    if (assetId !== null)
+      return {
+        ...node,
+        type: "atlasAssetImage",
+        url: assetUrlFor(source, assetId),
+        atlasRef: node.url,
+      } as MarkdownNode;
   }
+  // DG-374: before the references answer, a framed picture keeps its frame (`PendingPicture`).
+  if (
+    unread &&
+    "atlasFraming" in node &&
+    (assetIdOfUrl(node.url) !== null || imageAssetIdOfUrl(node.url) !== null)
+  )
+    return { ...node, type: "atlasPendingImage" };
+  if (
+    imageAssetIdOfUrl(node.url) !== null &&
+    workspaceImageDrawing(entries.get(node.url!), node.alt)
+  )
+    return { ...node, type: "atlasWorkspaceImage" };
+  return node;
+}
+
+/**
+ * The tree with its image nodes retargeted. It recurses once per nested block, so the image
+ * work stays in `retargetImage` and the frame here stays small (the Markdown depth test).
+ */
+function retarget(node: MarkdownNode, how: Retargeting): MarkdownNode {
+  if (node.type === "image") return retargetImage(node, how);
   if (!node.children) return node;
-  let changed = false;
-  const children = node.children.map((child) => {
-    const next = retarget(child, source, entries);
-    if (next !== child) changed = true;
-    return next;
-  });
-  return changed ? { ...node, children } : node;
+  // A plain loop: one stack frame per nested level, as the embeds extension's walk.
+  let children: MarkdownNode[] | null = null;
+  const from = node.children;
+  for (let i = 0; i < from.length; i += 1) {
+    const next = retarget(from[i]!, how);
+    if (next !== from[i] && !children) children = from.slice(0, i);
+    if (children) children.push(next);
+  }
+  return children ? { ...node, children } : node;
 }
 
 /** Where a node starts in the text (DG-251: a picture's place among the Web figures). */
@@ -191,10 +215,26 @@ export function assetImagesExtension(
 ): MarkdownExtension {
   const entries = new Map<string, ResolvedImage>();
   for (const entry of images ?? []) entries.set(entry.reference, entry);
-  if (!source && entries.size === 0) return {};
+  // No source and no image entries: the references have not answered (`images` is null then).
+  const unread = !source && images == null;
+  if (!source && entries.size === 0 && !unread) return {};
   return {
-    transform: (tree) => retarget(tree, source, entries),
+    transform: (tree) => retarget(tree, { source, entries, unread }),
     nodes: {
+      atlasPendingImage: (node, _children, key) => (
+        <PendingPicture
+          key={key}
+          at={startOf(node)}
+          src=""
+          alt={node.alt ?? ""}
+          framing={(node as FramedImageNode).atlasFraming}
+          slots={(node as { atlasSlots?: IllustrationSlots }).atlasSlots}
+          caption={(node as FramedImageNode).atlasCaption}
+          title={(node as FramedImageNode).atlasTitle}
+          description={(node as FramedImageNode).atlasDescription}
+          sizeRef={node.url ?? undefined}
+        />
+      ),
       atlasAssetImage: (node, _children, key) => {
         // DG-161: a `::image` directive's framing (`FramedImageNode`).
         const framing = (node as { atlasFraming?: Framing }).atlasFraming;
@@ -211,6 +251,7 @@ export function assetImagesExtension(
               caption={(node as FramedImageNode).atlasCaption}
               title={(node as FramedImageNode).atlasTitle}
               description={(node as FramedImageNode).atlasDescription}
+              sizeRef={(node as { atlasRef?: string }).atlasRef}
             />
           );
         return (
@@ -238,6 +279,7 @@ export function assetImagesExtension(
             caption={(node as FramedImageNode).atlasCaption}
             title={(node as FramedImageNode).atlasTitle}
             description={(node as FramedImageNode).atlasDescription}
+            sizeRef={node.url ?? undefined}
           />
         ) : null;
       },
@@ -253,7 +295,10 @@ function WorkspaceImage({
   caption,
   title,
   description,
+  sizeRef,
 }: {
+  /** DG-374: the reference as written, the key of the picture's remembered size. */
+  sizeRef?: string;
   /** DG-251: where the image starts in the text, which makes it a Web figure. */
   at?: number;
   drawing: WorkspaceImageDrawing;
@@ -312,6 +357,7 @@ function WorkspaceImage({
         caption={caption ?? drawing.caption}
         title={title}
         description={description}
+        sizeRef={sizeRef}
       >
         {drawing.credit ? note(drawing.credit) : null}
         {drawing.draft ? note(WORKSPACE_IMAGE_LABELS.draft) : null}

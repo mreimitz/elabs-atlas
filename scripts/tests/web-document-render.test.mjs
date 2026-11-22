@@ -159,11 +159,14 @@ test("DG-372: the footnotes list is the role table's footnotes block, on the sid
     `${root}src/managed/document-web/web-grid.css`,
     "utf8",
   );
-  for (const [pane, column] of [
-    [800, "body"],
-    [1000, "lane"],
-    [1100, "body"],
-    [1600, "lane"],
+  // DG-374 (RS-33 contract 2 section 4): the lane group replaces DG-372's R3. With a lane the
+  // footnotes stand in the stack of a group spanning text and lane, beside the paragraph they
+  // anchor to; without one neither box draws and the footnotes are on the body track.
+  for (const [pane, lane] of [
+    [800, false],
+    [1000, true],
+    [1100, false],
+    [1600, true],
   ]) {
     const { document, style } = styledAt(
       css,
@@ -177,7 +180,24 @@ test("DG-372: the footnotes list is the role table's footnotes block, on the sid
     const item = Array.from(prose.children).find((child) =>
       child.contains(list),
     );
-    assert.equal(style(item).gridColumn, column, `${pane}px`);
+    assert.equal(item.getAttribute("data-web-lane-group"), "paragraph#0");
+    const stack = item.querySelector(":scope > [data-web-lane-stack]");
+    assert.ok(stack?.contains(list), `${pane}px: the footnotes are stacked`);
+    const footnotes = document.querySelector('[data-web-block="footnotes#0"]');
+    if (lane) {
+      assert.equal(style(item).display, "grid", `${pane}px`);
+      assert.equal(
+        style(item).gridColumn,
+        "body-start / lane-end",
+        `${pane}px`,
+      );
+      assert.equal(style(item).gridTemplateColumns, "subgrid", `${pane}px`);
+      assert.equal(style(stack).gridColumn, "lane", `${pane}px`);
+    } else {
+      assert.equal(style(item).display, "contents", `${pane}px`);
+      assert.equal(style(stack).display, "contents", `${pane}px`);
+      assert.equal(style(footnotes).gridColumn, "body", `${pane}px`);
+    }
     assert.equal(
       style(document.querySelector('[data-web-block="paragraph#0"]'))
         .gridColumn,

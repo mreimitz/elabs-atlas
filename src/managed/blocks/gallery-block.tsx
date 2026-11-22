@@ -24,12 +24,15 @@ import {
   createContext,
   useContext,
   useMemo,
+  useRef,
   useState,
   type MouseEvent,
   type ReactNode,
 } from "react";
 import { galleryPrintForm } from "../document-web/web-layout";
 import { useFigureDisplay } from "../figures/figure-display";
+import { figureMarks, useGalleryNumber } from "../document-web/figure-numbers";
+import { useWebBlock } from "../document-web/web-block-context";
 import { FigureGalleryScope, useOpenFigure } from "../figures/figure-lightbox";
 
 export const GALLERY_LABELS = {
@@ -101,6 +104,13 @@ export function GalleryBlock({
     [style, paper, open],
   );
   const caption = attributes.caption || undefined;
+  // DG-374: in the Web presentation the gallery is one numbered figure (the figures tab lists it).
+  const ref = useRef<HTMLDivElement>(null);
+  const web = useWebBlock();
+  const number = useGalleryNumber(
+    ref,
+    web?.role === "gallery" && !paper ? web.block : null,
+  );
   const items =
     style === "feature" && !paper ? (
       <BentoGrid className="atlas-gallery__items">{children}</BentoGrid>
@@ -109,9 +119,11 @@ export function GalleryBlock({
     );
   return (
     <div
+      ref={ref}
       role="group"
       aria-label={caption ?? GALLERY_LABELS.gallery}
       data-slot="document-gallery"
+      {...figureMarks(number, caption)}
       data-style={style}
       data-columns={columns}
       data-print-form={galleryPrintForm(attributes)}

@@ -28727,16 +28727,20 @@ async function productTreeWalk(origin, { admin, adminName }) {
       const trail = admin.locator('[data-slot="diagram-toolbar-location"] nav');
       const path = ["Public", "Products", ...names];
       // Each folder crumb, outermost first, and whether the bar shows it (a dropped one stays
-      // for screen readers).
+      // for screen readers). The name's crumb is left out: an `h1` on the product page, a plain
+      // `[data-crumb-name]` on a Web document, whose masthead draws the page's one `h1` (DG-375,
+      // RS-33 contract 3 §1).
       const crumbs = () =>
-        trail.locator("li:not(:has(h1))").evaluateAll((items) =>
-          items
-            .map((item) => ({
-              text: (item.textContent ?? "").trim(),
-              shown: !item.hasAttribute("data-crumb-hidden"),
-            }))
-            .filter((crumb) => crumb.text),
-        );
+        trail
+          .locator("li:not(:has(h1)):not(:has([data-crumb-name]))")
+          .evaluateAll((items) =>
+            items
+              .map((item) => ({
+                text: (item.textContent ?? "").trim(),
+                shown: !item.hasAttribute("data-crumb-hidden"),
+              }))
+              .filter((crumb) => crumb.text),
+          );
       /**
        * Clicks the sub-product's crumb (where the bar keeps it in view, else the crumb the bar
        * shows, which its path card naming the sub-product hangs from) on the page `pageId` and
@@ -28814,10 +28818,15 @@ async function productTreeWalk(origin, { admin, adminName }) {
       await verify(
         `${who}: a document in the sub-sub-product's folder shows the same top bar trail as the sub-sub-product's page (${where})`,
         async () => {
-          await expect(trail.locator("h1")).toContainText(
+          // Contract change (DG-375, RS-33 contract 3 §1: "In the Web presentation the
+          // document's title is the one `h1`"): the note opens in the Web view, whose masthead
+          // draws the title, so the bar names it in a plain crumb and draws no `h1`. It was the
+          // bar's screen-reader `h1` (DG-284).
+          await expect(trail.locator("[data-crumb-name]")).toContainText(
             `E2E tree note ${tag}`,
             { timeout: 60000 },
           );
+          await expect(trail.locator("h1")).toHaveCount(0, { timeout: 30000 });
           await expect
             .poll(async () => JSON.stringify(await crumbs()), {
               timeout: 30000,
@@ -39996,10 +40005,22 @@ async function webPresentationWalk(origin, { admin, adminName }) {
         pane: extent(root),
         grid: extent(prose),
         body: extent(prose?.querySelector('[data-web-block^="paragraph"]')),
-        diagram: extent(
-          prose?.querySelector(
-            '[data-web-block^="diagram"][data-track="wide"]',
-          ),
+        // RS-33 contract 2 §2 (contract change): "The figure sets `data-size` (`margin`, `body`,
+        // `wide`) on its block once its size is known; the grid reads that." The diagram's block
+        // is found by its role, whatever track its size earns; its size class, its picture's
+        // natural width and its drawn width are recorded with it.
+        diagram: extent(prose?.querySelector('[data-web-block^="diagram"]')),
+        diagramSize:
+          prose
+            ?.querySelector('[data-web-block^="diagram"]')
+            ?.getAttribute("data-size") ?? null,
+        diagramNatural:
+          prose?.querySelector('[data-web-block^="diagram"] img')
+            ?.naturalWidth ?? null,
+        diagramDrawn: Math.round(
+          prose
+            ?.querySelector('[data-web-block^="diagram"] img')
+            ?.getBoundingClientRect().width ?? 0,
         ),
         band: extent(
           prose?.querySelector(
@@ -40022,6 +40043,61 @@ async function webPresentationWalk(origin, { admin, adminName }) {
     Boolean(extent && grid) &&
     Math.abs(extent.left - grid.left - start) <= 1 &&
     Math.abs(extent.right - grid.left - end) <= 1;
+  /**
+   * DG-374 (RS-33 contract 2 §2, contract change): the track a figure's size class requires.
+   * "Body | everything else | body | natural" and "Wide | wider than the text track | wide": a
+   * body figure's block runs on the text track, a wide one's on the wide track. Null for any
+   * other class (a margin figure stands in the lane, never on either of these tracks).
+   */
+  const sizedTrack = (size, frame) =>
+    size === "wide"
+      ? { start: frame.wideStart, end: frame.wideEnd }
+      : size === "body"
+        ? { start: frame.textStart, end: frame.textEnd }
+        : null;
+  /**
+   * The template's diagram is a landscape picture outside a lane group, so its class follows from
+   * its natural width alone: wider than this frame's text track (at most 608 px) is wide, else
+   * body. The class it set must be exactly that one, its picture is never drawn wider than its
+   * natural width ("natural"), and its block stands on that class's track from the paragraph's
+   * start line.
+   */
+  const onSizedTrack = (measured, frame) => {
+    const natural = measured.diagramNatural ?? 0;
+    const expected = natural > frame.text ? "wide" : "body";
+    const track = sizedTrack(measured.diagramSize, frame);
+    return (
+      natural > 0 &&
+      measured.diagramSize === expected &&
+      measured.diagramDrawn > 0 &&
+      measured.diagramDrawn <= natural + 1 &&
+      track !== null &&
+      onTrack(measured.diagram, measured.grid, track.start, track.end) &&
+      Math.abs((measured.diagram?.left ?? -9) - (measured.body?.left ?? 0)) <= 1
+    );
+  };
+  /**
+   * The diagram is drawn: its picture loaded and its block carries the size class its natural
+   * size earned (contract 2 §2 and §3: a remembered size applies from first paint on a second
+   * visit, so the class is measured once the figure is drawn, in both themes alike). True once it
+   * is, false when it is not within the wait.
+   */
+  const diagramDrawn = () =>
+    expect
+      .poll(
+        () =>
+          preview.evaluate((root) => {
+            const block = root.querySelector('[data-web-block^="diagram"]');
+            const img = block?.querySelector("img");
+            return block && img?.complete && img.naturalWidth > 0
+              ? (block.getAttribute("data-size") ?? "unsized")
+              : "not drawn";
+          }),
+        { timeout: 60000 },
+      )
+      .toMatch(/^(body|wide|margin)$/)
+      .then(() => true)
+      .catch(() => false);
   const openIn = async (theme, size) => {
     await preferTheme(admin, theme);
     await admin.setViewportSize(size);
@@ -40050,17 +40126,23 @@ async function webPresentationWalk(origin, { admin, adminName }) {
       (await web.getAttribute("aria-checked")) === "true",
       String(await web.getAttribute("aria-checked")),
     );
+    const drawn = await diagramDrawn();
     const wide = await widths();
     // DG-372 (RS-33 contract 1 §2, tracks.cases.json): the paragraph stands on the 608 px text
-    // track, the diagram on the wide track from the same start line, the band on the full track,
-    // the document area beside the rail. It was: the diagram on a paragraph's column edges, the
-    // band across the whole grid.
+    // track, the band on the full track, the document area beside the rail. It was: the diagram
+    // on a paragraph's column edges, the band across the whole grid.
+    // DG-374 (RS-33 contract 2 §2, contract change): the diagram stands, from the paragraph's
+    // start line, on the track its drawn size earns: "Body | everything else | body | natural",
+    // "Wide | wider than the text track | wide". The template diagram is at most 608 px wide, so
+    // it is a body figure on the text track; it was asserted on the wide track, which held in the
+    // light theme only because it was measured before the figure was drawn.
     const frame = readerFrame(span(wide.grid));
     check(
-      `${who} (${theme}, ${VIEWPORT.width}px): the paragraph stands on the text track, the diagram on the wide track from the same start line, the band across the document area beside the rail, nothing scrolls sideways`,
-      span(wide.body) > 0 &&
+      `${who} (${theme}, ${VIEWPORT.width}px): the paragraph stands on the text track, the diagram, once drawn, on the track its size earns (body: the text track; wide: the wide track) from the same start line, the band across the document area beside the rail, nothing scrolls sideways`,
+      drawn &&
+        span(wide.body) > 0 &&
         onTrack(wide.body, wide.grid, frame.textStart, frame.textEnd) &&
-        onTrack(wide.diagram, wide.grid, frame.wideStart, frame.wideEnd) &&
+        onSizedTrack(wide, frame) &&
         onTrack(
           wide.band,
           wide.grid,
@@ -40164,6 +40246,7 @@ async function webPresentationWalk(origin, { admin, adminName }) {
   // 1024px (64rem), and the hero's title, a paragraph, the diagram and the band's text keep its
   // edges. At 1880px with the sidebar open it drew 1259px, the hero picture far past the title.
   await openIn(LIGHT, WIDE_WINDOW);
+  const widestDrawn = await diagramDrawn();
   const widest = await widths();
   const edges = await preview.evaluate((root) => {
     const extent = (element) => {
@@ -40187,22 +40270,21 @@ async function webPresentationWalk(origin, { admin, adminName }) {
   });
   // DG-372 (RS-33 contract 1 §2): the text track stops at 608px and the wide track at the
   // frame's wide end; it was one column of at most 1024px (64rem) that the diagram shared.
+  // DG-374 (RS-33 contract 2 §2, contract change): the diagram, once drawn, on the track its size
+  // earns from the same start line ("The figure sets `data-size` ... on its block once its size is
+  // known; the grid reads that").
   const widestFrame = readerFrame(span(widest.grid));
   check(
-    `${who} (${WIDE_WINDOW.width}px): the text track stops at 608px, the hero's text and the band's text on a paragraph's edges, the diagram on the wide track from the same start line, nothing scrolls sideways`,
-    span(widest.body) === READER_FRAME.text &&
+    `${who} (${WIDE_WINDOW.width}px): the text track stops at 608px, the hero's text and the band's text on a paragraph's edges, the diagram, once drawn, on the track its size earns from the same start line, nothing scrolls sideways`,
+    widestDrawn &&
+      span(widest.body) === READER_FRAME.text &&
       onTrack(
         widest.body,
         widest.grid,
         widestFrame.textStart,
         widestFrame.textEnd,
       ) &&
-      onTrack(
-        widest.diagram,
-        widest.grid,
-        widestFrame.wideStart,
-        widestFrame.wideEnd,
-      ) &&
+      onSizedTrack(widest, widestFrame) &&
       edges.title?.left === widest.body?.left &&
       Math.abs((edges.bandText?.left ?? -9) - (widest.body?.left ?? 0)) <= 1 &&
       Math.abs((edges.bandText?.right ?? -9) - (widest.body?.right ?? 0)) <=
@@ -41379,7 +41461,7 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
       },
     );
     check(
-      `${who} (${at}): without numbered figures the rail draws no figures tab (DG-374 brings the tab)`,
+      `${who} (${at}): without numbered figures the rail draws no figures tab (the figures step checks the tab with figures)`,
       (await rail.locator('[data-slot="web-outline-tabs"]').count()) === 0,
     );
     const fillTop = await fillHeight();
@@ -41647,6 +41729,961 @@ async function documentOutlineWalk(origin, { admin, adminName }) {
   const failed = admin.serverErrors.slice(serverErrorsBefore);
   check(
     `${adminName}: no server error (5xx) during the outline rail walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Step 21t3d (DG-374): the Web view's figures.
+// ---------------------------------------------------------------------------
+
+/** The walk's pictures, each sized for one size class (RS-33 contract 2 section 2). */
+const WEB_FIGURES_PICTURES = [
+  ["Wide", 1400, 500, [40, 96, 160]],
+  ["Body", 480, 320, [32, 128, 96]],
+  ["Lane", 240, 600, [200, 120, 40]],
+  ["North", 900, 600, [120, 80, 160]],
+  ["South", 900, 600, [40, 96, 160]],
+];
+const WEB_FIGURES_CLOSING = "The figures walk ends with this paragraph.";
+const WEB_FIGURES_CAPTIONS = {
+  wide: "The wide picture",
+  body: "The body picture",
+  lane: "The lane picture",
+  any: "Gateway in any lens",
+  pinned: "Gateway in the visual lens",
+  draft: "Draft gateway",
+};
+/** The caption lines in document order: "Figure N" for each, the gallery's items lettered. */
+const WEB_FIGURES_LABELS = [
+  "Figure 1",
+  "Figure 2",
+  "Figure 3",
+  "Figure 4",
+  "Figure 5",
+  "Figure 6",
+  "Figure 7",
+  "Figure 8",
+  "Figure 9",
+  "Figure 10a",
+  "Figure 10b",
+];
+
+/** About 70 words of reading text, opened by `lead`. */
+const webFiguresParagraph = (lead) =>
+  `${lead} ${Array.from(
+    { length: 7 },
+    () =>
+      "the figure stands where the text needs it and the reader keeps the place",
+  ).join(", ")}.`;
+
+/** The tracks of a Web container `pane` px wide (`src/managed/document-web/reader-frame.ts`). */
+function webFiguresFrame(pane) {
+  const rail = pane >= 1040;
+  const area = pane - (rail ? 248 : 0);
+  const narrow = area < 760;
+  const start = narrow ? 20 : 48;
+  const end = narrow ? 20 : 40;
+  const lane = area >= 960;
+  const text = Math.min(608, area - start - end);
+  const laneWidth = lane
+    ? Math.max(200, Math.min(280, area - start - 608 - 40 - end))
+    : 0;
+  const wide = lane
+    ? text + 40 + laneWidth
+    : Math.min(608 + 40 + 280, area - start - end);
+  return { lane, text, laneWidth, wide };
+}
+
+/**
+ * Step 21t3d (DG-374, RS-33 contract 2): the Web view's figures. An administrator publishes a
+ * diagram with a two-step story, keeps a second diagram as an unpublished draft, and writes a
+ * document with a wide, a body and a lane picture, the diagram unpinned and pinned to the visual
+ * lens, the draft, the whole story, an element card and a two-picture gallery. At containers of
+ * 1392 and 900 px, light and dark: every figure has a frame and a caption line "Figure N · ..." in
+ * document order (the gallery's items lettered); each picture the author did not size sits on the
+ * track its size earns (`data-size`), centred within 1 px, never above its natural size nor the
+ * height cap; the lane group is a grid beside its anchor at 1392 (its stack's top the anchor's
+ * top) and draws no box at 900; the draft carries its badge in the frame's top start corner, not
+ * in the caption; expand and the lens switch are visible at rest, the switch only where the embed
+ * pins no lens. At 1392 the scroll height after a reload equals its first paint, the rail's
+ * figures tab lists the numbered figures, and the lens switch changes this reader's view only.
+ */
+async function documentWebFiguresWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the Web view's figures (DG-374)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const title = `E2E web figures ${suffix}`;
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+
+  // Setup: a published diagram with a story, a draft diagram, the document and its pictures.
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const area = await apiAgain(admin, "GET", "/api/v1/public?limit=50");
+  const slotted = (body, slot) =>
+    (body?.children?.items ?? []).find((folder) => folder.slot === slot);
+  const createIn = (folderId, name, kind, yaml) =>
+    apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId,
+      title: name,
+      kind,
+      yaml,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const published = await createIn(
+    slotted(area.body, "public-diagrams")?.id,
+    `E2E web figures gateway ${suffix}`,
+    "diagram",
+    figuresDiagramYaml(FIGURES_STEP_TWO_THEN),
+  );
+  const publication = await publicationBySave(admin, published.body?.id);
+  const draft = await createIn(
+    slotted(personal.body, "personal-diagrams")?.id,
+    `E2E web figures draft ${suffix}`,
+    "diagram",
+    figuresDiagramYaml(FIGURES_STEP_TWO_THEN),
+  );
+  const made = await createIn(
+    slotted(personal.body, "personal-documents")?.id,
+    title,
+    "doc",
+    `# ${title}\n\n${WEB_FIGURES_CLOSING}\n`,
+  );
+  const docId = made.body?.id;
+  check(
+    `Setup: ${adminName} publishes a diagram with a story, keeps a draft diagram and writes a document`,
+    published.status === 201 &&
+      publication.status === 200 &&
+      Boolean(publication.publicationId) &&
+      draft.status === 201 &&
+      made.status === 201,
+    [published, draft, made]
+      .map((one) => `${one.status} ${one.body?.code ?? ""}`)
+      .join(", "),
+  );
+  const asset = {};
+  for (const [name, width, height, colour] of WEB_FIGURES_PICTURES) {
+    const filed = await admin.evaluate(
+      async ({ path, base64, name }) => {
+        const csrf = (
+          await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
+        ).token;
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const form = new FormData();
+        form.append("contentType", "image/png");
+        form.append("name", name);
+        form.append(
+          "file",
+          new Blob([bytes], { type: "image/png" }),
+          `${name}.png`,
+        );
+        const response = await fetch(path, {
+          method: "POST",
+          headers: { "X-CSRF-Token": csrf },
+          body: form,
+        });
+        return { status: response.status, body: await response.json() };
+      },
+      {
+        path: `/api/v1/documents/${docId}/media/items`,
+        base64: solidPng(width, height, colour).toString("base64"),
+        name,
+      },
+    );
+    asset[name] = filed.body?.assetId;
+  }
+  check(
+    `Setup: ${adminName} uploads the wide, body, lane and two gallery pictures to the document's media`,
+    WEB_FIGURES_PICTURES.every(([name]) => Boolean(asset[name])),
+    JSON.stringify(asset),
+  );
+  const C = WEB_FIGURES_CAPTIONS;
+  const image = (name, caption) =>
+    `::image{src="asset:${asset[name]}" alt="${name}" caption="${caption}"}`;
+  const ref = `ws/${published.body?.id}`;
+  const yaml = [
+    `# ${title}`,
+    "",
+    webFiguresParagraph("Opening."),
+    "",
+    "## Wide and body",
+    "",
+    webFiguresParagraph("Before the wide picture,"),
+    "",
+    image("Wide", C.wide),
+    "",
+    webFiguresParagraph("Before the body picture,"),
+    "",
+    image("Body", C.body),
+    "",
+    "## A lane figure",
+    "",
+    webFiguresParagraph("The anchor:"),
+    "",
+    image("Lane", C.lane),
+    "",
+    webFiguresParagraph("Beside the lane,"),
+    "",
+    webFiguresParagraph("Still beside the lane,"),
+    "",
+    "## Parts",
+    "",
+    `::diagram{ref="${ref}" caption="${C.any}"}`,
+    "",
+    `::diagram{ref="${ref}" lens=visual caption="${C.pinned}"}`,
+    "",
+    `::diagram{ref="ws/${draft.body?.id}" caption="${C.draft}"}`,
+    "",
+    `::story{ref="${ref}"}`,
+    "",
+    `::element{ref="${ref}" node=api}`,
+    "",
+    ':::gallery{style=grid columns=2 caption="The pair"}',
+    image("North", "North"),
+    image("South", "South"),
+    ":::",
+    "",
+    WEB_FIGURES_CLOSING,
+    "",
+  ].join("\n");
+  const head = await api(admin, "GET", `/api/v1/documents/${docId}`);
+  const saved = await apiAgain(
+    admin,
+    "POST",
+    `/api/v1/documents/${docId}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml,
+      schemaVersion: "1",
+      summary: "The figures walk's document.",
+    },
+    { "If-Match": head.etag },
+  );
+  check(
+    `Setup: ${adminName} saves the document with three pictures, three diagrams, a story, an element card and a gallery`,
+    saved.status === 201,
+    `${saved.status} ${saved.body?.code ?? ""} ${JSON.stringify(saved.body?.diagnostics ?? "")}`,
+  );
+
+  // The reload sampler: armed for one load, it keeps the Web pane's scroll height from the first
+  // frame that draws the closing paragraph, each change with its time and the busy placeholders.
+  await admin.addInitScript(() => {
+    if (sessionStorage.getItem("atlas-e2e-figure-heights") !== "arm") return;
+    sessionStorage.removeItem("atlas-e2e-figure-heights");
+    const samples = [];
+    window.__atlasFigureHeights = samples;
+    const started = performance.now();
+    const tick = () => {
+      const pane = document.querySelector(
+        '[data-slot="markdown-preview"][data-presentation="web"]',
+      );
+      if (
+        pane?.textContent?.includes(
+          "The figures walk ends with this paragraph.",
+        )
+      ) {
+        const h = pane.scrollHeight;
+        if (samples.at(-1)?.h !== h)
+          samples.push({
+            t: Math.round(performance.now() - started),
+            h,
+            busy: pane.querySelectorAll('[aria-busy="true"]').length,
+            pending: pane.querySelectorAll(
+              '[data-slot="web-figure-placeholder"]',
+            ).length,
+          });
+      }
+      if (performance.now() - started < 20000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const rail = admin.locator('[data-slot="web-outline-rail"]');
+  /** Every figure drawn: its pictures loaded, no part waiting, every caption line numbered. */
+  const drawnState = () =>
+    preview.evaluate((pane) => {
+      const pictures = Array.from(pane.querySelectorAll("img"));
+      return {
+        pictures: pictures.length,
+        unloaded: pictures
+          .filter((img) => !(img.complete && img.naturalWidth > 0))
+          .map((img) => img.getAttribute("alt")),
+        waiting: Array.from(
+          pane.querySelectorAll(
+            '[data-figure="waiting"], [data-figure="loading"]',
+          ),
+        ).map((one) => one.getAttribute("data-figure")),
+        placeholders: pane.querySelectorAll(
+          '[data-slot="web-figure-placeholder"]',
+        ).length,
+        frames: pane.querySelectorAll('[data-slot="web-figure-frame"]').length,
+        captions: Array.from(
+          pane.querySelectorAll('[data-slot="web-figure-caption"]'),
+        ).map((one) => one.textContent?.replace(/\s+/g, " ").trim()),
+        numbers: pane.querySelectorAll('[data-slot="web-figure-number"]')
+          .length,
+      };
+    });
+  const isDrawn = (state) =>
+    state.pictures > 0 &&
+    state.unloaded.length === 0 &&
+    state.waiting.length === 0 &&
+    state.placeholders === 0 &&
+    state.numbers >= WEB_FIGURES_LABELS.length;
+  const waitDrawn = async (label) => {
+    let state = null;
+    for (let tries = 0; tries < 120; tries++) {
+      state = await drawnState();
+      if (isDrawn(state)) break;
+      // A part is drawn as it nears the view: the reader reads on, to the end and round again.
+      await preview.evaluate((pane) => {
+        const end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
+        pane.scrollTop = end ? 0 : pane.scrollTop + pane.clientHeight * 0.7;
+      });
+      await admin.waitForTimeout(500);
+    }
+    await preview.evaluate((pane) => {
+      pane.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      pane.scrollTop = 0;
+    });
+    if (!isDrawn(state))
+      await shot(
+        admin,
+        `web-figures-not-drawn-${label.replace(/[^a-z0-9]+/gi, "-")}`,
+      );
+    check(
+      `${who} (${label}): every figure is drawn and numbered`,
+      isDrawn(state),
+      JSON.stringify(state),
+    );
+    await admin.mouse.move(0, 0);
+    await admin.waitForTimeout(800);
+  };
+  const openIn = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(VIEWPORT);
+    await admin.goto(`${origin}/#m/doc/${docId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(workspace).toHaveAttribute("data-mode", /./, {
+      timeout: 60000,
+    });
+    if ((await workspace.getAttribute("data-mode")) === "edit") {
+      await admin.locator('[data-slot="managed-document-edit"]').click();
+      await expect(workspace).toHaveAttribute("data-mode", "view", {
+        timeout: 30000,
+      });
+    }
+    await verify(
+      `${who} (${theme}): the document opens in View, Web`,
+      async () => {
+        await expect(preview).toBeVisible({ timeout: 60000 });
+        await expect(preview).toContainText(WEB_FIGURES_CLOSING, {
+          timeout: 60000,
+        });
+      },
+    );
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+  };
+  /** Sizes the window so the Web container is `pane` px wide. */
+  const paneOf = async (pane, height) => {
+    const width = () =>
+      preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+    let now = await width();
+    for (let round = 0; round < 4 && Math.abs(now - pane) > 1; round++) {
+      const size = admin.viewportSize() ?? VIEWPORT;
+      await admin.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await admin.waitForTimeout(400);
+      now = await width();
+    }
+    await admin.waitForTimeout(400);
+    return now;
+  };
+  /** Every caption line with its frame, block, picture and controls, in document order. */
+  const figures = () =>
+    preview.evaluate((pane) => {
+      const box = (element) => {
+        if (!element) return null;
+        const r = element.getBoundingClientRect();
+        return {
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+          width: r.width,
+          height: r.height,
+        };
+      };
+      return Array.from(
+        pane.querySelectorAll('[data-slot="web-figure-caption"]'),
+      ).map((caption) => {
+        let frame = caption.previousElementSibling;
+        while (frame && frame.getAttribute("data-slot") !== "web-figure-frame")
+          frame = frame.previousElementSibling;
+        const block = caption.closest("[data-web-block]");
+        const img = frame?.querySelector("img");
+        const status = frame?.querySelector('[data-slot="web-figure-status"]');
+        const expand = frame?.querySelector(
+          '[data-slot="figure-expand"][data-at-rest]',
+        );
+        const lens = frame?.querySelector(
+          '[data-slot="figure-lens"][data-at-rest] [aria-label="Lens"]',
+        );
+        const shown = (element) => {
+          if (!element) return null;
+          let opacity = 1;
+          for (let at = element; at && at !== frame; at = at.parentElement)
+            opacity *= Number(getComputedStyle(at).opacity);
+          return {
+            opacity: Math.round(opacity * 100) / 100,
+            visible:
+              getComputedStyle(element).visibility === "visible" &&
+              element.getBoundingClientRect().width > 0,
+          };
+        };
+        const frameStyle = frame ? getComputedStyle(frame) : null;
+        return {
+          text: caption.textContent?.replace(/\s+/g, " ").trim() ?? "",
+          label:
+            caption
+              .querySelector('[data-slot="web-figure-number"]')
+              ?.textContent?.trim() ?? null,
+          caption: box(caption),
+          frame: box(frame),
+          border: frameStyle?.borderTopWidth ?? null,
+          radius: frameStyle?.borderTopLeftRadius ?? null,
+          padding: frameStyle?.paddingTop ?? null,
+          track: frame?.getAttribute("data-track") ?? null,
+          block: box(block),
+          size: block?.getAttribute("data-size") ?? null,
+          role: block?.getAttribute("data-role") ?? null,
+          stacked: Boolean(caption.closest("[data-web-lane-stack]")),
+          card: Boolean(caption.closest('[data-card="element"]')),
+          gallery: Boolean(caption.closest('[data-slot="document-gallery"]')),
+          step: Boolean(
+            caption.closest('[data-slot="story-figure-step"][data-web-figure]'),
+          ),
+          picture: box(img),
+          natural: img
+            ? {
+                width: Number(img.getAttribute("width")) || img.naturalWidth,
+                height: Number(img.getAttribute("height")) || img.naturalHeight,
+              }
+            : null,
+          src: img?.getAttribute("src") ?? null,
+          status: status
+            ? { text: status.textContent?.trim(), box: box(status) }
+            : null,
+          expand: shown(expand),
+          lens: lens
+            ? {
+                ...shown(lens.closest('[data-slot="figure-lens"]')),
+                role: lens.getAttribute("role"),
+                items: Array.from(lens.querySelectorAll("[data-lens]")).map(
+                  (item) => ({
+                    lens: item.getAttribute("data-lens"),
+                    // The chosen item, as the toggle group marks it.
+                    on:
+                      item.getAttribute("data-state") === "on" ||
+                      item.getAttribute("aria-checked") === "true" ||
+                      item.getAttribute("aria-pressed") === "true" ||
+                      item.hasAttribute("data-pressed"),
+                    marks: [
+                      "role",
+                      "data-state",
+                      "aria-checked",
+                      "aria-pressed",
+                      "data-pressed",
+                    ]
+                      .filter((name) => item.hasAttribute(name))
+                      .map((name) => `${name}=${item.getAttribute(name)}`)
+                      .join(" "),
+                  }),
+                ),
+              }
+            : null,
+        };
+      });
+    });
+  const named = (all, caption) => all.find((one) => one.text.endsWith(caption));
+  const round = (value) => Math.round(value * 10) / 10;
+  const table = [];
+
+  for (const theme of [LIGHT, DARK]) {
+    await openIn(theme);
+    for (const width of [1392, 900]) {
+      const at = `${theme}, ${width}`;
+      const pane = await paneOf(width, VIEWPORT.height);
+      check(
+        `${who} (${at}): the Web container is ${width} px wide`,
+        Math.abs(pane - width) <= 1,
+        `measured ${pane}`,
+      );
+      await waitDrawn(at);
+      const frame = webFiguresFrame(width);
+      const cap = Math.max(
+        320,
+        Math.round(0.7 * (await admin.evaluate(() => window.innerHeight))),
+      );
+      const all = await figures();
+
+      // Numbering and the caption line.
+      record(
+        `${who} (${at}): every figure has a frame and a caption line "Figure N · ...", in document order, the gallery's items lettered`,
+        JSON.stringify(all.map((one) => one.label)) ===
+          JSON.stringify(WEB_FIGURES_LABELS) &&
+          all.every(
+            (one) =>
+              one.frame !== null &&
+              one.text.startsWith(`${one.label} · `) &&
+              one.text.length > `${one.label} · `.length,
+          ),
+        JSON.stringify(all.map((one) => one.text)),
+      );
+      record(
+        `${who} (${at}): the caption line is under its frame and starts on the frame's left edge`,
+        // A gallery's inner layout is the gallery's (RS-33 contract 2 section 1).
+        all.every(
+          (one) =>
+            one.gallery ||
+            (one.frame &&
+              one.caption.top >= one.frame.bottom - 0.5 &&
+              Math.abs(one.caption.left - one.frame.left) <= 1),
+        ),
+        JSON.stringify(
+          all.map((one) => [
+            one.label,
+            one.frame && round(one.caption.top - one.frame.bottom),
+            one.frame && round(one.caption.left - one.frame.left),
+          ]),
+        ),
+      );
+      record(
+        `${who} (${at}): every frame has a 1 px border; 28 px padding, 18 px in the lane`,
+        all.every(
+          (one) =>
+            one.border === "1px" &&
+            one.padding === (one.track === "margin" ? "18px" : "28px"),
+        ),
+        JSON.stringify(
+          all.map((one) => [one.label, one.border, one.padding, one.radius]),
+        ),
+      );
+      const gallery = all.filter((one) => one.gallery);
+      record(
+        `${who} (${at}): the gallery takes one number and letters its items (North, South)`,
+        gallery.length === 2 &&
+          gallery[0].text === `${WEB_FIGURES_LABELS[9]} · North` &&
+          gallery[1].text === `${WEB_FIGURES_LABELS[10]} · South`,
+        JSON.stringify(gallery.map((one) => [one.text, one.role, one.size])),
+      );
+      const steps = all.filter((one) => one.step);
+      record(
+        `${who} (${at}): the whole story draws one figure per step ([data-slot="story-figure-step"][data-web-figure]), each numbered`,
+        steps.length === 2 &&
+          steps[0].label === "Figure 7" &&
+          steps[1].label === "Figure 8",
+        JSON.stringify(steps.map((one) => one.text)),
+      );
+      const cards = all.filter((one) => one.card);
+      record(
+        `${who} (${at}): the element card stands in a Web figure frame, numbered`,
+        (await preview
+          .locator('[data-card="element"] [data-slot="web-figure-frame"]')
+          .count()) === 1 &&
+          cards.length === 1 &&
+          cards[0].label === "Figure 9",
+        JSON.stringify(cards.map((one) => one.text)),
+      );
+
+      // Size classes, tracks, centring, natural size and the height cap.
+      const expected = {
+        [C.wide]: "wide",
+        [C.body]: "body",
+        [C.lane]: frame.lane ? "margin" : "body",
+      };
+      const trackWidth = {
+        wide: frame.wide,
+        body: frame.text,
+        margin: frame.laneWidth,
+      };
+      const classes = Object.entries(expected).map(([caption, size]) => {
+        const one = named(all, caption);
+        return {
+          caption,
+          expected: size,
+          size: one?.size ?? null,
+          block: one?.block ? round(one.block.width) : null,
+          picture: one?.picture
+            ? [round(one.picture.width), round(one.picture.height)]
+            : null,
+        };
+      });
+      record(
+        `${who} (${at}): the wide, body and lane pictures earn the wide, body and ${frame.lane ? "margin" : "body"} track (data-size), each block as wide as its track`,
+        classes.every(
+          (one) =>
+            one.size === one.expected &&
+            one.block !== null &&
+            Math.abs(one.block - trackWidth[one.expected]) <= 1,
+        ),
+        `${JSON.stringify(classes)}; tracks ${JSON.stringify(trackWidth)}`,
+      );
+      // A gallery's inner layout is the gallery's (RS-33 contract 2 section 1).
+      const sized = all.filter(
+        (one) => !one.gallery && one.size && one.picture && one.block,
+      );
+      const offCentre = sized.map((one) => ({
+        label: one.label,
+        off: round(
+          one.picture.left +
+            one.picture.width / 2 -
+            (one.block.left + one.block.width / 2),
+        ),
+      }));
+      record(
+        `${who} (${at}): every figure the author did not size is centred on its track within 1 px`,
+        sized.length >= 5 && offCentre.every((one) => Math.abs(one.off) <= 1),
+        JSON.stringify(offCentre),
+      );
+      const scale = all
+        .filter((one) => one.picture && one.natural?.width)
+        .map((one) => ({
+          label: one.label,
+          drawn: [round(one.picture.width), round(one.picture.height)],
+          natural: [one.natural.width, one.natural.height],
+        }));
+      record(
+        `${who} (${at}): no figure is drawn above its natural size or taller than the cap (${cap} px)`,
+        scale.length >= 8 &&
+          scale.every(
+            (one) =>
+              one.drawn[0] <= one.natural[0] + 0.5 &&
+              one.drawn[1] <= one.natural[1] + 0.5 &&
+              one.drawn[1] <= cap + 0.5,
+          ),
+        JSON.stringify(scale),
+      );
+
+      // The lane group.
+      const lane = await preview.evaluate((root, caption) => {
+        const shown = Array.from(
+          root.querySelectorAll('[data-slot="web-figure-caption"]'),
+        ).find((one) => one.textContent?.trim().endsWith(caption));
+        const group = shown?.closest("[data-web-lane-group]");
+        const stack = shown?.closest("[data-web-lane-stack]");
+        const anchor = group?.querySelector(
+          `[data-web-block="${group.getAttribute("data-web-lane-group")}"]`,
+        );
+        const block = shown?.closest("[data-web-block]");
+        return {
+          group: Boolean(group),
+          display: group ? getComputedStyle(group).display : null,
+          stackTop: stack ? stack.getBoundingClientRect().top : null,
+          anchorTop: anchor ? anchor.getBoundingClientRect().top : null,
+          anchorText: anchor?.textContent?.slice(0, 12) ?? null,
+          blockTop: block ? block.getBoundingClientRect().top : null,
+          blockLeft: block ? block.getBoundingClientRect().left : null,
+          anchorRight: anchor ? anchor.getBoundingClientRect().right : null,
+          anchorLeft: anchor ? anchor.getBoundingClientRect().left : null,
+        };
+      }, C.lane);
+      if (frame.lane) {
+        record(
+          `${who} (${at}): the lane picture's group is a grid and its stack's top is its anchor paragraph's top (within 1 px)`,
+          lane.group &&
+            lane.display === "grid" &&
+            lane.anchorText === "The anchor: " &&
+            Math.abs(lane.stackTop - lane.anchorTop) <= 1 &&
+            Math.abs(lane.blockTop - lane.anchorTop) <= 1,
+          JSON.stringify(lane),
+        );
+        record(
+          `${who} (${at}): the lane picture stands in the lane, 40 px after the text's end`,
+          Math.abs(lane.blockLeft - (lane.anchorRight + 40)) <= 1,
+          JSON.stringify(lane),
+        );
+      } else
+        record(
+          `${who} (${at}): without a lane the group draws no box (display: contents) and the picture is on the body track`,
+          lane.group &&
+            lane.display === "contents" &&
+            Math.abs(lane.blockLeft - lane.anchorLeft) <= 1,
+          JSON.stringify(lane),
+        );
+
+      // Author status.
+      const drafted = named(all, C.draft);
+      const badged = all.filter((one) => one.status);
+      record(
+        `${who} (${at}): the draft carries "Draft, only you see this" as a badge in its frame's top start corner, not in its caption line`,
+        drafted?.status?.text === "Draft, only you see this" &&
+          drafted.status.box.left - drafted.frame.left >= 0 &&
+          drafted.status.box.left - drafted.frame.left <= 16 &&
+          drafted.status.box.top - drafted.frame.top >= 0 &&
+          drafted.status.box.top - drafted.frame.top <= 16 &&
+          !/draft/i.test(drafted.text.replace(C.draft, "")) &&
+          badged.length === 1,
+        JSON.stringify({
+          status: drafted?.status ?? null,
+          frame: drafted?.frame ?? null,
+          caption: drafted?.text,
+          badged: badged.map((one) => one.label),
+        }),
+      );
+
+      // Controls at rest.
+      const controlled = all.filter((one) => !one.card);
+      record(
+        `${who} (${at}): every picture's frame shows Expand at rest (no hover), at reduced contrast`,
+        controlled.every(
+          (one) =>
+            one.expand?.visible &&
+            one.expand.opacity >= 0.5 &&
+            one.expand.opacity < 1,
+        ),
+        JSON.stringify(controlled.map((one) => [one.label, one.expand])),
+      );
+      const any = named(all, C.any);
+      const lensed = all
+        .filter((one) => one.lens)
+        .map((one) => one.text.split(" · ")[1]);
+      record(
+        `${who} (${at}): the lens switch (Technical, Visual) shows at rest on the diagrams whose embed pins no lens, never on the pinned one or on pictures`,
+        any?.lens?.visible &&
+          any.lens.opacity >= 0.5 &&
+          JSON.stringify(any.lens.items.map((item) => item.lens)) ===
+            '["technical","visual"]' &&
+          JSON.stringify(lensed.sort()) ===
+            JSON.stringify([C.draft, C.any].sort()),
+        JSON.stringify({ lens: any?.lens ?? null, lensed }),
+      );
+
+      // The rail's figures tab (DG-375), where the rail is drawn.
+      if (width === 1392) {
+        const tabs = rail.locator('[data-slot="web-outline-tabs"]');
+        const figuresTab = rail
+          .locator('[data-slot="web-outline-tab"]')
+          .filter({ hasText: "Figures" });
+        const shownTab = {
+          tabs: await tabs.count(),
+          count: (await figuresTab.count())
+            ? (
+                await figuresTab.locator('[data-part="count"]').textContent()
+              )?.trim()
+            : null,
+        };
+        const tabbed = record(
+          `${who} (${at}): with numbered figures the rail draws Contents and Figures tabs, Figures counting the ten numbered figures`,
+          shownTab.tabs === 1 && shownTab.count === "10",
+          JSON.stringify(shownTab),
+        );
+        if (tabbed) {
+          await figuresTab.click();
+          const listed = await rail
+            .locator('[data-slot="web-outline-figure"]')
+            .evaluateAll((items) =>
+              items.map((item) => [
+                item.querySelector('[data-part="number"]')?.textContent?.trim(),
+                item.querySelector('[data-part="title"]')?.textContent?.trim(),
+              ]),
+            );
+          record(
+            `${who} (${at}): the figures tab lists each numbered figure with its number and caption`,
+            listed.length === 10 &&
+              JSON.stringify(listed[2]) === JSON.stringify(["3", C.lane]),
+            JSON.stringify(listed),
+          );
+          await preview.evaluate((root) => {
+            root.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+            root.scrollTop = 0;
+          });
+          await rail
+            .locator('[data-slot="web-outline-figure"][data-figure="6"]')
+            .click();
+          await admin.waitForTimeout(1500);
+          const reached = await preview.evaluate((root, caption) => {
+            const shown = Array.from(
+              root.querySelectorAll('[data-slot="web-figure-caption"]'),
+            ).find((one) => one.textContent?.trim().endsWith(caption));
+            const pane = root.getBoundingClientRect();
+            const box = shown?.getBoundingClientRect();
+            return box
+              ? { top: round(box.top - pane.top), height: root.clientHeight }
+              : null;
+            function round(value) {
+              return Math.round(value);
+            }
+          }, C.draft);
+          record(
+            `${who} (${at}): choosing figure 6 in the figures tab brings it into view`,
+            reached !== null &&
+              reached.top >= 0 &&
+              reached.top < reached.height,
+            JSON.stringify(reached),
+          );
+          await rail
+            .locator('[data-slot="web-outline-tab"]')
+            .filter({ hasText: "Contents" })
+            .click();
+        }
+      }
+      await shot(admin, `web-figures-${theme}-${width}`);
+      table.push({
+        theme,
+        width,
+        container: pane,
+        classes,
+        offCentre,
+        lane: {
+          display: lane.display,
+          stackTop: lane.stackTop && round(lane.stackTop - lane.anchorTop),
+        },
+      });
+    }
+
+    // A reload at 1392: the scroll height of the first paint is the final one.
+    await paneOf(1392, VIEWPORT.height);
+    await admin.evaluate(() =>
+      sessionStorage.setItem("atlas-e2e-figure-heights", "arm"),
+    );
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(preview).toContainText(WEB_FIGURES_CLOSING, {
+      timeout: 60000,
+    });
+    await waitDrawn(`${theme}, 1392, reloaded`);
+    await admin.waitForTimeout(1200);
+    const heights = await preview.evaluate((root) => ({
+      final: root.scrollHeight,
+      samples: window.__atlasFigureHeights ?? [],
+    }));
+    // Every sample after the first paint, not only the last one: a brief dip or jump while a
+    // figure loads is a change after first paint too (contract 6 §3).
+    const first = heights.samples[0]?.h ?? null;
+    record(
+      `${who} (${theme}, 1392): after a reload the scroll height never differs from the first paint`,
+      first !== null &&
+        heights.final === first &&
+        heights.samples.every((sample) => sample.h === first),
+      `first ${first}, final ${heights.final}, changes ${JSON.stringify(heights.samples)}`,
+    );
+    table.push({ theme, reload: heights });
+  }
+
+  // The lens switch changes this reader's view only (light, 1392).
+  await openIn(LIGHT);
+  await paneOf(1392, VIEWPORT.height);
+  await waitDrawn(`${LIGHT}, 1392, lens`);
+  const before = await figures();
+  const revisionBefore = (await api(admin, "GET", `/api/v1/documents/${docId}`))
+    .body?.headRevisionId;
+  const anyFrame = preview
+    .locator('[data-slot="web-figure-caption"]', { hasText: C.any })
+    .locator("xpath=..")
+    .locator('[data-slot="web-figure-frame"]');
+  const switched = await anyFrame
+    .locator('[data-slot="figure-lens"] [data-lens="visual"]')
+    .count();
+  if (
+    record(
+      `${who} (${LIGHT}, 1392): the unpinned diagram offers the Visual lens`,
+      switched === 1,
+      `${switched} visual items`,
+    )
+  ) {
+    await anyFrame
+      .locator('[data-slot="figure-lens"] [data-lens="visual"]')
+      .click();
+    await verify(
+      `${who} (${LIGHT}, 1392): choosing Visual draws that diagram in the visual lens`,
+      () =>
+        expect
+          .poll(async () => named(await figures(), C.any)?.src, {
+            timeout: 30000,
+          })
+          .not.toBe(named(before, C.any)?.src),
+    );
+    await waitDrawn(`${LIGHT}, 1392, visual`);
+    const afterLens = await figures();
+    const revisionAfter = (
+      await api(admin, "GET", `/api/v1/documents/${docId}`)
+    ).body?.headRevisionId;
+    record(
+      `${who} (${LIGHT}, 1392): the switch changes that figure only and never the document's text`,
+      named(afterLens, C.pinned)?.src === named(before, C.pinned)?.src &&
+        named(afterLens, C.draft)?.src === named(before, C.draft)?.src &&
+        named(afterLens, C.any)?.lens?.items.find((item) => item.on)?.lens ===
+          "visual" &&
+        revisionAfter === revisionBefore,
+      JSON.stringify({
+        revisionBefore,
+        revisionAfter,
+        lens: named(afterLens, C.any)?.lens?.items,
+      }),
+    );
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(preview).toContainText(WEB_FIGURES_CLOSING, {
+      timeout: 60000,
+    });
+    await waitDrawn(`${LIGHT}, 1392, reloaded after the switch`);
+    const reloaded = named(await figures(), C.any);
+    record(
+      `${who} (${LIGHT}, 1392): after a reload the diagram is back in the technical lens (the choice is this visit's)`,
+      reloaded?.lens?.items.find((item) => item.on)?.lens === "technical",
+      JSON.stringify(reloaded?.lens?.items ?? null),
+    );
+  }
+  report.webFigures = table;
+  console.log(`WEB_FIGURES ${JSON.stringify(table)}`);
+
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the Web figures walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the Web figures walk`,
     failed.length === 0,
     failed.join(", "),
   );
@@ -78853,6 +79890,9 @@ function walkSteps(origin) {
     // Step 21t3c (DG-375): the outline rail at a container of 1392 px, the Contents bar and its
     // sheet at 1039 and 390 px, on the outline fixture, both themes.
     admin(documentOutlineWalk),
+    // Step 21t3d (DG-374): the Web view's figures (wide, body, lane, draft, story, element card,
+    // gallery) at containers of 1392 and 900 px, both themes; the rail's figures tab.
+    admin(documentWebFiguresWalk),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),
@@ -84656,15 +85696,44 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
   );
 
   // Q5 (owner decision M1, 2026-10-31): the open document's name shows once, on its tab; the bar
-  // keeps it as the page's heading for screen readers only, and the File items are the More
-  // menu, the last control of the bar's actions.
-  const moreMenu = async (what, name, theme, picture) => {
+  // keeps it for screen readers only, and the File items are the More menu, the last control of
+  // the bar's actions. Contract change (DG-375, RS-33 contract 3 §1: "In the Web presentation the
+  // document's title is the one `h1`"): where the Web masthead draws the title, the bar names the
+  // document in a plain crumb (`[data-crumb-name]`); elsewhere the bar's crumb stays the `h1`.
+  // Either way the page has exactly one `h1` with the document's name; with `masthead`, once the
+  // masthead's title has taken the claim (the bar's crumb is the plain one).
+  const moreMenu = async (
+    what,
+    name,
+    theme,
+    picture,
+    { masthead = false } = {},
+  ) => {
     const bar = admin.locator('[data-slot="diagram-toolbar"]');
     const more = bar.locator('[data-slot="document-file-menu"]');
     await expect(more).toHaveCount(1, { timeout: 30000 });
     await expect(more).toBeVisible({ timeout: 30000 });
+    if (masthead) {
+      await expect(bar.locator("[data-crumb-name]")).toHaveText(name, {
+        timeout: 30000,
+      });
+      await expect(bar.locator("h1")).toHaveCount(0, { timeout: 30000 });
+    }
+    await expect
+      .poll(
+        () =>
+          admin.evaluate(
+            (shown) =>
+              [...document.querySelectorAll("h1")].filter(
+                (heading) => (heading.textContent ?? "").trim() === shown,
+              ).length,
+            name,
+          ),
+        { timeout: 30000 },
+      )
+      .toBe(1);
     const facts = await bar.evaluate((node, shown) => {
-      const heading = node.querySelector("h1");
+      const heading = node.querySelector("h1, [data-crumb-name]");
       const item = heading?.closest("li");
       const box = item?.getBoundingClientRect();
       const actions = node.querySelector(
@@ -84689,7 +85758,7 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       };
     }, name);
     check(
-      `${who} (${what}, ${theme}): the title shows once, on its tab; the bar keeps it as the page heading for screen readers only`,
+      `${who} (${what}, ${theme}): the title shows once, on its tab; the bar keeps the name for screen readers only`,
       facts.heading === name && facts.headingWidth <= 1 && facts.tabs >= 1,
       JSON.stringify(facts),
     );
@@ -84745,6 +85814,7 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       title,
       theme,
       `dg284-more-markdown-${theme}`,
+      { masthead: true },
     );
     await openDocumentEditor(admin);
     for (const width of [1718, 1280, 1024]) {

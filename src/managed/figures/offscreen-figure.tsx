@@ -359,12 +359,30 @@ export function lookOptions(look: FigureLook | undefined): PictureOptions {
   };
 }
 
+/**
+ * DG-374: the picture of `request`, with whether its kind has the technical/visual switch (the
+ * Web figure frame offers the switch only then, once the figure is drawn).
+ */
 export async function drawFigure(
   source: FigureSource,
   request: FigureRequest & { theme: FigureTheme },
   signal: AbortSignal,
 ): Promise<FigurePicture> {
-  const { compiled, visual, step } = figureInputs(source, request);
+  const inputs = figureInputs(source, request);
+  const { compiled } = inputs;
+  const picture = await drawPicture(inputs, request, signal);
+  return {
+    ...picture,
+    lensSwitch:
+      Boolean(compiled.ast) && kindHasLensSwitch(diagramKind(compiled.spec)),
+  };
+}
+
+async function drawPicture(
+  { compiled, visual, step }: ReturnType<typeof figureInputs>,
+  request: FigureRequest & { theme: FigureTheme },
+  signal: AbortSignal,
+): Promise<FigurePicture> {
   if (signal.aborted) throw abortError();
   const flow: { current: ReactFlowInstance | null } = { current: null };
   const host = document.createElement("div");

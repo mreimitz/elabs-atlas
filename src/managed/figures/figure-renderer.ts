@@ -98,6 +98,11 @@ export interface Figure {
   url: string;
   width: number;
   height: number;
+  /**
+   * DG-374: the drawn part's kind has the technical/visual switch (`kindHasLensSwitch`), known
+   * once it is drawn; absent when the drawing did not say.
+   */
+  lensSwitch?: boolean;
 }
 
 /** A part's text and pinned dependencies, as the revision preview compiles them. */
@@ -112,6 +117,8 @@ export interface FigurePicture {
   svg: string;
   width: number;
   height: number;
+  /** DG-374: the part's kind has the technical/visual switch (`Figure.lensSwitch`). */
+  lensSwitch?: boolean;
 }
 
 export type FigureUnsupported = "lens" | "step" | "audience";
@@ -368,6 +375,9 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
         url: deps.createUrl(picture.svg),
         width: picture.width,
         height: picture.height,
+        ...(picture.lensSwitch !== undefined
+          ? { lensSwitch: picture.lensSwitch }
+          : {}),
       };
       remember(key, figure);
       return figure;

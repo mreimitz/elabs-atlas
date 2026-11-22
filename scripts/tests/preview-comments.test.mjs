@@ -82,7 +82,7 @@ before(async () => {
                 `export { DocumentPreview, MarkdownPreview, PreviewReferencesContext, SplitArea } from "${root}src/managed/markdown-document-workspace.tsx";`,
                 `export { markdownTextActions } from "${root}src/managed/editing/use-managed-editing.ts";`,
                 `export * from "${root}src/comments/preview-anchors.ts";`,
-                `export { measurePreview, commentOnPreviewSelection, PreviewCommentOverlay, pagedChipEdge } from "${root}src/comments/preview-comments.tsx";`,
+                `export { measurePreview, commentOnPreviewSelection, PreviewCommentOverlay, pagedChipEdge, previewBlockAt } from "${root}src/comments/preview-comments.tsx";`,
                 `export { comments } from "${root}src/comments/store.ts";`,
                 `export { FloatingComposer } from "${root}src/comments/floating-composer.tsx";`,
                 `export { CommentsPanelBody } from "${root}src/comments/comments-panel.tsx";`,
@@ -1709,5 +1709,88 @@ test("DG-271: the paged view draws its marks, their chips right of its pages; pa
   } finally {
     removeLayout();
     await unmount();
+  }
+});
+
+test("DG-374: the margin + beside a block inside an active lane group addresses that block, never the group", () => {
+  const text = [
+    "## Intro {#intro}",
+    "",
+    "The body text the note stands beside.",
+    "",
+    "The note in the lane.",
+    "",
+    "## Later {#later}",
+    "",
+    "After the group.",
+    "",
+  ].join("\n");
+  const host = document.createElement("div");
+  host.innerHTML = [
+    '<div data-slot="documentation-prose">',
+    '<div data-web-block="heading#0"><h2>Intro</h2></div>',
+    '<div data-web-lane-group="paragraph#0">',
+    '<div data-web-block="paragraph#0" id="body"><p>The body text the note stands beside.</p></div>',
+    '<div data-web-lane-stack=""><div data-web-block="paragraph#1" id="note"><p>The note in the lane.</p></div></div>',
+    "</div>",
+    '<div data-web-block="heading#1"><h2>Later</h2></div>',
+    '<div data-web-block="paragraph#2" id="after"><p>After the group.</p></div>',
+    "</div>",
+  ].join("");
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  // The group spans text and lane (100 to 300); the body block and the note stand side by side.
+  const rects = new Map([
+    ['[data-web-block="heading#0"]', [0, 40, 400, 40]],
+    ["[data-web-lane-group]", [0, 100, 720, 200]],
+    ["#body", [0, 100, 400, 60]],
+    ["[data-web-lane-stack]", [440, 100, 280, 200]],
+    ["#note", [440, 100, 260, 120]],
+    ['[data-web-block="heading#1"]', [0, 320, 400, 40]],
+    ["#after", [0, 380, 400, 40]],
+  ]);
+  const saved = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    for (const [selector, [x, y, w, h]] of rects)
+      if (this.matches(selector)) return new window.DOMRect(x, y, w, h);
+    return zero();
+  };
+  try {
+    const sections = m.previewSections(prose, text);
+    const at = (y) => m.previewBlockAt(prose, sections, y);
+    assert.equal(at(130)?.block, prose.querySelector("#body"));
+    assert.equal(at(130)?.section.id, "intro");
+    assert.equal(
+      at(200)?.block,
+      prose.querySelector("#note"),
+      "the note in the lane",
+    );
+    assert.equal(at(200)?.section.id, "intro");
+    // Below the note, in the space the lane keeps after the group: no block, no +.
+    assert.equal(at(280), null);
+    assert.equal(at(395)?.block, prose.querySelector("#after"));
+    assert.equal(at(395)?.section.id, "later");
+    // A section's bracket is drawn by the blocks inside the group: its end edge is the note's
+    // (700), not the group's (720).
+    const scroller = host;
+    const measured = m.measurePreview(prose, text, scroller, [
+      {
+        id: "section",
+        number: 1,
+        anchor: { kind: "block", blockId: "intro" },
+        authorId: "w",
+        authorName: "W",
+        firstLine: "section",
+        status: "open",
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ]);
+    const [bracket] = measured.targets;
+    assert.equal(bracket?.kind, "bracket");
+    assert.equal(bracket.box.x, 0);
+    assert.equal(bracket.box.x + bracket.box.width, 700);
+  } finally {
+    window.HTMLElement.prototype.getBoundingClientRect = saved;
+    host.remove();
   }
 });

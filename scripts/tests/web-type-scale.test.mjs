@@ -36,6 +36,7 @@ const TOKENS = JSON.parse(
     "utf8",
   ),
 );
+const PROSE = '[data-slot="documentation-prose"][data-variant="document"]';
 const WIDE = 1392;
 const PHONE = 390;
 /**
@@ -338,4 +339,91 @@ test("Web main title by its data-part hook, and the reading pane on the card sur
       );
       assert.equal(product.fontSize, pane === WIDE ? "2.5rem" : "2rem");
     }
+});
+
+/**
+ * DG-374's lane groups wrap the body blocks a margin block stands beside (an aside, the
+ * footnotes after the last paragraph): those paragraphs and lists are still the body, 19/31
+ * (17/28 below 640 px), never the prose components' 14 px role. The reader walk's last
+ * paragraph before the footnotes was drawn 14 px.
+ */
+test("Web body in a lane group: the paragraphs and lists beside a margin block or the footnotes are body", async () => {
+  const { wide, phone } = TOKENS.type;
+  const text = `# A chapter
+
+The anchor paragraph.[^1]
+
+:::aside
+A note beside it.
+:::
+
+- A listed point beside the note
+- Another listed point
+
+## A section
+
+The last paragraph, which the footnotes stand beside.
+
+[^1]: The footnote.
+`;
+  const { DocumentationMarkdown } = await load(
+    "src/documentation/documentation-markdown.tsx",
+  );
+  const { bodyExtensionsOf } = await load(
+    "src/managed/use-document-references.ts",
+  );
+  const { webLayoutExtension } = await load(
+    "src/managed/document-web/web-layout-extension.tsx",
+  );
+  const drawn = renderToStaticMarkup(
+    h(DocumentationMarkdown, {
+      text,
+      variant: "document",
+      extensions: [
+        ...bodyExtensionsOf(text, null, { images: null }),
+        webLayoutExtension(text),
+      ],
+    }),
+  );
+  for (const pane of [WIDE, PHONE]) {
+    const { document, style } = styledAt(
+      `${TEXT_BODY_ROLE}${CSS}`,
+      pane,
+      `<div data-slot="markdown-preview" data-presentation="web">${drawn}</div>`,
+    );
+    const px = (element, property) =>
+      length(
+        substitute(style(element).getPropertyValue(property), style(element)),
+        pane,
+      );
+    const type = (element) => [
+      px(element, "font-size"),
+      px(element, "line-height"),
+    ];
+    const body = pane === WIDE ? wide.body : phone.body;
+    const grouped = [
+      ...document.querySelectorAll(
+        `${PROSE} > [data-web-lane-group] > [data-web-block] > :is(p, ul, ol)`,
+      ),
+    ];
+    const text = (node) => node.textContent.replace(/\s+/g, " ").trim();
+    const anchor = grouped.find((n) => text(n).startsWith("The anchor"));
+    const list = grouped.find((n) => n.matches("ul, ol"));
+    const last = grouped.find((n) => text(n).startsWith("The last paragraph"));
+    assert.ok(
+      anchor && list && last,
+      "the anchor, the list and the last paragraph stand in lane groups",
+    );
+    for (const node of [anchor, list, last, list.querySelector("li")])
+      assert.deepEqual(
+        type(node),
+        body,
+        `${pane}px: "${text(node).slice(0, 24)}" is body, not 14 px`,
+      );
+    assert.equal(
+      px(list.querySelector(":scope > li + li"), "margin-block-start"),
+      TOKENS.spacing.listItem,
+      "between list items in a group",
+    );
+  }
 });

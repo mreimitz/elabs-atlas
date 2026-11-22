@@ -25,7 +25,7 @@
  * Owner request 2026-10-19: `details=false` turns the details card off for this reference. The
  * draft or withdrawn status is for the author's screen: paper leaves it out.
  */
-import { useId, useMemo, useRef, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Badge, Text, cn } from "@elabs-ai/components-ui";
 import { SurfaceLink } from "../../interaction/surface-link";
 import {
@@ -67,6 +67,24 @@ import {
   type FigureState,
 } from "./render-figure";
 import { FIGURE_LABELS } from "./embed-placeholder";
+import { authorSized, useWebBlock } from "../document-web/web-block-context";
+import { figureSizeKey } from "../document-web/figure-size-memory";
+import { figureMarks, useFigureNumber } from "../document-web/figure-numbers";
+import {
+  WebFigureCaption,
+  WebFigureControls,
+  WebFigureExpand,
+  WebFigureFrame,
+  WebFigureLens,
+  type WebFigureLensValue,
+  WebFigurePlaceholder,
+  WebFigureProvenance,
+  figureKind,
+  figureStatus,
+  pictureBox,
+  reservedBox,
+  useFigureBox,
+} from "./web-figure-frame";
 
 export { FIGURE_LABELS };
 
@@ -114,14 +132,244 @@ export function figureNote(
   return null;
 }
 
-export function DiagramFigure({
-  entry,
-  caption: override,
-}: {
+/** The figure the lightbox shows for an embed (DG-251), with its status as provenance. */
+function diagramSlides(
+  entry: EmbedEntry,
+  status: string | null,
+): FigureSlide[] {
+  const request = figureRequest(entry);
+  const attributes = entry.attributes ?? {};
+  return request
+    ? [
+        {
+          title: attributes.title ?? entry.target?.title,
+          caption: attributes.caption,
+          // The part's own name when the figure is retitled, and its status: the dialog's
+          // title already names the figure.
+          provenance:
+            [
+              attributes.title && attributes.title !== entry.target?.title
+                ? entry.target?.title
+                : null,
+              status,
+            ]
+              .filter(Boolean)
+              .join(" · ") || undefined,
+          href: figureHref(entry),
+          picture: {
+            kind: "figure",
+            request,
+            alt:
+              attributes.caption ??
+              attributes.title ??
+              entry.target?.title ??
+              "",
+          },
+        },
+      ]
+    : [];
+}
+
+interface DiagramFigureProps {
   entry: EmbedEntry;
   /** Step 7: an override's body, drawn in place of the caption. */
   caption?: ReactNode;
-}) {
+  /**
+   * DG-374: the reference as the directive writes it: the key of the figure's remembered size,
+   * known before the references answer (`figureSizeKey`).
+   */
+  sizeRef?: string;
+}
+
+/**
+ * DG-374: in the Web presentation (a Web block, not on paper) the figure is drawn in the Web
+ * figure frame (`web-figure-frame.tsx`); everywhere else as before.
+ */
+export function DiagramFigure(props: DiagramFigureProps) {
+  const web = useWebBlock();
+  const paper = useFigureDisplay().paper === true;
+  return web && !paper ? (
+    <WebDiagramFigure {...props} />
+  ) : (
+    <PageDiagramFigure {...props} />
+  );
+}
+
+function WebDiagramFigure({
+  entry: authored,
+  caption: override,
+  sizeRef,
+}: DiagramFigureProps) {
+  const target = useRef<HTMLDivElement>(null);
+  const captionId = useId();
+  // DG-374: the lens the reader chose with the frame's switch (this reader, this visit only; the
+  // document's text is never touched). An embed that names its lens keeps it, without a switch.
+  const pinned = authored.attributes?.lens !== undefined;
+  const [lens, setLens] = useState<WebFigureLensValue | null>(null);
+  const entry = useMemo(
+    () =>
+      lens && !pinned
+        ? { ...authored, attributes: { ...authored.attributes, lens } }
+        : authored,
+    [authored, lens, pinned],
+  );
+  const request = figureRequest(entry);
+  const state = useFigure(request, target);
+  const display = useFigureDisplay();
+  // The kind has a visual lens: known once the part is drawn, kept while another lens draws.
+  const [switchable, setSwitchable] = useState(false);
+  if (state.status === "ready" && state.figure.lensSwitch && !switchable)
+    setSwitchable(true);
+  const lensSwitch =
+    !pinned && switchable && (state.status === "ready" || lens);
+  const attributes = entry.attributes ?? {};
+  const own = !authorSized(attributes);
+  const natural =
+    state.status === "ready" && state.figure.width && state.figure.height
+      ? { width: state.figure.width, height: state.figure.height }
+      : null;
+  const box = useFigureBox(target, {
+    directive: "diagram",
+    natural,
+    sizeKey: figureSizeKey({
+      ref: sizeRef,
+      publicationId: entry.part?.publicationId,
+      revisionId: entry.part?.revisionId,
+      lens: request?.lens ?? attributes.lens,
+      step: request?.step ?? attributes.step,
+      audience: display.audience,
+    }),
+    own,
+  });
+  const framing = framingOf(attributes);
+  const frame = frameStyles(
+    framing,
+    natural ? natural.width / natural.height : null,
+    { ownSize: true },
+  );
+  const status = figureStatus(entry);
+  const href = figureHref(entry);
+  const pending = state.status === "waiting" || state.status === "loading";
+  const note = figureNote(entry, state);
+  const alt =
+    attributes.caption ?? attributes.title ?? entry.target?.title ?? "";
+  const line =
+    override ?? attributes.caption ?? attributes.title ?? entry.target?.title;
+  const slides = useMemo(() => diagramSlides(entry, status), [entry, status]);
+  const figure = useWebFigures(entry.offset, slides)?.[0];
+  const number = useFigureNumber(target, { directive: "diagram" });
+  const kind = figureKind(entry);
+  return (
+    <div
+      ref={target}
+      data-slot="document-figure"
+      data-figure={state.status}
+      aria-busy={state.status === "loading" || undefined}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <div
+        role="group"
+        aria-label={embedLabel(entry)}
+        data-slot="document-embed"
+        data-state={entry.state}
+        {...embedDataProps(entry)}
+        className="min-w-0"
+      >
+        <figure
+          data-slot="web-figure"
+          {...figureMarks(number.label, line)}
+          className="m-0 flex min-w-0 flex-col gap-2"
+        >
+          {attributes.description ? (
+            <ReferenceHeading description={attributes.description} />
+          ) : null}
+          <WebFigureFrame
+            track={box.track}
+            status={status}
+            controls={
+              lensSwitch ? (
+                <WebFigureControls>
+                  <WebFigureLens
+                    lens={request?.lens ?? "technical"}
+                    onLens={setLens}
+                  />
+                  {state.status === "ready" ? (
+                    <WebFigureExpand figure={figure} placed={false} />
+                  ) : null}
+                </WebFigureControls>
+              ) : state.status === "ready" ? (
+                <WebFigureExpand figure={figure} />
+              ) : null
+            }
+            rootProps={
+              state.status === "ready" ? figureRootProps(figure) : undefined
+            }
+          >
+            {state.status === "ready" ? (
+              own ? (
+                <img
+                  src={state.figure.url}
+                  alt={alt}
+                  width={state.figure.width}
+                  height={state.figure.height}
+                  decoding="async"
+                  data-slot="web-figure-picture"
+                  className="block h-auto max-w-full"
+                  style={pictureBox(box)}
+                />
+              ) : (
+                // An authored width, alignment or crop wins (`framing.ts`).
+                <div
+                  data-slot="framed-picture-window"
+                  data-align={framing.align}
+                  className={cn("max-w-full", framing.crop && "rounded-md")}
+                  style={{ ...frame.box, ...frame.window }}
+                >
+                  <img
+                    src={state.figure.url}
+                    alt={alt}
+                    width={state.figure.width}
+                    height={state.figure.height}
+                    decoding="async"
+                    data-slot="web-figure-picture"
+                    className={cn(
+                      "block h-auto max-w-full",
+                      !framing.crop &&
+                        (pictureFills(framing) ? "w-full" : "w-auto"),
+                    )}
+                    style={framing.crop ? frame.picture : undefined}
+                  />
+                </div>
+              )
+            ) : (
+              <WebFigurePlaceholder
+                style={reservedBox(box, "diagram")}
+                title={entry.target?.title}
+                kind={kind}
+                busy={pending}
+              />
+            )}
+          </WebFigureFrame>
+          <WebFigureCaption id={captionId} label={number.label}>
+            {line}
+          </WebFigureCaption>
+          <WebFigureProvenance
+            entry={entry}
+            href={href}
+            describedBy={line ? captionId : undefined}
+          />
+        </figure>
+      </div>
+      {note ? (
+        <Text as="span" role="note" className="text-caption">
+          {note}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
+
+function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const target = useRef<HTMLDivElement>(null);
   const captionId = useId();
   const state = useFigure(figureRequest(entry), target);
@@ -154,39 +402,7 @@ export function DiagramFigure({
   const pending = state.status === "waiting" || state.status === "loading";
   const note = figureNote(entry, state);
   // DG-251: a figure of the Web presentation, expandable once it is drawn.
-  const slides = useMemo<FigureSlide[]>(() => {
-    const request = figureRequest(entry);
-    const attributes = entry.attributes ?? {};
-    return request
-      ? [
-          {
-            title: attributes.title ?? entry.target?.title,
-            caption: attributes.caption,
-            // The part's own name when the figure is retitled, and its status: the dialog's
-            // title already names the figure.
-            provenance:
-              [
-                attributes.title && attributes.title !== entry.target?.title
-                  ? entry.target?.title
-                  : null,
-                status,
-              ]
-                .filter(Boolean)
-                .join(" · ") || undefined,
-            href: figureHref(entry),
-            picture: {
-              kind: "figure",
-              request,
-              alt:
-                attributes.caption ??
-                attributes.title ??
-                entry.target?.title ??
-                "",
-            },
-          },
-        ]
-      : [];
-  }, [entry, status]);
+  const slides = useMemo(() => diagramSlides(entry, status), [entry, status]);
   const figure = useWebFigures(entry.offset, slides)?.[0];
   return (
     <div

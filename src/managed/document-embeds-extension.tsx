@@ -41,6 +41,7 @@ import {
   documentBodyModel,
   type DocumentReferences,
   type EmbedEntry,
+  type EmbedRequest,
   type PublicationView,
 } from "./document-embeds";
 import { DocumentEmbed } from "./figures/document-embed";
@@ -319,8 +320,29 @@ export interface BodyExtensionOptions {
 
 interface EmbedNode extends MarkdownNode {
   entry?: EmbedEntry;
+  /** DG-374: the directive's own request, known before its references answer. */
+  request?: EmbedRequest;
   /** The level of the heading the embed stands under; 0 before the first heading. */
   under?: number;
+}
+
+/**
+ * An embed's node, with its request when the directive made one. Built outside the tree walk so
+ * the walk's own frame stays small: it recurses once per nested block (the depth test).
+ */
+function embedNode(
+  entry: EmbedEntry,
+  request: EmbedRequest | undefined,
+  under: number,
+  children: MarkdownNode[] | undefined,
+): EmbedNode {
+  return {
+    type: "atlasEmbed",
+    entry,
+    ...(request ? { request } : {}),
+    under,
+    ...(children ? { children } : {}),
+  } as EmbedNode;
 }
 
 interface Point {
@@ -549,19 +571,15 @@ function embedsExtension(
         const offset = startOffset(node);
         const at = offset === undefined ? undefined : offset + bom;
         const entry = at === undefined ? undefined : entries.get(at);
-        if (entry && container === (entry.container === true)) {
-          const level = under;
+        if (entry && container === (entry.container === true))
           return placed(
-            container
-              ? ({
-                  type: "atlasEmbed",
-                  entry,
-                  under: level,
-                  children: (node.children ?? []).map(visit),
-                } as EmbedNode)
-              : ({ type: "atlasEmbed", entry, under: level } as EmbedNode),
+            embedNode(
+              entry,
+              model.requests.get(at!),
+              under,
+              container ? (node.children ?? []).map(visit) : undefined,
+            ),
           );
-        }
         if (container && at !== undefined && internal.has(at))
           return placed({
             type: "atlasInternal",
@@ -649,12 +667,13 @@ function embedsExtension(
     transform,
     nodes: {
       atlasEmbed: (node, children, key) => {
-        const { entry, under } = node as EmbedNode;
+        const { entry, under, request } = node as EmbedNode;
         if (!entry) return null;
         const embed = (
           <DocumentEmbed
             key={key}
             entry={entry}
+            request={request}
             under={under ?? 0}
             {...(entry.container ? { body: children } : {})}
           />

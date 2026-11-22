@@ -75,6 +75,25 @@ import {
   type FigureRequest,
   type FigureStoryStep,
 } from "./render-figure";
+import { authorSized, useWebBlock } from "../document-web/web-block-context";
+import {
+  figureSizeKey,
+  rememberedFigureSize,
+} from "../document-web/figure-size-memory";
+import { useRememberedBox } from "../document-web/remembered-box";
+import { figureMarks, useFigureNumber } from "../document-web/figure-numbers";
+import type { NumberedItem } from "../document-web/figure-rules";
+import {
+  WebFigureCaption,
+  WebFigureExpand,
+  WebFigureFrame,
+  WebFigurePlaceholder,
+  WebFigureProvenance,
+  figureStatus,
+  pictureBox,
+  reservedBox,
+  useFigureBox,
+} from "./web-figure-frame";
 
 export const STORY_FIGURE_LABELS = {
   noStory: "This diagram has no story.",
@@ -83,7 +102,10 @@ export const STORY_FIGURE_LABELS = {
   stepCouldNotDraw: "This step could not be drawn here.",
 } as const;
 
-/** The most height a figure keeps for itself while it is drawn, in CSS pixels. */
+/**
+ * The most height a figure keeps for itself while it is drawn, in CSS pixels (the Pages view and
+ * the PDF; the Web presentation keeps the reserved box, `reservedBox`).
+ */
 const RESERVED_HEIGHT = 240;
 
 /** The hosted route that opens the diagram at story step `number` (1-based). */
@@ -102,10 +124,16 @@ function statusWording(entry: EmbedEntry): string | null {
 export function StoryFigure({
   entry,
   override,
+  sizeRef,
 }: {
   entry: EmbedEntry;
   /** Step 7: an override's body: the chapter's title, or the one step's text. */
   override?: ReactNode;
+  /**
+   * DG-374: the reference as the directive writes it: the key of the story's remembered box,
+   * known before the references answer.
+   */
+  sizeRef?: string;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const web = useWebFigureHost();
@@ -150,6 +178,61 @@ export function StoryFigure({
   const details = attributes?.details !== false;
   const framing = framingOf(attributes ?? {});
   const gallery = useGalleryItem();
+  // DG-374: in the Web presentation (a Web block, not on paper, not a gallery's tile) the story
+  // takes one number per step and each step is drawn in the Web figure frame.
+  const webBlock = useWebBlock();
+  const display = useFigureDisplay();
+  const paper = display.paper === true;
+  const inWeb = webBlock !== null && !paper && gallery === null;
+  const unreadable =
+    state.status === "failed" ||
+    (story !== null && (story.steps.length === 0 || shown.length === 0));
+  // DG-374: a story waiting for its references is numbered as the figure it will be.
+  const waiting = entry.state === "unresolved";
+  const item: NumberedItem | null =
+    inWeb && (part || waiting) && !unreadable
+      ? {
+          directive: "story",
+          steps: wanted === undefined ? Math.max(shown.length, 1) : 1,
+        }
+      : null;
+  const number = useFigureNumber(target, item);
+  const own = !authorSized(attributes ?? {});
+  // DG-374: the key of the chapter's remembered box (its steps, their text and callouts), the
+  // same before and after the references answer.
+  const chapterKey = inWeb
+    ? figureSizeKey({
+        ref: sizeRef,
+        publicationId: part?.publicationId,
+        revisionId: part?.revisionId,
+        lens: "technical",
+        step: wanted === undefined ? "story" : `story:${wanted}`,
+        audience: display.audience,
+      })
+    : null;
+  // Until the story is read the embed keeps one reserved box, and its block takes its track: on
+  // a repeat visit the track of the chapter's remembered box (the one its first step reported),
+  // so the chapter is as wide as it was drawn and its remembered height applies.
+  const remembered = rememberedFigureSize(chapterKey);
+  const box = useFigureBox(target, {
+    directive: "story",
+    natural: null,
+    sizeKey: null,
+    // The drawn width as measured may be a fraction above the track's: whole pixels.
+    known: remembered
+      ? { width: Math.floor(remembered.width), height: remembered.height }
+      : null,
+    own: inWeb && own && (pending || waiting),
+  });
+  // DG-374: until the story is read the chapter keeps the whole box it was last drawn at, not one
+  // placeholder's: exactly that height, so a placeholder taller than the chapter cannot grow it.
+  const chapter = useRememberedBox(
+    target,
+    chapterKey,
+    !story && state.status !== "failed",
+    // Its block takes the reserved track only once it is reported: the track's width.
+    inWeb && own ? box.room : undefined,
+  );
   // DG-252: in a gallery, a chapter's steps are its tiles; until they are read, one tile holds
   // the reserved space or the placeholder.
   if (gallery?.expands && wanted === undefined && story && part && shown.length)
@@ -176,6 +259,110 @@ export function StoryFigure({
             />
           </GalleryTile>
         ))}
+      </div>
+    );
+  if (inWeb)
+    return (
+      <div
+        ref={target}
+        data-slot="story-figure"
+        data-story={state.status}
+        aria-busy={state.status === "loading" || undefined}
+        className="flex min-w-0 flex-col gap-2"
+        style={
+          chapter ? { height: `${chapter}px`, overflow: "clip" } : undefined
+        }
+      >
+        {state.status === "failed" ? (
+          <NotedPlaceholder
+            entry={entry}
+            note={STORY_FIGURE_LABELS.couldNotRead}
+          />
+        ) : !story || !part ? (
+          <WebStoryPlaceholder
+            entry={entry}
+            box={box}
+            label={number.label}
+            busy={pending}
+          />
+        ) : story.steps.length === 0 ? (
+          <NotedPlaceholder entry={entry} note={STORY_FIGURE_LABELS.noStory} />
+        ) : shown.length === 0 ? (
+          <NotedPlaceholder entry={entry} note={STORY_FIGURE_LABELS.noStep} />
+        ) : (
+          <div
+            role="group"
+            aria-label={embedLabel(entry)}
+            data-slot="document-embed"
+            data-state={entry.state}
+            {...embedDataProps(entry)}
+            className="flex min-w-0 max-w-full flex-col gap-3"
+            style={own ? undefined : frameStyles(framing).box}
+          >
+            {wanted === undefined ? (
+              <>
+                <ReferenceHeading
+                  title={attributes?.title}
+                  description={attributes?.description}
+                />
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <Badge variant="secondary">{L.names.story}</Badge>
+                  {override !== undefined ? (
+                    <div
+                      data-slot="story-figure-title-override"
+                      className="flex min-w-0 basis-full flex-col gap-2"
+                    >
+                      {override}
+                    </div>
+                  ) : (
+                    <Text as="span" className="font-medium break-words">
+                      {entry.target?.title ?? story.title ?? ""}
+                    </Text>
+                  )}
+                  <UpdatedMarker documentId={part.documentId} />
+                </div>
+                <ol
+                  data-slot="story-chapter"
+                  className="m-0 flex list-none flex-col gap-6 ps-0"
+                >
+                  {shown.map((step, k) => (
+                    <li key={step.number} className="min-w-0">
+                      <WebStoryStep
+                        entry={entry}
+                        part={part}
+                        step={step}
+                        look={look}
+                        own={own}
+                        report={k === 0}
+                        label={number.each?.[k] ?? number.label}
+                        figure={figures?.[k]}
+                      />
+                    </li>
+                  ))}
+                </ol>
+                <ReferenceFooter>{attributes?.caption || null}</ReferenceFooter>
+              </>
+            ) : (
+              <>
+                <ReferenceHeading description={attributes?.description} />
+                <WebStoryStep
+                  entry={entry}
+                  part={part}
+                  step={shown[0]!}
+                  text={override}
+                  look={look}
+                  own={own}
+                  report
+                  label={number.label}
+                  caption={attributes?.caption ?? attributes?.title}
+                  figure={figures?.[0]}
+                >
+                  <UpdatedMarker documentId={part.documentId} />
+                </WebStoryStep>
+              </>
+            )}
+          </div>
+        )}
       </div>
     );
   const drawn = (
@@ -414,6 +601,194 @@ export function StoryStepFigure({
           </SurfaceLink>
         </ReferenceDetails>
       )}
+    </figure>
+  );
+}
+
+/** DG-374: a story not read yet, in the Web figure frame at its reserved box. */
+function WebStoryPlaceholder({
+  entry,
+  box,
+  label,
+  busy,
+}: {
+  entry: EmbedEntry;
+  box: ReturnType<typeof useFigureBox>;
+  label: string | null;
+  busy: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={embedLabel(entry)}
+      data-slot="document-embed"
+      data-state={entry.state}
+      {...embedDataProps(entry)}
+      className="min-w-0"
+    >
+      <figure
+        data-slot="web-figure"
+        {...figureMarks(
+          label,
+          entry.attributes?.caption ??
+            entry.attributes?.title ??
+            entry.target?.title,
+        )}
+        className="m-0 flex min-w-0 flex-col gap-2"
+      >
+        <WebFigureFrame track={box.track} status={figureStatus(entry)}>
+          <WebFigurePlaceholder
+            style={reservedBox(box, "story")}
+            title={entry.target?.title}
+            kind={L.names.story}
+            busy={busy}
+          />
+        </WebFigureFrame>
+        <WebFigureCaption label={label}>
+          {entry.attributes?.caption ??
+            entry.attributes?.title ??
+            entry.target?.title}
+        </WebFigureCaption>
+      </figure>
+    </div>
+  );
+}
+
+/**
+ * DG-374: one step in the Web figure frame: its number and caption line (the step's title, or
+ * for a lone step the reference's caption or title), its text and callouts, its provenance line
+ * ("Open in Atlas" at that step), the draft or withdrawn badge and the expand control at rest.
+ * `report`: the step that reports the block's size class (a chapter's first).
+ */
+function WebStoryStep({
+  entry,
+  part,
+  step,
+  text,
+  look,
+  own,
+  report,
+  label,
+  caption,
+  figure,
+  children,
+}: {
+  entry: EmbedEntry;
+  part: FigurePart;
+  step: FigureStoryStep;
+  text?: ReactNode;
+  look: FigureLook;
+  own: boolean;
+  report: boolean;
+  label: string | null;
+  caption?: string;
+  figure?: WebFigure | null;
+  children?: ReactNode;
+}) {
+  const target = useRef<HTMLElement>(null);
+  const titleId = useId();
+  const request = stepRequest(part, step, look);
+  const state = useFigure(request, target);
+  const pending = state.status === "waiting" || state.status === "loading";
+  const natural =
+    state.status === "ready" && state.figure.width && state.figure.height
+      ? { width: state.figure.width, height: state.figure.height }
+      : null;
+  const box = useFigureBox(target, {
+    directive: "story",
+    natural,
+    sizeKey: figureSizeKey({
+      publicationId: part.publicationId,
+      revisionId: part.revisionId,
+      lens: request.lens,
+      step: request.step,
+    }),
+    own,
+    pending,
+    report,
+  });
+  const href = storyStepHref(part.documentId, step.number);
+  return (
+    <figure
+      ref={target}
+      data-slot="story-figure-step"
+      data-web-figure=""
+      {...figureMarks(label, caption ?? step.title)}
+      data-figure={state.status}
+      data-step={step.number}
+      aria-busy={state.status === "loading" || undefined}
+      className="m-0 flex min-w-0 flex-col gap-2"
+    >
+      <WebFigureFrame
+        track={box.track}
+        status={figureStatus(entry)}
+        controls={
+          state.status === "ready" ? <WebFigureExpand figure={figure} /> : null
+        }
+        rootProps={
+          state.status === "ready" ? figureRootProps(figure) : undefined
+        }
+      >
+        {state.status === "ready" ? (
+          <img
+            src={state.figure.url}
+            alt={step.title}
+            width={state.figure.width}
+            height={state.figure.height}
+            decoding="async"
+            data-slot="web-figure-picture"
+            className="block h-auto w-auto max-w-full"
+            style={own ? pictureBox(box) : undefined}
+          />
+        ) : pending ? (
+          <WebFigurePlaceholder
+            style={reservedBox(box, "story")}
+            title={step.title}
+            kind={L.names.story}
+            busy={state.status === "loading"}
+          />
+        ) : (
+          <Text as="span" role="note" className="text-caption">
+            {state.status === "unsupported"
+              ? STORY_FIGURE_LABELS.noStep
+              : STORY_FIGURE_LABELS.stepCouldNotDraw}
+          </Text>
+        )}
+      </WebFigureFrame>
+      <WebFigureCaption id={titleId} label={label}>
+        {caption ?? step.title}
+      </WebFigureCaption>
+      {children ? (
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 empty:hidden">
+          {children}
+        </div>
+      ) : null}
+      {text !== undefined ? (
+        <div
+          data-slot="story-figure-text-override"
+          className="flex min-w-0 flex-col gap-2"
+        >
+          {text}
+        </div>
+      ) : step.text ? (
+        <StoryMarkdown text={step.text} />
+      ) : null}
+      {step.callouts.length > 0 ? (
+        <ol
+          data-slot="story-figure-callouts"
+          className="m-0 flex list-none flex-col gap-1 ps-0"
+        >
+          {step.callouts.map((callout, index) => (
+            <li key={`${callout.at}:${index}`} className="flex gap-1.5">
+              <span aria-hidden="true" className="font-semibold text-primary">
+                {calloutLetter(index)}.
+              </span>
+              <StoryMarkdown text={callout.text} />
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <WebFigureProvenance entry={entry} href={href} describedBy={titleId} />
     </figure>
   );
 }

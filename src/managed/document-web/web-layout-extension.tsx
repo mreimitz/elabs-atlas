@@ -24,7 +24,7 @@
  * follows it; a sub hero takes the heading above it in as its title. Split sub heroes without
  * `align` alternate their text left, right, left.
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   MarkdownExtension,
   MarkdownNode,
@@ -44,6 +44,13 @@ import {
 import { readWebBody, type WebBlock, type WebBody } from "./web-blocks";
 import { WebBandFormContext } from "./web-band-form";
 import { layoutWebBody, type WebPlacement } from "./web-layout";
+import { laneGroups, type FigureTrack, type LaneBlock } from "./figure-rules";
+import {
+  FIGURE_ROLES,
+  WebBlockContext,
+  authorSized,
+  type WebBlockFigure,
+} from "./web-block-context";
 
 /** What the synthesised main hero reads beyond the front matter: the page's document. */
 export interface WebHeroMeta {
@@ -120,6 +127,30 @@ interface WebBlockNode extends MarkdownNode {
   wideTrack?: string;
   /** DG-372: the block's track in a container with a lane, when it is the margin. */
   laneTrack?: "margin";
+  /** DG-374: the block's track in a container with a lane, whatever it is (lane grouping). */
+  laneLayoutTrack?: string;
+}
+
+/**
+ * DG-374 (RS-33 contract 2 section 4): a lane group, one wrapper around existing block wrappers:
+ * the body blocks in the text column and, in one stack, the margin blocks beside them.
+ * `conditional`: its lane holds only figures that may earn the lane by their size; the group
+ * takes effect only once one of them does (`data-size="margin"`), else it draws no box.
+ */
+interface WebLaneGroupNode extends MarkdownNode {
+  type: "atlasWebLaneGroup";
+  /** The anchor's block id. */
+  anchor: string;
+  /** How many body blocks the group holds: its rows (`--atlas-lane-rows`). */
+  rows: number;
+  /** The role of its first block, for the space above it (`web-grid.css`). */
+  role: string;
+  conditional: boolean;
+}
+
+/** DG-374: the margin blocks of a lane group, stacked in the lane in their text order. */
+interface WebLaneStackNode extends MarkdownNode {
+  type: "atlasWebLaneStack";
 }
 
 /**
@@ -228,6 +259,7 @@ function wrap(nodes: readonly MarkdownNode[], placed: Placed): MarkdownNode[] {
         ? { wideTrack: wide.track }
         : {}),
       ...(lane?.track === "margin" ? { laneTrack: "margin" } : {}),
+      laneLayoutTrack: (lane ?? wide ?? placement).track,
       position: node.position,
       children: [inner],
     } as WebBlockNode;
@@ -269,9 +301,125 @@ function wrapFootnotes(
         ? { wideTrack: wide.track }
         : {}),
       ...(lane?.track === "margin" ? { laneTrack: "margin" } : {}),
+      laneLayoutTrack: lane?.track,
       children: [node],
     } as WebBlockNode;
   });
+}
+
+/** Every block of the body by id, children included. */
+function blocksById(blocks: readonly WebBlock[]): Map<string, WebBlock> {
+  const out = new Map<string, WebBlock>();
+  const visit = (list: readonly WebBlock[]) => {
+    for (const b of list) {
+      out.set(b.id, b);
+      visit(b.children);
+    }
+  };
+  visit(blocks);
+  return out;
+}
+
+const isBlockNode = (node: MarkdownNode): node is WebBlockNode =>
+  node.type === "atlasWebBlock";
+
+/** A figure the author did not size: it may earn the lane by its drawn size (`sizeFigure`). */
+const sizable = (node: WebBlockNode, byId: Map<string, WebBlock>): boolean => {
+  if (!FIGURE_ROLES.has(node.placement.role)) return false;
+  const block = byId.get(node.placement.block);
+  return !block || !authorSized(block.attributes);
+};
+
+/**
+ * DG-374 (RS-33 contract 2 section 4): the top level with its lane groups (`laneGroups`). A
+ * margin block (an aside, a margin callout, the footnotes) and a figure the author did not size
+ * take part; a figure is grouped as if it earned the lane, and its group takes effect only once
+ * it does (`conditional`), so a figure that stays wide or on the body draws as before. A figure
+ * next to a margin block on one anchor keeps its own track: the two never share a stack. A margin
+ * block sent back to the body (`fallback`) stays outside every group, on the body track
+ * (`web-grid.css`), keeping its `data-lane-track`. Nodes keep their order: a group
+ * wraps a run of consecutive blocks, its stack the consecutive margin blocks inside it.
+ */
+function groupLanes(
+  nodes: readonly MarkdownNode[],
+  byId: Map<string, WebBlock>,
+): MarkdownNode[] {
+  const lanes: LaneBlock[] = [];
+  const kind: ("static" | "figure" | null)[] = nodes.map((node) =>
+    !isBlockNode(node)
+      ? null
+      : node.laneTrack === "margin"
+        ? "static"
+        : sizable(node, byId)
+          ? "figure"
+          : null,
+  );
+  // A figure right before or after a margin block keeps its own track (no mixed stacks).
+  const speculative = kind.map(
+    (k, i) =>
+      k === "figure" && kind[i - 1] !== "static" && kind[i + 1] !== "static",
+  );
+  const idOf = (node: MarkdownNode, i: number) =>
+    isBlockNode(node) ? node.placement.block : `node@${i}`;
+  nodes.forEach((node, i) => {
+    if (!isBlockNode(node)) {
+      lanes.push({ id: idOf(node, i), track: "none" });
+      return;
+    }
+    const role = node.placement.role;
+    lanes.push({
+      id: idOf(node, i),
+      track:
+        kind[i] === "static" || speculative[i]
+          ? "margin"
+          : (node.laneLayoutTrack ?? node.placement.track),
+      ...(role === "heading" || role === "hero" ? { heading: true } : {}),
+    });
+  });
+  // A margin block sent back (`fallback`) stays outside every group: on the body track.
+  const { groups } = laneGroups(lanes);
+  const at = new Map(nodes.map((node, i) => [idOf(node, i), i]));
+  const out: MarkdownNode[] = [];
+  let i = 0;
+  const groupAt = new Map<number, (typeof groups)[number]>();
+  for (const group of groups) {
+    const members = [...group.lane, ...group.body].map((id) => at.get(id)!);
+    groupAt.set(Math.min(...members), group);
+  }
+  while (i < nodes.length) {
+    const group = groupAt.get(i);
+    if (!group) {
+      out.push(nodes[i]!);
+      i += 1;
+      continue;
+    }
+    const lane = new Set(group.lane);
+    const members = [...group.lane, ...group.body].map((id) => at.get(id)!);
+    const end = Math.max(...members);
+    const children: MarkdownNode[] = [];
+    let stack: WebLaneStackNode | null = null;
+    for (let k = i; k <= end; k += 1) {
+      const node = nodes[k]!;
+      if (lane.has(idOf(node, k))) {
+        if (!stack) {
+          stack = { type: "atlasWebLaneStack", children: [] };
+          children.push(stack);
+        }
+        stack.children!.push(node);
+      } else children.push(node);
+    }
+    const first = nodes[i]!;
+    out.push({
+      type: "atlasWebLaneGroup",
+      anchor: group.body[0]!,
+      rows: group.body.length,
+      role: isBlockNode(first) ? first.placement.role : "",
+      conditional: group.lane.every((id) => kind[at.get(id)!] === "figure"),
+      children,
+    } as WebLaneGroupNode);
+    i = end + 1;
+  }
+  return out;
 }
 
 const offsetOf = (node: MarkdownNode) => node.position?.start?.offset;
@@ -564,12 +712,15 @@ function layoutExtension(
       const frontMatter = readFrontMatter(text).value;
       return {
         ...tree,
-        children: wrapFootnotes(
-          wrap(
-            drawHeroes(tree.children ?? [], body, frontMatter, meta),
-            byOffset(narrow.placements, wide.placements, lane.placements),
+        children: groupLanes(
+          wrapFootnotes(
+            wrap(
+              drawHeroes(tree.children ?? [], body, frontMatter, meta),
+              byOffset(narrow.placements, wide.placements, lane.placements),
+            ),
+            text.length,
           ),
-          text.length,
+          blocksById(blocks),
         ),
       };
     },
@@ -626,11 +777,35 @@ function layoutExtension(
           </div>
         );
       },
-      atlasWebBlock: (node, children, key) => {
-        const { placement, wideTrack, laneTrack } = node as WebBlockNode;
+      atlasWebLaneGroup: (node, children) => {
+        const group = node as WebLaneGroupNode;
+        // Keyed by its anchor block, like the blocks (`atlasWebBlock`).
         return (
           <div
-            key={key}
+            key={`lane:${group.anchor}`}
+            data-web-lane-group={group.anchor}
+            data-role={group.role || undefined}
+            data-conditional={group.conditional ? "" : undefined}
+            style={{ "--atlas-lane-rows": group.rows } as CSSProperties}
+          >
+            {children}
+          </div>
+        );
+      },
+      atlasWebLaneStack: (_node, children, key) => (
+        <div key={key} data-web-lane-stack="">
+          {children}
+        </div>
+      ),
+      atlasWebBlock: (node, children) => {
+        const { placement, wideTrack, laneTrack } = node as WebBlockNode;
+        // Keyed by its block, never by its place: a node drawn before it later (the main hero,
+        // once the page's name is known) must not hand this block another block's wrapper.
+        return (
+          <WebBlockView
+            key={placement.block}
+            block={placement.block}
+            sizes={FIGURE_ROLES.has(placement.role)}
             data-web-block={placement.block}
             data-offset={placement.offset}
             data-role={placement.role}
@@ -649,9 +824,39 @@ function layoutExtension(
             ) : (
               children
             )}
-          </div>
+          </WebBlockView>
         );
       },
     },
   };
+}
+
+/**
+ * DG-374: a block wrapper. A block that is a figure takes the size class its figure reports
+ * (`data-size`, RS-33 contract 2 section 2), which the grid reads; every block tells the figures
+ * inside it that they stand in the Web presentation (`WebBlockContext`).
+ */
+function WebBlockView({
+  block,
+  sizes,
+  children,
+  ...data
+}: {
+  block: string;
+  sizes: boolean;
+  children?: ReactNode;
+} & Record<`data-${string}`, string | number | undefined>) {
+  const [size, setSize] = useState<FigureTrack | null>(null);
+  const role = String(data["data-role"] ?? "");
+  const value = useMemo<WebBlockFigure>(
+    () => (sizes ? { block, role, size: setSize } : { block, role }),
+    [block, role, sizes],
+  );
+  return (
+    <div {...data} data-size={size ?? undefined}>
+      <WebBlockContext.Provider value={value}>
+        {children}
+      </WebBlockContext.Provider>
+    </div>
+  );
 }

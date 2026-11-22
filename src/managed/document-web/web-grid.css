@@ -124,6 +124,18 @@
   grid-column: body;
   min-width: 0;
 }
+/* DG-374: a lane group and its stack (below) draw no box unless active; their blocks are the
+ * grid's own, as the text's. */
+:where([data-presentation="web"] [data-web-lane-group]),
+:where([data-presentation="web"] [data-web-lane-stack]) {
+  display: contents;
+}
+:where([data-presentation="web"] [data-web-lane-group]) > *,
+:where([data-presentation="web"] [data-web-lane-stack]) > * {
+  --atlas-space-before: 1.25rem;
+  grid-column: body;
+  min-width: 0;
+}
 [data-presentation="web"] [data-web-block][data-track="wide"] {
   grid-column: wide;
 }
@@ -149,14 +161,85 @@
     grid-column: full;
   }
 }
-/* DG-372: with a lane the margin track exists, and a margin block (an aside, a margin callout,
- * the footnotes) takes it; the grid places it beside the block before it. Without a lane it stays
- * on the body track (DG-253). Lane groups (DG-374) replace R3 here; until then two margin blocks
- * in a row stand in two rows of the lane. */
+/* DG-374 (RS-33 contract 2 section 2): a figure the author did not size sits on the track its
+ * size earns (`data-size`, set by the figure once its size is known, `figure-rules.ts`), centred
+ * there. A figure that earned the lane stands in a lane group's stack; outside one it is on the
+ * body track. The phone rule below still puts every block on the body. */
+[data-presentation="web"] [data-web-block][data-size="body"],
+[data-presentation="web"] [data-web-block][data-size="margin"] {
+  grid-column: body;
+}
+[data-presentation="web"] [data-web-block][data-size="wide"] {
+  grid-column: wide;
+}
+
+/* DG-374 (RS-33 contract 2 section 4): lane groups replace DG-372's R3. A group
+ * (`data-web-lane-group`, `web-layout-extension.tsx`) wraps the body blocks a margin block stands
+ * beside and one stack (`data-web-lane-stack`) of those margin blocks. Where the frame has no lane
+ * neither draws a box: their blocks are the grid's own, a note after its anchor on the body track,
+ * spaced as before. Where it has one the group spans text and lane (subgrid), its body blocks fill
+ * one row each and the stack spans them all from the anchor's top; the last row (1fr) takes what
+ * the lane holds beyond the text, so that space falls after the group. A group of figures alone
+ * (`data-conditional`) takes effect only once one of them earned the lane. */
+[data-presentation="web"] [data-web-lane-group] > *,
+[data-presentation="web"] [data-web-lane-stack] > * {
+  margin-block-start: var(--atlas-space-before);
+  margin-block-end: 0;
+}
+/* The first block of a group, and of a stack that opens it, has the space the group has: what it
+ * would have standing in the grid itself (after a heading, at the document's start). */
+[data-presentation="web"] [data-web-lane-group] > [data-web-block]:first-child,
+[data-presentation="web"]
+  [data-web-lane-group]
+  > [data-web-lane-stack]:first-child,
+[data-presentation="web"]
+  [data-web-lane-group]
+  > [data-web-lane-stack]:first-child
+  > [data-web-block]:first-child {
+  --atlas-space-before: inherit;
+}
 @container atlas-web ((width >= 960px) and (width < 1040px)) or (width >= 1208px) {
-  [data-presentation="web"] [data-web-block][data-lane-track="margin"] {
+  [data-presentation="web"] [data-web-lane-group]:not([data-conditional]),
+  [data-presentation="web"]
+    [data-web-lane-group][data-conditional]:has(
+      > [data-web-lane-stack] > [data-size="margin"]
+    ) {
+    display: grid;
+    grid-column: body-start / lane-end;
+    grid-template-columns: subgrid;
+    grid-template-rows: repeat(var(--atlas-lane-rows, 1), auto) 1fr;
+    align-items: start;
+  }
+  [data-presentation="web"]
+    [data-web-lane-group]:not([data-conditional])
+    > [data-web-lane-stack],
+  [data-presentation="web"]
+    [data-web-lane-group][data-conditional]:has(
+      > [data-web-lane-stack] > [data-size="margin"]
+    )
+    > [data-web-lane-stack] {
+    display: flex;
+    flex-direction: column;
     grid-column: lane;
-    align-self: start;
+    grid-row: 1 / -1;
+    margin-block-start: 0;
+  }
+  /* Inside a group the space above is the group's; its first block and the stack's first start
+   * at its top, so the margin block's top is its anchor's. */
+  [data-presentation="web"]
+    [data-web-lane-group]:is(
+      :not([data-conditional]),
+      :has(> [data-web-lane-stack] > [data-size="margin"])
+    )
+    > :first-child,
+  [data-presentation="web"]
+    [data-web-lane-group]:is(
+      :not([data-conditional]),
+      :has(> [data-web-lane-stack] > [data-size="margin"])
+    )
+    > [data-web-lane-stack]
+    > :first-child {
+    margin-block-start: 0;
   }
 }
 
@@ -310,7 +393,7 @@
   margin-block-end: 0;
 }
 [data-presentation="web"]
-  [data-web-block]:is(
+  :is([data-web-block], [data-web-lane-group]):is(
     [data-role="image"],
     [data-role="diagram"],
     [data-role="story"],
@@ -328,7 +411,7 @@
 }
 [data-presentation="web"]
   [data-web-block][data-role="heading"]
-  + [data-web-block] {
+  + :is([data-web-block], [data-web-lane-group]) {
   --atlas-space-before: 0.75rem;
 }
 [data-presentation="web"]
@@ -472,7 +555,9 @@
 }
 /* The renderer's paragraphs, lists and quotes carry the 14 px `text-body` role of the prose
  * components, which beats the size they would inherit: the Web body sets it on them. Tables,
- * captions and the figures' own text keep their own sizes. */
+ * captions and the figures' own text keep their own sizes. A body block in a lane group (DG-374:
+ * the blocks a margin block stands beside, the last paragraph before the footnotes among them)
+ * is still a block of the prose: each rule names it too. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
   > [data-web-block]
@@ -481,12 +566,29 @@
   [data-slot="documentation-prose"][data-variant="document"]
   > [data-web-block]
   > :is(ul, ol, blockquote)
+  :is(p, li),
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block]
+  > :is(p, ul, ol, blockquote),
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block]
+  > :is(ul, ol, blockquote)
   :is(p, li) {
   font-size: 1.1875rem;
   line-height: 1.9375rem;
 }
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(ul, ol)
+  > li,
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
   > [data-web-block]
   > :is(ul, ol)
   > li {
@@ -498,11 +600,23 @@
   > [data-web-block]
   > :is(ul, ol)
   > li
+  + li,
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block]
+  > :is(ul, ol)
+  > li
   + li {
   margin-block-start: 0.5rem;
 }
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="lead"]
+  :is(p, li),
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
   > [data-web-block][data-role="lead"]
   :is(p, li) {
   font-size: 1.375rem;
@@ -522,12 +636,28 @@
     [data-slot="documentation-prose"][data-variant="document"]
     > [data-web-block]
     > :is(ul, ol, blockquote)
+    :is(p, li),
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-lane-group]
+    > [data-web-block]
+    > :is(p, ul, ol, blockquote),
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-lane-group]
+    > [data-web-block]
+    > :is(ul, ol, blockquote)
     :is(p, li) {
     font-size: 1.0625rem;
     line-height: 1.75rem;
   }
   [data-presentation="web"]
     [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-block][data-role="lead"]
+    :is(p, li),
+  [data-presentation="web"]
+    [data-slot="documentation-prose"][data-variant="document"]
+    > [data-web-lane-group]
     > [data-web-block][data-role="lead"]
     :is(p, li) {
     font-size: 1.1875rem;

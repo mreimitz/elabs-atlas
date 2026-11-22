@@ -17,8 +17,15 @@
  * (`hero#main`) but is always on the wide track (contract 3 §2), whatever track the kind's default
  * hero variant would have taken: a split or cover default puts the hero on the full track, whose
  * padded subgrid would set the text off the body's start line and squeeze the lead into a gutter.
+ *
+ * DG-374 fix round 3 (RS-33 contract 2 §3): the masthead is drawn from the first paint with what
+ * the text gives (eyebrow, the front matter's title, dek); its title from the page's name and its
+ * strip's facts (owner, date, references chip, copy actions) come with the page's document and
+ * references. Until both are there, the masthead of a page (`place`, the page's document path)
+ * holds the height it was last drawn at (`useRememberedBox`, under `masthead|d:<digest of the
+ * path>`), so a repeat visit does not push the body down when they arrive.
  */
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   documentKind,
   MAIN_HERO_VARIANTS,
@@ -31,7 +38,9 @@ import { coverFields } from "../document-export/cover-fields";
 import { readFrontMatter } from "../document-front-matter";
 import { DocumentHero } from "./document-hero";
 import { MastheadPicture, TrustStrip, type MastheadFacts } from "./masthead";
+import { refDigest } from "./figure-size-memory";
 import { bodyWords } from "./reading-time";
+import { useRememberedBox } from "./remembered-box";
 import { webLayoutExtension, type WebHeroMeta } from "./web-layout-extension";
 
 /** The synthesised hero as the Web layout leaves it (`WebHeroNode` of web-layout-extension). */
@@ -154,14 +163,76 @@ function toMasthead(
   return placed;
 }
 
+/** The memory key of a page's masthead box; null without a page (nothing is held). */
+export function mastheadSizeKey(place: string | null | undefined) {
+  return place ? `masthead|d:${refDigest(place)}` : null;
+}
+
+/** The masthead, held at its remembered height until its title and its strip's facts are there. */
+function WebMasthead({
+  masthead,
+  parts,
+  facts,
+  place,
+}: {
+  masthead: MastheadNode;
+  /** The drawn children: picture, decoration, heading (`MastheadNode.parts`). */
+  parts: ReactNode;
+  facts: MastheadFacts | null | undefined;
+  place: string | null | undefined;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const held = useRememberedBox(
+    ref,
+    mastheadSizeKey(place),
+    !facts || facts.embeds === null || !masthead.title,
+  );
+  const drawn: ReactNode[] = Array.isArray(parts)
+    ? parts
+    : parts == null
+      ? []
+      : [parts];
+  let i = 0;
+  const picture = masthead.parts.picture ? drawn[i++] : undefined;
+  const decoration = masthead.parts.decoration ? drawn[i++] : undefined;
+  const heading = masthead.parts.heading ? drawn[i++] : undefined;
+  return (
+    <DocumentHero
+      rootRef={ref}
+      style={held === null ? undefined : { minHeight: `${held}px` }}
+      position="main"
+      variant="masthead"
+      align="left"
+      tone={null}
+      eyebrow={masthead.eyebrow}
+      title={masthead.title}
+      heading={heading}
+      subtitle={masthead.subtitle}
+      picture={
+        picture ? <MastheadPicture>{picture}</MastheadPicture> : undefined
+      }
+      decoration={decoration}
+      strip={
+        <TrustStrip
+          facts={facts}
+          frontMatter={masthead.frontMatter}
+          words={masthead.words}
+        />
+      }
+    />
+  );
+}
+
 /**
  * The Web presentation of `text` with its masthead; `meta` is what the synthesised hero reads
- * from the page (`webLayoutExtension`), `facts` what its trust strip says.
+ * from the page (`webLayoutExtension`), `facts` what its trust strip says, `place` the page's
+ * document path (the key its masthead's height is remembered under).
  */
 export function readerWebLayoutExtension(
   text: string,
   meta?: WebHeroMeta | null,
   facts?: MastheadFacts | null,
+  place?: string | null,
 ): MarkdownExtension {
   const inner = webLayoutExtension(text, meta);
   const frontMatter = readFrontMatter(text).value;
@@ -183,42 +254,15 @@ export function readerWebLayoutExtension(
     },
     nodes: {
       ...inner.nodes,
-      atlasWebMasthead: (node, children, key) => {
-        const masthead = node as MastheadNode;
-        const drawn: ReactNode[] = Array.isArray(children)
-          ? children
-          : children == null
-            ? []
-            : [children];
-        let i = 0;
-        const picture = masthead.parts.picture ? drawn[i++] : undefined;
-        const decoration = masthead.parts.decoration ? drawn[i++] : undefined;
-        const heading = masthead.parts.heading ? drawn[i++] : undefined;
-        return (
-          <DocumentHero
-            key={key}
-            position="main"
-            variant="masthead"
-            align="left"
-            tone={null}
-            eyebrow={masthead.eyebrow}
-            title={masthead.title}
-            heading={heading}
-            subtitle={masthead.subtitle}
-            picture={
-              picture ? <MastheadPicture>{picture}</MastheadPicture> : undefined
-            }
-            decoration={decoration}
-            strip={
-              <TrustStrip
-                facts={facts}
-                frontMatter={masthead.frontMatter}
-                words={masthead.words}
-              />
-            }
-          />
-        );
-      },
+      atlasWebMasthead: (node, children, key) => (
+        <WebMasthead
+          key={key}
+          masthead={node as MastheadNode}
+          facts={facts}
+          place={place}
+          parts={children}
+        />
+      ),
       atlasWebMastheadArt: (node, _children, key) => {
         const art = node as MastheadArtNode;
         return <img key={key} src={art.src} alt="" data-at={art.at} />;

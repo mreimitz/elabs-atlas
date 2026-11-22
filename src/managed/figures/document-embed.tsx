@@ -20,9 +20,18 @@
  *
  * DG-224: `::scene` and `::section` of a story draw the scenes the resolver lists for this reader
  * (`story-part.tsx`); without a list (an older answer) they keep the placeholder.
+ *
+ * DG-374 fix round 3 (RS-33 contract 2 section 3): in the Web presentation a diagram, story or
+ * element embed whose references have not answered yet is drawn by its own figure component
+ * from the directive's request (`EmbedRequest`: its reference and attributes, document text),
+ * so its frame and reserved box stand from the first render; each figure keys its remembered
+ * size by that request, the same before and after the answer. Elsewhere (the Pages view, the
+ * PDF, outside a Web block) it keeps the status placeholder.
  */
 import type { ReactNode } from "react";
-import type { EmbedEntry } from "../document-embeds";
+import type { EmbedEntry, EmbedRequest } from "../document-embeds";
+import { useWebBlock } from "../document-web/web-block-context";
+import { useFigureDisplay } from "./figure-display";
 import { CatalogCard } from "./catalog-card";
 import { DiagramFigure } from "./diagram-figure";
 import { DocumentInclude, isDocumentInclude } from "./document-include";
@@ -36,26 +45,77 @@ import { ProjectEmbed } from "./project-embed";
 import { StoryFigure } from "./story-figure";
 import { StoryPart } from "./story-part";
 
+/** The figures a Web presentation draws before their references answer. */
+const PENDING_FIGURES: ReadonlySet<string> = new Set([
+  "diagram",
+  "story",
+  "element",
+]);
+
+/**
+ * An unresolved embed: in a Web block (not on paper) a figure directive is its figure, waiting,
+ * drawn from the directive's own request; everything else keeps the status placeholder.
+ */
+function UnresolvedEmbed({
+  entry,
+  request,
+  body,
+}: {
+  entry: EmbedEntry;
+  request?: EmbedRequest;
+  body?: ReactNode;
+}) {
+  const block = useWebBlock();
+  const paper = useFigureDisplay().paper === true;
+  const web = block !== null && !paper;
+  if (!web || !request || !PENDING_FIGURES.has(entry.directive))
+    return <EmbedPlaceholder entry={entry} />;
+  const waiting: EmbedEntry = { ...entry, attributes: request.attributes };
+  switch (entry.directive) {
+    case "diagram":
+      return (
+        <DiagramFigure entry={waiting} caption={body} sizeRef={request.ref} />
+      );
+    case "story":
+      return (
+        <StoryFigure entry={waiting} override={body} sizeRef={request.ref} />
+      );
+    default:
+      return (
+        <ElementCard entry={waiting} description={body} sizeRef={request.ref} />
+      );
+  }
+}
+
 function EmbedContent({
   entry,
+  request,
   body,
   under,
 }: {
   entry: EmbedEntry;
+  request?: EmbedRequest;
   body?: ReactNode;
   under: number;
 }) {
+  const sizeRef = request?.ref;
   switch (entry.state) {
     case "published":
     case "draft":
     case "withdrawn":
       switch (entry.directive) {
         case "diagram":
-          return <DiagramFigure entry={entry} caption={body} />;
+          return (
+            <DiagramFigure entry={entry} caption={body} sizeRef={sizeRef} />
+          );
         case "story":
-          return <StoryFigure entry={entry} override={body} />;
+          return (
+            <StoryFigure entry={entry} override={body} sizeRef={sizeRef} />
+          );
         case "element":
-          return <ElementCard entry={entry} description={body} />;
+          return (
+            <ElementCard entry={entry} description={body} sizeRef={sizeRef} />
+          );
         case "include":
           return documentationPart(entry) ? (
             <DocumentationPart entry={entry} under={under} />
@@ -80,6 +140,8 @@ function EmbedContent({
       }
     case "catalog":
       return <CatalogCard entry={entry} description={body} under={under} />;
+    case "unresolved":
+      return <UnresolvedEmbed entry={entry} request={request} body={body} />;
     default:
       return <EmbedPlaceholder entry={entry} />;
   }
@@ -96,17 +158,20 @@ function documentationPart(entry: EmbedEntry): boolean {
 
 export function DocumentEmbed({
   entry,
+  request,
   body,
   under = 0,
 }: {
   entry: EmbedEntry;
+  /** DG-374: the directive's own request (`EmbedRequest`), known before its references answer. */
+  request?: EmbedRequest;
   /** Step 7: an override container's body, already drawn. */
   body?: ReactNode;
   under?: number;
 }) {
   const shown = (
     <>
-      <EmbedContent entry={entry} body={body} under={under} />
+      <EmbedContent entry={entry} request={request} body={body} under={under} />
       {entry.override?.sourceChanged ? <OverrideNote entry={entry} /> : null}
     </>
   );

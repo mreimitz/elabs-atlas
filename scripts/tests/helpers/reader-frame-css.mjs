@@ -270,8 +270,9 @@ function splitTop(text) {
   return out;
 }
 
+/** DG-374 (RS-33 contract 2 section 4): the aside stands in the lane group of the paragraph before. */
 export const READER_MARKUP =
-  '<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-block="aside#0" data-role="aside" data-track="body" data-lane-track="margin"></div><div data-web-block="table#0" data-role="table" data-track="wide"></div></div></div>';
+  '<div data-slot="markdown-preview" data-presentation="web"><div data-slot="documentation-prose" data-variant="document"><div data-web-lane-group="paragraph#0" data-role="paragraph" style="--atlas-lane-rows:1"><div data-web-block="paragraph#0" data-role="paragraph" data-track="body"></div><div data-web-lane-stack=""><div data-web-block="aside#0" data-role="aside" data-track="body" data-lane-track="margin"></div></div></div><div data-web-block="table#0" data-role="table" data-track="wide"></div></div></div>';
 
 /**
  * The reader's tracks in a container `pane` px wide, as `web-grid.css` draws them, in the shape
@@ -308,8 +309,11 @@ export function cssFrame(css, pane) {
     fullEnd: lines["full-end"],
     padStart: pad("--atlas-reader-pad-start"),
     padEnd: pad("--atlas-reader-pad-end"),
-    marginColumn: style(
-      document.querySelector('[data-lane-track="margin"]'),
-    ).getPropertyValue("grid-column"),
+    // The column a margin block's box stands in: its stack's where the stack draws one.
+    marginColumn: ((block) => {
+      const stack = block.closest("[data-web-lane-stack]");
+      const box = stack && style(stack).display !== "contents" ? stack : block;
+      return style(box).getPropertyValue("grid-column");
+    })(document.querySelector('[data-lane-track="margin"]')),
   };
 }

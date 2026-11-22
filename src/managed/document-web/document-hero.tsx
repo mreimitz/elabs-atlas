@@ -28,6 +28,7 @@ import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 import { SurfaceLink } from "../../interaction/surface-link";
 import {
@@ -72,6 +73,9 @@ export interface DocumentHeroProps {
   strip?: ReactNode;
   /** DG-373: a masthead's brand artwork in its corner, at its own shape. */
   decoration?: ReactNode;
+  /** DG-374: a masthead's box, measured and held at its remembered height (`WebMasthead`). */
+  rootRef?: Ref<HTMLElement>;
+  style?: CSSProperties;
 }
 
 export const HERO_FILLS: Record<HeroTone, string> = {
@@ -129,6 +133,8 @@ export function DocumentHero({
   background,
   strip,
   decoration,
+  rootRef,
+  style,
 }: DocumentHeroProps) {
   const dark = tone === "dark" || tone === "teal";
   const main = position === "main";
@@ -140,6 +146,8 @@ export function DocumentHero({
   if (main && variant === "masthead")
     return (
       <header
+        ref={rootRef}
+        style={style}
         data-slot="atlas-web-hero"
         data-position="main"
         data-variant="masthead"

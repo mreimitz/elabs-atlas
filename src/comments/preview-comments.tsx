@@ -119,6 +119,11 @@ const PROSE = '[data-slot="documentation-prose"]';
 const CHART = '[data-slot="atlas-chart"]';
 const EMBED = '[data-slot="document-embed"]';
 const PICTURE = '[data-slot="framed-picture"]';
+/**
+ * DG-374: the Web layout's lane group and its stack wrap blocks without being one: a comment
+ * addresses the blocks inside them.
+ */
+const LANE_WRAPPER = "[data-web-lane-group], [data-web-lane-stack]";
 
 /** The rendered text inside the read view's scroller; the paged view's sheets, its pages. */
 const proseOf = (scroller: HTMLElement) =>
@@ -147,7 +152,9 @@ function blocksBox(
   const boxes: Box[] = [];
   const visit = (element: Element) => {
     if (!range.intersectsNode(element)) return;
-    const box = elementBox(element, scroller);
+    const box = element.matches(LANE_WRAPPER)
+      ? null
+      : elementBox(element, scroller);
     if (box) boxes.push(box);
     else Array.from(element.children).forEach(visit);
   };
@@ -939,7 +946,10 @@ export function PreviewCommentOverlay({
   );
 }
 
-/** The section of the top-level block at a pointer's height, and that block's top. */
+/**
+ * The section of the top-level block at a pointer's height, and that block's top. A block inside
+ * a lane group (DG-374) is addressed as itself, never the group.
+ */
 export function previewBlockAt(
   prose: Element,
   sections: readonly PreviewSection[],
@@ -947,7 +957,10 @@ export function previewBlockAt(
 ): { section: PreviewSection; block: Element } | null {
   const visit = (element: Element): Element | null => {
     const rect = element.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) {
+    if (
+      (rect.width === 0 && rect.height === 0) ||
+      element.matches(LANE_WRAPPER)
+    ) {
       for (const child of Array.from(element.children)) {
         const found = visit(child);
         if (found) return found;

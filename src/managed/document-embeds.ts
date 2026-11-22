@@ -398,9 +398,22 @@ export const STRUCTURE_DIRECTIVES = [
 /** The structure directives written as one `::name` line. */
 export const LEAF_STRUCTURES = ["pagebreak", "space", "image"] as const;
 
+/**
+ * DG-374: what a `ws/` embed directive asks for, as its own text writes it: the
+ * reference and the directive's attributes (document text, never part data). Known before the
+ * references answer, so the Web presentation can keep a figure's frame and box from its first
+ * render (`document-embed.tsx`).
+ */
+export interface EmbedRequest {
+  ref: string;
+  attributes: EmbedAttributes;
+}
+
 /** DG-138 step 7: a document body's embeds and the offsets of its `:::internal` blocks. */
 export interface DocumentBodyModel {
   embeds: EmbedEntry[];
+  /** DG-374: each `ws/` embed directive's request, by its offset (`EmbedRequest`). */
+  requests: Map<number, EmbedRequest>;
   /** The first colon of each `:::internal` block, in the whole text. */
   internalBlocks: number[];
   /** DG-159: each structure directive, keyed by its first colon in the whole text. */
@@ -531,6 +544,7 @@ export function documentBodyModel(
 ): DocumentBodyModel {
   const parsed = parseDocumentBody(text, documentBodyStart(text));
   const out: EmbedEntry[] = [];
+  const requests = new Map<number, EmbedRequest>();
   const internalBlocks: number[] = [];
   const containerEnds = new Map<number, number>();
   const structure = new Map<number, StructureBlock>();
@@ -578,6 +592,10 @@ export function documentBodyModel(
     }
     if (directive.ref?.form !== "ws") return;
     const written = directive.attributes.ref;
+    requests.set(offset, {
+      ref: written ?? `ws/${directive.ref.documentId}`,
+      attributes: figureAttributes(directive),
+    });
     const match = references?.embeds?.find(
       (embed) =>
         embed.directive === index &&
@@ -641,6 +659,7 @@ export function documentBodyModel(
   );
   return {
     embeds: out,
+    requests,
     internalBlocks,
     containerEnds,
     structure,

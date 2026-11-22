@@ -259,6 +259,9 @@ const LOCK_SITES = {
   "repositories/identity.mjs": ["login_attempts"],
   "repositories/move-previews.mjs": ["move_previews", "move_previews"],
   "repositories/platform.mjs": ["folders", "proposals", "proposals"],
+  // DG-156: the author's referencing documents, locked (SKIP LOCKED) before
+  // the approval switches them to the approved Public copy.
+  "review-services.mjs": ["documents"],
   // DG-245: an unextracted search-index row, before the backfill rewrites it.
   "search-text.mjs": ["document_search_text"],
   // The claim, and the run-token check before a renewal, folder record,

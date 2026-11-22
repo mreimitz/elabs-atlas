@@ -202,3 +202,78 @@ export function publicRevision(engine, r, overrideBases, plan) {
     })),
   };
 }
+
+/**
+ * DG-156 (owner decision 2026-10-17, implementer defaults 2026-11-22): once a
+ * proposal with no target document is approved, the documents its author may
+ * write whose head names the proposed Personal document get one new revision
+ * naming the approved Public copy instead (review-services.mjs
+ * `switchToApprovedCopy`). At most `APPROVED_COPY_SWITCH_LIMIT` documents
+ * switch per approval; the rest stay as they are and the approval's audit row
+ * says so. Each new revision is the author's, with
+ * `APPROVED_COPY_SWITCH_SUMMARY`; the approver's audit rows use
+ * `APPROVED_COPY_SWITCH_AUDIT_ACTION`.
+ */
+export const APPROVED_COPY_SWITCH_LIMIT = 50;
+export const APPROVED_COPY_SWITCH_SUMMARY =
+  "References moved to the approved Public copy";
+export const APPROVED_COPY_SWITCH_AUDIT_ACTION = "publication.copy-switch";
+
+/**
+ * DG-156: the switch plan (as `publicRevision` takes it) of a head revision's
+ * `pins` onto an approved Public copy: `copy` is `{ sourceDocumentId,
+ * publicDocumentId, publicationId, revisionId, contentHash }`, the proposed
+ * Personal document and the copy's first publication (its own revision).
+ * Every pin on the source moves to that publication, whichever draft
+ * revision it named, exactly as a save of the rewritten text would pin it
+ * (a publication first). Null when the head pins nothing of the source, or
+ * pins it in any other way than a direct `ws/` pin (a publication pin, a
+ * catalog pin): such a head is left as it is.
+ */
+export function approvedCopyPlan(pins, copy) {
+  const onSource = (pins ?? []).filter(
+    (pin) => pin.documentId === copy.sourceDocumentId,
+  );
+  if (
+    !onSource.length ||
+    onSource.some(
+      (pin) => authorityType(pin) !== "direct" || pin.kind === "catalog",
+    )
+  )
+    return null;
+  const authority = copyAuthority({
+    publicationId: copy.publicationId,
+    publicDocumentId: copy.publicDocumentId,
+  });
+  return {
+    ids: new Map([[copy.sourceDocumentId, copy.publicDocumentId]]),
+    pins: new Map(
+      onSource.map((pin) => [
+        pin.reference,
+        {
+          ...pinFields(pin),
+          documentId: copy.publicDocumentId,
+          revisionId: copy.revisionId,
+          contentHash: copy.contentHash,
+          authority,
+        },
+      ]),
+    ),
+  };
+}
+
+/**
+ * DG-156: `next` (the override bases `publicRevision` wrote, in the order of
+ * `original`) with each basis revision as `original` recorded it. The basis
+ * is the part revision an override's source text came from; a switch to the
+ * approved copy does not change where the text came from, so the basis stays
+ * the draft revision it was (the source-changed note compares hashes, not
+ * revisions).
+ */
+export function keptBasisRevisions(original, next) {
+  if (original.length !== next.length) throw new StoreError("unavailable");
+  return next.map((base, i) => ({
+    ...base,
+    basisRevisionId: original[i].basisRevisionId ?? null,
+  }));
+}

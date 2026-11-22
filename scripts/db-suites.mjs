@@ -113,6 +113,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-documents-sections-migration.test.mjs",
   "scripts/integration/managed-folder-publications-migration.test.mjs",
   "scripts/integration/managed-folder-publications.test.mjs",
+  "scripts/integration/managed-approved-copy-switch.test.mjs",
   "scripts/integration/managed-held-directory-tokens.test.mjs",
   "scripts/integration/managed-presentation-kinds-migration.test.mjs",
   "scripts/integration/managed-locks.test.mjs",

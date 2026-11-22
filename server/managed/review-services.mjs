@@ -1,4 +1,5 @@
 import { StoreError } from "./store-errors.mjs";
+import { historySchema } from "./repositories/common.mjs";
 import {
   closedInput,
   createAdministratorAuthority,
@@ -16,6 +17,7 @@ import {
   evaluatePolicy,
   folderReadable,
   provePublicationAudience,
+  storedFolderRole,
 } from "./policy.mjs";
 import * as tags from "./preconditions.mjs";
 import {
@@ -62,7 +64,12 @@ import {
 import { followPublicationAnchors } from "./comment-anchors.mjs";
 import { hasCatalogEntry, withCatalogEntry } from "./catalog-entry-text.mjs";
 import {
+  APPROVED_COPY_SWITCH_AUDIT_ACTION,
+  APPROVED_COPY_SWITCH_LIMIT,
+  APPROVED_COPY_SWITCH_SUMMARY,
+  approvedCopyPlan,
   assertRewriteOnly,
+  keptBasisRevisions,
   pinFields,
   publicRevision,
   switchPlan,
@@ -772,8 +779,343 @@ export function createReviewServices(config) {
    * to it, so its later revisions propose to that document.
    */
   async function approveIntoFolder(tx, actor, state, f, p, input, replay) {
-    const { q, pub } = await intoFolder(tx, actor, state, f, p, input, replay);
+    const { q, pub, created } = await intoFolder(
+      tx,
+      actor,
+      state,
+      f,
+      p,
+      input,
+      replay,
+    );
+    // DG-156: the author's other documents follow to the approved copy.
+    await switchToApprovedCopy(tx, actor, state, {
+      p,
+      pub,
+      created,
+      requestId: replay.requestId,
+    });
     return finishApproval(tx, actor, state, p, q, pub, replay);
+  }
+  /**
+   * DG-156 (owner decision 2026-10-17; implementer defaults 2026-11-22): in
+   * the approval's own transaction, every live document whose head revision
+   * names the proposed Personal document `p.submittedDocumentId`, and which
+   * the proposal's author may write, gets one new revision naming the
+   * approved Public copy `created` instead: its `ws/` references to the
+   * draft rewritten and nothing else (`assertRewriteOnly`), each pin on the
+   * draft moved to the copy's publication `pub` (`approvedCopyPlan`), its
+   * override bases and blocks kept. The revision is the author's (the
+   * documents are theirs), summarised `APPROVED_COPY_SWITCH_SUMMARY`; each
+   * write and the approval are audited as the approver. The proposed
+   * document and the copy never switch, older revisions never change, and
+   * a document someone edits meanwhile simply gets a newer head (their next
+   * save is the usual 412).
+   *
+   * "May write" is proven from stored state alone (`authorWrites`), without
+   * reading any document's content: a contributor or owner of the
+   * document's folder through a grant to the author themselves or to
+   * everyone signed in (`storedFolderRole`), or the author of a private
+   * copy in a folder they still read. A role only through a group (whose
+   * members Atlas does not store) or through the document's own sharing
+   * grants does not count, so such a document is left unchanged. A
+   * document in the Public area the author may write is left unchanged too
+   * (`held`): a new head there would be an unpublished one.
+   *
+   * The scan and the switch read on one allowance of their own (the
+   * configured read budget), and the approval's own budget is restored
+   * afterwards, so the approval reads exactly what it read without them. At
+   * most APPROVED_COPY_SWITCH_LIMIT documents switch (the author's own
+   * first, then by id), of at most 4 × that many candidates; the rest stay
+   * as they are (`truncated` in the audit), and so does every document once
+   * that allowance runs out. A document another transaction holds locked
+   * (`FOR UPDATE SKIP LOCKED`: never waited for) or someone else holds a
+   * live draft lock on stays as it is (`held` in the audit). The approval
+   * itself never fails for any of them, and nothing about these documents
+   * reaches the approval's response.
+   */
+  async function switchToApprovedCopy(
+    tx,
+    actor,
+    state,
+    { p, pub, created, requestId },
+  ) {
+    const sourceId = p.submittedDocumentId,
+      [author] = await tx.comments.subjects(c.settings.tenantId, [p.authorId]);
+    if (!author) return;
+    const scan = 4 * APPROVED_COPY_SWITCH_LIMIT,
+      candidates = await referencingHeads(tx, sourceId, {
+        except: [sourceId, created.id],
+        authorId: author.id,
+        limit: scan + 1,
+      });
+    if (!candidates.length) return;
+    const kept = { ...state.readBudget };
+    state.readBudget = {
+      ...c.settings.readBudget,
+      metadataBytes: String(c.settings.readBudget.metadataBytes),
+    };
+    let outcome;
+    try {
+      outcome = await switchCandidates(tx, actor, state, {
+        p,
+        pub,
+        created,
+        author,
+        requestId,
+        candidates: candidates.slice(0, scan),
+        truncated: candidates.length > scan,
+      });
+    } finally {
+      state.readBudget = kept;
+    }
+    const { switched, held, truncated } = outcome;
+    if (!switched && !held && !truncated) return;
+    await tx.audit.append({
+      ...commandAudit(actor, APPROVED_COPY_SWITCH_AUDIT_ACTION, requestId),
+      resourceId: created.id,
+      details: {
+        proposalId: p.id,
+        sourceDocumentId: sourceId,
+        publicationId: pub.id,
+        switched,
+        held,
+        truncated,
+      },
+    });
+  }
+  /**
+   * DG-156: the scan and the writes of `switchToApprovedCopy` on its own
+   * allowance: the counts it audits.
+   */
+  async function switchCandidates(
+    tx,
+    actor,
+    state,
+    { p, pub, created, author, requestId, candidates, truncated },
+  ) {
+    const writable = [];
+    // A document in the Public area stays as it is (held): a new head there
+    // would be an unpublished one.
+    let inPublic = 0;
+    for (const doc of candidates) {
+      if (writable.length === APPROVED_COPY_SWITCH_LIMIT) {
+        truncated = true;
+        break;
+      }
+      const writes = await authorWrites(tx, actor, state, doc, author);
+      if (writes === null) {
+        truncated = true;
+        break;
+      }
+      if (writes === "public") inPublic += 1;
+      else if (writes) writable.push(doc);
+    }
+    if (!writable.length) return { switched: 0, held: inPublic, truncated };
+    const free = await lockFree(
+        tx,
+        writable.map((doc) => doc.id),
+      ),
+      publication = await tx.publications.get(pub.id),
+      copy = {
+        sourceDocumentId: p.submittedDocumentId,
+        publicDocumentId: created.id,
+        publicationId: publication.id,
+        revisionId: publication.revisionId,
+        contentHash: (await tx.revisions.get(publication.revisionId))
+          .contentHash,
+      },
+      engine = await contentEngine(),
+      audit = {
+        ...commandAudit(actor, APPROVED_COPY_SWITCH_AUDIT_ACTION, requestId),
+        details: {
+          proposalId: p.id,
+          sourceDocumentId: p.submittedDocumentId,
+          publicDocumentId: created.id,
+          publicationId: publication.id,
+        },
+      };
+    let switched = 0,
+      held = inPublic;
+    for (const doc of writable) {
+      // Locked by another transaction, or a document someone else is
+      // editing (a live draft lock, DG-279): it stays as it is, and the
+      // approval is not refused for it.
+      if (!free.has(doc.id) || (await heldByOther(tx, doc.id, author.id))) {
+        held += 1;
+        continue;
+      }
+      const outcome = await switchedHead(tx, {
+        doc,
+        copy,
+        engine,
+        authorId: author.id,
+        audit,
+      });
+      if (outcome === "switched") switched += 1;
+      else if (outcome === "held") held += 1;
+    }
+    return { switched, held, truncated };
+  }
+  /**
+   * DG-156: the documents of `ids` this transaction now holds locked, each
+   * row locked in id order without waiting (`SKIP LOCKED`): one another
+   * transaction holds is left out, so the switch never waits for or
+   * deadlocks with another writer.
+   */
+  async function lockFree(tx, ids) {
+    const { rows } = await tx.query(
+      "SELECT id FROM public.documents WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE SKIP LOCKED",
+      [ids.map(requireUuid)],
+    );
+    return new Set(rows.map((r) => r.id));
+  }
+  /**
+   * DG-156: whether someone other than `authorId` holds a live draft lock on
+   * document `id` (the `editing.lock` revision hook, lock-services.mjs,
+   * would refuse the author's revision and with it the whole approval).
+   */
+  async function heldByOther(tx, id, authorId) {
+    if ((await historySchema(tx)).editingLocks !== true) return false;
+    const { rows } = await tx.query(
+      "SELECT 1 FROM public.editing_locks WHERE document_id=$1 AND expires_at>now() AND holder_id<>$2",
+      [requireUuid(id), requireUuid(authorId)],
+    );
+    return rows.length > 0;
+  }
+  /**
+   * DG-156: the live documents other than `except` whose head revision pins
+   * document `targetId`, read from the reverse index (`reference_edges`,
+   * migration 027: its head rows of a head changed in this transaction are
+   * only written at commit, so such a head is not found), those `authorId`
+   * owns first, then by id; at most `limit`. Each is `{ id, folderId,
+   * visibility, authored }`, `authored` whether `authorId` wrote its first
+   * revision (the author of a private copy, as the facts loader reads it).
+   */
+  async function referencingHeads(tx, targetId, { except, authorId, limit }) {
+    const { rows } = await tx.query(
+      `SELECT d.id, d.folder_id, d.visibility,
+              EXISTS(SELECT 1 FROM public.revisions r
+                      WHERE r.document_id=d.id
+                        AND r.parent_revision_id IS NULL
+                        AND r.actor_id=$3) AS authored
+         FROM public.reference_edges e
+         JOIN public.documents d ON d.id=e.source_document_id
+        WHERE e.target_document_id=$1
+          AND e.role='head'
+          AND e.revision_id=d.head_revision_id
+          AND d.deleted_at IS NULL
+          AND NOT (d.id=ANY($2::uuid[]))
+        ORDER BY (d.owner_id=$3) DESC, d.id
+        LIMIT $4`,
+      [
+        requireUuid(targetId),
+        except.map(requireUuid),
+        requireUuid(authorId),
+        limit,
+      ],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      folderId: r.folder_id,
+      visibility: r.visibility,
+      authored: r.authored === true,
+    }));
+  }
+  /**
+   * DG-156: whether `author` (`{ id, objectId }`) may write `doc` (a
+   * `referencingHeads` row), from stored state (see `switchToApprovedCopy`):
+   * the facts of the document's folder alone (`folder.read`, as `actor`'s
+   * load reads them; no document content is read, and the facts never leave
+   * this function). For a private copy as for a shared document the
+   * author must still read the folder (`storedFolderRole`, which also
+   * refuses a folder below one in the Trash wherever its walk reaches one;
+   * trashing a folder trashes everything below it), as the write policy's own
+   * reader check (policy `write`) requires. False for a folder that is gone,
+   * unreadable to the load or in the Trash; "public" for a document the
+   * author may write in the Public area (left as it is, held); null once
+   * the read allowance is spent.
+   */
+  async function authorWrites(tx, actor, state, doc, author) {
+    let facts;
+    try {
+      facts = await c.load(tx, actor, state, "folder.read", {
+        kind: "folder",
+        id: doc.folderId,
+      });
+    } catch (e) {
+      if (
+        e instanceof StoreError &&
+        ["read-budget-exceeded", "capacity-exceeded"].includes(e.code)
+      )
+        return null;
+      if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+      return false;
+    }
+    // A folder in the Trash (GitHub #16) is left as it is.
+    const folder = facts.folders?.[doc.folderId];
+    if (!folder || folder.deletedAt !== null) return false;
+    const stored = storedFolderRole({
+      actor,
+      facts,
+      now: state.now,
+      folderId: doc.folderId,
+      objectId: author.objectId,
+    });
+    if (!stored.allowed || stored.role === null) return false;
+    const writes =
+      doc.visibility === "private"
+        ? doc.authored
+        : doc.visibility === "shared" &&
+          ["contributor", "folder-owner"].includes(stored.role);
+    if (!writes) return false;
+    return stored.publicArea ? "public" : true;
+  }
+  /**
+   * DG-156: appends to locked document `id` its head with the references to
+   * `copy.sourceDocumentId` switched to the copy (`approvedCopyPlan`), as
+   * `authorId`'s revision: "switched". "held", writing nothing, when the
+   * locked row is no longer in the folder or of the visibility the scan
+   * decided on (`doc`, a `referencingHeads` row: moved or made private
+   * meanwhile); false, writing nothing, when the head no longer pins the
+   * source directly or the document is gone.
+   */
+  async function switchedHead(tx, { doc, copy, engine, authorId, audit }) {
+    const id = doc.id,
+      d = await tx.documents.get(id);
+    if (d.deletedAt) return false;
+    if (d.folderId !== doc.folderId || d.visibility !== doc.visibility)
+      return "held";
+    const r = await tx.revisions.get(d.headRevisionId),
+      plan = approvedCopyPlan(r.dependencies, copy);
+    if (!plan) return false;
+    const bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
+      next = publicRevision(engine, r, bases, plan);
+    assertRewriteOnly(engine, r.sourceBytes, next.sourceBytes, plan.ids);
+    await tx.documents.append({
+      documentId: id,
+      expectedHeadRevisionId: d.headRevisionId,
+      expectedVersion: d.version,
+      revision: {
+        sourceBytes: next.sourceBytes,
+        actorId: authorId,
+        schemaVersion: r.schemaVersion,
+        rendererVersion: r.rendererVersion,
+        summary: APPROVED_COPY_SWITCH_SUMMARY,
+        valid: r.valid,
+        diagnostics: r.diagnostics,
+        dependencies: next.dependencies,
+        overrideBases: keptBasisRevisions(bases, next.overrideBases),
+        manifest: r.manifest.version === 2 ? r.manifest : undefined,
+        assetIds: r.assetIds,
+        // DG-165: the head's own blocks, a diagram view naming the draft
+        // rewritten as the text is.
+        pinsFromRevisionId: r.id,
+        pinsRefIds: next.pinsRefIds,
+      },
+      audit,
+    });
+    return "switched";
   }
   /**
    * The writes of a folder proposal's approval (`approveIntoFolder`) without
@@ -1314,7 +1656,10 @@ export function createReviewServices(config) {
    * along or published here re-reads the same folders (production
    * 2026-11-07: Public heads naming many Personal parts ran out after about
    * 165 loads). What the caller has left is unchanged by it, so a
-   * transaction reads at most 2 × MAX_TOGETHER + 1 allowances.
+   * transaction reads at most 2 × MAX_TOGETHER + 2 allowances: its own,
+   * these, and the one of the DG-156 reference switch of a folder
+   * approval (`switchToApprovedCopy`, once per approval, which restores
+   * every counter the approval had left).
    */
   async function ownAllowance(state, work) {
     const left = state.readBudget.folderMembers;

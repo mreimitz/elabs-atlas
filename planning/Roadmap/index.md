@@ -101,6 +101,7 @@
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
+* [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

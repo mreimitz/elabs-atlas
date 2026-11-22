@@ -107,6 +107,11 @@
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
 * [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.
 * [DB suites build the managed engine bundle when it is missing or stale](DG-428-engine-bundle-before-tests/) - Browse db suites build the managed engine bundle when it is missing or stale.
+* [Story slide frame: region weight, ink and alignment, mirrored section, box budget](DG-429-story-slide-frame-region/) - Browse story slide frame: region weight, ink and alignment, mirrored section, box budget.
+* [Story panels, layout utilities, labelled arrows and a generated legend](DG-430-story-panels-layout-utilities/) - Browse story panels, layout utilities, labelled arrows and a generated legend.
+* [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.
+* [Open story page follows a new head revision](DG-432-open-story-page-follows/) - Browse open story page follows a new head revision.
+* [Deck rebuild fixtures and side-by-side check](DG-433-deck-rebuild-fixtures-and/) - Browse deck rebuild fixtures and side-by-side check.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

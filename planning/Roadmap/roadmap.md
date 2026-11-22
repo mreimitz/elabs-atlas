@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T22:17:33Z"
+timestamp: "2026-11-22T22:51:11Z"
 status: "active"
 ---
 
@@ -137,6 +137,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `planned`
 * [DG-428-engine-bundle-before-tests](DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `planned`
+* [DG-429-story-slide-frame-region](DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `planned`
+* [DG-430-story-panels-layout-utilities](DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `planned`
+* [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
+* [DG-432-open-story-page-follows](DG-432-open-story-page-follows/item.md) — Open story page follows a new head revision · `planned`
+* [DG-433-deck-rebuild-fixtures-and](DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -486,6 +491,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-34-user-feedback-solutions](../Research/RS-34-user-feedback-solutions/topic.md) — User feedback of 20 November: solutions · `active`
 * [RS-35-open-source-distribution](../Research/RS-35-open-source-distribution/topic.md) — Open-source distribution: releases, editions, identity and deployment · `active`
 * [RS-36-deck-fidelity-base-features](../Research/RS-36-deck-fidelity-base-features/topic.md) — Deck fidelity: brand fills, dark canvas and story design extensions · `active`
+* [RS-37-deck-rebuild-one-to](../Research/RS-37-deck-rebuild-one-to/topic.md) — Deck rebuild: one-to-one corporate slides as story slides · `active`
 
 ## Documentation
 

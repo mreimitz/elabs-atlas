@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Line-level review diffs"
 description: "The review screen shows a proposal's changed lines only, so a one-line design or document change reads as one line, not a whole-file replacement."
 tags: ["roadmap", "DG-362"]
-timestamp: "2026-11-20T10:06:00Z"
-status: "planned"
+timestamp: "2026-11-22T03:55:00Z"
+status: "active"
 mcp: "n/a: changes how an existing review diff is computed; no new hosted capability"
 ---
 

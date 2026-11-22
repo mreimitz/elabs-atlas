@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T03:48:44Z"
+timestamp: "2026-11-22T03:54:19Z"
 status: "active"
 ---
 
@@ -79,7 +79,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-312-announcement-emails](DG-312-announcement-emails/item.md) — Announcement emails to all Atlas users · `active`
 * [DG-313-mcp-picture-upload](DG-313-mcp-picture-upload/item.md) — MCP picture upload · `active`
 * [DG-316-line-labels-share-by-side](DG-316-line-labels-share-by-side/item.md) — Equal line labels share only where the lines run together · `active`
-* [DG-317-server-heading-ids-every-write](DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `planned`
+* [DG-317-server-heading-ids-every-write](DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-320-design-theme-seams](DG-320-design-theme-seams/item.md) — Theme and design seams: schemas, kinds, slots, migrations, routes · `active`
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
@@ -99,7 +99,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
-* [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `planned`
+* [DG-362-line-level-review-diffs](DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `active`
 * [DG-363-story-page-storyline-strip](DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `planned`
 * [DG-365-slide-editor-shell](DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `active`
@@ -136,6 +136,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `planned`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
+* [DG-407-document-reader-keyboard-focus](DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `active`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`

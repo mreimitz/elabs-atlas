@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Every stored heading gets its comment id"
 description: "The server gives every Markdown heading a {#id} on every write path (REST create and save, Markdown folder import, copy, starter seed), so a reader or publication viewer can comment on every section of any document."
 tags: ["roadmap", "DG-317"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2026-11-22T03:55:00Z"
+status: "active"
 mcp: "n/a: server writes stay inside existing calls, no new capability"
 ---
 

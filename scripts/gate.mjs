@@ -186,6 +186,15 @@ function tail(file, lines = 60) {
 
 const pnpm = (script) => ({ cmd: "pnpm", args: ["run", "--silent", script] });
 
+// DG-428: build the private content engine bundle when it is missing or stale (a fresh
+// worktree has none); tests that reach the hosted services load it.
+const ENGINE_STEP = {
+  key: "engine",
+  label: "content engine bundle",
+  cmd: process.execPath,
+  args: ["scripts/ensure-managed-engine.mjs"],
+};
+
 function fastSteps(plan) {
   const steps = [];
   // Always on, whatever changed: no file outside pack/ names an organization.
@@ -271,6 +280,9 @@ function fastSteps(plan) {
     });
   if (plan.claudeLint)
     steps.push({ key: "claude", label: "lint:claude", ...pnpm("lint:claude") });
+  // DG-428: tests reaching the hosted services load the private content engine bundle; build it
+  // first when it is missing or stale (a fresh worktree has none).
+  if (plan.unit.mode !== "none") steps.push(ENGINE_STEP);
   if (plan.unit.mode !== "none")
     steps.push({
       key: plan.unit.mode === "full" ? "unit-full" : "unit",
@@ -387,6 +399,8 @@ async function main() {
       heavy: true,
       ...pnpm(script),
     }));
+    // DG-428: `check` runs the whole unit suite, which loads the content engine bundle.
+    steps.splice(steps.length - 1, 0, ENGINE_STEP);
     stampKind = "full";
   } else if (mode === "db") {
     const suites = dbAll

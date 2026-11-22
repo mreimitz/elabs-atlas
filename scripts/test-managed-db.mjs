@@ -102,6 +102,17 @@ let created = false;
 // Every suite (no --suite and no --<name>-only) is a proof run, for the test supervisor only.
 if (!only && !process.argv.some((arg) => /^--[a-z-]+-only$/.test(arg)))
   refuseProofRun(from ? `Every DB suite from ${from} on` : "Every DB suite");
+// DG-428: the suites reach services that validate with the private content engine bundle;
+// build it when it is missing or stale, in its own process (Vite's build sets NODE_ENV for
+// the process that calls it, and the suites inherit this one's environment).
+{
+  const engine = spawnSync(
+    process.execPath,
+    ["scripts/ensure-managed-engine.mjs"],
+    { stdio: "inherit" },
+  );
+  if (engine.status !== 0) process.exit(engine.status ?? 1);
+}
 // Queues behind any other heavy run (a gate, a whole suite, the walk) on this machine.
 await holdHeavyLock(`DB suites (${process.argv.slice(2).join(" ") || "all"})`);
 try {

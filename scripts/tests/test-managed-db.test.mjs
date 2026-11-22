@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { before } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -52,6 +52,30 @@ function runRunner(env) {
     });
   });
 }
+
+// DG-428: the runner builds the content engine bundle before Docker when it is missing or
+// stale. Build it once here, so the runs below (bounded at 15 s) only check it.
+before(
+  () => {
+    const engine = spawnSync(
+      process.execPath,
+      ["scripts/ensure-managed-engine.mjs"],
+      { cwd: root, encoding: "utf8", timeout: 280_000 },
+    );
+    assert.equal(engine.status, 0, engine.stderr);
+  },
+  { timeout: 300_000 },
+);
+
+test("the runner checks the content engine bundle before it starts Docker", async () => {
+  const run = await runRunner({
+    FAKE_DOCKER_MODE: "stuck",
+    ATLAS_DB_DOCKER_TIMEOUT_MS: "500",
+  });
+  const engine = run.output.indexOf("content engine bundle: current");
+  assert.ok(engine >= 0, run.output);
+  assert.ok(engine < run.output.indexOf("Docker did not answer"), run.output);
+});
 
 test("a Docker that does not answer ends the run with a message", async () => {
   const run = await runRunner({

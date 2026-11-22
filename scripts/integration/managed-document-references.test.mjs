@@ -226,6 +226,25 @@ test("a document's references on PostgreSQL", async (t) => {
         [id],
       )
     ).rows[0];
+  /** DG-317: a revision's stored text, the one its diagnostics are positioned in. */
+  const storedText = async (id) =>
+    (
+      await db.query(
+        "SELECT convert_from(source_bytes,'UTF8') AS text FROM revisions WHERE id=$1",
+        [id],
+      )
+    ).rows[0].text;
+  /** DG-317: `stored` is `sent` with one generated `{#s-…}` id added to each heading. */
+  const assertStoredOf = (stored, sent) => {
+    const ids = [
+      ...stored.matchAll(/^#{1,6} .* \{#(s-[a-z0-9]{3,8})\}$/gm),
+    ].map((m) => m[1]);
+    assert.equal(ids.length, sent.match(/^#{1,6} /gm).length, stored);
+    assert.equal(
+      ids.reduce((out, id) => out.replace(` {#${id}}`, ""), stored),
+      sent,
+    );
+  };
   const pinsOf = async (revisionId) =>
     (
       await db.query(
@@ -542,7 +561,10 @@ test("a document's references on PostgreSQL", async (t) => {
             [["dialect", "wrong-type", "warning"]],
             text,
           );
-          assert.match(text.slice(...rev.diagnostics[0].range), /^::part/);
+          assert.match(
+            (await storedText(head)).slice(...rev.diagnostics[0].range),
+            /^::part/,
+          );
           assert.deepEqual(
             (await pinsOf(head)).map((p) => [p.reference, p.document_id]),
             [[`ws/${own.id}`, own.id]],
@@ -754,6 +776,7 @@ test("a document's references on PostgreSQL", async (t) => {
       head,
       errors: dependencyErrors((await revisionRow(head)).diagnostics),
       pins: await pinsOf(head),
+      text: await storedText(head),
     };
   };
   const one = (id) => `# Ref\n\n::diagram{ref=ws/${id}}\n`;
@@ -785,12 +808,14 @@ test("a document's references on PostgreSQL", async (t) => {
         requestId: randomUUID(),
       });
       const stored = [],
+        storedTexts = [],
         refused = [];
       const ids = [doomed.id, randomUUID(), hidden.id];
       for (const id of ids) {
         const saved = await draftSave(mine, one(id));
         assert.deepEqual(saved.pins, []);
         stored.push(saved.errors);
+        storedTexts.push(saved.text);
         const error = await rejectsWith(
           create(bob, team.id, "Ref", "doc", one(id)),
           ["invalid-content"],
@@ -819,9 +844,17 @@ test("a document's references on PostgreSQL", async (t) => {
           "diagram",
         ),
       );
+      // DG-317: a stored revision's range is in its stored text (with the heading id the
+      // server added), a refused write's in the text the caller sent.
+      assertStoredOf(storedTexts[0], one(doomed.id));
       assert.equal(
-        one(hidden.id).slice(d.range[0], d.range[1]),
-        `::diagram{ref=ws/${hidden.id}}`,
+        storedTexts[0].slice(d.range[0], d.range[1]),
+        `::diagram{ref=ws/${doomed.id}}`,
+      );
+      const [r] = refused[0];
+      assert.equal(
+        one(doomed.id).slice(r.range[0], r.range[1]),
+        `::diagram{ref=ws/${doomed.id}}`,
       );
     },
   );
@@ -906,13 +939,16 @@ test("a document's references on PostgreSQL", async (t) => {
       ).value;
       assert.deepEqual(asked, [alice.id]);
       const stored = await revisionRow(doc.headRevisionId);
+      // DG-317: the stored text, with the heading id the server added, holds the range.
+      const storedSource = await storedText(doc.headRevisionId);
+      assertStoredOf(storedSource, text);
       assert.equal(stored.valid, true);
       assert.deepEqual(
         dependencyErrors(stored.diagnostics).map((d) => [
           d.severity,
           d.code,
           d.message,
-          text.slice(d.range[0], d.range[1]),
+          storedSource.slice(d.range[0], d.range[1]),
         ]),
         [
           [
@@ -1481,7 +1517,11 @@ test("a document's references on PostgreSQL", async (t) => {
         dependencyErrors((await revisionRow(head)).diagnostics),
         [],
       );
-      assert.equal(await headText(bob, doc.id), text);
+      // The restore brings back v1's stored text exactly (DG-317: the sent text plus the
+      // heading id the server added).
+      const v1Text = await storedText(v1);
+      assertStoredOf(v1Text, text);
+      assert.equal(await headText(bob, doc.id), v1Text);
     },
   );
 
@@ -1520,8 +1560,11 @@ test("a document's references on PostgreSQL", async (t) => {
         dependencyErrors((await revisionRow(head)).diagnostics),
         [],
       );
+      // DG-317: Bob's text as stored, with the heading ids the server added.
+      const editedText = await storedText(head);
+      assertStoredOf(editedText, edited);
       for (const reader of [bob, frank])
-        assert.equal(await headText(reader, doc.id), edited);
+        assert.equal(await headText(reader, doc.id), editedText);
     },
   );
 

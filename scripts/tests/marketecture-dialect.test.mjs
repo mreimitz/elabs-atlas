@@ -49,7 +49,7 @@ test("every base marketecture fixture reports exactly its expected, positioned i
   const names = (await readdir(BASE_DIALECT_FIXTURES)).filter((n) =>
     /marketecture.*\.yaml$/.test(n),
   );
-  assert.equal(names.length, 8);
+  assert.equal(names.length, 11); // DG-417: the three deck fixtures (RS-36 F1–F3)
   for (const name of names) {
     const text = await baseFixture(name);
     const expected = [...text.matchAll(/^# expect: (.+)$/gm)]
@@ -287,6 +287,7 @@ test("editor completions offer the marketecture keys only in a marketecture file
     keys(["regions", 0, "children", 0, "children", 1], text).includes("size"),
   );
   assert.deepEqual(keys(["arrows", 0], text), [
+    "direction", // DG-417
     "from",
     "id",
     "label",

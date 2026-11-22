@@ -71,11 +71,11 @@ const ROOT_KEYS =
     " ",
   );
 const ZONE_KEYS =
-  "id parent kind owner badge provider role title subtitle description icon class collapsed direction flow arrangement align notes peers stages stage layoutRole supports crosscut position docs status audience children emphasis links".split(
+  "id parent kind owner badge provider role title subtitle description icon class collapsed direction flow arrangement align notes peers stages stage layoutRole supports crosscut position docs status audience children emphasis links fill outline".split(
     " ",
   );
 const NODE_KEYS =
-  "id parent type variant title subtitle description icon art badges artifacts replicas class tone href position docs status audience ref expand layoutRole supports stage emphasis links".split(
+  "id parent type variant title subtitle description icon art badges artifacts replicas class tone href position docs status audience ref expand layoutRole supports stage emphasis links fill outline".split(
     " ",
   );
 const FLOW_KEYS =
@@ -93,13 +93,23 @@ const OPERAND_KEYS = ["at", "title"];
 const SEQUENCE_NOTE_KEYS = ["at", "side", "text", "after"];
 // DG-93 D2b1: a marketecture file keeps its own vocabulary (dialect v2 section 8). One key list
 // for every `children` entry: the dialect tells a region, tile, caption and badge apart by keys.
-// DG-121: `role`, `span` and `emphasis` steer the published layout too.
+// DG-121: `role`, `span` and `emphasis` steer the published layout too. DG-415: `fill` and
+// `outline` are part of the picture; DG-417: so are a region's `titlePlacement` and `titleFill`,
+// and an arrow's `direction`.
 const MK_CHILD_KEYS =
-  "id type role title icon art ref direction gap padding align justify weight slot span columns connector children label caption size emphasis badges members text badge".split(
+  "id type role title icon art ref direction gap padding align justify weight slot span columns connector children label caption size emphasis badges members text badge fill outline titlePlacement titleFill".split(
     " ",
   );
 const PROTOCOL_KEYS = ["protocol", "protocolRef", "secure"];
-const MK_ARROW_KEYS = ["id", "from", "to", "label", "route", ...PROTOCOL_KEYS];
+const MK_ARROW_KEYS = [
+  "id",
+  "from",
+  "to",
+  "label",
+  "route",
+  "direction",
+  ...PROTOCOL_KEYS,
+];
 // DG-94 P4a: a process file keeps its own vocabulary (dialect v2 section 9). Notes are not drawn
 // on a process, so they stay private, as an architecture file's do.
 const PROC_LANE_KEYS = ["id", "title", "ref", "icon"];

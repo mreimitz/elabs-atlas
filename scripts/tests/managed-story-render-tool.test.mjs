@@ -18,10 +18,12 @@ import {
   storyPrintPageUrl,
 } from "../../server/managed/story-exports.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { toolFailure } from "../../server/managed/mcp/errors.mjs";
+import { toolError, toolFailure } from "../../server/managed/mcp/errors.mjs";
+import { RENDER_UNAVAILABLE_REASONS } from "../../server/managed/render-reasons.mjs";
 import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import {
   MEASURED_MEANINGS,
+  RENDER_REASON_HINTS,
   STORY_RENDERS_MAX,
   renderAnswer,
 } from "../../server/managed/mcp/story-tools.mjs";
@@ -497,4 +499,85 @@ test("without a render service story_render answers 503 render-unavailable after
       "render-unavailable",
     );
   }
+});
+
+test("DG-419: a render-unavailable refusal names its reason and the advice for it", async () => {
+  const refusal = async (tools, measureArgs = {}) => {
+    const tool = tools.get("story_render");
+    const state = {};
+    try {
+      await tool.run({
+        actor: keyPerson(),
+        args: { documentId: STORY, ...measureArgs },
+        requestId: randomUUID(),
+        state,
+      });
+    } catch (error) {
+      return JSON.parse(
+        toolError(error, {
+          mapError: tool.mapError,
+          requestId: "r-1",
+          extra: tool.errorExtra(state),
+        }).content[0].text,
+      );
+    }
+    assert.fail("answered");
+  };
+  // No render path composed (the hosted deployment without ATLAS_RENDER_SERVICE_URL).
+  assert.deepEqual(await refusal(toolWorld().tools), {
+    error: "The render service is unavailable.",
+    code: "render-unavailable",
+    requestId: "r-1",
+    reason: "not-configured",
+    hint: RENDER_REASON_HINTS["not-configured"],
+  });
+  // The export service without grants or a client answers the same reason.
+  const unconfigured = createStoryExports({
+    manifests: { manifest: async () => fixture.manifest },
+  });
+  assert.equal(
+    (await refusal(toolWorld({ measure: unconfigured.measure }).tools)).reason,
+    "not-configured",
+  );
+  // Each reason the service client or composition sets reaches the answer with its advice.
+  for (const reason of RENDER_UNAVAILABLE_REASONS) {
+    const code =
+      reason === "cancelled" ? "render-cancelled" : "render-unavailable";
+    const answer = await refusal(
+      toolWorld({
+        measure: async () => {
+          throw new TypeError("wrapped", {
+            cause: new RenderJobError(code, 503, { reason }),
+          });
+        },
+      }).tools,
+    ).catch(() => null);
+    // A wrapped error is not a RenderJobError: no reason is claimed for it.
+    assert.equal(answer?.reason, undefined, reason);
+    const direct = await refusal(
+      toolWorld({
+        measure: async () => {
+          throw new RenderJobError(code, 503, { reason, retryable: true });
+        },
+      }).tools,
+    );
+    assert.equal(direct.code, "render-unavailable", reason);
+    assert.equal(direct.reason, reason);
+    assert.equal(direct.hint, RENDER_REASON_HINTS[reason]);
+    assert.ok(direct.hint.length > 20 && !/https?:/.test(direct.hint));
+  }
+  // Other failures carry no reason and keep the generic advice.
+  const timeout = await refusal(
+    toolWorld({
+      measure: async () => {
+        throw new RenderJobError("render-timeout", 503, { retryable: true });
+      },
+    }).tools,
+  );
+  assert.equal(timeout.code, "render-timeout");
+  assert.equal(timeout.reason, undefined);
+  // An argument refusal, before any render, carries none either.
+  const argument = await refusal(toolWorld().tools, { step: "first" });
+  assert.equal(argument.code, "invalid-request");
+  assert.equal(argument.reason, undefined);
 });

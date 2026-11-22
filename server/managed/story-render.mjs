@@ -21,7 +21,8 @@
  * Markup rules: every class is an issued vocabulary class or a structural class the stylesheet
  * module defines (`pr-slide`, `pr-fixed-<zone>`); everything else is addressed by data
  * attributes (`data-layout`, `data-surface`, `data-region`, `data-primitive`, `data-part`,
- * `data-zone`, `data-artwork`, `data-anchor`, `data-flip`, `data-embed`, `data-box`). Every
+ * `data-zone`, `data-artwork`, `data-anchor`, `data-flip`, `data-embed`, `data-box`,
+ * `data-table` on a Markdown table and `data-align` on its aligned cells). Every
  * top-level block of a region carries `data-block` with its kind (`paragraph`, `list`, `table`,
  * `code`, `quote`, `heading`; RS-32 identity contract §4), so a scene's text can pair. All text
  * and attribute values are escaped; HTML from the tree is re-parsed and rebuilt from the custom
@@ -259,7 +260,29 @@ function rebuildHtml(ctx, source, markdown, top = false) {
     const classes = (values.class ?? "")
       .split(/\s+/)
       .filter((c) => ctx.issued.has(c));
+    // DG-418 (RS-36 B4): an icon span of free HTML draws its icon like a primitive does, sized by
+    // its ic-* class (the design's md size, or its first, when it names none).
+    const iconRef = name === "span" ? iconOf(ctx, values["data-icon"]) : null;
+    if (iconRef && !classes.some((c) => c.startsWith("ic-"))) {
+      const size = ctx.issued.has("ic-md")
+        ? "ic-md"
+        : [...ctx.issued].find((c) => c.startsWith("ic-"));
+      if (size) classes.push(size);
+    }
     let attrs = classes.length ? attr("class", classes.join(" ")) : "";
+    if (iconRef) {
+      const label = values["aria-label"]?.trim();
+      const svg = iconSvg(ctx, iconRef);
+      attrs +=
+        attr("data-icon", iconRef) +
+        (label
+          ? attr("role", "img") + attr("aria-label", label)
+          : attr("aria-hidden", "true")) +
+        (svg ? "" : attr("data-missing", "true"));
+      out += `<span${attrs}>${svg ?? ""}`;
+      open.push(name);
+      continue;
+    }
     if (name === "img") {
       const url = values.src?.startsWith("asset:")
         ? resolved(ctx, values.src)
@@ -296,9 +319,74 @@ const TOP_BLOCK_KINDS = Object.freeze({
 });
 const block = (top, kind) => (top ? attr("data-block", kind) : "");
 
+/** A GFM table's delimiter row: `| --- | :---: | ---: |`, the outer pipes optional. */
+const TABLE_DELIMITER =
+  /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** A table row's cells: split at each pipe not escaped (`\|`), the outer pipes dropped. */
+function tableCells(line) {
+  let row = line.trim();
+  if (row.startsWith("|")) row = row.slice(1);
+  if (row.endsWith("|") && !row.endsWith("\\|")) row = row.slice(0, -1);
+  const cells = [];
+  let cell = "";
+  for (let i = 0; i < row.length; i += 1) {
+    if (row[i] === "\\" && row[i + 1] === "|") {
+      cell += "|";
+      i += 1;
+    } else if (row[i] === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else cell += row[i];
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** The alignment a delimiter cell asks for (`:---` left, `:---:` center, `---:` right), or null. */
+function cellAlign(delimiter) {
+  const left = delimiter.startsWith(":");
+  const right = delimiter.endsWith(":");
+  return left && right ? "center" : right ? "right" : left ? "left" : null;
+}
+
 /**
- * Block Markdown (paragraphs, lists, headings) with inline HTML; `{.fragment}` items marked.
- * `top`: the text sits at a region's top level, so each block carries `data-block`.
+ * DG-421 (RS-36 B8): a GFM table at `lines[at]` (a header row with a pipe, then a delimiter row
+ * of as many cells), or null. Body rows run to the first blank line or line without a pipe; a
+ * short row is padded, a long one cut to the header's width, as GFM does. The table carries
+ * `data-table="markdown"`, which the layouts layer styles (`rendererCss`); each cell's text is
+ * inline Markdown with inline HTML, rebuilt like a paragraph's.
+ */
+function markdownTable(ctx, lines, at, top) {
+  const head = lines[at];
+  const rule = lines[at + 1];
+  if (!head?.includes("|") || rule === undefined || !TABLE_DELIMITER.test(rule))
+    return null;
+  const header = tableCells(head);
+  const aligns = tableCells(rule).map(cellAlign);
+  if (aligns.length !== header.length) return null;
+  let end = at + 2;
+  while (end < lines.length && lines[end].trim() && lines[end].includes("|"))
+    end += 1;
+  const row = (cells, tag) =>
+    `<tr>${aligns
+      .map(
+        (align, i) =>
+          `<${tag}${attr("data-align", align)}>${rebuildHtml(ctx, cells[i] ?? "", true)}</${tag}>`,
+      )
+      .join("")}</tr>`;
+  const body = lines
+    .slice(at + 2, end)
+    .map((line) => row(tableCells(line), "td"));
+  return {
+    end,
+    html: `<table${block(top, "table")}${attr("data-table", "markdown")}><thead>${row(header, "th")}</thead>${body.length ? `<tbody>${body.join("")}</tbody>` : ""}</table>`,
+  };
+}
+
+/**
+ * Block Markdown (paragraphs, lists, headings, GFM tables) with inline HTML; `{.fragment}` items
+ * marked. `top`: the text sits at a region's top level, so each block carries `data-block`.
  */
 function renderMarkdown(ctx, source, top = false) {
   const lines = String(source ?? "").split("\n");
@@ -326,10 +414,19 @@ function renderMarkdown(ctx, source, top = false) {
     );
     list = null;
   };
-  for (const line of lines) {
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at];
     if (!line.trim()) {
       endParagraph();
       endList();
+      continue;
+    }
+    const table = markdownTable(ctx, lines, at, top);
+    if (table) {
+      endParagraph();
+      endList();
+      blocks.push(table.html);
+      at = table.end - 1;
       continue;
     }
     const item = LIST_ITEM.exec(line);
@@ -390,7 +487,8 @@ function renderImage(ctx, ref, alt, part) {
   return `<img${part ? attr("data-part", part) : ""}${url ? attr("src", url) : attr("data-missing", "true")}${attr("data-ref", ref)}${attr("alt", alt ?? "")}>`;
 }
 
-function renderIcon(ctx, ref, part = "icon") {
+/** The inlined SVG of `set/name` (cached per context), or null. */
+function iconSvg(ctx, ref) {
   if (!ctx.icons.has(ref)) {
     const set = String(ref).split("/")[0];
     const source = ctx.icon ? ctx.icon(ref) : null;
@@ -398,7 +496,22 @@ function renderIcon(ctx, ref, part = "icon") {
       typeof source === "string" ? inlineIcon(source, ctx.manifest, set) : null;
     ctx.icons.set(ref, inlined?.svg ?? null);
   }
-  const svg = ctx.icons.get(ref);
+  return ctx.icons.get(ref);
+}
+
+/** `ref` when it names an icon of one of the manifest's sets (`set/name`), else null. */
+function iconOf(ctx, ref) {
+  const match =
+    typeof ref === "string"
+      ? /^([a-z0-9][a-z0-9-]{0,63})\/[a-z0-9][a-z0-9-]{0,63}$/.exec(ref)
+      : null;
+  return match && Object.hasOwn(ctx.manifest.icons?.sets ?? {}, match[1])
+    ? ref
+    : null;
+}
+
+function renderIcon(ctx, ref, part = "icon") {
+  const svg = iconSvg(ctx, ref);
   return `<span${attr("data-part", part)}${attr("data-icon", ref)}${svg ? "" : attr("data-missing", "true")}>${svg ?? ""}</span>`;
 }
 
@@ -573,6 +686,20 @@ function renderLines(ctx, nodes) {
 }
 
 /**
+ * DG-418 (RS-36 B4): every icon reference `renderSlide` will ask `icon(ref)` for in `tree` (a
+ * slide node, a deck or a whole compiled tree): the icons of primitives and parts (`"icon"`) and
+ * the icon spans of free slide HTML (`data-icon`, written by the sanitizer in double quotes).
+ * Hosts read these before rendering; an icon they never read draws as missing.
+ */
+export function slideIconRefs(tree) {
+  const text = JSON.stringify(tree ?? null);
+  const refs = new Set();
+  for (const m of text.matchAll(/"icon":"([^"\\]+)"/g)) refs.add(m[1]);
+  for (const m of text.matchAll(/data-icon=\\"([^"\\]+)\\"/g)) refs.add(m[1]);
+  return [...refs];
+}
+
+/**
  * One slide's markup.
  *
  * `slide`: a `slide` node of the compiled tree. `manifest`: the validated template manifest.
@@ -675,6 +802,28 @@ export function renderSlide(slide, manifest, options = {}) {
 }
 
 // ---- Stylesheet ---------------------------------------------------------------------------
+
+/**
+ * DG-421 (RS-36 B10): a layout whose `kicker` region sits below its `title` in the same column
+ * (same left edge and width, starting at or below the title's box) flows the two: the title is
+ * placed in the slide's flow at its own corner with its box height as the least it takes, and
+ * the kicker follows it at the authored gap, so a title that wraps past its box pushes the
+ * kicker down instead of running into it. A title that fits leaves both exactly where the
+ * geometry puts them. Every other child of the slide is absolute, so nothing else moves; a slide
+ * without a title keeps the kicker's absolute place (the rule needs the title before it).
+ */
+function titleKickerFlow(layout) {
+  const title = layout?.regions?.title?.at;
+  const kicker = layout?.regions?.kicker?.at;
+  const finite = (at) =>
+    at && ["x", "y", "w", "h"].every((k) => Number.isFinite(at[k]));
+  if (!finite(title) || !finite(kicker)) return null;
+  const gap = kicker.y - (title.y + title.h);
+  if (kicker.x !== title.x || kicker.w !== title.w || gap < 0) return null;
+  const flowed = (at, top) =>
+    `position: relative; left: auto; top: auto; height: auto; min-height: ${at.h}px; margin: ${top}px 0 0 ${at.x}px;`;
+  return { title: flowed(title, title.y), kicker: flowed(kicker, gap) };
+}
 
 const v = (role) => (role && NAME.test(role) ? `var(--pr-${role})` : "inherit");
 
@@ -846,6 +995,17 @@ export function rendererCss(manifest) {
         `left: ${def.at.x}px; top: ${def.at.y}px; width: ${def.at.w}px; height: ${def.at.h}px;${size}`,
       );
     }
+    const flow = titleKickerFlow(layout);
+    if (flow) {
+      rule(
+        `.pr-slide[data-layout="${id}"] > [data-region="title"]`,
+        flow.title,
+      );
+      rule(
+        `.pr-slide[data-layout="${id}"] > [data-region="title"] ~ [data-region="kicker"]`,
+        flow.kicker,
+      );
+    }
   }
   rule(
     '.pr-slide > [data-region="title"]',
@@ -858,6 +1018,29 @@ export function rendererCss(manifest) {
   rule(
     '.pr-slide > [data-region="title"], .pr-slide > [data-region="subtitle"]',
     "justify-content: flex-start;",
+  );
+
+  // DG-421 (RS-36 B8): a Markdown table, ruled in the design's roles; an authored HTML table
+  // (no data-table) keeps its own classes.
+  rule(
+    '.pr-slide table[data-table="markdown"]',
+    "border-collapse: collapse; width: 100%;",
+  );
+  rule(
+    '.pr-slide table[data-table="markdown"] :where(th, td)',
+    `padding: ${space(1)} ${space(2)}; text-align: left; vertical-align: top; border-bottom: 1px solid ${v("muted")};`,
+  );
+  rule(
+    '.pr-slide table[data-table="markdown"] th',
+    `font-weight: ${medium}; color: var(--pr-r-title); border-bottom: 2px solid ${v("accent")};`,
+  );
+  rule(
+    '.pr-slide table[data-table="markdown"] [data-align="center"]',
+    "text-align: center;",
+  );
+  rule(
+    '.pr-slide table[data-table="markdown"] [data-align="right"]',
+    "text-align: right;",
   );
 
   // Primitives.
@@ -874,6 +1057,15 @@ export function rendererCss(manifest) {
     `display: inline-flex; width: ${manifest.icons?.sizes?.md ?? 48}px; height: ${manifest.icons?.sizes?.md ?? 48}px; flex: none;`,
   );
   rule('[data-part="icon"] svg', "width: 100%; height: 100%;");
+  // DG-418 (RS-36 B4): an icon placed in free HTML; its ic-* class (content layer) sizes it.
+  rule(
+    ".pr-slide span[data-icon]:not([data-part])",
+    "display: inline-flex; flex: none; vertical-align: middle;",
+  );
+  rule(
+    ".pr-slide span[data-icon]:not([data-part]) svg",
+    "width: 100%; height: 100%;",
+  );
   rule(
     '[data-primitive] img[data-missing], [data-primitive] [data-part="logo"]',
     `display: block; height: ${space(4)}; min-width: ${space(4)};`,

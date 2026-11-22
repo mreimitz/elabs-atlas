@@ -8,6 +8,7 @@ import {
   MIN_PNG_WIDTH,
   RenderJobError,
 } from "../render-jobs.mjs";
+import { renderReasonOf } from "../render-reasons.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { presentationFront } from "../story-templates.mjs";
@@ -114,6 +115,29 @@ export const renderError = (error) =>
   error instanceof RenderJobError
     ? storyExportError(error)
     : domainError(error);
+
+/**
+ * DG-419: story_render's advice for each reason of a `render-unavailable` refusal
+ * (render-reasons.mjs). A reason a retry cannot cure says so, so a client stops retrying and
+ * tells the person; none names a value of the deployment.
+ */
+export const RENDER_REASON_HINTS = Object.freeze({
+  "not-configured":
+    "This Atlas server has no render service set up, so no story can be rendered. Retrying does not help: tell the person an operator must set up the render service. story_validate still checks the text.",
+  "config-invalid":
+    "This Atlas server's render service settings are not valid, so no story can be rendered. Retrying does not help: tell the person an operator must fix the render service settings. story_validate still checks the text.",
+  "keys-required":
+    "This Atlas server's render service is set up without the keys its render grants need, so no story can be rendered. Retrying does not help: tell the person an operator must complete the setup. story_validate still checks the text.",
+  unreachable:
+    "The render service could not be reached. Wait a minute, then call story_render again; if it keeps failing, tell the person an operator should check the render service.",
+  "browser-unavailable":
+    "The render service's browser is not up (it may be restarting). Wait a minute, then call story_render again.",
+  "token-rejected":
+    "The render service refused this Atlas server's credentials. Retrying does not help: tell the person an operator must fix the render service setup.",
+  "wrong-endpoint":
+    "This Atlas server's render service address does not lead to the render service. Retrying does not help: tell the person an operator must fix the render service setup.",
+  cancelled: "The render was cancelled. Call story_render again.",
+});
 
 /** The title a folder check (story_validate with folderId) creates under, then discards. */
 const VALIDATE_TITLE = "Story check";
@@ -764,6 +788,14 @@ function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
       description: `Draw a saved story's slides in the server's renderer and measure them: the measured stage the compiler cannot check (L-201 text overflow, L-202 a box over the template's fixed chrome or off the canvas, L-203 overlapping or tiny boxes), each {code, severity, stage: "measured", slide, region, element, range: null, message}, with their meanings. It draws the head revision of a story you may read (the same read as story_read, refused exactly as story_read refuses), the slides of its default route, at most ${STORY_RENDERS_MAX} per call (slides names them; default all); a diagram, demo or video scene is not drawn. Save with story_write first: an unsaved text is not rendered, story_validate checks one. step is the build state: only "last" (every build step is measured either way). Each render's imageUrl is a private link to that slide's picture (PNG at width), valid about 5 minutes and only for you: fetch it with this connection's API key (Authorization: Bearer) or open it in a browser where you are signed in to Atlas as the same person; anyone else, and you after it expires, get 404 not-found, so call story_render again for a fresh link. imageUrl is null when no picture could be kept. The render takes seconds; a call answered timed-out keeps rendering, so call again shortly with the same arguments and it is answered from that render. Returns {renders: [{slideId, step, imageUrl}], revisionId, valid, diagnosticCount, diagnostics (at most ${STORY_DIAGNOSTICS}), meanings}. Fix overflow by shortening text or choosing a lighter layout, not by shrinking type.`,
       cost: 6,
       mapError: renderError,
+      // DG-419: a render-unavailable refusal names its reason and advice.
+      errorExtra: (state) =>
+        state.renderReason
+          ? {
+              reason: state.renderReason,
+              hint: RENDER_REASON_HINTS[state.renderReason],
+            }
+          : {},
       properties: {
         documentId: uuid("Story document ID."),
         revisionId: uuid(
@@ -797,62 +829,75 @@ function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
         },
       },
       required: ["documentId"],
-      run: async ({ actor, args }) => {
-        if (args.text !== undefined)
-          throw new ToolArgumentError([
-            "Rendering an unsaved text is not available: save it with story_write and render the story, or check the text with story_validate.",
-          ]);
-        const step = args.step ?? "last";
-        if (step !== "last")
-          throw new ToolArgumentError([
-            'Only step "last" is drawn for now; every build step is measured either way.',
-          ]);
-        // story_read's own read, so the same person gets the same refusal.
-        const { value } = await storyDocument(actor, args.documentId);
-        await reads.getRevision({
-          actor,
-          documentId: args.documentId,
-          revisionId: value.headRevisionId,
-        });
-        if (
-          args.revisionId !== undefined &&
-          args.revisionId.toLowerCase() !==
-            String(value.headRevisionId).toLowerCase()
-        )
-          throw new ToolArgumentError([
-            `Only the head revision (${value.headRevisionId}) is drawn; read the story again to render it.`,
-          ]);
-        if (typeof stories.measure !== "function")
-          throw new RenderJobError("render-unavailable", 503, {
-            retryable: true,
-          });
-        const result = await stories.measure({
-          actor,
-          storyId: args.documentId,
-          view: "revision-live",
-          width: args.width ?? DEFAULT_PNG_WIDTH,
-        });
-        const answer = renderAnswer(result, { slides: args.slides, step });
-        if (
-          typeof stories.renderImages === "function" &&
-          answer.renders.length
-        ) {
-          const urls = await stories.renderImages({
-            actor,
-            storyId: args.documentId,
-            width: args.width ?? DEFAULT_PNG_WIDTH,
-            slides: answer.renders.map((render) => render.slideId),
-            step,
-          });
-          answer.renders = answer.renders.map((render, index) => ({
-            ...render,
-            imageUrl: typeof urls?.[index] === "string" ? urls[index] : null,
-          }));
+      run: async ({ actor, args, state }) => {
+        try {
+          return await renderStory({ actor, args });
+        } catch (error) {
+          if (
+            state &&
+            error instanceof RenderJobError &&
+            (error.code === "render-unavailable" ||
+              error.code === "render-cancelled")
+          )
+            state.renderReason = renderReasonOf(error);
+          throw error;
         }
-        return { revisionId: value.headRevisionId, ...answer };
       },
     }),
   ];
+
+  async function renderStory({ actor, args }) {
+    if (args.text !== undefined)
+      throw new ToolArgumentError([
+        "Rendering an unsaved text is not available: save it with story_write and render the story, or check the text with story_validate.",
+      ]);
+    const step = args.step ?? "last";
+    if (step !== "last")
+      throw new ToolArgumentError([
+        'Only step "last" is drawn for now; every build step is measured either way.',
+      ]);
+    // story_read's own read, so the same person gets the same refusal.
+    const { value } = await storyDocument(actor, args.documentId);
+    await reads.getRevision({
+      actor,
+      documentId: args.documentId,
+      revisionId: value.headRevisionId,
+    });
+    if (
+      args.revisionId !== undefined &&
+      args.revisionId.toLowerCase() !==
+        String(value.headRevisionId).toLowerCase()
+    )
+      throw new ToolArgumentError([
+        `Only the head revision (${value.headRevisionId}) is drawn; read the story again to render it.`,
+      ]);
+    if (typeof stories.measure !== "function")
+      throw new RenderJobError("render-unavailable", 503, {
+        retryable: true,
+        reason: "not-configured",
+      });
+    const result = await stories.measure({
+      actor,
+      storyId: args.documentId,
+      view: "revision-live",
+      width: args.width ?? DEFAULT_PNG_WIDTH,
+    });
+    const answer = renderAnswer(result, { slides: args.slides, step });
+    if (typeof stories.renderImages === "function" && answer.renders.length) {
+      const urls = await stories.renderImages({
+        actor,
+        storyId: args.documentId,
+        width: args.width ?? DEFAULT_PNG_WIDTH,
+        slides: answer.renders.map((render) => render.slideId),
+        step,
+      });
+      answer.renders = answer.renders.map((render, index) => ({
+        ...render,
+        imageUrl: typeof urls?.[index] === "string" ? urls[index] : null,
+      }));
+    }
+    return { revisionId: value.headRevisionId, ...answer };
+  }
 }
 
 /**

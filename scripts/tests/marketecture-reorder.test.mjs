@@ -40,7 +40,8 @@ const idsOf = (text) => {
 const childIds = (text, regionId) => {
   let found;
   const walk = (item) => {
-    if (item.id === regionId) found = item.children.map((c) => c.id);
+    if (item.id === regionId)
+      found = item.children.filter((c) => !c.titleCell).map((c) => c.id); // DG-417
     if (item.item === "region") item.children.forEach(walk);
   };
   walk(docOf(text).root);
@@ -332,7 +333,7 @@ const files = [
   ),
 ];
 
-/** The base files of the list above: two dialect fixtures and six kind starters. */
+/** The base files of the list above: five dialect fixtures (DG-417: three of them the deck's) and six kind starters. */
 const baseFiles = [
   ...readdirSync(BASE_DIALECT_FIXTURES).filter((n) =>
     /^valid-marketecture.*\.yaml$/.test(n),
@@ -342,7 +343,7 @@ const baseFiles = [
 
 test("every fixture and starter: each list reversed, ids and scene unchanged but for order", () => {
   // The base files, all in the list; an organization pack may add its own (its checks count them).
-  assert.equal(baseFiles.length, 8);
+  assert.equal(baseFiles.length, 11); // DG-417: three deck fixtures (RS-36 F1–F3)
   const names = files.map((f) => f.split("/").at(-1));
   for (const name of baseFiles) assert.ok(names.includes(name), name);
   for (const file of files) {
@@ -358,7 +359,8 @@ test("every fixture and starter: each list reversed, ids and scene unchanged but
     };
     walk(doc.root);
     for (const region of regions) {
-      const ids = region.children.map((c) => c.id);
+      // DG-417: a title cell is drawn as the region's first cell but is its title, not a child.
+      const ids = region.children.filter((c) => !c.titleCell).map((c) => c.id);
       if (ids.length < 2) continue;
       const order = [...ids].reverse();
       const result = edit.reorderChildren(

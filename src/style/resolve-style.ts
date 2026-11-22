@@ -1,12 +1,13 @@
-import type {
-  ResolvedStyle,
-  StyleIssue,
-  StyleLens,
-  StyleProfile,
-  StyleProvenance,
-  StyleSelection,
-  ThemeBinding,
-  WorkspaceStyleConfig,
+import {
+  STYLE_CANVASES,
+  type ResolvedStyle,
+  type StyleIssue,
+  type StyleLens,
+  type StyleProfile,
+  type StyleProvenance,
+  type StyleSelection,
+  type ThemeBinding,
+  type WorkspaceStyleConfig,
 } from "./types";
 import { dialectStyle } from "../themes/base-theme-data.mjs";
 import {
@@ -64,11 +65,14 @@ export function themeBindingFor(
 /**
  * Issues of a style selection. A lens takes `inherit` or its built-in profile, written as the
  * pack spells it or by its canonical id (`aliases.styles`); the message names the pack's spelling.
+ * DG-416: a diagram's selection also takes `canvas` (`default` or `dark`); `lensesOnly` (the
+ * workspace `styles:`) refuses it as an unknown lens, as before.
  */
 export function selectionIssues(
   value: unknown,
   path: readonly (string | number)[] = [],
   aliases: DialectAliases = ACTIVE_DIALECT_ALIASES,
+  options: { lensesOnly?: boolean } = {},
 ): StyleIssue[] {
   const issue = (suffix: string[], message: string): StyleIssue => ({
     code: "style-selection",
@@ -78,19 +82,23 @@ export function selectionIssues(
   if (!value || typeof value !== "object" || Array.isArray(value))
     return [issue([], "Style selection must be an object.")];
   return Object.entries(value).flatMap(([key, value]) =>
-    !Object.hasOwn(CANONICAL_PROFILES, key)
-      ? [issue([key], "Unknown style lens.")]
-      : value !== "inherit" &&
-          (typeof value !== "string" ||
-            canonicalStyle(value, aliases) !==
-              CANONICAL_PROFILES[key as StyleLens])
-        ? [
-            issue(
-              [key],
-              `Use inherit or ${defaultProfileId(key as StyleLens, aliases)} for this lens.`,
-            ),
-          ]
-        : [],
+    key === "canvas" && !options.lensesOnly
+      ? (STYLE_CANVASES as readonly unknown[]).includes(value)
+        ? []
+        : [issue([key], `Use ${STYLE_CANVASES.join(" or ")} for the canvas.`)]
+      : !Object.hasOwn(CANONICAL_PROFILES, key)
+        ? [issue([key], "Unknown style lens.")]
+        : value !== "inherit" &&
+            (typeof value !== "string" ||
+              canonicalStyle(value, aliases) !==
+                CANONICAL_PROFILES[key as StyleLens])
+          ? [
+              issue(
+                [key],
+                `Use inherit or ${defaultProfileId(key as StyleLens, aliases)} for this lens.`,
+              ),
+            ]
+          : [],
   );
 }
 export function resolveStyle(context: {
@@ -102,7 +110,14 @@ export function resolveStyle(context: {
   const { theme, workspace, diagram, profiles } = context;
   const issues: StyleIssue[] = [];
   if (workspace?.styles)
-    issues.push(...selectionIssues(workspace.styles, ["workspace", "styles"]));
+    issues.push(
+      ...selectionIssues(
+        workspace.styles,
+        ["workspace", "styles"],
+        ACTIVE_DIALECT_ALIASES,
+        { lensesOnly: true },
+      ),
+    );
   if (diagram) issues.push(...selectionIssues(diagram, ["style"]));
   const provenance = {} as Record<StyleLens, StyleProvenance>;
   const resolve = (lens: StyleLens): StyleProfile => {
@@ -145,6 +160,8 @@ export function resolveStyle(context: {
   return {
     technical: resolve("technical"),
     visual: resolve("visual"),
+    // DG-416: a property of the diagram, never of the workspace or the app's light/dark mode.
+    ...(diagram?.canvas === "dark" && { canvas: "dark" as const }),
     hero: theme.hero,
     provenance,
     issues,

@@ -62,6 +62,8 @@ const NODE_FIELDS = {
   audience: { kind: "string" }, // DG-138
   catalogEntry: { kind: "string" }, // DG-26 (1b)
   focal: { kind: "boolean" }, // DG-231
+  fill: { kind: "string" }, // DG-415
+  outline: { kind: "string" }, // DG-415
 } as const satisfies Record<string, FlowFieldDefinition>;
 
 const ZONE_FIELDS = {
@@ -83,6 +85,8 @@ const ZONE_FIELDS = {
   status: { kind: "string" }, // DG-26
   audience: { kind: "string" }, // DG-138
   focal: { kind: "boolean" }, // DG-231
+  fill: { kind: "string" }, // DG-415
+  outline: { kind: "string" }, // DG-415
 } as const satisfies Record<string, FlowFieldDefinition>;
 
 const FLOW_FIELDS = {

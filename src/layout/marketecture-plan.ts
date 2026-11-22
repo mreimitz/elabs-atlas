@@ -72,6 +72,8 @@ function itemOf(node: PlanNode): (MkPlanItem & { index: number }) | null {
   const g = geometryOf(node);
   if (!g) return null;
   const lane = (node.data.laneGrid ?? {}) as Record<string, unknown>;
+  // DG-417: a title cell is its region's title, not an entry: it neither moves nor is a drop target.
+  if (lane.titleCell === true) return null;
   const rect = node.type === MK_TILE_TYPE ? g.outer : g.rect;
   if (!isRect(rect)) return null;
   const text = (v: unknown) => (typeof v === "string" && v ? v : null);
@@ -79,7 +81,7 @@ function itemOf(node: PlanNode): (MkPlanItem & { index: number }) | null {
     node.type === MK_TILE_TYPE
       ? text(lane.label)
       : node.type === MK_REGION_TYPE
-        ? (text(lane.title) ?? text(lane.type))
+        ? (text(lane.title) ?? text(lane.cellTitle) ?? text(lane.type))
         : node.type === MK_CAPTION_TYPE
           ? text(lane.text)
           : node.type === MK_BADGE_TYPE
@@ -93,6 +95,29 @@ function itemOf(node: PlanNode): (MkPlanItem & { index: number }) | null {
     isRegion: node.type === MK_REGION_TYPE,
     index: typeof g.index === "number" ? g.index : 0,
   };
+}
+
+/**
+ * DG-417: a region's content less its title cell and the gap after it, along the main axis: the
+ * room its entries share (`planWeights` reads it as such).
+ */
+function afterTitleCell(
+  content: PlanRect,
+  gaps: unknown,
+  cellTitle: boolean,
+  direction: "row" | "column",
+): PlanRect {
+  if (!cellTitle || !Array.isArray(gaps)) return content;
+  const first = (gaps as { index: number; rect: PlanRect }[]).find(
+    (gap) => gap.index === 0,
+  );
+  if (!first || !isRect(first.rect)) return content;
+  if (direction === "row") {
+    const x = first.rect.x + first.rect.width;
+    return { ...content, x, width: content.x + content.width - x };
+  }
+  const y = first.rect.y + first.rect.height;
+  return { ...content, y, height: content.y + content.height - y };
 }
 
 /** Every region of the scene (the root included, id `MK_ROOT_ID`) with its ordered children. */
@@ -129,7 +154,9 @@ export function planRegions(
       title:
         node.id === MK_ROOT_ID
           ? "the slide"
-          : (typeof lane.title === "string" && lane.title) || type,
+          : (typeof lane.title === "string" && lane.title) ||
+            (typeof lane.cellTitle === "string" && lane.cellTitle) ||
+            type,
       direction,
       grid,
       weighted:
@@ -137,12 +164,19 @@ export function planRegions(
         !(type === "hub" && items.length >= 3) &&
         // A vertical region under a slot-aligned row takes its heights from the slots.
         !(direction === "column" && Boolean(parentLane.alignSlots)),
-      content: g.content,
+      content: afterTitleCell(
+        g.content as PlanRect,
+        g.gaps,
+        Boolean(lane.cellTitle),
+        direction,
+      ),
       items,
+      // DG-417: the gap after a title cell is not between two entries.
       gaps: Array.isArray(g.gaps)
         ? (g.gaps as { index: number; rect: PlanRect }[])
             .slice()
             .sort((a, b) => a.index - b.index)
+            .slice(lane.cellTitle ? 1 : 0)
             .map((gap) => gap.rect)
         : [],
     });

@@ -297,6 +297,18 @@ export const ROLES: readonly RoleDefinition[] = [
       kind: "graphic",
     },
   ),
+  // DG-415: the fill of infrastructure tiles and layer label cells (`fill: infra`).
+  follows(
+    "diagram",
+    "infra",
+    "Infrastructure",
+    "Infrastructure fills and layer label cells",
+    "brand.accent-2",
+    {
+      role: "diagram.ground",
+      kind: "graphic",
+    },
+  ),
 
   follows(
     "illustration",

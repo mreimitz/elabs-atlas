@@ -102,6 +102,7 @@ test("the kind table is exactly the owner's seven kinds, architecture by default
           "nodeStyle",
           "visual",
           "items",
+          "density", // DG-416
           "labelMode",
           "labelPlacement",
           "acts",
@@ -120,6 +121,7 @@ test("the kind table is exactly the owner's seven kinds, architecture by default
           "nodeStyle",
           "visual",
           "items",
+          "density", // DG-416
           "labelMode",
           "labelPlacement",
           "acts",
@@ -137,6 +139,7 @@ test("the kind table is exactly the owner's seven kinds, architecture by default
           "nodeStyle",
           "visual",
           "items",
+          "density", // DG-416
           "labelMode",
           "labelPlacement",
           "acts",
@@ -153,6 +156,7 @@ test("the kind table is exactly the owner's seven kinds, architecture by default
           "nodeStyle",
           "visual",
           "items",
+          "density", // DG-416
           "labelMode",
           "labelPlacement",
           "acts",
@@ -171,6 +175,7 @@ test("the kind table is exactly the owner's seven kinds, architecture by default
           "nodeStyle",
           "visual",
           "items",
+          "density", // DG-416
           "labelMode",
           "labelPlacement",
           "acts",

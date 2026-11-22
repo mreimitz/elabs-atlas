@@ -13,6 +13,7 @@ import {
   DIAGNOSTIC_MEANINGS,
   DIALECT_EXAMPLE,
   DIALECT_RULES,
+  FILL_RULES,
   LINK_RULES,
   MOTION_RULES,
 } from "./dialect-guide.mjs";
@@ -503,6 +504,7 @@ async function writeTopic(kind, layout) {
       deployment: DEPLOYMENT_RULES,
       motion: MOTION_RULES, // DG-243
       links: LINK_RULES, // DG-286
+      fills: FILL_RULES, // DG-415
       example: DIALECT_EXAMPLE,
     }),
     ...(typeof layoutText === "string" ? { layout: layoutText } : {}),

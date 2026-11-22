@@ -313,6 +313,22 @@ function DiagramSample() {
       {node(150, 48, "Ingest", "diagram-other")}
       {node(150, 110, "Analytics", "diagram-hero")}
       {node(232, 110, "Apps", "diagram-other")}
+      {/* DG-415: an infrastructure block (`fill: infra`). */}
+      <rect
+        x="14"
+        y="110"
+        width="72"
+        height="30"
+        rx="4"
+        style={fill("diagram-infra")}
+      />
+      <text
+        x="22"
+        y="129"
+        style={{ ...fill("diagram-typography"), fontSize: 8.5 }}
+      >
+        Platform
+      </text>
       <g transform="translate(101 56.5)">
         <rect width="20" height="13" rx="6.5" style={fill("diagram-pill")} />
         <text
@@ -509,6 +525,7 @@ export const SAMPLE_ROLES_READ = {
   ],
   diagram: [
     "diagram-ground",
+    "diagram-infra",
     "diagram-muted",
     "diagram-pill",
     "diagram-pill-ink",

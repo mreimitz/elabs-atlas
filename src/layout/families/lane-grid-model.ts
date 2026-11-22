@@ -97,6 +97,13 @@ export interface LaneGridItemBase {
  */
 export type LaneGridItemStyle =
   "classic" | "icon-top" | "icon-badge" | "feature";
+/**
+ * DG-416 (RS-36 A5): slide-size text (the marketecture root key `density: presentation`). It
+ * replaces the item style's metrics with `PRESENTATION_METRICS` (lane-grid-items.ts): bold 26 px
+ * labels, 18 px captions, 18 px uppercase titles, framed tiles that fill their cells. Absent: the
+ * item style's own sizes.
+ */
+export type LaneGridDensity = "presentation";
 
 export interface LaneGridRegion extends LaneGridItemBase {
   item: "region";
@@ -111,6 +118,8 @@ export interface LaneGridRegion extends LaneGridItemBase {
   icon?: string;
   /** Item and heading presentation (absent: classic). */
   itemStyle?: LaneGridItemStyle;
+  /** DG-416: slide-size text for its heading and its gaps (absent: the item style's). */
+  density?: LaneGridDensity;
   /** Catalog or workspace reference (renderer and drill-in data; the engine ignores it). */
   ref?: string;
   direction?: LaneGridDirection;
@@ -154,7 +163,32 @@ export interface LaneGridRegion extends LaneGridItemBase {
    * writes it along the path of the sheet's slack; ignored in a `grid` and a hub.
    */
   slack?: "content";
+  /**
+   * DG-415: a theme fill name (`hero`, `infra`, `zone-vendor`, …; fill-names.ts) and an outline.
+   * Renderer data only: the engine lays a filled or outlined box out exactly as an unfilled one.
+   */
+  fill?: string;
+  outline?: "solid" | "dashed";
+  /**
+   * DG-417: the title a region draws as its first cell (`titlePlacement: cell`) rather than in a
+   * header (it has no `title`, so no header band). Renderer data only (its accessible name); the
+   * cell is an ordinary first tile child with `titleCell`.
+   */
+  cellTitle?: string;
+  /**
+   * DG-417: the key drawn in the root's bottom band (lane-grid-legend.ts). Renderer data only;
+   * the compiler reserves the band as bottom padding and the row's width as `minWidth`.
+   */
+  legend?: readonly LaneGridLegendEntry[];
   children: readonly LaneGridChild[];
+}
+
+/** DG-417: one entry of the key: a fill or an outline swatch and its words. */
+export interface LaneGridLegendEntry {
+  /** A fill name (fill-names.ts), or `solid` / `dashed`. */
+  key: string;
+  swatch: "fill" | "outline";
+  label: string;
 }
 
 /**
@@ -184,6 +218,8 @@ export interface LaneGridTile extends LaneGridItemBase {
   art?: string;
   /** Item and heading presentation (absent: classic). */
   itemStyle?: LaneGridItemStyle;
+  /** DG-416: slide-size text in a frame that fills its cell (absent: the item style's). */
+  density?: LaneGridDensity;
   /** Items in the tile's region: fewer siblings leave room for longer text lines (icon-led styles). */
   itemSiblings?: number;
   /** Default `tile`. */
@@ -205,6 +241,17 @@ export interface LaneGridTile extends LaneGridItemBase {
   badgePlacement?: "inline" | "above";
   /** Member rows, drawn by `card` only. */
   members?: readonly LaneGridMemberRow[];
+  /**
+   * DG-415: a theme fill name (`hero`, `infra`, `zone-vendor`, …; fill-names.ts) and an outline.
+   * Renderer data only: the engine lays a filled or outlined box out exactly as an unfilled one.
+   */
+  fill?: string;
+  outline?: "solid" | "dashed";
+  /**
+   * DG-417: the region's title drawn as this cell (`titlePlacement: cell`): centred bold text,
+   * no icon slot of its own. Renderer data only; laid out as any tile.
+   */
+  titleCell?: boolean;
 }
 
 /** DG-121 tile emphasis (see `LaneGridTile.emphasis`). */
@@ -249,6 +296,8 @@ export interface LaneGridArrow extends ProtocolData {
   /** Widens the gap between two adjacent siblings it crosses to fit (unless `gaps` pins it). */
   label?: string;
   route?: LaneGridRouteKind;
+  /** DG-417: `both` draws a head at each end. Renderer data only. */
+  direction?: "both";
 }
 
 /** Fit the drawing to a sheet of a fixed aspect (the *Slide* lens: `aspect: 16 / 9`). */

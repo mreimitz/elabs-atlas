@@ -112,9 +112,11 @@ export default {
     },
     tokens: {
       description:
-        "Exactly the role names of the template contract §2, each a #RRGGBB value.",
+        "The role names of the template contract §2, each a #RRGGBB value, and up to 24 tokens the design adds (DG-418, RS-36 B1): a lower-case name not starting icon-, r- or dashed-, usable wherever a role is (vocabulary ink, fills and outlines, surfaces and contrast pairs).",
       type: "object",
-      additionalProperties: false,
+      maxProperties: 38,
+      propertyNames: { $ref: "#/$defs/name" },
+      additionalProperties: { $ref: "#/$defs/hex" },
       required: [
         "surface",
         "surface-alt",
@@ -171,16 +173,16 @@ export default {
         additionalProperties: false,
         required: ["background", "ink"],
         properties: {
-          background: { $ref: "#/$defs/role" },
-          ink: { $ref: "#/$defs/role" },
-          title: { $ref: "#/$defs/role" },
-          subtitle: { $ref: "#/$defs/role" },
-          iconBase: { $ref: "#/$defs/role" },
-          iconAccent: { $ref: "#/$defs/role" },
+          background: { $ref: "#/$defs/token" },
+          ink: { $ref: "#/$defs/token" },
+          title: { $ref: "#/$defs/token" },
+          subtitle: { $ref: "#/$defs/token" },
+          iconBase: { $ref: "#/$defs/token" },
+          iconAccent: { $ref: "#/$defs/token" },
           keyPhrase: {
             description:
               "The role of a key phrase on this surface, where the template's `title.keyPhrase` does not hold.",
-            $ref: "#/$defs/role",
+            $ref: "#/$defs/token",
           },
         },
       },
@@ -453,17 +455,24 @@ export default {
     },
     vocabulary: {
       description:
-        "Inputs of the generated class vocabulary (contract §4 layer 5): `u-ink-<role>` per ink role, `pr-fill-<role>` per fill, `pr-surface-<id>` per listed surface, `pr-<panel>` per panel, `u-gap-<step>` per spacing step, `u-grid-<n>` per grid count.",
+        "Inputs of the generated class vocabulary (contract §4 layer 5): `u-ink-<token>` per ink token, `pr-fill-<token>` per fill, `pr-outline-<token>` and `pr-outline-dashed-<token>` per outline token, `pr-surface-<id>` per listed surface, `pr-<panel>` per panel, `u-gap-<step>` per spacing step, `u-grid-<n>` per grid count. Every design also issues the arrow utilities `u-arrow-right`, `-left`, `-down`, `-up`, `-both` and `-both-v`.",
       type: "object",
       additionalProperties: false,
       required: ["ink", "fills", "surfaces", "panels", "spacing", "grid"],
       properties: {
-        ink: { $ref: "#/$defs/roles" },
+        ink: { $ref: "#/$defs/tokens" },
         fills: {
-          description: "Fill role to the ink role it implies.",
+          description:
+            "Fill token to the ink token it implies. An ink class written on the filled element or below it wins over the implied ink.",
           type: "object",
-          propertyNames: { $ref: "#/$defs/role" },
-          additionalProperties: { $ref: "#/$defs/role" },
+          maxProperties: 38,
+          propertyNames: { $ref: "#/$defs/token" },
+          additionalProperties: { $ref: "#/$defs/token" },
+        },
+        outlines: {
+          description:
+            "Tokens that draw a 2px border (DG-418, RS-36 B2): `pr-outline-<token>` solid, `pr-outline-dashed-<token>` dashed. An outline sets no background, so it stands alone or beside a fill.",
+          $ref: "#/$defs/tokens",
         },
         surfaces: { $ref: "#/$defs/names" },
         panels: {
@@ -593,6 +602,19 @@ export default {
       uniqueItems: true,
       items: { $ref: "#/$defs/role" },
     },
+    token: {
+      description:
+        "A colour token: a role name or a token the design adds under `tokens` (DG-418).",
+      type: "string",
+      maxLength: 64,
+      pattern: "^[a-z][a-z0-9-]*$",
+    },
+    tokens: {
+      type: "array",
+      maxItems: 38,
+      uniqueItems: true,
+      items: { $ref: "#/$defs/token" },
+    },
     pairs: {
       type: "array",
       maxItems: 32,
@@ -601,8 +623,20 @@ export default {
         additionalProperties: false,
         required: ["ink", "on"],
         properties: {
-          ink: { $ref: "#/$defs/roles" },
-          on: { $ref: "#/$defs/roles" },
+          ink: { $ref: "#/$defs/tokens" },
+          on: { $ref: "#/$defs/tokens" },
+          minPx: {
+            description:
+              "An allowed pair with minPx holds only for text at least this size in canvas pixels, from the t-* scale class the text carries or inherits (DG-418, RS-36 B5). Other text falls back to the remaining rules.",
+            type: "number",
+            minimum: 1,
+            maximum: 400,
+          },
+          weight: {
+            description:
+              "An allowed pair with weight holds only for text at least this heavy: bold (the design's bold weight, from u-bold or a strong, th, h3 or h4 element) or a weight from 100 to 900. Other text falls back to the remaining rules.",
+            anyOf: [{ const: "bold" }, { $ref: "#/$defs/weight" }],
+          },
         },
       },
     },

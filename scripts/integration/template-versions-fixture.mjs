@@ -454,6 +454,8 @@ export async function templateWorld(t) {
     db,
     store,
     port,
+    // DG-420: the composed route adapters, for a suite that drives the MCP tools over them.
+    dependencies: composed.dependencies,
     adminGroup,
     directory,
     administratorEvidence,

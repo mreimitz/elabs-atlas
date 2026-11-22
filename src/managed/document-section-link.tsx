@@ -42,6 +42,7 @@ import { toHash } from "../routes/use-hash";
 import { managedPath } from "../state/managed-path";
 import { DialogShell } from "../shell/dialog-shell";
 import { isAbort, type ManagedClient } from "./client";
+import type { ResolvedEmbed } from "./document-embeds";
 import { readDocumentOrPublished } from "./published-read";
 import { managedClient } from "./store";
 
@@ -86,6 +87,19 @@ export function cutDocumentSection(
   text: string,
   link: DocsSectionLink,
 ): string | null {
+  return cutDocumentSectionPart(text, link)?.markdown ?? null;
+}
+
+/**
+ * DG-421 (RS-36 B9): `cutDocumentSection` with the text's resolved embeds carried along,
+ * re-indexed to the cut section's own directives (`includedPart`'s `embeds`), so the section's
+ * embeds resolve as they do in the whole document.
+ */
+export function cutDocumentSectionPart(
+  text: string,
+  link: DocsSectionLink,
+  embeds: readonly ResolvedEmbed[] = [],
+): { markdown: string; embeds: ResolvedEmbed[] } | null {
   const parsed = parseDocumentBody(text, documentBodyStart(text));
   if (link.part !== undefined) {
     if (!isResearchDocument(text)) return null;
@@ -99,9 +113,12 @@ export function cutDocumentSection(
     )
       return null;
   }
-  return (
-    includedPart(text, { section: link.section, parsed })?.markdown ?? null
-  );
+  const part = includedPart(text, {
+    section: link.section,
+    parsed,
+    embeds,
+  });
+  return part ? { markdown: part.markdown, embeds: [...part.embeds] } : null;
 }
 
 /** Where "Open document" lands: the document at the section (DG-146's address). */

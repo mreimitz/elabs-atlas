@@ -139,6 +139,7 @@ import { mediaAdapter } from "./routes/media.mjs";
 import { createBlockServices } from "./block-services.mjs";
 import { blockAdapter } from "./routes/blocks.mjs";
 import { createRenderGrants } from "./render-grant.mjs";
+import { reasonForRenderStatus } from "./render-reasons.mjs";
 import {
   createRenderServiceClient,
   renderServiceConfigFrom,
@@ -1791,8 +1792,11 @@ function composeWith({
                     if (
                       typeof dependencies.storyExports?.measure !== "function"
                     )
+                      // DG-419: the refusal names which precondition failed
+                      // (render-reasons.mjs), set once composition ends.
                       throw new RenderJobError("render-unavailable", 503, {
                         retryable: true,
+                        reason: reasonForRenderStatus(renderStatus),
                       });
                     return dependencies.storyExports.measure(args);
                   },

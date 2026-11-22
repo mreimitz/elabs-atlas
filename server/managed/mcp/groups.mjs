@@ -53,7 +53,7 @@ export const GROUP_PURPOSES = Object.freeze({
   comments:
     "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach.",
   admin:
-    "Administration (administrators only): users, administrators and orphaned folders.",
+    "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates.",
   stories:
     "Stories: the story contract, read, create, write, validate and render.",
 });
@@ -212,6 +212,10 @@ const MEMBERS = {
     "admin_set_administrator",
     "admin_orphaned_folders",
     "admin_recover_owner",
+    "theme_read",
+    "theme_write",
+    "story_template_read",
+    "story_template_write",
   ],
   stories: [
     "story_contract",

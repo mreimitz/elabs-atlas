@@ -106,6 +106,7 @@ export const LAYOUT_KEYS: readonly LayoutKeyRef[] = [
   { kind: "architecture", element: "zone", key: "emphasis" }, // DG-231
   { kind: "architecture", element: "flow", key: "emphasis" }, // DG-231
   { kind: "marketecture", element: "diagram", key: "sheet" },
+  { kind: "marketecture", element: "diagram", key: "density" }, // DG-416
   { kind: "marketecture", element: "region", key: "type" },
   { kind: "marketecture", element: "region", key: "role" },
   { kind: "marketecture", element: "region", key: "direction" },

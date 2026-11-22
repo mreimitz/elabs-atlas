@@ -203,10 +203,10 @@ test("refine2 5: the reworded DG-92/DG-93 messages, pinned", () => {
     message(`${seq}  - a ->> b:hi\n`),
     '"a ->> b:hi" has no space after the colon, so YAML reads it as one string and its label is not read; write it as a ->> b: hi to label the message.',
   );
-  // Marketecture: the generic hint shows the label form unquoted.
+  // Marketecture: the generic hint shows the label form unquoted, and the two-way form (DG-418).
   assert.equal(
     message(`${mk}  - a => b\n`),
-    'Arrow "a => b" is not an arrow; write "a -> b" between region or tile ids, with an optional label after a colon (a -> b: label, unquoted); ids use letters, digits, "_" and "-".',
+    'Arrow "a => b" is not an arrow; write "a -> b" (or "a <-> b" for a head at each end) between region or tile ids, with an optional label after a colon (a -> b: label, unquoted); ids use letters, digits, "_" and "-".',
   );
   assert.equal(
     message(`${mk}  - "a -> b: ~"\n`),

@@ -5,6 +5,12 @@ import { randomUUID } from "node:crypto";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { RenderJobError } from "../../server/managed/render-jobs.mjs";
+import { errorChain } from "../../server/managed/error-chain.mjs";
+import {
+  RENDER_UNAVAILABLE_REASONS,
+  reasonForRenderStatus,
+  renderReasonOf,
+} from "../../server/managed/render-reasons.mjs";
 import { configInput, memoryStore } from "./helpers/identity-harness.mjs";
 import {
   createRenderServiceClient,
@@ -582,4 +588,129 @@ test("health reads the service's own answer and never sends the token", async (t
   assert.equal((await render.health()).ready, false);
   assert.equal(service.seen[0].url, "/healthz");
   assert.equal(service.seen[0].headers.authorization, undefined);
+});
+
+test("DG-419: every render-unavailable names the precondition that failed, never a value", async (t) => {
+  let status = 503;
+  const service = await stub(t, (req, res) => {
+    if (status === 302) {
+      res.writeHead(302, { location: "/elsewhere" });
+      return res.end();
+    }
+    send(res, status, { error: "x", code: "x", retryable: true });
+  });
+  const { client: render, logs } = client(service.url);
+  for (const [answer, reason] of [
+    [503, "browser-unavailable"],
+    [401, "token-rejected"],
+    [404, "wrong-endpoint"],
+    [405, "wrong-endpoint"],
+    [302, "wrong-endpoint"],
+  ]) {
+    status = answer;
+    await assert.rejects(render.run(job()), (error) => {
+      assert.equal(error.code, "render-unavailable", String(answer));
+      assert.equal(error.reason, reason, String(answer));
+      assert.equal(renderReasonOf(error), reason);
+      return true;
+    });
+  }
+  // Failures that are not render-unavailable carry no reason.
+  for (const answer of [400, 422, 429, 500, 504]) {
+    status = answer;
+    await assert.rejects(render.run(job()), (error) => {
+      assert.equal(error.reason, undefined, String(answer));
+      return true;
+    });
+  }
+  // No answer at all (refused, unknown host, a second reset): unreachable.
+  for (const code of ["ECONNREFUSED", "ENOTFOUND", "ECONNRESET"]) {
+    const { client: fake } = client("http://127.0.0.1:9", {
+      fetch: async () => {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("socket"), { code }),
+        });
+      },
+    });
+    await assert.rejects(fake.run(job()), (error) => {
+      assert.equal(error.reason, "unreachable", code);
+      // The request-failed log entry carries it, beside the system code.
+      const chain = errorChain(error);
+      assert.equal(chain[0].reason, "unreachable");
+      assert.ok(chain.some((link) => link.code === code));
+      return true;
+    });
+  }
+  // The caller's abort.
+  const hung = [];
+  const slow = await stub(t, (req, res) => hung.push(res));
+  t.after(() => hung.forEach((res) => res.destroy()));
+  const { client: waiting } = client(slow.url);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 50);
+  await assert.rejects(
+    waiting.run(job("pdf", { deadlineMs: 5000 }), {
+      signal: controller.signal,
+    }),
+    (error) =>
+      error.code === "render-cancelled" && error.reason === "cancelled",
+  );
+  // A reason outside the fixed list is dropped, in the error and in the log chain.
+  const forged = new RenderJobError("render-unavailable", 503, {
+    reason: "http://render.internal:8080",
+  });
+  assert.equal(forged.reason, undefined);
+  assert.equal(
+    errorChain(Object.assign(new Error("x"), { reason: "secret-token" }))[0]
+      .reason,
+    undefined,
+  );
+  assert.ok(!JSON.stringify(logs).includes(TOKEN));
+});
+
+test("DG-419: composition's render status maps to the refusal's reason", () => {
+  // The same statuses composition reports (see the composition test above).
+  assert.equal(
+    reasonForRenderStatus(composeManagedServices({}).status.render),
+    "not-configured",
+  );
+  assert.equal(
+    reasonForRenderStatus(
+      composeManagedServices({
+        services: {
+          renderService: { url: "http://render.internal:8080", token: TOKEN },
+        },
+      }).status.render,
+    ),
+    "keys-required",
+  );
+  // A token read from a file with its trailing newline is invalid on the web side, while the
+  // render service (render-service/start.mjs, length only) starts with it.
+  assert.equal(
+    reasonForRenderStatus(
+      composeManagedServices({
+        services: {
+          renderService: {
+            url: "http://render.internal:8080",
+            token: `${TOKEN}\n`,
+          },
+        },
+      }).status.render,
+    ),
+    "config-invalid",
+  );
+  assert.equal(
+    reasonForRenderStatus(
+      composeManagedServices({
+        services: {
+          renderService: {
+            url: "http://render.internal:8080/v1",
+            token: TOKEN,
+          },
+        },
+      }).status.render,
+    ),
+    "config-invalid",
+  );
+  assert.ok(RENDER_UNAVAILABLE_REASONS.includes(reasonForRenderStatus("x")));
 });

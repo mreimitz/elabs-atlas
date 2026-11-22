@@ -51,6 +51,7 @@ import {
   type PresentationTreeNode,
 } from "../../server/managed/story-compile.mjs";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
+import { slideIconRefs } from "../../server/managed/story-render.mjs";
 import { templatePreviewResolve } from "../managed/template-preview-model";
 import { baseLineIconText, storyIconText } from "../managed/story-icon-text";
 import { WithTooltip } from "../shell/with-tooltip";
@@ -193,12 +194,12 @@ export function useIcons(
 ): number {
   const [loaded, setLoaded] = useState(0);
   useEffect(() => {
-    const refs = new Set<string>();
-    for (const m of JSON.stringify(compilation.tree).matchAll(
-      /"icon":"([^"]+)"/g,
-    ))
-      if (!iconCache.has(m[1]!) && !baseLineIconText(m[1]!, manifest))
-        refs.add(m[1]!);
+    // DG-418: free-HTML icon spans too, or they draw as missing.
+    const refs = new Set(
+      slideIconRefs(compilation.tree).filter(
+        (ref) => !iconCache.has(ref) && !baseLineIconText(ref, manifest),
+      ),
+    );
     if (!refs.size) return;
     let live = true;
     void Promise.all(

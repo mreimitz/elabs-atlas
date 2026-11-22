@@ -387,6 +387,19 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         value: documentOf(ID(61), ID(1), "Copy", { visibility: "private" }),
         etag: ETAG,
       }),
+      // DG-326/DG-420: a draft of a design (theme_write, story_template_write).
+      createDesignDraft: method("createDesignDraft", {
+        value: {
+          id: ID(69),
+          documentId: ID(67),
+          authorId: ID(100),
+          lineage: null,
+          kind: "theme",
+          basePublicationId: ID(65),
+          sourceVersion: "1.0.0",
+          currentVersion: "1.0.0",
+        },
+      }),
     },
     // DG-227: the brand contract and story manifest services (story_*);
     // story_create writes through writes.createStory.
@@ -543,7 +556,25 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
               : // DG-227: a story, for the story tools.
                 documentId === ID(17)
                 ? documentOf(ID(17), ID(1), "Pitch", { kind: "story" })
-                : documentOf(ID(2), ID(1), "Plan"),
+                : // DG-420: a published theme and story template, and a
+                  // design draft (the design tools).
+                  documentId === ID(18)
+                  ? documentOf(ID(18), ID(1), "Brand", {
+                      kind: "theme",
+                      publicationId: ID(65),
+                    })
+                  : documentId === ID(19)
+                    ? documentOf(ID(19), ID(1), "Deck", {
+                        kind: "story-template",
+                        publicationId: ID(66),
+                      })
+                    : documentId === ID(67)
+                      ? documentOf(ID(67), ID(1), "Brand draft", {
+                          kind: "theme",
+                          visibility: "private",
+                          headRevisionId: ID(68),
+                        })
+                      : documentOf(ID(2), ID(1), "Plan"),
         etag: ETAG,
       })),
       listRevisions: method("listRevisions", page([revisionOf(ID(3))])),
@@ -1366,6 +1397,19 @@ const VALID = {
     reason: "Owner left",
     ticketReference: "INC-1",
   },
+  // DG-420: the design tools (ID(18) a published theme, ID(19) a story template).
+  theme_read: { documentId: ID(18) },
+  story_template_read: { documentId: ID(19) },
+  theme_write: {
+    documentId: ID(18),
+    expectedRevision: ID(3),
+    text: "theme: brand\nversion: 1.1.0\n",
+  },
+  story_template_write: {
+    documentId: ID(19),
+    expectedRevision: ID(3),
+    text: "template: deck\nversion: 1.1.0\n",
+  },
 };
 
 /** One `## ` section of docs/managed-mcp.md. */
@@ -1518,7 +1562,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.11.0",
+    version: "3.12.0",
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1611,7 +1655,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.11.0",
+    version: "3.12.0",
   },
 };
 
@@ -2074,6 +2118,11 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
           // DG-165: the block tools need the block adapter.
           !name.startsWith("document_block_") &&
           ![
+            // DG-420: the design tools are administration tools.
+            "theme_read",
+            "theme_write",
+            "story_template_read",
+            "story_template_write",
             "session_get",
             "spec_validate",
             "spec_compile",
@@ -4829,6 +4878,9 @@ test("each tool bounds its request by its HTTP route's body limit, before valida
     spec_validate: MCP_BODY_BYTES,
     layout_report: MCP_BODY_BYTES,
     diagram_render: MCP_BODY_BYTES,
+    // DG-420: a whole theme or story template, as the document save.
+    theme_write: MCP_BODY_BYTES,
+    story_template_write: MCP_BODY_BYTES,
   };
   for (const [name, limit] of Object.entries(limits)) {
     // At the limit the arguments are examined (junk is unknown) ...

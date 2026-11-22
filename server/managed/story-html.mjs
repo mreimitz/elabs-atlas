@@ -8,7 +8,8 @@
  * - L-102 a class outside the template's pattern or issued vocabulary;
  * - L-103 a literal colour in a `style` value or a `color`/`bgcolor` attribute;
  * - L-104 a `font` tag, a `face`/`size` attribute, a font size or family in a `style` value;
- * - L-105 inline `svg` (dropped with its content) or an `img` without an `asset:` source;
+ * - L-105 inline `svg` (dropped with its content), an `img` without an `asset:` source, or an
+ *   icon span (`<span data-icon="set/name">`) naming an icon outside the design's sets;
  * - L-110 a class that addresses fixed chrome (`pr-fixed-…`).
  * Pure: no imports, no Node APIs. The colour check names no colour: a colour property whose
  * value is anything but a role token (`var(--pr-…)`) is a literal.
@@ -91,11 +92,18 @@ function styleProblems(value, at, problems) {
  * - `vocabulary` `{ pattern: RegExp, issued: Set<string> }` the template's class vocabulary.
  * - `markdown` true when `source` is Markdown that may hold inline HTML: code spans are kept
  *   as they are.
+ * - `icon` (DG-418, RS-36 B4) `(ref) => null | string`: given, a `span` may carry `data-icon`
+ *   (and then `aria-label`); the function answers null for an icon of the design's sets, else
+ *   the L-105 message. Without it `data-icon` is removed like any other attribute.
  * `problems` `[{ code, message, at }]`, `at` an index into `source`; `text` the text outside
  * tags (for budgets and the colour scan); `elements` the kept elements in document order,
- * `{ tag, classes, parent }`, `parent` an index into `elements` or -1.
+ * `{ tag, classes, parent, text, icon? }`, `parent` an index into `elements` or -1, `text`
+ * true when text sits directly in the element, `icon` the kept icon reference.
  */
-export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
+export function sanitizeHtml(
+  source,
+  { vocabulary, markdown = false, icon = null } = {},
+) {
   const problems = [];
   const elements = [];
   const open = [];
@@ -105,6 +113,9 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
   let at = 0;
   const report = (code, message, where) =>
     problems.push({ code, message, at: where });
+  const holdsText = (value) => {
+    if (open.length && /\S/.test(value)) elements[openIndex.at(-1)].text = true;
+  };
   while (at < source.length) {
     const char = source[at];
     if (markdown && char === "`") {
@@ -115,12 +126,14 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
       const end = close === -1 ? run : close + fence.length;
       html += source.slice(at, end);
       text += source.slice(at, end);
+      holdsText(source.slice(at, end));
       at = end;
       continue;
     }
     if (char !== "<") {
       html += char === ">" && !markdown ? "&gt;" : char;
       text += char;
+      holdsText(char);
       at++;
       continue;
     }
@@ -135,6 +148,7 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
     if (!tag) {
       html += "&lt;";
       text += char;
+      holdsText(char);
       at++;
       continue;
     }
@@ -183,6 +197,8 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
     const kept = [];
     const classes = [];
     let imageSource = null;
+    let iconRef = null;
+    let label = null;
     for (const attribute of rawAttributes.matchAll(ATTRIBUTE)) {
       const key = attribute[1].toLowerCase();
       const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
@@ -221,8 +237,26 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
             start,
           );
       } else if (name === "img" && key === "alt") kept.push(["alt", value]);
+      else if (icon && name === "span" && key === "data-icon") iconRef = value;
+      else if (icon && name === "span" && key === "aria-label") label = value;
       else report("L-101", `Attribute ${key} removed from <${name}>.`, start);
     }
+    // An icon span keeps its reference and its label; a label without an icon is removed.
+    if (iconRef !== null) {
+      const problem = icon(iconRef);
+      if (problem) {
+        report("L-105", problem, start);
+        iconRef = null;
+      } else {
+        kept.push(["data-icon", iconRef]);
+        if (label !== null) kept.push(["aria-label", label]);
+      }
+    } else if (label !== null)
+      report(
+        "L-101",
+        "Attribute aria-label removed from <span>: only an icon span takes a label.",
+        start,
+      );
     if (name === "img" && !imageSource) {
       if (!/\ssrc\s*=/i.test(rawAttributes))
         report("L-105", "An image needs an asset: source; removed.", start);
@@ -235,6 +269,8 @@ export function sanitizeHtml(source, { vocabulary, markdown = false } = {}) {
       tag: name,
       classes,
       parent: open.length ? openIndex.at(-1) : -1,
+      text: false,
+      ...(iconRef !== null ? { icon: iconRef } : {}),
     });
     if (!VOID.has(name)) {
       open.push(name);

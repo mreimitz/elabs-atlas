@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+# DG-417: RS-36 fixture F2 (deck fidelity) (DG-415 to DG-417, with the DG-416 keys style.canvas and density).
+# Validates with no issue.
+diagram: "2"
+kind: marketecture
+title: Offline AI and agentic access
+description: Local models call platform tools through governed MCP servers
+style: { canvas: dark }
+density: presentation
+regions:
+  - id: flow
+    type: row
+    gap: 40
+    children:
+      - id: clients
+        type: column
+        title: Clients
+        children:
+          - { label: Answers chat, fill: contrast }
+          - { label: Agents (MCP clients), fill: contrast }
+          - { label: Analytics hub, fill: accent }
+      - id: inference
+        type: column
+        weight: 1.6
+        title: Local LLM inference
+        children:
+          - { label: Inference replica 1, caption: GPU node, size: card, fill: contrast }
+          - { label: Inference replica 2, caption: GPU node, size: card, fill: contrast }
+          - { label: Load balancer, caption: health checks and failover, size: card, fill: infra }
+          - { label: Supported-model list, caption: test routine and named owner, size: card, fill: paper }
+      - id: gateway
+        type: column
+        weight: 1.6
+        title: MCP gateway and servers
+        children:
+          - { label: Gateway, caption: "OAuth, audit log, tool allow-list", size: card, fill: infra }
+          - { label: Analytics MCP (read and author), fill: contrast }
+          - { label: Pipelines and replication MCP, fill: contrast }
+          - { label: Lakehouse and SQL MCP, fill: contrast }
+      - id: platform
+        type: column
+        weight: 1.3
+        title: Platform
+        children:
+          - { label: Analytics, fill: accent }
+          - { label: Pipelines, fill: highlight }
+          - { label: Replication, fill: highlight }
+          - { label: Lakehouse, fill: paper }
+  - id: notes
+    type: row
+    children:
+      - { id: resilience, type: panel, title: Resilience, children: [{ text: "Two or more inference replicas. If the LLM is down, dashboards and read-only analytics keep working." }] }
+      - { id: quality, type: panel, title: Quality, children: [{ text: "Every supported model gets a tool-use regression test, and the answers team owns support." }] }
+      - { id: offline, type: panel, title: Offline, children: [{ text: "Models, images, and updates ship through an internal registry. No internet access is needed." }] }
+arrows:
+  - clients <-> inference
+  - inference <-> gateway
+  - gateway -> platform

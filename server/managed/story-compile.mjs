@@ -49,6 +49,7 @@ import {
 } from "./story-source.mjs";
 import {
   FIXED_CHROME_CLASS,
+  HTML_TAGS,
   colourLiteralIn,
   sanitizeHtml,
 } from "./story-html.mjs";
@@ -125,6 +126,72 @@ const HEADER_KEYS = new Set([
 const FRAGMENT = "fragment";
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
 const FRAGMENT_ITEM = /\{\.fragment\}[ \t]*$/;
+/** A text chunk the compiler reads as custom HTML (`compileText`). */
+const HTML_CHUNK = /^\s*<[A-Za-z/!]/;
+const CONTAINER_TAGS = new Set(
+  HTML_TAGS.filter((name) => name !== "br" && name !== "img"),
+);
+const HTML_TAG =
+  /<(\/?)([A-Za-z][A-Za-z0-9-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/g;
+
+/** How many allowed container tags `source` leaves open (comments skipped). */
+function openTags(source) {
+  const open = [];
+  for (const [, closing, raw, self] of source
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .matchAll(HTML_TAG)) {
+    const name = raw.toLowerCase();
+    if (!CONTAINER_TAGS.has(name) || self) continue;
+    if (!closing) open.push(name);
+    else if (open.lastIndexOf(name) !== -1)
+      open.length = open.lastIndexOf(name);
+  }
+  return open.length;
+}
+
+const htmlChunk = (node) =>
+  node?.type === "text" &&
+  !node.fenced &&
+  HTML_CHUNK.test(node.lines.map((l) => l.text).join("\n"));
+
+/**
+ * DG-421 (RS-36 B11): the slide's text chunks with an HTML chunk that leaves a tag open joined
+ * to the HTML chunks after it until the tag closes, a blank line between each. The parser splits
+ * text at blank lines and each chunk is sanitized alone, so `<div class="u-grid-4 t-small">`,
+ * a blank line, the cells and `</div>` drew an empty wrapper and the cells beside it at base
+ * size; joined, the cells sit inside the wrapper and take its size. A Markdown chunk or a
+ * directive between ends the join, so what was drawn as Markdown stays Markdown.
+ */
+function joinOpenHtml(nodes) {
+  const out = [];
+  let open = 0;
+  for (const node of nodes) {
+    const last = out[out.length - 1];
+    if (open > 0 && htmlChunk(node) && htmlChunk(last)) {
+      const end = last.lines[last.lines.length - 1];
+      const joined = {
+        ...last,
+        lines: [
+          ...last.lines,
+          {
+            text: "",
+            line: end.line + 1,
+            start: end.start + end.text.length + 1,
+          },
+          ...node.lines,
+        ],
+      };
+      out[out.length - 1] = joined;
+      open = openTags(joined.lines.map((l) => l.text).join("\n"));
+      continue;
+    }
+    out.push(node);
+    open = htmlChunk(node)
+      ? openTags(node.lines.map((l) => l.text).join("\n"))
+      : 0;
+  }
+  return out;
+}
 const STEPS =
   /^(?:[1-9]\d{0,2}(?:-(?:[1-9]\d{0,2})?)?|[1-9]\d{0,2}(?:,[1-9]\d{0,2})+)$/;
 const PERCENT = /^\d{1,3}(?:\.\d{1,2})?$/;
@@ -224,6 +291,42 @@ function contrastRatio(a, b) {
 
 const pairIn = (rules, ink, on) =>
   (rules ?? []).some((rule) => rule.ink.includes(ink) && rule.on.includes(on));
+
+// DG-418 (RS-36 B5): an allowed pair with `minPx` or `weight` holds only for text that size or
+// heavier. These tags draw bold text without a class.
+const BOLD_TAGS = new Set(["strong", "th", "h3", "h4"]);
+const qualified = (rule) =>
+  rule.minPx !== undefined || rule.weight !== undefined;
+
+/** Levenshtein distance, for the nearest icon an L-105 names. */
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The candidate nearest to `value` within a third of its length, or null. */
+function nearestOf(value, candidates) {
+  let best = null;
+  let distance = Math.max(2, Math.ceil(value.length / 3)) + 1;
+  for (const candidate of candidates) {
+    const d = editDistance(value, candidate);
+    if (d < distance) {
+      best = candidate;
+      distance = d;
+    }
+  }
+  return best;
+}
 
 /** The kind of a top-level Markdown block, as the renderer marks it (`data-block`). */
 const BLOCK_PATTERNS = [
@@ -843,7 +946,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         directives: [],
       };
       const texts = [];
-      for (const node of nodes) {
+      for (const node of joinOpenHtml(nodes)) {
         if (node.type === "heading") {
           const isSlot = node === slide.title || node === slide.subtitle;
           const text = node.text.trim();
@@ -943,6 +1046,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       const result = sanitizeHtml(source, {
         vocabulary: c.vocabulary,
         markdown: !html,
+        icon: iconProblem,
       });
       for (const problem of result.problems)
         report(problem.code, "error", problem.message, at(problem.at));
@@ -977,20 +1081,56 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       };
     }
 
+    /**
+     * DG-418 (RS-36 B4): null when `ref` names an icon of the design's sets, else the L-105
+     * message. Template semantic validation has the declared sets but no catalog inventory
+     * (`options.iconNamesAvailable === false`), so it checks the set only.
+     */
+    function iconProblem(ref) {
+      const icon = ICON.exec(ref);
+      if (!icon)
+        return `Icon ${ref} is not a set/name reference to the template's icon sets.`;
+      const names = c.icons.get(icon[1]);
+      if (!names)
+        return `Icon ${ref}: ${icon[1]} is not one of the design's icon sets (${[...c.icons.keys()].join(", ") || "none"}).`;
+      if (options.iconNamesAvailable === false || names.has(icon[2]))
+        return null;
+      const nearest = nearestOf(
+        ref,
+        [...c.icons].flatMap(([set, list]) =>
+          [...list].map((n) => `${set}/${n}`),
+        ),
+      );
+      return `Icon ${ref} is not in the template's icon sets.${nearest ? ` Did you mean ${nearest}?` : ""}`;
+    }
+
     function checkContrast(elements, at) {
       if (!surfaceRoles) return;
       const inks = [];
       const backs = [];
+      const sizes = [];
+      const weights = [];
+      // A pair that fails every unqualified rule but has a qualified allowance is judged where its
+      // text sits: `deferred[index]` the failure to report for text too small or too light.
+      const deferred = [];
       const reported = new Set();
+      const rules = contract.contrast ?? {};
+      const scale = contract.scale ?? {};
+      const weightOf = contract.classes?.weight ?? {};
+      const bold = weightOf.bold ?? 700;
+      const regular = weightOf.regular ?? 400;
+      const fail = (key, problem) => {
+        if (reported.has(key)) return;
+        reported.add(key);
+        report("L-109", "error", problem, at);
+      };
       elements.forEach((element, index) => {
-        const parentInk =
-          element.parent === -1 ? surfaceRoles.ink : inks[element.parent];
-        const parentBack =
-          element.parent === -1
-            ? surfaceRoles.background
-            : backs[element.parent];
-        let ink = parentInk;
-        let back = parentBack;
+        const root = element.parent === -1;
+        let ink = root ? surfaceRoles.ink : inks[element.parent];
+        let back = root ? surfaceRoles.background : backs[element.parent];
+        let size = root ? null : sizes[element.parent];
+        let weight = root ? regular : weights[element.parent];
+        let pending = root ? null : deferred[element.parent];
         let explicit = false;
         for (const name of element.classes) {
           const fill = c.fillClasses[name];
@@ -999,6 +1139,15 @@ export function compilePresentation(text, contract, resolver, options = {}) {
             ink = fill.ink ?? ink;
             explicit = true;
           }
+          if (name.startsWith("t-") && Number.isFinite(scale[name.slice(2)])) {
+            size = scale[name.slice(2)];
+          }
+          if (name === "u-bold") {
+            weight = Math.max(weight, bold);
+          }
+        }
+        if (BOLD_TAGS.has(element.tag)) {
+          weight = Math.max(weight, bold);
         }
         for (const name of element.classes)
           if (c.inkClasses[name]) {
@@ -1007,25 +1156,68 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           }
         inks[index] = ink;
         backs[index] = back;
-        if (!explicit) return;
-        const key = `${ink} on ${back}`;
-        if (reported.has(key)) return;
-        const rules = contract.contrast ?? {};
-        let problem = null;
-        if (pairIn(rules.forbidden, ink, back))
-          problem = `Text in ${ink} may not sit on ${back}.`;
-        else if (!pairIn(rules.allowed, ink, back)) {
-          const ratio = contrastRatio(
-            contract.tokens?.[ink],
-            contract.tokens?.[back],
+        sizes[index] = size;
+        weights[index] = weight;
+        if (explicit) {
+          pending = null;
+          const key = `${ink} on ${back}`;
+          const conditional = (rules.allowed ?? []).filter(
+            (rule) =>
+              qualified(rule) &&
+              rule.ink.includes(ink) &&
+              rule.on.includes(back),
           );
-          if (ratio !== null && ratio < (rules.minimum ?? 4.5))
-            problem = `Text in ${ink} on ${back} has a contrast of ${ratio.toFixed(2)}:1.`;
+          let problem = null;
+          if (pairIn(rules.forbidden, ink, back))
+            problem = `Text in ${ink} may not sit on ${back}.`;
+          else if (
+            !pairIn(
+              (rules.allowed ?? []).filter((rule) => !qualified(rule)),
+              ink,
+              back,
+            )
+          ) {
+            const ratio = contrastRatio(
+              contract.tokens?.[ink],
+              contract.tokens?.[back],
+            );
+            if (ratio !== null && ratio < (rules.minimum ?? 4.5))
+              problem = `Text in ${ink} on ${back} has a contrast of ${ratio.toFixed(2)}:1.`;
+          }
+          if (problem && conditional.length)
+            pending = { key, problem, conditional };
+          else if (problem) fail(key, problem);
         }
-        if (problem) {
-          reported.add(key);
-          report("L-109", "error", problem, at);
-        }
+        deferred[index] = pending;
+        if (!pending || !element.text) return;
+        // Text of this element: the qualified allowance holds when one of its rules is met.
+        const met = pending.conditional.some(
+          (rule) =>
+            (rule.minPx === undefined ||
+              (size !== null && size >= rule.minPx)) &&
+            (rule.weight === undefined ||
+              weight >= (rule.weight === "bold" ? bold : rule.weight)),
+        );
+        if (met) return;
+        const need = pending.conditional
+          .map((rule) =>
+            [
+              rule.minPx !== undefined ? `${rule.minPx}px or larger` : null,
+              rule.weight !== undefined
+                ? rule.weight === "bold"
+                  ? "bold"
+                  : `weight ${rule.weight} or heavier`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" and "),
+          )
+          .join(", or ");
+        const here = `${size === null ? "no t- size" : `${size}px`}, ${weight >= bold ? "bold" : `weight ${weight}`}`;
+        fail(
+          pending.key,
+          `${pending.problem} The design allows it only for text ${need} (here: ${here}).`,
+        );
       });
     }
 

@@ -48,8 +48,13 @@ import type { ArchDiagram } from "../spec/dialect";
 import type { CatalogLookup } from "../spec/dialect/catalog-refs";
 import { diagramKind } from "../spec/dialect/types";
 import { profileVariables } from "../style/profile-paint";
-import { DiagramStyleProvider, useResolvedStyle } from "../style/react-style";
-import type { StyleProfile } from "../style/types";
+import { canvasVariables } from "../style/canvas-paint";
+import {
+  DiagramCanvasProvider,
+  DiagramStyleProvider,
+  useResolvedStyle,
+} from "../style/react-style";
+import type { ResolvedStyle, StyleProfile } from "../style/types";
 import { buildVisualGraph } from "./build-visual-graph";
 import { layoutVisualLens } from "./lens-lane-grid";
 import { resolveVisual } from "./resolve-visual";
@@ -130,14 +135,17 @@ export function VisualLiveCanvas({
   }, [ast, sources, hero, visual]);
   return (
     <DiagramStyleProvider value={style}>
-      <VisualLiveFlow
-        ast={ast}
-        built={built}
-        profile={visual}
-        headingLevel={headingLevel}
-        show={show}
-        interactive={interactive}
-      />
+      <DiagramCanvasProvider canvas={style.canvas}>
+        <VisualLiveFlow
+          ast={ast}
+          built={built}
+          profile={visual}
+          canvas={style.canvas}
+          headingLevel={headingLevel}
+          show={show}
+          interactive={interactive}
+        />
+      </DiagramCanvasProvider>
     </DiagramStyleProvider>
   );
 }
@@ -146,6 +154,7 @@ function VisualLiveFlow({
   ast,
   built,
   profile,
+  canvas,
   headingLevel,
   show,
   interactive,
@@ -153,6 +162,8 @@ function VisualLiveFlow({
   ast: ArchDiagram;
   built: { nodes: Node[]; edges: Edge[]; lens: VisualLens } | null;
   profile: StyleProfile;
+  /** DG-416: the diagram's `style.canvas` (absent: the default canvas). */
+  canvas: ResolvedStyle["canvas"];
   headingLevel: 1 | 2;
   show: CanvasShow;
   interactive: boolean;
@@ -213,7 +224,10 @@ function VisualLiveFlow({
       data-slot="visual-live-canvas"
       data-ready={drawable && fitted}
       data-status={drawable ? (fitted ? "ready" : "pending") : "error"}
-      style={profileVariables(profile)}
+      style={{
+        ...profileVariables(profile),
+        ...canvasVariables(canvas),
+      }}
       inert={!interactive}
       className={cn(
         "@container h-full w-full",

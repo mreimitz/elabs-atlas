@@ -16,18 +16,26 @@ import type {
   LaneGridArrow,
   LaneGridChild,
   LaneGridDocument,
+  LaneGridDensity,
   LaneGridItemStyle,
   LaneGridRegion,
+  LaneGridTile,
 } from "../../layout/families/lane-grid-model";
 import { effectiveTileStyle } from "../../layout/families/lane-grid-items";
+import {
+  LEGEND_BAND,
+  legendRowWidth,
+} from "../../layout/families/lane-grid-legend";
 import type { ArchIssue } from "../dialect/issues";
 import {
   DEFAULT_MK_ITEM_STYLE,
+  DEFAULT_MK_TITLE_FILL,
   type ArchDiagram,
   type MarketectureSpec,
   type MkChildSpec,
 } from "../dialect/types";
 import { marketectureChildren } from "../dialect/validate-marketecture";
+import { joinPath } from "../dialect/source-map";
 import {
   MARKETECTURE_TYPE_KEYS,
   MK_ARROW_TYPE,
@@ -70,12 +78,19 @@ const fallbackLabel = (ref: string | undefined, id: string) =>
     .at(-1)
     ?.replace(/\.ya?ml$/i, "") || id;
 
+/**
+ * DG-417: the id of a region's title cell. A dialect id never holds a ".", so it cannot meet an
+ * authored or derived id; no arrow, story step or edit can name it.
+ */
+export const titleCellId = (regionId: string) => `${regionId}.title`;
+
 /** One child, with its kept children; `keep` decides which children are drawn (first id wins). */
 function toLaneGrid(
   child: MkChildSpec,
   keep: (child: MkChildSpec) => boolean,
   itemStyle: LaneGridItemStyle | undefined,
   siblings = 0,
+  density?: LaneGridDensity,
 ): LaneGridChild {
   const base = {
     id: child.id,
@@ -86,6 +101,31 @@ function toLaneGrid(
   switch (child.item) {
     case "region": {
       const children = child.children.filter(keep);
+      // DG-417 (RS-36 A6): `titlePlacement: cell` draws the title as a filled first cell, laid
+      // out as a tile of the row (so a layer's equal cells include it), and no header band.
+      const cellTitle =
+        child.titlePlacement === "cell" ? child.title : undefined;
+      const cells = children.length + (cellTitle !== undefined ? 1 : 0);
+      const titleTile: LaneGridTile | undefined =
+        cellTitle !== undefined
+          ? compact({
+              item: "tile" as const,
+              id: titleCellId(child.id),
+              label: cellTitle,
+              icon: child.icon,
+              itemStyle: effectiveTileStyle(itemStyle, cells),
+              itemSiblings:
+                (itemStyle && itemStyle !== "classic") || density
+                  ? cells
+                  : undefined,
+              density, // DG-416
+              fill: child.titleFill ?? DEFAULT_MK_TITLE_FILL,
+              titleCell: true,
+            })
+          : undefined;
+      const drawnChildren = children.map((c) =>
+        toLaneGrid(c, keep, itemStyle, cells, density),
+      );
       // `slot` lines rows up across sibling columns only when their region aligns slots (D1).
       const alignSlots = children.some(
         (c) =>
@@ -97,8 +137,9 @@ function toLaneGrid(
         ...base,
         type: child.type,
         role: child.role, // DG-121: defaults only (the plan pre-pass, lane-grid-roles.ts)
-        title: child.title,
-        icon: child.icon,
+        title: cellTitle === undefined ? child.title : undefined,
+        icon: cellTitle === undefined ? child.icon : undefined,
+        cellTitle, // DG-417
         ref: child.ref,
         direction: child.direction,
         gap: child.gap,
@@ -107,11 +148,12 @@ function toLaneGrid(
         justify: child.justify,
         columns: child.columns,
         connector: child.connector,
+        fill: child.fill, // DG-415
+        outline: child.outline,
         alignSlots: alignSlots || undefined,
         itemStyle,
-        children: children.map((c) =>
-          toLaneGrid(c, keep, itemStyle, children.length),
-        ),
+        density,
+        children: titleTile ? [titleTile, ...drawnChildren] : drawnChildren,
       });
     }
     case "tile":
@@ -129,7 +171,11 @@ function toLaneGrid(
             ? itemStyle
             : effectiveTileStyle(itemStyle, siblings),
         itemSiblings:
-          itemStyle && itemStyle !== "classic" ? siblings : undefined,
+          (itemStyle && itemStyle !== "classic") || density
+            ? siblings
+            : undefined,
+        // DG-416 (RS-36 A5): presentation density draws every item style at the room's size.
+        density,
         // DG-121: a size that comes from the emphasis is left to the engine's emphasis pass
         // (hero card, muted bullet), so its plan trace names the emphasis; `child.size` is
         // already that size, so the item style above treats a hero as the card it becomes.
@@ -144,6 +190,8 @@ function toLaneGrid(
             icon: m.icon,
           }),
         ),
+        fill: child.fill, // DG-415
+        outline: child.outline,
       });
     case "caption":
       return compact({ item: "caption" as const, ...base, text: child.text });
@@ -204,14 +252,19 @@ export function marketectureDocument(ast: ArchDiagram): LaneGridDocument {
   // scene and layout are the original's.
   const style = mk.itemStyle ?? DEFAULT_MK_ITEM_STYLE;
   const itemStyle = style !== "classic" ? style : undefined;
+  // DG-416: `density: standard` (the default) writes nothing, so its scene is today's.
+  const density: LaneGridDensity | undefined =
+    mk.density === "presentation" ? "presentation" : undefined;
   const root: LaneGridRegion = {
     item: "region",
     type: "stack",
     id: MK_ROOT_ID,
     ...(itemStyle && { itemStyle }),
+    ...legendRoom(mk),
+    ...(density && { density }),
     children: mk.regions
       .filter(keep)
-      .map((r) => toLaneGrid(r, keep, itemStyle)),
+      .map((r) => toLaneGrid(r, keep, itemStyle, 0, density)),
   };
   return {
     root,
@@ -225,8 +278,25 @@ export function marketectureDocument(ast: ArchDiagram): LaneGridDocument {
         ...protocolData(a),
         label: a.label,
         route: a.route,
+        direction: a.direction, // DG-417
       }),
     ),
+  };
+}
+
+/**
+ * DG-417 (RS-36 A7): what the root stack carries for the sheet key: the entries, the band under
+ * the regions (bottom padding) and the row's width (a floor on the root's width). Nothing without
+ * a key, so a file without one lays out exactly as before.
+ */
+function legendRoom(
+  mk: MarketectureSpec,
+): Pick<LaneGridRegion, "legend" | "padding" | "minWidth"> {
+  if (!mk.legend?.length) return {};
+  return {
+    legend: mk.legend.map((entry) => ({ ...entry })),
+    padding: { top: 0, right: 0, bottom: LEGEND_BAND, left: 0 },
+    minWidth: legendRowWidth(mk.legend),
   };
 }
 
@@ -245,8 +315,13 @@ export function compileMarketecture(
           item: "region" as const,
           type: "stack" as const,
           itemStyle: doc.root.itemStyle,
+          density: doc.root.density,
           // The root item carries the document's sheet intent (lane-grid.ts scene contract).
           sheetIntent: doc.sheetIntent,
+          // DG-417: the sheet key and the room kept for it.
+          legend: doc.root.legend,
+          padding: doc.root.padding,
+          minWidth: doc.root.minWidth,
         }),
       },
     },
@@ -267,6 +342,12 @@ export function compileMarketecture(
         ? spec.catalogEntry
         : undefined;
     if (spec) origin[`nodes[${nodes.length}]`] = spec.path;
+    // DG-417: a title cell is its region's `title`.
+    else if (rest.item === "tile" && rest.titleCell) {
+      const region = specs.get(parent);
+      if (region)
+        origin[`nodes[${nodes.length}]`] = joinPath(region.path, "title");
+    }
     nodes.push({
       id,
       type: MARKETECTURE_TYPE_KEYS[child.item],
@@ -292,7 +373,11 @@ export function compileMarketecture(
       type: MK_ARROW_TYPE,
       data: {
         ...protocolData(authoredArrows.get(arrow.id) ?? {}),
-        laneGrid: compact({ label: arrow.label, route: arrow.route }),
+        laneGrid: compact({
+          label: arrow.label,
+          route: arrow.route,
+          direction: arrow.direction, // DG-417
+        }),
       },
     });
   }

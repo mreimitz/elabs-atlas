@@ -669,6 +669,7 @@ test("refine 9: one table says which root keys a kind reads in its own shape", a
   assert.deepEqual(
     Object.entries(m.OWN_KEYS).filter(([, keys]) => keys.length),
     [
+      ["marketecture", ["legend"]],
       ["sequence", ["notes"]],
       ["tree", ["nodes"]],
     ],

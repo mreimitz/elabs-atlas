@@ -398,6 +398,7 @@ test("the vocabulary exists only under diagram 2 + kind erd; architecture keys a
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts",

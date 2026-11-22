@@ -35,18 +35,16 @@ import { diagramKind } from "../spec/dialect/types"; // DG-91 D3
 import { PROC_LANE_TYPE, PROC_STEP_TYPE } from "../spec/flow-spec/process";
 import { SEQ_PARTICIPANT_TYPE } from "../spec/flow-spec/sequence"; // DG-92
 // DG-93 D2b1
-import {
-  MK_REGION_TYPE,
-  MK_ROOT_ID,
-  MK_TILE_TYPE,
-} from "../spec/flow-spec/marketecture";
+import { MK_REGION_TYPE, MK_ROOT_ID } from "../spec/flow-spec/marketecture";
 import {
   marketecturePaint,
   marketectureProfile,
+  isMkElementTile,
 } from "../nodes/marketecture/marketecture-data";
 import { archNodeCount } from "../nodes/arch-node-data"; // DG-286
-import { useResolvedStyle } from "../style/react-style";
+import { DiagramCanvasProvider, useResolvedStyle } from "../style/react-style";
 import { profileVariables } from "../style/profile-paint";
+import { canvasVariables } from "../style/canvas-paint";
 import { ICON_NAMES } from "../icons/icon-names";
 import { currentCatalog, onCatalogChange } from "../catalog/catalog-bundle";
 import { catalogService } from "../catalog/catalog-service";
@@ -111,7 +109,7 @@ export function liveSourceLine(compiled: CompiledDiagram): string {
     return LABELS.illustrationSource(illustrationCountsText(graph)); // DG-174
   if (compiled.marketecture)
     return LABELS.marketectureSource(
-      graph.nodes.filter((n) => n.type === MK_TILE_TYPE).length,
+      graph.nodes.filter(isMkElementTile).length, // DG-417
       graph.nodes.filter(
         (n) => n.type === MK_REGION_TYPE && n.id !== MK_ROOT_ID,
       ).length,
@@ -438,9 +436,12 @@ export function LiveCanvas({
           compiled.marketecture
             ? {
                 ...(mkProfile ? profileVariables(mkProfile) : {}),
-                ...marketecturePaint(mkProfile),
+                ...marketecturePaint(mkProfile, style.canvas),
+                ...canvasVariables(style.canvas),
               }
-            : undefined
+            : style.canvas
+              ? canvasVariables(style.canvas)
+              : undefined
         }
         inert={!interactive}
         className={cn(
@@ -449,65 +450,67 @@ export function LiveCanvas({
           show === "chrome" && CHROME_ONLY,
         )}
       >
-        <StoryHighlightProviders litEdges={litEdges} parts={storyParts}>
-          <CanvasShell
-            className={storyStep ? DIM_CLASS : undefined}
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            nodeTypes={archRegistry.nodeTypes}
-            edgeTypes={archEdgeTypes}
-            minZoom={FIT_MIN_ZOOM}
-            fitView={false}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            edgesReconnectable={false}
-            elementsSelectable={false}
-            nodesFocusable={false}
-            edgesFocusable={false}
-            deleteKeyCode={null}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={null}
-            panOnDrag={interactive}
-            panOnScroll={false}
-            zoomOnScroll={interactive}
-            zoomOnPinch={interactive}
-            zoomOnDoubleClick={interactive}
-            zoomActivationKeyCode={null}
-            autoPanOnNodeDrag={false}
-            autoPanOnConnect={false}
-            preventScrolling={interactive}
-            disableKeyboardA11y
-            background={false}
-          >
-            {show === "all" ? (
-              <>
-                <DotGround />
-                {/* DG-233: the root stages band, as on the canvas. */}
-                <StageBandLayer />
-              </>
-            ) : null}
-            {show !== "elements" ? (
-              <>
-                <TitleBlock
-                  title={spec.title}
-                  description={spec.description}
-                  headingLevel={headingLevel}
-                  picture={picture}
-                  kind={diagramKind(spec)}
-                  meta={liveSourceLine(compiled)}
-                />
-                <DiagramLegend
-                  mode={view.legend}
-                  interactive={false}
-                  kind={diagramKind(spec)}
-                />
-              </>
-            ) : null}
-            {storyStep ? <StoryPicturePins step={storyStep} /> : null}
-          </CanvasShell>
-        </StoryHighlightProviders>
+        <DiagramCanvasProvider canvas={style.canvas}>
+          <StoryHighlightProviders litEdges={litEdges} parts={storyParts}>
+            <CanvasShell
+              className={storyStep ? DIM_CLASS : undefined}
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              nodeTypes={archRegistry.nodeTypes}
+              edgeTypes={archEdgeTypes}
+              minZoom={FIT_MIN_ZOOM}
+              fitView={false}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              edgesReconnectable={false}
+              elementsSelectable={false}
+              nodesFocusable={false}
+              edgesFocusable={false}
+              deleteKeyCode={null}
+              selectionKeyCode={null}
+              multiSelectionKeyCode={null}
+              panOnDrag={interactive}
+              panOnScroll={false}
+              zoomOnScroll={interactive}
+              zoomOnPinch={interactive}
+              zoomOnDoubleClick={interactive}
+              zoomActivationKeyCode={null}
+              autoPanOnNodeDrag={false}
+              autoPanOnConnect={false}
+              preventScrolling={interactive}
+              disableKeyboardA11y
+              background={false}
+            >
+              {show === "all" ? (
+                <>
+                  <DotGround />
+                  {/* DG-233: the root stages band, as on the canvas. */}
+                  <StageBandLayer />
+                </>
+              ) : null}
+              {show !== "elements" ? (
+                <>
+                  <TitleBlock
+                    title={spec.title}
+                    description={spec.description}
+                    headingLevel={headingLevel}
+                    picture={picture}
+                    kind={diagramKind(spec)}
+                    meta={liveSourceLine(compiled)}
+                  />
+                  <DiagramLegend
+                    mode={view.legend}
+                    interactive={false}
+                    kind={diagramKind(spec)}
+                  />
+                </>
+              ) : null}
+              {storyStep ? <StoryPicturePins step={storyStep} /> : null}
+            </CanvasShell>
+          </StoryHighlightProviders>
+        </DiagramCanvasProvider>
       </div>
       {!firstDraw.current || empty ? (
         <div

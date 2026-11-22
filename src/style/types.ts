@@ -84,7 +84,16 @@ export interface StyleProfile {
 export interface StyleSelection {
   technical?: string;
   visual?: string;
+  /**
+   * DG-416: the diagram's ground, `default` (the theme's own canvas) or `dark` (the theme's
+   * diagram roles: ground, zone, muted line, typography). A diagram's own `style:` only; the
+   * workspace `styles:` selects lens profiles alone.
+   */
+  canvas?: StyleCanvas;
 }
+/** DG-416: the values of a diagram's `style.canvas`. */
+export const STYLE_CANVASES = ["default", "dark"] as const;
+export type StyleCanvas = (typeof STYLE_CANVASES)[number];
 export interface WorkspaceStyleConfig {
   styles?: StyleSelection;
 }
@@ -109,6 +118,8 @@ export interface StyleProvenance {
 export interface ResolvedStyle {
   technical: StyleProfile;
   visual: StyleProfile;
+  /** DG-416: present only when the diagram writes `style: { canvas: dark }`. */
+  canvas?: "dark";
   hero: string | null;
   provenance: Record<StyleLens, StyleProvenance>;
   issues: readonly StyleIssue[];

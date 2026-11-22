@@ -9,19 +9,21 @@ pipeline, the zones/nodes/flows/styles/notes keys, ids and positions unchanged f
 
 ## 1. What v1 adds
 
-| Key             | Where      | Type                                             | Default | Example                                                    |
-| --------------- | ---------- | ------------------------------------------------ | ------- | ---------------------------------------------------------- |
-| `component`     | root       | `{ icon?, description?, extensionPoints? }`      | none    | `component: { description: A tenant. }`                    |
-| `documentation` | root       | string (Markdown, at most 100,000 UTF-8 bytes)   | none    | `documentation: \|` followed by an indented Markdown block |
-| `story`         | root       | `{ steps, autoplay? }` (Stories)                 | none    | `story: { steps: [] }`                                     |
-| `visual`        | root       | typed visual structure (DG-36)                   | none    | `visual: {}`                                               |
-| `acts`          | root       | list of lists of top-level zone ids (DG-122)     | story   | `acts: [[edge], [cloud], [warehouse, distribution]]`       |
-| `docs`          | zone, node | string (a URL or a document section link)        | none    | `docs: https://docs.example.com/guide`                     |
-| `links`         | zone, node | list of link targets or `{ to, title }` (DG-286) | none    | `links: [{ to: ws/<id>, title: Payments design }]`         |
-| `status`        | zone, node | enum: `ok`, `degraded`, `down`, `planned`        | none    | `status: degraded`                                         |
-| `audience`      | zone, node | enum: `internal`, `customer` (architecture)      | none    | `audience: internal`                                       |
-| `ref`           | node       | string, a reference path (§2)                    | none    | `ref: catalog/aws/rds`                                     |
-| `expand`        | node       | boolean; only on a diagram reference             | `false` | `expand: true`                                             |
+| Key             | Where      | Type                                              | Default | Example                                                    |
+| --------------- | ---------- | ------------------------------------------------- | ------- | ---------------------------------------------------------- |
+| `component`     | root       | `{ icon?, description?, extensionPoints? }`       | none    | `component: { description: A tenant. }`                    |
+| `documentation` | root       | string (Markdown, at most 100,000 UTF-8 bytes)    | none    | `documentation: \|` followed by an indented Markdown block |
+| `story`         | root       | `{ steps, autoplay? }` (Stories)                  | none    | `story: { steps: [] }`                                     |
+| `visual`        | root       | typed visual structure (DG-36)                    | none    | `visual: {}`                                               |
+| `acts`          | root       | list of lists of top-level zone ids (DG-122)      | story   | `acts: [[edge], [cloud], [warehouse, distribution]]`       |
+| `docs`          | zone, node | string (a URL or a document section link)         | none    | `docs: https://docs.example.com/guide`                     |
+| `links`         | zone, node | list of link targets or `{ to, title }` (DG-286)  | none    | `links: [{ to: ws/<id>, title: Payments design }]`         |
+| `status`        | zone, node | enum: `ok`, `degraded`, `down`, `planned`         | none    | `status: degraded`                                         |
+| `audience`      | zone, node | enum: `internal`, `customer` (architecture)       | none    | `audience: internal`                                       |
+| `ref`           | node       | string, a reference path (§2)                     | none    | `ref: catalog/aws/rds`                                     |
+| `expand`        | node       | boolean; only on a diagram reference              | `false` | `expand: true`                                             |
+| `fill`          | zone, node | a theme fill name (DG-415, dialect-v0 §5.5)       | none    | `fill: infra`                                              |
+| `outline`       | zone, node | enum: `solid`, `dashed` (DG-415, dialect-v0 §5.5) | none    | `outline: dashed`                                          |
 
 `component` marks and describes a diagram meant to be referenced by another one (its icon and
 one-sentence description, shown where the reference collapses). `story` defines a guided
@@ -38,6 +40,10 @@ the zone's border, fill and legend entry; it no longer draws its word (for examp
 "CUSTOMER MANAGED" or "SAAS") as a chip, which the text could not switch off. Screen readers
 still announce the owner. A zone's `badge` is not a zone-only key, so it does not make an entry
 a zone.
+
+`style: { canvas: dark }` (DG-416) is read in v1 exactly as in v0 (`docs/dialect-v0.md` §2): the
+dark diagram canvas in every lens and host, independent of the application's light or dark mode.
+A v1 story's scenes and a document's embedded figure draw it the same way.
 
 `audience` (DG-138) says who may see an architecture zone or node in exported output.
 `internal` draws an outline "Internal" badge first in the node's badge row, or in the zone's

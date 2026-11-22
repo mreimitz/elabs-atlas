@@ -36,6 +36,13 @@ catalog identity and its `protocol` tag. This supplies the compact protocol icon
 `protocol` text controls the displayed text (including ports and versions); if absent, the catalog
 label is used. Keep `label`, `secure`, and `schedule` unchanged. A flow-level `ref` is not supported.
 
+A zone or node (not a note) takes `fill`, a theme fill name (`accent`, `infra`, `zone-sources`, ...;
+`guide` with verb `write` lists them all), and `outline: solid | dashed`. Never write a colour: a
+literal is `not-in-enum`. The text on a fill takes whichever theme ink reads better on it.
+`style: { canvas: dark }` draws the diagram on the theme's dark diagram ground (zones on the zone
+fill with muted frames, text and flows in the typography colour) in every lens, the viewer, exports
+and embeds, whatever the app's light or dark mode. `canvas: default` (or no key) draws as before.
+
 ```yaml
 diagram: "1"
 title: Orders platform
@@ -104,8 +111,20 @@ no wires needed. Root keys `regions` and `arrows`. Rejects `zones`, `nodes`, `fl
 - In `children`, an entry is a region (has `type`, `title` or `children`), a tile (`label`,
   `caption`, `size` chip | tile | card | bullet, `badges`; or just a string, or `ref: catalog/…`),
   a caption (`text:`) or a badge (`badge:`).
-- `arrows`: `a -> b: label` between region or tile ids.
+- A region or tile takes `fill` (a theme fill name, never a colour) and `outline: solid | dashed`,
+  as architecture zones and nodes do.
+- A horizontal region (`row`, `band`, or `role: layer | platform | foundation`) with a `title`
+  takes `titlePlacement: cell` to draw the title as its first, filled cell (`titleFill`, a fill
+  name; `infra` when omitted) instead of a header.
+- `arrows`: `a -> b: label` between region or tile ids; `a <-> b` (or `direction: both` in an
+  object arrow) draws a head at each end.
+- Root `legend`: `auto` draws a key of the fills and outlines used, in the sheet under the
+  regions; a map `{ accent: Analytics, dashed: Optional }` keys exactly those; `none` (the
+  default) draws no key.
 - Lenses: Slide (16:9) and Canvas. Manual layout reorders tiles and resizes regions.
+- For a deck slide or a room: `density: presentation` draws bold 26 px tile labels, 18 px captions
+  and bold uppercase region titles in framed tiles that fill their cells; `style: { canvas: dark }`
+  draws the dark ground, zone-filled regions, muted frames and light text and arrows.
 
 ```yaml
 diagram: "2"

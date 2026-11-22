@@ -133,7 +133,13 @@ test("the guide names every dispatched operation and none outside them", () => {
     assert.ok(DISPATCHED_OPERATIONS.includes(op), op);
   // The skill names an operation, if at all, by a backticked camelCase name; every such name
   // is a dispatched operation or one of the argument and result fields it also mentions.
-  const fields = new Set(["documentId", "expectedRevisionId", "savedTo"]);
+  const fields = new Set([
+    "documentId",
+    "expectedRevision",
+    "expectedRevisionId",
+    "revisionId",
+    "savedTo",
+  ]);
   const camel = [...skillText.matchAll(/`([a-z]+[A-Z][A-Za-z]*)`/g)].map(
     (m) => m[1],
   );

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { RENDER_UNAVAILABLE_REASONS } from "./render-reasons.mjs";
 import { STORE_STAGES } from "./store-errors.mjs";
 
 /**
@@ -25,6 +26,8 @@ import { STORE_STAGES } from "./store-errors.mjs";
  * - `budget`: a read-budget refusal's counts (`withBudget` in
  *   store-errors.mjs), only the keys of `BUDGET_KEYS`, each a non-negative
  *   safe integer.
+ * - `reason`: why a render feature was unavailable (DG-419), only from
+ *   `RENDER_UNAVAILABLE_REASONS` (render-reasons.mjs).
  * Messages, SQL, values, headers, tokens, content, names and identifiers are
  * never read into a link. Reading a hostile object never throws.
  */
@@ -173,6 +176,8 @@ function describe(error) {
     }
     if (Object.keys(counts).length) link.budget = counts;
   }
+  const reason = read(error, "reason");
+  if (RENDER_UNAVAILABLE_REASONS.includes(reason)) link.reason = reason;
   const site = read(error, "site");
   if (typeof site === "string" && site.length <= 160 && SITE.test(site))
     link.site = site;

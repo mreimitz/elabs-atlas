@@ -27,21 +27,25 @@ export const MESSAGE_ARROW_PATTERN = `^\\s*(${ID_SOURCE})\\s*(->>|-->|->)\\s*(${
 export const MESSAGE_ARROW_RE = new RegExp(MESSAGE_ARROW_PATTERN, "d");
 // end DG-92
 
-// DG-93 — the marketecture arrow sugar: `a -> b` between region or tile ids (never dotted).
-// Groups: 1 from, 2 arrow, 3 to.
-export const MK_ARROW_PATTERN = `^\\s*(${ID_SOURCE})\\s*(->)\\s*(${ID_SOURCE})\\s*$`;
+/** `a -> b` between plain ids (never dotted). Groups: 1 from, 2 arrow, 3 to. */
+const PLAIN_ARROW_PATTERN = `^\\s*(${ID_SOURCE})\\s*(->)\\s*(${ID_SOURCE})\\s*$`;
+
+// DG-93 — the marketecture arrow sugar: `a -> b` between region or tile ids (never dotted);
+// DG-417 (RS-36 contract A4) adds `a <-> b`, an arrowhead at each end. Groups: 1 from, 2 arrow,
+// 3 to.
+export const MK_ARROW_PATTERN = `^\\s*(${ID_SOURCE})\\s*(<->|->)\\s*(${ID_SOURCE})\\s*$`;
 export const MK_ARROW_RE = new RegExp(MK_ARROW_PATTERN, "d");
 // end DG-93
 
-// DG-94 — the process next-edge sugar: `a -> b` between step ids (never dotted), the same
-// grammar as the marketecture arrow. Groups: 1 from, 2 arrow, 3 to.
-export const NEXT_ARROW_PATTERN = MK_ARROW_PATTERN;
+// DG-94 — the process next-edge sugar: `a -> b` between step ids (never dotted), the grammar
+// the marketecture arrow had before DG-417. Groups: 1 from, 2 arrow, 3 to.
+export const NEXT_ARROW_PATTERN = PLAIN_ARROW_PATTERN;
 export const NEXT_ARROW_RE = new RegExp(NEXT_ARROW_PATTERN, "d");
 // end DG-94
 
-// DG-96 — the tree cross-link sugar: `a -> b` between node ids (never dotted), the same grammar
-// as the marketecture arrow. Groups: 1 from, 2 arrow, 3 to.
-export const CROSS_ARROW_PATTERN = MK_ARROW_PATTERN;
+// DG-96 — the tree cross-link sugar: `a -> b` between node ids (never dotted), the grammar the
+// marketecture arrow had before DG-417. Groups: 1 from, 2 arrow, 3 to.
+export const CROSS_ARROW_PATTERN = PLAIN_ARROW_PATTERN;
 export const CROSS_ARROW_RE = new RegExp(CROSS_ARROW_PATTERN, "d");
 // end DG-96
 

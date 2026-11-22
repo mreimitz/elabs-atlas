@@ -31,6 +31,7 @@ import {
 import { ServiceLogo } from "@elabs-ai/components-icons";
 import { Badge, IconButton, cn } from "@elabs-ai/components-ui";
 import { IDLE_PORT_CLASS, useConnectedPorts } from "./port-visibility";
+import { frameStyle, OutlineFrame, useBoxPaint } from "./fill-paint";
 import {
   KIND_LABEL,
   OWNER_LABEL,
@@ -195,6 +196,14 @@ export function ZoneNode({
   const showSubtitle = Boolean(data.subtitle) && !collapsed;
   // Unconnected ports stay hidden until they can be used (port-visibility.ts).
   const connected = useConnectedPorts();
+  // DG-415: a written `fill` paints the zone's body in place of its owner's ground and hatch;
+  // `outline` draws its line (the header chip keeps its own raised ground).
+  // Only the body takes the fill's ink: the chip's words keep the chip's own ground and ink.
+  const paint = useBoxPaint(data.fill, data.outline);
+  const painted =
+    paint.background || paint.outline
+      ? { ...frameStyle(paint), ...(paint.ink && { color: paint.ink }) }
+      : undefined;
 
   // Resizing by hand means "keep this size": the zone leaves auto-fit, so the next
   // drag inside it does not snap it back. A no-op when not `resizable` — defence in
@@ -219,6 +228,9 @@ export function ZoneNode({
       selected={selected}
       tone="neutral"
       data-depth={nesting.depth}
+      data-fill={data.fill}
+      data-outline={data.outline}
+      style={painted}
       className={cn(
         "group/arch-zone flex h-full w-full min-w-40 flex-col",
         zoneVariants({ owner: data.owner, kind: data.kind, fill, capped }),
@@ -346,6 +358,7 @@ export function ZoneNode({
             aria-hidden="true"
             data-slot="arch-zone-count"
             className={ZONE_HEADER_CLASS.count}
+            style={paint.ink ? { color: paint.ink } : undefined}
           >
             <LayoutGrid size={12} />
             {count}
@@ -390,9 +403,14 @@ export function ZoneNode({
         data-slot="arch-zone-body"
         className={cn(
           "min-h-0 flex-1",
-          zoneBodyVariants({ owner: data.owner }),
+          !paint.background &&
+            !paint.clear &&
+            zoneBodyVariants({ owner: data.owner }),
         )}
       />
+      {paint.outline ? (
+        <OutlineFrame outline={paint.outline} radius={6} />
+      ) : null}
       {/* Last, so its corner handles paint above the body: a SaaS body's hatch layer is
           positioned and covered the bottom handles when the resizer came first. */}
       <NodeResizer

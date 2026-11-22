@@ -1,6 +1,12 @@
 import type { ProtocolFields } from "./protocol";
-import type { StyleSelection } from "../../style/types";
+import { STYLE_CANVASES, type StyleSelection } from "../../style/types";
 import { DEFAULT_LABELS, styleSpelling } from "./aliases"; // DG-354
+import {
+  FILL_NAMES,
+  OUTLINES,
+  type FillName,
+  type Outline,
+} from "./fill-names"; // DG-415
 /**
  * Field definitions of the dialect's entities, on the shared ui definition
  * base. One source for the validator (validateProps) and the JSON Schema
@@ -90,12 +96,19 @@ import {
   DEFAULT_TILE_SIZE,
   MK_ITEM_STYLES,
   // DG-121
+  DEFAULT_MK_DENSITY,
   DEFAULT_MK_SHEET,
   MK_REGION_ROLES,
+  MK_DENSITIES,
   MK_SHEETS,
   MK_SPAN_MAX,
+  MK_ARROW_DIRECTIONS, // DG-417
+  MK_TITLE_PLACEMENTS, // DG-417
+  type MkArrowDirection, // DG-417
+  type MkTitlePlacement, // DG-417
   MK_TILE_EMPHASES,
   type MkRegionRole,
+  type MkDensity,
   type MkSheet,
   type MkTileEmphasis,
   REGION_ALIGNS,
@@ -226,6 +239,19 @@ const EMPHASIS_FIELD = field.enum({
   values: EMPHASES,
   description:
     "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind.",
+});
+
+// DG-415 (RS-36 A1, A3): a theme fill and an outline, on marketecture tiles and regions and on
+// architecture nodes and zones.
+const FILL_FIELD = field.enum({
+  values: FILL_NAMES,
+  description:
+    "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look.",
+});
+const OUTLINE_FIELD = field.enum({
+  values: OUTLINES,
+  description:
+    "solid or dashed: a 2 px border (dashed: 8 on, 6 off) in the diagram's muted line colour. A dashed box without fill has no background. Omitted: today's frame.",
 });
 
 const LAYOUT_INTENT_FIELDS = {
@@ -543,6 +569,13 @@ const ROOT_FIELDS = {
         values: ["inherit", styleSpelling("marketecture")],
         description:
           "Visual drawing profile; inherit uses the workspace or theme selection.",
+      }),
+      // DG-416 (RS-36 A2): the diagram's ground, independent of the app's light or dark mode.
+      canvas: field.enum({
+        values: STYLE_CANVASES,
+        default: "default",
+        description:
+          "Architecture and marketecture: default draws on the theme's canvas; dark draws the ground, region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography) in every lens, the viewer, exports and embeds.",
       }),
     },
   }),
@@ -954,6 +987,10 @@ export interface RegionInput {
   span?: number;
   columns?: number;
   connector?: RegionConnector;
+  fill?: FillName; // DG-415
+  outline?: Outline; // DG-415
+  titlePlacement?: MkTitlePlacement; // DG-417
+  titleFill?: FillName; // DG-417
   children?: readonly (string | Record<string, unknown>)[];
 }
 
@@ -1030,6 +1067,19 @@ export const REGION_DEF = defineComponent<RegionInput>()({
       description:
         "row only: chevron draws a chevron in every gap (a process row). Omitted (the default): no connector.",
     }),
+    fill: FILL_FIELD, // DG-415
+    outline: OUTLINE_FIELD, // DG-415
+    // DG-417 (RS-36 A6): the title as the first cell of a horizontal region.
+    titlePlacement: field.enum({
+      values: MK_TITLE_PLACEMENTS,
+      description:
+        "header (the default) draws the title in a band above the children; cell draws it as a filled label cell at the start of a horizontal region (a row or band, or a layer, platform or foundation), one cell as wide as a tile, in centred bold text. Needs a title.",
+    }),
+    titleFill: field.enum({
+      values: FILL_NAMES,
+      description:
+        "The theme fill of the title cell (titlePlacement: cell), a fill name as for fill. Omitted: infra.",
+    }),
     children: field.array({
       max: 500,
       of: field.union({ of: [field.string({ min: 1 }), OPEN_ENTRY] }),
@@ -1053,6 +1103,8 @@ export interface TileInput {
   ref?: string;
   badges?: readonly string[];
   members?: readonly (string | { label: string; icon?: string })[];
+  fill?: FillName; // DG-415
+  outline?: Outline; // DG-415
   weight?: number;
   slot?: number;
   span?: number;
@@ -1110,6 +1162,8 @@ export const TILE_DEF = defineComponent<TileInput>()({
       }),
       description: "card only: one line per member.",
     }),
+    fill: FILL_FIELD, // DG-415
+    outline: OUTLINE_FIELD, // DG-415
     weight: MK_WEIGHT,
     slot: MK_SLOT,
     span: MK_SPAN,
@@ -1182,6 +1236,7 @@ export interface ArrowInput extends ProtocolFields {
   to: string;
   label?: string;
   route?: ArrowRoute;
+  direction?: MkArrowDirection; // DG-417
 }
 
 export const ARROW_DEF = defineComponent<ArrowInput>()({
@@ -1203,16 +1258,25 @@ export const ARROW_DEF = defineComponent<ArrowInput>()({
       description:
         "auto (straight when the ends face each other, else one bend), straight or elbow (one bend).",
     }),
+    // DG-417 (RS-36 A4)
+    direction: field.enum({
+      values: MK_ARROW_DIRECTIONS,
+      description:
+        "forward (the default) draws one arrowhead, at the to end; both draws one at each end. The shorthand a <-> b is direction: both.",
+    }),
   },
   codeOnly: [],
   targets: [],
 });
 
-export interface RootInputMarketecture extends RootInputV2 {
+export interface RootInputMarketecture extends Omit<RootInputV2, "legend"> {
   regions?: readonly Record<string, unknown>[];
   arrows?: readonly (string | Record<string, unknown>)[];
   items?: MkItemStyle;
   sheet?: MkSheet;
+  // DG-417: the architecture modes and parts, or a map of fill names and outlines to labels.
+  legend?: RootInputV2["legend"] | Record<string, unknown>;
+  density?: MkDensity;
 }
 
 export const ROOT_DEF_MARKETECTURE = defineComponent<RootInputMarketecture>()({
@@ -1246,6 +1310,25 @@ export const ROOT_DEF_MARKETECTURE = defineComponent<RootInputMarketecture>()({
       default: DEFAULT_MK_SHEET,
       description:
         "The sheet the slide fills, in every lens: 16:9 (the default) or 4:3 lay the regions out at that aspect and give the spare space to the bands and pillars instead of an empty margin; free keeps the content's own size. Regions with a written weight or justify keep their space.",
+    }),
+    // DG-417 (RS-36 A7): the shared modes, plus a map; the map's keys are checked by
+    // normalize-marketecture.ts (not-in-enum), as a definition cannot list an object's keys.
+    legend: field.union({
+      of: [
+        field.enum({ values: LEGEND_MODES }),
+        field.array({ of: field.enum({ values: LEGEND_PARTS }) }),
+        OPEN_ENTRY,
+      ],
+      default: "none",
+      description:
+        "A key of fills and outlines drawn in the sheet under the regions. none (the default, or omitted): no key in the sheet; auto: one entry per fill and outline the file uses, in first-use order, with the theme role's label; a map of fill names and outline values (solid, dashed) to labels: exactly those entries, in written order. none also hides the canvas legend panel.",
+    }),
+    // DG-416 (RS-36 A5).
+    density: field.enum({
+      values: MK_DENSITIES,
+      default: DEFAULT_MK_DENSITY,
+      description:
+        "Text size for the room: standard (the default) keeps the item style's sizes; presentation draws bold 26 px tile labels, 18 px captions and 18 px bold uppercase region titles, in framed tiles that fill their cells (icons left of the label). The layout measures the larger text, so labels never overflow.",
     }),
   },
   codeOnly: [],
@@ -2003,6 +2086,8 @@ export interface ZoneInput extends HeaderGroupProps, LayoutIntent {
   links?: readonly (string | { to: string; title?: string })[];
   status?: NodeStatus;
   audience?: NodeAudience;
+  fill?: FillName; // DG-415
+  outline?: Outline; // DG-415
 }
 
 export const ZONE_DEF = defineComponent<ZoneInput>()({
@@ -2093,6 +2178,8 @@ export const ZONE_DEF = defineComponent<ZoneInput>()({
     status: STATUS, // DG-26
     audience: AUDIENCE, // DG-138
     emphasis: EMPHASIS_FIELD, // DG-231
+    fill: FILL_FIELD, // DG-415
+    outline: OUTLINE_FIELD, // DG-415
   },
   codeOnly: [],
   targets: [],
@@ -2124,6 +2211,8 @@ export interface NodeInput extends HeaderGroupProps, LayoutIntent {
   expand?: boolean;
   stage?: NodeStage;
   emphasis?: Emphasis;
+  fill?: FillName; // DG-415
+  outline?: Outline; // DG-415
 }
 
 export const NODE_DEF = defineComponent<NodeInput>()({
@@ -2192,6 +2281,8 @@ export const NODE_DEF = defineComponent<NodeInput>()({
     // end DG-26
     stage: NODE_STAGE_FIELD, // DG-120 C
     emphasis: EMPHASIS_FIELD, // DG-231
+    fill: FILL_FIELD, // DG-415
+    outline: OUTLINE_FIELD, // DG-415
   },
   codeOnly: [],
   targets: [],

@@ -11,6 +11,7 @@
  * enumeration equals schema/arch-diagram.v1.schema.json, every named icon
  * and pack exists, and each stated rule produces the stated code.
  */
+import { EXTENSION_DEFAULTS } from "../../../src/themes/extension-defaults.mjs";
 import { guidance, withPackIconPacks } from "../organization.mjs";
 
 /** Allowed values the guide lists, as dialect "1" defines them. */
@@ -119,6 +120,32 @@ export const DEPLOYMENT_RULES = Object.freeze([
  */
 export const MOTION_RULES = Object.freeze([
   `A flow's motion is a short beam in the accent colour travelling along its line in the flow's direction (back reverses it, both sends beams each way). animation: none (still), pulse (one beam now and then) or continuous (a steady, softly pulsing stream). Omitted: a data flow pulses and every other kind (request, access, control, network) stays still; animate only real data and information flows. frequency: slow, medium or fast; omitted, the schedule picks it (real-time or stream fast, hourly medium, nightly, daily or batch slow, anything else medium). The older animated: true means animation: continuous, false means none. Reduced motion, the pause control and still exports show no motion. Architecture flows only: any other kind reports not-for-kind.`,
+]);
+
+/**
+ * DG-415 (RS-36 contract A1, A3): a zone's or node's fill and outline, a guide write section of
+ * its own (kept out of DIALECT_RULES for the same instructions budget as DEPLOYMENT_RULES). The
+ * names are the dialect's (`src/spec/dialect/fill-names.ts`; a test keeps them equal), the `zone-*`
+ * ones read from the theme's `diagram` roles as the dialect reads them.
+ */
+export const FILL_NAMES = Object.freeze([
+  "hero",
+  "other",
+  "zone",
+  "pill",
+  "muted",
+  "accent",
+  "highlight",
+  "contrast",
+  "paper",
+  "infra",
+  ...Object.keys(EXTENSION_DEFAULTS.diagram ?? {}).filter((role) =>
+    role.startsWith("zone-"),
+  ),
+]);
+
+export const FILL_RULES = Object.freeze([
+  `fill on a zone or node (not a note): a theme fill name, ${FILL_NAMES.join(", ")}. It paints the box in that theme colour and its text in whichever of the theme's inks reads better on it; never write a colour (#hex, rgb(), a colour word): a literal is not-in-enum. outline: solid or dashed draws a 2 px line round the box in the canvas line colour (dashed without a fill leaves the box clear). Both are optional; a box without them draws as before. Other kinds than architecture and marketecture report them not-for-kind.`,
 ]);
 
 /**

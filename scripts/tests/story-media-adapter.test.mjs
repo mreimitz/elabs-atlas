@@ -17,7 +17,8 @@
  *   Resume at the kept position and never plays; any other entry opens at the start; a site that
  *   refuses to let captions be read still plays the video, without them, with a note for authors;
  * - criterion 5 (route half): the picture comes from the revision's authorized route only;
- * - criterion 4 (DOM half): the excerpt keeps the Internal mark and resolves nothing.
+ * - criterion 4 (DOM half): the excerpt keeps the Internal mark; DG-421 (RS-36 B9) supersedes
+ *   its "resolves nothing": the section's embeds resolve from the revision's references.
  *
  * The browser half (real frames, real video, CSP, requests leaving the origin, screenshots) is
  * scripts/tests/story-media-browser.mjs.
@@ -105,11 +106,27 @@ function imageClient(images) {
   };
 }
 
-function excerptClient(text = EXCERPT_TEXT) {
+/**
+ * The excerpt's client: the revision's text, and (DG-421, RS-36 B9) its references, `embeds`
+ * the resolved embeds of the whole text; `embeds: null` makes the references read fail.
+ */
+function excerptClient(text = EXCERPT_TEXT, embeds = []) {
   const calls = [];
   const no = (name) => async () => {
     calls.push([name]);
     throw new Error(`${name} must not be called`);
+  };
+  const references = (documentId, revisionId, publicationId) => {
+    if (embeds === null) throw new Error("references failed");
+    return {
+      view: "live",
+      documentId,
+      revisionId,
+      publicationId,
+      changedSinceApproval: 0,
+      embeds,
+      images: [],
+    };
   };
   return {
     calls,
@@ -119,6 +136,18 @@ function excerptClient(text = EXCERPT_TEXT) {
     async getRevision(documentId, revisionId) {
       calls.push(["getRevision", documentId, revisionId]);
       return { yaml: text };
+    },
+    async documentReferences(documentId, revisionId, view) {
+      calls.push(["documentReferences", documentId, revisionId, view]);
+      return references(documentId, revisionId, null);
+    },
+    async publicationReferences(publicationId, view) {
+      calls.push(["publicationReferences", publicationId, view]);
+      return references(
+        IDS.excerptDocument,
+        IDS.excerptRevision,
+        publicationId,
+      );
     },
   };
 }
@@ -534,15 +563,18 @@ test("an image whose snapshot names another scope, or no single picture, fails t
 
 // ── Criterion 4 (DOM half): excerpt ───────────────────────────────────────────────────────
 
-test("an excerpt draws the section of its fixed revision with the Internal mark and resolves nothing", async () => {
+// DG-421 (RS-36 B9) supersedes "resolves nothing": the excerpt reads its revision's references
+// through the client seam, so its embeds resolve as in the document; nothing else is requested.
+test("an excerpt draws the section of its fixed revision with the Internal mark and reads only its text and references", async () => {
   const client = excerptClient();
   const before = requests.length;
   const { adapter, el } = await mounted("excerpt", { excerptClient: client });
   await settle();
   assert.deepEqual(client.calls, [
     ["getRevision", IDS.excerptDocument, IDS.excerptRevision],
+    ["documentReferences", IDS.excerptDocument, IDS.excerptRevision, "live"],
   ]);
-  assert.equal(requests.length, before, "no reference is resolved");
+  assert.equal(requests.length, before, "nothing outside the client seam");
   assert.equal(
     el.querySelector('[data-slot="excerpt-attribution"]').textContent,
     L.excerptFrom(EXCERPT_TITLE),
@@ -567,6 +599,140 @@ test("an excerpt whose section is gone shows Nothing to show here", async () => 
     el.querySelector('[data-slot="excerpt-empty"]')?.textContent,
     L.nothingHere,
   );
+  adapter.dispose();
+});
+
+// DG-421 (RS-36 B9): a catalog card in the excerpt's section resolves as in the document.
+const PRODUCT_ID = "00000000-0000-4000-8000-000000002990";
+const PRODUCT_TEXT = [
+  "---",
+  "kind: note",
+  "---",
+  "# Guide {#guide}",
+  "",
+  `::diagram{ref="ws/${IDS.otherDocument}"}`,
+  "",
+  "## Setup {#setup}",
+  "",
+  "Setup words.",
+  "",
+  `::product{ref="ws/${PRODUCT_ID}"}`,
+  "",
+  "Words after the card.",
+  "",
+  "## Later {#later}",
+  "",
+  "Later words.",
+  "",
+].join("\n");
+/** The whole text's resolved embeds: the diagram is directive 0, the product directive 1. */
+const PRODUCT_EMBEDS = [
+  {
+    directive: 0,
+    name: "diagram",
+    reference: `ws/${IDS.otherDocument}`,
+    status: "published",
+    target: {
+      documentId: IDS.otherDocument,
+      kind: "diagram",
+      title: "Other diagram",
+      revisionId: "00000000-0000-4000-8000-000000002991",
+      publicationId: null,
+    },
+  },
+  {
+    directive: 1,
+    name: "product",
+    reference: `ws/${PRODUCT_ID}`,
+    status: "published",
+    target: {
+      documentId: PRODUCT_ID,
+      kind: "product",
+      title: "Sample product",
+      revisionId: "00000000-0000-4000-8000-000000002992",
+      publicationId: null,
+    },
+  },
+];
+
+async function setupExcerpt(client, scene = sceneOf("excerpt")) {
+  const adapter = createDocumentExcerptAdapter(scene, {
+    entry: { ref: `ws/${IDS.excerptDocument}#section:setup` },
+    client,
+  });
+  const el = stage();
+  await adapter.load();
+  await act(async () => adapter.render(el));
+  await settle();
+  return { adapter, body: el.querySelector('[data-slot="excerpt-body"]') };
+}
+
+test("B9: a product card in an excerpt resolves with the section's own embed of the references", async () => {
+  const { adapter, body } = await setupExcerpt(
+    excerptClient(PRODUCT_TEXT, PRODUCT_EMBEDS),
+  );
+  const cards = [...body.querySelectorAll('[data-slot="document-embed"]')];
+  assert.equal(cards.length, 1, "only the section's embed");
+  assert.equal(cards[0].getAttribute("data-state"), "published");
+  assert.match(
+    cards[0].getAttribute("aria-label"),
+    /Product\. Sample product\./,
+  );
+  assert.match(body.textContent, /Words after the card\./);
+  adapter.dispose();
+});
+
+test("B9: a publication excerpt reads the publication's references", async () => {
+  const publicationId = "00000000-0000-4000-8000-000000002993";
+  const client = {
+    ...excerptClient(PRODUCT_TEXT, PRODUCT_EMBEDS),
+    async getPublicationSnapshot() {
+      return {
+        publication: {
+          documentId: IDS.excerptDocument,
+          title: "Published guide",
+          revisionId: IDS.excerptRevision,
+        },
+        snapshot: {
+          root: { yaml: PRODUCT_TEXT, revisionId: IDS.excerptRevision },
+        },
+      };
+    },
+  };
+  const { adapter, body } = await setupExcerpt(client, {
+    ...sceneOf("excerpt"),
+    revisionKind: "publication",
+    publicationId,
+  });
+  assert.deepEqual(client.calls, [
+    ["publicationReferences", publicationId, "live"],
+  ]);
+  assert.equal(
+    body
+      .querySelector('[data-slot="document-embed"]')
+      .getAttribute("data-state"),
+    "published",
+  );
+  adapter.dispose();
+});
+
+test("B9: a failed references read still draws the excerpt, the card compact", async () => {
+  const { adapter, body } = await setupExcerpt(
+    excerptClient(PRODUCT_TEXT, null),
+  );
+  const card = body.querySelector('[data-slot="document-embed"]');
+  assert.equal(card.getAttribute("data-state"), "unresolved");
+  // The pending status line is left out of the excerpt's frame; the group's name still says it.
+  assert.ok(card.querySelector('[data-slot="embed-status"]'));
+  assert.ok(
+    body.className
+      .split(" ")
+      .includes(
+        "[&_[data-slot=document-embed][data-state=unresolved]_[data-slot=embed-status]]:hidden",
+      ),
+  );
+  assert.match(card.getAttribute("aria-label"), /status of this part/);
+  assert.match(body.textContent, /Words after the card\./);
   adapter.dispose();
 });
 

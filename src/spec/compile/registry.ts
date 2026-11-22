@@ -374,7 +374,7 @@ export function createMarketectureRegistry(): MarketectureRegistry {
           names.set(node.id, (node.data as MkTileData).laneGrid.label);
         else if (node.type === MK_REGION_TYPE) {
           const region = (node.data as MkRegionData).laneGrid;
-          names.set(node.id, region.title || node.id);
+          names.set(node.id, region.title || region.cellTitle || node.id); // DG-417
         }
       }
       const nameOf = (id: string) => names.get(id) ?? id;
@@ -396,6 +396,10 @@ export function createMarketectureRegistry(): MarketectureRegistry {
                 ),
               };
             case MK_TILE_TYPE:
+              // DG-417: a title cell is its region's title (the region's name says it): drawn
+              // only, as a caption is, so it is no element of its own to select or edit.
+              if ((node.data as MkTileData).laneGrid.titleCell)
+                return { ...node, ...MK_NODE_DEFAULTS.text };
               return {
                 ...node,
                 ...MK_NODE_DEFAULTS.tile,

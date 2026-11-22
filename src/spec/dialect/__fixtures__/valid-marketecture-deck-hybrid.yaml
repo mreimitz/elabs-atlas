@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+# DG-417: RS-36 fixture F3 (deck fidelity) (DG-415 to DG-417, with the DG-416 keys style.canvas and density).
+# Validates with no issue.
+diagram: "2"
+kind: marketecture
+title: Hybrid reference architecture
+description: Two on-premise sites and the cloud, joined by one data fabric
+style: { canvas: dark }
+density: presentation
+regions:
+  - id: control
+    type: band
+    title: Global control plane
+    children:
+      - { label: One identity provider, fill: infra }
+      - { label: Global catalog and lineage, fill: infra }
+      - { label: Unified observability, fill: infra }
+      - { label: GitOps and policy as code, fill: infra }
+  - id: sites
+    type: row
+    gap: 32
+    children:
+      - id: primary
+        type: column
+        title: Primary site (on-premise)
+        children:
+          - { label: Analytics multi-node HA, fill: accent }
+          - { label: Pipelines and replication, fill: highlight }
+          - { label: "Lakehouse, Iceberg, and columnar stores", fill: paper }
+      - id: secondary
+        type: column
+        title: Secondary site (on-premise or sovereign)
+        children:
+          - { label: Analytics warm standby, fill: accent }
+          - { label: Pipelines and replication standby, fill: highlight }
+          - { label: Lakehouse replica, fill: paper }
+      - id: cloud
+        type: column
+        title: Cloud (vendor cloud and public cloud)
+        children:
+          - { label: Cloud analytics, fill: zone-vendor-cloud }
+          - { label: Cloud pipelines, fill: highlight }
+          - { label: Cloud object storage replica, fill: paper }
+  - id: fabric
+    type: band
+    title: Hybrid data fabric
+    children:
+      - { label: "Iceberg replication, sync and async", fill: paper }
+      - { label: CDC streams with replication, fill: highlight }
+      - { label: "Federated SQL: query in place", outline: dashed }
+      - { label: Placement by policy and residency, fill: infra }
+arrows:
+  - control <-> sites
+  - primary <-> secondary
+  - secondary <-> cloud
+  - sites <-> fabric

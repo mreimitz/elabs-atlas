@@ -107,6 +107,8 @@ export type LaneGridSceneItem =
 export interface LaneGridSceneArrow {
   label?: string;
   route?: LaneGridRouteKind;
+  /** DG-417: `both` draws a head at each end (renderer data; the route is the same). */
+  direction?: "both";
 }
 
 /** Id of the stack that wraps several parentless scene items. */

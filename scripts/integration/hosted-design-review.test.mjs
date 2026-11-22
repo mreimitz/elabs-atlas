@@ -6,6 +6,8 @@ import YAML from "yaml";
 import { resolvePublications } from "../../server/managed/design-resolution.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { packReservedThemeNames } from "../../server/managed/organization.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
@@ -1253,4 +1255,237 @@ test("an approval never renames a published theme", async (t) => {
     "SELECT count(*)::int AS n FROM publications p JOIN revisions r ON r.id=p.revision_id WHERE convert_from(r.source_bytes,'UTF8') LIKE '%theme: renamed%'",
   );
   assert.equal(rows[0].n, 0);
+});
+
+/**
+ * DG-420: the administrator's MCP design tools over the composed adapters (the route's own
+ * wiring: every revision an MCP tool writes is stored with kind "mcp"), so the policy, the
+ * design draft, the save, its audit and the approval are the real ones.
+ */
+function designMcp(d) {
+  const deps = d.w.dependencies;
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: deps.reads,
+      writes: {
+        ...deps.writes,
+        saveRevision: (args) =>
+          deps.writes.saveRevision({ ...args, revisionKind: "mcp" }),
+      },
+      copies: deps.copies,
+      proposals: deps.proposals,
+      admin: deps.admin,
+    }),
+  });
+  return async (who, name, args, requestId = randomUUID()) => {
+    const response = await protocol.request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      {
+        actor: who.actor,
+        bodyBytes: 1024,
+        requestId,
+        logger: { info() {}, error() {} },
+      },
+    );
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      isError: response.result.isError === true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+}
+
+test("DG-420: the administrator reads and changes a theme over MCP through a draft and a review, and nobody else sees it", async (t) => {
+  const d = await designWorld(t);
+  const { w, erin, theo, rita } = d;
+  const mcp = designMcp(d);
+  const theme = await d.theme();
+  const before = await w.record(theme.id);
+
+  const read = await mcp(erin, "theme_read", { documentId: theme.id });
+  assert.equal(read.isError, false, JSON.stringify(read.value));
+  assert.equal(read.value.kind, "theme");
+  assert.equal(read.value.name, "corporate");
+  assert.equal(read.value.version, "1.0.0");
+  assert.equal(read.value.text, themeText("1.0.0", "#009845"));
+  assert.equal(read.value.revisionId, before.headRevisionId);
+  assert.equal(read.value.publicationId, before.publicationId);
+  assert.equal(read.value.draft, false);
+  // A theme is not a story template.
+  const otherKind = await mcp(erin, "story_template_read", {
+    documentId: theme.id,
+  });
+  assert.equal(otherKind.isError, true);
+  assert.equal(otherKind.value.code, "not-found");
+
+  // Theo owns Themes and Rita reads the area: neither is an administrator, and both get what an
+  // unknown id gets, for the read and the write alike.
+  const strip = ({ requestId: _requestId, ...rest }) => rest;
+  const unknown = await mcp(erin, "theme_read", { documentId: randomUUID() });
+  assert.equal(unknown.value.code, "not-found");
+  for (const who of [theo, rita]) {
+    for (const [name, args] of [
+      ["theme_read", { documentId: theme.id }],
+      [
+        "theme_write",
+        {
+          documentId: theme.id,
+          expectedRevision: before.headRevisionId,
+          text: themeText("1.1.0", "#123456"),
+        },
+      ],
+    ]) {
+      const refused = await mcp(who, name, args);
+      assert.equal(refused.isError, true, name);
+      assert.deepEqual(strip(refused.value), strip(unknown.value), name);
+    }
+  }
+
+  const counts = await d.writtenCounts();
+  const revisions = async () =>
+    (await w.db.query("SELECT count(*)::int AS n FROM revisions")).rows[0].n;
+  const revisionCount = await revisions();
+  // A stale expectedRevision: conflict, nothing written.
+  const stale = await mcp(erin, "theme_write", {
+    documentId: theme.id,
+    expectedRevision: randomUUID(),
+    text: themeText("1.1.0", "#123456"),
+  });
+  assert.equal(stale.isError, true);
+  assert.equal(stale.value.code, "conflict");
+  // A text the theme save refuses: its diagnostics, nothing written.
+  const invalid = await mcp(erin, "theme_write", {
+    documentId: theme.id,
+    expectedRevision: before.headRevisionId,
+    text: "theme: corporate\nversion: 1.1.0\nbrand: 7\n",
+  });
+  assert.equal(invalid.isError, true);
+  assert.equal(invalid.value.code, "validation-failed");
+  assert.equal(invalid.value.valid, false);
+  assert.ok(invalid.value.diagnosticCount > 0, JSON.stringify(invalid.value));
+  assert.deepEqual(await d.writtenCounts(), counts);
+  assert.equal(await revisions(), revisionCount);
+
+  // The change: a private draft of the theme in Erin's Personal area, the theme unchanged.
+  const requestId = randomUUID();
+  const next = themeText("1.1.0", "#123456");
+  const written = await mcp(
+    erin,
+    "theme_write",
+    {
+      documentId: theme.id,
+      expectedRevision: before.headRevisionId,
+      text: next,
+      summary: "Accent",
+    },
+    requestId,
+  );
+  assert.equal(written.isError, false, JSON.stringify(written.value));
+  assert.equal(written.value.draft.created, true);
+  assert.equal(written.value.draft.basePublicationId, before.publicationId);
+  assert.equal(written.value.draft.sourceVersion, "1.0.0");
+  assert.equal(written.value.name, "corporate");
+  assert.equal(written.value.version, "1.1.0");
+  const draftId = written.value.draft.documentId;
+  assert.notEqual(draftId, theme.id);
+  const { rows: stored } = await w.db.query(
+    "SELECT d.kind,d.visibility,d.owner_id,r.revision_kind,convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+    [draftId],
+  );
+  assert.deepEqual(stored, [
+    {
+      kind: "theme",
+      visibility: "private",
+      owner_id: erin.actor.id,
+      revision_kind: "mcp",
+      text: next,
+    },
+  ]);
+  assert.equal(stored.length, 1);
+  const after = await w.record(theme.id);
+  assert.equal(after.headRevisionId, before.headRevisionId);
+  assert.equal(after.publicationId, before.publicationId);
+  // Audited as the editor's draft and save are: the draft's creation and the revision's save,
+  // both Erin's, under the one audit request id the protocol gives the write (never the
+  // transport's request id), which the draft's own rows carry.
+  const { rows: audit } = await w.db.query(
+    "SELECT action,actor_id FROM audit WHERE request_id IN (SELECT request_id FROM audit WHERE resource_id=$1) ORDER BY created_at",
+    [draftId],
+  );
+  assert.ok(audit.length >= 2, JSON.stringify(audit));
+  for (const action of ["copy.create", "document.write"])
+    assert.ok(
+      audit.some((row) => row.action === action),
+      JSON.stringify(audit),
+    );
+  assert.ok(audit.every((row) => row.actor_id === erin.actor.id));
+
+  // Her own draft: read as a draft, written in place.
+  const draftRead = await mcp(erin, "theme_read", { documentId: draftId });
+  assert.equal(draftRead.value.draft, true);
+  assert.equal(draftRead.value.version, "1.1.0");
+  const again = await mcp(erin, "theme_write", {
+    documentId: draftId,
+    expectedRevision: draftRead.value.revisionId,
+    text: themeText("1.1.0", "#234567"),
+  });
+  assert.equal(again.isError, false, JSON.stringify(again.value));
+  assert.equal(again.value.draft.created, false);
+  assert.equal(again.value.draft.documentId, draftId);
+
+  // Proposed and approved as any design draft is: the theme moves to 1.1.0.
+  const p = await d.submit(erin, theme.id, draftId);
+  d.published(await w.approve(erin, p));
+  const approved = await mcp(erin, "theme_read", { documentId: theme.id });
+  assert.equal(approved.value.version, "1.1.0");
+  assert.notEqual(approved.value.publicationId, before.publicationId);
+});
+
+test("DG-420: the administrator changes a story template over MCP through a draft", async (t) => {
+  const d = await designWorld(t);
+  const { w, erin } = d;
+  const mcp = designMcp(d);
+  await d.theme();
+  const storyDesign = await d.design(
+    erin,
+    "design-stories",
+    "story-template",
+    "House brand",
+    w.manifest("1.0.0", (m) => {
+      m.theme = "corporate";
+    }),
+  );
+  const read = await mcp(erin, "story_template_read", {
+    documentId: storyDesign.id,
+  });
+  assert.equal(read.isError, false, JSON.stringify(read.value));
+  assert.equal(read.value.version, "1.0.0");
+  assert.equal(read.value.publicationId, storyDesign.publicationId);
+  const next = w.manifest("1.1.0", (m) => {
+    m.theme = "corporate";
+  });
+  const written = await mcp(erin, "story_template_write", {
+    documentId: storyDesign.id,
+    expectedRevision: read.value.revisionId,
+    text: next,
+  });
+  assert.equal(written.isError, false, JSON.stringify(written.value));
+  assert.equal(written.value.draft.created, true);
+  assert.equal(written.value.version, "1.1.0");
+  const { rows } = await w.db.query(
+    "SELECT d.kind,d.visibility,convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+    [written.value.draft.documentId],
+  );
+  assert.deepEqual(rows, [
+    { kind: "story-template", visibility: "private", text: next },
+  ]);
+  assert.equal(
+    (await w.record(storyDesign.id)).headRevisionId,
+    storyDesign.headRevisionId,
+  );
 });

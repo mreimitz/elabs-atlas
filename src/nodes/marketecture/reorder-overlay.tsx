@@ -20,9 +20,15 @@ const HIT = 16;
 export function ReorderOverlay({
   id,
   geometry,
+  leading = 0,
 }: {
   id: string;
   geometry: LaneGridRegionBox;
+  /**
+   * DG-417: children at the start that are not entries (a title cell): the gaps after them get
+   * no handle, and the others are numbered from the first entry, as `planRegions` numbers them.
+   */
+  leading?: number;
 }) {
   const enabled = useMkReorderState((s) => s.enabled);
   const editing = useStore((s: ReactFlowState) => s.nodesDraggable);
@@ -54,6 +60,8 @@ export function ReorderOverlay({
     !(geometry.type === "hub" && geometry.gaps.length >= 2) &&
     !slotColumn
       ? geometry.gaps
+          .filter((gap) => gap.index >= leading)
+          .map((gap) => ({ ...gap, index: gap.index - leading }))
       : [];
   return (
     <>

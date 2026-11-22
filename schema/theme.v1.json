@@ -716,7 +716,7 @@
       }
     },
     "diagram": {
-      "description": "Diagram roles: ground, role fills, pills, typography and the five zone accents.",
+      "description": "Diagram roles: ground, role fills, pills, typography, the five zone accents and the infrastructure fill.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -758,6 +758,9 @@
           "$ref": "#/$defs/scheme-colour"
         },
         "zone-targets": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "infra": {
           "$ref": "#/$defs/scheme-colour"
         }
       }

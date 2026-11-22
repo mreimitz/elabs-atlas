@@ -29,6 +29,7 @@ import type {
 } from "../../spec/flow-spec/marketecture";
 import type { ResolvedStyle, StyleProfile } from "../../style/types";
 import { inThemeFamily } from "../../style/resolve-style";
+import { DARK_CANVAS_ROLES } from "../../style/canvas-paint";
 
 /** The sheet frame the *Slide* lens draws under the picture (not part of the authored scene). */
 export const MK_SHEET_TYPE = "mk/sheet";
@@ -57,6 +58,14 @@ export type MkBadgeNode = Node<
 export type MkSheetNode = Node<{ sheet: LaneGridSheetFit }, "mk/sheet">;
 export type MkArrowEdgeData = MkArrowData & { route?: LaneGridArrowRoute };
 export type MkArrowEdge = Edge<MkArrowEdgeData, "mk/arrow">;
+
+/**
+ * DG-417: a tile that is an element of the picture, not a region's title cell (a title cell is
+ * drawn as a tile but is its region's title, so it counts as no tile and keys as no tile).
+ */
+export const isMkElementTile = (node: Node): boolean =>
+  node.type === "mk/tile" &&
+  (node.data as MkTileData | undefined)?.laneGrid?.titleCell !== true;
 
 /**
  * Stacking: the sheet under everything, then regions (React Flow lifts a child above its
@@ -128,10 +137,12 @@ export const TILE_SIZE_LABEL: Readonly<Record<LaneGridTileSize, string>> = {
 
 /** "Panel: Capabilities" — type first, so an untitled region still has a name. */
 export function regionAriaLabel(
-  data: Pick<MkRegionData["laneGrid"], "type" | "title">,
+  data: Pick<MkRegionData["laneGrid"], "type" | "title" | "cellTitle">,
 ): string {
   const word = REGION_TYPE_LABEL[data.type];
-  return data.title ? `${word}: ${data.title}` : word;
+  // DG-417: a title drawn as the region's first cell still names the region.
+  const title = data.title || data.cellTitle;
+  return title ? `${word}: ${title}` : word;
 }
 
 /** "Alerts, A message when a number moves., badges: new" — label, then caption and badges. */
@@ -198,7 +209,11 @@ const role = (name: string, token: string) =>
  * first (`src/themes/content-root.mjs`), which only a chosen theme's root carries, so the default
  * theme paints exactly these tokens. Flow lines and their labels take no role: thin and gray.
  */
-export function marketecturePaint(profile: StyleProfile | null): CSSProperties {
+export function marketecturePaint(
+  profile: StyleProfile | null,
+  canvas?: ResolvedStyle["canvas"],
+): CSSProperties {
+  if (canvas === "dark") return darkCanvasPaint();
   if (!profile)
     return {
       "--mk-region": role("zone", "var(--card)"),
@@ -249,5 +264,37 @@ export function marketecturePaint(profile: StyleProfile | null): CSSProperties {
     "--mk-sheet-border": `color-mix(in srgb, ${typography.muted} 35%, transparent)`,
     "--mk-arrow": typography.muted,
     "--mk-label": ground.fill,
+  } as CSSProperties;
+}
+
+/**
+ * DG-416 (RS-36 A2): `style: { canvas: dark }`, with or without a profile. The sheet is the
+ * ground; region frames fill with the zone and stroke with the muted line; titles, labels,
+ * captions, arrows and chevrons are the typography; tiles keep a muted frame on a transparent
+ * fill. Pills keep the pill roles.
+ */
+function darkCanvasPaint(): CSSProperties {
+  const { ground, zone, line, ink } = DARK_CANVAS_ROLES;
+  return {
+    "--mk-region": zone,
+    "--mk-region-muted": zone,
+    "--mk-region-border": line,
+    "--mk-region-title": ink,
+    "--mk-region-accent": role("hero", "var(--primary)"),
+    "--mk-tile": "transparent",
+    "--mk-tile-text": ink,
+    "--mk-tile-muted": ink,
+    "--mk-tile-border": line,
+    "--mk-mark": ink,
+    "--mk-mark-ground": "transparent",
+    "--mk-badge": "var(--atlas-brand-diagram-pill)",
+    "--mk-badge-text": "var(--atlas-brand-diagram-pill-ink)",
+    "--mk-badge-border": "transparent",
+    "--mk-caption": ink,
+    "--mk-chevron": ink,
+    "--mk-sheet": ground,
+    "--mk-sheet-border": line,
+    "--mk-arrow": ink,
+    "--mk-label": ground,
   } as CSSProperties;
 }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { logSafely } from "./http.mjs";
+import { RENDER_UNAVAILABLE_REASONS } from "./render-reasons.mjs";
 
 /**
  * DG-226 milestones 1 and 2: the render job contract and its runner, transport- and
@@ -58,12 +59,17 @@ const REQUEST_KEYS = Object.freeze({
 });
 
 export class RenderJobError extends Error {
-  constructor(code, status, { retryable = false, cause } = {}) {
+  /**
+   * `reason` (DG-419): for `render-unavailable` and `render-cancelled`, which precondition
+   * failed (render-reasons.mjs RENDER_UNAVAILABLE_REASONS); any other value is dropped.
+   */
+  constructor(code, status, { retryable = false, cause, reason } = {}) {
     super(code, cause ? { cause } : undefined);
     this.name = "RenderJobError";
     this.code = code;
     this.status = status;
     this.retryable = retryable;
+    if (RENDER_UNAVAILABLE_REASONS.includes(reason)) this.reason = reason;
   }
 }
 

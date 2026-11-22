@@ -52,6 +52,9 @@ export interface ArchNodeData extends Record<string, unknown> {
   classes?: string[];
   /** DG-231: `emphasis: focal`, drawn in the accent (`index.css`). */
   focal?: boolean;
+  /** DG-415: the written theme fill name and outline (fill-paint.tsx draws them). */
+  fill?: string;
+  outline?: "solid" | "dashed";
   /** Note only: the note's body. Falls back to `title`. */
   text?: string;
 }

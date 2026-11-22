@@ -32,6 +32,46 @@ import {
 import { ArtifactChips, ReplicaBadge } from "./arch-deployment-marks";
 import { ElementLinkBadge } from "../interaction/element-link-items";
 import { IDLE_PORT_CLASS, useConnectedPorts } from "./port-visibility";
+import type { CSSProperties } from "react";
+import {
+  frameStyle,
+  OutlineFrame,
+  useBoxPaint,
+  type BoxPaint,
+} from "./fill-paint";
+
+/**
+ * DG-415 (RS-36 A1, A3): the paint of a box filled or outlined (`fill`, `outline`): the frame
+ * styles and, on a fill, its ink for the text (`--flow-node-foreground`) and the muted words and
+ * marks (`--muted-foreground`) inside it. Empty for a box with neither key.
+ */
+export function filledBoxStyle(paint: BoxPaint): CSSProperties | undefined {
+  if (!paint.background && !paint.outline) return undefined;
+  return {
+    ...frameStyle(paint),
+    ...(paint.clear && { boxShadow: "none" }),
+    ...(paint.ink &&
+      ({
+        color: paint.ink,
+        "--flow-node-foreground": paint.ink,
+        "--muted-foreground": paint.ink,
+      } as CSSProperties)),
+  };
+}
+
+/**
+ * DG-415: the `style` of an architecture node's card (`FlowNodeCard`). In the `card` look the
+ * card is the box `fill` and `outline` paint; in the `icon` look the box is the mark's tile
+ * (`MarkTile`), so the bare node box gets nothing.
+ */
+export function useArchCardStyle(
+  data: Pick<ArchNodeData, "fill" | "outline" | "variant">,
+): CSSProperties | undefined {
+  const paint = useBoxPaint(data.fill, data.outline);
+  return (data.variant ?? "icon") === "card"
+    ? filledBoxStyle(paint)
+    : undefined;
+}
 
 export interface ArchPortsProps {
   /**
@@ -99,10 +139,17 @@ export interface ArchNodeLayoutProps {
 
 /** The inside of an architecture node, in its D5 look — shared by every marked kind. */
 export function ArchNodeLayout(props: ArchNodeLayoutProps) {
+  // DG-415: the card's outline is drawn here, inside the card (`FlowNodeCard`) it sits in.
+  const paint = useBoxPaint(props.data.fill, props.data.outline);
   return props.variant === "icon" ? (
-    <IconLayout {...props} />
+    <IconLayout {...props} paint={paint} />
   ) : (
-    <CardLayout {...props} />
+    <>
+      <CardLayout {...props} />
+      {paint.outline ? (
+        <OutlineFrame outline={paint.outline} radius={8} />
+      ) : null}
+    </>
   );
 }
 
@@ -177,18 +224,25 @@ function MarkTile({
   art,
   elementId,
   className,
+  paint,
 }: {
   kind: ArchMarkedKind;
   icon?: string;
   art?: string;
   elementId?: string;
   className?: string;
+  /** DG-415: the node's `fill` and `outline`, painted on the tile in the `icon` look. */
+  paint?: BoxPaint;
 }) {
   return (
     <span
       className={cn(archTileVariants({ kind }), className)}
       data-slot="arch-node-tile"
+      style={paint ? filledBoxStyle(paint) : undefined}
     >
+      {paint?.outline ? (
+        <OutlineFrame outline={paint.outline} radius={8} />
+      ) : null}
       <ArchMark
         className="text-muted-foreground"
         data-flow-tone-part="mark"
@@ -208,7 +262,8 @@ function IconLayout({
   tone,
   emphasis,
   elementId,
-}: ArchNodeLayoutProps) {
+  paint,
+}: ArchNodeLayoutProps & { paint?: BoxPaint }) {
   return (
     <>
       <MarkTile
@@ -216,6 +271,7 @@ function IconLayout({
         icon={data.icon}
         art={data.art}
         elementId={elementId}
+        paint={paint}
       />
       {/* P4: library gap — the `icon` look has no border for `flowToneVariants` to paint,
           and a vendored mark is an image `text-<tone>` cannot tint, so the title is the
@@ -369,6 +425,7 @@ export function ServiceNode({
 }: NodeProps<ArchNode>) {
   const { tone, emphasis } = resolveFlowTone(data.tone, data.emphasis);
   const variant = data.variant ?? "icon";
+  const cardStyle = useArchCardStyle(data); // DG-415
   if (isCompositeMock(data)) {
     return (
       <FlowNodeCard
@@ -397,6 +454,9 @@ export function ServiceNode({
       className={archNodeClass({ variant, kind: "service" }, data)}
       data-slot="arch-service"
       data-focal={data.focal ? "" : undefined}
+      data-fill={data.fill}
+      data-outline={data.outline}
+      style={cardStyle}
       emphasis={emphasis}
       selected={selected}
       tone={tone}

@@ -20,6 +20,7 @@ import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import type { TemplateManifest } from "../../../server/managed/story-template.mjs";
 import type { PresentationTreeNode } from "../../../server/managed/story-compile.mjs";
 import { compilePresentation } from "../../../server/managed/story-compile.mjs";
+import { slideIconRefs } from "../../../server/managed/story-render.mjs";
 import {
   waitingScreenSource,
   waitingScreenDocument,
@@ -575,13 +576,9 @@ export function createHostedSceneSources(
         if (deck.length !== 1) return null;
         const slide = deck[0]!;
         const svg = new Map<string, string>();
-        const refs = new Set<string>();
-        for (const match of JSON.stringify(slide.slide).matchAll(
-          /"icon":"([^"]+)"/g,
-        ))
-          if (match[1]) refs.add(match[1]);
+        const refs = slideIconRefs(slide.slide);
         await Promise.all(
-          [...refs].map(async (ref) => {
+          refs.map(async (ref) => {
             const got = await icon(ref, template);
             if (got) svg.set(ref, got);
           }),
@@ -634,12 +631,11 @@ export function createHostedSceneSources(
       });
       const slide = deck.find((d) => d.id === elementId(scene.id));
       if (!slide) throw new Error("slide not in its story");
-      const refs = new Set<string>();
-      for (const m of JSON.stringify(slide.slide).matchAll(/"icon":"([^"]+)"/g))
-        if (m[1]) refs.add(m[1]);
+      // DG-418: free-HTML icon spans too, or they draw as missing.
+      const refs = slideIconRefs(slide.slide);
       const svg = new Map<string, string>();
       await Promise.all(
-        [...refs].map(async (ref) => {
+        refs.map(async (ref) => {
           const read = await icon(ref, template);
           if (read) svg.set(ref, read);
         }),

@@ -527,25 +527,29 @@ region's) and `emphasis` (a tile's) decide nothing either: on the wrong entry ea
 `not-for-element` error on the key, and the value is not used (DG-121). An entry with keys of two
 kinds is `ambiguous-entry`. Region keys:
 
-| Key         | Type                                                              | Default                     |
-| ----------- | ----------------------------------------------------------------- | --------------------------- |
-| `type`      | enum: `panel`, `band`, `column`, `row`, `grid`, `stack`, `hub`    | required                    |
-| `role`      | enum: `layer`, `pillar`, `platform`, `foundation`, `hub`, `aside` | none (§8.1.1)               |
-| `id`        | id                                                                | derived (§8.5)              |
-| `title`     | string (header band)                                              | none; a `ref` supplies it   |
-| `icon`      | `vendor/name` (header icon)                                       | none; a `ref` supplies it   |
-| `ref`       | `catalog/…` or `ws/…`                                             | none                        |
-| `direction` | enum: `row` (left to right), `column` (top to bottom)             | by type                     |
-| `gap`       | number, 0–400 px                                                  | by type                     |
-| `padding`   | number, or `{ top, right, bottom, left }`, 0–400 px each          | by type                     |
-| `align`     | enum: `start`, `center`, `end`, `stretch` (cross axis)            | by type                     |
-| `justify`   | enum: `start`, `center`, `end`, `between` (spare main axis)       | `start` (`center` on a hub) |
-| `weight`    | number ≥ 0 (share of the parent's main axis)                      | own size                    |
-| `slot`      | integer ≥ 0 (shared row across sibling columns)                   | none                        |
-| `span`      | integer 1–12 (cells of its band or grid the entry takes)          | 1                           |
-| `columns`   | integer 1–12, **grid only**                                       | 3                           |
-| `connector` | `chevron`, **horizontal row only**                                | none                        |
-| `children`  | list of entries (above)                                           | empty                       |
+| Key              | Type                                                              | Default                     |
+| ---------------- | ----------------------------------------------------------------- | --------------------------- |
+| `type`           | enum: `panel`, `band`, `column`, `row`, `grid`, `stack`, `hub`    | required                    |
+| `role`           | enum: `layer`, `pillar`, `platform`, `foundation`, `hub`, `aside` | none (§8.1.1)               |
+| `id`             | id                                                                | derived (§8.5)              |
+| `title`          | string (header band)                                              | none; a `ref` supplies it   |
+| `icon`           | `vendor/name` (header icon)                                       | none; a `ref` supplies it   |
+| `ref`            | `catalog/…` or `ws/…`                                             | none                        |
+| `direction`      | enum: `row` (left to right), `column` (top to bottom)             | by type                     |
+| `gap`            | number, 0–400 px                                                  | by type                     |
+| `padding`        | number, or `{ top, right, bottom, left }`, 0–400 px each          | by type                     |
+| `align`          | enum: `start`, `center`, `end`, `stretch` (cross axis)            | by type                     |
+| `justify`        | enum: `start`, `center`, `end`, `between` (spare main axis)       | `start` (`center` on a hub) |
+| `weight`         | number ≥ 0 (share of the parent's main axis)                      | own size                    |
+| `slot`           | integer ≥ 0 (shared row across sibling columns)                   | none                        |
+| `span`           | integer 1–12 (cells of its band or grid the entry takes)          | 1                           |
+| `columns`        | integer 1–12, **grid only**                                       | 3                           |
+| `connector`      | `chevron`, **horizontal row only**                                | none                        |
+| `fill`           | a theme fill name (§8.12)                                         | none (today's look)         |
+| `outline`        | enum: `solid`, `dashed` (§8.12)                                   | none                        |
+| `titlePlacement` | enum: `header`, `cell` (§8.1.3)                                   | `header` (today's look)     |
+| `titleFill`      | a theme fill name, the title cell's (§8.1.3)                      | `infra`                     |
+| `children`       | list of entries (above)                                           | empty                       |
 
 The type sets the defaults (`LANE_GRID_REGION_DEFAULTS`): `panel` framed and stacked, `band` a
 full-width strip of children in a row, `column` one pillar, `row` children side by side, `grid`
@@ -587,6 +591,78 @@ keeps its space. `free` keeps the content's own size (the drawing before DG-121)
 write `sheet: free` to keep the previous shape. The Slide lens draws the sheet behind the
 picture; the Canvas lens draws the same filled layout without it.
 
+#### 8.1.3 `titlePlacement` and `titleFill` (DG-417)
+
+`titlePlacement: cell` draws a region's title as a filled label cell at the start of the region,
+in place of the header band: one cell of the row, as wide and as tall as a tile beside it, the
+title in bold, centred, in the ink that reads on the fill. The cell's fill is `titleFill` (the
+names of §8.12), `infra` when not written. `header` (the default) is today's header band.
+
+```yaml
+- id: consumers
+  type: row
+  role: layer
+  title: Consumers and channels
+  titlePlacement: cell
+  children:
+    - { label: Analytics hub, fill: accent }
+    - { label: Embedded apps, fill: accent }
+```
+
+- A cell needs a horizontal region: a `row` or `band`, or a region with `role: layer`,
+  `platform` or `foundation`, not written `direction: column`, and not a `grid` or `hub`. On
+  another region, or on one without a `title`, `titlePlacement: cell` is a `bad-region` error on
+  the key and the value is not used (the header is drawn).
+- `titleFill` without `titlePlacement: cell` is a `bad-region` warning on the key.
+- The cell is the region's title, not an entry: it has no id of its own to name, it is not
+  selected, reordered, counted as a tile or given a weight handle, and the region's accessible
+  name is still its title. Its scene node is `<region id>.title` (an id no entry can have).
+
+#### 8.1.4 `density` (root key, DG-416)
+
+`density` is the text size for the room: `standard` (the default, or no key) keeps the item
+style's sizes and draws exactly as before; `presentation` is for a deck slide read from across a
+room. Under `presentation`, whatever `items` says:
+
+- tile labels are bold 26 px (32 px lines), captions 18 px regular (24 px lines), region titles
+  18 px bold uppercase with 0.06 em letter spacing, at the top or in a band's side heading;
+- every chip and tile is framed (radius 6 px), fills its cell on both axes (an equal share of its
+  region unless it writes a `weight`; stretched across unless the region writes `align`) and
+  centres its text; an icon is optional and sits left of the label;
+- cards keep their left-aligned anatomy at the larger sizes; a `bullet` stays a list line.
+
+The lane-grid measurement uses the same larger sizes (the uppercase title included), so a label
+widens its tile instead of running past the frame; long labels wrap to three lines and end in an
+ellipsis after that, as in the other styles. Another value is `not-in-enum`; a process, sequence,
+ERD, tree or illustration writing `density` is `not-for-kind`, as `items` is.
+
+#### 8.1.5 `style: { canvas: dark }` (DG-416)
+
+`style.canvas` chooses the ground, independent of the application's light or dark mode:
+`default` (or no key) draws as before; `dark` draws the Slide lens's sheet and the Canvas lens's
+background in the content theme's `diagram.ground` role; panels, bands, columns, grids and layer
+rows fill with `diagram.zone` and stroke with `diagram.muted` (the ground tier too); titles,
+labels, captions, arrow labels, icons, arrows and chevrons are `diagram.typography`; unfilled
+tiles keep a `diagram.muted` frame on a transparent fill; badges keep the theme's pill roles. It
+holds in both lenses, the live view, the published viewer, PNG and SVG export, and document and
+story embeds (one renderer path). The diagram root carries `--atlas-diagram-canvas-line`
+(`diagram.muted`) and `--atlas-diagram-canvas-ink` (`diagram.typography`) for renderers that
+need them. Architecture diagrams take the same key (`docs/dialect-v0.md` §2); any other kind
+writing it is `not-for-kind` and draws its default canvas. The two keys combine:
+
+```yaml
+diagram: "2"
+kind: marketecture
+title: Platform
+density: presentation
+style: { canvas: dark }
+regions:
+  - id: apps
+    type: band
+    title: Applications
+    children: [Portal, Mobile, Partner API]
+```
+
 ### 8.2 Tiles
 
 | Key                            | Type                                                                         | Default                                                 |
@@ -599,6 +675,8 @@ picture; the Canvas lens draws the same filled layout without it.
 | `ref`                          | `catalog/…` or `ws/…`                                                        | none                                                    |
 | `badges`                       | list of strings                                                              | none                                                    |
 | `members`                      | list of strings or `{ label, icon }`, **card only**                          | none                                                    |
+| `fill`                         | a theme fill name (§8.12)                                                    | none (today's look)                                     |
+| `outline`                      | enum: `solid`, `dashed` (§8.12)                                              | none                                                    |
 | `id`, `weight`, `slot`, `span` | as on a region                                                               |                                                         |
 
 A tile needs a `label` or a `ref` (`missing-prop` otherwise). `emphasis` sets the size only when
@@ -632,17 +710,25 @@ arrows:
   - analyze -> act: # sugar with keys
       route: elbow
   - { id: ask, from: clients, to: mcp, label: ask, route: straight }
+  - clients <-> inference # two-way (DG-417)
+  - clients <-> inference: sync # two-way with a label
+  - { from: inference, to: gateway, direction: both }
 ```
 
-| Key     | Type                                                       | Default                                                            |
-| ------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| `from`  | region or tile id                                          | required                                                           |
-| `to`    | region or tile id                                          | required                                                           |
-| `label` | text                                                       | none                                                               |
-| `route` | enum: `auto`, `straight`, `elbow` (single-bend orthogonal) | `auto`: straight when the two boxes face each other, else one bend |
-| `id`    | id (for stories)                                           | `<from>-><to>` (`#2`, `#3` for repeats)                            |
+| Key         | Type                                                       | Default                                                            |
+| ----------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| `from`      | region or tile id                                          | required                                                           |
+| `to`        | region or tile id                                          | required                                                           |
+| `label`     | text                                                       | none                                                               |
+| `route`     | enum: `auto`, `straight`, `elbow` (single-bend orthogonal) | `auto`: straight when the two boxes face each other, else one bend |
+| `id`        | id (for stories)                                           | `<from>-><to>` (`#2`, `#3` for repeats)                            |
+| `direction` | enum: `forward`, `both` (DG-417)                           | `forward`: one head, at `to`                                       |
 
-The sugar takes `->` only, between plain ids. An end that names no region or tile is
+`direction: both` draws a head at each end; the route and the label are as for a one-way arrow.
+The sugar takes `->` (one head) or `<->` (`direction: both`, DG-417), between plain ids; the
+default id of `a <-> b` is `a->b`, as for `a -> b`. A `direction` in the value of a `<->` sugar is
+refused (the sugar already says it); another value is `not-in-enum`. The process kind's `next`
+and cross-lane arrows still take `->` only. An end that names no region or tile is
 `unknown-endpoint` (with the nearest id); an end that names a caption or badge, an arrow from an
 entry to itself and an arrow between an entry and a region it sits in are `bad-arrow`. A reported
 arrow is not drawn.
@@ -664,42 +750,47 @@ an arrow whose authored id repeats an entry's, so no node and edge of the scene 
 
 ### 8.6 Issue codes
 
-| Code              | Severity | Message (template)                                                                                                                                      | Fixture @ line:col                                           |
-| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `bad-region`      | error    | `Only a grid has columns; this region is a <type>. …` / `Only a row draws chevrons …` / `Chevrons point along a row; …` (on the key)                    | `invalid-marketecture-region-keys.yaml` @ 7:5, 8:5, 13:9     |
-| `bad-tile`        | warning  | `Only a card draws member rows; this tile is size <size>. …` (on the key)                                                                               | `invalid-marketecture-tiles.yaml` @ 10:26                    |
-| `bad-arrow`       | error    | `Arrow "<text>" is not an arrow; …` / `"<id>" is a caption; an arrow connects regions and tiles.` / same end twice / `"<inner>" is inside "<outer>"; …` | `invalid-marketecture-arrows.yaml` @ 14:15, 15:5, 16:5, 17:5 |
-| `misplaced-item`  | error    | `A <tile\|caption\|badge> sits inside a region; "regions" lists regions only. …`                                                                        | `invalid-marketecture-placement.yaml` @ 5:5                  |
-| `bad-span`        | warning  | `This entry spans <n> cells but its grid has <m> columns, so it is drawn <m> wide. …` (on the key)                                                      | `marketecture-roles-dialect.test.mjs`                        |
-| `not-for-element` | error    | `Only a region has a role (…); this entry is a <tile\|caption\|badge>. …` / `Only a tile has an emphasis (…); …` (on the key)                           | `marketecture-roles-dialect.test.mjs`                        |
+| Code              | Severity | Message (template)                                                                                                                                                                                                                                                                         | Fixture @ line:col                                           |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `bad-region`      | error    | `Only a grid has columns; this region is a <type>. …` / `Only a row draws chevrons …` / `Chevrons point along a row; …` / `A title cell starts a horizontal region …` / `A title cell shows the region's title; …` (on the key); a warning for `titleFill paints a title cell; …` (DG-417) | `invalid-marketecture-region-keys.yaml` @ 7:5, 8:5, 13:9     |
+| `bad-tile`        | warning  | `Only a card draws member rows; this tile is size <size>. …` (on the key)                                                                                                                                                                                                                  | `invalid-marketecture-tiles.yaml` @ 10:26                    |
+| `bad-arrow`       | error    | `Arrow "<text>" is not an arrow; …` / `"<id>" is a caption; an arrow connects regions and tiles.` / same end twice / `"<inner>" is inside "<outer>"; …`                                                                                                                                    | `invalid-marketecture-arrows.yaml` @ 14:15, 15:5, 16:5, 17:5 |
+| `misplaced-item`  | error    | `A <tile\|caption\|badge> sits inside a region; "regions" lists regions only. …`                                                                                                                                                                                                           | `invalid-marketecture-placement.yaml` @ 5:5                  |
+| `bad-span`        | warning  | `This entry spans <n> cells but its grid has <m> columns, so it is drawn <m> wide. …` (on the key)                                                                                                                                                                                         | `marketecture-roles-dialect.test.mjs`                        |
+| `not-for-element` | error    | `Only a region has a role (…); this entry is a <tile\|caption\|badge>. …` / `Only a tile has an emphasis (…); …` (on the key)                                                                                                                                                              | `marketecture-roles-dialect.test.mjs`                        |
 
 Existing codes keep their meaning here: `unknown-endpoint` on an arrow end
 (`invalid-marketecture-arrows.yaml` @ 13:15, `suggestion: analyze`), `duplicate-id`
 (`invalid-marketecture-duplicate-id.yaml` @ 9:15, 10:9, 15:11), `ambiguous-entry`
 (`invalid-marketecture-placement.yaml` @ 9:9), `ref-missing` (@ 10:14, with its quick fix),
-`not-in-enum` for a size, region type, role, emphasis or sheet (`invalid-marketecture-tiles.yaml` @ 8:29,
+`not-in-enum` for a size, region type, role, emphasis, sheet, density, fill or outline (§8.12), an arrow
+`direction`, a `titlePlacement` or a `legend` map key (§8.4, §8.1.3, §8.13) (`invalid-marketecture-tiles.yaml` @ 8:29,
 `invalid-marketecture-region-keys.yaml` @ 15:15), `out-of-range` for a negative weight (@ 9:33) or a span outside 1–12,
 `missing-prop` for a tile with neither label nor ref (@ 11:9), `unknown-icon`,
 `bad-id`, `bad-ref`, `unknown-note-target` and `unknown-story-target`.
 `invalid-marketecture-arch-keys.yaml` pins `not-for-kind` on all six rejected keys. Since D2b1
 no marketecture fixture carries `kind-not-implemented`. `valid-marketecture-min.yaml`
 and `valid-marketecture-full.yaml` (every region type and tile size, catalog-ref tiles, a chevron
-row, a hub, slots, arrows of every form, notes and a story) carry no other issue.
+row, a hub, slots, arrows of every form, notes and a story) carry no other issue. The three deck
+fixtures (`valid-marketecture-deck-platform.yaml`, `-offline-ai.yaml`, `-hybrid.yaml`, DG-417)
+use fills, outlines, title cells, a legend map and two-way arrows, and carry no issue.
 
 ### 8.7 Schema and editor
 
 The `marketecture` branch of `schema/arch-diagram.v2.schema.json` lists the shared keys plus
-`regions`, `arrows` and `sheet`, and leaves out the six rejected keys (`additionalProperties:
+`regions`, `arrows`, `sheet`, `density` and `legend` (DG-417: `rootMarketectureLegend`, the shared modes plus a
+map whose keys are the fill names and outlines), and leaves out the six rejected keys (`additionalProperties:
 false`; no position rule, since there are no nodes). Its `$defs` are `mkRegion` (recursive through
 `mkChild`), `mkChild` (a string or one of the four entries), `mkTile`, `mkCaption`, `mkBadge`,
 `mkArrowItem`, `mkArrowObject`, `mkArrowShorthandValue` and the `rootMarketecture*` lists and
-`rootMarketectureSheet` enum,
+`rootMarketectureSheet` and `rootMarketectureDensity` enums (DG-416),
 generated by `marketectureSchemas()` in `src/spec/dialect/schema.ts`. `mkRegion` forbids
 `columns` unless `type` is `grid` and `connector` unless it is `row` (an `allOf` of
 `if`/`then`). The editor completes a marketecture file from the same function, so it offers
 `regions` and `arrows` there and nowhere else; inside `children` it offers the keys of all four
 entries. A `ref:` completes catalog entries usable in a marketecture (DG-93 D4a). The v0 and v1
-schema files are unchanged.
+schema files are unchanged by the marketecture kind; DG-416 adds `style.canvas` to the shared
+`style` key of the v1 and v2 schemas (the v0 schema file lists no root `style`).
 
 ### 8.8 What the compiler produces
 
@@ -850,6 +941,71 @@ interactive HTML viewer. The Slide lens scales the drawing to its sheet; natural
 metrics are not a promise of minimum on-screen font size at every zoom or viewport.
 An unknown value produces a positioned `not-in-enum` diagnostic and uses `feature` for the
 preview. The schema and editor help expose the same four values.
+
+### 8.12 `fill` and `outline` (DG-415)
+
+A region or tile may write `fill` and `outline`; an architecture node or zone takes the same two
+keys (dialect-v0.md, "Fills and outlines"). Neither has a default: a box without them draws
+exactly as before.
+
+`fill` paints the box's background with a role of the diagram's theme, never a colour:
+
+| Name                                     | Theme role painted | Label                                    |
+| ---------------------------------------- | ------------------ | ---------------------------------------- |
+| `hero`, `other`, `zone`, `pill`, `muted` | `diagram.<name>`   | `Hero`, `Other`, `Zone`, `Pill`, `Muted` |
+| `zone-<x>`                               | `diagram.zone-<x>` | `<X> zone` (`Vendor cloud zone`, …)      |
+| `accent`, `highlight`, `contrast`        | `brand.<name>`     | `Accent`, `Highlight`, `Contrast`        |
+| `paper`                                  | `brand.surface`    | `Paper`                                  |
+| `infra`                                  | `diagram.infra`    | `Infrastructure`                         |
+
+`zone-<x>` is any `zone-*` role the theme's `diagram` group defines (`zone-vendor-cloud`,
+`zone-sources`, `zone-customer-managed`, `zone-customer-vpc`, `zone-targets`). `diagram.infra`
+is a theme role of its own (default `brand.accent-2`), so a theme can move it like any other.
+
+- A filled box loses its own stroke unless `outline` is written. Its words, captions and line
+  marks take whichever of `brand.ink-inverse` and `brand.ink-strong` has the higher WCAG contrast
+  on the fill's resolved colour in the diagram's theme and scheme; when the theme moves the fill,
+  the ink follows. Pills keep their own colours.
+- `emphasis: hero` with a `fill`: the fill is the ground and the accent border stays the marker.
+  A region's `role: platform|foundation` muting gives way to a written fill.
+- `outline: solid` draws a 2 px line round the box, `dashed` a 2 px line of 8 px dashes and 6 px
+  gaps, in the theme's `diagram.muted` when the theme writes it, else the canvas's muted ink. A
+  dashed box without a fill has no background.
+- An unknown name is `not-in-enum` with the nearest name as `suggestion`; a literal colour
+  (`#…`, `rgb(…)`, `oklch(…)`, a CSS colour name) is `not-in-enum` with "Use a theme fill name
+  (…), not a colour.". A wrong `outline` is `not-in-enum`. The value is not used.
+- In a process, sequence, erd or tree file the two keys are `not-for-kind` on the element.
+
+Canvas, live view, published viewer, export and embeds draw the same thing (one renderer,
+`src/nodes/fill-paint.tsx`).
+
+### 8.13 `legend`: the key in the sheet (DG-417)
+
+The root `legend` of a marketecture file draws a key of its fills and outlines in the sheet,
+under the regions:
+
+| Value                                | Draws                                                                                                                                                                                                                                           |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none` (the default, or not written) | no key (today's look)                                                                                                                                                                                                                           |
+| `auto`                               | one entry per distinct `fill`, `outline` and title-cell fill the file draws, in first-use order (regions depth first, in document order), labelled with the role's label (§8.12: `Accent`, `Infrastructure`; `Solid outline`, `Dashed outline`) |
+| a map `{ <name>: <label> }`          | exactly those entries, in written order, with those labels; a key is a fill name (§8.12) or `solid`/`dashed`                                                                                                                                    |
+
+```yaml
+legend:
+  accent: Analytics
+  infra: Infrastructure
+  dashed: Customer-owned or optional
+```
+
+The key is one row: a 16 px swatch per entry (a square in the fill, or a solid or dashed square
+outline) followed by its label in 12 px text, in the canvas ink a dark canvas sets, else the region
+title colour. It takes part in layout: the regions keep a band of 36 px under them and the sheet is
+at least as wide as the row. An unknown map key is `not-in-enum` on `legend.<key>` with the nearest
+name as `suggestion`; a label that is not text is `wrong-type`. Either entry is left out. `auto`
+in a file without a fill or outline draws nothing. `none`, and the shared list form
+(`[owners, providers, edges]`), keep their meaning for the canvas legend panel; `none` hides it.
+Canvas, live view, published viewer, export and embeds draw the same key (the root region's
+renderer, `src/nodes/marketecture/region-node.tsx`).
 
 ## 9. The process kind (DG-94)
 

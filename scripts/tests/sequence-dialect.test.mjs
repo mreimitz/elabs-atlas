@@ -185,6 +185,7 @@ test("architecture keys are not-for-kind on the key; shared root keys stay valid
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts",

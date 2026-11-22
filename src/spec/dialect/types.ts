@@ -75,8 +75,8 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "stages", // DG-233
     "overview", // DG-234
   ],
-  // `items` is a marketecture root key (how its items are drawn); every other kind that has a
-  // vocabulary of its own rejects it.
+  // `items` and `density` (DG-416) are marketecture root keys (how its items are drawn); every
+  // other kind that has a vocabulary of its own rejects them.
   // DG-94: a process file draws lanes, phases, steps and next edges; `direction` keeps its
   // meaning (the flow axis, TB by default).
   process: [
@@ -86,6 +86,7 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts", // DG-122 C
@@ -101,6 +102,7 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts", // DG-122 C
@@ -116,6 +118,7 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts", // DG-122 C
@@ -130,6 +133,7 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts", // DG-122 C
@@ -146,6 +150,7 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
     "nodeStyle",
     "visual",
     "items",
+    "density", // DG-416
     "labelMode",
     "labelPlacement",
     "acts",
@@ -166,7 +171,8 @@ export const NOT_FOR_KIND: Readonly<Record<DiagramKind, readonly string[]>> = {
  */
 export const OWN_KEYS: Readonly<Record<DiagramKind, readonly string[]>> = {
   architecture: [],
-  marketecture: [],
+  // DG-417: `legend` also takes a map of fill names and outlines to labels.
+  marketecture: ["legend"],
   process: [],
   // DG-92: a sequence note names participants, sides and a message.
   sequence: ["notes"],
@@ -352,6 +358,7 @@ export const MARKETECTURE_KEYS = [
   "arrows",
   "items",
   "sheet",
+  "density", // DG-416
 ] as const;
 /**
  * How a marketecture draws its items and headings (root key `items`). `classic` is the original
@@ -415,8 +422,25 @@ export const MK_SHEETS = ["16:9", "4:3", "free"] as const;
 export type MkSheet = (typeof MK_SHEETS)[number];
 /** What a marketecture without `sheet` fills (owner decision 2026-10-10). */
 export const DEFAULT_MK_SHEET: MkSheet = "16:9";
+/**
+ * DG-416 (RS-36 A5): how large a marketecture's text is drawn (root key `density`). `standard` is
+ * the item style's own sizes; `presentation` draws slide-size bold labels in tiles that fill their
+ * cells, and the lane-grid family measures that text.
+ */
+export const MK_DENSITIES = ["standard", "presentation"] as const;
+export type MkDensity = (typeof MK_DENSITIES)[number];
+/** What a marketecture without `density` draws. */
+export const DEFAULT_MK_DENSITY: MkDensity = "standard";
 /** DG-121: the most cells one entry may span (a grid has at most 12 columns). */
 export const MK_SPAN_MAX = 12;
+/** DG-417 (RS-36 A6): where a region draws its title; `header` (the default) is today's band. */
+export const MK_TITLE_PLACEMENTS = ["header", "cell"] as const;
+export type MkTitlePlacement = (typeof MK_TITLE_PLACEMENTS)[number];
+/** DG-417 (RS-36 A6): the fill of a title cell without `titleFill`. */
+export const DEFAULT_MK_TITLE_FILL = "infra";
+/** DG-417 (RS-36 A4): one arrowhead (at `to`) or one at each end. */
+export const MK_ARROW_DIRECTIONS = ["forward", "both"] as const;
+export type MkArrowDirection = (typeof MK_ARROW_DIRECTIONS)[number];
 export const ARROW_ROUTES = ["auto", "straight", "elbow"] as const;
 export type ArrowRoute = (typeof ARROW_ROUTES)[number];
 /** The four things a region's `children` list holds (the lane-grid `item`). */
@@ -457,6 +481,17 @@ export interface MkRegionSpec extends MkItemBase {
   justify?: RegionJustify;
   columns?: number;
   connector?: RegionConnector;
+  /** DG-415: a theme fill name, only when written (fill-names.ts). */
+  fill?: string;
+  /** DG-415: only when written. */
+  outline?: "solid" | "dashed";
+  /**
+   * DG-417: only `cell`, and only when it applies (a horizontal region with a title): the title
+   * is drawn as the region's first cell, filled with `titleFill` (DEFAULT_MK_TITLE_FILL).
+   */
+  titlePlacement?: "cell";
+  /** DG-417: only with `titlePlacement: cell`, and only when written. */
+  titleFill?: string;
   children: MkChildSpec[];
 }
 
@@ -487,6 +522,10 @@ export interface MkTileSpec extends MkItemBase {
   catalogEntry?: string;
   badges?: readonly string[];
   members?: readonly MkMemberSpec[];
+  /** DG-415: a theme fill name, only when written (fill-names.ts). */
+  fill?: string;
+  /** DG-415: only when written. */
+  outline?: "solid" | "dashed";
 }
 
 export interface MkCaptionSpec extends MkItemBase {
@@ -513,6 +552,16 @@ export interface MkArrowSpec extends ProtocolFields {
   to: string;
   label?: string;
   route?: ArrowRoute;
+  /** DG-417: `both` from `a <-> b` or a written `direction: both`; absent means forward. */
+  direction?: "both";
+}
+
+/** DG-417 (RS-36 A7): one entry of the key drawn in the sheet. */
+export interface MkLegendEntry {
+  /** A fill name, or `solid` / `dashed`. */
+  key: string;
+  swatch: "fill" | "outline";
+  label: string;
 }
 
 export interface MarketectureSpec {
@@ -523,6 +572,14 @@ export interface MarketectureSpec {
   itemStyle?: MkItemStyle;
   /** DG-121: the authored `sheet:` value; absent means `DEFAULT_MK_SHEET` (16:9). */
   sheet?: MkSheet;
+  /**
+   * DG-417: the entries of the key drawn in the sheet (`legend: auto` or a map), only when there
+   * is at least one. Absent (no `legend`, `none`, a list of parts, or `auto` with no fill or
+   * outline in the file): no key in the sheet, today's look.
+   */
+  legend?: readonly MkLegendEntry[];
+  /** DG-416: the authored `density:` value; absent means `standard`. */
+  density?: MkDensity;
 }
 // end DG-93
 
@@ -1219,6 +1276,10 @@ export interface ArchZoneSpec extends LayoutIntent {
   flow?: ZoneFlow;
   /** DG-231: only when written. */
   emphasis?: Emphasis;
+  /** DG-415: a theme fill name, only when written (fill-names.ts). */
+  fill?: string;
+  /** DG-415: only when written. */
+  outline?: "solid" | "dashed";
   position?: Point;
   /** Owner decision 2026-10-10: a zone resized by hand keeps its size in the text. */
   size?: Size;
@@ -1282,6 +1343,10 @@ export interface ArchNodeSpec extends LayoutIntent {
   stage?: NodeStage;
   /** DG-231: only when written. */
   emphasis?: Emphasis;
+  /** DG-415: a theme fill name, only when written (fill-names.ts). */
+  fill?: string;
+  /** DG-415: only when written. */
+  outline?: "solid" | "dashed";
 }
 
 export interface ArchFlowSpec {

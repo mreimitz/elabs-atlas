@@ -60,6 +60,71 @@ const ALIGN_UTILITIES = [
 ];
 // Panel names that would collide with the generated `pr-` families or address fixed chrome.
 const RESERVED_PANEL = /^(?:fill|surface|fixed)(?:-|$)/;
+// DG-418 (RS-36 B1): names a design may not give an added token. `--pr-icon-*` and `--pr-r-*`
+// are custom properties the engine sets; a `dashed-…` token would make `pr-outline-dashed-<t>`
+// ambiguous.
+const RESERVED_TOKEN = /^(?:icon|r|dashed)(?:-|$)/;
+// The fixed role names of the template contract §2 (the schema's `$defs/role`).
+const ROLE_NAMES = new Set(schema.$defs.role.enum);
+// DG-418 (RS-36 B3): the arrow utilities every design issues. CSS only: a 2px line in the
+// element's background (the text colour), heads drawn with borders on pseudo-elements, the
+// element filling its box along its axis and never shorter than 32px there.
+const ARROW_LINE = "linear-gradient(currentColor, currentColor)";
+const ARROW_HEAD = 10;
+const ARROW_HALF = 6;
+const ARROW_MIN = 32;
+const arrowHead = (side, cross) =>
+  `content: ""; position: absolute; width: 0; height: 0; border-style: solid; border-color: transparent; ${cross};` +
+  ` border-${side}: ${ARROW_HEAD}px solid currentColor;`;
+const ARROWS = (() => {
+  const box = (horizontal) =>
+    `display: block; position: relative; box-sizing: border-box; flex: 1 1 ${ARROW_MIN}px; align-self: stretch; ` +
+    (horizontal
+      ? `min-width: ${ARROW_MIN}px; min-height: ${ARROW_HALF * 2}px;`
+      : `min-height: ${ARROW_MIN}px; min-width: ${ARROW_HALF * 2}px;`) +
+    ` background-image: ${ARROW_LINE}; background-repeat: no-repeat;`;
+  const line = (horizontal, heads, at) =>
+    ` background-size: ${horizontal ? `calc(100% - ${heads * (ARROW_HEAD - 1)}px) 2px` : `2px calc(100% - ${heads * (ARROW_HEAD - 1)}px)`}; background-position: ${at};`;
+  // A head at an end of the horizontal axis points along it: `border-left` draws a head pointing
+  // right, `border-right` one pointing left; the same for the vertical axis with top and bottom.
+  const across = (horizontal) =>
+    horizontal
+      ? `top: 50%; margin-top: -${ARROW_HALF}px; border-width: ${ARROW_HALF}px 0`
+      : `left: 50%; margin-left: -${ARROW_HALF}px; border-width: 0 ${ARROW_HALF}px`;
+  const head = (horizontal, end, pointing) =>
+    arrowHead(pointing, `${across(horizontal)}; ${end}: 0`);
+  return [
+    ["right", true, [["after", "right", "left"]], "left center"],
+    ["left", true, [["before", "left", "right"]], "right center"],
+    ["down", false, [["after", "bottom", "top"]], "center top"],
+    ["up", false, [["before", "top", "bottom"]], "center bottom"],
+    [
+      "both",
+      true,
+      [
+        ["before", "left", "right"],
+        ["after", "right", "left"],
+      ],
+      "center center",
+    ],
+    [
+      "both-v",
+      false,
+      [
+        ["before", "top", "bottom"],
+        ["after", "bottom", "top"],
+      ],
+      "center center",
+    ],
+  ].map(([direction, horizontal, heads, at]) => ({
+    name: `u-arrow-${direction}`,
+    body: box(horizontal) + line(horizontal, heads.length, at),
+    pseudo: heads.map(([element, end, pointing]) => [
+      `.u-arrow-${direction}::${element}`,
+      head(horizontal, end, pointing),
+    ]),
+  }));
+})();
 
 export const SCHEMA_KEYWORDS = Object.freeze([
   "$schema",
@@ -130,6 +195,55 @@ function referenceProblems(manifest) {
         `Zone ${name}: artwork ${zone.content.art} is not defined.`,
       );
   }
+  // DG-418 (RS-36 B1): every colour the vocabulary, the surfaces and the contrast pairs name is
+  // a token the design defines (a fixed role or one it adds).
+  const tokens = new Set(Object.keys(manifest.tokens));
+  const token = (path, name) => {
+    if (!tokens.has(name)) fail(path, `Token ${name} is not defined.`);
+  };
+  for (const name of tokens)
+    if (!ROLE_NAMES.has(name) && RESERVED_TOKEN.test(name))
+      fail(
+        pointer("/tokens", name),
+        `Token ${name} collides with a name the engine uses (icon-, r- and dashed- are reserved).`,
+      );
+  for (const [id, surface] of Object.entries(manifest.surfaces))
+    for (const key of [
+      "background",
+      "ink",
+      "title",
+      "subtitle",
+      "iconBase",
+      "iconAccent",
+      "keyPhrase",
+    ])
+      if (surface[key] !== undefined)
+        token(`${pointer("/surfaces", id)}/${key}`, surface[key]);
+  manifest.vocabulary.ink.forEach((name, index) =>
+    token(`/vocabulary/ink/${index}`, name),
+  );
+  for (const [fill, implied] of Object.entries(manifest.vocabulary.fills)) {
+    const at = pointer("/vocabulary/fills", fill);
+    if (!tokens.has(fill)) fail(at, `Token ${fill} is not defined.`);
+    else token(at, implied);
+  }
+  (manifest.vocabulary.outlines ?? []).forEach((name, index) =>
+    token(`/vocabulary/outlines/${index}`, name),
+  );
+  for (const list of ["allowed", "forbidden"])
+    manifest.contrast[list].forEach((pair, index) => {
+      for (const side of ["ink", "on"])
+        pair[side].forEach((name, at) =>
+          token(`/contrast/${list}/${index}/${side}/${at}`, name),
+        );
+      // A size or weight only qualifies an allowance; a forbidden pair is forbidden for all text.
+      for (const key of ["minPx", "weight"])
+        if (list === "forbidden" && pair[key] !== undefined)
+          fail(
+            `/contrast/${list}/${index}/${key}`,
+            `A forbidden pair takes no ${key}: only an allowed pair is qualified by size or weight.`,
+          );
+    });
   const surfaces = new Set(Object.keys(manifest.surfaces));
   const artwork = new Set(Object.keys(manifest.artwork));
   if (
@@ -247,9 +361,15 @@ function referenceProblems(manifest) {
         `Surface ${surface} is not defined.`,
       );
   });
+  const outlineClasses = new Set(
+    (manifest.vocabulary.outlines ?? []).flatMap((name) => [
+      `outline-${name}`,
+      `outline-dashed-${name}`,
+    ]),
+  );
   for (const [panel, spec] of Object.entries(manifest.vocabulary.panels)) {
     const at = pointer("/vocabulary/panels", panel);
-    if (RESERVED_PANEL.test(panel))
+    if (RESERVED_PANEL.test(panel) || outlineClasses.has(panel))
       fail(at, `Panel ${panel} collides with a generated class family.`);
     for (const key of ["padding", "gap"])
       if (!spacing.has(String(spec[key])))
@@ -442,12 +562,46 @@ function buildVocabulary(manifest) {
   add("u-bold", `font-weight: ${fonts.weights.bold};`);
   for (const [size, px] of Object.entries(icons.sizes))
     add(`ic-${size}`, `width: ${px}px; height: ${px}px;`);
-  const css = `@layer content {\n${rules.map(([name, body]) => `  .${name} { ${body} }`).join("\n")}\n}\n`;
+  // DG-418: the classes below come after every class issued before, so a design without
+  // outlines issues the same list as before with the arrows at its end.
+  const outline = {};
+  for (const name of vocabulary.outlines ?? [])
+    for (const style of ["solid", "dashed"]) {
+      const className =
+        style === "solid" ? `pr-outline-${name}` : `pr-outline-dashed-${name}`;
+      add(
+        className,
+        `box-sizing: border-box; border: 2px ${style} var(--pr-${name});`,
+      );
+      outline[className] = { token: name, style };
+    }
+  const pseudo = [];
+  for (const arrow of ARROWS) {
+    add(arrow.name, arrow.body);
+    pseudo.push(...arrow.pseudo);
+  }
+  // DG-419 (RS-36 B6): every rule here is one class in one layer, so the later rule wins. A fill
+  // and a surface set the ink they imply; an ink class written beside them (or below them) must
+  // win, so the ink rules are written last. `issued` keeps its order.
+  const isInk = ([name]) => Object.hasOwn(ink, name);
+  const ordered = [
+    ...rules.filter((rule) => !isInk(rule)),
+    ...rules.filter(isInk),
+  ];
+  const css = `@layer content {\n${[
+    ...ordered.map(([name, body]) => `  .${name} { ${body} }`),
+    ...pseudo.map(([selector, body]) => `  ${selector} { ${body} }`),
+  ].join("\n")}\n}\n`;
   return {
     pattern: CLASS_PATTERN,
     issued: rules.map(([name]) => name),
     ink,
     fill,
+    outline,
+    weight: {
+      regular: fonts.weights.regular,
+      bold: fonts.weights.bold,
+    },
     css,
   };
 }
@@ -455,8 +609,9 @@ function buildVocabulary(manifest) {
 /** The class vocabulary a manifest issues, or null for an invalid manifest. */
 export function templateVocabulary(manifest) {
   if (validateTemplate(manifest).length) return null;
-  const { pattern, issued, ink, fill, css } = buildVocabulary(manifest);
-  return { pattern, issued, ink, fill, css };
+  const { pattern, issued, ink, fill, outline, css } =
+    buildVocabulary(manifest);
+  return { pattern, issued, ink, fill, outline, css };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -530,6 +685,8 @@ export function contractFromManifest(manifest, { icons = {} } = {}) {
       issued: vocabulary.issued,
       ink: vocabulary.ink,
       fill: vocabulary.fill,
+      outline: vocabulary.outline,
+      weight: vocabulary.weight,
     },
     icons: {
       sets: Object.keys(manifest.icons.sets).map((id) => ({
@@ -721,20 +878,51 @@ export function requiredBump(previous, next) {
       "/contrast/minimum",
       `The contrast minimum was lowered to ${next.contrast.minimum}.`,
     );
-  const [allowedA, allowedB] = [
-    pairs(previous.contrast.allowed),
-    pairs(next.contrast.allowed),
-  ];
+  // DG-418 (RS-36 B5): an allowed pair may hold only from a text size and weight. Per pair, the
+  // conditions under which it holds; a condition no longer covered narrows, a new one widens.
+  const allowances = (manifest) => {
+    const bold = manifest.fonts?.weights?.bold ?? 700;
+    const map = new Map();
+    for (const p of manifest.contrast.allowed)
+      for (const ink of p.ink)
+        for (const on of p.on) {
+          const key = `${ink} on ${on}`;
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push({
+            px: p.minPx ?? 0,
+            weight: p.weight === "bold" ? bold : (p.weight ?? 0),
+          });
+        }
+    return map;
+  };
+  const covers = (list, c) =>
+    list.some((b) => b.px <= c.px && b.weight <= c.weight);
+  const [allowedA, allowedB] = [allowances(previous), allowances(next)];
   const [forbiddenA, forbiddenB] = [
     pairs(previous.contrast.forbidden),
     pairs(next.contrast.forbidden),
   ];
-  for (const pair of allowedA)
-    if (!allowedB.has(pair))
+  for (const [pair, conditions] of allowedA) {
+    const kept = allowedB.get(pair);
+    if (!kept)
       need("major", "/contrast/allowed", `${pair} is no longer allowed.`);
-  for (const pair of allowedB)
-    if (!allowedA.has(pair))
-      need("minor", "/contrast/allowed", `${pair} is now allowed.`);
+    else if (conditions.some((c) => !covers(kept, c)))
+      need(
+        "major",
+        "/contrast/allowed",
+        `${pair} is allowed for less text (a larger size or a heavier weight).`,
+      );
+  }
+  for (const [pair, conditions] of allowedB) {
+    const had = allowedA.get(pair);
+    if (!had) need("minor", "/contrast/allowed", `${pair} is now allowed.`);
+    else if (conditions.some((c) => !covers(had, c)))
+      need(
+        "minor",
+        "/contrast/allowed",
+        `${pair} is allowed for more text (a smaller size or a lighter weight).`,
+      );
+  }
   for (const pair of forbiddenB)
     if (!forbiddenA.has(pair))
       need("major", "/contrast/forbidden", `${pair} is now forbidden.`);

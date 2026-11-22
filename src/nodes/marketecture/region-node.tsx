@@ -3,8 +3,15 @@ import { cn } from "@elabs-ai/components-ui";
 import type { NodeProps } from "../../compat/flow";
 import {
   LANE_GRID_METRICS,
+  type LaneGridLegendEntry,
   type LaneGridRegionType,
 } from "../../layout/families/lane-grid-model";
+import {
+  LEGEND_ENTRY_GAP,
+  LEGEND_LABEL_GAP,
+  LEGEND_ROW,
+  LEGEND_SWATCH,
+} from "../../layout/families/lane-grid-legend";
 import { MK_ROOT_ID } from "../../spec/flow-spec/marketecture";
 import {
   ITEM_HEADER_INSET,
@@ -14,6 +21,99 @@ import { ArchMark } from "../arch-mark";
 import { MarketectureHandles } from "./marketecture-handles";
 import { local, type MkRegionNode } from "./marketecture-data";
 import { ReorderOverlay } from "./reorder-overlay";
+import type { CSSProperties } from "react";
+import {
+  frameStyle,
+  OUTLINE_STROKE,
+  OutlineFrame,
+  useBoxPaint,
+} from "../fill-paint";
+import { fillProperty } from "../../spec/dialect/fill-names";
+
+/**
+ * DG-417: the words of the sheet key. A dark canvas sets `--atlas-diagram-canvas-ink`; without it
+ * the key reads as a region title does.
+ */
+const LEGEND_INK = "var(--atlas-diagram-canvas-ink, var(--mk-region-title))";
+
+/**
+ * DG-417 (RS-36 A7) — the sheet key: one row at the bottom of the root's band (lane-grid-legend.ts),
+ * a swatch (the fill, or a solid or dashed outline) then its label per entry. A list with a name,
+ * so a screen reader reads the key; the swatches are decoration beside their words.
+ */
+export function MkLegend({
+  entries,
+}: {
+  entries: readonly LaneGridLegendEntry[];
+}) {
+  return (
+    <ul
+      data-slot="mk-legend"
+      aria-label="Key"
+      className="absolute inset-x-0 bottom-0 m-0 flex list-none items-center p-0 text-meta whitespace-nowrap"
+      style={{
+        height: LEGEND_ROW,
+        columnGap: LEGEND_ENTRY_GAP,
+        color: LEGEND_INK,
+      }}
+    >
+      {entries.map((entry) => {
+        const property =
+          entry.swatch === "fill" ? fillProperty(entry.key) : undefined;
+        return (
+          <li
+            key={`${entry.swatch}:${entry.key}`}
+            data-slot="mk-legend-entry"
+            data-key={entry.key}
+            className="flex items-center"
+            style={{ columnGap: LEGEND_LABEL_GAP }}
+          >
+            <span
+              aria-hidden="true"
+              data-slot="mk-legend-swatch"
+              data-swatch={entry.swatch}
+              className="relative inline-block shrink-0 rounded-sm"
+              style={{
+                width: LEGEND_SWATCH,
+                height: LEGEND_SWATCH,
+                // A hairline in the key's ink, so a fill close to the canvas still shows.
+                ...(property
+                  ? {
+                      background: `var(${property})`,
+                      boxShadow:
+                        "inset 0 0 0 1px color-mix(in oklab, currentColor 30%, transparent)",
+                    }
+                  : {}),
+              }}
+            >
+              {entry.swatch === "outline" ? (
+                <svg
+                  className="absolute inset-0 overflow-visible"
+                  width={LEGEND_SWATCH}
+                  height={LEGEND_SWATCH}
+                >
+                  <rect
+                    x={1}
+                    y={1}
+                    width={LEGEND_SWATCH - 2}
+                    height={LEGEND_SWATCH - 2}
+                    rx={2}
+                    fill="none"
+                    style={{ stroke: OUTLINE_STROKE }}
+                    strokeWidth={2}
+                    strokeDasharray={entry.key === "dashed" ? "4 3" : undefined}
+                  />
+                </svg>
+              ) : null}
+            </span>
+            <span data-slot="mk-legend-label">{entry.label}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+import { useDiagramCanvas } from "../../style/react-style";
 
 /**
  * One look per region type, from the paint variables (`marketecturePaint`). The shape is the
@@ -53,7 +153,9 @@ const TITLE_ALIGN: Record<LaneGridRegionType, string> = {
 /**
  * DG-121: a `platform` or `foundation` region is the slide's ground tier: its fill is the muted
  * region fill mixed towards the sheet, quieter than a layer band above it. Theme tokens only
- * (`--mk-region-muted`, `--mk-sheet`), so light, dark and a fixed profile all follow.
+ * (`--mk-region-muted`, `--mk-sheet`), so light, dark and a fixed profile all follow. DG-416: on
+ * a dark canvas every region frame fills with the zone (`--mk-region-muted` is the zone there),
+ * so the tier is not mixed.
  */
 const MUTED_ROLES = new Set(["platform", "foundation"]);
 const MUTED_FILL =
@@ -72,6 +174,8 @@ const FRAMELESS = new Set<LaneGridRegionType>(["row", "stack", "hub"]);
  * `regionAriaLabel`); the visible title is the same words, so it is `aria-hidden`.
  */
 export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
+  const paint = useBoxPaint(data.laneGrid.fill, data.laneGrid.outline); // DG-415
+  const canvas = useDiagramCanvas();
   const g = data.geometry;
   if (!g) return null;
   // The file's root draws nothing itself, but its children are the top-level regions: the
@@ -84,6 +188,9 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
         data-slot="mk-root"
         style={{ width: g.rect.width, height: g.rect.height }}
       >
+        {data.laneGrid.legend?.length ? (
+          <MkLegend entries={data.laneGrid.legend} />
+        ) : null}
         <ReorderOverlay id={id} geometry={g} />
       </div>
     );
@@ -93,8 +200,17 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
   const icon = data.laneGrid.icon;
   const frameless = FRAMELESS.has(type);
   const role = data.laneGrid.role;
-  const muted = role !== undefined && MUTED_ROLES.has(role);
-  const styled = itemMetricsOf(data.laneGrid.itemStyle);
+  const muted =
+    role !== undefined && MUTED_ROLES.has(role) && canvas !== "dark";
+  const styled = itemMetricsOf(data.laneGrid.itemStyle, data.laneGrid.density);
+  // DG-416 (RS-36 A5): presentation density says region titles bold, uppercase and tracked (the
+  // layout measured them so).
+  const titleCase = styled?.uppercaseTitles
+    ? {
+        className: "font-bold uppercase",
+        style: { letterSpacing: `${styled.titleTracking ?? 0}em` },
+      }
+    : { className: "font-semibold", style: {} };
   // A band's title in a column at its left (icon-led item styles): the header is narrower than the band.
   const side =
     styled && g.header && g.header.width < g.rect.width ? styled : undefined;
@@ -105,7 +221,21 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
       data-type={type}
       data-role={role}
       data-selected={selected || undefined}
-      style={{ width: g.rect.width, height: g.rect.height }}
+      data-fill={data.laneGrid.fill}
+      data-outline={data.laneGrid.outline}
+      style={{
+        width: g.rect.width,
+        height: g.rect.height,
+        // DG-415: a filled region's header words, header rule and chevrons take its fill's ink.
+        ...(paint.background &&
+          paint.ink &&
+          ({
+            "--mk-region-title": paint.ink,
+            "--mk-caption": paint.ink,
+            "--mk-chevron": paint.ink,
+            "--mk-region-border": `color-mix(in oklab, ${paint.ink} 35%, transparent)`,
+          } as CSSProperties)),
+      }}
     >
       <MarketectureHandles />
       <div
@@ -115,8 +245,17 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
           regionFrameVariants({ type }),
           selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
         )}
-        style={muted ? { background: MUTED_FILL } : undefined}
-      />
+        style={
+          muted || paint.background || paint.outline
+            ? {
+                ...(muted ? { background: MUTED_FILL } : {}),
+                ...frameStyle(paint),
+              }
+            : undefined
+        }
+      >
+        {paint.outline ? <OutlineFrame outline={paint.outline} /> : null}
+      </div>
       {g.header && side && (title || icon) ? (
         <div
           aria-hidden="true"
@@ -136,8 +275,12 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
           {title ? (
             <span
               data-slot="mk-region-title"
-              className="line-clamp-3 font-semibold text-(--mk-region-title)"
+              className={cn(
+                "line-clamp-3 text-(--mk-region-title)",
+                titleCase.className,
+              )}
               style={{
+                ...titleCase.style,
                 fontSize: side.sideTitleFont,
                 lineHeight: `${side.sideTitleLine}px`,
               }}
@@ -175,10 +318,12 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
             <span
               data-slot="mk-region-title"
               style={{
+                ...titleCase.style,
                 fontSize: styled?.titleFont ?? LANE_GRID_METRICS.HEADER_FONT,
               }}
               className={cn(
-                "truncate font-semibold",
+                "truncate",
+                titleCase.className,
                 frameless ? "text-(--mk-caption)" : "text-(--mk-region-title)",
               )}
             >
@@ -209,7 +354,11 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
           ))}
         </svg>
       ) : null}
-      <ReorderOverlay id={id} geometry={g} />
+      <ReorderOverlay
+        id={id}
+        geometry={g}
+        leading={data.laneGrid.cellTitle ? 1 : 0}
+      />
     </div>
   );
 }

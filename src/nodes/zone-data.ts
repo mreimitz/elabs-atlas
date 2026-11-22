@@ -30,6 +30,9 @@ export interface ZoneData extends Record<string, unknown>, LayoutIntent {
   inner?: true;
   /** DG-231: `emphasis: focal`, drawn in the accent (`index.css`). */
   focal?: boolean;
+  /** DG-415: the written theme fill name and outline (fill-paint.tsx draws them). */
+  fill?: string;
+  outline?: "solid" | "dashed";
   subtitle?: string;
   kind: ZoneKind;
   owner: ZoneOwner;

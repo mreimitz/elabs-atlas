@@ -64,7 +64,8 @@
       "zone-sources": "brand.muted",
       "zone-customer-managed": "brand.contrast",
       "zone-customer-vpc": "brand.highlight",
-      "zone-targets": "brand.highlight"
+      "zone-targets": "brand.highlight",
+      "infra": "brand.accent-2"
     },
     "illustration": {
       "paper": "brand.surface",

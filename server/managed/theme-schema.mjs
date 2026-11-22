@@ -54,7 +54,7 @@ const groupDescriptions = {
   slide: "Story slide roles, one to one with the story design's token names.",
   document: "Document roles: headings, table header, bullets and the band.",
   diagram:
-    "Diagram roles: ground, role fills, pills, typography and the five zone accents.",
+    "Diagram roles: ground, role fills, pills, typography, the five zone accents and the infrastructure fill.",
   illustration: "The illustration kit's seven roles.",
 };
 

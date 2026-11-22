@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { fillInk, FILL_INK_PROPERTY } from "./fill-ink";
 import { resolveThemeIsDark } from "@elabs-ai/components-tokens";
 import {
   contentThemeKey,
@@ -22,9 +23,36 @@ import {
 } from "./content-root.mjs";
 
 const ContentThemeContext = createContext<ContentThemeInput | null>(null);
+/** DG-415: the scheme the nearest scope paints in; outside a scope, the corporate fallback's light. */
+const ContentSchemeContext = createContext<"light" | "dark">("light");
 
 /** The theme of the nearest scope, or null: the corporate default. */
 export const useContentTheme = () => useContext(ContentThemeContext);
+
+/**
+ * DG-415 (RS-36 A1): the ink custom property (`var(--atlas-brand-brand-ink-…)`) that reads best
+ * on a box filled with `fill` (`--atlas-brand-<group>-<role>`), from the values the nearest scope
+ * paints. Outside a scope the pack's `theme/themes.css` paints the corporate theme's light values
+ * in both schemes, so those are measured. Undefined without a fill.
+ */
+export function useFillInk(fill: string | undefined): string | undefined {
+  const theme = useContentTheme();
+  const scheme = useContext(ContentSchemeContext);
+  if (!fill) return undefined;
+  const painted = theme ? scheme : "light";
+  // One measurement per theme, scheme and fill: a scene has many filled boxes.
+  const key = `${(theme && contentThemeKey(theme)) || "corporate"}|${painted}|${fill}`;
+  let ink = INK_CACHE.get(key);
+  if (ink === undefined) {
+    const properties = contentThemeRoot(painted, theme).style;
+    ink = fillInk(fill, properties, painted);
+    if (INK_CACHE.size > 256) INK_CACHE.clear();
+    INK_CACHE.set(key, ink);
+  }
+  return `var(${FILL_INK_PROPERTY[ink]})`;
+}
+
+const INK_CACHE = new Map<string, ReturnType<typeof fillInk>>();
 
 function subscribePage(onChange: () => void): () => void {
   if (typeof MutationObserver !== "function") return () => undefined;
@@ -53,17 +81,20 @@ export function ContentThemeScope({
 }) {
   const page = useSyncExternalStore(subscribePage, pageScheme, () => "light");
   if (!theme || !contentThemeKey(theme)) return children;
-  const root = contentThemeRoot(scheme ?? (page as "light" | "dark"), theme);
+  const painted = scheme ?? (page as "light" | "dark");
+  const root = contentThemeRoot(painted, theme);
   return (
     <ContentThemeContext.Provider value={theme}>
-      <div
-        data-slot="content-theme"
-        data-atlas-theme={root["data-atlas-theme"]}
-        className="contents"
-        style={root.style}
-      >
-        {children}
-      </div>
+      <ContentSchemeContext.Provider value={painted}>
+        <div
+          data-slot="content-theme"
+          data-atlas-theme={root["data-atlas-theme"]}
+          className="contents"
+          style={root.style}
+        >
+          {children}
+        </div>
+      </ContentSchemeContext.Provider>
     </ContentThemeContext.Provider>
   );
 }

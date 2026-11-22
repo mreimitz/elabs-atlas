@@ -54,6 +54,25 @@ export function DiagramStyleProvider({
   );
 }
 export const useDiagramStyle = () => useContext(StyleContext);
+/**
+ * DG-416 (RS-36 A2): the diagram's canvas (`"dark"`, or `undefined` for the default), for a node
+ * renderer whose drawing a token alone cannot switch. Every host that spreads `canvasVariables`
+ * provides it (the lens panes, the live canvas every viewer and embed draws through, the
+ * drill-down); outside one it is the default canvas.
+ */
+const CanvasContext = createContext<ResolvedStyle["canvas"]>(undefined);
+export function DiagramCanvasProvider({
+  canvas,
+  children,
+}: {
+  canvas: ResolvedStyle["canvas"];
+  children: ReactNode;
+}) {
+  return (
+    <CanvasContext.Provider value={canvas}>{children}</CanvasContext.Provider>
+  );
+}
+export const useDiagramCanvas = () => useContext(CanvasContext);
 const CONFIG_LABEL = "Workspace style configuration could not be applied";
 /** Mounted only in the local shell; pure shared pictures and offline viewers own their state. */
 export function StyleConfigBridge() {

@@ -43651,7 +43651,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.11.0"
+      "version": "3.12.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44228,6 +44228,44 @@
         "group": "admin",
         "operations": ["recoverOwnership"],
         "actions": ["mcp.connect", "recovery.reassign"]
+      },
+      {
+        "name": "theme_read",
+        "group": "admin",
+        "operations": ["getDocument", "getRevision"],
+        "actions": ["mcp.connect", "document.read", "history.read"],
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. Then the same services as getDocument and getRevision, as the key's person with exactly their own rights: a theme (another kind is the same not-found) with its head revision's text, its name, version, revision and publication ids. Writes nothing."
+      },
+      {
+        "name": "theme_write",
+        "group": "admin",
+        "operations": ["getDocument", "saveRevision", "createDesignDraft"],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "document.write",
+          "copy.create"
+        ],
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the theme checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published theme is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written."
+      },
+      {
+        "name": "story_template_read",
+        "group": "admin",
+        "operations": ["getDocument", "getRevision"],
+        "actions": ["mcp.connect", "document.read", "history.read"],
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. Then the same services as getDocument and getRevision, as the key's person with exactly their own rights: a story template (another kind is the same not-found) with its head revision's text, its name, version, revision and publication ids. Writes nothing."
+      },
+      {
+        "name": "story_template_write",
+        "group": "admin",
+        "operations": ["getDocument", "saveRevision", "createDesignDraft"],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "document.write",
+          "copy.create"
+        ],
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the story template checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published story template is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written."
       },
       {
         "name": "document_read",
@@ -45017,11 +45055,7 @@
         {
           "family": "design-area",
           "workItem": "DG-335",
-          "operations": [
-            "getDesignArea",
-            "createDesignDraft",
-            "getDesignImpact"
-          ]
+          "operations": ["getDesignArea", "getDesignImpact"]
         },
         {
           "family": "story-templates",

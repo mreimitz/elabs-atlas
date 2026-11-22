@@ -1,4 +1,5 @@
 import { selectionIssues } from "../../style/resolve-style";
+import type { StyleSelection } from "../../style/types";
 /** Plain YAML value → normalized ArchDiagram + structural issues. Sugar is expanded here. React-free. */
 import { validateProps, type SpecIssue } from "../../compat/definition";
 import {
@@ -41,6 +42,7 @@ import {
 } from "./aliases"; // DG-354
 import { isArchIssueCode, issue, type ArchIssue } from "./issues";
 import { nearestName } from "./nearest-name";
+import { FILL_KEYS, refineFillIssue } from "./fill-names"; // DG-415
 import { aliasPaths, indexPath, joinPath, type SourceMap } from "./source-map";
 import {
   AUTHORING_READ_VERSIONS,
@@ -175,6 +177,19 @@ function rootOverviewOf(
 function emphasisOf(rec: Rec, bad: Set<string>): { emphasis?: Emphasis } {
   const emphasis = pick<Emphasis>(rec, "emphasis", bad);
   return emphasis !== undefined ? { emphasis } : {};
+}
+
+/** DG-415: `{ fill, outline }` when written and valid, else nothing. */
+function fillOf(
+  rec: Rec,
+  bad: Set<string>,
+): { fill?: string; outline?: "solid" | "dashed" } {
+  const fill = pick<string>(rec, "fill", bad);
+  const outline = pick<"solid" | "dashed">(rec, "outline", bad);
+  return {
+    ...(fill !== undefined && { fill }),
+    ...(outline !== undefined && { outline }),
+  };
 }
 
 /** DG-243: every kind but architecture reports a flow's motion keys as `not-for-kind`. */
@@ -418,6 +433,17 @@ function writtenIssue<I extends { path: string; message: string }>(
   };
 }
 
+/** DG-416: the kinds that draw `style.canvas`. */
+const CANVAS_KINDS: readonly DiagramKind[] = ["architecture", "marketecture"];
+/** A style selection without its `canvas` entry; nothing left is no selection. */
+function withoutCanvas(
+  style: StyleSelection | undefined,
+): StyleSelection | undefined {
+  if (!style) return style;
+  const { canvas: _canvas, ...rest } = style;
+  return Object.keys(rest).length ? rest : undefined;
+}
+
 /**
  * `options.aliases`: the dialect alias tables to read with (aliases.ts); the active pack's by
  * default. A key the pack spells otherwise is checked as its canonical key and reported, read
@@ -513,9 +539,15 @@ export function normalizeArch(
       ),
       rec,
       path,
-    );
+    ).map((i) => fillIssue(i, read, path));
     issues.push(...found);
     return badKeys(found, path);
+  };
+  // DG-415: a wrong `fill`/`titleFill` names the nearest fill, or says a colour is not a fill.
+  const fillIssue = (i: ArchIssue, rec: unknown, path: string): ArchIssue => {
+    if (i.code !== "not-in-enum" || !isRecord(rec)) return i;
+    const key = [...FILL_KEYS].find((k) => i.path === joinPath(path, k));
+    return key === undefined ? i : refineFillIssue(i, rec[key]);
   };
   // DG-231: `emphasis: focal` is an architecture key; DG-236: so are `artifacts` and `replicas`.
   // The kinds without their own copy of them report them on their elements (a process step, a
@@ -532,7 +564,7 @@ export function normalizeArch(
     // (marketecture and illustration included) reports them on its elements.
     const keys = [
       ...(["process", "sequence", "erd", "tree"].includes(elementKind)
-        ? ["emphasis", "artifacts", "replicas"]
+        ? ["emphasis", "artifacts", "replicas", "fill", "outline"] // DG-415: fill, outline
         : []),
       ...((NOT_ARCHITECTURE_KINDS as readonly string[]).includes(elementKind)
         ? ["animation", "frequency"]
@@ -652,6 +684,21 @@ export function normalizeArch(
       );
     }
   }
+  // DG-416: `style.canvas` is drawn by architecture and marketecture only; another kind reports
+  // it (as a root key NOT_FOR_KIND lists) and does not read it.
+  const canvasForeign =
+    kind !== undefined &&
+    !CANVAS_KINDS.includes(kind) &&
+    isRecord(raw.style) &&
+    Object.hasOwn(raw.style, "canvas");
+  if (canvasForeign)
+    issues.push(
+      issue(
+        "not-for-kind",
+        "style.canvas",
+        `"style.canvas" does not apply to ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind} diagram; remove it.`,
+      ),
+    );
   // Lists are read item by item even when one item is bad, so one typo does not
   // turn every flow into unknown-endpoint. Bad items were reported by ROOT_DEF.
   // DG-96: a key a kind reads in its own shape (OWN_KEYS: a tree's `nodes`) is its normalizer's.
@@ -790,6 +837,7 @@ export function normalizeArch(
         ...(stages !== undefined && { stages }),
         ...stageOf(entry, bad), // DG-233: a top-level zone's root stage column
         ...emphasisOf(entry, bad), // DG-231
+        ...fillOf(entry, bad), // DG-415
         ...(flow !== undefined && { flow }),
         ...(badge !== undefined && { badge }),
         ...(crosscut !== undefined && { crosscut }),
@@ -844,6 +892,7 @@ export function normalizeArch(
         // end DG-26
         ...stageOf(entry, bad), // DG-120 C
         ...emphasisOf(entry, bad), // DG-231
+        ...fillOf(entry, bad), // DG-415
       });
     }
   };
@@ -1108,8 +1157,15 @@ export function normalizeArch(
             : "LR"),
       nodeStyle: pick(raw, "nodeStyle", rootBad) ?? "icon",
       theme: pick(raw, "theme", rootBad),
-      style: pick(raw, "style", rootBad),
-      legend: pick(raw, "legend", rootBad) ?? "auto",
+      style: canvasForeign
+        ? withoutCanvas(pick(raw, "style", rootBad))
+        : pick(raw, "style", rootBad),
+      // DG-417: a marketecture's map of fills to labels is its sheet key (`marketecture.legend`);
+      // the canvas legend reads it as auto, as an absent legend.
+      legend:
+        (isRecord(raw.legend) && kind === "marketecture"
+          ? undefined
+          : pick(raw, "legend", rootBad)) ?? "auto",
       layout: pick(raw, "layout", rootBad) ?? "auto",
       ...labelModeOf(raw, rootBad), // DG-119 B
       ...labelPlacementOf(raw, rootBad), // DG-119 D

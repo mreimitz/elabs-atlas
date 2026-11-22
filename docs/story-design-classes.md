@@ -1,0 +1,110 @@
+# Story design classes
+
+A Story design (`story-template`, schema `schema/story-template.v1.json`) issues the only classes a
+slide's free HTML may use. `story_contract` lists them (`sections: ["classes"]`) and
+`story_validate` refuses any other class, an inline style, a literal colour and inline SVG. This
+page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
+with DG-419, and the type scale on a wrapper and Markdown tables fixed with DG-421. Every design
+written before keeps its classes, its stylesheet and its diagnostics.
+
+## Colour tokens
+
+`tokens` holds the fourteen colour roles every design defines (`surface`, `surface-alt`,
+`surface-dark`, `surface-dark-deep`, `ink`, `ink-strong`, `ink-inverse`, `accent`, `accent-2`,
+`highlight`, `contrast`, `muted`, `link`, `link-visited`) and up to 24 more the design adds. An
+added name matches `^[a-z][a-z0-9-]*$`; its value is a hex colour like the roles. Names starting
+`icon-`, `r-` or `dashed-` are reserved for the engine's own variables and are refused.
+
+Every token becomes the custom property `--pr-<name>`. A token may be named wherever the
+vocabulary names a colour: `vocabulary.ink`, the keys and implied inks of `vocabulary.fills`,
+`vocabulary.outlines`, the surface colours, and both sides of a contrast pair. A name the design
+does not define is an error at its path (`Token <name> is not defined.`). The stage surround and
+the title key phrase keep the fourteen roles.
+
+## Outlines
+
+`vocabulary.outlines` lists tokens. Each issues two classes on a transparent background:
+`pr-outline-<token>` (a 2px solid border) and `pr-outline-dashed-<token>` (a 2px dashed border).
+`story_contract` reports them under `classes.outline` with the token and the line style. A panel
+name that would issue the same class is refused.
+
+## Arrows
+
+Every design issues six connector classes: `u-arrow-right`, `u-arrow-left`, `u-arrow-down`,
+`u-arrow-up`, `u-arrow-both` (both horizontal ends) and `u-arrow-both-v` (both vertical ends). An
+arrow is CSS only: a 2px line with triangle heads, drawn in `currentColor`, so an ink class colours
+it; the ink is held to the design's contrast pairs like text. It fills its box along its axis (it grows in a flex row or column and stretches across it) and
+is at least 32px long. Put it between two blocks:
+
+```html
+<div class="u-row u-gap-2">
+  <div class="pr-card">Source</div>
+  <span class="u-arrow-right u-ink-ink-strong"></span>
+  <div class="pr-card">Target</div>
+</div>
+```
+
+The arrows sit at the end of the issued list, so the classes issued before keep their order.
+
+## Icons in free HTML
+
+A slide's free HTML may place an icon from the design's icon sets:
+
+```html
+<span data-icon="<set>/<name>" class="ic-md" aria-label="Savings"></span>
+```
+
+Only `class`, `data-icon` and `aria-label` are kept on the span. The size class is one of the
+design's `ic-<size>` classes; without one the span gets `ic-md` (or the design's first size). With
+`aria-label` the icon is drawn as an image with that name; without it the icon is hidden from
+assistive technology. An `aria-label` on a span without an icon is removed (L-101). A set the
+design does not have is an error (L-105) that lists its sets; a name not in the set is an
+error that names the closest icon.
+
+## Contrast for larger or heavier text
+
+An entry of `contrast.allowed` may carry `minPx` (1 to 400) and `weight` (`bold`, the design's
+bold weight, or a number from 100 to 900). Such an entry allows its pairs only for text at least
+that large and at least that heavy; a pair that meets its condition is allowed even when it is
+also forbidden. `forbidden` entries take neither key.
+
+The validator reads the text's size from its own `t-<size>` class or, without one, from the
+nearest enclosing element that has one (text with neither does not meet a `minPx`) and its weight from `u-bold` or a bold element (`strong`, `th`, `h3`, `h4`). Where a
+qualified pair fails, the message names what the design requires and what the text has, for
+example `The design allows it only for text 22px or larger and bold (here: 24px, weight 400).`
+
+Releasing a design that narrows an allowance (a larger size or a heavier weight, or a removed
+pair) is a major version; widening it is a minor version.
+
+## Ink on a fill
+
+A fill and a surface imply an ink. An ink class written on the same element, or on an element
+inside it, wins over the implied ink in either class order. The stylesheet emits the ink rules
+after the fill and surface rules, and the validator checks the written ink against the fill.
+
+## Type scale on a wrapper
+
+A `t-<size>` class sets the size of everything inside its element: a child without its own
+`t-<size>` class inherits it, on the slide and in the validator alike. A grid or row wrapper can
+therefore size all its cells at once:
+
+```html
+<div class="u-grid-4 t-small">
+  <div>Discover</div>
+  <div>Design</div>
+</div>
+```
+
+Blank lines inside the wrapper are allowed. Free HTML is read in blank-line-separated chunks, and
+a chunk that leaves an element open is joined with the HTML chunks after it until the element
+closes, so the cells stay inside the wrapper and keep its size and grid. A Markdown paragraph or a
+directive between them ends the join: Markdown is never read as part of the HTML around it.
+
+## Markdown tables
+
+A GitHub-style table in a slide's text renders as a table: a header row, a delimiter row
+(`| --- | :---: | ---: |`, which also sets each column's alignment) and body rows up to the
+first blank line or line without a pipe. Cells take inline Markdown and the design's inline
+HTML; `\|` writes a pipe in a cell. The table spans its region and is ruled in the design's
+roles: header text in the surface's title colour above an `accent` rule, rows divided by `muted`
+hairlines. An HTML `<table>` written in free HTML keeps only its own classes.

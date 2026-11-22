@@ -16,7 +16,9 @@ import {
   REGION_DEF,
   TILE_DEF,
 } from "./definitions";
+import { FILL_LABEL, FILL_NAMES, OUTLINE_LABEL, OUTLINES } from "./fill-names";
 import { MK_ARROW_RE } from "./ids";
+import { nearestName } from "./nearest-name";
 import { issue, type ArchIssue } from "./issues";
 import {
   checkEdge,
@@ -36,7 +38,9 @@ import {
 } from "./kind-shared";
 import { indexPath, joinPath } from "./source-map";
 import {
+  DEFAULT_MK_TITLE_FILL,
   DEFAULT_TILE_SIZE,
+  MK_DENSITIES,
   MK_SHEETS,
   REGION_TYPE_KEYS,
   type ArrowRoute,
@@ -48,10 +52,12 @@ import {
   type MkCaptionSpec,
   type MkChildSpec,
   type MkItem,
+  type MkLegendEntry,
   type MkMemberSpec,
   type MkPadding,
   type MkRegionRole,
   type MkRegionSpec,
+  type MkDensity,
   type MkSheet,
   type MkTileEmphasis,
   type MkTileSpec,
@@ -78,6 +84,8 @@ const OWN_KEYS: Readonly<Record<MkItem, readonly string[]>> = {
     "justify",
     "columns",
     "connector",
+    "titlePlacement", // DG-417
+    "titleFill", // DG-417
     "children",
   ],
   tile: ["label", "caption", "size", "badges", "members"],
@@ -105,8 +113,9 @@ export function classifyChild(
 }
 
 // DG-94 P1 refine: the label form is shown unquoted; `- "a -> b: label"` is one YAML string.
+// DG-417: `a <-> b` draws a head at each end.
 const ARROW_SUGAR_HINT =
-  'write "a -> b" between region or tile ids, with an optional label after a colon (a -> b: label, unquoted); ids use letters, digits, "_" and "-"';
+  'write "a -> b" (or "a <-> b" for a head at each end) between region or tile ids, with an optional label after a colon (a -> b: label, unquoted); ids use letters, digits, "_" and "-"';
 
 /** What a derived id starts from, before de-duplication (an untitled region: its type). */
 function idBase(child: MkChildSpec): string {
@@ -196,6 +205,101 @@ export function regionOwnedKeyIssues(
           `Only a ${owner} ${REGION_KEY_DOES[key] ?? `has "${key}"`}; this region is a ${type}. Write type: ${owner} or remove "${key}".`,
         ),
       );
+  return out;
+}
+
+/** DG-415: a tile's or region's `{ fill, outline }` when written and valid, else nothing. */
+function paintOf(
+  entry: Rec,
+  found: Set<string>,
+): { fill?: string; outline?: "solid" | "dashed" } {
+  const fill = pick<string>(entry, "fill", found);
+  const outline = pick<"solid" | "dashed">(entry, "outline", found);
+  return {
+    ...(fill !== undefined && { fill }),
+    ...(outline !== undefined && { outline }),
+  };
+}
+
+/** DG-417 (RS-36 A6): region types and roles that run left to right and so can have a title cell. */
+const TITLE_CELL_TYPES: ReadonlySet<string> = new Set(["row", "band"]);
+const LAYER_LIKE_ROLES: ReadonlySet<string> = new Set([
+  "layer",
+  "platform",
+  "foundation",
+]);
+/** Types whose children are not one flex row a cell can start: a grid's tracks, a hub's centre. */
+const NO_TITLE_CELL_TYPES: ReadonlySet<string> = new Set(["grid", "hub"]);
+
+/**
+ * DG-417 (RS-36 A7): the sheet key's entries from `legend` (`auto`: every fill, then outline,
+ * in first-use order over `regions`, read depth first in document order; a map: its entries
+ * in written order). Undefined when nothing is to be drawn.
+ */
+function legendEntries(
+  legend: unknown,
+  regions: readonly MkRegionSpec[],
+  issues: ArchIssue[],
+): readonly MkLegendEntry[] | undefined {
+  const entryOf = (key: string, label?: string): MkLegendEntry =>
+    (OUTLINES as readonly string[]).includes(key)
+      ? {
+          key,
+          swatch: "outline",
+          label: label ?? OUTLINE_LABEL[key as "solid" | "dashed"],
+        }
+      : { key, swatch: "fill", label: label ?? FILL_LABEL[key] ?? key };
+  const out: MkLegendEntry[] = [];
+  if (legend === "auto") {
+    const seen = new Set<string>();
+    const note = (key: string | undefined) => {
+      if (key === undefined || seen.has(key)) return;
+      seen.add(key);
+      out.push(entryOf(key));
+    };
+    const visit = (child: MkChildSpec) => {
+      if (child.item === "region") {
+        note(child.fill);
+        note(child.outline);
+        if (child.titlePlacement === "cell")
+          note(child.titleFill ?? DEFAULT_MK_TITLE_FILL);
+        child.children.forEach(visit);
+      } else if (child.item === "tile") {
+        note(child.fill);
+        note(child.outline);
+      }
+    };
+    regions.forEach(visit);
+  } else if (isRecord(legend)) {
+    const known = [...FILL_NAMES, ...OUTLINES];
+    for (const [key, label] of Object.entries(legend)) {
+      const at = joinPath("legend", key);
+      if (!known.includes(key)) {
+        const near = nearestName(key, known);
+        issues.push({
+          ...issue(
+            "not-in-enum",
+            at,
+            `"${key}" is not a fill name or outline; use one of ${known.join(", ")}.${near ? ` Did you mean "${near}"?` : ""}`,
+          ),
+          ...(near && { suggestion: near }),
+        });
+        continue;
+      }
+      if (typeof label !== "string" || label.trim() === "") {
+        issues.push(
+          issue(
+            "wrong-type",
+            at,
+            `The label of "${key}" must be text, the words the key shows beside its swatch.`,
+          ),
+        );
+        continue;
+      }
+      out.push(entryOf(key, label));
+    }
+  }
+  if (out.length === 0) return undefined;
   return out;
 }
 
@@ -298,6 +402,7 @@ export function normalizeMarketecture(
     const icon = pick<string>(entry, "icon", found);
     const art = pick<string>(entry, "art", found);
     const badges = pick<readonly string[]>(entry, "badges", found);
+    const paint = paintOf(entry, found); // DG-415
     return {
       item: "tile",
       form: "object",
@@ -327,6 +432,7 @@ export function normalizeMarketecture(
               },
         ),
       }),
+      ...paint,
     };
   };
 
@@ -357,6 +463,44 @@ export function normalizeMarketecture(
     const title = pick<string>(entry, "title", found);
     const icon = pick<string>(entry, "icon", found);
     const role = pick<MkRegionRole>(entry, "role", found);
+    // DG-417 (RS-36 A6): a title cell needs a horizontal region and a title; else the key is an
+    // error and is not used, and titleFill without it a warning.
+    const placement = pick<"header" | "cell">(entry, "titlePlacement", found);
+    const titleFill = pick<string>(entry, "titleFill", found);
+    let titleCell = false;
+    if (placement === "cell") {
+      const horizontal =
+        !NO_TITLE_CELL_TYPES.has(type) &&
+        direction !== "column" &&
+        (TITLE_CELL_TYPES.has(type) ||
+          (role !== undefined && LAYER_LIKE_ROLES.has(role)));
+      if (!horizontal)
+        issues.push(
+          issue(
+            "bad-region",
+            joinPath(path, "titlePlacement"),
+            `A title cell starts a horizontal region (a row or band, or a layer, platform or foundation); this region is a ${type}${direction === "column" ? " running as a column" : ""}. Remove "titlePlacement: cell" or make the region horizontal.`,
+          ),
+        );
+      else if (!title?.trim())
+        issues.push(
+          issue(
+            "bad-region",
+            joinPath(path, "titlePlacement"),
+            'A title cell shows the region\'s title; this region has none. Write a "title" or remove "titlePlacement: cell".',
+          ),
+        );
+      else titleCell = true;
+    }
+    if (titleFill !== undefined && placement !== "cell")
+      issues.push({
+        ...issue(
+          "bad-region",
+          joinPath(path, "titleFill"),
+          'titleFill paints a title cell; this region draws its title in the header. Write "titlePlacement: cell" or remove "titleFill".',
+        ),
+        severity: "warning",
+      });
     const childrenPath = joinPath(path, "children");
     // Read item by item even when one is bad (REGION_DEF reported it), as the root lists are.
     const children: readonly unknown[] = Array.isArray(entry.children)
@@ -412,6 +556,11 @@ export function normalizeMarketecture(
         direction !== "column" && {
           connector,
         }),
+      ...paintOf(entry, found), // DG-415
+      ...(titleCell && {
+        titlePlacement: "cell" as const,
+        ...(titleFill !== undefined && { titleFill }),
+      }),
       children: read,
     };
   };
@@ -478,7 +627,7 @@ export function normalizeMarketecture(
 
   // Arrows: `- a -> b`, `- a -> b: label | { …keys }`, or `- { from, to, … }`.
   const arrows: MkArrowSpec[] = [];
-  for (const { path, form, rec } of readSugarList(
+  for (const { path, form, rec, arrow } of readSugarList(
     list("arrows"),
     "arrows",
     ctx,
@@ -490,9 +639,18 @@ export function normalizeMarketecture(
         `Arrow "${text}" is not an arrow; ${ARROW_SUGAR_HINT}.`,
       noun: "arrow",
       labelOf: "arrow",
+      // DG-417: `a <-> b` already says both; a direction in its value would contradict or repeat it.
+      checkValue: (value, written) =>
+        written === "<->" && "direction" in value
+          ? `The shorthand "<->" already draws a head at each end; remove "direction" from its value.`
+          : undefined,
     },
   )) {
     const found = checkEdge(ctx, ARROW_DEF, rec, path);
+    const direction =
+      arrow === "<->"
+        ? "both"
+        : pick<"forward" | "both">(rec, "direction", found);
     const from = pick<string>(rec, "from", found);
     const to = pick<string>(rec, "to", found);
     if (from === undefined || to === undefined) continue;
@@ -516,6 +674,7 @@ export function normalizeMarketecture(
       ...(pick<ArrowRoute>(rec, "route", found) !== undefined && {
         route: pick<ArrowRoute>(rec, "route", found),
       }),
+      ...(direction === "both" && { direction: "both" as const }),
     });
   }
   // Entry ids are derived once the authored arrow ids are known (one id space).
@@ -539,11 +698,22 @@ export function normalizeMarketecture(
     (MK_SHEETS as readonly string[]).includes(sheetValue)
       ? (sheetValue as MkSheet)
       : undefined;
+  // DG-417 `legend:` — the sheet key (a string mode or a list the root check reported is not read).
+  const legend = legendEntries(raw.legend, regions, issues);
+  // DG-416 `density:` — likewise; absent (or reported) means `standard`.
+  const densityValue = raw.density;
+  const density =
+    typeof densityValue === "string" &&
+    (MK_DENSITIES as readonly string[]).includes(densityValue)
+      ? (densityValue as MkDensity)
+      : undefined;
   return {
     regions,
     arrows,
     ...(itemStyle && { itemStyle }),
     ...(sheet && { sheet }),
+    ...(legend && { legend }),
+    ...(density && { density }),
   };
 }
 

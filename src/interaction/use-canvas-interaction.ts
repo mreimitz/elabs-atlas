@@ -15,6 +15,7 @@ import { detailKind } from "./node-details";
 import { interactionActions, useInteraction } from "./interaction-store";
 import { bandsLit, isProcessBand } from "../story/process-story"; // DG-94
 import { isErdSchema } from "../state/erd-graph"; // DG-95
+import { isMkElementTile } from "../nodes/marketecture/marketecture-data"; // DG-417
 
 /** The attribute a dimmed node (wrapper div) or flow (path, label) carries. */
 export const DIMMED = "data-dimmed";
@@ -124,6 +125,15 @@ function withDimmed(node: Node, dimmed: boolean): Node {
 }
 
 /**
+ * DG-417: the id whose light a node takes. A marketecture title cell is its region's title, so it
+ * is lit and dimmed with its region, as the header it replaces is.
+ */
+const litAs = (node: Node): string =>
+  node.type === "mk/tile" && !isMkElementTile(node) && node.parentId
+    ? node.parentId
+    : node.id;
+
+/**
  * The walk-through's dimming as one updater: every node but the lit ones carries `data-dimmed`;
  * zones never do (they frame the lit nodes), nor do process bands unless the step lights a band
  * (DG-94), nor an ERD schema frame (DG-95). `lit` null: nothing is dimmed. Returns `live` itself
@@ -143,7 +153,7 @@ export function storyDimmedNodes(
         !isZoneNode(node) &&
         !(isProcessBand(node) && !bandLit) &&
         !isErdSchema(node) && // DG-95: a schema frame is a backdrop, as a zone
-        !lit.has(node.id),
+        !lit.has(litAs(node)),
     ),
   );
   return next.some((node, index) => node !== live[index])

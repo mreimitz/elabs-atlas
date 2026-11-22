@@ -64,6 +64,7 @@ import { productTools } from "./product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
+import { designTools } from "./design-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { naturalCompare, naturalPathCompare } from "../natural-order.mjs";
@@ -134,6 +135,12 @@ export const TOOL_COSTS = Object.freeze({
   publication_read: 2,
   // DG-205: one authorization and a few aggregate reads.
   asset_stats: 2,
+  // DG-420: a document and its head revision.
+  theme_read: 2,
+  story_template_read: 2,
+  // DG-420: the gate, two reads, a dry-run save, the draft and the save.
+  theme_write: 4,
+  story_template_write: 4,
   // DG-379: one authorization, two view reads and two revisions compared.
   document_changed_since_visit: 2,
   // DG-260: a project list reads up to 200 candidate projects; get resolves
@@ -3363,6 +3370,18 @@ export function createManagedTools({
           });
           return { recovery: value, etag: tag };
         },
+      }),
+    );
+    // DG-420: read and change a theme or story template, administrators only.
+    tools.push(
+      ...designTools({
+        tool,
+        admin,
+        reads,
+        writes,
+        copies,
+        proposals,
+        writeBodyBytes: MCP_BODY_BYTES,
       }),
     );
   }

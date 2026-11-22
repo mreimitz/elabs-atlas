@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=../../../../schema/arch-diagram.v2.schema.json
+# DG-417: RS-36 fixture F1 (deck fidelity) (DG-415 to DG-417, with the DG-416 keys style.canvas and density).
+# Validates with no issue.
+diagram: "2"
+kind: marketecture
+title: Platform block diagram
+description: Five tiers and shared services, with replaceable blocks
+style: { canvas: dark }
+density: presentation
+legend:
+  accent: Analytics
+  highlight: Integration
+  contrast: AI and MCP
+  paper: Data and open formats
+  infra: Infrastructure
+  dashed: Customer-owned or optional
+regions:
+  - id: platform
+    type: row
+    gap: 16
+    children:
+      - id: tiers
+        type: stack
+        weight: 4
+        gap: 8
+        children:
+          - id: consumers
+            type: row
+            role: layer
+            title: Consumers and channels
+            titlePlacement: cell
+            children:
+              - { label: Analytics hub in the browser, fill: accent }
+              - { label: Embedded apps and APIs, fill: accent }
+              - { label: Mobile alerts (new), fill: infra }
+              - { label: AI agents through MCP, fill: contrast }
+          - id: insight
+            type: row
+            role: layer
+            title: Insight and AI
+            titlePlacement: cell
+            children:
+              - { label: Analytics apps, fill: accent }
+              - { label: Reporting and printing, fill: accent }
+              - { label: Answers with local LLM, fill: contrast }
+              - { label: MCP servers, fill: contrast }
+          - id: integration
+            type: row
+            role: layer
+            title: Integration and automation
+            titlePlacement: cell
+            children:
+              - { label: Data pipelines, fill: highlight }
+              - { label: Replicate change data capture, fill: highlight }
+              - { label: Scheduler and webhooks, fill: accent }
+              - { label: Workflow automation, outline: dashed }
+          - id: data
+            type: row
+            role: layer
+            title: Data platform
+            titlePlacement: cell
+            children:
+              - { label: Iceberg and Parquet lakehouse, fill: paper }
+              - { label: Columnar stores, fill: paper }
+              - { label: Data catalog, fill: highlight }
+              - { label: Relational databases, outline: dashed }
+          - id: sources
+            type: row
+            role: layer
+            title: Sources
+            titlePlacement: cell
+            children:
+              - { label: ERP and CRM, outline: dashed }
+              - { label: Operational databases, outline: dashed }
+              - { label: Files and APIs, outline: dashed }
+              - { label: Streams and IoT, outline: dashed }
+      - id: shared
+        type: column
+        weight: 1
+        title: Shared services
+        children:
+          - { label: Identity, caption: OIDC with your provider, size: card, fill: infra }
+          - { label: Observability, caption: OpenTelemetry streams, size: card, fill: infra }
+          - { label: Backup and GitOps, caption: Scheduled exports to Git, size: card, fill: infra }
+          - { label: Security, caption: "TLS, encryption, secrets", size: card, fill: infra }
+          - { label: Containers, caption: Docker and Kubernetes, size: card, fill: infra }

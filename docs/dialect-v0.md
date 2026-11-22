@@ -71,8 +71,17 @@ The modeline path is relative to the YAML file (the fixtures use
 | `flows`          | list of flows (§5)               | three written forms                                                                             | empty                    | `flows: [a -> b]`                                |
 | `styles`         | map: class name → style (§6)     | any class name                                                                                  | empty                    | `styles: { pii: { tone: warning } }`             |
 | `notes`          | list of notes (§7)               | `{ at, text }`                                                                                  | empty                    | `notes: [{ at: gateway, text: Hi }]`             |
+| `style`          | map                              | `technical`, `visual` (a style profile id per lens) and `canvas` (`default`, `dark`)            | none                     | `style: { canvas: dark }`                        |
 
 Any other top-level key is an `unknown-prop` warning.
+
+`style.canvas` (DG-416) chooses the diagram's ground. `default` (or no key) draws on the theme's
+canvas, exactly as before. `dark` draws the canvas background in the content theme's `diagram`
+ground role, zones (every fill) and node cards in its `zone` role with `muted` frames, and titles,
+labels and flows in its `typography` role. It holds in both lenses, the live view, the published
+viewer, PNG and SVG export and document and story embeds, whatever the application's light or
+dark mode. Another value is `not-in-enum` with `invalid-style` ("Use default or dark for the
+canvas."). The workspace `styles:` configuration has no `canvas`: it is a diagram's own choice.
 
 ## 3. Zones
 
@@ -101,6 +110,8 @@ typed on three independent axes (plan D3): topology `kind` × `owner` × `provid
 | `crosscut`    | enum                       | `before`, `after` — where a `layoutRole: crosscut` zone's bar sits beside its parent's content (§3.4)        | `after`                           | `crosscut: before`                  |
 | `children`    | list                       | zones and nodes                                                                                              | empty                             | see below                           |
 | `emphasis`    | enum                       | `focal` — the zone is what the picture is about (§5.3)                                                       | none                              | `emphasis: focal`                   |
+| `fill`        | enum                       | a theme fill name — paints the zone body (§5.5)                                                              | none (the owner's ground)         | `fill: zone-vendor-cloud`           |
+| `outline`     | enum                       | `solid`, `dashed` — a 2 px line round the zone (§5.5)                                                        | none                              | `outline: dashed`                   |
 
 **Owner.** A nested zone without `owner:` inherits its enclosing zone's owner (resolved when
 the diagram is compiled, DG-10; the AST leaves it absent). A **top-level** zone — one with no
@@ -342,6 +353,8 @@ the key is `not-for-kind`. `layout_report` and `diagram_render` take `detail` (`
 | `position`    | `{ x, y }`        | numbers; only under `layout: manual` (§9)                          | none                      | `position: { x: 40, y: 60 }`                 |
 | `stage`       | integer or string | a column from 1, or a name from the compare zone's `stages` (§3.1) | its step's place          | `stage: answer`                              |
 | `emphasis`    | enum              | `focal` — the node is what the picture is about (§5.3)             | none                      | `emphasis: focal`                            |
+| `fill`        | enum              | a theme fill name — paints the node's card (§5.5)                  | none                      | `fill: accent`                               |
+| `outline`     | enum              | `solid`, `dashed` — a 2 px line round the card (§5.5)              | none                      | `outline: solid`                             |
 
 `artifacts` and `replicas` state what runs on a node. Each artifact is drawn as a chip inside the
 node, name on the left and the version in mono on the right, stacked 8 px apart; the node grows
@@ -498,6 +511,30 @@ beams each way). A beam crosses every flow in the same time, however long the ro
   motion.
 - `animation` and `frequency` belong to architecture flows; on another kind's elements they are a
   `not-for-kind` diagnostic.
+
+### 5.5 Fills and outlines
+
+`fill` and `outline` (DG-415; dialect v1 and v2, architecture zones and nodes, and marketecture
+regions and tiles, dialect-v2 §8.12) paint a box with the diagram's theme, never a colour.
+Neither has a default, so a box without them draws as before.
+
+- `fill` is a theme fill name: `hero`, `other`, `zone`, `pill`, `muted` (the `diagram.*` roles),
+  any `zone-*` role the theme defines (`zone-vendor-cloud`, `zone-sources`,
+  `zone-customer-managed`, `zone-customer-vpc`, `zone-targets`), `accent`, `highlight`,
+  `contrast` (the `brand.*` roles), `paper` (`brand.surface`) and `infra` (`diagram.infra`,
+  default `brand.accent-2`). On a node it paints the card (in the `icon` look, the mark's tile);
+  on a zone the body, in place of the owner's ground and hatch (the owner keeps its legend entry
+  and the header chip keeps its own ground). The box loses its own stroke unless `outline` is
+  written; its words and marks take whichever of `brand.ink-inverse` and `brand.ink-strong` has
+  the higher WCAG contrast on the resolved fill in the diagram's theme and scheme. `tone` keeps
+  its marker and `emphasis: focal` its accent title.
+- `outline: solid` draws a 2 px line round the box, `dashed` 8 px dashes with 6 px gaps, in the
+  theme's `diagram.muted` when the theme writes it, else the canvas's muted ink. A dashed box
+  without a fill has no background.
+- An unknown name is `not-in-enum` with the nearest name as `suggestion`; a literal colour is
+  `not-in-enum` with "Use a theme fill name (…), not a colour."; a wrong `outline` is
+  `not-in-enum`. The value is not used. A process, sequence, erd or tree element writing either
+  key gets `not-for-kind`.
 
 ## 6. Styles and classes
 

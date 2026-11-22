@@ -54,8 +54,9 @@ import { useRoute } from "../routes/use-hash";
 import { workspaceCovered } from "../shell/focus"; // DG-153
 import { MOTION_CLASS } from "../motion";
 // DG-93 D4b
-import { useResolvedStyle } from "../style/react-style";
+import { DiagramCanvasProvider, useResolvedStyle } from "../style/react-style";
 import { profileVariables } from "../style/profile-paint";
+import { canvasVariables } from "../style/canvas-paint";
 import {
   marketecturePaint,
   marketectureProfile,
@@ -233,12 +234,17 @@ function DrillPaint({
         diagramKind(ast) === "marketecture"
           ? {
               ...(profile ? profileVariables(profile) : {}),
-              ...marketecturePaint(profile),
+              ...marketecturePaint(profile, style.canvas),
+              ...canvasVariables(style.canvas),
             }
-          : undefined
+          : style.canvas
+            ? canvasVariables(style.canvas)
+            : undefined
       }
     >
-      {children}
+      <DiagramCanvasProvider canvas={style.canvas}>
+        {children}
+      </DiagramCanvasProvider>
     </div>
   );
 }

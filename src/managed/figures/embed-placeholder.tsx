@@ -132,7 +132,12 @@ export function EmbedPlaceholder({
       {entry.target ? (
         <Text className="font-medium break-words">{entry.target.title}</Text>
       ) : null}
-      <Text className="text-caption text-muted-foreground">{status}</Text>
+      <Text
+        data-slot="embed-status"
+        className="text-caption text-muted-foreground"
+      >
+        {status}
+      </Text>
     </div>
   );
 }

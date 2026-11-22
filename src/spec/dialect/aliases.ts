@@ -241,7 +241,8 @@ export function readStyleSelection<T>(
   if (Array.isArray(selection)) return selection;
   let out: Record<string, unknown> | undefined;
   for (const [key, value] of Object.entries(selection)) {
-    if (typeof value !== "string") continue;
+    // DG-416: `canvas` names a ground, never a profile.
+    if (typeof value !== "string" || key === "canvas") continue;
     const spelled = spelledStyle(value, aliases);
     if (spelled === value) continue;
     out ??= { ...(selection as Record<string, unknown>) };
@@ -269,19 +270,20 @@ function respellStyleSchema(schema: unknown, aliases: DialectAliases): unknown {
   const respelled: Record<string, unknown> = {};
   for (const [lens, rule] of Object.entries(properties)) {
     const values = (rule as { enum?: unknown } | null)?.enum;
-    respelled[lens] = Array.isArray(values)
-      ? {
-          ...(rule as object),
-          enum: values.map((value: unknown) =>
-            typeof value === "string"
-              ? styleSpelling(
-                  canonicalStyle(value, ACTIVE_DIALECT_ALIASES),
-                  aliases,
-                )
-              : value,
-          ),
-        }
-      : rule;
+    respelled[lens] =
+      Array.isArray(values) && lens !== "canvas"
+        ? {
+            ...(rule as object),
+            enum: values.map((value: unknown) =>
+              typeof value === "string"
+                ? styleSpelling(
+                    canonicalStyle(value, ACTIVE_DIALECT_ALIASES),
+                    aliases,
+                  )
+                : value,
+            ),
+          }
+        : rule;
   }
   return { ...schema, properties: respelled };
 }

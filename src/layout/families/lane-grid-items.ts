@@ -7,7 +7,7 @@
  * Text is sized with the shared estimate, which counts a 12 px glyph; a larger font multiplies it
  * by `labelScale` / `captionScale` (rounded up), so a line never outgrows the box the layout made.
  */
-import type { LaneGridItemStyle } from "./lane-grid-model";
+import type { LaneGridDensity, LaneGridItemStyle } from "./lane-grid-model";
 
 export type ItemStyleName = Exclude<LaneGridItemStyle, "classic">;
 
@@ -73,6 +73,19 @@ export interface ItemStyleMetrics {
   cardCaptionScale: number;
   cardMinW: number;
   cardMaxW: number;
+
+  /**
+   * DG-416 (presentation density): a chip, tile or bullet keeps its frame (radius `radius`) and
+   * centres its content (the icon, when written, left of the label); absent, an icon-led item is
+   * drawn unframed.
+   */
+  framed?: boolean;
+  /** Frame radius of a framed item (px). */
+  radius?: number;
+  /** Region titles are drawn in capitals with letter spacing (and measured so). */
+  uppercaseTitles?: boolean;
+  /** Letter spacing of an uppercase title (em). */
+  titleTracking?: number;
 }
 
 /** Default gap of a stack or panel in an icon-led style (the classic default is 16 / 12). */
@@ -181,6 +194,60 @@ export const ITEM_STYLE_METRICS: Readonly<
 };
 
 /**
+ * DG-416 (RS-36 A5): `density: presentation`, in place of any item style. Bold 26 px labels, 18 px
+ * regular captions, 18 px bold uppercase region titles with letter spacing; the icon (optional)
+ * left of the label; framed tiles (radius 6) with centred text. The scales count the shared 12 px
+ * estimate up to these fonts with a margin for bold glyphs, capitals and the title's tracking, so
+ * a line the layout measured never outgrows its frame.
+ */
+export const PRESENTATION_METRICS: ItemStyleMetrics = {
+  ...BADGE,
+  layout: "side",
+  glyph: 32,
+  box: 36,
+  gap: 12,
+  padX: 16,
+  padY: 12,
+  maxText: 220,
+  roomyText: 260,
+  wideText: 360,
+  minW: 140,
+  labelFont: 26,
+  labelLine: 32,
+  labelScale: 2.35,
+  labelMaxLines: 3,
+  labelWeight: "bold",
+  captionFont: 18,
+  captionLine: 24,
+  captionScale: 1.6,
+  captionMaxLines: 3,
+  captionGap: 4,
+  headerH: 48,
+  titleFont: 18,
+  titleScale: 2.05,
+  sideTitleFont: 18,
+  sideTitleLine: 24,
+  sideTitleScale: 2.05,
+  cardTitleFont: 26,
+  cardTitleScale: 2.35,
+  cardHeaderH: 44,
+  cardCaptionFont: 18,
+  cardCaptionLine: 24,
+  cardCaptionScale: 1.6,
+  cardMaxW: 560,
+  framed: true,
+  radius: 6,
+  uppercaseTitles: true,
+  titleTracking: 0.06,
+};
+
+/** A region title as it is drawn and measured: in capitals under presentation density. */
+export const shownTitle = (
+  title: string,
+  m: ItemStyleMetrics | undefined,
+): string => (m?.uppercaseTitles ? title.toUpperCase() : title);
+
+/**
  * The style a tile is drawn in. The stacked styles (icon above the label) need room, so a tile
  * in a region with more than four items falls back to the badge layout and bands stay one row
  * high. `classic` and no style stay `undefined`.
@@ -197,8 +264,16 @@ export function effectiveTileStyle(
     : style;
 }
 
-/** The metrics of a non-classic style; `undefined` for `classic` or no style (the original look). */
+/**
+ * The metrics of a non-classic style; `undefined` for `classic` or no style (the original look).
+ * DG-416: presentation density draws `PRESENTATION_METRICS` whatever the style.
+ */
 export const itemMetricsOf = (
   style: LaneGridItemStyle | undefined,
+  density?: LaneGridDensity,
 ): ItemStyleMetrics | undefined =>
-  style && style !== "classic" ? ITEM_STYLE_METRICS[style] : undefined;
+  density === "presentation"
+    ? PRESENTATION_METRICS
+    : style && style !== "classic"
+      ? ITEM_STYLE_METRICS[style]
+      : undefined;

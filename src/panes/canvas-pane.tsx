@@ -1,7 +1,12 @@
 import { CanvasPreviewContext } from "../interaction/canvas-preview-context";
 import { useRegisterTreeToolbar } from "../interaction/tree-toolbar-store";
-import { DiagramStyleProvider, useResolvedStyle } from "../style/react-style";
+import {
+  DiagramCanvasProvider,
+  DiagramStyleProvider,
+  useResolvedStyle,
+} from "../style/react-style";
 import { profileVariables } from "../style/profile-paint";
+import { canvasVariables } from "../style/canvas-paint";
 import { ParticleLayer } from "../particles/particle-layer";
 import { DotGround } from "../ground/dot-ground";
 import { StageBandLayer } from "../layout/stage-band-layer"; // DG-233
@@ -76,16 +81,13 @@ import { treeCountsText, treeLayoutVariant } from "../state/tree-graph"; // DG-9
 import { illustrationCountsText } from "../state/illustration-graph"; // DG-174
 import type { DiagramLayoutOptions } from "../layout/layout-from-spec";
 // DG-93 D2b1
-import {
-  MK_REGION_TYPE,
-  MK_ROOT_ID,
-  MK_TILE_TYPE,
-} from "../spec/flow-spec/marketecture";
+import { MK_REGION_TYPE, MK_ROOT_ID } from "../spec/flow-spec/marketecture";
 import { withMarketectureLayout } from "../state/marketecture-graph";
 import { useMarketectureLens } from "../shell/marketecture-lens-store";
 import {
   marketecturePaint,
   marketectureProfile,
+  isMkElementTile,
 } from "../nodes/marketecture/marketecture-data";
 import type {
   FlowSpec,
@@ -420,81 +422,88 @@ export function CanvasPane(props: CanvasPaneProps) {
   return (
     <CanvasPreviewContext.Provider value={Boolean(props.canvasOnly)}>
       <DiagramStyleProvider value={style}>
-        <LensChromeTarget.Provider value={chromeTarget}>
-          <div
-            ref={containerRef}
-            data-lens-root
-            data-presenting={props.presenting || undefined}
-            data-story-scene={storyScene || undefined}
-            // DG-89: the sheet's crop marks, outside `.react-flow` so no export or thumbnail
-            // carries them; the paper is the shell's own fine dot grid, fading at the edges.
-            className="@container relative h-full w-full"
-          >
-            {!props.canvasOnly && !storyScene && (
-              <div
-                aria-hidden="true"
-                data-slot="canvas-sheet-marks"
-                data-diagram-export="exclude"
-                className="hairline-corners pointer-events-none absolute inset-3 z-[3]"
-              />
-            )}
+        <DiagramCanvasProvider canvas={style.canvas}>
+          <LensChromeTarget.Provider value={chromeTarget}>
             <div
-              ref={technicalRef}
-              data-lens-pane="technical"
-              onFocusCapture={(event) => {
-                technicalFocus.current = event.target as HTMLElement;
-              }}
-              className="absolute inset-0 focus-ring-inset"
-              tabIndex={-1}
-              style={{
-                ...profileVariables(mkProfile ?? style.technical),
-                ...(marketecture ? marketecturePaint(mkProfile) : {}),
-                visibility: atVisual ? "hidden" : "visible",
-                opacity: technicalOpacity,
-                willChange: "opacity",
-              }}
-              aria-hidden={!atTechnical || animating || undefined}
-              inert={!atTechnical || animating || undefined}
+              ref={containerRef}
+              data-lens-root
+              data-presenting={props.presenting || undefined}
+              data-story-scene={storyScene || undefined}
+              // DG-89: the sheet's crop marks, outside `.react-flow` so no export or thumbnail
+              // carries them; the paper is the shell's own fine dot grid, fading at the edges.
+              className="@container relative h-full w-full"
             >
-              <TechnicalCanvasPane
-                {...props}
-                lensLocked={
-                  documentPending || (technicalLensLocked && !viewing)
-                }
-              />
-            </div>
-            <div
-              ref={visualRef}
-              data-lens-pane="visual"
-              onFocusCapture={(event) => {
-                visualFocus.current = event.target as HTMLElement;
-              }}
-              className="absolute inset-0 focus-ring-inset"
-              tabIndex={-1}
-              style={{
-                ...profileVariables(style.visual),
-                visibility: atTechnical ? "hidden" : "visible",
-                opacity: visualOpacity,
-                willChange: "opacity",
-              }}
-              aria-hidden={!atVisual || animating || undefined}
-              inert={!atVisual || animating || undefined}
-            >
-              {/* DG-290: a story scene is locked to technical; the visual lens is not drawn. */}
-              {storyScene ? null : (
-                <VisualCanvasPane canvasOnly={props.canvasOnly} />
+              {!props.canvasOnly && !storyScene && (
+                <div
+                  aria-hidden="true"
+                  data-slot="canvas-sheet-marks"
+                  data-diagram-export="exclude"
+                  className="hairline-corners pointer-events-none absolute inset-3 z-[3]"
+                />
               )}
+              <div
+                ref={technicalRef}
+                data-lens-pane="technical"
+                onFocusCapture={(event) => {
+                  technicalFocus.current = event.target as HTMLElement;
+                }}
+                className="absolute inset-0 focus-ring-inset"
+                tabIndex={-1}
+                style={{
+                  ...profileVariables(mkProfile ?? style.technical),
+                  ...(marketecture
+                    ? marketecturePaint(mkProfile, style.canvas)
+                    : {}),
+                  // DG-416: `style: { canvas: dark }`, after the profile so it wins.
+                  ...canvasVariables(style.canvas),
+                  visibility: atVisual ? "hidden" : "visible",
+                  opacity: technicalOpacity,
+                  willChange: "opacity",
+                }}
+                aria-hidden={!atTechnical || animating || undefined}
+                inert={!atTechnical || animating || undefined}
+              >
+                <TechnicalCanvasPane
+                  {...props}
+                  lensLocked={
+                    documentPending || (technicalLensLocked && !viewing)
+                  }
+                />
+              </div>
+              <div
+                ref={visualRef}
+                data-lens-pane="visual"
+                onFocusCapture={(event) => {
+                  visualFocus.current = event.target as HTMLElement;
+                }}
+                className="absolute inset-0 focus-ring-inset"
+                tabIndex={-1}
+                style={{
+                  ...profileVariables(style.visual),
+                  ...canvasVariables(style.canvas),
+                  visibility: atTechnical ? "hidden" : "visible",
+                  opacity: visualOpacity,
+                  willChange: "opacity",
+                }}
+                aria-hidden={!atVisual || animating || undefined}
+                inert={!atVisual || animating || undefined}
+              >
+                {/* DG-290: a story scene is locked to technical; the visual lens is not drawn. */}
+                {storyScene ? null : (
+                  <VisualCanvasPane canvasOnly={props.canvasOnly} />
+                )}
+              </div>
+              <LensTransitionPreparation
+                key={loadCount}
+                containerRef={containerRef}
+              />
+              <div
+                ref={setChromeTarget}
+                className="pointer-events-none absolute inset-0 z-20"
+              />
             </div>
-            <LensTransitionPreparation
-              key={loadCount}
-              containerRef={containerRef}
-            />
-            <div
-              ref={setChromeTarget}
-              className="pointer-events-none absolute inset-0 z-20"
-            />
-          </div>
-        </LensChromeTarget.Provider>
+          </LensChromeTarget.Provider>
+        </DiagramCanvasProvider>
       </DiagramStyleProvider>
     </CanvasPreviewContext.Provider>
   );
@@ -1389,7 +1398,7 @@ function DiagramCanvas({
   const source = useMemo(() => {
     if (layoutKind === "marketecture")
       return CANVAS_LABELS.marketectureSource(
-        graph.nodes.filter((n) => n.type === MK_TILE_TYPE).length,
+        graph.nodes.filter(isMkElementTile).length, // DG-417
         graph.nodes.filter(
           (n) => n.type === MK_REGION_TYPE && n.id !== MK_ROOT_ID,
         ).length,

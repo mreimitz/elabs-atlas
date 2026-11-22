@@ -53,6 +53,7 @@ import {
   NEXT_ARROW_PATTERN,
 } from "./ids";
 import { illustrationSchemas } from "./illustration-schema"; // DG-174
+import { FILL_NAMES, OUTLINES } from "./fill-names"; // DG-417
 import {
   ACTIVE_DIALECT_ALIASES,
   spellSchema,
@@ -590,6 +591,40 @@ export interface MarketectureSchemas {
   defs: Record<string, JsonSchema>;
 }
 
+/**
+ * DG-417 (RS-36 A7): a marketecture's `legend`, the shared modes and parts plus a map whose keys
+ * are the fill names and outline values (normalize-marketecture.ts reports another key
+ * `not-in-enum`; a definition cannot list an object's keys, so the map branch is written here).
+ */
+function marketectureLegend(generated: JsonSchema): JsonSchema {
+  const { anyOf, oneOf, ...rest } = generated as JsonSchema & {
+    anyOf?: JsonSchema[];
+    oneOf?: JsonSchema[];
+  };
+  const branches = (anyOf ?? oneOf ?? []).filter(
+    (branch) => (branch as { type?: unknown }).type !== "object",
+  );
+  const label = {
+    type: "string",
+    minLength: 1,
+    description: "The words beside this swatch.",
+  };
+  return {
+    ...rest,
+    anyOf: [
+      ...branches,
+      {
+        type: "object",
+        minProperties: 1,
+        properties: Object.fromEntries(
+          [...FILL_NAMES, ...OUTLINES].map((key) => [key, label]),
+        ),
+        additionalProperties: false,
+      },
+    ],
+  };
+}
+
 export function marketectureSchemas(): MarketectureSchemas {
   const root = props(toJsonSchema(ROOT_DEF_MARKETECTURE));
   const list = (key: string, item: string): JsonSchema => {
@@ -608,10 +643,14 @@ export function marketectureSchemas(): MarketectureSchemas {
       arrows: { $ref: "#/$defs/rootMarketectureArrows" },
       items: { $ref: "#/$defs/rootMarketectureItems" },
       sheet: { $ref: "#/$defs/rootMarketectureSheet" }, // DG-121
+      legend: { $ref: "#/$defs/rootMarketectureLegend" }, // DG-417
+      density: { $ref: "#/$defs/rootMarketectureDensity" }, // DG-416
     },
     defs: {
       rootMarketectureItems: root.items as JsonSchema,
+      rootMarketectureLegend: marketectureLegend(root.legend as JsonSchema),
       rootMarketectureSheet: root.sheet as JsonSchema,
+      rootMarketectureDensity: root.density as JsonSchema,
       rootMarketectureArrows: list("arrows", "mkArrowItem"),
       rootMarketectureRegions: list("regions", "mkRegion"),
       mkArrowItem: {

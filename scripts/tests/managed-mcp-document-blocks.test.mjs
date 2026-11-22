@@ -524,9 +524,10 @@ test("refusals keep the routes' codes: not-found, stale etag, title taken, full,
   }
 });
 
-test("the contract lists the four tools over all six block operations, version 3.11.0, no planned blocks entry", () => {
+test("the contract lists the four tools over all six block operations, version 3.11.0 or later, no planned blocks entry", () => {
   const mcp = managedContract["x-managed-mcp"];
-  assert.equal(MCP_SERVER_VERSION, "3.11.0");
+  // DG-415 moved the current contract to 3.12.0 (no tool change); the Blocks tools came in 3.11.0.
+  assert.equal(MCP_SERVER_VERSION, "3.12.0");
   assert.equal(mcp.serverInfo.version, MCP_SERVER_VERSION);
   const byName = new Map(mcp.tools.map((entry) => [entry.name, entry]));
   const expected = {

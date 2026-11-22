@@ -236,6 +236,11 @@
     "style": {
       "type": "object",
       "properties": {
+        "canvas": {
+          "enum": ["default", "dark"],
+          "description": "Architecture and marketecture: default draws on the theme's canvas; dark draws the ground, region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography) in every lens, the viewer, exports and embeds.",
+          "default": "default"
+        },
         "technical": {
           "enum": ["inherit", "atlas-clean"],
           "description": "Technical drawing profile; inherit uses the workspace or theme selection."
@@ -527,6 +532,26 @@
           "enum": ["focal"],
           "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
         },
+        "fill": {
+          "enum": [
+            "hero",
+            "other",
+            "zone",
+            "pill",
+            "muted",
+            "accent",
+            "highlight",
+            "contrast",
+            "paper",
+            "infra",
+            "zone-vendor-cloud",
+            "zone-sources",
+            "zone-customer-managed",
+            "zone-customer-vpc",
+            "zone-targets"
+          ],
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+        },
         "flow": {
           "enum": ["along", "across"],
           "description": "Flow axis inside this zone, relative to its parent's: along (the same axis, the default) or across (the other one). Turns with the diagram's direction. Use it instead of a zone direction."
@@ -596,6 +621,10 @@
           "enum": ["inside", "margin"],
           "description": "Where notes on this zone's direct children are drawn. inside: in the zone, beside their node, with room reserved in the zone's flow (it can widen the zone). margin: outside the zone's box, beside its leading border (left when the parent flows LR, above when TB), so the zone stays as small as its children. Notes written on the zone itself follow its parent's setting.",
           "default": "inside"
+        },
+        "outline": {
+          "enum": ["solid", "dashed"],
+          "description": "solid or dashed: a 2 px border (dashed: 8 on, 6 off) in the diagram's muted line colour. A dashed box without fill has no background. Omitted: today's frame."
         },
         "owner": {
           "enum": ["customer", "saas", "hosted", "partner"]
@@ -776,6 +805,26 @@
           "enum": ["focal"],
           "description": "focal marks what the picture is about: drawn in the accent (tinted fill, accent stroke and title); a flow touching a focal element takes the accent stroke and arrowhead, every other flow stays muted. Keep to one or two per diagram; more is an emphasis.budget advisory in layout_report, still drawn. Architecture diagrams only: any other kind reports not-for-kind."
         },
+        "fill": {
+          "enum": [
+            "hero",
+            "other",
+            "zone",
+            "pill",
+            "muted",
+            "accent",
+            "highlight",
+            "contrast",
+            "paper",
+            "infra",
+            "zone-vendor-cloud",
+            "zone-sources",
+            "zone-customer-managed",
+            "zone-customer-vpc",
+            "zone-targets"
+          ],
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+        },
         "flow": {
           "enum": ["along", "across"],
           "description": "Flow axis inside this zone, relative to its parent's: along (the same axis, the default) or across (the other one). Turns with the diagram's direction. Use it instead of a zone direction."
@@ -845,6 +894,10 @@
           "enum": ["inside", "margin"],
           "description": "Where notes on this zone's direct children are drawn. inside: in the zone, beside their node, with room reserved in the zone's flow (it can widen the zone). margin: outside the zone's box, beside its leading border (left when the parent flows LR, above when TB), so the zone stays as small as its children. Notes written on the zone itself follow its parent's setting.",
           "default": "inside"
+        },
+        "outline": {
+          "enum": ["solid", "dashed"],
+          "description": "solid or dashed: a 2 px border (dashed: 8 on, 6 off) in the diagram's muted line colour. A dashed box without fill has no background. Omitted: today's frame."
         },
         "owner": {
           "enum": ["customer", "saas", "hosted", "partner"]
@@ -990,6 +1043,26 @@
           "description": "Only when ref names a diagram: false draws it as one node, true draws its content inline as a zone.",
           "default": false
         },
+        "fill": {
+          "enum": [
+            "hero",
+            "other",
+            "zone",
+            "pill",
+            "muted",
+            "accent",
+            "highlight",
+            "contrast",
+            "paper",
+            "infra",
+            "zone-vendor-cloud",
+            "zone-sources",
+            "zone-customer-managed",
+            "zone-customer-vpc",
+            "zone-targets"
+          ],
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+        },
         "href": {
           "type": "string"
         },
@@ -1039,6 +1112,10 @@
           },
           "maxItems": 50,
           "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "outline": {
+          "enum": ["solid", "dashed"],
+          "description": "solid or dashed: a 2 px border (dashed: 8 on, 6 off) in the diagram's muted line colour. A dashed box without fill has no background. Omitted: today's frame."
         },
         "parent": {
           "type": "string",
@@ -1191,6 +1268,26 @@
           "description": "Only when ref names a diagram: false draws it as one node, true draws its content inline as a zone.",
           "default": false
         },
+        "fill": {
+          "enum": [
+            "hero",
+            "other",
+            "zone",
+            "pill",
+            "muted",
+            "accent",
+            "highlight",
+            "contrast",
+            "paper",
+            "infra",
+            "zone-vendor-cloud",
+            "zone-sources",
+            "zone-customer-managed",
+            "zone-customer-vpc",
+            "zone-targets"
+          ],
+          "description": "A theme fill for the box's background: hero, other, zone, pill, muted (the diagram roles), accent, highlight, contrast (the brand family), paper (the theme's surface), infra (infrastructure) or zone-<x> (the theme's zone roles). The text and icons inside take the theme's inverse or strong ink, whichever reads better on it; the frame line goes unless outline is written. Never a colour. Omitted: today's look."
+        },
         "href": {
           "type": "string"
         },
@@ -1240,6 +1337,10 @@
           },
           "maxItems": 50,
           "description": "What opens from this element, in the order readers see it. Each link is a target, or { to, title } with the title readers see: a workspace item ws/<id>, one section of a document ws/<id>#section:<heading id>, a diagram's story ws/<id>#story (or ws/<id>#story:<step id> from one step), or a web address https://…. Another value is a warning and opens nothing."
+        },
+        "outline": {
+          "enum": ["solid", "dashed"],
+          "description": "solid or dashed: a 2 px border (dashed: 8 on, 6 off) in the diagram's muted line colour. A dashed box without fill has no background. Omitted: today's frame."
         },
         "parent": {
           "type": "string",

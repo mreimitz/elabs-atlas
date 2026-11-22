@@ -114,7 +114,7 @@ export function planLaneGrid(
     // Gap: one 16 px rhythm for icon-led stacks and panels.
     if (region.gap !== undefined) authored("gap", region.gap, "");
     else if (
-      itemMetricsOf(region.itemStyle) &&
+      itemMetricsOf(region.itemStyle, region.density) &&
       (region.type === "stack" || region.type === "panel")
     )
       fallback("gap", ITEM_STYLE_GAP, `for an icon-led ${region.type}`);

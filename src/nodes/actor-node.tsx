@@ -9,7 +9,7 @@ import {
 import type { ArchNode } from "./arch-node-data";
 import { archNodeClass } from "./arch-node-variants";
 import { IDLE_PORT_CLASS, useConnectedPorts } from "./port-visibility";
-import { ArchNodeLayout } from "./service-node";
+import { ArchNodeLayout, useArchCardStyle } from "./service-node";
 
 /** `arch/actor` — a person or team. Draws `lucide/user` when the data names no icon, and offers only the side ports (`in:in` / `out:out`): an actor starts or ends a flow, it is not a hub. */
 export function ActorNode({
@@ -19,6 +19,7 @@ export function ActorNode({
 }: NodeProps<ArchNode>) {
   const { tone, emphasis } = resolveFlowTone(data.tone, data.emphasis);
   const variant = data.variant ?? "icon";
+  const cardStyle = useArchCardStyle(data); // DG-415
   const connected = useConnectedPorts();
   const idle = (handleId: string) =>
     connected.has(handleId) ? undefined : IDLE_PORT_CLASS;
@@ -26,6 +27,9 @@ export function ActorNode({
     <FlowNodeCard
       className={archNodeClass({ variant, kind: "actor" }, data)}
       data-slot="arch-actor"
+      data-fill={data.fill}
+      data-outline={data.outline}
+      style={cardStyle}
       data-focal={data.focal ? "" : undefined}
       emphasis={emphasis}
       selected={selected}

@@ -31,7 +31,10 @@ import { withLimitReason } from "./store-errors.mjs";
  * than the service's cap), none retryable; a malformed answer (a PNG answer of more than
  * `MAX_RENDER_PAGES` pages included), 400 or 413 `render-failed` 500 (a defect, not
  * retryable); 401, 404 or 405 `render-unavailable` 503 (misconfigured token or service URL,
- * not retryable). A connection reset before any answer, on a kept-alive connection the
+ * not retryable). DG-419: each `render-unavailable` carries a `reason` (render-reasons.mjs):
+ * `unreachable` (no answer), `browser-unavailable` (503), `token-rejected` (401) or
+ * `wrong-endpoint` (404, 405, a redirect, a health answer that is not the service's); a
+ * cancelled call carries `cancelled`. A connection reset before any answer, on a kept-alive connection the
  * service closed as the request went out (`ECONNRESET`, `UND_ERR_SOCKET`), is sent once more
  * within the same deadline; a second reset is `render-unavailable` 503 (retryable).
  * Redirects are never followed: the bearer token and the grant go to the configured service
@@ -82,10 +85,11 @@ export function renderServiceConfigFrom(input) {
   return Object.freeze(config);
 }
 
-const fail = (code, status, retryable, cause) =>
+const fail = (code, status, retryable, cause, reason) =>
   new RenderJobError(code, status, {
     retryable,
     ...(cause ? { cause } : {}),
+    ...(reason ? { reason } : {}),
   });
 const malformed = () => fail("render-failed", 500, false);
 
@@ -119,8 +123,11 @@ function pageFailure(text) {
 
 function statusError(status, text = "") {
   // A wrong token or a URL that is not the render service: a retry cannot help.
-  if (status === 401 || status === 404 || status === 405)
-    return fail("render-unavailable", 503, false);
+  // DG-419: the reason names which, never the URL or the token.
+  if (status === 401)
+    return fail("render-unavailable", 503, false, undefined, "token-rejected");
+  if (status === 404 || status === 405)
+    return fail("render-unavailable", 503, false, undefined, "wrong-endpoint");
   if (status === 422)
     return fail(pageFailure(text) ?? "render-failed", 422, false);
   // DG-332: the renderer is busy, which waiting cures (an MCP tool answers
@@ -130,10 +137,17 @@ function statusError(status, text = "") {
       fail("capacity-exceeded", 429, true),
       "renderer-busy",
     );
-  if (status === 503) return fail("render-unavailable", 503, true);
+  if (status === 503)
+    return fail(
+      "render-unavailable",
+      503,
+      true,
+      undefined,
+      "browser-unavailable",
+    );
   if (status === 504) return fail("render-timeout", 503, true);
   if (status >= 300 && status < 400)
-    return fail("render-unavailable", 503, false);
+    return fail("render-unavailable", 503, false, undefined, "wrong-endpoint");
   if (status >= 500) return fail("render-failed", 500, true);
   return malformed();
 }
@@ -338,9 +352,10 @@ export function createRenderServiceClient({
   }
   function transportError(error, deadline, signal) {
     if (error instanceof RenderJobError) return error;
-    if (signal?.aborted) return fail("render-cancelled", 503, false, error);
+    if (signal?.aborted)
+      return fail("render-cancelled", 503, false, error, "cancelled");
     if (deadline.aborted) return fail("render-timeout", 503, true, error);
-    return fail("render-unavailable", 503, true, error);
+    return fail("render-unavailable", 503, true, error, "unreachable");
   }
 
   async function run(job, { signal } = {}) {
@@ -423,7 +438,7 @@ export function createRenderServiceClient({
       typeof body.ready !== "boolean" ||
       typeof body.rendererVersion !== "string"
     )
-      throw fail("render-unavailable", 503, true);
+      throw fail("render-unavailable", 503, true, undefined, "wrong-endpoint");
     return Object.freeze({
       ok: response.status === 200 && body.ok,
       ready: response.status === 200 && body.ready,

@@ -1,10 +1,18 @@
 /**
  * DG-290b: the document excerpt scene adapter (DG-290 scope 2). The section the scene's `ref`
  * names (`ws/<id>#section:<heading>`), cut by DG-142's rule and drawn by the DG-147 section
- * dialog's own path: `cutDocumentSection`, the body extensions with no images and no resolved
- * reference (`bodyExtensionsOf(markdown, null, { images: null })`), and `DocumentSectionBody`,
- * so an excerpt shows exactly what the dialog shows for the same text, an `:::internal` block
- * with its "Internal" mark included. Above it, the attribution: the source document's title.
+ * dialog's own path: `cutDocumentSectionPart`, the body extensions with no images, and
+ * `DocumentSectionBody`, so an excerpt shows what the dialog shows for the same text, an
+ * `:::internal` block with its "Internal" mark included. Above it, the attribution: the source
+ * document's title.
+ *
+ * DG-421 (RS-36 B9): the section's embeds (`::product`, `::diagram`, an include, …) resolve as
+ * they do in the document: the revision's (or the publication's) live references are read with
+ * the text, re-indexed to the cut section's directives, and handed to the body extensions, so a
+ * product card draws its card instead of staying the pending placeholder. A failed references
+ * read leaves the embeds as placeholders and the excerpt still draws. An embed still unresolved
+ * draws compact (its pending status line left out; the group's name still says it), so it never
+ * pushes the rest of the section out of the frame.
  *
  * The text is the scene's fixed revision (S14): the publication's snapshot when the manifest read
  * it through one, else the revision the manifest names. A scene without a fixed revision is the
@@ -16,10 +24,11 @@
  * shows the static fallback. Capture is the scroll offset, restored on Return; any other entry
  * opens at the top (`entryLatch`).
  */
-import type { ManagedClient } from "../../managed/client";
+import { isAbort, type ManagedClient } from "../../managed/client";
+import type { DocumentReferences } from "../../managed/document-embeds";
 import {
   DocumentSectionBody,
-  cutDocumentSection,
+  cutDocumentSectionPart,
   documentSectionHref,
   type DocumentSectionState,
 } from "../../managed/document-section-link";
@@ -54,6 +63,8 @@ export type ExcerptSceneClient = Pick<
   | "getPublishedDocument"
   | "getRevision"
   | "getPublicationSnapshot"
+  | "documentReferences"
+  | "publicationReferences"
 >;
 
 export interface ExcerptSceneOptions {
@@ -85,23 +96,44 @@ export function sectionIsEmpty(markdown: string): boolean {
     .every((line) => line.trim() === "" || /^:::\s*\w*\s*$/.test(line.trim()));
 }
 
-/** The dialog's own ready state, from the text of the scene's fixed revision. */
+/**
+ * The dialog's own ready state, from the text of the scene's fixed revision and its references
+ * (null: none read), the references' embeds re-indexed to the cut section. Images stay as the
+ * dialog draws them: the references' image list is not handed on.
+ */
 async function stateFromText(
   title: string,
   text: string,
   link: DocsSectionLink,
+  references: DocumentReferences | null,
 ): Promise<Loaded> {
-  const markdown = cutDocumentSection(text, link);
-  if (markdown === null) return { status: "missing", title };
+  const cut = cutDocumentSectionPart(text, link, references?.embeds ?? []);
+  if (cut === null) return { status: "missing", title };
   const { bodyExtensionsOf } =
     await import("../../managed/use-document-references");
+  const resolved: DocumentReferences | null = references
+    ? { ...references, embeds: cut.embeds, images: undefined }
+    : null;
   return {
     status: "ready",
     title,
     href: documentSectionHref(link),
-    markdown,
-    extensions: bodyExtensionsOf(markdown, null, { images: null }),
+    markdown: cut.markdown,
+    extensions: bodyExtensionsOf(cut.markdown, resolved, { images: null }),
   };
+}
+
+/** The references a read gives, or null when it fails; an abort rejects. */
+async function referencesOf(
+  read: () => Promise<DocumentReferences>,
+  signal?: AbortSignal,
+): Promise<DocumentReferences | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isAbort(error) || signal?.aborted) throw error;
+    return null;
+  }
 }
 
 async function defaultClient(): Promise<ExcerptSceneClient> {
@@ -161,7 +193,10 @@ function createExcerptAdapter(
                 {MEDIA_SCENE_LABELS.nothingHere}
               </Text>
             ) : (
-              <div data-slot="excerpt-body">
+              <div
+                data-slot="excerpt-body"
+                className="[&_[data-slot=document-embed][data-state=unresolved]_[data-slot=embed-status]]:hidden"
+              >
                 <DocumentSectionBody state={loaded as Ready} />
               </div>
             )}
@@ -192,18 +227,37 @@ function createExcerptAdapter(
           throw new Error(
             `excerpt scene ${scene.id}: publication is of another document`,
           );
+        const publicationId = scene.publicationId;
+        const references = await referencesOf(
+          () => client.publicationReferences(publicationId, "live", signal),
+          signal,
+        );
         loaded = await stateFromText(
           read.publication.title,
           read.snapshot.root.yaml,
           link,
+          references,
         );
       } else {
-        const revision = await client.getRevision(
-          scene.documentId,
-          scene.revisionId,
-          signal,
+        const [revision, references] = await Promise.all([
+          client.getRevision(scene.documentId, scene.revisionId, signal),
+          referencesOf(
+            () =>
+              client.documentReferences(
+                scene.documentId,
+                scene.revisionId,
+                "live",
+                signal,
+              ),
+            signal,
+          ),
+        ]);
+        loaded = await stateFromText(
+          scene.title,
+          revision.yaml,
+          link,
+          references,
         );
-        loaded = await stateFromText(scene.title, revision.yaml, link);
       }
     },
 

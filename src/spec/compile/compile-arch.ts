@@ -87,6 +87,9 @@ export type CompiledNodeData = {
   stage?: number | string;
   /** DG-231: `emphasis: focal`, drawn in the accent. */
   focal?: true;
+  /** DG-415: the written theme fill name and outline (fill-paint.tsx draws them). */
+  fill?: string;
+  outline?: "solid" | "dashed";
 };
 
 /** DG-286: an element's links for its drawn data, only when it has any. */
@@ -140,6 +143,9 @@ export type CompiledZoneData = {
   sizing?: "manual";
   /** DG-231: `emphasis: focal`, drawn in the accent. */
   focal?: true;
+  /** DG-415: the written theme fill name and outline (fill-paint.tsx draws them). */
+  fill?: string;
+  outline?: "solid" | "dashed";
 };
 
 export type CompiledFlowData = {
@@ -444,6 +450,8 @@ export function compileArch(
       size: manual && zone.size ? { ...zone.size } : undefined,
       sizing: manual && zone.size ? "manual" : undefined,
       focal: zone.emphasis === "focal" ? true : undefined, // DG-231
+      fill: zone.fill, // DG-415
+      outline: zone.outline,
     });
     if (zone.collapsed) collapsed.push(zone.id);
     add(
@@ -491,6 +499,8 @@ export function compileArch(
       catalogEntry: node.catalogEntry, // DG-26
       stage: node.stage, // DG-120 C
       focal: node.emphasis === "focal" ? true : undefined, // DG-231
+      fill: node.fill, // DG-415
+      outline: node.outline,
     });
   };
   const isDiagramRef = (node: ArchNodeSpec) =>

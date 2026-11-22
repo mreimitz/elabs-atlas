@@ -32,7 +32,9 @@ export function parseStyleConfig(text: string): {
     const value = data as Record<string, unknown>;
     const issues =
       "styles" in value
-        ? selectionIssues(value.styles, ["styles"]).map((issue) => ({
+        ? selectionIssues(value.styles, ["styles"], undefined, {
+            lensesOnly: true,
+          }).map((issue) => ({
             ...issue,
             source: STYLE_CONFIG_PATH,
           }))

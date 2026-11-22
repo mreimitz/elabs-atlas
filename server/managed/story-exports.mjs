@@ -129,7 +129,10 @@ export const MEASURE_VIEWS = Object.freeze([
 export const STORY_REVISION_VIEW = "revision-live";
 
 const unavailable = () =>
-  new RenderJobError("render-unavailable", 503, { retryable: true });
+  new RenderJobError("render-unavailable", 503, {
+    retryable: true,
+    reason: "not-configured",
+  });
 const notFound = () => new RenderJobError("not-found", 404);
 /** The draft asked for is no longer the story's head (createStoryPdf `revisionId`). */
 const headMoved = () => new RenderJobError("revision-changed", 409);

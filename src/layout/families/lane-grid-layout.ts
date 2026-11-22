@@ -43,6 +43,7 @@ import {
   ITEM_HEADER_INSET,
   ITEM_STYLE_GAP,
   itemMetricsOf,
+  shownTitle,
 } from "./lane-grid-items";
 import { measureTile, placeTile, type TileShape } from "./lane-grid-tiles";
 import {
@@ -130,7 +131,7 @@ function insetsOf(region: LaneGridRegion): LaneGridInsets {
 
 /** Default gap between children: one 16px rhythm for icon-led stacks and panels. */
 const defaultGapOf = (region: LaneGridRegion) =>
-  itemMetricsOf(region.itemStyle) &&
+  itemMetricsOf(region.itemStyle, region.density) &&
   (region.type === "stack" || region.type === "panel")
     ? ITEM_STYLE_GAP
     : LANE_GRID_REGION_DEFAULTS[region.type].gap;
@@ -139,7 +140,7 @@ const defaultGapOf = (region: LaneGridRegion) =>
  * above the items); the width of that column, else 0.
  */
 const sideOf = (region: LaneGridRegion) => {
-  const m = itemMetricsOf(region.itemStyle);
+  const m = itemMetricsOf(region.itemStyle, region.density);
   return m &&
     region.type === "band" &&
     region.title &&
@@ -150,9 +151,9 @@ const sideOf = (region: LaneGridRegion) => {
 };
 /** Lines of a side title (at most 3) and the column height they need. */
 function sideTitle(region: LaneGridRegion) {
-  const m = itemMetricsOf(region.itemStyle)!;
+  const m = itemMetricsOf(region.itemStyle, region.density)!;
   const lines = wrapText(
-    region.title ?? "",
+    shownTitle(region.title ?? "", m),
     m.sideW - m.sideInset * 2,
     m.sideTitleScale,
   ).slice(0, 3);
@@ -169,14 +170,15 @@ const headerOf = (region: LaneGridRegion) =>
     ? 0
     : (region.headerHeight ??
       (region.title
-        ? (itemMetricsOf(region.itemStyle)?.headerH ?? K.HEADER_H)
+        ? (itemMetricsOf(region.itemStyle, region.density)?.headerH ??
+          K.HEADER_H)
         : 0));
 const headerWidthOf = (region: LaneGridRegion) => {
   if (!region.title || sideOf(region)) return 0;
   if (region.headerWidth !== undefined) return region.headerWidth;
-  const styled = itemMetricsOf(region.itemStyle);
+  const styled = itemMetricsOf(region.itemStyle, region.density);
   return styled
-    ? twS(region.title, styled.titleScale) +
+    ? twS(shownTitle(region.title, styled), styled.titleScale) +
         ITEM_HEADER_INSET * 2 +
         (region.icon ? styled.headerIconW : 0)
     : twS(region.title, K.HEADER_TEXT_SCALE) +
@@ -226,15 +228,31 @@ const gridColumnsOf = (region: LaneGridRegion): number => {
   return Math.max(1, Math.min(authored, cells || 1));
 };
 
-/** Regions and the frames of `tile`/`card` stretch; text stretches in width only; pills never. */
+/**
+ * Regions and the frames of `tile`/`card` stretch; text stretches in width only; pills never.
+ * DG-416: under presentation density a chip is a framed tile as well, so it stretches too.
+ */
 function stretches(item: Item, axis: "x" | "y"): boolean {
   if (item.item === "region") return true;
   if (item.item === "badge") return false;
   if (item.item === "caption") return axis === "x";
   const size = item.size ?? "tile";
-  if (size === "chip") return false;
+  if (size === "chip") return presents(item);
   if (size === "bullet") return axis === "x";
   return true;
+}
+
+/**
+ * DG-416 (RS-36 A5): a framed item under presentation density (a chip, tile or card) fills its
+ * cell on both axes: it takes an equal share of its region's main axis unless it writes a weight,
+ * and stretches across unless the region or the item writes an alignment.
+ */
+function presents(item: Item): boolean {
+  return (
+    item.item === "tile" &&
+    item.density === "presentation" &&
+    (item.size ?? "tile") !== "bullet"
+  );
 }
 
 // ── Engine ───────────────────────────────────────────────────────────────────────────
@@ -513,7 +531,10 @@ export function layoutLaneGrid(
   /** Effective weights: a child spanning `k` cells counts `k` times its weight (DG-121). */
   const weightsOf = (region: LaneGridRegion) =>
     region.children.map((child) =>
-      isHub(region) ? 0 : Math.max(0, child.weight ?? 0) * spanOf(child),
+      isHub(region)
+        ? 0
+        : Math.max(0, child.weight ?? (presents(child) ? 1 : 0)) *
+          spanOf(child),
     );
   /**
    * DG-121: the gaps a weighted child spanning `k` cells covers, `(k - 1) * gap`, on top of its
@@ -692,7 +713,12 @@ export function layoutLaneGrid(
     available: number,
     intrinsic: number,
   ): { at: number; size: number } => {
-    const align = alignOf(region, child);
+    const align =
+      presents(child) &&
+      child.alignSelf === undefined &&
+      region.align === undefined
+        ? "stretch"
+        : alignOf(region, child);
     if (align === "stretch" && stretches(child, axis))
       return { at: 0, size: Math.max(available, intrinsic) };
     const room = Math.max(0, available - intrinsic);

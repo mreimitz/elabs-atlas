@@ -36,10 +36,10 @@ import {
 import type { ErdEntityGeometry } from "../spec/flow-spec/erd-layout";
 import {
   MK_REGION_TYPE,
-  MK_TILE_TYPE,
   MK_ARROW_TYPE,
   MK_ROOT_ID,
 } from "../spec/flow-spec/marketecture";
+import { isMkElementTile } from "../nodes/marketecture/marketecture-data";
 import { STEP_TYPE_LABEL } from "../nodes/process/process-data";
 import type { StepType } from "../spec/dialect/types";
 
@@ -296,7 +296,8 @@ function diagramSymbols(
             label: "Region groups related capabilities",
             shape: "group",
           });
-        if (node.type === MK_TILE_TYPE)
+        if (isMkElementTile(node))
+          // DG-417: a title cell is no tile
           add({ id: "tile", label: "Capability or component", shape: "node" });
       }
       if (kind === "process" && node.type === PROC_STEP_TYPE) {

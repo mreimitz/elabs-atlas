@@ -60,6 +60,12 @@ export interface RenderSlideOptions {
 /** Escapes text for an element body or a quoted attribute value. */
 export function escapeHtml(value: unknown): string;
 
+/**
+ * Every icon reference `renderSlide` asks `icon(ref)` for in a slide node, deck or compiled tree:
+ * primitive and part icons and the `data-icon` spans of free slide HTML (DG-418).
+ */
+export function slideIconRefs(tree: unknown): string[];
+
 /** The markup of one compiled `slide` node: a single `.pr-slide` element, no script. */
 export function renderSlide(
   slide: PresentationTreeNode,

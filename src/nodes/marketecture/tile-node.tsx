@@ -10,6 +10,12 @@ import type {
 import { itemMetricsOf } from "../../layout/families/lane-grid-items";
 import { ArchMark } from "../arch-mark";
 import { MarketectureHandles } from "./marketecture-handles";
+import {
+  frameStyle,
+  OutlineFrame,
+  useBoxPaint,
+  type BoxPaint,
+} from "../fill-paint";
 import { local, type MkTileNode } from "./marketecture-data";
 import {
   KIND_BADGE,
@@ -94,6 +100,48 @@ const HERO_FRAME = {
   background:
     "color-mix(in oklab, var(--mk-region-accent) 12%, var(--mk-tile))",
 } as const;
+
+/**
+ * DG-415: the paint variables of a filled tile, set on the tile's own element: the fill as the
+ * tile ground and its contrast ink for every word and mark drawn inside it (pills keep theirs).
+ * Empty without a fill, so an unfilled tile inherits the scene's variables as before.
+ */
+export function filledTileVars(paint: BoxPaint): CSSProperties {
+  if (!paint.background || !paint.ink) return {};
+  const ink = paint.ink;
+  return {
+    color: ink,
+    "--mk-tile": paint.background,
+    "--mk-tile-text": ink,
+    "--mk-tile-muted": ink,
+    "--mk-tile-border": `color-mix(in oklab, ${ink} 35%, transparent)`,
+    "--mk-mark": ink,
+    "--mk-region-title": ink,
+    "--mk-caption": ink,
+  } as CSSProperties;
+}
+
+/**
+ * DG-417: `lines` moved up or down as one block so it sits in the middle of `frame` (a title
+ * cell's words, whatever height its row stretched the cell to).
+ */
+export function middled(
+  lines: readonly LaneGridTextLine[],
+  frame: LaneGridRect,
+): readonly LaneGridTextLine[] {
+  if (!lines.length) return lines;
+  const top = Math.min(...lines.map((line) => line.rect.y));
+  const bottom = Math.max(
+    ...lines.map((line) => line.rect.y + line.rect.height),
+  );
+  const shift = frame.y + (frame.height - (bottom - top)) / 2 - top;
+  return shift === 0
+    ? lines
+    : lines.map((line) => ({
+        ...line,
+        rect: { ...line.rect, y: line.rect.y + shift },
+      }));
+}
 
 /** Space kept between text and its frame's edge when real glyphs run past the estimate. */
 const TEXT_INSET = 6;
@@ -183,6 +231,7 @@ export function MkPill({
  * members, badges); the drawn words repeat it, so the drawing is `aria-hidden`.
  */
 export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
+  const paint = useBoxPaint(data.laneGrid.fill, data.laneGrid.outline); // DG-415
   const g = data.geometry;
   if (!g) return null;
   const origin = { x: g.outer.x, y: g.outer.y };
@@ -191,9 +240,15 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
   const icon = data.laneGrid.icon;
   const art = data.laneGrid.art;
   const hero = data.laneGrid.emphasis === "hero";
+  // DG-417: a region's title drawn as its first cell: centred bold words.
+  const titleCell = data.laneGrid.titleCell === true;
   // `items:` — an icon-led style (absent or `classic`: the original drawing, unchanged).
-  const styled = itemMetricsOf(data.laneGrid.itemStyle);
-  const flat = styled && size !== "card";
+  const styled = itemMetricsOf(data.laneGrid.itemStyle, data.laneGrid.density);
+  // DG-416 (RS-36 A5): presentation density frames a chip or tile (radius from the metrics),
+  // centres its text and keeps an icon left of the label; a card and a list line keep their own.
+  const framed =
+    styled?.framed === true && (size === "chip" || size === "tile");
+  const flat = styled && size !== "card" && !framed;
   const memberIcons = new Map(
     (data.laneGrid.members ?? []).map((m) => [m.id, m.icon]),
   );
@@ -205,7 +260,7 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
     : TEXT_INSET;
   const frameLeft = g.rect.x + textInset;
   const firstInline =
-    !flat && size === "chip" && g.badgePlacement === "inline"
+    !flat && !framed && size === "chip" && g.badgePlacement === "inline"
       ? g.badges[0]
       : undefined;
   const frameRight = firstInline
@@ -219,7 +274,14 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
       data-emphasis={data.laneGrid.emphasis}
       data-selected={selected || undefined}
       data-drill={drill ? drill.component : undefined}
-      style={{ width: g.outer.width, height: g.outer.height }}
+      data-fill={data.laneGrid.fill}
+      data-outline={data.laneGrid.outline}
+      data-title-cell={titleCell || undefined}
+      style={{
+        width: g.outer.width,
+        height: g.outer.height,
+        ...filledTileVars(paint),
+      }}
     >
       <MarketectureHandles />
       <div aria-hidden="true" className="absolute inset-0">
@@ -229,14 +291,28 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
         <div
           data-slot="mk-tile-frame"
           className={cn(
-            tileFrameVariants({ size: flat ? "bullet" : size }),
+            tileFrameVariants({
+              size: flat ? "bullet" : framed ? "tile" : size,
+            }),
+            // DG-415: a list line drawn as a box once it is filled or outlined.
+            (flat || size === "bullet") &&
+              (paint.background || paint.outline) &&
+              "rounded-sm",
             selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
           )}
           style={{
             ...local(g.rect, origin),
-            ...(hero ? HERO_FRAME : {}),
+            ...(framed ? { borderRadius: styled.radius } : {}),
+            // DG-415: a filled hero keeps its accent border as its marker; the fill is its ground.
+            ...(hero && !paint.background ? HERO_FRAME : {}),
+            ...frameStyle(paint),
+            ...(hero && paint.background && !paint.outline
+              ? { borderColor: HERO_FRAME.borderColor }
+              : {}),
           }}
-        />
+        >
+          {paint.outline ? <OutlineFrame outline={paint.outline} /> : null}
+        </div>
         {size === "card" && (g.members.length > 0 || g.caption) ? (
           <span
             data-slot="mk-card-rule"
@@ -264,7 +340,23 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
             />
           </span>
         ) : null}
-        {g.icon && !flat && size === "tile" ? (
+        {g.icon && framed ? (
+          <span
+            data-slot="mk-tile-icon"
+            data-ground="none"
+            className="absolute flex items-center justify-center text-(--mk-mark)"
+            style={local(g.icon, origin)}
+          >
+            <ArchMark
+              icon={icon}
+              art={art}
+              elementId={id}
+              size={styled.glyph}
+              variant="mono"
+            />
+          </span>
+        ) : null}
+        {g.icon && !flat && !framed && size === "tile" ? (
           <span
             data-slot="mk-tile-icon"
             className="absolute flex items-center justify-center text-(--mk-mark)"
@@ -279,7 +371,11 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
             />
           </span>
         ) : null}
-        {g.icon && !flat && size !== "tile" && (icon || size !== "bullet") ? (
+        {g.icon &&
+        !flat &&
+        !framed &&
+        size !== "tile" &&
+        (icon || size !== "bullet") ? (
           <span
             data-slot="mk-tile-icon"
             data-ground="none"
@@ -303,30 +399,49 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
           />
         ) : null}
         <Lines
-          lines={g.lines}
-          left={frameLeft}
-          right={frameRight}
+          lines={titleCell ? middled(g.lines, g.rect) : g.lines}
+          left={framed && g.icon ? g.label.x : frameLeft}
+          right={framed && g.icon ? g.label.x + g.label.width : frameRight}
           origin={origin}
-          centred={flat ? styled.layout === "stack" : size === "tile"}
+          centred={
+            titleCell ||
+            framed ||
+            (flat ? styled.layout === "stack" : size === "tile")
+          }
           slot="mk-tile-label"
           fontSize={
-            flat
+            flat || framed
               ? styled.labelFont
               : styled && size === "card"
                 ? styled.cardTitleFont
                 : undefined
           }
           className={cn(
-            flat
-              ? cn(
-                  "text-(--mk-region-title)",
-                  styled.labelWeight === "bold" ? "font-bold" : "font-semibold",
-                )
-              : size === "bullet"
-                ? "text-meta font-semibold text-(--mk-region-title)"
-                : size === "chip"
-                  ? "text-meta font-medium"
-                  : "text-meta font-semibold",
+            titleCell
+              ? framed
+                ? "font-bold text-(--mk-tile-text)"
+                : flat
+                  ? "font-bold text-(--mk-region-title)"
+                  : "text-meta font-bold"
+              : framed
+                ? cn(
+                    "text-(--mk-tile-text)",
+                    styled.labelWeight === "bold"
+                      ? "font-bold"
+                      : "font-semibold",
+                  )
+                : flat
+                  ? cn(
+                      "text-(--mk-region-title)",
+                      styled.labelWeight === "bold"
+                        ? "font-bold"
+                        : "font-semibold",
+                    )
+                  : size === "bullet"
+                    ? "text-meta font-semibold text-(--mk-region-title)"
+                    : size === "chip"
+                      ? "text-meta font-medium"
+                      : "text-meta font-semibold",
           )}
         />
         {g.members.map((member) => (
@@ -360,13 +475,19 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
         {g.caption ? (
           <Lines
             lines={g.captionLines}
-            left={frameLeft}
-            right={frameRight}
+            left={framed && g.icon && g.caption ? g.caption.x : frameLeft}
+            right={
+              framed && g.icon && g.caption
+                ? g.caption.x + g.caption.width
+                : frameRight
+            }
             origin={origin}
-            centred={flat ? styled.layout === "stack" : size === "tile"}
+            centred={
+              framed || (flat ? styled.layout === "stack" : size === "tile")
+            }
             slot="mk-tile-caption"
             fontSize={
-              flat
+              flat || framed
                 ? styled.captionFont
                 : styled
                   ? styled.cardCaptionFont

@@ -71049,33 +71049,26 @@ async function presentWalk(origin, { admin }) {
     writes.length === 0,
     writes.join(", "),
   );
-  // DG-291/DG-292: from the story page, Present, End story reads Close, Close returns to the
-  // story page's Explore opening (the same hash the page had).
+  // DG-291/DG-292, DG-364: from the story page, Play's menu offers "Play with presenter view";
+  // End story is one step and returns to the story page's Explore opening (the same hash the
+  // page had).
   await admin.goto(`${origin}/#story/${id}`, { waitUntil: "domcontentloaded" });
-  const presentAction = admin.locator('[data-story-action="present"]');
-  await expect(presentAction).toBeVisible({ timeout: 60000 });
+  const playMenu = admin.locator('[data-story-action="play-menu"]');
+  await expect(playMenu).toBeVisible({ timeout: 60000 });
   const openingHash = `#story/${id}&view=revision-live`;
   await expect.poll(() => new URL(admin.url()).hash).toBe(openingHash);
-  await presentAction.click();
+  await playMenu.click();
+  await admin.locator('[data-story-menu="present"]').click();
   await expect(view).toBeVisible({ timeout: 60000 });
   const endControl = admin.locator('[data-present-control="end"]');
-  await endControl.click();
-  await expect(endControl).toHaveAccessibleName("Close", { timeout: 10000 });
-  check(
-    "Ending Present stays in the presenter view with the end control reading Close, and the panel says End of story",
-    (await view.isVisible()) &&
-      (await admin
-        .locator('[data-slot="present-next"]')
-        .first()
-        .innerText()) === "End of story",
-  );
+  await expect(endControl).toHaveAccessibleName("End story");
   await endControl.click();
   await expect(admin.locator('[data-slot="explore-opening"]')).toBeVisible({
     timeout: 60000,
   });
   await expect.poll(() => new URL(admin.url()).hash).toBe(openingHash);
   check(
-    "Close returns to the same Storyline and preserves its current saved version",
+    "End story closes in one step and returns to the same Storyline, preserving its current saved version",
     new URL(admin.url()).hash === openingHash,
     admin.url(),
   );
@@ -72427,7 +72420,7 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
   await reader.goto(`${origin}/#story/${sharedId}`, {
     waitUntil: "domcontentloaded",
   });
-  await expect(reader.locator('[data-story-action="present"]')).toBeVisible({
+  await expect(reader.locator('[data-story-action="play-menu"]')).toBeVisible({
     timeout: 60000,
   });
   // Give the document read time to answer before judging that nothing appears.

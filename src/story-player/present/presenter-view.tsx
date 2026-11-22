@@ -4,8 +4,8 @@ import { mountPresenterPointer } from "./presenter-pointer";
  * and larger in Rehearse), the notes of the scene (S15), the next action, where the route
  * stands, the timer and pace, the Explore list with each detour's length and "returns here",
  * Return with the origin's title, the audience status, the waiting screen toggle, a scene search that commits only
- * through "Show to audience", and End story. Ended (with `onClose`), the end control reads Close;
- * at phone width Review follow-up and Close sit in an ending sheet at the foot of the screen.
+ * through "Show to audience", and End story. With `onClose`, End story is one step: it ends the
+ * session and closes the presenter. Without it, the ended state stays (an ending sheet at phone width).
  *
  * It holds no navigation state: everything comes from a `PresenterSession` (React-free), and
  * every press calls the session. Keys: `present-keys.ts`. Phone width: notes, the next action
@@ -48,6 +48,7 @@ import {
   Square,
   X,
   LogOut,
+  BookOpen,
 } from "lucide-react";
 import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
 import { PresenterAction } from "./presenter-action";
@@ -61,7 +62,12 @@ import { Dialog } from "@elabs-ai/components-ui";
 import { isPlaceholder, type SceneKey } from "../manifest";
 import type { Operation, OperationId } from "../navigation";
 import { ariaKeysFor, keyNamesFor } from "../chrome/story-keys";
-import { nextActionLabel, PRESENT_LABELS as L, routePosition } from "./labels";
+import {
+  nextActionLabel,
+  PRESENT_LABELS as L,
+  routePosition,
+  upcoming,
+} from "./labels";
 import { presentKeyOperation } from "./present-keys";
 import type { PresenterSession } from "./presenter-session";
 import { shownScene } from "../stage/player-stage";
@@ -84,13 +90,15 @@ export interface PresenterViewProps {
   /** End story / End rehearsal: the session has just ended (the audience shows its ending). */
   onEnd?(): void;
   /**
-   * Given, the ended state offers Close: the end control reads "Close" and calls this (the
-   * hosted page returns to the story page), and at phone width an ending sheet holds Review
-   * follow-up and Close. The session stays mounted until then, so its coverage stays.
+   * Given, End story is one step: it ends the session, then calls this (the hosted page returns
+   * to the story page). Should the host stay mounted, the ended state still offers Close (and at
+   * phone width an ending sheet holds Review follow-up and Close).
    */
   onClose?(): void;
   /** DG-296: replaces the hosted save of "Review follow-up" (tests and harnesses). */
   readonly saveFollowUp?: SaveFollowUp;
+  /** DG-364: Reader view, the other layout of the player, at this scene. */
+  onReader?(): void;
 }
 
 const AUDIENCE_TARGET = "atlas-story-audience";
@@ -125,6 +133,7 @@ export function PresenterView({
   onEnd,
   onClose,
   saveFollowUp,
+  onReader,
 }: PresenterViewProps) {
   const snap = useSyncExternalStore(session.subscribe, session.snapshot);
   const nav = session.nav();
@@ -158,6 +167,7 @@ export function PresenterView({
   const pace = paceLabel(session.pace());
   const next = plainSlideText(nextActionLabel(nav, state));
   const neighbours = presenterNeighbours(nav, state);
+  const coming = upcoming(nav, state, neighbours.next);
   const frozen = snap.ended || snap.unavailable || snap.displaced;
 
   const run = (operation: Operation) => {
@@ -271,8 +281,11 @@ export function PresenterView({
       onClose?.();
       return;
     }
+    // One step: the session ends (the audience shows its ending), then, given somewhere to go,
+    // the presenter closes to where the person came from. Without `onClose` it stays ended.
     session.end();
     onEnd?.();
+    onClose?.();
   };
 
   // Ended: the story controls go, so a focus that was on one of them (Continue on the last
@@ -370,6 +383,7 @@ export function PresenterView({
               <>
                 <PresenterAction
                   icon={MonitorUp}
+                  labelled
                   label={L.openAudience}
                   data-present-control="open-audience"
                   aria-description={L.thisDeviceOnly}
@@ -379,6 +393,7 @@ export function PresenterView({
                 />
                 <PresenterAction
                   icon={snap.blank ? MonitorPlay : MonitorOff}
+                  labelled
                   label={snap.blank ? L.unblank : L.blank}
                   shortcut="B"
                   data-present-control="blank"
@@ -390,9 +405,19 @@ export function PresenterView({
                 />
               </>
             )}
+            {onReader && !snap.ended ? (
+              <PresenterAction
+                icon={BookOpen}
+                labelled
+                label={L.readerView}
+                data-present-control="reader"
+                onClick={onReader}
+              />
+            ) : null}
             {snap.ended ? null : (
               <PresenterAction
                 icon={Search}
+                labelled
                 label={L.search}
                 shortcut="S"
                 data-present-control="search"
@@ -429,6 +454,7 @@ export function PresenterView({
               />
               <PresenterAction
                 ref={endRef}
+                labelled
                 icon={closes ? X : Square}
                 label={
                   closes ? L.close : snap.rehearse ? L.endRehearsal : L.end
@@ -480,14 +506,14 @@ export function PresenterView({
                     >
                       <div
                         data-slot="present-stage-frame"
-                        className="relative min-h-0 min-w-0 flex-1 max-sm:h-[90px] max-sm:w-40 max-sm:flex-none"
+                        className="relative min-h-0 min-w-0 flex-1 sm:[container-type:size] max-sm:h-[90px] max-sm:w-40 max-sm:flex-none"
                       >
                         <div
                           ref={stageBox}
                           data-slot="present-stage"
                           inert={phone || snap.blank || undefined}
                           aria-hidden={phone || undefined}
-                          className="relative h-full w-full overflow-hidden rounded-md border border-border bg-background max-sm:pointer-events-none max-sm:absolute max-sm:top-0 max-sm:left-0 max-sm:aspect-video max-sm:h-[360px] max-sm:w-[640px] max-sm:origin-top-left max-sm:scale-25 max-sm:rounded-none max-sm:border-0"
+                          className="overflow-hidden rounded-md border border-border bg-background sm:absolute sm:top-1/2 sm:left-1/2 sm:aspect-video sm:w-[min(100cqw,100cqh*16/9)] sm:-translate-x-1/2 sm:-translate-y-1/2 max-sm:pointer-events-none max-sm:absolute max-sm:top-0 max-sm:left-0 max-sm:aspect-video max-sm:h-[360px] max-sm:w-[640px] max-sm:origin-top-left max-sm:scale-25 max-sm:rounded-none max-sm:border-0"
                         />
                         {snap.blank ? (
                           <div
@@ -645,6 +671,28 @@ export function PresenterView({
                           <p data-slot="present-next" className="sr-only">
                             {next}
                           </p>
+                          <div
+                            data-slot="present-upcoming"
+                            aria-label={L.upcoming}
+                            role="group"
+                            className="flex shrink-0 flex-col gap-0.5 text-caption"
+                          >
+                            {coming.build ? (
+                              <span
+                                data-slot="present-next-build"
+                                className="font-medium text-foreground"
+                              >
+                                {coming.build}
+                              </span>
+                            ) : null}
+                            <span
+                              data-slot="present-next-scene"
+                              className="truncate text-muted-foreground"
+                              title={plainSlideText(coming.scene)}
+                            >
+                              {plainSlideText(coming.scene)}
+                            </span>
+                          </div>
                           <div
                             data-slot="present-position"
                             aria-label={L.position}

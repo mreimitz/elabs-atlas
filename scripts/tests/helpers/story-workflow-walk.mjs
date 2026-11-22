@@ -1,5 +1,6 @@
 /** Focused hosted proof for the owner-approved Storyline/view/edit/present workflow. */
 import { expect } from "@playwright/test";
+import { endPresentation, openPresenter } from "./story-present.mjs";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
@@ -178,16 +179,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   const opening = admin.locator('[data-slot="explore-opening"]');
   const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
   const mode = admin.locator('[data-slot="managed-document-edit"]');
-  const present = admin
-    .locator('[data-story-action="present"]')
-    .filter({ visible: true });
   const presenter = admin.locator('[data-slot="presenter-view"]');
   const startPresentation = async () => {
-    if (await present.count()) await present.click();
-    else {
-      await admin.locator('[data-slot="document-file-menu"]').click();
-      await admin.getByRole("menuitem", { name: /^Present\b/ }).click();
-    }
+    await openPresenter(admin);
   };
   const currentHash = () => admin.evaluate(() => location.hash);
   const settledSceneHash = async (scene) => {
@@ -209,11 +203,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(tab).toHaveAttribute("aria-selected", "true");
   };
   const closePresentation = async () => {
-    const end = admin.locator('[data-present-control="end"]');
-    await end.click();
-    await expect(end).toHaveAccessibleName("Close");
-    await end.click();
-    await expect(presenter).toBeHidden();
+    await endPresentation(admin);
   };
   const writes = [];
   const onRequest = (request) => {
@@ -405,7 +395,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         audience.locator('[data-slot="audience-ending"]'),
       ).toBeVisible({ timeout: 15000 });
       check(
-        "Presenter End and Close return to the reading scene and end the open audience window",
+        "End story returns to the reading scene in one step and ends the open audience window",
         true,
       );
       await admin.locator('[data-explore="storyline"]').click();
@@ -528,8 +518,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     );
     const end = direct.locator('[data-present-control="end"]');
     await expect(end).toBeVisible({ timeout: 60000 });
-    await end.click();
-    await expect(end).toHaveAccessibleName("Close");
+    await expect(end).toHaveAccessibleName("End story");
     await end.click();
     await expect(direct.locator('[data-slot="explore-opening"]')).toBeVisible({
       timeout: 30000,

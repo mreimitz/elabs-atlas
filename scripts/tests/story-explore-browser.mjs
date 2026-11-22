@@ -213,7 +213,8 @@ await test("opening: title, promise, audience, scene counts, route choices and t
   assert.equal(picked.chosen, "on");
   assert.equal(
     await page.locator("[data-explore='start']").textContent(),
-    "Start Main story",
+    // DG-364 (RS-32 D1, story-page-reading.html): the one primary action is Play.
+    "Play",
   );
   // DG-363 (RS-32 design, story-page-reading.html: "For executives · 6 scenes · Main
   // route"): each choice says whom the route is for and how many scenes it takes; the linked
@@ -365,7 +366,8 @@ await test("opening anatomy: eyebrow, title and description, the route picker, o
         `${at}: the picker under the description`,
       );
       // One primary action: Start the chosen route, under the picker.
-      assert.equal(m.start, "Start Main story", `${at}: Start`);
+      // DG-364: the one primary action reads Play (the route is named by the picker above).
+      assert.equal(m.start, "Play", `${at}: Play`);
       assert.deepEqual(m.primary, ["start"], `${at}: one primary action`);
       assert.notEqual(m.filled, m.page, `${at}: Start is filled`);
       assert.ok(

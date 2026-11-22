@@ -50,6 +50,7 @@ import {
   type DrawSlideEmbeds,
   type SceneSources,
 } from "./scene-sources";
+import { sceneThemeProps } from "./scene-theme";
 import { StoryPage, type StoryPageSlots } from "./story-page";
 import {
   asksForPresenter,
@@ -225,16 +226,28 @@ export function StoryRoute({
     embedded,
   ]);
 
+  const {
+    themeDefinitions,
+    theme,
+    motionPreference,
+    decoration,
+    density,
+    register,
+  } = inherited;
   const providers = useCallback(
     (children: ReactNode) =>
       createElement(ThemeProvider, {
-        themes: inherited.themeDefinitions,
-        defaultTheme: inherited.theme,
-        storageKey: null,
-        motionStorageKey: null,
+        ...sceneThemeProps({
+          themeDefinitions,
+          theme,
+          motionPreference,
+          decoration,
+          density,
+          register,
+        }),
         children: createElement(TooltipProvider, null, children),
       }),
-    [inherited.themeDefinitions, inherited.theme],
+    [themeDefinitions, theme, motionPreference, decoration, density, register],
   );
 
   // The same read again (same mode, same view), for a mode that handles a refusal itself.

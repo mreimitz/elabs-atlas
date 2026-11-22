@@ -55,7 +55,40 @@ export const PRESENT_LABELS = {
   waiting: "Waiting for the presenter…",
   endedTitle: "End of story",
   blankRegion: "Waiting screen",
+  // DG-364: presenter view is a layout of the one player.
+  readerView: "Reader view",
+  upcoming: "Coming up",
+  nextBuild: (label: string) => `Next build: ${label}`,
+  nextScene: (title: string) => `Next scene: ${title}`,
+  noNextScene: "Next scene: none, the story ends here",
 } as const;
+
+/**
+ * DG-364: what comes next, both of it: the next build of this scene (a reveal or beat still to
+ * show) and the next scene. Null for a build when the next press changes scene.
+ */
+export function upcoming(
+  nav: Navigator,
+  state: NavState,
+  nextScene: string | null,
+): { readonly build: string | null; readonly scene: string } {
+  const next = nav.successor(state);
+  const beats = nav.beatsOf(state.node);
+  const build =
+    next.kind === "beat"
+      ? PRESENT_LABELS.nextBuild(
+          beats > 1
+            ? PRESENT_LABELS.beatOf(Math.min(beats, state.beat + 2), beats)
+            : next.label,
+        )
+      : null;
+  return {
+    build,
+    scene: nextScene
+      ? PRESENT_LABELS.nextScene(nav.title(nextScene))
+      : PRESENT_LABELS.noNextScene,
+  };
+}
 
 /** "Continue: Evidence", "Next reveal", "Return to Platform overview", "Finish …", "End of story". */
 export function nextActionLabel(nav: Navigator, state: NavState): string {

@@ -333,3 +333,24 @@ export function restoreStoryReturn(storyId: string):
     scrollPositions: value.scrollPositions,
   };
 }
+
+/**
+ * DG-364: leaves the presenter layout for the reader at `hash` (the presenter's current scene,
+ * `nav.hashFor(state)`), keeping the story version. The presentation session ends here: the
+ * audience window shows the presenter has gone, as it does after Close.
+ */
+export function switchToReader(storyId: string, hash: string): void {
+  markLeft(storyId);
+  const view = storyViewFromHash(window.location.hash);
+  const revisionId = storyRevisionFromHash(window.location.hash);
+  window.location.hash = view
+    ? withStoryVersion(hash, { view, ...(revisionId ? { revisionId } : {}) })
+    : hash;
+}
+
+function markLeft(storyId: string): void {
+  forgetPresentationSession(presentationSessionFromHash(window.location.hash));
+  const value = held(storyId);
+  launches.delete(storyId);
+  if (value) returns.set(storyId, value);
+}

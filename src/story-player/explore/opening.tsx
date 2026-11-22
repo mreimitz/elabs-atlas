@@ -465,6 +465,11 @@ export interface ExploreOpeningProps {
    * Without it no download button shows (harnesses, the offline viewer).
    */
   onDownloadPdf?(routeId: string): void;
+  /**
+   * DG-364: the caret beside Play (storyline layout): play the chosen route with presenter view,
+   * or rehearse it. No caret without it.
+   */
+  onPlayWith?(mode: "present" | "rehearse", routeId: string): void;
   /** Opens a route's visual story map (DG-360). */
   onRoute(routeId: string): void;
   /** Opens a scene: on `routeId` when given, else on its own (only Back to story). */

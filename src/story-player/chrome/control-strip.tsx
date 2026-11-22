@@ -15,6 +15,9 @@
  * - One scene: Continue is disabled ("End of story"). A story without routes: Story overview
  *   only. Long labels are cut with an ellipsis; the full text stays the accessible name.
  * - Placed before the stage in the tab order by its host, so a frame never traps the keyboard.
+ * - DG-364: the reader's one bar below the scene passes its route dots as `rail` and draws the
+ *   scene title in its bar above (`hideTitle`): the dots take the title's place, between Back
+ *   and the next button, which names the next scene.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -60,6 +63,10 @@ export interface ControlStripProps {
   onMap(): void;
   onOverview?(): void;
   onLeaveFrame?(): void;
+  /** DG-364: the route's dots, drawn where the title would be. */
+  readonly rail?: ReactNode;
+  /** DG-364: the host draws the scene title (and progress) itself. */
+  readonly hideTitle?: boolean;
 }
 
 function useWide(): boolean {
@@ -153,6 +160,8 @@ export function ControlStrip({
   onMap,
   onOverview,
   onLeaveFrame,
+  rail,
+  hideTitle,
 }: ControlStripProps) {
   const wide = useWide();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -183,7 +192,18 @@ export function ControlStrip({
       ? `${progress.visited} of ${progress.total} main scenes visited`
       : null;
 
-  const title = (
+  const title = hideTitle ? (
+    rail ? (
+      <div
+        data-slot="story-control-rail"
+        className="min-w-0 flex-1 basis-full sm:min-w-[10rem] sm:basis-0"
+      >
+        {rail}
+      </div>
+    ) : (
+      <div className="min-w-0 flex-1" aria-hidden="true" />
+    )
+  ) : (
     <div className="min-w-0 flex-1 basis-full sm:min-w-[16rem] sm:basis-0">
       <p
         className="truncate text-body font-medium text-foreground"

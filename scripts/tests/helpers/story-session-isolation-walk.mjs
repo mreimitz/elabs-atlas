@@ -1,5 +1,6 @@
 /** Two presentations of one story in one browser must remain independent. */
 import { expect } from "@playwright/test";
+import { openPresenter } from "./story-present.mjs";
 import { readFileSync } from "node:fs";
 
 const SESSION_ID =
@@ -81,10 +82,7 @@ export async function runStorySessionIsolationWalk(
     await expect(page.locator('[data-slot="explore-opening"]')).toBeVisible({
       timeout: 60000,
     });
-    await page
-      .locator('[data-story-action="present"]')
-      .filter({ visible: true })
-      .click();
+    await openPresenter(page);
     await expect(presenter(page)).toBeVisible({ timeout: 60000 });
     return page;
   };

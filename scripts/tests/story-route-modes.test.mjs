@@ -493,7 +493,7 @@ test("presenter notes use the story text renderer: emphasis is drawn, raw HTML s
   }
 });
 
-test("End story ends the audience on its ending card, keeps the session for Review follow-up beside Close in the ending sheet, and Close returns to the story page", async () => {
+test("Review follow-up reads the session's coverage, then End story is one step: the audience shows its ending and the presenter closes to the story page", async () => {
   answer = () => ({ status: 200, body: READABLE });
   const instance = newPresentationSession(ID);
   const audience = await render(
@@ -521,51 +521,6 @@ test("End story ends the audience on its ending card, keeps the session for Revi
       "the presenter view on scene B",
     );
 
-    const before = window.history.length;
-    await click($('[data-present-control="end"]'));
-    await until(
-      () => audience.host.querySelector('[data-slot="audience-ending"]'),
-      "the audience's ending card",
-    );
-    // The ended state is the same session: still mounted, still on Present.
-    assert.ok(presenter.host.querySelector('[data-slot="presenter-view"]'));
-    assert.equal(
-      window.location.hash,
-      `#story/${ID}/s-b&present&view=publication-live&revision=rev-1&session=${instance}`,
-    );
-    assert.equal(window.history.length, before);
-    // The end control now reads Close, beside Review follow-up, in the ending group that is
-    // a sheet at the foot of a phone screen (one copy of each control, the same session).
-    const close = $('[data-present-control="end"]');
-    assert.equal(close.getAttribute("aria-label"), "Close");
-    const ending = $('[data-slot="present-ending"][data-ended]');
-    assert.ok(ending, "the ending group");
-    assert.equal(ending.getAttribute("role"), "group");
-    assert.equal(
-      document.getElementById(ending.getAttribute("aria-labelledby"))
-        ?.textContent,
-      "End of story",
-    );
-    assert.ok(ending.contains(close));
-    // Wide screens: the panel says "End of story", not a next action or a scene position.
-    assert.equal($('[data-slot="present-next"]').textContent, "End of story");
-    assert.doesNotMatch(
-      $('[data-slot="presenter-view"]').textContent,
-      /Next:|Scene \d+ of \d+/,
-    );
-    assert.equal($('[data-slot="present-position"]'), null);
-    assert.ok(ending.contains($('[data-story-follow-up="review"]')));
-    for (const sheet of ["max-sm:fixed", "max-sm:bottom-0", "max-sm:inset-x-0"])
-      assert.ok(ending.className.split(" ").includes(sheet), sheet);
-    assert.equal(
-      document.querySelectorAll('[data-present-control="end"]').length,
-      1,
-    );
-    assert.equal(
-      document.querySelectorAll('[data-story-follow-up="review"]').length,
-      1,
-    );
-
     // Review follow-up reads the whole session's coverage (the save is refused here, so the
     // draft is shown).
     await click($('[data-story-follow-up="review"]'));
@@ -583,12 +538,15 @@ test("End story ends the audience on its ending card, keeps the session for Revi
       ),
     );
 
-    // Close.
-    assert.equal(
-      $('[data-present-control="end"]').getAttribute("aria-label"),
-      "Close",
-    );
+    const before = window.history.length;
+    // One activation of End story: no second step, no Close control.
     await click($('[data-present-control="end"]'));
+    // Both mounts share this test's location, so the audience page here leaves its ending card
+    // with the hash; what is proved is the explicit end frame the audience window receives.
+    assert.ok(
+      posted.some((m) => m.type === "end" && m.reason === "ended"),
+      "the audience received its end frame",
+    );
     assert.equal(window.location.hash, `#story/${ID}&view=publication-live`);
     assert.equal(window.history.length, before + 1, "a history entry");
     await until(
@@ -627,7 +585,6 @@ test("a presenter route that sees Close before the app does opens no new present
       () => $('[data-slot="presenter-view"][data-scene="s-a"]'),
       "the presenter view on scene A",
     );
-    await click($('[data-present-control="end"]'));
     await click($('[data-present-control="end"]'));
     for (let turn = 0; turn < 20; turn++) await tick();
     assert.equal(window.location.hash, `#story/${ID}&view=publication-live`);
@@ -675,18 +632,35 @@ test("&rehearse opens the presenter view without an audience window, reads only 
   }
 });
 
-test("Explore's bar offers Present and the story menu's Present and Rehearse at the current scene", async () => {
+test("the one Play entry: the storyline page offers Play and its caret's Present and Rehearse, and a scene offers Presenter view and Rehearse at the current scene", async () => {
   answer = () => ({ status: 200, body: MANIFEST });
+  const storyline = await render(`#story/${ID}`, {});
+  try {
+    await until(() => $('[data-story-action="play"]'), "Play on the storyline");
+    const play = $('[data-story-action="play"]');
+    assert.equal(play.disabled, false);
+    assert.equal($('[data-story-action="present"]'), null, "no second Present");
+    const caret = $('[data-story-action="play-menu"]');
+    await act(async () => {
+      caret.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    await until(() => $('[data-story-menu="rehearse"]'), "Play's menu");
+    assert.ok($('[data-story-menu="present"]'));
+  } finally {
+    await storyline.unmount();
+  }
+  window.location.hash = "";
   const page = await render(`#story/${ID}/s-b`, { at: "s-b" });
   try {
     await until(
       () => $('[data-slot="explore-scene"][data-scene="s-b"]'),
       "the Explore scene B",
     );
-    const present = $('[data-story-action="present"]');
-    assert.equal(present.textContent, "Present");
-    assert.equal(present.disabled, false);
-    await click(present);
+    const presenter = $('[data-story-action="presenter-view"]');
+    assert.equal(presenter.disabled, false);
+    await click(presenter);
     assert.match(
       window.location.hash,
       new RegExp(
@@ -702,17 +676,16 @@ test("Explore's bar offers Present and the story menu's Present and Rehearse at 
     await until(
       () =>
         $('[data-slot="explore-scene"][data-scene="s-b"]') &&
-        $('[data-story-action="menu"]'),
+        $('[data-story-action="player-menu"]'),
       "Explore on scene B again",
     );
-    const menu = $('[data-story-action="menu"]');
+    const menu = $('[data-story-action="player-menu"]');
     await act(async () => {
       menu.dispatchEvent(
         new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
-    await until(() => $('[data-story-menu="rehearse"]'), "the story menu");
-    assert.ok($('[data-story-menu="present"]'));
+    await until(() => $('[data-story-menu="rehearse"]'), "the scene's menu");
     await click($('[data-story-menu="rehearse"]'));
     assert.match(
       window.location.hash,
@@ -735,7 +708,7 @@ async function exploreWithDocument(session, doc, manifest = MANIFEST) {
   documentAnswer = doc;
   const page = await render(`#story/${ID}`, {}, { session });
   try {
-    await until(() => $('[data-story-action="present"]'), "the story page bar");
+    await until(() => $('[data-slot="story-page-bar"]'), "the story page bar");
     await until(() => documentReads.length === 1, "the story's document read");
     for (let turn = 0; turn < 5; turn++) await tick();
   } catch (error) {
@@ -751,7 +724,7 @@ const storyDocument = (extra = {}) => ({
   body: documentBody({ id: ID, kind: "story", title: "A story", ...extra }),
 });
 
-test("Open in studio shows on the story page bar when the person's own document read says they may edit", async () => {
+test("Open in studio shows on the storyline page bar when the person's own document read says they may edit", async () => {
   const page = await exploreWithDocument(managedSession(), () =>
     storyDocument(),
   );
@@ -796,7 +769,7 @@ test("Open in studio stays away for a reader: canEdit false, a refused read, or 
     try {
       // A Boolean: a failed assertion that prints a jsdom element can run for minutes.
       assert.equal(Boolean($('[data-story-action="studio"]')), false, what);
-      assert.ok($('[data-story-action="present"]'), what);
+      assert.ok($('[data-story-action="play"]'), what);
     } finally {
       documentAnswer = null;
       await page.unmount();
@@ -806,7 +779,7 @@ test("Open in studio stays away for a reader: canEdit false, a refused read, or 
   documentAnswer = () => storyDocument();
   const page = await render(`#story/${ID}`, {});
   try {
-    await until(() => $('[data-story-action="present"]'), "the story page bar");
+    await until(() => $('[data-story-action="play"]'), "the story page bar");
     for (let turn = 0; turn < 5; turn++) await tick();
     assert.deepEqual(documentReads, []);
     assert.equal(Boolean($('[data-story-action="studio"]')), false);
@@ -864,7 +837,7 @@ test("an editor's empty story shows Open in studio once: in the opening, not als
   }
 });
 
-test("jumps between scenes reread the story's document once, not per jump", async () => {
+test("jumps between scenes reread the story's document once, not per jump, and the link returns with the storyline page", async () => {
   const page = await exploreWithDocument(managedSession(), () =>
     storyDocument(),
   );
@@ -879,7 +852,12 @@ test("jumps between scenes reread the story's document once, not per jump", asyn
       for (let turn = 0; turn < 3; turn++) await tick();
     }
     assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
-    assert.ok($('[data-story-action="studio"]'), "the link stays");
+    // Over a scene the player's two bars are all there is; the link is on the storyline page.
+    assert.equal(Boolean($('[data-story-action="studio"]')), false);
+    window.location.hash = `#story/${ID}`;
+    await until(() => $('[data-story-action="studio"]'), "the link stays");
+    for (let turn = 0; turn < 3; turn++) await tick();
+    assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
   } finally {
     documentAnswer = null;
     await page.unmount();
@@ -903,6 +881,7 @@ test("leaving Present for Explore keeps the studio answer: one document read for
       () => $('[data-slot="explore-scene"][data-scene="s-a"]'),
       "Explore again",
     );
+    window.location.hash = `#story/${ID}`;
     await until(() => $('[data-story-action="studio"]'), "the link again");
     for (let turn = 0; turn < 5; turn++) await tick();
     assert.deepEqual(documentReads, [`/api/v1/documents/${ID}`]);
@@ -1038,17 +1017,24 @@ test("Present logs a scene whose adapter fails, as Explore does", async () => {
   }
 });
 
-test("a story without scenes offers Present disabled as Nothing to present", async () => {
+test("a story without scenes offers Play disabled as Nothing to present, and no caret", async () => {
   answer = () => ({
     status: 200,
     body: { ...MANIFEST, scenes: [], routes: [] },
   });
   const page = await render(`#story/${ID}`, {});
   try {
-    await until(() => $('[data-story-action="present"]'), "the story page bar");
-    const present = $('[data-story-action="present"]');
-    assert.equal(present.textContent, "Nothing to present");
-    assert.equal(present.disabled, true);
+    await until(
+      () => $('[data-slot="story-page-bar"]') && $('[data-state="empty"]'),
+      "the story page bar and the empty storyline",
+    );
+    const play = $('[data-story-action="play"]');
+    assert.ok(play, "the one Play entry");
+    assert.equal(play.textContent, "Nothing to present");
+    assert.equal(play.disabled, true);
+    assert.equal(Boolean($('[data-story-action="play-menu"]')), false);
+    assert.equal(Boolean($('[data-story-action="present"]')), false);
+    assert.match($('[data-state="empty"]').textContent, /no route yet/);
   } finally {
     await page.unmount();
   }
@@ -1083,7 +1069,7 @@ test("src/app.tsx mounts the story route with the hosted modes, Rehearse at full
   assert.match(story, /isRehearseHash\(window\.location\.hash\)/);
 });
 
-test("Presenter omits the extra version and Storyline row; End and Close end the audience before returning to the overview", async () => {
+test("Presenter omits the extra version and Storyline row; End ends the audience and returns to the overview in one step", async () => {
   posted.length = 0;
   answer = () => ({ status: 200, body: READABLE });
   const instance = newPresentationSession(ID);
@@ -1122,8 +1108,6 @@ test("Presenter omits the extra version and Storyline row; End and Close end the
       /Presenting (current saved|published) version/,
     );
     const end = presenter.host.querySelector('[data-present-control="end"]');
-    await click(end);
-    assert.equal(end.getAttribute("aria-label"), "Close");
     await click(end);
     assert.ok(
       posted.some(

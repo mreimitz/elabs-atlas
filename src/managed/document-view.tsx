@@ -50,6 +50,30 @@ import {
 } from "../story-player/page/story-launch";
 import { storyPresentationSelection } from "../story-player/page/story-author-selection";
 import { storyEditorActions } from "../story-editor/store";
+import { studioActions } from "../story-studio/studio-store";
+import {
+  takeSceneEdit,
+  takeSceneReturn,
+  type SceneEdit,
+} from "../story-player/page/story-scene-edit";
+
+/**
+ * DG-364: Edit from a scene in the player opens that scene: a slide in the slide editor on that
+ * slide, any other scene selected on the story map. Without one the story page opens, as before.
+ */
+function openStoryEditor(path: string, scene: SceneEdit | null): void {
+  if (!scene) {
+    storyEditorActions.setView("page");
+    return;
+  }
+  if (scene.editor === "slide") {
+    storyEditorActions.setView("slides");
+    storyEditorActions.present(path, { slideId: scene.sceneId, index: 0 });
+    return;
+  }
+  storyEditorActions.setView("map");
+  studioActions.select(path, scene.sceneId, "focus");
+}
 import { drawHostedSlideEmbeds } from "./hosted-slide-embeds";
 import { DocumentWorkspace } from "../shell/document-workspace";
 import {
@@ -912,8 +936,9 @@ export function ManagedDocumentPage({
       return;
     storyIntentApplied.current = true;
     if (editStoryOnOpen.current) {
-      if (!openIntent?.restorePlace && !hasStoryReturn(id))
-        storyEditorActions.setView("page");
+      const scene = takeSceneEdit(id);
+      if (scene || (!openIntent?.restorePlace && !hasStoryReturn(id)))
+        openStoryEditor(path, scene);
       restoreStoryReturn(id);
       modeActions.setMode("edit");
     } else if (!managedEditing().dirty()) {
@@ -1029,7 +1054,7 @@ export function ManagedDocumentPage({
     const currentMode = modeStore.get().modes[path] ?? "view";
     if (storyRoute) {
       if (currentMode === "edit") {
-        storyEditorActions.setView("page");
+        openStoryEditor(path, takeSceneEdit(id));
         navigate({ kind: "doc", path, editStory: true });
       } else if (!storyRoute.view) {
         navigate({ ...storyRoute, view: storyView }, { replace: true });
@@ -1049,7 +1074,12 @@ export function ManagedDocumentPage({
     if (route.kind === "doc" && route.editStory && !storyEditStarted.current)
       return;
     if (pendingEdit.current) return;
-    navigate({ kind: "story", id, view: storyView }, { replace: true });
+    // DG-364: Done after Edit from a scene reads the story at that scene.
+    const at = takeSceneReturn(id);
+    navigate(
+      { kind: "story", id, view: storyView, ...(at ? { at } : {}) },
+      { replace: true },
+    );
   }, [
     shownHere,
     document?.kind,

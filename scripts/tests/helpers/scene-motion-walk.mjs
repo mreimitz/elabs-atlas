@@ -20,6 +20,7 @@
  * them: api, check, shot, personalRootId).
  */
 import { expect } from "@playwright/test";
+import { endPresentation, openPresenter } from "./story-present.mjs";
 import { readFileSync } from "node:fs";
 
 /** What the contract names (section 4): a played step names one of these. */
@@ -186,14 +187,7 @@ export async function runSceneMotionWalk(origin, { admin }, helpers) {
   await shot(admin, "scene-motion-story-page");
 
   // Present, with the audience window open: both stages play the same step the same way.
-  const present = admin
-    .locator('[data-story-action="present"]')
-    .filter({ visible: true });
-  if (await present.count()) await present.click();
-  else {
-    await admin.locator('[data-slot="document-file-menu"]').click();
-    await admin.getByRole("menuitem", { name: /^Present\b/ }).click();
-  }
+  await openPresenter(admin);
   const presenter = admin.locator('[data-slot="presenter-view"]');
   await expect(presenter).toHaveAttribute("data-scene", "s-open", {
     timeout: 60000,
@@ -251,11 +245,7 @@ export async function runSceneMotionWalk(origin, { admin }, helpers) {
       JSON.stringify(behind),
     );
     await shot(audience, "scene-motion-audience");
-    const end = admin.locator('[data-present-control="end"]');
-    await end.click();
-    await expect(end).toHaveAccessibleName("Close");
-    await end.click();
-    await expect(presenter).toBeHidden();
+    await endPresentation(admin);
   } finally {
     await audience.close();
   }

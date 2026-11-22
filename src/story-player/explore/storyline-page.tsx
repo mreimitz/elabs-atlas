@@ -12,8 +12,15 @@
  * no Discard).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Button, StatePanel } from "@elabs-ai/components-ui";
-import { ArrowRight, FileDown, Pencil } from "lucide-react";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  StatePanel,
+} from "@elabs-ai/components-ui";
+import { ChevronDown, FileDown, Pencil, Play } from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { STORY_PDF_LABELS } from "../export/story-pdf";
 import { EXPLORE_LABELS } from "./explore-model";
@@ -48,6 +55,14 @@ export const STORYLINE_PAGE_LABELS = {
   backupHelp:
     "Off every route: kept for questions, never played. Not a problem.",
   bulk: (n: number) => (n === 1 ? "Change 1 scene" : `Change ${n} scenes`),
+  // DG-364 (RS-32 D1): one Play, and a caret for the other ways to play.
+  play: "Play",
+  playRoute: (route: string) => `Play ${route}`,
+  moreWays: "More ways to play: with presenter view, rehearse",
+  withPresenter: "Play with presenter view",
+  // DG-291 "Before Present" (P37), kept by the one Play: an empty story shows Play disabled.
+  nothingToPresent: "Nothing to present",
+  rehearse: "Rehearse",
 } as const;
 
 /** What the storyline page asks its host to change beyond the DG-361 page tools. */
@@ -239,6 +254,7 @@ export function StorylinePage({
   resumeAt = NO_RESUME,
   onStart,
   onDownloadPdf,
+  onPlayWith,
   onScene,
   onDetour,
   picture,
@@ -401,23 +417,64 @@ export function StorylinePage({
             ) : null}
             {!edit && route && !model.empty ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  data-explore="start"
-                  data-state={continuing ? "continue" : "start"}
-                  data-route={route.id}
-                  className="w-full text-caption sm:w-auto"
-                  onClick={() =>
-                    continuing && resume
-                      ? onScene(resume, route.id)
-                      : onStart(route.id)
-                  }
+                <div
+                  role="group"
+                  aria-label={STORYLINE_PAGE_LABELS.playRoute(route.title)}
+                  data-slot="play-entry"
+                  className="flex w-full min-w-0 items-stretch sm:w-auto"
                 >
-                  {continuing
-                    ? ROUTE_PAGE_LABELS.continue(route.title)
-                    : ROUTE_PAGE_LABELS.start(route.title)}
-                  <ArrowRight aria-hidden="true" />
-                </Button>
+                  <Button
+                    type="button"
+                    data-explore="start"
+                    data-story-action="play"
+                    data-state={continuing ? "continue" : "start"}
+                    data-route={route.id}
+                    className={
+                      "min-w-0 flex-1 text-caption sm:flex-none" +
+                      (onPlayWith ? " rounded-r-none" : "")
+                    }
+                    onClick={() =>
+                      continuing && resume
+                        ? onScene(resume, route.id)
+                        : onStart(route.id)
+                    }
+                  >
+                    <Play aria-hidden="true" />
+                    {continuing
+                      ? ROUTE_PAGE_LABELS.continue(route.title)
+                      : STORYLINE_PAGE_LABELS.play}
+                  </Button>
+                  {onPlayWith ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          size="icon"
+                          data-story-action="play-menu"
+                          aria-label={STORYLINE_PAGE_LABELS.moreWays}
+                          title={STORYLINE_PAGE_LABELS.moreWays}
+                          className="shrink-0 rounded-l-none border-l border-primary-foreground/30"
+                        >
+                          <ChevronDown aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <DropdownMenuItem
+                          data-story-menu="present"
+                          onSelect={() => onPlayWith("present", route.id)}
+                        >
+                          {STORYLINE_PAGE_LABELS.withPresenter}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          data-story-menu="rehearse"
+                          onSelect={() => onPlayWith("rehearse", route.id)}
+                        >
+                          {STORYLINE_PAGE_LABELS.rehearse}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
+                </div>
                 {onDownloadPdf ? (
                   <Button
                     type="button"
@@ -432,6 +489,20 @@ export function StorylinePage({
                     {STORY_PDF_LABELS.download}
                   </Button>
                 ) : null}
+              </div>
+            ) : null}
+            {!edit && model.empty ? (
+              <div data-slot="play-entry" className="flex">
+                <Button
+                  type="button"
+                  data-explore="start"
+                  data-story-action="play"
+                  disabled
+                  className="text-caption"
+                >
+                  <Play aria-hidden="true" />
+                  {STORYLINE_PAGE_LABELS.nothingToPresent}
+                </Button>
               </div>
             ) : null}
             {edit ? (

@@ -19,17 +19,18 @@ import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
  * - Rehearse (DG-291 scope 10), `…&rehearse`: the same presenter session and view with
  *   `rehearse` (stage inline, no audience window, no channel); ending it returns to the story
  *   page. It reads nothing beyond the manifest and scene reads Present makes.
- * - Explore (DG-292), no `present`: `createExploreSession` and `ExploreMode`, under the page's
- *   own bar: the Present button (DG-291 "Before Present", for everyone who may read, P37;
- *   disabled with "Nothing to present" on a story without scenes) and the story menu with
- *   Present and Rehearse. Both keep the current scene: they append the mode to the hash
- *   Explore keeps current (`modeHref`).
+ * - Explore (DG-292), no `present`: `createExploreSession` and `ExploreMode`. DG-364 (RS-32 D1,
+ *   one player): the page has one Play, with a caret for "Play with presenter view" and
+ *   "Rehearse" (for everyone who may read, P37); the scene's own bar offers Presenter view (S),
+ *   Edit this slide (E, for a person who may edit) and Rehearse. Each keeps the current scene
+ *   (`launchStory` with the reader's state). The page bar above keeps the version and Open in
+ *   studio on the storyline page only: over a scene the player's two bars are all there is.
+ * - Presenter view's "Reader view" goes back to the reader at the presenter's scene
+ *   (`switchToReader`).
  *
  * Presenter notes go through the story text renderer (`StoryMarkdown`: paragraphs, emphasis,
  * code and links; raw HTML stays text). "End story" ends the session (the audience window shows
- * its ending card) and leaves the presenter in the ended state over the same session, with
- * "Review follow-up" beside the end control, which now reads "Close" (at phone width both sit in
- * an ending sheet). Close leaves Present (`closeToStoryPage`): a new history entry
+ * its ending card) and, in the same step, leaves Present (`closeToStoryPage`): a new history entry
  * to its explicit launch destination, with Storyline as the direct-link fallback, no reload.
  *
  * Explore's standalone bar shows "Edit story" (`#m/doc/<id>&edit-story`) only when the person's own read of the
@@ -55,18 +56,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import {
-  Button,
-  StatePanel,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  TooltipProvider,
-  toast,
-} from "@elabs-ai/components-ui";
-import { MoreHorizontal } from "lucide-react";
-import { WithTooltip } from "../../shell/with-tooltip";
+import { Badge, Button, StatePanel, toast } from "@elabs-ai/components-ui";
 import type { SceneSources, PresenterStructure } from "./scene-sources";
 import { PresenterStoryMap } from "../present/presenter-story-map";
 import { StoryMarkdown } from "../../story/story-markdown";
@@ -102,7 +92,10 @@ import {
   storyLaunchState,
   withStoryVersion,
   refreshStory,
+  switchToReader,
 } from "./story-launch";
+import { editSceneFromPlayer, sceneAtOf } from "./story-scene-edit";
+import type { PlayMode } from "../explore/explore";
 import { isStoryVersionChanged } from "./story-version";
 import { markPresented } from "../../interaction/presentation-mode";
 import type { ExploreStoryInfo } from "../explore/explore-model";
@@ -172,7 +165,6 @@ export function closeToStoryPage(storyId: string): void {
 export const STORY_MODE_LABELS = {
   present: "Present",
   rehearse: "Rehearse",
-  nothingToPresent: "Nothing to present",
   storyMenu: "Story menu",
   bar: "Story actions",
 } as const;
@@ -321,10 +313,14 @@ function HostedPresent(props: StorySurfaceProps) {
     () => presenterScenePicture(previewAdapterFor),
     [previewAdapterFor],
   );
-  const onEnd = useCallback(() => {
-    if (opened.rehearse) closeToStoryPage(opened.storyId);
-  }, [opened]);
   const onClose = useCallback(() => closeToStoryPage(opened.storyId), [opened]);
+  // DG-364: the reader at the presenter's scene (the same story, the same version).
+  const onReader = useCallback(() => {
+    if (!session) return;
+    const snapshot = session.snapshot();
+    markPresented();
+    switchToReader(opened.storyId, session.nav().hashFor(snapshot.state));
+  }, [opened, session]);
   return (
     <PageFrame
       mode="present"
@@ -359,8 +355,8 @@ function HostedPresent(props: StorySurfaceProps) {
               opened.manifest.story,
               opened.manifest.revisionId,
             )}
-            onEnd={onEnd}
             onClose={onClose}
+            onReader={onReader}
           />
         ) : null}
       </div>
@@ -441,7 +437,7 @@ function HostedExplore(props: StorySurfaceProps) {
               ? document.querySelector<HTMLElement>(restore.focusSelector)
               : null) ??
             document.querySelector<HTMLElement>(
-              '[data-story-action="present"], button[aria-label="Present (P)"]',
+              '[data-story-action="play"], [data-story-action="present"], button[aria-label="Present (P)"]',
             );
           target?.focus({ preventScroll: true });
           const opening = document.querySelector<HTMLElement>(
@@ -525,6 +521,45 @@ function HostedExplore(props: StorySurfaceProps) {
         liveStoryPdfDeps(),
       );
   }, [opened]);
+  const view = useSyncExternalStore(
+    session ? session.subscribe : NO_SUBSCRIBE,
+    () => session?.snapshot().view ?? null,
+  );
+  const version = opened.view ?? "publication-live";
+  const play = usePlayLauncher({
+    storyId: opened.storyId,
+    session,
+    view: version,
+    manifest: opened.manifest,
+    prepareSources: opened.prepareSources,
+  });
+  const editScene = useMemo(
+    () =>
+      studioHref
+        ? (key: string) => {
+            const scene = opened.manifest.scenes.find((s) => s.id === key);
+            const snapshot = session?.snapshot();
+            const at = snapshot?.state
+              ? snapshot.nav.hashFor(snapshot.state)
+              : null;
+            editSceneFromPlayer(
+              opened.storyId,
+              {
+                sceneId: key.split("/")[0] ?? key,
+                editor:
+                  scene && "type" in scene && scene.type === "slide"
+                    ? "slide"
+                    : "map",
+                at:
+                  (at ? sceneAtOf(at, opened.storyId) : null) ??
+                  encodeURIComponent(key),
+              },
+              studioHref,
+            );
+          }
+        : undefined,
+    [studioHref, opened, session],
+  );
   return (
     <PageFrame
       mode="explore"
@@ -540,15 +575,11 @@ function HostedExplore(props: StorySurfaceProps) {
             ? "Current saved version"
             : "Published version"}
         </div>
-      ) : (
+      ) : view === "scene" ? null : (
         <ExploreBar
-          storyId={opened.storyId}
           empty={opened.manifest.scenes.length === 0}
           studioHref={studioHref}
-          session={session}
-          view={opened.view ?? "publication-live"}
-          manifest={opened.manifest}
-          prepareSources={opened.prepareSources}
+          view={version}
         />
       )}
       <div className="min-h-0 flex-1">
@@ -560,6 +591,9 @@ function HostedExplore(props: StorySurfaceProps) {
             info={info}
             readStructure={opened.readStructure}
             {...(downloadPdf ? { onDownloadPdf: downloadPdf } : {})}
+            draft={version.startsWith("revision")}
+            {...(opened.manifest.scenes.length ? { onPlayWith: play } : {})}
+            {...(editScene ? { onEditScene: editScene } : {})}
           />
         ) : null}
       </div>
@@ -568,58 +602,74 @@ function HostedExplore(props: StorySurfaceProps) {
 }
 
 /**
- * The story page's own actions above Explore: Present, and the story menu with Present and
- * Rehearse. Everyone who may read may present (P37), so nothing here asks for a permission.
- * The hash Explore keeps current names the scene, so either mode opens where the reader is.
- * "Open in studio" shows only when the person's own document read says they may edit
- * (`useStudioHref`, read once by the route).
+ * DG-364: the other ways to play (presenter view, rehearse) from the reader: the page's caret
+ * beside Play and the scene's own bar. Everyone who may read may present (P37), so nothing here
+ * asks for a permission. The reader's state names the scene, so the presenter opens where the
+ * reader is; on the storyline page, at the start of the chosen route.
  */
-function ExploreBar({
+function usePlayLauncher({
   storyId,
-  empty,
-  studioHref,
   session,
   view,
   manifest,
   prepareSources,
 }: {
   storyId: string;
-  empty: boolean;
-  studioHref: string | null;
   session: ExploreSession | null;
   view: ManifestView;
   manifest: StoryManifest;
   prepareSources?: (manifest: StoryManifest) => Promise<SceneSources>;
 }) {
-  const [launching, setLaunching] = useState(false);
-  const go = async (part: typeof PRESENT_PARAM | typeof REHEARSE_PARAM) => {
-    if (launching) return;
-    setLaunching(true);
-    try {
-      const snapshot = session?.snapshot();
-      await launchStory(storyId, {
-        preparation: {
-          view,
-          revisionId: manifest.revisionId,
-          publicationId: manifest.publicationId,
-          prepareSources,
-        },
-        expected: snapshot?.manifest ?? manifest,
-        state: snapshot?.view === "scene" ? snapshot.state : null,
-        selectedRoute: snapshot?.selectedRoute,
-        mode: part,
-      });
-    } catch (error) {
-      toast.error("Presentation could not start", {
-        description: error instanceof Error ? error.message : "Try again.",
-        ...(isStoryVersionChanged(error)
-          ? { action: { label: "Refresh story", onClick: refreshStory } }
-          : {}),
-      });
-    } finally {
-      setLaunching(false);
-    }
-  };
+  const launching = useRef(false);
+  return useCallback(
+    async (mode: PlayMode, routeId?: string) => {
+      if (launching.current) return;
+      launching.current = true;
+      try {
+        if (routeId) session?.selectRoute(routeId);
+        const snapshot = session?.snapshot();
+        await launchStory(storyId, {
+          preparation: {
+            view,
+            revisionId: manifest.revisionId,
+            publicationId: manifest.publicationId,
+            prepareSources,
+          },
+          expected: snapshot?.manifest ?? manifest,
+          state: snapshot?.view === "scene" ? snapshot.state : null,
+          selectedRoute: routeId ?? snapshot?.selectedRoute,
+          mode: mode === "rehearse" ? REHEARSE_PARAM : PRESENT_PARAM,
+        });
+      } catch (error) {
+        toast.error("Presentation could not start", {
+          description: error instanceof Error ? error.message : "Try again.",
+          ...(isStoryVersionChanged(error)
+            ? { action: { label: "Refresh story", onClick: refreshStory } }
+            : {}),
+        });
+      } finally {
+        launching.current = false;
+      }
+    },
+    [storyId, session, view, manifest, prepareSources],
+  );
+}
+
+/**
+ * The page bar above the storyline page: which version it reads (Draft, a badge, for the saved
+ * draft) and "Open in studio" when the person's own document read says they may edit
+ * (`useStudioHref`, read once by the route). DG-364: Play and its caret are on the page itself.
+ */
+function ExploreBar({
+  empty,
+  studioHref,
+  view,
+}: {
+  empty: boolean;
+  studioHref: string | null;
+  view: ManifestView;
+}) {
+  const draft = view.startsWith("revision");
   return (
     <div
       role="toolbar"
@@ -627,13 +677,16 @@ function ExploreBar({
       data-slot="story-page-bar"
       className="flex shrink-0 items-center justify-end gap-2 border-b border-border px-4 py-1.5"
     >
-      <span
-        data-slot="story-version"
-        className="mr-auto text-caption text-muted-foreground"
-      >
-        {view.startsWith("revision")
-          ? "Current saved version"
-          : "Published version"}
+      <span data-slot="story-version" className="mr-auto">
+        {draft ? (
+          <Badge variant="outline" className="text-eyebrow">
+            Draft
+          </Badge>
+        ) : (
+          <span className="text-caption text-muted-foreground">
+            Published version
+          </span>
+        )}
       </span>
       {studioHref && !empty ? (
         <Button asChild type="button" size="sm" variant="outline">
@@ -642,47 +695,6 @@ function ExploreBar({
           </a>
         </Button>
       ) : null}
-      <Button
-        type="button"
-        size="sm"
-        data-story-action="present"
-        disabled={empty || launching}
-        onClick={() => void go(PRESENT_PARAM)}
-      >
-        {empty ? STORY_MODE_LABELS.nothingToPresent : STORY_MODE_LABELS.present}
-      </Button>
-      <DropdownMenu>
-        <TooltipProvider>
-          <WithTooltip label={STORY_MODE_LABELS.storyMenu}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                data-story-action="menu"
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-          </WithTooltip>
-        </TooltipProvider>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            data-story-menu="present"
-            disabled={empty || launching}
-            onSelect={() => void go(PRESENT_PARAM)}
-          >
-            {STORY_MODE_LABELS.present}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            data-story-menu="rehearse"
-            disabled={empty || launching}
-            onSelect={() => void go(REHEARSE_PARAM)}
-          >
-            {STORY_MODE_LABELS.rehearse}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
   );
 }

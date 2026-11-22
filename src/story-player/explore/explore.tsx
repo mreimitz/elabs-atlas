@@ -59,7 +59,20 @@ export interface ExploreModeProps {
    * and the route map exports that route; no button without it.
    */
   onDownloadPdf?(routeId: string): void;
+  /** DG-364: the page reads the saved draft (a Draft badge over the scene). */
+  readonly draft?: boolean;
+  /**
+   * DG-364 (RS-32 D1): the other ways to play, from the caret beside Play and from the player's
+   * bar: with presenter view, or rehearse. Starts at the scene shown, or at the start of
+   * `routeId`. None in a harness without a presenter.
+   */
+  onPlayWith?(mode: PlayMode, routeId?: string): void;
+  /** DG-364: Edit this scene, for a person who may edit the story. */
+  onEditScene?(sceneKey: string): void;
 }
+
+/** DG-364: the ways to play besides reading. */
+export type PlayMode = "present" | "rehearse";
 
 /** Explore over an existing session (the host owns the session's lifetime). */
 export function ExploreMode({
@@ -70,6 +83,9 @@ export function ExploreMode({
   picture,
   readStructure,
   onDownloadPdf,
+  draft = false,
+  onPlayWith,
+  onEditScene,
 }: ExploreModeProps) {
   const snapshot = useSyncExternalStore(
     session.subscribe,
@@ -140,6 +156,14 @@ export function ExploreMode({
           session={session}
           snapshot={snapshot}
           info={info}
+          draft={draft}
+          {...(onPlayWith
+            ? {
+                onPresenter: () => onPlayWith("present"),
+                onRehearse: () => onPlayWith("rehearse"),
+              }
+            : {})}
+          {...(onEditScene ? { onEdit: onEditScene } : {})}
           {...(saveFollowUp ? { saveFollowUp } : {})}
         />
       </div>
@@ -182,6 +206,12 @@ export function ExploreMode({
           picture={picture}
           onStart={(routeId) => void session.start(routeId)}
           {...(onDownloadPdf ? { onDownloadPdf } : {})}
+          {...(onPlayWith
+            ? {
+                onPlayWith: (mode: PlayMode, routeId: string) =>
+                  onPlayWith(mode, routeId),
+              }
+            : {})}
         />
       ) : null}
       <ExploreMap
@@ -204,6 +234,10 @@ export interface MountExploreOptions extends ExploreSessionOptions {
   readonly saveFollowUp?: SaveFollowUp;
   readonly picture?: ScenePicture;
   readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
+  /** DG-364: the player's Draft badge, Play with (presenter view, rehearse) and Edit (E). */
+  readonly draft?: boolean;
+  onPlayWith?(mode: PlayMode, routeId?: string): void;
+  onEditScene?(key: string): void;
 }
 
 export interface MountedExplore {
@@ -226,6 +260,9 @@ export function mountExplore(
         studioHref={options.studioHref}
         picture={options.picture}
         readStructure={options.readStructure}
+        draft={options.draft}
+        {...(options.onPlayWith ? { onPlayWith: options.onPlayWith } : {})}
+        {...(options.onEditScene ? { onEditScene: options.onEditScene } : {})}
         {...(options.saveFollowUp
           ? { saveFollowUp: options.saveFollowUp }
           : {})}

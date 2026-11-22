@@ -34,7 +34,14 @@ const STEP: Readonly<Record<string, (n: number, last: number) => number>> = {
   End: (_n, last) => last,
 };
 
-export function ProgressRail({ model, onStop }: ProgressRailProps) {
+export function ProgressRail({
+  model,
+  onStop,
+  inline = false,
+}: ProgressRailProps & {
+  /** DG-364: drawn inside the bar below the scene, without a bar of its own. */
+  readonly inline?: boolean;
+}) {
   const listRef = useRef<HTMLOListElement>(null);
   const last = model.stops.length - 1;
   const tabStop = model.at ?? 0;
@@ -72,7 +79,11 @@ export function ProgressRail({ model, onStop }: ProgressRailProps) {
       aria-label={READER_LABELS.rail}
       data-explore="rail"
       data-route={model.route}
-      className="shrink-0 overflow-x-auto border-t border-border px-3"
+      data-inline={inline ? "true" : undefined}
+      className={cn(
+        "shrink-0 overflow-x-auto",
+        inline ? "w-full" : "border-t border-border px-3",
+      )}
     >
       {/* One line behind the stops, from the first stop's centre to the last's (every stop has
           the same width); a stop is its button over a CSS dot, two elements per stop. */}

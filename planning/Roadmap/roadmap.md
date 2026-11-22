@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T20:27:02Z"
+timestamp: "2026-11-22T20:57:42Z"
 status: "active"
 ---
 
@@ -127,7 +127,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
-* [DG-408-remaining-heading-id-writes](DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `planned`
+* [DG-408-remaining-heading-id-writes](DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `active`
 * [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-411-story-page-v2-routes-scenes](DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `active`
@@ -138,6 +138,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `active`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-423-hosted-browser-checks-for](DG-423-hosted-browser-checks-for/item.md) — Hosted browser checks for the deck fidelity features · `planned`
+* [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

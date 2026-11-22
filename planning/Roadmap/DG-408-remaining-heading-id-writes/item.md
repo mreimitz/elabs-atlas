@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Heading ids on the remaining write paths"
 description: "The git-history import, folder-publication copies and the comment, move and component services' prepared saves give every id-less Markdown heading a {#id}, as the five paths DG-317 covered do."
 tags: ["roadmap", "DG-408"]
-timestamp: "2026-11-22T06:11:02Z"
-status: "planned"
+timestamp: "2026-11-22T22:50:00Z"
+status: "active"
 mcp: "n/a: server writes stay inside existing calls, no new capability"
 ---
 

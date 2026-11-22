@@ -314,7 +314,8 @@ export function createMoveServices(config) {
             }),
             requestId,
           },
-          { action: "document.write" },
+          // DG-408: a product file is YAML, so no heading gets an id; Markdown would.
+          { action: "document.write", headingIds: true },
         );
         await store.transaction(
           (tx) =>

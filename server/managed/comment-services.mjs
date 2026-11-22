@@ -719,23 +719,27 @@ export function createCommentServices(config) {
           summary: acceptedSummary(author?.displayName),
         };
       });
-      const handle = await commands.prepareSave({
-        actor,
-        documentId: plan.documentId,
-        input: {
-          expectedRevisionId: plan.revisionId,
-          yaml: plan.text,
-          schemaVersion: plan.schemaVersion,
-          summary: plan.summary,
+      const handle = await commands.prepareSave(
+        {
+          actor,
+          documentId: plan.documentId,
+          input: {
+            expectedRevisionId: plan.revisionId,
+            yaml: plan.text,
+            schemaVersion: plan.schemaVersion,
+            summary: plan.summary,
+          },
+          ifMatch: aggregateEtag({
+            tenantId: c.settings.tenantId,
+            kind: "document",
+            id: plan.documentId,
+            version: String(plan.version),
+          }),
+          requestId,
         },
-        ifMatch: aggregateEtag({
-          tenantId: c.settings.tenantId,
-          kind: "document",
-          id: plan.documentId,
-          version: String(plan.version),
-        }),
-        requestId,
-      });
+        // DG-408: an accepted suggestion stores every heading with its id, as a save does.
+        { headingIds: true },
+      );
       return notifying(
         async (tx, notify) => {
           const saved = await content.preparedCommands.execute(tx, {

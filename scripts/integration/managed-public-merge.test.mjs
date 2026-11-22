@@ -223,6 +223,8 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
     directory,
   });
   const logged = [];
+  // DG-408: the composed content services, for a save as stored before DG-317.
+  let content;
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     logger: (entry) => logged.push(entry),
@@ -235,7 +237,7 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       administratorEvidence,
       loadEngine,
       createContentServices: (config) =>
-        createContentServices({ ...config, ...compatibility }),
+        (content = createContentServices({ ...config, ...compatibility })),
       createReviewServices: (config) =>
         createReviewServices({ ...config, ...compatibility, loadEngine }),
     },
@@ -683,6 +685,72 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       assert.equal(approved.status, 201, approved.body);
       const after = await assertHeadPublished(target);
       assert.equal(await textOf(after.head_revision_id), both);
+    },
+  );
+
+  await t.test(
+    "DG-408: a merged suggestion stores every heading with its id",
+    async () => {
+      const doc = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Merge ids",
+        "doc",
+        DOC,
+      );
+      const first = (await row(doc.id)).publication_id;
+      const copy = await copyOf(bob, first);
+      // Bob's copy gains a heading as a save before DG-317 stored it, without an id: an
+      // internal save that adds none.
+      const withNotes = edit(
+        DOC,
+        "Fraud.\n",
+        "Fraud.\n\n## Notes\n\nKeep receipts.\n",
+      );
+      const handle = await content.preparedCommands.prepareSave({
+        actor: bob.actor,
+        documentId: copy,
+        input: {
+          expectedRevisionId: (await row(copy)).head_revision_id,
+          yaml: withNotes,
+          schemaVersion: "1",
+          summary: "Before ids",
+        },
+        ifMatch: await documentEtag(copy),
+        requestId: randomUUID(),
+      });
+      await store.transaction(
+        (tx) =>
+          content.preparedCommands.execute(tx, {
+            actor: bob.actor,
+            prepared: handle,
+          }),
+        {
+          policyMutation:
+            content.preparedCommands.requiresPolicyMutation(handle),
+        },
+      );
+      assert.equal(await textOf((await row(copy)).head_revision_id), withNotes);
+      await ownerSave(
+        doc.id,
+        edit(DOC, "Intro paragraph.", "Intro paragraph, owner edit."),
+      );
+      const proposal = await suggest(bob, doc.id, copy, first);
+      const expected = edit(
+        withNotes,
+        "Intro paragraph.",
+        "Intro paragraph, owner edit.",
+      );
+      const preview = await mergeOf(erin, proposal.id);
+      assert.equal(preview.status, "merged", JSON.stringify(preview));
+      assert.equal(preview.yaml, expected);
+      const approved = await approve(erin, proposal);
+      assert.equal(approved.status, 201, approved.body);
+      const after = await assertHeadPublished(doc.id);
+      const stored = await textOf(after.head_revision_id);
+      const ids = [...stored.matchAll(/^## Notes \{#(s-[a-z0-9]{3,8})\}$/gm)];
+      assert.equal(ids.length, 1, stored);
+      assert.equal(stored.replace(` {#${ids[0][1]}}`, ""), expected);
     },
   );
 

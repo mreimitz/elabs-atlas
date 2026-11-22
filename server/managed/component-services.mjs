@@ -486,7 +486,8 @@ export function createComponentServices(config) {
         ifMatch,
         requestId,
       },
-      { action: "component.write", component: true },
+      // DG-408: a component is YAML, so no heading gets an id; Markdown would.
+      { action: "component.write", component: true, headingIds: true },
     );
     const saved = await saveOne(actor, handle);
     const after = await status({ actor, documentId });
@@ -843,7 +844,8 @@ export function createComponentServices(config) {
           }),
           requestId,
         },
-        { action: "component.write", component: true },
+        // DG-408: a diagram or component is YAML, so no heading gets an id; Markdown would.
+        { action: "component.write", component: true, headingIds: true },
       );
       prepared.push({
         documentId: found.documentId,

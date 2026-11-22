@@ -17,7 +17,9 @@ import {
 import {
   createContentServices,
   lockSourceDocuments,
+  storedHeadingIds,
 } from "./content-services.mjs";
+import { diagnosticsInSent } from "./document-heading-ids.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { ASSET_KINDS, assetKind } from "./asset-kinds.mjs";
 import { kindsPlaceable } from "./catalog-documents.mjs";
@@ -500,6 +502,14 @@ const PROPAGATED = new Set([
 ]);
 /** DG-137: a kind whose pins the server derives from its references (a Markdown document). */
 const follows = (kind) => assetKind(kind)?.references === "follow";
+/** DG-408: the hash and length of the text an import stores, which its receipts verify. */
+const storedFacts = (text) => {
+  const bytes = Buffer.from(text, "utf8");
+  return {
+    storedHash: contentHashOf(bytes),
+    storedByteLength: bytes.byteLength,
+  };
+};
 const safeVersion = (v) =>
   typeof v === "string" && /^[A-Za-z0-9._-]{1,32}$/.test(v) ? v : "unknown";
 
@@ -527,6 +537,8 @@ export async function planChain(
     },
   ];
   const annotated = [];
+  // DG-408: each version is stored with its headings' ids, the previous version's given back.
+  let head;
   for (const v of all) {
     if (v.unavailable) {
       annotated.push(v);
@@ -541,21 +553,25 @@ export async function planChain(
         byteLength: v.bytes.byteLength,
       };
     if (decoded.ok && (current || !v.bytes.includes(0))) {
+      const { text } = storedHeadingIds(l.kind, decoded.text, head);
+      head = text;
       const handle = follows(l.kind)
-          ? await sources.inspect(await derive(l.kind, decoded.text), {
+          ? await sources.inspect(await derive(l.kind, text), {
               kind: l.kind,
-              yamlText: decoded.text,
+              yamlText: text,
             })
           : current
             ? currentHandle
             : await sources.inspect(captured, {
                 kind: l.kind,
-                yamlText: decoded.text,
+                yamlText: text,
               }),
         data = sources.get(handle);
       Object.assign(a, {
         handle,
-        text: decoded.text,
+        // DG-408: the text stored, and its hash and length; `contentHash` stays the file's.
+        text,
+        ...storedFacts(text),
         valid: data.valid === true,
         diagnosticCount: data.diagnostics.length,
         schemaVersion: safeVersion(
@@ -680,12 +696,19 @@ export function createImportServices(config) {
         };
         if (!p.ok) return { ...base, ok: false, reason: p.reason };
         if (!decoded.ok) return { ...base, ok: false, reason: decoded.reason };
+        const kind = kindForPath(item.path);
+        // DG-408: a Markdown document is stored with every heading's id (DG-317's rule), its
+        // diagnostics positioned in that text; `contentHash` stays the file's, as the
+        // receipts record it.
+        const stored = storedHeadingIds(kind, decoded.text);
         return {
           ...base,
           ok: true,
-          text: decoded.text,
+          text: stored.text,
+          insertions: stored.insertions,
+          ...storedFacts(stored.text),
           bytes,
-          kind: kindForPath(item.path),
+          kind,
           history,
         };
       });
@@ -834,10 +857,14 @@ export function createImportServices(config) {
               )
             : null,
           diagnosticCount: inspection ? inspection.diagnostics.length : 0,
+          // DG-408: positioned in the file the operator sent.
           diagnostics: inspection
-            ? inspection.diagnostics.slice(
-                0,
-                IMPORT_LIMITS.maxReportedDiagnostics,
+            ? diagnosticsInSent(
+                inspection.diagnostics.slice(
+                  0,
+                  IMPORT_LIMITS.maxReportedDiagnostics,
+                ),
+                l.insertions,
               )
             : [],
           action: decision.action,
@@ -953,12 +980,14 @@ export function createImportServices(config) {
       ownerId,
       requestId,
       history = null,
+      // DG-408: what the head must hold, the text as stored (a chain's: its last revision's).
+      expected = item.local,
     },
   ) {
     const stored = await tx.imports.revisionFacts({ documentId, revisionId });
     if (
-      stored.contentHash !== item.local.contentHash ||
-      stored.byteLength !== String(item.local.byteLength)
+      stored.contentHash !== expected.storedHash ||
+      stored.byteLength !== String(expected.storedByteLength)
     )
       throw new StoreError("conflict");
     await tx.imports.recordReceipt({
@@ -994,8 +1023,8 @@ export function createImportServices(config) {
       revisionId: d.headRevisionId,
     });
     if (
-      stored.contentHash !== revision.contentHash ||
-      stored.byteLength !== String(revision.byteLength)
+      stored.contentHash !== revision.storedHash ||
+      stored.byteLength !== String(revision.storedByteLength)
     )
       throw new StoreError("conflict");
     await tx.imports.recordRevisionReceipt({
@@ -1201,6 +1230,7 @@ export function createImportServices(config) {
           disposition: shared ? "shared" : "private-draft",
           ownerId,
           requestId,
+          expected: chain.at(-1),
           history: {
             history: "imported",
             historySource: r.history.source,

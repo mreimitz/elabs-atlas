@@ -3291,23 +3291,27 @@ export function createReviewServices(config) {
     });
     if (planned?.outcome !== "merged") return planned;
     try {
-      const handle = await commands.prepareSave({
-        actor,
-        documentId: planned.targetDocumentId,
-        input: {
-          expectedRevisionId: planned.headRevisionId,
-          yaml: planned.text,
-          schemaVersion: planned.schemaVersion,
-          summary: "Suggestion merged with the current version",
+      const handle = await commands.prepareSave(
+        {
+          actor,
+          documentId: planned.targetDocumentId,
+          input: {
+            expectedRevisionId: planned.headRevisionId,
+            yaml: planned.text,
+            schemaVersion: planned.schemaVersion,
+            summary: "Suggestion merged with the current version",
+          },
+          ifMatch: tags.aggregateEtag({
+            tenantId: c.settings.tenantId,
+            kind: "document",
+            id: planned.targetDocumentId,
+            version: planned.version,
+          }),
+          requestId,
         },
-        ifMatch: tags.aggregateEtag({
-          tenantId: c.settings.tenantId,
-          kind: "document",
-          id: planned.targetDocumentId,
-          version: planned.version,
-        }),
-        requestId,
-      });
+        // DG-408: the merged text stores every heading with its id, the head's given back.
+        { headingIds: true },
+      );
       return {
         ...planned,
         handle,

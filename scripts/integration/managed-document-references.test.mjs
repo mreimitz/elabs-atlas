@@ -860,6 +860,32 @@ test("a document's references on PostgreSQL", async (t) => {
   );
 
   await t.test(
+    "a refused save of an id-less heading positions its diagnostic in the text the caller sent",
+    async () => {
+      // DG-408: a shared document whose text has no heading; the save sends an id-less one
+      // and an unknown target, so the server checks a text with an id the caller never sent.
+      const doc = (
+        await create(alice, team.id, "Refused save", "doc", "Body only.\n")
+      ).value;
+      assert.equal(await storedText(doc.headRevisionId), "Body only.\n");
+      const unknown = randomUUID(),
+        sent = `# Refused\n\n::diagram{ref=ws/${unknown}}\n`;
+      const before = await row(doc.id);
+      const error = await rejectsWith(save(alice, doc.id, sent), [
+        "invalid-content",
+      ]);
+      const [d, ...rest] = dependencyErrors(error.diagnostics);
+      assert.deepEqual(rest, []);
+      assert.equal(d.code, "ref-missing");
+      assert.equal(
+        sent.slice(d.range[0], d.range[1]),
+        `::diagram{ref=ws/${unknown}}`,
+      );
+      assert.deepEqual(await row(doc.id), before);
+    },
+  );
+
+  await t.test(
     "the private-draft rule on save: refused for a shared document, allowed in a private one",
     async () => {
       const target = await privateCopy(),
@@ -1203,9 +1229,24 @@ test("a document's references on PostgreSQL", async (t) => {
       assert.equal(made.result, "created");
       const d = await row(made.documentId);
       assert.equal(d.visibility, "private");
+      // DG-408: the private draft is the file with its heading's id, its diagnostics
+      // positioned in that text: the refused create's moved past the id.
+      const storedSource = await storedText(d.head_revision_id);
+      assertStoredOf(storedSource, text);
+      const shift = storedSource.length - text.length;
+      const draftErrors = dependencyErrors(
+        (await revisionRow(d.head_revision_id)).diagnostics,
+      );
       assert.deepEqual(
-        dependencyErrors((await revisionRow(d.head_revision_id)).diagnostics),
-        expected,
+        draftErrors,
+        expected.map((x) => ({
+          ...x,
+          range: [x.range[0] + shift, x.range[1] + shift],
+        })),
+      );
+      assert.deepEqual(
+        draftErrors.map((x) => storedSource.slice(x.range[0], x.range[1])),
+        [`::diagram{ref=ws/${hidden.id}}`],
       );
       assert.deepEqual(
         (await pinsOf(d.head_revision_id)).map((x) => [
@@ -1215,6 +1256,53 @@ test("a document's references on PostgreSQL", async (t) => {
         ]),
         [[`ws/${own.id}`, "diagram", (await row(own.id)).head_revision_id]],
       );
+    },
+  );
+
+  await t.test(
+    "a shared import stores every heading with its id; the receipt keeps the file's hash",
+    async () => {
+      // DG-408: a valid Markdown file imported without history (applyShared).
+      const text = `# Shared import\n\n## Part\n\n::diagram{ref=ws/${own.id}}\n`;
+      const request = () => ({
+        actor: bob,
+        folderId: team.id,
+        items: [{ path: "documents/shared-import.md", bytes: enc(text) }],
+        requestId: randomUUID(),
+      });
+      const preview = await imports.preview(request());
+      assert.deepEqual(
+        [preview.items[0].action, preview.items[0].disposition],
+        ["create", "shared"],
+      );
+      const applied = await imports.apply({
+        ...request(),
+        expectedPlanDigest: preview.planDigest,
+      });
+      const [made] = applied.items;
+      assert.equal(made.result, "created");
+      const d = await row(made.documentId);
+      assert.equal(d.visibility, "shared");
+      assertStoredOf(await storedText(d.head_revision_id), text);
+      assert.deepEqual(
+        dependencyErrors((await revisionRow(d.head_revision_id)).diagnostics),
+        [],
+      );
+      // The receipt records the file as sent; importing it again is skipped as identical.
+      const receipt = (
+        await db.query(
+          "SELECT details FROM audit WHERE resource_id=$1 AND action='import.receipt'",
+          [made.documentId],
+        )
+      ).rows.map((x) => x.details);
+      assert.equal(receipt.length, 1);
+      assert.equal(
+        receipt[0].sourceContentHash,
+        `sha256:${sha(Buffer.from(text, "utf8"))}`,
+      );
+      assert.equal(receipt[0].byteLength, Buffer.byteLength(text));
+      const again = await imports.apply(request());
+      assert.equal(again.items[0].action, "skip-identical");
     },
   );
 
@@ -1299,6 +1387,13 @@ test("a document's references on PostgreSQL", async (t) => {
           [`ws/${guide.id}`, "doc", (await row(guide.id)).head_revision_id],
         ].sort((x, y) => (x[0] < y[0] ? -1 : 1)),
       );
+      // DG-408: each revision is its version with the heading's id; the later one keeps the
+      // id the earlier one got.
+      const firstText = await storedText(first.id),
+        secondText = await storedText(second.id);
+      assertStoredOf(firstText, v1);
+      assertStoredOf(secondText, current);
+      assert.equal(firstText.split("\n")[0], secondText.split("\n")[0]);
     },
   );
 
@@ -1653,11 +1748,15 @@ test("a document's references on PostgreSQL", async (t) => {
           x.kind,
           x.dependency_revision_id,
         ]);
-      const missing = async (id, text) =>
-        dependencyErrors((await revisionRow(id)).diagnostics).map((x) => [
-          x.code,
-          text.slice(x.range[0], x.range[1]),
-        ]);
+      // DG-408: each revision is its version with the heading's id, its diagnostics
+      // positioned in that stored text.
+      const missing = async (id, sent) => {
+        const text = await storedText(id);
+        assertStoredOf(text, sent);
+        return dependencyErrors((await revisionRow(id)).diagnostics).map(
+          (x) => [x.code, text.slice(x.range[0], x.range[1])],
+        );
+      };
       assert.deepEqual(await shown(chain[0]), [ownPin]);
       assert.deepEqual(await missing(chain[0], v1), []);
       assert.deepEqual(await shown(chain[1]), [ownPin]);

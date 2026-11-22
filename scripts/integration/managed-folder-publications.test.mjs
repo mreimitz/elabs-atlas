@@ -2580,4 +2580,81 @@ test("folder publications on PostgreSQL", async (t) => {
       assert.ok(perDocument <= 150, `batch ${perDocument} per document`);
     },
   );
+
+  await t.test(
+    "DG-408: a folder publication copies an id-less heading as the snapshot's exact bytes",
+    async () => {
+      const folder = await newFolder(
+        alice,
+        alicePersonal["personal-diagrams"],
+        "Ids",
+      );
+      // A head stored before DG-317 gave every heading an id: an internal save
+      // that adds none.
+      const idless = async (id, text) => {
+        const handle = await content.preparedCommands.prepareSave({
+          actor: alice.actor,
+          documentId: id,
+          input: {
+            expectedRevisionId: (await row(id)).head_revision_id,
+            yaml: text,
+            schemaVersion: "1",
+            summary: "Before ids",
+          },
+          ifMatch: await documentEtag(id),
+          requestId: randomUUID(),
+        });
+        await store.transaction(
+          (tx) =>
+            content.preparedCommands.execute(tx, {
+              actor: alice.actor,
+              prepared: handle,
+            }),
+          {
+            policyMutation:
+              content.preparedCommands.requiresPolicyMutation(handle),
+          },
+        );
+        assert.equal(await headText(id), text);
+      };
+      const ids = (text) =>
+        [...text.matchAll(/^#+ [^\n]* \{#(s-[a-z0-9]{3,8})\}$/gm)].map(
+          (m) => m[1],
+        );
+      // Migration 084 checks at commit that each copy's publication holds the
+      // snapshot's exact bytes (content_hash = the item's), so the copy adds
+      // no id the snapshot lacks: an id-less heading publishes and stays so.
+      const first = "# Old\n\nOne.\n\n## Later\n\nTwo.\n";
+      const old = await create(alice, folder.id, "Old", "doc", "x\n");
+      await idless(old.id, first);
+      // A document saved since DG-317 already has its ids: the copy keeps them.
+      const fresh = await create(
+        alice,
+        folder.id,
+        "Fresh",
+        "doc",
+        "# Fresh\n\nThree.\n",
+      );
+      const freshText = await headText(fresh.id);
+      assert.equal(ids(freshText).length, 1);
+      const done = await approve(
+        dana,
+        await request_(alice, folder.id, teamSpace.id),
+      );
+      assert.equal(done.value.status, "approved");
+      const copyOf = (id) =>
+        done.value.items.find((i) => i.sourceDocumentId === id)
+          .publicDocumentId;
+      assert.equal(await headText(copyOf(old.id)), first);
+      assert.equal(await publishedText(copyOf(old.id)), first);
+      assert.equal(await headText(copyOf(fresh.id)), freshText);
+      // A republication of a changed id-less source (direct: Alice owns the
+      // copies) does the same.
+      const second = "# Old\n\nOne more.\n\n## Later\n\nTwo.\n\n## New\n";
+      await idless(old.id, second);
+      const again = await request_(alice, folder.id);
+      assert.equal(again.value.status, "approved");
+      assert.equal(await headText(copyOf(old.id)), second);
+    },
+  );
 });

@@ -425,4 +425,67 @@ test("DG-209 comment suggestions on PostgreSQL", async (t) => {
   assert.deepEqual(await headText(), edited);
   await assert.rejects(reject(dave, hub.id), refused("conflict"));
   await assert.rejects(accept(pat, hub.id), refused("conflict"));
+
+  await t.test(
+    "DG-408: an accepted suggestion stores every heading with its id",
+    async () => {
+      const text = [
+        "# Notes {#notes}",
+        "",
+        "We ship four parts.",
+        "",
+        "## Later",
+        "",
+        "More parts.",
+        "",
+      ].join("\n");
+      const notes = await create("Notes", "doc", text);
+      // A head stored before DG-317 gave every heading an id: an internal save that adds
+      // none, so the draft's "Later" has no id.
+      const handle = await content.preparedCommands.prepareSave({
+        actor: pat,
+        documentId: notes.id,
+        input: {
+          expectedRevisionId: (await row(notes.id)).head_revision_id,
+          yaml: text,
+          schemaVersion: "1",
+          summary: "Before ids",
+        },
+        ifMatch: await etagOf(notes.id),
+        requestId: randomUUID(),
+      });
+      await store.transaction(
+        (tx) =>
+          content.preparedCommands.execute(tx, {
+            actor: pat,
+            prepared: handle,
+          }),
+        {
+          policyMutation:
+            content.preparedCommands.requiresPolicyMutation(handle),
+        },
+      );
+      const textOf = async () =>
+        (
+          await db.query(
+            "SELECT convert_from(r.source_bytes, 'UTF8') AS text FROM documents d JOIN revisions r ON r.id = d.head_revision_id WHERE d.id=$1",
+            [notes.id],
+          )
+        ).rows[0].text;
+      assert.equal(await textOf(), text);
+      await publish(notes.id);
+      const thread = (
+        await suggest(eve, "four parts", "five parts", {
+          documentId: notes.id,
+          anchor: { kind: "text", blockId: "notes", quote: "four parts" },
+        })
+      ).thread;
+      await accept(pat, thread.id);
+      const sent = text.replace("four parts", "five parts"),
+        stored = await textOf();
+      const ids = [...stored.matchAll(/^## Later \{#(s-[a-z0-9]{3,8})\}$/gm)];
+      assert.equal(ids.length, 1, stored);
+      assert.equal(stored.replace(` {#${ids[0][1]}}`, ""), sent);
+    },
+  );
 });

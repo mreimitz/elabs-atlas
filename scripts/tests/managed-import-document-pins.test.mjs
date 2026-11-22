@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planChain } from "../../server/managed/import-services.mjs";
+import {
+  contentHashOf,
+  planChain,
+} from "../../server/managed/import-services.mjs";
 
 // DG-137: an imported Markdown document has no stored parent, so every
 // version of its history derives its pins on its own (no parent pins). A pin
@@ -73,10 +76,16 @@ test("every version of an imported document's history derives with no parent pin
     true,
     derive,
   );
+  // DG-408: each version derives as it is stored, its heading with an id; a version like the
+  // one before it gets that one's id back.
+  const strip = (text) => text.replace(/ \{#s-[a-z0-9]{3,8}\}$/gm, "");
   assert.deepEqual(
-    calls.map((c) => [c.kind, c.text]),
+    calls.map((c) => [c.kind, strip(c.text)]),
     texts.map((text) => ["doc", text]),
   );
+  for (const call of calls)
+    assert.match(call.text, /^# [^{}\n]+ \{#s-[a-z0-9]{3,8}\}\n$/);
+  assert.equal(calls[2].text, calls[1].text);
   for (const call of calls)
     assert.deepEqual(call.parentPins, [], `${call.text} had parent pins`);
   assert.deepEqual(
@@ -91,7 +100,16 @@ test("every version of an imported document's history derives with no parent pin
   // Each written revision holds exactly what its own text derived.
   assert.deepEqual(
     chain.revisions.map((r) => r.handle.captured),
-    [{ derived: texts[0] }, { derived: texts[3] }],
+    [{ derived: calls[0].text }, { derived: calls[3].text }],
+  );
+  // The receipts verify the stored text; `contentHash` stays the file's.
+  assert.deepEqual(
+    chain.revisions.map((r) => [r.text, r.storedByteLength]),
+    [calls[0], calls[3]].map((c) => [c.text, Buffer.byteLength(c.text)]),
+  );
+  assert.deepEqual(
+    chain.revisions.map((r) => r.contentHash),
+    [texts[0], texts[3]].map((text) => contentHashOf(Buffer.from(text))),
   );
 });
 

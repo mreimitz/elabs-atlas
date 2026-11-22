@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Image asset"
 description: "An attached image can be promoted to a governed, reusable Image asset in a library folder, referenced by `ws/<id>`, following publications and showing Used in."
 tags: ["roadmap", "DG-145", "v2", "V2", "documents"]
-timestamp: "2026-10-31T15:58:39Z"
+timestamp: "2026-11-22T18:58:09Z"
 status: "done"
 deferred_by: "V2 parallel authoring track (owner decision 2026-10-14, like RS-08); allocated 2026-10-14 from RS-10 in delivery order 10 of 13"
 depends_on: ["DG-139"]
@@ -55,7 +55,7 @@ Delivery order 10 of 13 in the document track (RS-10 §15). Depends on DG-139.
 
 ## Follow-ups
 
-- Switching pictures, diagrams and included sections to the approved Public copy automatically once a proposal with no target document is approved (owner decision 2026-10-17: not in this item): [DG-156](/Roadmap/DG-156-approved-copy-reference-switch/item.md).
+- Switching pictures, diagrams and included sections to the approved Public copy automatically once a proposal with no target document is approved (owner decision 2026-10-17: not in this item): [DG-156](/Roadmap/completed/DG-156-approved-copy-reference-switch/item.md).
 - Image assets in the Markdown zip and the PDF (DG-141 step 11): [DG-155](/Roadmap/completed/DG-155-image-asset-exports/item.md).
 - Replacing an Image asset's picture, so every document using it shows the new picture once it is published (owner decision 2026-10-16: not in this item; an item is allocated later if the owner wants it).
 

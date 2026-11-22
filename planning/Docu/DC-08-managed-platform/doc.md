@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T18:13:44Z"
+timestamp: "2026-11-22T18:58:08Z"
 status: "current"
 ---
 
@@ -621,6 +621,21 @@ Completed 2026-10-31. Roadmap item: [DG-155](/Roadmap/completed/DG-155-image-ass
 
 - `src/managed/document-export/`
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-156 — Switch references to the approved Public copy
+
+Completed 2026-11-22. Roadmap item: [DG-156](/Roadmap/completed/DG-156-approved-copy-reference-switch/item.md).
+
+**Shipped:** Approving a no-target proposal into Public moves the author's own references (pins of diagrams, Image assets and included sections) to the approved Public copy: one author revision per referencing document the author may still write, an audit row naming the approver, at most 50 of 200 examined with truncated reported, the scan on its own read allowance. Group-only and document-grant writers, documents in the Public area, documents locked by someone else and documents moved mid-approval are held. Landed as 32f95cd8; suite managed-approved-copy-switch.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Documents already in the Public area are held, not switched and republished (default logged for the owner). The MCP proposal_approve description does not mention the switch yet. No test of the 200-candidate bound. The DB proof of the other reached suites runs in the supervisor's batch.
+
+**Where the code lives:**
+
+- `server/managed/review-services.mjs`
+- `server/managed/public-copies.mjs`
 
 ### DG-157 — Document Media folder and picture upload dialog
 

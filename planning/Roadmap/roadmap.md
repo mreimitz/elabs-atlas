@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T18:16:47Z"
+timestamp: "2026-11-22T18:58:09Z"
 status: "active"
 ---
 
@@ -45,7 +45,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
 * [DG-154-explorer-sort-group-dates-multiselect](DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `planned`
-* [DG-156-approved-copy-reference-switch](DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
@@ -214,6 +213,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-151-attached-image-housekeeping](completed/DG-151-attached-image-housekeeping/item.md) — Attached image housekeeping: backup export, unused uploads and read limits · `done`
 * [DG-153-sidebar-sash-and-explorer](completed/DG-153-sidebar-sash-and-explorer/item.md) — Resizable sidebar and the file explorer · `done`
 * [DG-155-image-asset-exports](completed/DG-155-image-asset-exports/item.md) — Image assets in document exports · `done`
+* [DG-156-approved-copy-reference-switch](completed/DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `done`
 * [DG-157-document-media-and-upload-dialog](completed/DG-157-document-media-and-upload-dialog/item.md) — Document Media folder and picture upload dialog · `done`
 * [DG-158-visual-document-editor-engine](completed/DG-158-visual-document-editor-engine/item.md) — Visual document editor engine and shared toolbar shell · `done`
 * [DG-159-block-structure-drag-and](completed/DG-159-block-structure-drag-and/item.md) — Block structure: drag and move, page break, column grid · `done`

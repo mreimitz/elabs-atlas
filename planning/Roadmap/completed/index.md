@@ -63,6 +63,7 @@
 * [Attached image housekeeping: backup export, unused uploads and read limits](DG-151-attached-image-housekeeping/) - Browse attached image housekeeping: backup export, unused uploads and read limits.
 * [Resizable sidebar and the file explorer](DG-153-sidebar-sash-and-explorer/) - Browse resizable sidebar and the file explorer.
 * [Image assets in document exports](DG-155-image-asset-exports/) - Browse image assets in document exports.
+* [Switch references to the approved Public copy](DG-156-approved-copy-reference-switch/) - Browse switch references to the approved public copy.
 * [Document Media folder and picture upload dialog](DG-157-document-media-and-upload-dialog/) - Browse document media folder and picture upload dialog.
 * [Visual document editor engine and shared toolbar shell](DG-158-visual-document-editor-engine/) - Browse visual document editor engine and shared toolbar shell.
 * [Block structure: drag and move, page break, column grid](DG-159-block-structure-drag-and/) - Browse block structure: drag and move, page break, column grid.

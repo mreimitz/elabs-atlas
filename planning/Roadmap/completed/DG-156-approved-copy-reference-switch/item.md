@@ -3,13 +3,13 @@ type: "Roadmap Item"
 title: "Switch references to the approved Public copy"
 description: "Once a proposal with no target document is approved into Public, the pictures, diagrams and included sections that pointed at the proposed Personal document point at the new Public copy."
 tags: ["roadmap", "DG-156", "v2", "V2", "documents"]
-timestamp: "2026-11-22T16:55:00Z"
-status: "active"
+timestamp: "2026-11-22T18:58:08Z"
+status: "done"
 deferred_by: "V2 parallel authoring track; follow-up of DG-145 by owner decision 2026-10-17, recorded by the orchestrator at its retirement"
-milestone: "V2"
-release: "v2"
 depends_on: ["DG-145"]
 mcp: "n/a: retargets references on approval, no new call"
+milestone: "V2"
+release: "v2"
 ---
 
 # Switch references to the approved Public copy
@@ -24,8 +24,8 @@ After such an approval today every reference keeps pointing at the Personal draf
 
 ## Milestones
 
-- [ ] On approval of a no-target proposal, references to the proposed document in documents its author may write move to the Public copy, with history recording each change
-- [ ] Database tests for an Image asset, a diagram and an included section, and a negative test that a document the author may not write is left unchanged
+- [x] On approval of a no-target proposal, references to the proposed document in documents its author may write move to the Public copy, with history recording each change
+- [x] Database tests for an Image asset, a diagram and an included section, and a negative test that a document the author may not write is left unchanged
 
 ## Linked research
 

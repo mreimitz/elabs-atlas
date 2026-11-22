@@ -15,7 +15,6 @@
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Policy lock waits no longer fail requests under load](DG-152-policy-lock-wait-under-load/) - Browse policy lock waits no longer fail requests under load.
 * [Explorer grouping, Home times, multi-select and phone menus](DG-154-explorer-sort-group-dates-multiselect/) - Browse explorer grouping, home times, multi-select and phone menus.
-* [Switch references to the approved Public copy](DG-156-approved-copy-reference-switch/) - Browse switch references to the approved public copy.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Document block assets: folder, deep links and MCP](DG-165-document-block-assets-folder/) - Browse document block assets: folder, deep links and mcp.
 * [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.

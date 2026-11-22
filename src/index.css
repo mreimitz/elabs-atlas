@@ -14,6 +14,8 @@
 @import "./managed/document-web/web-masthead.css";
 /* DG-376: the Web presentation's dense blocks, tinted sections, stat callouts and pull quotes. */
 @import "./managed/document-web/web-bands.css";
+/* DG-377: the reference archetype, directory rows, route cards and shared tables. */
+@import "./managed/document-web/web-archetypes.css";
 /* DG-375: the Web presentation's outline rail and its narrow Contents bar. */
 @import "./managed/document-web/web-outline.css";
 /* DG-285: action menu width and row heights (RS-24), for every menu the design system draws. */

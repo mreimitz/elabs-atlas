@@ -6,6 +6,9 @@
  * parts), cut to the section or part the include names (`cutIncluded`), and counted as the
  * body's own words are (`bodyWords`). An include not read yet counts nothing until it is.
  * Includes inside an included document are not followed.
+ *
+ * DG-377 (RS-33 contract 4 section 1): the archetype counts the directory blocks of the same
+ * texts (`useIncludedTexts`), read the same way.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -29,12 +32,12 @@ export function countedIncludes(entries: readonly EmbedEntry[]): EmbedEntry[] {
   );
 }
 
-/** The words `includes` add, given each part's read text (absent or null: nothing yet). */
-export function includedWords(
+/** The texts `includes` draw, each cut as its include names it, given each part's read text. */
+export function includedTexts(
   includes: readonly EmbedEntry[],
   textOf: (part: FigurePart) => string | null | undefined,
-): number {
-  let words = 0;
+): string[] {
+  const out: string[] = [];
   for (const entry of includes) {
     const text = textOf(entry.part!);
     if (!text) continue;
@@ -42,16 +45,30 @@ export function includedWords(
       entry.attributes?.section || entry.attributes?.part
         ? cutIncluded(text, entry, 0)?.markdown
         : text;
-    if (cut) words += bodyWords(cut);
+    if (cut) out.push(cut);
   }
-  return words;
+  return out;
 }
 
-/** The words the includes of `text` add, rising as their parts are read. */
-export function useIncludedWords(
+/** The words `includes` add, given each part's read text (absent or null: nothing yet). */
+export function includedWords(
+  includes: readonly EmbedEntry[],
+  textOf: (part: FigurePart) => string | null | undefined,
+): number {
+  return includedTexts(includes, textOf).reduce(
+    (words, cut) => words + bodyWords(cut),
+    0,
+  );
+}
+
+/** The counted includes of `text` and their parts' read texts, rising as they are read. */
+function useReadIncludes(
   text: string | null | undefined,
   references: DocumentReferences | null,
-): number {
+): {
+  includes: EmbedEntry[];
+  texts: ReadonlyMap<string, string | null>;
+} {
   const includes = useMemo(
     () => (text ? countedIncludes(documentEmbeds(text, references)) : []),
     [text, references],
@@ -85,8 +102,37 @@ export function useIncludedWords(
     }
     return () => controller.abort();
   }, [keys]);
+  return { includes, texts };
+}
+
+/** The words the includes of `text` add, rising as their parts are read. */
+export function useIncludedWords(
+  text: string | null | undefined,
+  references: DocumentReferences | null,
+): number {
+  const { includes, texts } = useReadIncludes(text, references);
   return useMemo(
     () => includedWords(includes, (part) => texts.get(partKey(part))),
+    [includes, texts],
+  );
+}
+
+/**
+ * DG-377: the texts the includes of `text` draw, as cut for each include, rising as they are
+ * read. A part already in memory counts on the first render too (its read text reaches the
+ * state only after it), so the page is not drawn once as an article and then as a hub.
+ */
+export function useIncludedTexts(
+  text: string | null | undefined,
+  references: DocumentReferences | null,
+): readonly string[] {
+  const { includes, texts } = useReadIncludes(text, references);
+  return useMemo(
+    () =>
+      includedTexts(
+        includes,
+        (part) => texts.get(partKey(part)) ?? peekPart(part)?.text,
+      ),
     [includes, texts],
   );
 }

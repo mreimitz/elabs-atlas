@@ -66,6 +66,12 @@
  *   `:::internal` container (its opening line, the stretch, a closing `:::`
  *   line), so it never loses its mark (D22); the wrapper is then directive 0
  *   of `markdown`. A whole document is never wrapped: its own blocks stay.
+ * - DG-377 M1, the Web view only: `includedPart`'s internal `droppedTitles`
+ *   (a list of words) leaves out a whole untitled document's opening heading
+ *   when DG-185 would read it as the title against one of them, its other top
+ *   headings at `under + 1`; `droppedOpener(text, droppedTitles, parsed?)` is
+ *   that heading, or null. The expansion (the Pages view, the PDF, the MCP
+ *   read) never passes it.
  * - `includedStretches(text, { section, part }, parsed?)` (DG-146) the
  *   `[start, end]` stretches of `text` that `includedPart` cuts, in the order
  *   it places them, or null; the resolver counts the same stretches and
@@ -526,6 +532,7 @@ function cutPart(text, options, parsed = null) {
     under = 0,
     embeds = [],
     title = null,
+    droppedTitles = null,
   } = options ?? {};
   checkUnder(under);
   const bodyStart = documentBodyStart(text);
@@ -537,20 +544,31 @@ function cutPart(text, options, parsed = null) {
   const whole =
     (section === null || section === undefined) &&
     (part === null || part === undefined);
-  const { stretches, internal } = cut;
+  const { internal } = cut;
+  let { stretches } = cut;
   const opener =
     whole && typeof title === "string"
       ? titleHeading(text, parsed, stretches, title)
       : null;
   const words =
     whole && typeof title === "string" && !opener ? headingWords(title) : "";
+  // DG-377 M1 (the Web view only): with no title, an opener that is the title
+  // (its words one of `droppedTitles`) is not drawn, and the body's top
+  // headings stand at `under + 1`.
+  const dropped =
+    whole && !opener && !words
+      ? openerOf(text, parsed, stretches, droppedTitles)
+      : null;
+  if (dropped) stretches = [[dropped.range[1], stretches[0][1]]];
   // A document that opens with its title as its top heading keeps that one in
   // the title's place; any other gets the title, its own headings below it.
   const shift = opener
     ? under + 1 - opener.level
     : words
       ? cut.shift + 1
-      : cut.shift;
+      : dropped
+        ? under + 1 - topLevel(parsed, stretches[0], dropped.level + 1)
+        : cut.shift;
   // Each stretch is cut, re-levelled and sealed on its own, then placed after
   // the one before it with INCLUDE_JOIN between them (a bundle's parts).
   const pieces = [];
@@ -651,6 +669,41 @@ function titleHeading(text, parsed, stretches, title) {
   if (!/^[ \t\r\n]*$/.test(text.slice(start, first.range[0]))) return null;
   if (inside.some((h) => h.level < first.level)) return null;
   return plainWords(first.text) === plainWords(title) ? first : null;
+}
+
+/** The opener `titleHeading` finds against one of `titles` (a list of words), or null. */
+function openerOf(text, parsed, stretches, titles) {
+  if (!Array.isArray(titles)) return null;
+  for (const title of titles) {
+    const found =
+      typeof title === "string" && title.trim()
+        ? titleHeading(text, parsed, stretches, title)
+        : null;
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * DG-377 M1 (the Web view only): the opening heading of whole document `text`
+ * that `includedPart` leaves out with `droppedTitles` (its heading parse:
+ * `range`, `level`, `text`), or null when it leaves out none.
+ */
+export function droppedOpener(text, droppedTitles, parsed) {
+  if (typeof text !== "string")
+    throw new TypeError("A document must be a string.");
+  const bodyStart = documentBodyStart(text);
+  parsed ??= parseDocumentBody(text, bodyStart);
+  const cut = stretchesOf(text, { under: 0 }, bodyStart, parsed);
+  return cut ? openerOf(text, parsed, cut.stretches, droppedTitles) : null;
+}
+
+/** The lowest heading level in the stretch `[start, end]`; `none` without a heading. */
+function topLevel(parsed, [start, end], none) {
+  let top = Infinity;
+  for (const h of parsed.headings)
+    if (h.range[0] >= start && h.range[0] < end) top = Math.min(top, h.level);
+  return Number.isFinite(top) ? top : none;
 }
 
 /** A title as one line of heading text; "" when it has no words. */

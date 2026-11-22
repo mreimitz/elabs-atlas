@@ -69,6 +69,11 @@ export interface OutlineChapter {
   id: string | null;
   /** Present for a whole-document include. */
   include?: number;
+  /**
+   * DG-377 (M1): present for an include named by its host heading; the chapter is that heading's
+   * (its title and id), and "Edit this section" edits the host's section, as the heading did.
+   */
+  host?: true;
   /** DG-379's seam: whether the chapter holds a change since the reader's last visit. */
   changed: boolean;
   sections: OutlineSection[];
@@ -99,6 +104,7 @@ export function outlineOf(
       title: group.title,
       id: group.id,
       ...(group.include !== undefined ? { include: group.include } : {}),
+      ...(group.host ? { host: true as const } : {}),
       changed: ids.some((id) => id !== null && touched.has(id)),
       sections,
     };

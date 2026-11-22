@@ -57,6 +57,7 @@ import { useIncludedWords } from "./include-words";
 import {
   deriveWebMenu,
   plainWords,
+  type MenuGroup,
   type MenuSection,
   type WebMenu,
 } from "./web-menu";
@@ -77,6 +78,7 @@ import {
   type Stop,
 } from "./web-outline";
 import { OutlineRail } from "./web-outline-rail";
+import type { Archetype } from "./archetype";
 
 /** The menu's strings, in one place (`conventions/i18n-strings`). */
 export const WEB_MENU_LABELS = {
@@ -141,11 +143,15 @@ function readableIncludes(
   );
 }
 
-/** The menu of `text`, its includes' chapters filled in as their parts are read. */
+/**
+ * The menu of `text`, its includes' chapters filled in as their parts are read. `archetype`: the
+ * Web view's (DG-377), whose dropped headings leave the menu; absent, none does.
+ */
 export function useWebMenu(
   text: string,
   references: DocumentReferences | null,
   name: string,
+  archetype: Archetype | null = null,
 ): WebMenu {
   const includes = useMemo(
     () => readableIncludes(text, references),
@@ -165,8 +171,9 @@ export function useWebMenu(
             : null;
         },
         name,
+        archetype,
       ),
-    [text, includes, texts, name],
+    [text, includes, texts, name, archetype],
   );
 }
 
@@ -189,7 +196,8 @@ function includeAt(scroller: Element, offset: number): HTMLElement | null {
 /**
  * The element a stop goes to: the heading the text starts at `offset` (its block, or the heading
  * of that name inside the block it stands in), an include's drawn group, or an included chapter's
- * heading inside it (the group until the include has drawn).
+ * heading inside it (the group until the include has drawn). An include named by its host heading
+ * (M1, `host`) goes to that heading, which the page draws right above it.
  */
 export function targetOf(
   scroller: Element,
@@ -197,17 +205,51 @@ export function targetOf(
   stop: Stop,
 ): HTMLElement | null {
   const group = menu.groups[stop.group]!;
+  // DG-377: an included document's heading listed under a host chapter, inside its include.
+  const within =
+    stop.section >= 0 ? (stop.entry as MenuSection).within : undefined;
+  if (within !== undefined)
+    return headingIn(
+      includeAt(scroller, within),
+      (stop.entry as MenuSection).words,
+    );
+  // A heading of the shown text listed under an included chapter.
+  if (stop.section >= 0 && (stop.entry as MenuSection).own)
+    return headingAt(scroller, stop.entry);
   if (group.include !== undefined) {
+    if (group.host && stop.section < 0)
+      return (
+        headingAt(scroller, group.host) ?? includeAt(scroller, group.offset)
+      );
     const passage = includeAt(scroller, group.offset);
-    if (!passage || stop.section < 0) return passage;
-    const words = (stop.entry as MenuSection).words;
-    return (
-      Array.from(passage.querySelectorAll<HTMLElement>(HEADINGS)).find(
-        (heading) => own(heading, passage) && sameWords(heading, words),
-      ) ?? passage
+    if (!passage || (stop.section < 0 && !group.inner)) return passage;
+    // An included chapter (`inner`) is found by its words, as an included section is.
+    return headingIn(
+      passage,
+      stop.section < 0
+        ? (group.words ?? group.title)
+        : (stop.entry as MenuSection).words,
     );
   }
-  const offset = stop.entry.offset;
+  return headingAt(scroller, stop.entry);
+}
+
+/** The heading of `words` drawn by the include `passage` itself, else the passage. */
+function headingIn(passage: HTMLElement | null, words: string) {
+  if (!passage) return null;
+  return (
+    Array.from(passage.querySelectorAll<HTMLElement>(HEADINGS)).find(
+      (heading) => own(heading, passage) && sameWords(heading, words),
+    ) ?? passage
+  );
+}
+
+/** The heading of the shown text an entry names: by its offset, then by its words in its block. */
+function headingAt(
+  scroller: Element,
+  entry: MenuGroup | MenuSection,
+): HTMLElement | null {
+  const offset = entry.offset;
   let block: HTMLElement | null = null;
   let start = -1;
   for (const candidate of Array.from(
@@ -220,7 +262,7 @@ export function targetOf(
     }
   }
   if (!block) return null;
-  const words = ("words" in stop.entry ? stop.entry.words : "") ?? "";
+  const words = ("words" in entry ? entry.words : "") ?? "";
   const headings = Array.from(block.querySelectorAll<HTMLElement>(HEADINGS));
   return (
     (start === offset
@@ -428,12 +470,15 @@ export function WebSectionMenu({
   text,
   references,
   name,
+  archetype = null,
 }: {
   text: string;
   references: DocumentReferences | null;
   name: string;
+  /** DG-377: the page's archetype; a heading it does not draw is no stop. */
+  archetype?: Archetype | null;
 }) {
-  const menu = useWebMenu(text, references, name);
+  const menu = useWebMenu(text, references, name, archetype);
   return menu.groups.length > 0 ? (
     <ReaderNavigation menu={menu} text={text} references={references} />
   ) : null;
@@ -484,9 +529,12 @@ function ReaderNavigation({
   const onEdit = editSection
     ? (group: number) => {
         const chapter = menu.groups[group];
-        if (!chapter || chapter.include !== undefined) return;
+        if (!chapter) return;
+        // An include named by its host heading (M1) edits that heading's section, as before.
+        const own = chapter.include === undefined ? chapter : chapter.host;
+        if (!own) return;
         editSection(
-          chapter.id !== null ? { id: chapter.id } : { offset: chapter.offset },
+          own.id !== null ? { id: own.id } : { offset: own.offset },
           text,
         );
       }
@@ -625,8 +673,8 @@ function ContentsBar({
               );
             }),
           ])}
-          {/* DG-254: an included document's chapter is that document's to edit. */}
-          {onEdit && open && open.include === undefined ? (
+          {/* DG-254: an included document's chapter is that document's to edit; one named by its host heading (M1) edits the host's section. */}
+          {onEdit && open && (open.include === undefined || open.host) ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem

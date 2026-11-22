@@ -158,6 +158,7 @@ export const WEB_GUIDE = Object.freeze({
   frontMatter: Object.freeze([
     "hero: editorial|split|cover names the main hero's look when the body writes none; without it the kind decides (split for product-description and customer-story, editorial for the other kinds and for a document without a kind).",
     'menu-title: "..." (1 to 60 characters) names the document in its section menu instead of its title.',
+    "reader: article|reference|hub chooses how the Web view reads the document (presentation only; the Pages view and the PDF do not change). Without it the document is a hub when it holds at least 3 directory blocks, its includes counted; otherwise solution-design, reference-architecture, release-notes and research are references, and every other kind (and a document without a kind) is an article. Any other value is ignored, and document_validate reports it as a warning on path reader.",
     "When the body does not open with a :::hero, the main hero is drawn from the front matter: the title, the subtitle, an eyebrow of the category (or the kind's label) and the customer, and a byline of author, version and date.",
   ]),
   blocks: Object.freeze({
@@ -177,6 +178,21 @@ export const WEB_GUIDE = Object.freeze({
       ':::quote{by="Name" role="Role, Company" tone="dark" image="asset:<picture id>"} ... ::: - a pull quote; with tone="dark" it runs full width and image is its background.',
     callout: `:::callout{icon="${blockIconSet}/<icon>" placement="inline|margin"} ... ::: - placement="margin" marks it as a side note; like an aside it stays in the text column.`,
   }),
+  readers: Object.freeze([
+    "article: running text at 19/31 with a lead paragraph; chapters are numbered.",
+    "reference: a denser body at 17/27 without a lead paragraph; chapters and sections are numbered (2.1).",
+    "hub: an index of other documents at 19/31; its include headings merge (see the include rules).",
+  ]),
+  hubBlocks: Object.freeze({
+    directory:
+      "A list of at least 2 items in which every item starts with one link to a document ([title](ws/<document id>), then its purpose), or a two-column table whose every body row's first cell is exactly one such link. In every reader it is drawn as directory rows: the title (the link), the purpose (the rest of the item or the second cell) and the asset's state and latest date. Every directory block of a document shares one column template. The row count is drawn inside the directory block, above its rows, not beside the heading; the heading's words are never rewritten. A link the reader may not open keeps its words and is not a link.",
+    routes:
+      "A list in which every item is a bold label, a colon and at least two document links joined by arrows (→ or ->), for example **Onboarding**: [Start](ws/<id>) → [Setup](ws/<id>). Each item is drawn as a card: the label, the number of documents, the first link as the card's target and the chain inside it.",
+  }),
+  includeHeadings: Object.freeze([
+    "A whole-document ::include standing directly under a heading (no block between) draws no title of its own: the heading names it, as if heading=false were written. An explicit heading=true or heading=false wins. This holds in every reader of the Web view.",
+    "In a hub only, a heading whose words are Files, Documents, Contents or Index and whose section is exactly one directory block is not drawn. It keeps its {#id} as an anchor, so links to it still land, and it leaves the section menu.",
+  ]),
   customerStory:
     'A customer story (kind customer-story) needs title, customer, industry and audience (customer or internal). Its sections are Summary, Challenge, Approach, Results, What this means and Questions: start from the outline (document_create with outline customer-story) or the Customer story template in Public/Templates. Its main hero is split, with the eyebrow "Customer story · <customer>". Write only figures and quotes the customer has confirmed, and name the source of each.',
   example: [
@@ -265,7 +281,7 @@ export const DOCUMENT_GUIDE = Object.freeze({
       product:
         "::product{ref=ws/<product file id> show=card|icon|name}: a product's card (its icon, name and summary; the default), its icon at text height with the name as its tooltip, or only its name, each linking to its Product page. find (verb search) with kind \"product\" lists the product files you may read. ::include{ref=ws/<product file id> part=documentation} places the document that is the product's documentation.",
       include:
-        "::include{ref=ws/<document id> section=<section id>}: a section of another document (or part=documentation of a diagram). Without section or part it includes the whole document as a chapter on a new page (newpage=false keeps it in the flow; newpage=true puts a section on a new page), under a title heading: the document's title, title=\"...\" to rename it, heading=false to leave it out; its closing full-page band is left out, and its cover and contents page never come along (only the host's design draws those).",
+        "::include{ref=ws/<document id> section=<section id>}: a section of another document (or part=documentation of a diagram). Without section or part it includes the whole document as a chapter on a new page (newpage=false keeps it in the flow; newpage=true puts a section on a new page), under a title heading: the document's title, title=\"...\" to rename it, heading=false to leave it out; its closing full-page band is left out, and its cover and contents page never come along (only the host's design draws those). In the Web view a whole include directly under a heading draws no title of its own (web.includeHeadings).",
     }),
     // DG-168: brand artwork, never an embed.
     decoration:

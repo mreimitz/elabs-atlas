@@ -17,6 +17,11 @@ import {
 import { heroVariantOf } from "../../../server/managed/document-kinds.mjs";
 import { readFrontMatter } from "../document-front-matter";
 import { bandForm } from "./band-form";
+import {
+  directoryForm,
+  type DirectoryForm,
+  type DirectoryNode,
+} from "./directory";
 
 /** One block of the body: a directive or a top-level Markdown node, with its own blocks. */
 export interface WebBlock {
@@ -27,9 +32,11 @@ export interface WebBlock {
   /** Where the block starts in the text. */
   offset: number;
   attributes: Record<string, string>;
-  /** Measured facts the role table compares: `cols`, `avgCell`, `series`, `categories`, `words`. */
+  /** Measured facts the role table compares: `cols`, `avgCell`, `series`, `categories`, `words`,
+   * and (DG-377) a directory's or routes block's `rows`. */
   facts: Record<string, number>;
-  /** Words the role table and the renderer read: `inside full`, `main`, `heroDek`, `opener`, … */
+  /** Words the role table and the renderer read: `inside full`, `main`, `heroDek`, `opener`,
+   * (DG-377) `directory`, `routes`, … */
   marks: string[];
   children: WebBlock[];
 }
@@ -114,6 +121,39 @@ function csvFacts(name: string, body: string): Record<string, number> {
 
 /** Reads `text` (a whole document, front matter included) into the blocks the layout places. */
 export function readWebBody(text: string): WebBody {
+  return readBody(text);
+}
+
+/**
+ * DG-377: the directory and routes blocks of `text` with their rows and cards, by where each
+ * starts in the text (the offset of its `WebBlock`, which carries the `directory` or `routes`
+ * mark).
+ */
+export function readWebDirectories(
+  text: string,
+): ReadonlyMap<number, DirectoryForm> {
+  const shapes = new Map<number, DirectoryForm>();
+  readBody(text, { shapes });
+  return shapes;
+}
+
+/**
+ * DG-377: every Markdown table of `text` as its cells' words, row by row (the header first), by
+ * where it starts in the text.
+ */
+export function readWebTables(text: string): ReadonlyMap<number, string[][]> {
+  const tables = new Map<number, string[][]>();
+  readBody(text, { tables });
+  return tables;
+}
+
+interface Collect {
+  shapes?: Map<number, DirectoryForm>;
+  tables?: Map<number, string[][]>;
+}
+
+function readBody(text: string, collect: Collect = {}): WebBody {
+  const { shapes, tables } = collect;
   const bodyStart = documentBodyStart(text);
   const model = parseDocumentBody(text, bodyStart) as {
     directives: Directive[];
@@ -147,18 +187,40 @@ export function readWebBody(text: string): WebBody {
       if (node.type === "yaml" || node.type === "definition") continue;
       const offset = from + (node.position?.start?.offset ?? 0);
       const heading = node.type === "heading" ? headingAt.get(offset) : null;
+      // DG-377 (RS-33 contract 4 section 2): a directory or routes list or table is marked so,
+      // with its row or card count.
+      const shape =
+        node.type === "list" || node.type === "table"
+          ? directoryForm(node as DirectoryNode)
+          : null;
+      if (shape && (shape.form === "directory" || shape.form === "routes"))
+        shapes?.set(offset, shape);
+      if (node.type === "table")
+        tables?.set(
+          offset,
+          (node.children ?? []).map((row) =>
+            (row.children ?? []).map((cell) => plainText(cell).trim()),
+          ),
+        );
+      const hub =
+        shape?.form === "directory"
+          ? { mark: "directory", rows: shape.rows.length }
+          : shape?.form === "routes"
+            ? { mark: "routes", rows: shape.cards.length }
+            : null;
+      const facts =
+        node.type === "table"
+          ? tableFacts(node)
+          : node.type === "heading"
+            ? { level: node.depth ?? 1 }
+            : {};
       out.push({
         id: heading?.id ? `heading ${heading.id}` : "",
         role: node.type,
         offset,
         attributes: {},
-        facts:
-          node.type === "table"
-            ? tableFacts(node)
-            : node.type === "heading"
-              ? { level: node.depth ?? 1 }
-              : {},
-        marks: [],
+        facts: hub ? { ...facts, rows: hub.rows } : facts,
+        marks: hub ? [hub.mark] : [],
         children: [],
       });
     }

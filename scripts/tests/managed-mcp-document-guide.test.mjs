@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   DOCUMENT_GUIDE,
@@ -11,6 +12,7 @@ import {
 import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
 import { inspectDocument } from "../../server/managed/document-inspection.mjs";
 import { DOCUMENT_KINDS } from "../../server/managed/document-kinds.mjs";
+import { MCP_CONTRACT_VERSION } from "../../server/managed/mcp/authoring-capabilities.mjs";
 
 const TOOLS = [
   "document_read",
@@ -127,6 +129,41 @@ test("DG-255: the guide names every kind's outline and teaches the Web blocks", 
   assert.match(guide.customerStory, /kind customer-story/);
 });
 
+test("DG-377: the Web guide teaches the reader key, the hub blocks and the include heading rules", () => {
+  const guide = DOCUMENT_GUIDE.web;
+  const reader = guide.frontMatter.find((line) => line.startsWith("reader:"));
+  assert.ok(reader, "the front matter names reader");
+  assert.match(reader, /^reader: article\|reference\|hub/);
+  assert.match(reader, /at least 3 directory blocks, its includes counted/);
+  for (const kind of [
+    "solution-design",
+    "reference-architecture",
+    "release-notes",
+    "research",
+  ])
+    assert.ok(reader.includes(kind), kind);
+  assert.match(reader, /ignored/);
+  assert.match(reader, /warning on path reader/);
+  assert.deepEqual(
+    guide.readers.map((line) => line.split(":")[0]),
+    ["article", "reference", "hub"],
+  );
+  assert.match(guide.readers[1], /17\/27/);
+  assert.match(guide.hubBlocks.directory, /at least 2 items/);
+  assert.match(guide.hubBlocks.directory, /two-column table/);
+  assert.match(
+    guide.hubBlocks.directory,
+    /row count is drawn inside the directory block/,
+  );
+  assert.match(guide.hubBlocks.routes, /bold label, a colon/);
+  assert.match(guide.includeHeadings[0], /as if heading=false were written/);
+  assert.match(guide.includeHeadings[1], /In a hub only/);
+  for (const label of ["Files", "Documents", "Contents", "Index"])
+    assert.ok(guide.includeHeadings[1].includes(label), label);
+  assert.match(guide.includeHeadings[1], /keeps its \{#id\}/);
+  assert.match(DOCUMENT_GUIDE.directives.kinds.include, /web\.includeHeadings/);
+});
+
 test("DG-255: the Web guide's customer-story example is a valid document", () => {
   const text = DOCUMENT_GUIDE.web.example;
   const inspected = inspectDocument(text);
@@ -170,4 +207,32 @@ test("DG-194: the guide teaches the highlight, and the server takes it as ordina
   const parsed = parseDocumentBody(text);
   assert.deepEqual(parsed.diagnostics, []);
   assert.equal(parsed.directives.length, 0);
+});
+
+test("DG-377: the MCP docs and the skill reference document the reader key at the current contract", () => {
+  const read = (path) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  assert.equal(MCP_CONTRACT_VERSION, "3.9.0");
+  const mcp = read("docs/managed-mcp.md");
+  assert.ok(
+    mcp.includes(
+      "The hosted tool contract is now `3.9.0`; `3.9.0` (RS-33 document reader: DG-377)",
+    ),
+  );
+  assert.match(mcp, /DG-377, 3\.9\.0: the front matter's `reader`/);
+  for (const [path, text] of [
+    ["docs/managed-mcp.md", mcp],
+    ["docs/authoring-capabilities.md", read("docs/authoring-capabilities.md")],
+    [
+      "mcp/skills/atlas/references/documents.md",
+      read("mcp/skills/atlas/references/documents.md"),
+    ],
+  ]) {
+    assert.match(text, /`reader`/, path);
+    for (const value of ["`article`", "`reference`", "`hub`"])
+      assert.ok(text.includes(value), `${path}: ${value}`);
+    assert.match(text, /warning on path `reader`/, path);
+    assert.match(text, /at least 3 directory blocks/, path);
+    assert.match(text, /inside the directory block/, path);
+  }
 });

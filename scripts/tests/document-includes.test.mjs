@@ -1511,6 +1511,64 @@ test("DG-185: a document that opens with its title's heading keeps that heading 
   );
 });
 
+test("DG-377 M1 (Web view only): with no title, an opener that is the title is not drawn and the body stands at under + 1", () => {
+  const source =
+    "# Source T {#source-t}\n\nIntro.\n\n## First {#first}\n\nA.\n\n### Deep\n\nB.\n";
+  const cut = (options) => includedPart(source, { under: 2, ...options });
+  // Today, and still: without a title the opener stays an ordinary heading at under + 1.
+  const today = cut({ title: null });
+  assert.deepEqual(levels(today.markdown), [
+    [3, "Source T"],
+    [4, "First"],
+    [5, "Deep"],
+  ]);
+  // The opener has the words of a dropped title (any case, any spaces): it is not drawn, and its
+  // body's top headings stand at under + 1 ("##" under "## Whole" is "###").
+  for (const words of ["Source T", "  source   t "]) {
+    const dropped = cut({ title: null, droppedTitles: ["Other", words] });
+    assert.deepEqual(levels(dropped.markdown), [
+      [3, "First"],
+      [4, "Deep"],
+    ]);
+    assert.doesNotMatch(dropped.markdown, /Source T|source-t/);
+    assert.match(dropped.markdown, /Intro\./);
+    assert.equal(dropped.level, 3);
+  }
+  // An opener of other words is kept, an ordinary chapter at under + 1, exactly as today.
+  assert.equal(
+    cut({ title: null, droppedTitles: ["Something else"] }).markdown,
+    today.markdown,
+  );
+  // With a title (heading=true, DG-185's default, title=) the option changes nothing.
+  for (const title of ["Source T", "Renamed"])
+    assert.equal(
+      cut({ title, droppedTitles: ["Source T"] }).markdown,
+      cut({ title }).markdown,
+      title,
+    );
+  // A section, an empty list and an opener after text change nothing either.
+  assert.equal(
+    cut({ section: "first", droppedTitles: ["First"] }).markdown,
+    cut({ section: "first" }).markdown,
+  );
+  assert.equal(cut({ droppedTitles: [] }).markdown, today.markdown);
+  const late = `Before.\n\n${source}`;
+  assert.equal(
+    includedPart(late, { under: 2, droppedTitles: ["Source T"] }).markdown,
+    includedPart(late, { under: 2 }).markdown,
+  );
+  // The nested embeds still point into the cut.
+  const withEmbed = `# Source T\n\n## First\n\n::include{ref=ws/${id(9)}}\n`;
+  const embeds = [{ directive: 0, name: "include" }];
+  const kept = includedPart(withEmbed, {
+    under: 2,
+    embeds,
+    droppedTitles: ["Source T"],
+  });
+  assert.deepEqual(kept.embeds, [{ directive: 0, name: "include" }]);
+  assert.deepEqual(levels(kept.markdown), [[3, "First"]]);
+});
+
 test("DG-185: a closing full-page band is left out of a whole document and a section that runs to its end", () => {
   const whole = includedPart(CLOSING, { under: 1 });
   assert.equal(

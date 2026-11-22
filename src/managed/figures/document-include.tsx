@@ -77,6 +77,12 @@ import {
   type PartContentState,
 } from "./part-content";
 import { FigureOrderScope } from "./figure-lightbox";
+import type { Archetype } from "../document-web/archetype";
+import { hubBlocksExtension } from "../document-web/hub-blocks-extension";
+import {
+  hostHeadingOffset,
+  webIncludeAttributes,
+} from "../document-web/include-headings";
 
 /** Builds the extensions of a text drawn as a document body (the page's own builder). */
 export type IncludeExtensions = (
@@ -105,6 +111,23 @@ const Scope = createContext<IncludeScope>(PAGE);
 export const IncludeLayoutContext = createContext<
   ((text: string) => MarkdownExtension) | null
 >(null);
+
+/**
+ * DG-377 (RS-33 contract 4 section 4): the Web presentation's include heading rules, given by the
+ * page (`LivePreview`) and, inside an included text, by that text's body. `text` is the text the
+ * includes drawn here stand in (their directive offsets are in it), `archetype` the page's. M1:
+ * an include right under a heading draws no title (`webIncludeAttributes`); M2 (a hub) and the
+ * directory and routes blocks: an included text is drawn with the hub blocks too. Null (every
+ * other view: the Pages view, the PDF, the visual editor): neither, as before.
+ */
+export interface WebIncludeRules {
+  readonly text: string;
+  readonly archetype: Archetype;
+}
+
+export const WebIncludeRulesContext = createContext<WebIncludeRules | null>(
+  null,
+);
 
 /**
  * Set by the body extension around each include it draws: in the page's own body it starts the
@@ -186,12 +209,14 @@ function invalidSection(entry: IncludeTarget): boolean {
 
 /**
  * The fields of an include's entry its read and its cut depend on, and nothing else; `title` the
- * heading a whole document is placed under (DG-185, `includeTitle`), absent for none.
+ * heading a whole document is placed under (DG-185, `includeTitle`), absent for none;
+ * `droppedTitles` (DG-377 M1, the Web view only) the words an opening heading that is the title
+ * has, which is then not drawn (`includedPart`), absent elsewhere.
  */
 export type IncludeTarget = Pick<
   EmbedEntry,
   "state" | "part" | "attributes" | "written" | "embeds"
-> & { title?: string };
+> & { title?: string; droppedTitles?: readonly string[] };
 
 /**
  * Those fields as plain values. The host rebuilds its entries on every keystroke, but these stay
@@ -213,8 +238,15 @@ export function includeInputs(entry: EmbedEntry) {
   ] as const;
 }
 
-/** The entry's `IncludeTarget`: one object while its `includeInputs` stay the same. */
-function useIncludeTarget(entry: EmbedEntry): IncludeTarget {
+/**
+ * The entry's `IncludeTarget`: one object while its `includeInputs` and `droppedTitles` (one
+ * value per word list) stay the same.
+ */
+function useIncludeTarget(
+  entry: EmbedEntry,
+  droppedTitles: readonly string[] | null = null,
+): IncludeTarget {
+  const dropped = droppedTitles ? JSON.stringify(droppedTitles) : null;
   const [
     state,
     documentId,
@@ -257,8 +289,12 @@ function useIncludeTarget(entry: EmbedEntry): IncludeTarget {
         : {}),
       ...(embeds ? { embeds } : {}),
       ...(title !== null ? { title } : {}),
+      ...(dropped !== null
+        ? { droppedTitles: JSON.parse(dropped) as string[] }
+        : {}),
     }),
     [
+      dropped,
       state,
       documentId,
       revisionId,
@@ -348,6 +384,7 @@ export function cutIncluded(
     under,
     embeds: entry.embeds ?? [],
     title: entry.title ?? null,
+    droppedTitles: entry.droppedTitles ?? null,
     parsed: sourceParse(text, entry.part),
   });
   return part ? { markdown: part.markdown, embeds: part.embeds } : null;
@@ -417,6 +454,48 @@ export function includeOutcome(
     : { kind: "noted", note: INCLUDE_NOTES[cutFailure(text, entry)] };
 }
 
+/**
+ * DG-377 M1: `entry` as the Web view draws it: with `heading=false` when it stands right under a
+ * heading of `rules.text` (`webIncludeAttributes`); the entry itself without rules or when M1
+ * does not apply. `droppedTitles`: for a whole include right under a heading drawn without a
+ * title (M1, or the author's own `heading=false` there, which M1 would give anyway), the words
+ * of the title the host heading stands for (the include's `title=` and the included document's
+ * title): an opening heading with those words is not drawn either (`includedPart`). Null
+ * elsewhere, and in every other view.
+ */
+function useWebIncludeEntry(
+  entry: EmbedEntry,
+  rules: WebIncludeRules | null,
+): { entry: EmbedEntry; droppedTitles: readonly string[] | null } {
+  const host = rules?.text ?? null;
+  // The rule reads the written directive (an explicit `heading` wins); the entry's attributes are
+  // the parsed ones, where `heading=false` is `false`.
+  const [drops, hosted] = useMemo(
+    () =>
+      host === null
+        ? [false, false]
+        : [
+            webIncludeAttributes(host, entry.offset, {}).heading === "false",
+            hostHeadingOffset(host, entry.offset) !== null,
+          ],
+    [host, entry.offset],
+  );
+  const untitled = drops || (hosted && entry.attributes?.heading === false);
+  // A new array per render: `useIncludeTarget` keys on its words, not on the array.
+  const droppedTitles =
+    untitled && isWholeInclude(entry)
+      ? [entry.attributes?.title, entry.target?.title].filter(
+          (one): one is string => typeof one === "string" && !!one.trim(),
+        )
+      : null;
+  return {
+    entry: drops
+      ? { ...entry, attributes: { ...entry.attributes, heading: false } }
+      : entry,
+    droppedTitles,
+  };
+}
+
 /** The entry as the placeholder of a status it may show nothing of the part for. */
 function bare(entry: EmbedEntry, state: "too-deep" | "cycle"): EmbedEntry {
   return {
@@ -437,7 +516,9 @@ export function DocumentInclude({
 }) {
   const scope = useContext(Scope);
   const target = useRef<HTMLDivElement>(null);
-  const include = useIncludeTarget(entry);
+  const rules = useContext(WebIncludeRulesContext);
+  const web = useWebIncludeEntry(entry, rules);
+  const include = useIncludeTarget(web.entry, web.droppedTitles);
   const blocked = includeBlock(include, scope);
   // Nothing is read for a blocked include: the reader gets no part.
   const state = usePartContent(blocked ? null : (include.part ?? null), target);
@@ -530,14 +611,25 @@ function IncludedBody({
     [display, text],
   );
   const layout = useContext(IncludeLayoutContext);
+  const rules = useContext(WebIncludeRulesContext);
+  const archetype = rules?.archetype ?? null;
   const extensions = useMemo(() => {
     const references = includedReferences(part, shown, images);
     const own = build(shown.markdown, references, {
       images: includedAssetSource(part),
       under,
     });
-    return layout ? [...own, layout(shown.markdown)] : own;
-  }, [build, shown, part, under, images, layout]);
+    // DG-377: in the Web view the included text's hub blocks (M2 in a hub), before its layout.
+    const hub = archetype
+      ? [hubBlocksExtension(shown.markdown, archetype)]
+      : [];
+    return layout ? [...own, ...hub, layout(shown.markdown)] : [...own, ...hub];
+  }, [build, shown, part, under, images, layout, archetype]);
+  // The includes nested in the included text stand in that text.
+  const nested = useMemo<WebIncludeRules | null>(
+    () => (archetype ? { text: shown.markdown, archetype } : null),
+    [archetype, shown.markdown],
+  );
   const inner = useMemo<IncludeScope>(
     () => ({
       path: [...scope.path, part.documentId],
@@ -563,13 +655,15 @@ function IncludedBody({
   );
   return (
     <Scope.Provider value={inner}>
-      <IncludedPassage
-        entry={entry}
-        ref={passage}
-        newPage={startsNewPage(entry)}
-      >
-        {body}
-      </IncludedPassage>
+      <WebIncludeRulesContext.Provider value={nested}>
+        <IncludedPassage
+          entry={entry}
+          ref={passage}
+          newPage={startsNewPage(entry)}
+        >
+          {body}
+        </IncludedPassage>
+      </WebIncludeRulesContext.Provider>
     </Scope.Provider>
   );
 }

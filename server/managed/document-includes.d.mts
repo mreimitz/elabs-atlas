@@ -172,12 +172,28 @@ export function includedPart<E extends IncludeEmbed = IncludeEmbed>(
      */
     title?: string | null;
     /**
+     * DG-377 M1, the Web view only (never the expansion, so never the Pages view, the PDF or the
+     * MCP read): a whole document placed with no title (`title` null) whose opening heading is
+     * its title (as DG-185 reads it, against one of these words) does not draw that heading; its
+     * remaining top headings stand at `under + 1`. Ignored with a title, a section or a part.
+     */
+    droppedTitles?: readonly string[] | null;
+    /**
      * `text`'s own `parseDocumentBody(text, documentBodyStart(text))` when the caller has it (it
      * must be the parse of exactly this text), so the whole text is not parsed again.
      */
     parsed?: IncludeParse;
   },
 ): IncludedPart<E> | null;
+/**
+ * DG-377 M1, the Web view only: the opening heading of whole document `text` that `includedPart`
+ * leaves out with these `droppedTitles`, or null when it leaves out none.
+ */
+export function droppedOpener(
+  text: string,
+  droppedTitles: readonly (string | null | undefined)[] | null | undefined,
+  parsed?: IncludeParse,
+): ParsedDocumentBody["headings"][number] | null;
 /**
  * DG-185: the title a whole-document include is placed under: the include's own `title` (decoded)
  * when written, else `documentTitle`; null with `heading` false (or `"false"` as written).

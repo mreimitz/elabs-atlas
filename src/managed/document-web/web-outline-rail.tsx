@@ -175,8 +175,8 @@ export function OutlineRail({
             >
               <div data-part="row">
                 {entry(chapter.stop, "chapter", chapter.title, chapter.number)}
-                {/* DG-254: an included document's chapter is that document's to edit. */}
-                {onEdit && chapter.include === undefined ? (
+                {/* DG-254: an included document's chapter is that document's to edit; one named by its host heading (M1) edits the host's section. */}
+                {onEdit && (chapter.include === undefined || chapter.host) ? (
                   <DropdownMenu modal={false}>
                     <DropdownMenuTrigger
                       data-slot="web-outline-entry-menu"

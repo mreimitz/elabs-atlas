@@ -18,6 +18,27 @@
  * callout, feature, internal or guidance block, any heading deeper than the section level, and
  * an included document's sections. `hiddenIds` lists the ids of the host's headings left out.
  *
+ * DG-377 (RS-33 contract 4 section 4): given the page's archetype, a heading the Web view does not
+ * draw (M2 in a hub: a directory label over exactly one directory block, `droppedHeadingOffsets`)
+ * is no entry either, the host's or an included document's; its id stays in the page as the
+ * anchor of the block after it, and is listed in `hiddenIds` like any heading left out. Without an
+ * archetype (the Pages view's contents panel) nothing is dropped.
+ *
+ * The Web outline lists only what the page draws. An include whose title the Web view does not
+ * draw (M1 right under a heading, an explicit `heading=true` winning, or a written
+ * `heading=false`, `webIncludeAttributes`) lists no title of its own:
+ * - right under a chapter heading (`hostHeadingOffset`), the include stays one chapter
+ *   (contract 3: an included document is a chapter), named by that heading's entry (`host`: its
+ *   words, id and offset), which is no separate entry; its sections are the included document's
+ *   (without an opening heading that is its title, which is not drawn there: `droppedOpener`);
+ * - else its chapters are drawn one level under the nearest heading above it (the include
+ *   expansion's `under`) and are listed by the menu's depth rule: at the chapter level each is a
+ *   chapter (`inner`), one deeper each is a section of the chapter heading above it (`within`)
+ *   while that chapter is the last listed (an earlier include's chapter after it: none is), deeper
+ *   or under a hidden heading none is. The host's sections after such an include are drawn under
+ *   its last chapter and are listed there (`own`).
+ * Without an archetype every include keeps its title chapter, as before.
+ *
  * An entry points at its source: a heading by where it starts in the text (`offset`, the
  * renderer's node position), an include by its directive's offset (the drawn group's
  * `data-embed-offset`), an included chapter by its words in order inside that group.
@@ -26,7 +47,14 @@ import {
   documentBodyStart,
   parseDocumentBody,
 } from "../../../server/managed/document-references.mjs";
+import { droppedOpener } from "../../../server/managed/document-includes.mjs";
 import { readFrontMatter } from "../document-front-matter";
+import type { Archetype } from "./archetype";
+import {
+  droppedHeadingOffsets,
+  hostHeadingOffset,
+  webIncludeAttributes,
+} from "./include-headings";
 import { readWebBody } from "./web-blocks";
 
 /** Blocks whose headings are never menu entries (contract §4). */
@@ -48,6 +76,16 @@ export interface MenuSection {
   id: string | null;
   /** Where the heading starts in the text it was read from. */
   offset: number;
+  /**
+   * DG-377: an included document's heading listed under a host chapter (its include draws no
+   * title): the offset of that include's directive, whose drawn group holds the heading.
+   */
+  within?: number;
+  /**
+   * DG-377: a heading of the shown text itself listed under an included chapter (`inner`): it
+   * follows the untitled include whose last chapter it is drawn under, and is found by `offset`.
+   */
+  own?: true;
 }
 
 export interface MenuGroup {
@@ -58,8 +96,22 @@ export interface MenuGroup {
   offset: number;
   /** Present for a whole-document include: which include (0 for the first) it is. */
   include?: number;
-  /** DG-284: a chapter heading's own words (`title` may be a `::menu` rename); absent for an include. */
+  /**
+   * DG-284: a chapter heading's own words (`title` may be a `::menu` rename); absent for an
+   * include, except one named by its host heading (`host`), which carries that heading's.
+   */
   words?: string;
+  /**
+   * DG-377 (M1): for an include right under a heading, given an archetype: that host heading's
+   * entry, which names the chapter (its `title`, `words` and `id` are the heading's) and is where
+   * the chapter's stop goes. The chapter's own `offset` stays the include directive's.
+   */
+  host?: MenuSection;
+  /**
+   * DG-377: the chapter is a chapter of the included document (its include draws no title and
+   * stands at the chapter level): its `title`, `words` and `id` are that heading's.
+   */
+  inner?: true;
   sections: MenuSection[];
 }
 
@@ -124,6 +176,7 @@ const words = (value: unknown): string | null =>
 function ownEntries(
   text: string,
   titled = false,
+  archetype: Archetype | null = null,
 ): {
   chapterLevel: number | null;
   title: Heading | null;
@@ -131,6 +184,8 @@ function ownEntries(
   hiddenIds: string[];
   directives: Directive[];
   headings: Heading[];
+  /** The headings a `::menu{hide=true}` hides (itself and every one under it), by offset. */
+  hiddenScope: Set<number>;
 } {
   const start = documentBodyStart(text);
   const { directives, headings } = parseDocumentBody(text, start) as {
@@ -157,8 +212,12 @@ function ownEntries(
   };
   const entries: { heading: Heading; chapter: boolean }[] = [];
   const hiddenIds: string[] = [];
+  const hiddenScope = new Set<number>();
   // A hidden heading hides everything under it, down to the next heading of its level or above.
   let hiddenAbove: number | null = null;
+  const dropped = archetype
+    ? droppedHeadingOffsets(text, archetype)
+    : new Set<number>();
   for (const heading of headings) {
     if (heading === title) {
       if (heading.id) hiddenIds.push(heading.id);
@@ -173,7 +232,11 @@ function ownEntries(
       chapterLevel !== null &&
       heading.level === chapterLevel &&
       !excluded(heading.parent);
+    // DG-377: a heading the Web view drops (M2) takes part in the `::menu{hide=true}` scopes as in
+    // every other view (it ends one of its level, is in the one above it, hides with its own);
+    // it is only no entry.
     const listed =
+      !dropped.has(heading.range[0]) &&
       chapterLevel !== null &&
       (chapter || heading.level === chapterLevel + 1) &&
       !heading.inFaq &&
@@ -182,10 +245,19 @@ function ownEntries(
       heading.menu?.hide !== true;
     if (heading.menu?.hide === true && hiddenAbove === null)
       hiddenAbove = heading.level;
+    if (hiddenAbove !== null) hiddenScope.add(heading.range[0]);
     if (listed) entries.push({ heading, chapter });
     else if (heading.id) hiddenIds.push(heading.id);
   }
-  return { chapterLevel, title, entries, hiddenIds, directives, headings };
+  return {
+    chapterLevel,
+    title,
+    entries,
+    hiddenIds,
+    directives,
+    headings,
+    hiddenScope,
+  };
 }
 
 /** A heading's words as drawn: links, emphasis and code marks taken out. */
@@ -205,20 +277,53 @@ const entryOf = (heading: Heading): MenuSection => ({
 });
 
 /**
+ * The entry of the chapter heading that names the untitled include starting at `at` in `text`,
+ * taken out of `groups` (it is no separate entry): the last chapter, while it has no section yet,
+ * when the include stands right after it. Null otherwise (a section, the title, a hidden or too
+ * deep heading names it, or none does): the menu's depth rule then places its chapters.
+ */
+function hostEntry(
+  groups: MenuGroup[],
+  text: string,
+  at: number,
+): MenuSection | null {
+  const offset = hostHeadingOffset(text, at);
+  const last = groups.at(-1);
+  if (offset === null || !last || last.include !== undefined) return null;
+  if (last.offset === offset && last.sections.length === 0) {
+    groups.pop();
+    return {
+      title: last.title,
+      words: last.words ?? last.title,
+      id: last.id,
+      offset: last.offset,
+    };
+  }
+  return null;
+}
+
+/**
  * The section menu of `text` (a whole document, front matter included). `name` is the
  * document's name, the first entry's words when the front matter names neither `menu-title` nor
- * `title`; `resolve` reads its whole-document includes.
+ * `title`; `resolve` reads its whole-document includes. `archetype`: the Web view's (DG-377), whose
+ * dropped headings are no entries; absent, none is dropped.
  */
 export function deriveWebMenu(
   text: string,
   resolve: IncludeResolver,
   name = "",
+  archetype: Archetype | null = null,
 ): WebMenu {
   const front = readFrontMatter(text).value ?? {};
-  const { chapterLevel, title, entries, hiddenIds, directives } = ownEntries(
-    text,
-    true,
-  );
+  const {
+    chapterLevel,
+    title,
+    entries,
+    hiddenIds,
+    directives,
+    headings,
+    hiddenScope,
+  } = ownEntries(text, true, archetype);
   const root = {
     title:
       words(front["menu-title"]) ??
@@ -250,17 +355,84 @@ export function deriveWebMenu(
 
   const groups: MenuGroup[] = [];
   let open: MenuGroup | null = null;
+  /**
+   * An untitled include not named by a chapter heading: its chapters at the level the include
+   * expansion draws them (one under the nearest heading above the directive), by the depth rule.
+   */
+  const placeUntitled = (
+    at: number,
+    ordinal: number,
+    inner: { heading: Heading; chapter: boolean }[],
+  ) => {
+    const above = headings.filter((h) => h.range[0] < at).at(-1);
+    if (above && hiddenScope.has(above.range[0])) return;
+    const level = (above?.level ?? 0) + 1;
+    if (chapterLevel === null || level <= chapterLevel) {
+      let current: MenuGroup | null = null;
+      for (const { heading, chapter } of inner) {
+        const entry = entryOf(heading);
+        if (chapter) {
+          current = {
+            title: entry.title,
+            id: entry.id,
+            offset: at,
+            include: ordinal,
+            words: entry.words,
+            inner: true,
+            sections: [],
+          };
+          groups.push(current);
+        } else current?.sections.push(entry);
+      }
+      // The host's sections after the include are drawn under its last chapter.
+      open = current;
+    } else if (level === chapterLevel + 1) {
+      // Sections of the chapter heading above, only while its group is the last listed (an
+      // earlier include's chapter in between is not theirs; listing them before it would leave
+      // reading order).
+      const last = groups.at(-1);
+      const named =
+        last?.include === undefined ? last?.offset : last.host?.offset;
+      if (!last || above === undefined || named !== above.range[0]) return;
+      for (const { heading, chapter } of inner)
+        if (chapter) last.sections.push({ ...entryOf(heading), within: at });
+    }
+  };
   for (const item of items) {
     if ("include" in item) {
-      open = null;
       const read = resolve({ ordinal: item.ordinal, offset: item.at });
-      if (!read) continue;
-      const own = ownEntries(read.text);
+      if (!read) {
+        open = null;
+        continue;
+      }
+      const title =
+        words(item.include.attributes.title) ?? words(read.title) ?? "";
+      // DG-377: the Web view draws this include's title or not.
+      const untitled =
+        archetype !== null &&
+        webIncludeAttributes(text, item.at, item.include.attributes).heading ===
+          "false";
+      // DG-377 M1: right under a heading, an untitled include draws no opening heading that is
+      // its title either (`droppedOpener`, as `cutIncluded` cuts it), so it lists none.
+      const opener =
+        untitled && hostHeadingOffset(text, item.at) !== null
+          ? droppedOpener(read.text, [
+              item.include.attributes.title,
+              read.title,
+            ])
+          : null;
+      const own = ownEntries(
+        opener
+          ? read.text.slice(0, opener.range[0]) +
+              read.text.slice(opener.range[1])
+          : read.text,
+        false,
+        archetype,
+      );
       const chapters = own.entries
         .filter((entry) => entry.chapter)
         .map(({ heading }) => entryOf(heading));
-      const title =
-        words(item.include.attributes.title) ?? words(read.title) ?? "";
+      const host = untitled ? hostEntry(groups, text, item.at) : null;
       includes.push({
         ordinal: item.ordinal,
         offset: item.at,
@@ -268,18 +440,40 @@ export function deriveWebMenu(
         chapterLevel: own.chapterLevel,
         chapters,
       });
-      groups.push({
-        title,
-        id: null,
-        offset: item.at,
-        include: item.ordinal,
-        sections: chapters,
-      });
+      if (untitled && !host) {
+        placeUntitled(item.at, item.ordinal, own.entries);
+        continue;
+      }
+      open = null;
+      groups.push(
+        host
+          ? {
+              title: host.title,
+              id: host.id,
+              offset: item.at,
+              include: item.ordinal,
+              words: host.words,
+              host,
+              sections: chapters,
+            }
+          : {
+              title,
+              id: null,
+              offset: item.at,
+              include: item.ordinal,
+              sections: chapters,
+            },
+      );
     } else if (item.chapter) {
       const entry = entryOf(item.heading);
       open = { ...entry, sections: [] };
       groups.push(open);
-    } else if (open) open.sections.push(entryOf(item.heading));
+    } else if (open)
+      open.sections.push(
+        open.inner
+          ? { ...entryOf(item.heading), own: true }
+          : entryOf(item.heading),
+      );
   }
   return { root, chapterLevel, groups, hiddenIds, includes };
 }

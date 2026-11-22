@@ -161,7 +161,14 @@ import { OpenSectionContext } from "./blocks/faq-block";
 import { includedWebLayoutExtension } from "./document-web/web-layout-extension";
 import { readerWebLayoutExtension } from "./document-web/masthead-extension";
 import { useMastheadFacts } from "./document-web/masthead-facts";
-import { IncludeLayoutContext } from "./figures/document-include";
+import {
+  IncludeLayoutContext,
+  WebIncludeRulesContext,
+  type WebIncludeRules,
+} from "./figures/document-include";
+import { documentArchetype, type Archetype } from "./document-web/archetype";
+import { hubBlocksExtension } from "./document-web/hub-blocks-extension";
+import { useIncludedTexts } from "./document-web/include-words";
 import { FigureLightboxProvider } from "./figures/figure-lightbox-dialog";
 import { WebSectionMenu, useWebMenu } from "./document-web/web-section-menu";
 import { useReadingAnchor } from "./reading-anchor";
@@ -486,6 +493,7 @@ export function MarkdownPreview({
   margin = false,
   menu,
   place = null,
+  archetype = null,
 }: {
   text: string;
   headingId?: string;
@@ -507,6 +515,11 @@ export function MarkdownPreview({
   menu?: ReactNode;
   /** DG-284: whose reading place the pane keeps (`reading-anchor.ts`); absent: none is kept. */
   place?: ReadingPlace | null;
+  /**
+   * DG-377 (RS-33 contract 4 section 1): the Web presentation's archetype, the container's
+   * `data-archetype`; ignored outside the Web presentation.
+   */
+  archetype?: Archetype | null;
 }) {
   const fallbackId = useId();
   const id = headingId ?? fallbackId;
@@ -525,6 +538,7 @@ export function MarkdownPreview({
       aria-labelledby={id}
       data-slot="markdown-preview"
       data-presentation={presentation}
+      data-archetype={web && archetype ? archetype : undefined}
       className={cn(
         "h-full min-h-0 w-full overflow-auto overscroll-contain bg-background",
         overlay !== undefined && "relative",
@@ -1198,15 +1212,32 @@ export function LivePreview({
         : null,
     [web, shown, paged, masthead],
   );
+  // DG-377 (RS-33 contract 4): the Web view's archetype, from the kind, the `reader` key and the
+  // directory blocks of the text and of the texts its includes draw; and its hub blocks (directory
+  // rows, route cards, shared tables, M2), run just before the layout.
+  const included = useIncludedTexts(web ? shown : null, references);
+  const archetype = useMemo(
+    () => (web ? documentArchetype(shown, included).archetype : null),
+    [web, shown, included],
+  );
+  const hub = useMemo(
+    () => (archetype ? hubBlocksExtension(shown, archetype) : null),
+    [shown, archetype],
+  );
+  const rules = useMemo<WebIncludeRules | null>(
+    () => (archetype ? { text: shown, archetype } : null),
+    [shown, archetype],
+  );
   const extensions = useMemo(
     () => [
       ...(before ?? []),
       ...body,
       documentLinksExtension,
       ...(after ?? []),
+      ...(hub ? [hub] : []),
       ...(layout ? [layout] : []),
     ],
-    [before, after, body, layout],
+    [before, after, body, hub, layout],
   );
   const preview = (
     <MarkdownPreview
@@ -1218,10 +1249,16 @@ export function LivePreview({
       margin={margin}
       menu={
         web ? (
-          <WebSectionMenu text={shown} references={references} name={name} />
+          <WebSectionMenu
+            text={shown}
+            references={references}
+            name={name}
+            archetype={archetype}
+          />
         ) : undefined
       }
       place={web ? place : null}
+      archetype={archetype}
     />
   );
   // DG-251: in the Web presentation every figure expands into the lightbox. DG-247: an included
@@ -1229,7 +1266,9 @@ export function LivePreview({
   // bundle's preview) a picture opens in it too.
   return web ? (
     <IncludeLayoutContext.Provider value={includedWebLayoutExtension}>
-      <FigureLightboxProvider>{preview}</FigureLightboxProvider>
+      <WebIncludeRulesContext.Provider value={rules}>
+        <FigureLightboxProvider>{preview}</FigureLightboxProvider>
+      </WebIncludeRulesContext.Provider>
     </IncludeLayoutContext.Provider>
   ) : (
     <FigureLightboxProvider figures="pictures">

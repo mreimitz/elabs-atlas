@@ -1,0 +1,283 @@
+/* DG-377 (RS-33 contract 4 sections 1, 2 and 4): the Web presentation's archetypes and hub
+ * blocks. Web only: every rule starts at `[data-presentation="web"]`, so the Pages view, the PDF
+ * and the visual editor keep today's styles. Theme tokens only.
+ *
+ * - The reference archetype (`[data-archetype="reference"]` on the Web container, `archetype.ts`):
+ *   body 17/27 at every width, no lead size, chapters numbered `01` (13/18, 600, tabular) and the
+ *   sections of a chapter `2.1`.
+ * - Directory rows (`hub-blocks-extension.tsx`) on one template, `--atlas-directory-columns`
+ *   (title, purpose, meta), 16/26 with a hairline between rows; one column below 640 px.
+ * - Routes cards, tables sharing one column template, and a heading M2 drops (an empty anchor).
+ * - In running text a link is colour and underline: the asset icon is drawn in directory rows and
+ *   routes only (the references chip sits in the masthead, outside the prose). */
+
+/* The reference archetype: dense running text. The selectors are web-grid's body selectors with
+ * the archetype added on the Web container, so they win at every width. */
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"],
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  p,
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(p, ul, ol, blockquote),
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block]
+  > :is(ul, ol, blockquote)
+  :is(p, li),
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="lead"]
+  :is(p, li),
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block]
+  > :is(p, ul, ol, blockquote),
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block]
+  > :is(ul, ol, blockquote)
+  :is(p, li),
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-lane-group]
+  > [data-web-block][data-role="lead"]
+  :is(p, li) {
+  font-size: 1.0625rem;
+  line-height: 1.6875rem;
+}
+
+/* Chapter and section numbers. A chapter is a heading block holding an h2 (Markdown `#`); its
+ * sections are the h3 heading blocks after it. Headings inside a block (a callout, a column) and
+ * the hero's title are not heading blocks of the prose, so they take no number. A counter drawn
+ * as generated content is not in the heading's accessible name (Chromium reads `.Scope` for
+ * `1.1 Scope`), so each number repeats as the content's alternative text (after `/`), which names
+ * it, then a space; an engine without alternative text keeps the first declaration, the same
+ * drawing. */
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"] {
+  counter-reset: atlas-chapter atlas-section;
+}
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="heading"]:has(> h2) {
+  counter-increment: atlas-chapter;
+  counter-set: atlas-section 0;
+}
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="heading"]:has(> h3) {
+  counter-increment: atlas-section;
+}
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="heading"]
+  > h2::before {
+  content: counter(atlas-chapter, decimal-leading-zero);
+  content: counter(atlas-chapter, decimal-leading-zero) /
+    counter(atlas-chapter, decimal-leading-zero) " ";
+  display: block;
+  margin-block-end: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+[data-presentation="web"][data-archetype="reference"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  > [data-web-block][data-role="heading"]:has(> h2)
+  ~ [data-web-block][data-role="heading"]
+  > h3::before {
+  content: counter(atlas-chapter) "." counter(atlas-section);
+  content: counter(atlas-chapter) "." counter(atlas-section) /
+    counter(atlas-chapter) "." counter(atlas-section) " ";
+  margin-inline-end: 0.5em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+/* Directory rows: title, purpose, meta on the one template every directory of the page shares. */
+[data-presentation="web"] [data-slot="atlas-directory"] {
+  --atlas-directory-columns: minmax(0, 5fr) minmax(0, 7fr) 132px;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"]
+  [data-slot="atlas-directory"]
+  > p[data-part="count"] {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"]
+  [data-slot="atlas-directory"]
+  > ul[data-part="rows"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--border);
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"]
+  [data-slot="atlas-directory"]
+  li[data-slot="atlas-directory-row"] {
+  display: grid;
+  grid-template-columns: var(--atlas-directory-columns);
+  column-gap: 1.5rem;
+  row-gap: 0.25rem;
+  align-items: baseline;
+  margin: 0;
+  padding-block: 0.75rem;
+  border-block-end: 1px solid var(--border);
+  font-size: 1rem;
+  line-height: 1.625rem;
+}
+[data-presentation="web"]
+  [data-slot="atlas-directory-row"]
+  > [data-part="title"] {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--foreground-1);
+}
+[data-presentation="web"]
+  [data-slot="atlas-directory-row"]
+  > [data-part="purpose"] {
+  min-width: 0;
+  color: var(--muted-foreground);
+}
+[data-presentation="web"]
+  [data-slot="atlas-directory-row"]
+  > [data-part="meta"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  justify-self: end;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+@container atlas-web (width < 40rem) {
+  [data-presentation="web"]
+    [data-slot="documentation-prose"]
+    [data-slot="atlas-directory"]
+    li[data-slot="atlas-directory-row"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-presentation="web"]
+    [data-slot="atlas-directory-row"]
+    > [data-part="meta"] {
+    justify-content: flex-start;
+    justify-self: start;
+  }
+}
+/* A link the reader may not open: its words, no link. */
+[data-presentation="web"] [data-part="restricted"] {
+  color: var(--muted-foreground);
+}
+
+/* Routes: cards on the wide track, each with its label, "N documents" and the chain. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  [data-web-block]
+  > ul[data-slot="atlas-routes"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-presentation="web"]
+  [data-slot="documentation-prose"][data-variant="document"]
+  [data-web-block]
+  > ul[data-slot="atlas-routes"]
+  > li[data-part="route"] {
+  margin: 0;
+}
+[data-presentation="web"] [data-slot="atlas-route-card"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: 100%;
+}
+[data-presentation="web"] [data-slot="atlas-route-card"] > [data-part="label"] {
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  color: var(--foreground-1);
+}
+[data-presentation="web"] [data-slot="atlas-route-card"] > [data-part="count"] {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+}
+[data-presentation="web"] [data-slot="atlas-route-card"] > [data-part="chain"] {
+  font-size: 1rem;
+  line-height: 1.625rem;
+}
+
+/* Tables with equal header cells: one column template (`shared-tables.ts`), the shares set on
+ * the wrapper as `--atlas-table-col-N`. */
+[data-presentation="web"] [data-slot="atlas-shared-table"] table {
+  width: 100%;
+  table-layout: fixed;
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(1) {
+  width: var(--atlas-table-col-1, auto);
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(2) {
+  width: var(--atlas-table-col-2, auto);
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(3) {
+  width: var(--atlas-table-col-3, auto);
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(4) {
+  width: var(--atlas-table-col-4, auto);
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(5) {
+  width: var(--atlas-table-col-5, auto);
+}
+[data-presentation="web"]
+  [data-slot="atlas-shared-table"]
+  :is(th, td):nth-child(6) {
+  width: var(--atlas-table-col-6, auto);
+}
+
+/* A heading M2 drops: no box, its id stays an anchor at its place. */
+[data-presentation="web"] [data-slot="atlas-dropped-heading"] {
+  display: block;
+  height: 0;
+  overflow: hidden;
+}
+
+/* In running text a link is colour and underline, without the asset icon. */
+[data-presentation="web"]
+  [data-slot="documentation-prose"]
+  :is(p, li, td, th)
+  > a
+  [data-slot="link-icon"]:not(
+    [data-slot="atlas-directory"] *,
+    [data-slot="atlas-routes"] *
+  ) {
+  display: none;
+}

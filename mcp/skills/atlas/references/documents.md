@@ -84,6 +84,35 @@ another), and one document shows at most 60 parts and 2,000,000 bytes; past that
 note instead of the text. To check the result, read the host with `document_read_flattened`
 (includes expanded exactly as the reader sees them) and look at the page view.
 
+## How the Web view reads a document (`reader`)
+
+The Web view reads a document as an article, a reference or a hub. The Pages view and the PDF do
+not change. The front matter's `reader` chooses it: `article`, `reference` or `hub`. Any other
+value is ignored, and `document_validate` reports it as a warning on path `reader` (the document stays
+valid). Without `reader`, a document with at least 3 directory blocks, its includes counted, is a
+hub; otherwise `solution-design`, `reference-architecture`, `release-notes` and `research` are
+references, and every other kind (or none) is an article. A reference sets its body at 17/27 with
+no lead paragraph and numbers sections (`2.1`); article and hub number chapters only.
+
+Two blocks are recognised from plain Markdown in every reader:
+
+- **Directory**: a list of at least 2 items in which every item starts with one document link
+  (`[Title](ws/<document id>) - what it is for`), or a two-column table whose every body row's
+  first cell is exactly one such link. It is drawn as rows (title, purpose, the asset's state and
+  latest date) on one column template shared by every directory of the document. The row count is
+  drawn inside the directory block, above its rows, not beside the heading; heading words are never
+  rewritten. A link the reader may not open keeps its words and is not a link.
+- **Routes**: a list in which every item is a bold label, a colon and at least two document links
+  joined by arrows (`**Onboarding**: [Start](ws/<id>) → [Setup](ws/<id>)`), drawn as cards.
+
+Include headings in the Web view:
+
+- A whole-document `::include` directly under a heading (no block between) draws no title of its
+  own: the heading names it, as if `heading=false` were written. A written `heading` wins.
+- In a hub only, a heading whose words are `Files`, `Documents`, `Contents` or `Index` and whose
+  section is exactly one directory block is not drawn. It keeps its `{#id}`, so links still land,
+  and it leaves the section menu.
+
 ## What the page view does for you
 
 - Bands stick to the page edges and colour the header or footer area they cover.

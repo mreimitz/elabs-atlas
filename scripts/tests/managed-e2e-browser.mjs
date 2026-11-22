@@ -23702,6 +23702,17 @@ async function documentIncludesWalk(
   const serverErrorsBefore = admin.serverErrors.length;
   const readerErrorsBefore = reader.errors.length;
   const readerServerErrorsBefore = reader.serverErrors.length;
+  // The preview view is stored per account: set aside so the step starts in the default Web view,
+  // and put back at the end. The Pages view's checks choose it explicitly.
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
   /** An expectation recorded as a check: a failure is reported and the walk goes on. */
   const observe = async (name, assertion, detail = "") => {
     try {
@@ -23882,19 +23893,57 @@ async function documentIncludesWalk(
       await expect(count(preview, firstSentence)).toHaveCount(1);
     },
   );
-  // The preview draws Markdown heading level n as `<h{n + 2}>` (down to `<h6>`): H's `## Whole`
-  // is an h4, so P's `#` and the cut section's heading (now `###`) are h5, P's `##` (now `####`) h6.
+  // Contract change, RS-33 contract 3 §1: "In the Web presentation the document's title is the
+  // one `h1`, a chapter (`#`) is `h2`, a section `h3`, a subsection `h4`." The Web view (the
+  // default) draws Markdown level n as `<h{n + 1}>`; the Pages view keeps `<h{n + 2}>` ("The
+  // Pages view and the PDF keep their elements"), checked below with Pages chosen.
   const levelled = (level, name) =>
     preview.getByRole("heading", { level, name, exact: true });
+  const passage = (title) =>
+    preview.getByRole("group", { name: `Included text from ${title}` });
   await observe(
-    `${who}: headings are re-levelled under the host's "##" (the title and the section heading become "###", P's sections "####")`,
+    `${who}: in the Web view the title is the page's one h1, the host's "##" headings are h3 and the section include's heading ("###" under "## Section") an h4 (RS-33 contract 3 §1)`,
     async () => {
-      await expect(levelled(4, "Whole")).toHaveCount(1);
-      await expect(levelled(4, "Section")).toHaveCount(1);
-      await expect(levelled(5, sourceTitle)).toHaveCount(1);
-      await expect(levelled(5, secondHeading)).toHaveCount(1);
-      await expect(levelled(6, secondHeading)).toHaveCount(1);
-      await expect(levelled(6, firstHeading)).toHaveCount(1);
+      await expect(admin.locator("h1")).toHaveCount(1);
+      await expect(
+        admin.getByRole("heading", { level: 1, name: hostTitle, exact: true }),
+      ).toHaveCount(1);
+      await expect(levelled(3, "Whole")).toHaveCount(1);
+      await expect(levelled(3, "Section")).toHaveCount(1);
+      await expect(levelled(3, "Loop")).toHaveCount(1);
+      await expect(passage(sourceTitle)).toHaveCount(2);
+      await expect(
+        passage(sourceTitle)
+          .nth(1)
+          .getByRole("heading", { level: 4, name: secondHeading, exact: true }),
+      ).toHaveCount(1);
+    },
+  );
+  // Contract change, RS-33 contract 4 §4 M1: "An include that stands directly under a heading (no
+  // block between) does not draw the included document's title: the host heading names it." With
+  // no title, the include's chapters stand at `under + 1` (`include-headings.ts`): P's sections,
+  // "###" under "## Whole", are h4.
+  await observe(
+    `${who}: in the Web view the whole include right under "## Whole" draws no title of its own (RS-33 contract 4 §4 M1: the host heading names it); its sections are h4`,
+    async () => {
+      const wholePassage = passage(sourceTitle).first();
+      await expect(
+        preview.getByRole("heading", { name: sourceTitle, exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        wholePassage.getByRole("heading", {
+          level: 4,
+          name: firstHeading,
+          exact: true,
+        }),
+      ).toHaveCount(1);
+      await expect(
+        wholePassage.getByRole("heading", {
+          level: 4,
+          name: secondHeading,
+          exact: true,
+        }),
+      ).toHaveCount(1);
     },
   );
   const figures = preview.locator('[data-slot="document-figure"]');
@@ -23915,8 +23964,6 @@ async function documentIncludesWalk(
         throw new Error(`figure image widths ${widths.join(", ")}`);
     },
   );
-  const passage = (title) =>
-    preview.getByRole("group", { name: `Included text from ${title}` });
   const cardOf = (one) => one.locator('[data-slot="include-provenance"]');
   const lineOf = (one) => one.locator('[data-slot="include-line"]');
   const whole = passage(sourceTitle).first();
@@ -23981,6 +24028,45 @@ async function documentIncludesWalk(
       await expect(passage(loopTitle)).toHaveCount(1);
     },
   );
+
+  // a2. The Pages view, chosen explicitly: it keeps today's elements (RS-33 contract 3 §1, "The
+  // Pages view and the PDF keep their elements"). It draws Markdown heading level n as
+  // `<h{n + 2}>` (down to `<h6>`): H's `## Whole` is an h4, so P's `#` and the cut section's
+  // heading (now `###`) are h5, P's `##` (now `####`) h6.
+  const paged = admin.locator('[data-slot="paged-view"]');
+  const pages = paged.locator(".pagedjs_page");
+  const pagedLevelled = (level, name) =>
+    pages.getByRole("heading", { level, name, exact: true });
+  /** Chooses the Pages view and waits for its pages to hold both included passages. */
+  const choosePages = async () => {
+    await admin.getByRole("radio", { name: "Pages" }).click();
+    await expect(paged).toHaveAttribute("data-status", "ready", {
+      timeout: 60000,
+    });
+    await expect(count(pages, secondSentence)).toHaveCount(2, {
+      timeout: 60000,
+    });
+  };
+  /** Chooses the Web view again. */
+  const chooseWeb = async () => {
+    await admin.getByRole("radio", { name: "Web" }).click();
+    await expect(paged).toHaveCount(0, { timeout: 30000 });
+    await expect(preview).toBeVisible({ timeout: 60000 });
+  };
+  await observe(
+    `${who}: headings are re-levelled under the host's "##" (the title and the section heading become "###", P's sections "####") (the Pages view)`,
+    async () => {
+      await choosePages();
+      await expect(pagedLevelled(4, "Whole")).toHaveCount(1);
+      await expect(pagedLevelled(4, "Section")).toHaveCount(1);
+      await expect(pagedLevelled(5, sourceTitle)).toHaveCount(1);
+      await expect(pagedLevelled(5, secondHeading)).toHaveCount(1);
+      await expect(pagedLevelled(6, secondHeading)).toHaveCount(1);
+      await expect(pagedLevelled(6, firstHeading)).toHaveCount(1);
+    },
+  );
+  await shot(admin, "document-includes-pages");
+  await chooseWeb();
 
   // b. A reader who cannot read admin's Personal documents. A save naming a document its saver
   // may not read is refused in a document made from scratch (`ref-missing`, DG-137), so the
@@ -24068,8 +24154,11 @@ async function documentIncludesWalk(
     ].join("\n"),
   );
   const titledId = titled.body?.id;
+  // Contract change, RS-33 contract 3 §1 and contract 4 §4 M1 ("An author's explicit
+  // `heading=true` wins"; a `title=` is not one): in the Web view both includes stand right under
+  // a heading, so neither draws a title; the host's "##" are h3, P's sections h4.
   await observe(
-    `${who}: a whole include shows its own title (the document's title one level below it) and heading=false shows none; both are marked to start a new page`,
+    `${who}: in the Web view a whole include right under a heading draws no title of its own words (title=) either (RS-33 contract 4 §4 M1); the host's "##" are h3; both are marked to start a new page`,
     async () => {
       if (titled.status !== 201)
         throw new Error(`create ${titled.status} ${titled.body?.code ?? ""}`);
@@ -24083,16 +24172,39 @@ async function documentIncludesWalk(
       await expect(count(preview, secondSentence)).toHaveCount(2, {
         timeout: 60000,
       });
-      // "## Renamed" is an h4: its title "###" an h5, P's "#" below it "####" an h6; under
-      // "## Bare" with no title P's "#" is "###", an h5.
-      await expect(levelled(5, renamed)).toHaveCount(1);
-      await expect(levelled(6, sourceTitle)).toHaveCount(1);
-      await expect(levelled(5, sourceTitle)).toHaveCount(1);
+      await expect(admin.locator("h1")).toHaveCount(1);
+      await expect(levelled(3, "Renamed")).toHaveCount(1);
+      await expect(levelled(3, "Bare")).toHaveCount(1);
+      await expect(
+        preview.getByRole("heading", { name: renamed, exact: true }),
+      ).toHaveCount(0);
       await expect(
         preview.locator(
           '[data-slot="document-include"][data-include-new-page]',
         ),
       ).toHaveCount(2);
+    },
+  );
+  await observe(
+    `${who}: in the Web view neither whole include draws the included document's title (RS-33 contract 4 §4 M1: the host heading names it); their sections are h4`,
+    async () => {
+      await expect(
+        preview.getByRole("heading", { name: sourceTitle, exact: true }),
+      ).toHaveCount(0);
+      await expect(levelled(4, firstHeading)).toHaveCount(2);
+      await expect(levelled(4, secondHeading)).toHaveCount(2);
+    },
+  );
+  await shot(admin, "document-includes-titled-web");
+  await observe(
+    `${who}: a whole include shows its own title (the document's title one level below it) and heading=false shows none (the Pages view)`,
+    async () => {
+      await choosePages();
+      // "## Renamed" is an h4: its title "###" an h5, P's "#" below it "####" an h6; under
+      // "## Bare" with no title P's "#" is "###", an h5.
+      await expect(pagedLevelled(5, renamed)).toHaveCount(1);
+      await expect(pagedLevelled(6, sourceTitle)).toHaveCount(1);
+      await expect(pagedLevelled(5, sourceTitle)).toHaveCount(1);
     },
   );
   await shot(admin, "document-includes-titled");
@@ -24114,7 +24226,9 @@ async function documentIncludesWalk(
       // The editor draws an include as a card naming the document it brings in; the title
       // heading shows on the page beside it.
       await expect(drawn).toContainText(sourceTitle, { timeout: 60000 });
-      await expect(levelled(5, renamed)).toHaveCount(1, { timeout: 60000 });
+      await expect(pagedLevelled(5, renamed)).toHaveCount(1, {
+        timeout: 60000,
+      });
       await drawn.hover();
       await drawn
         .locator('[data-slot="atlas-reference-edit"]')
@@ -24134,13 +24248,77 @@ async function documentIncludesWalk(
       await slot("title").fill(renamedAgain);
       await slot("apply").click();
       await expect(settings).toBeHidden({ timeout: 30000 });
-      await expect(levelled(5, renamedAgain)).toHaveCount(1, {
+      await expect(pagedLevelled(5, renamedAgain)).toHaveCount(1, {
         timeout: 30000,
       });
-      await expect(levelled(5, renamed)).toHaveCount(0);
+      await expect(pagedLevelled(5, renamed)).toHaveCount(0);
       await admin.keyboard.press("Escape");
     },
   );
+  // Contract change, RS-33 contract 4 §4 M1: in the Web view the renamed title is not drawn
+  // either (the host heading "## Renamed", an h3, names it); the Edit window still holds the
+  // title and renames it.
+  const renamedThird = `Chapter third ${suffix}`;
+  await observe(
+    `${who}: in the Web view the Edit window of a whole include holds its title and renames it; the page draws the host heading only (RS-33 contract 4 §4 M1)`,
+    async () => {
+      await chooseWeb();
+      // The check before closed the editor with Escape: open it again, in the visual editor.
+      await openDocumentEditor(admin);
+      const choice = admin
+        .locator('[data-slot="document-view-controls"] [data-editor="visual"]')
+        .first();
+      await expect(choice).toBeVisible({ timeout: 60000 });
+      if ((await choice.getAttribute("aria-checked")) !== "true")
+        await choice.click();
+      const drawn = admin
+        .locator(
+          '[data-slot="markdown-visual"] [data-slot="atlas-directive-leaf"][data-directive="include"][data-drawn]',
+        )
+        .first();
+      await expect(drawn).toContainText(sourceTitle, { timeout: 60000 });
+      await expect(levelled(3, "Renamed")).toHaveCount(1, { timeout: 60000 });
+      const settings = admin.locator('[data-slot="media-editor"]');
+      const slot = (name) =>
+        settings.locator(`[data-slot="media-editor-${name}"]`);
+      const openSettings = async () => {
+        await drawn.hover();
+        await drawn
+          .locator('[data-slot="atlas-reference-edit"]')
+          .first()
+          .click({ timeout: 30000 });
+        await expect(settings).toHaveAttribute("data-kind", "include", {
+          timeout: 30000,
+        });
+      };
+      await openSettings();
+      await expect(slot("show-title")).toHaveAttribute("aria-checked", "true");
+      await expect(slot("title")).toHaveValue(renamedAgain);
+      await slot("title").fill(renamedThird);
+      await slot("apply").click();
+      await expect(settings).toBeHidden({ timeout: 30000 });
+      await openSettings();
+      await expect(slot("title")).toHaveValue(renamedThird);
+      await admin.keyboard.press("Escape");
+      await expect(settings).toBeHidden({ timeout: 30000 });
+      await expect(
+        preview.getByRole("heading", { name: renamedThird, exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        preview.getByRole("heading", { name: renamedAgain, exact: true }),
+      ).toHaveCount(0);
+      await expect(levelled(3, "Renamed")).toHaveCount(1);
+      await admin.keyboard.press("Escape");
+    },
+  );
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await admin.reload({ waitUntil: "domcontentloaded" });
 
   // c. No page error and no server error (5xx) throughout, for either person.
   for (const [page, name, since, serverSince] of [
@@ -41140,6 +41318,894 @@ async function documentReaderWalk(origin, { admin, adminName }) {
   const failed = admin.serverErrors.slice(serverErrorsBefore);
   check(
     `${adminName}: no server error (5xx) during the document reader walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * DG-377: what the archetype walk reads from the Web container: the `data-archetype` holders, the
+ * theme tokens (each resolved through a probe in the prose, so a colour is compared to the theme,
+ * never to a literal), the directory blocks and rows, the routes cards, restricted links, the link
+ * icons, the dropped headings, the drawn headings and the text under its floor (running text
+ * 16 px, the caption and provenance role 14 px: a directory's count, a row's meta, a card's count).
+ */
+function archetypeFacts(root) {
+  const prose = root.querySelector('[data-slot="documentation-prose"]');
+  if (!prose) return null;
+  const probe = (token) => {
+    const span = document.createElement("span");
+    span.style.color = `var(${token})`;
+    prose.appendChild(span);
+    const color = getComputedStyle(span).color;
+    span.remove();
+    return color;
+  };
+  const tokens = {
+    muted: probe("--muted-foreground"),
+    strong: probe("--foreground-1"),
+    border: probe("--border"),
+  };
+  const visible = (element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      style.display !== "none" &&
+      style.visibility !== "hidden"
+    );
+  };
+  const words = (element) =>
+    (element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const directories = [
+    ...prose.querySelectorAll('[data-slot="atlas-directory"]'),
+  ].map((directory) => {
+    const kids = [...directory.children];
+    return {
+      first: kids[0]?.getAttribute("data-part") ?? null,
+      second: kids[1]?.getAttribute("data-part") ?? null,
+      count: words(kids[0]),
+      countColor: kids[0] ? getComputedStyle(kids[0]).color : null,
+      rows: directory.querySelectorAll('li[data-slot="atlas-directory-row"]')
+        .length,
+    };
+  });
+  const rows = [
+    ...prose.querySelectorAll('li[data-slot="atlas-directory-row"]'),
+  ].map((row) => {
+    const title = row.querySelector(':scope > [data-part="title"]');
+    const purpose = row.querySelector(':scope > [data-part="purpose"]');
+    const style = getComputedStyle(row);
+    return {
+      title: words(title),
+      meta: row.getAttribute("data-meta"),
+      columns: style.gridTemplateColumns,
+      titleLeft: title ? Math.round(title.getBoundingClientRect().left) : null,
+      purposeLeft: purpose
+        ? Math.round(purpose.getBoundingClientRect().left)
+        : null,
+      link: Boolean(title?.querySelector("a[href]")),
+      titleColor: title ? getComputedStyle(title).color : null,
+      purposeColor: purpose ? getComputedStyle(purpose).color : null,
+      border: style.borderBottomColor,
+      font: `${style.fontSize}/${style.lineHeight}`,
+    };
+  });
+  const restricted = [
+    ...prose.querySelectorAll('[data-part="restricted"]'),
+  ].map((element) => ({
+    text: words(element),
+    tag: element.tagName.toLowerCase(),
+    inLink: Boolean(element.closest("a")),
+    holdsLink: Boolean(element.querySelector("a")),
+    href: element.hasAttribute("href"),
+    color: getComputedStyle(element).color,
+  }));
+  const cards = [
+    ...prose.querySelectorAll('[data-slot="atlas-route-card"]'),
+  ].map((card) => {
+    const label = card.querySelector(':scope > [data-part="label"]');
+    const count = card.querySelector(':scope > [data-part="count"]');
+    return {
+      label: words(label),
+      labelLink: Boolean(label?.querySelector("a[href]")),
+      count: words(count),
+      chainLinks: card.querySelectorAll('[data-part="chain"] a[href]').length,
+      labelColor: label ? getComputedStyle(label).color : null,
+      countColor: count ? getComputedStyle(count).color : null,
+      shown: visible(card),
+    };
+  });
+  const inBlock = (element) =>
+    Boolean(
+      element.closest(
+        '[data-slot="atlas-directory"], [data-slot="atlas-routes"]',
+      ),
+    );
+  const icons = [...prose.querySelectorAll('[data-slot="link-icon"]')].map(
+    (icon) => ({ inBlock: inBlock(icon), shown: visible(icon) }),
+  );
+  const runningLinks = [...prose.querySelectorAll(":is(p, li, td, th) a[href]")]
+    .filter((link) => !inBlock(link) && visible(link))
+    .map((link) => ({
+      text: words(link),
+      decoration: getComputedStyle(link).textDecorationLine,
+      icon: [...link.querySelectorAll('[data-slot="link-icon"]')].some(visible),
+    }));
+  const dropped = [
+    ...root.querySelectorAll('[data-slot="atlas-dropped-heading"]'),
+  ].map((element) => ({
+    id: element.id,
+    words: element.getAttribute("data-words"),
+    height: element.getBoundingClientRect().height,
+    resolves: element.id
+      ? document.getElementById(element.id) === element
+      : false,
+  }));
+  const headings = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+    .filter(visible)
+    .map((heading) => [heading.tagName.toLowerCase(), words(heading)]);
+  const body = [
+    ...prose.querySelectorAll(
+      ':scope[data-variant="document"] > [data-web-block] > p',
+    ),
+  ]
+    .filter(visible)
+    .map((p) => {
+      const style = getComputedStyle(p);
+      return `${style.fontSize}/${style.lineHeight}`;
+    });
+  // The floor: running text 16 px; the caption and provenance role (contract 1 §3) 14 px. The
+  // masthead's eyebrow and trust strip, buttons, badges and figure drawings are other items'.
+  const ownText = (element) =>
+    [...element.childNodes].some(
+      (node) => node.nodeType === 3 && node.textContent.trim(),
+    );
+  const OUT =
+    'svg, button, [role="button"], [data-slot="badge"], sup, sub, [data-part="eyebrow"], [data-part="strip"], [data-slot="document-figure"], [data-slot="reference-footer"], [data-slot="document-footnotes"], .atlas-quote__by';
+  const PROVENANCE =
+    'figcaption, [data-slot="atlas-directory"] > [data-part="count"], [data-slot="atlas-directory-row"] > [data-part="meta"], [data-slot="atlas-route-card"] > [data-part="count"]';
+  const texts = [...prose.querySelectorAll("*")].filter(
+    (element) => ownText(element) && visible(element) && !element.closest(OUT),
+  );
+  const under = texts
+    .filter((element) => {
+      const size = parseFloat(getComputedStyle(element).fontSize);
+      return element.closest(PROVENANCE) ? size < 13.95 : size < 15.95;
+    })
+    .map(
+      (element) =>
+        `${element.tagName.toLowerCase()} in ${element.closest("[data-slot]")?.getAttribute("data-slot")} ${getComputedStyle(element).fontSize} "${words(element).slice(0, 32)}"`,
+    );
+  const before = (selector) =>
+    [...prose.querySelectorAll(selector)].map((heading) => {
+      const style = getComputedStyle(heading, "::before");
+      return { content: style.content, color: style.color };
+    });
+  return {
+    archetypes: [...document.querySelectorAll("[data-archetype]")].map(
+      (element) => ({
+        value: element.getAttribute("data-archetype"),
+        tag: element.tagName.toLowerCase(),
+        slot: element.getAttribute("data-slot"),
+        presentation: element.getAttribute("data-presentation"),
+      }),
+    ),
+    container: Math.round(prose.getBoundingClientRect().width),
+    tokens,
+    directories,
+    rows,
+    restricted,
+    cards,
+    icons,
+    runningLinks,
+    dropped,
+    headings,
+    body,
+    texts: texts.length,
+    under,
+    chapterNumbers: before(
+      ':scope[data-variant="document"] > [data-web-block][data-role="heading"] > h2',
+    ),
+    sectionNumbers: before(
+      ':scope[data-variant="document"] > [data-web-block][data-role="heading"] > h3',
+    ),
+  };
+}
+
+/**
+ * Step 21t3e (RS-33 contract 4 sections 1, 2 and 4; DG-377): the reader archetypes on a hub
+ * (`reader: hub`: three directory blocks in the host and one in an include, a routes list, a
+ * directory under the label `Documents`, a link the reader may not open, and an include right
+ * under a heading) and a reference (`reader: reference`: two chapters with sections). In Light and
+ * Dark, at containers of 1392 and 390 px:
+ *
+ * - The Web `section[data-slot="markdown-preview"]` is the one `data-archetype` holder, valued as
+ *   the front matter says; the Pages view has none (light, once per document).
+ * - Reference: body paragraphs 17/27 at both widths (contract 4 §1 gives the reference body one
+ *   size; contract 1's 17/28 below 640 px is the article's), chapters numbered `01`, sections
+ *   `1.1`, read from the accessibility tree (a counter is not in the computed `content`), the
+ *   numbers in the muted token.
+ * - Hub: each directory's count, "N documents", comes before its rows; every row of the page on
+ *   one template `minmax(0, 5fr) minmax(0, 7fr) 132px` (resolved: three tracks, the last 132 px,
+ *   the first two 5:7, one title and purpose edge down the page) at 1392 and one column at 390;
+ *   the routes drawn as cards (label, "2 documents", the chain's links); the restricted link is
+ *   its words, no anchor; in running text a link is underlined with no icon.
+ * - Include headings: the `Documents` heading (M2) is an empty anchor with its id; neither it nor
+ *   the include's title is a drawn heading or an entry of the rail (1392) or the Contents sheet
+ *   (390); the include under `Architecture` (M1) is one chapter, `Architecture`.
+ * - No text under its floor; the colours the archetype CSS sets equal the theme's tokens.
+ *
+ * The person's stored view and theme are restored. No page error and no server error (5xx).
+ */
+async function readerArchetypesWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the reader archetypes (DG-377)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const documents = (personal.body?.children?.items ?? []).find(
+    (item) => item.slot === "personal-documents",
+  )?.id;
+  const make = (title, text) =>
+    apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: documents,
+      title,
+      kind: "doc",
+      yaml: text,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const targets = {};
+  for (const name of [
+    "Project charter",
+    "Risk register",
+    "Sales reporting",
+    "Forecasting",
+  ]) {
+    const made = await make(
+      `E2E hub ${name} ${suffix}`,
+      `# ${name}\n\nThe ${name.toLowerCase()} of the hub walk.\n`,
+    );
+    targets[name] = made.body?.id ?? "";
+  }
+  const ws = (name) => `ws/${targets[name]}`;
+  const includeTitle = `E2E hub include ${suffix}`;
+  const include = await make(
+    includeTitle,
+    [
+      "## Files {#inc-files}",
+      "",
+      `- [Project charter](${ws("Project charter")}) - Scope and objectives.`,
+      `- [Risk register](${ws("Risk register")}) - Risks and mitigations.`,
+      "",
+    ].join("\n"),
+  );
+  const hubTitle = `E2E hub ${suffix}`;
+  const hub = await make(
+    hubTitle,
+    [
+      "---",
+      `title: "${hubTitle}"`,
+      "reader: hub",
+      "---",
+      "# Directory {#directory}",
+      "",
+      "The project's documents, by area, and two routes through them.",
+      "",
+      "# Governance {#gov}",
+      "",
+      "| Document | Purpose |",
+      "| --- | --- |",
+      `| [Project charter](${ws("Project charter")}) | Scope and objectives. |`,
+      `| [Risk register](${ws("Risk register")}) | Risks and mitigations. |`,
+      "",
+      "# Requirements {#req}",
+      "",
+      `- [Sales reporting](${ws("Sales reporting")}) - Scope, personas and KPIs.`,
+      `- [Forecasting](${ws("Forecasting")}) - Methodology and scenarios.`,
+      `- [Archived plan](ws/${randomUUID()}) - A plan this reader may not open.`,
+      "",
+      "# Reading routes {#routes}",
+      "",
+      `New to the project? Start with the [Project charter](${ws("Project charter")}), then follow a route.`,
+      "",
+      `- **Business:** [Project charter](${ws("Project charter")}) → [Sales reporting](${ws("Sales reporting")})`,
+      `- **Build:** [Forecasting](${ws("Forecasting")}) → [Risk register](${ws("Risk register")})`,
+      "",
+      "# Documents {#hub-docs}",
+      "",
+      `- [Project charter](${ws("Project charter")}) - The charter, again.`,
+      `- [Forecasting](${ws("Forecasting")}) - The forecast, again.`,
+      "",
+      "# Architecture {#architecture}",
+      `::include{ref="ws/${include.body?.id ?? ""}"}`,
+      "",
+    ].join("\n"),
+  );
+  const paragraph = (topic) =>
+    `The ${topic} section states what the reference covers and why it matters to the people who read it. It names the parts, the rules they follow and the decisions behind them, so a reviewer can check each claim against the design and the running system without asking the author.`;
+  const referenceTitle = `E2E reference ${suffix}`;
+  const reference = await make(
+    referenceTitle,
+    [
+      "---",
+      `title: "${referenceTitle}"`,
+      "reader: reference",
+      "---",
+      "# Overview",
+      "",
+      paragraph("overview"),
+      "",
+      "## Scope",
+      "",
+      paragraph("scope"),
+      "",
+      "## Constraints",
+      "",
+      paragraph("constraints"),
+      "",
+      "# Design",
+      "",
+      paragraph("design"),
+      "",
+      "## Components",
+      "",
+      paragraph("components"),
+      "",
+    ].join("\n"),
+  );
+  check(
+    `Setup: ${adminName} writes four linked documents, an included directory, a hub (reader: hub) and a reference (reader: reference)`,
+    Boolean(documents) &&
+      Object.values(targets).every(Boolean) &&
+      include.status === 201 &&
+      hub.status === 201 &&
+      reference.status === 201,
+    `${include.status} ${hub.status} ${reference.status} ${hub.body?.code ?? ""}`,
+  );
+
+  const preview = admin.locator(
+    '[data-slot="markdown-preview"][data-presentation="web"]',
+  );
+  const open = async (id, theme, ready) => {
+    await preferTheme(admin, theme);
+    await admin.setViewportSize(VIEWPORT);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await ready();
+    await admin.waitForTimeout(600);
+    check(
+      `${who} (${theme}): the page applies the theme`,
+      (await appliedTheme(admin)) === theme,
+      await appliedTheme(admin),
+    );
+  };
+  /** Sizes the window so the Web container is `pane` px wide (as `documentReaderWalk` does). */
+  const paneOf = async (pane, height) => {
+    for (let round = 0; round < 4; round++) {
+      const now = await preview.evaluate(
+        (root) =>
+          root
+            .querySelector('[data-slot="documentation-prose"]')
+            ?.getBoundingClientRect().width ?? root.clientWidth,
+      );
+      if (Math.abs(now - pane) <= 1) break;
+      const size = admin.viewportSize() ?? VIEWPORT;
+      await admin.setViewportSize({
+        width: Math.round(size.width + pane - now),
+        height,
+      });
+      await admin.waitForTimeout(400);
+    }
+    await admin.waitForTimeout(400);
+  };
+  const sizeTo = async (width) => {
+    if (width === 390) await admin.setViewportSize(PHONE);
+    await paneOf(width, width === 390 ? PHONE.height : VIEWPORT.height);
+  };
+  const facts = () => preview.evaluate(archetypeFacts);
+  const holder = (seen, value) =>
+    seen.archetypes.length === 1 &&
+    seen.archetypes[0].value === value &&
+    seen.archetypes[0].tag === "section" &&
+    seen.archetypes[0].slot === "markdown-preview" &&
+    seen.archetypes[0].presentation === "web";
+  /** The Pages view: no `data-archetype` anywhere; then back to Web. */
+  const pagesHasNone = async (name, ready) => {
+    await admin.getByRole("radio", { name: "Pages" }).click();
+    await verify(`${who}: ${name}: the Pages view opens`, async () => {
+      await expect(admin.locator('[data-slot="paged-view"]')).toHaveAttribute(
+        "data-status",
+        "ready",
+        { timeout: 60000 },
+      );
+    });
+    await admin.waitForTimeout(800);
+    const holders = await admin.evaluate(() =>
+      [...document.querySelectorAll("[data-archetype]")].map(
+        (element) =>
+          `${element.tagName.toLowerCase()}[${element.getAttribute("data-slot")}]=${element.getAttribute("data-archetype")}`,
+      ),
+    );
+    const presentation = await admin.evaluate(() =>
+      [...document.querySelectorAll('[data-slot="markdown-preview"]')]
+        .map((element) => element.getAttribute("data-presentation"))
+        .join(" "),
+    );
+    record(
+      `${who}: ${name}: the Pages view carries no data-archetype (contract 4 §1, presentation only)`,
+      holders.length === 0,
+      `presentation ${presentation}; holders ${holders.join(", ")}`,
+    );
+    await admin.getByRole("radio", { name: "Web" }).click();
+    await expect(preview).toBeVisible({ timeout: 60000 });
+    await ready();
+  };
+  /**
+   * The text the layout draws in each h2's and h3's ::before (counters resolved), with the
+   * heading's words, in document order. A CSS counter's value is in neither the computed
+   * `content` nor Chromium's accessible name (which reads `.Scope` for `1.1 Scope`), so it is
+   * read from the layout tree of a DOM snapshot.
+   */
+  const drawnNumbers = async () => {
+    const cdp = await admin.context().newCDPSession(admin);
+    try {
+      const { documents, strings } = await cdp.send(
+        "DOMSnapshot.captureSnapshot",
+        { computedStyles: [] },
+      );
+      const out = [];
+      for (const doc of documents) {
+        const { nodes, layout } = doc;
+        const str = (i) => (typeof i === "number" && i >= 0 ? strings[i] : "");
+        const pseudo = new Map(
+          (nodes.pseudoType?.index ?? []).map((node, k) => [
+            node,
+            str(nodes.pseudoType.value[k]),
+          ]),
+        );
+        const tag = (node) => str(nodes.nodeName[node]);
+        const headingOf = (node) => {
+          for (let at = node; at >= 0; at = nodes.parentIndex[at])
+            if (["H2", "H3"].includes(tag(at))) return at;
+          return -1;
+        };
+        const numbers = new Map();
+        layout.nodeIndex.forEach((node, k) => {
+          const text = str(layout.text[k]);
+          if (!text) return;
+          const before =
+            pseudo.get(node) === "before"
+              ? node
+              : pseudo.get(nodes.parentIndex[node]) === "before"
+                ? nodes.parentIndex[node]
+                : -1;
+          if (before < 0) return;
+          const heading = nodes.parentIndex[before];
+          if (!["H2", "H3"].includes(tag(heading))) return;
+          numbers.set(heading, (numbers.get(heading) ?? "") + text);
+        });
+        for (const [heading, number] of numbers) {
+          const words = nodes.nodeName
+            .map((_, n) =>
+              tag(n) === "#text" &&
+              !pseudo.has(nodes.parentIndex[n]) &&
+              headingOf(n) === heading
+                ? str(nodes.nodeValue[n])
+                : "",
+            )
+            .join("")
+            .replace(/\s+/g, " ")
+            .trim();
+          out.push({
+            heading,
+            tag: tag(heading).toLowerCase(),
+            number: number.replace(/\s+/g, ""),
+            words,
+          });
+        }
+      }
+      return out.sort((a, b) => a.heading - b.heading);
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  };
+  /** The accessible names of `selector`, logged beside the drawn numbers. */
+  const axNames = async (selector) => {
+    const cdp = await admin.context().newCDPSession(admin);
+    try {
+      await cdp.send("Accessibility.enable");
+      const { root: doc } = await cdp.send("DOM.getDocument", { depth: 0 });
+      const { nodeIds } = await cdp.send("DOM.querySelectorAll", {
+        nodeId: doc.nodeId,
+        selector,
+      });
+      const names = [];
+      for (const nodeId of nodeIds) {
+        const { nodes } = await cdp.send("Accessibility.getPartialAXTree", {
+          nodeId,
+          fetchRelatives: false,
+        });
+        names.push(String(nodes[0]?.name?.value ?? ""));
+      }
+      return names;
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  };
+  /** The outline's entries: the rail's at 1392, the Contents sheet's rows at 390. */
+  const outline = async (width) => {
+    if (width >= 1040) {
+      const rail = admin.locator('[data-slot="web-outline-rail"]');
+      await expect(
+        rail.locator('[data-slot="web-outline-entry"]').first(),
+      ).toBeVisible({ timeout: 20000 });
+      return (
+        await rail
+          .locator('[data-slot="web-outline-entry"] [data-part="title"]')
+          .allTextContents()
+      ).map((text) => text.trim());
+    }
+    const openTree = admin.locator(
+      '[data-slot="web-section-menu"] [data-slot="web-section-menu-open"]',
+    );
+    await expect(openTree).toBeVisible({ timeout: 20000 });
+    await openTree.click();
+    const menu = admin.locator('[role="menu"]');
+    await expect(
+      menu.locator('[data-slot="web-section-menu-tree-chapter"]').first(),
+    ).toBeVisible({ timeout: 10000 });
+    const rows = (
+      await menu
+        .locator(
+          '[data-slot="web-section-menu-tree-chapter"], [data-slot="web-section-menu-section"]',
+        )
+        .allTextContents()
+    ).map((text) => text.trim());
+    await admin.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    return rows;
+  };
+  const tokensSeen = {};
+  const hubReady = (theme) => () =>
+    verify(
+      `${who} (${theme}): the hub draws its four directory blocks (the include's too) and two routes cards`,
+      async () => {
+        // An include draws when it comes near the viewport (`useFigure`): scroll to the end.
+        await expect
+          .poll(
+            async () => {
+              await preview.evaluate((root) =>
+                root.scrollTo(0, root.scrollHeight),
+              );
+              return preview.locator('[data-slot="atlas-directory"]').count();
+            },
+            { timeout: 60000 },
+          )
+          .toBe(4);
+        await expect(
+          preview.locator('[data-slot="atlas-route-card"]'),
+        ).toHaveCount(2, { timeout: 60000 });
+        await expect(
+          preview.locator(
+            'li[data-slot="atlas-directory-row"][data-meta="loading"]',
+          ),
+        ).toHaveCount(0, { timeout: 30000 });
+      },
+    );
+  const referenceReady = (theme) => () =>
+    verify(
+      `${who} (${theme}): the reference draws its two chapters and three sections`,
+      async () => {
+        await expect(
+          preview.locator('[data-web-block][data-role="heading"] > h2'),
+        ).toHaveCount(2, { timeout: 60000 });
+        await expect(
+          preview.locator('[data-web-block][data-role="heading"] > h3'),
+        ).toHaveCount(3, { timeout: 60000 });
+      },
+    );
+
+  for (const theme of [LIGHT, DARK]) {
+    // The hub.
+    await open(hub.body?.id, theme, hubReady(theme));
+    if (theme === LIGHT) await pagesHasNone("the hub", hubReady(theme));
+    for (const width of [1392, 390]) {
+      await sizeTo(width);
+      const at = `hub, ${theme}, container ${width}px`;
+      const seen = await facts();
+      tokensSeen[theme] = seen.tokens;
+      console.log(
+        `ARCHETYPE ${JSON.stringify({ at, container: seen.container, directories: seen.directories, columns: [...new Set(seen.rows.map((row) => row.columns))], cards: seen.cards, restricted: seen.restricted, dropped: seen.dropped, icons: seen.icons.length, tokens: seen.tokens })}`,
+      );
+      record(
+        `${who} (${at}): the container is ${width} px and the Web section[data-slot="markdown-preview"] is the one data-archetype holder, "hub"`,
+        Math.abs(seen.container - width) <= 1 && holder(seen, "hub"),
+        JSON.stringify({ container: seen.container, holders: seen.archetypes }),
+      );
+      record(
+        `${who} (${at}): each directory's count ("N documents") comes before its rows`,
+        seen.directories.length === 4 &&
+          seen.directories.every(
+            (directory) =>
+              directory.first === "count" &&
+              directory.second === "rows" &&
+              directory.count ===
+                `${directory.rows} document${directory.rows === 1 ? "" : "s"}`,
+          ) &&
+          JSON.stringify(seen.directories.map((d) => d.rows)) ===
+            JSON.stringify([2, 3, 2, 2]),
+        JSON.stringify(seen.directories),
+      );
+      const tracks = seen.rows.map((row) =>
+        row.columns.split(" ").map((track) => parseFloat(track)),
+      );
+      const oneTemplate =
+        new Set(seen.rows.map((row) => row.columns)).size === 1 &&
+        new Set(seen.rows.map((row) => row.titleLeft)).size === 1 &&
+        new Set(seen.rows.map((row) => row.purposeLeft)).size === 1;
+      record(
+        width === 1392
+          ? `${who} (${at}): every directory row of the page, the include's too, is on one template minmax(0, 5fr) minmax(0, 7fr) 132px, titles and purposes on one edge`
+          : `${who} (${at}): every directory row is one column`,
+        seen.rows.length === 9 &&
+          oneTemplate &&
+          (width === 1392
+            ? tracks.every(
+                (t) =>
+                  t.length === 3 &&
+                  Math.abs(t[2] - 132) <= 0.5 &&
+                  Math.abs(t[0] / t[1] - 5 / 7) <= 0.01,
+              )
+            : tracks.every((t) => t.length === 1)),
+        JSON.stringify(
+          seen.rows.map((row) => [
+            row.title,
+            row.columns,
+            row.titleLeft,
+            row.purposeLeft,
+          ]),
+        ),
+      );
+      record(
+        `${who} (${at}): the routes are two cards, each its label, "2 documents" and the chain's two links`,
+        seen.cards.length === 2 &&
+          seen.cards.every(
+            (card) =>
+              card.shown &&
+              card.labelLink &&
+              card.count === "2 documents" &&
+              card.chainLinks === 2,
+          ) &&
+          seen.cards[0].label.startsWith("Business") &&
+          seen.cards[1].label.startsWith("Build"),
+        JSON.stringify(seen.cards),
+      );
+      const archived = seen.rows.find((row) => row.title === "Archived plan");
+      record(
+        `${who} (${at}): the link the reader may not open keeps its words and is no link; the readable rows are links`,
+        seen.restricted.length === 1 &&
+          seen.restricted[0].text === "Archived plan" &&
+          seen.restricted[0].tag !== "a" &&
+          !seen.restricted[0].inLink &&
+          !seen.restricted[0].holdsLink &&
+          !seen.restricted[0].href &&
+          archived?.meta === "restricted" &&
+          !archived?.link &&
+          seen.rows.filter((row) => row !== archived).every((row) => row.link),
+        JSON.stringify({
+          restricted: seen.restricted,
+          rows: seen.rows.map((row) => [row.title, row.meta, row.link]),
+        }),
+      );
+      record(
+        `${who} (${at}): in running text a link is underlined and draws no asset icon`,
+        seen.runningLinks.length >= 1 &&
+          seen.runningLinks.every(
+            (link) => link.decoration.includes("underline") && !link.icon,
+          ) &&
+          seen.icons.every((icon) => icon.inBlock || !icon.shown),
+        JSON.stringify({
+          links: seen.runningLinks,
+          iconsOutsideBlocks: seen.icons.filter((icon) => !icon.inBlock),
+        }),
+      );
+      const ids = seen.dropped.map((d) => d.id);
+      record(
+        `${who} (${at}): the "Documents" heading (M2) is an empty anchor with its id hub-docs, as is the include's "Files"; neither is drawn`,
+        seen.dropped.length === 2 &&
+          ids.includes("hub-docs") &&
+          seen.dropped.every((d) => d.id && d.resolves && d.height === 0) &&
+          !seen.headings.some(([, text]) =>
+            ["Documents", "Files"].includes(text),
+          ),
+        JSON.stringify({ dropped: seen.dropped, headings: seen.headings }),
+      );
+      record(
+        `${who} (${at}): the include under "Architecture" (M1) draws no title of its own: "Architecture" is drawn once and "${includeTitle}" not at all`,
+        seen.headings.filter(([, text]) => text === "Architecture").length ===
+          1 &&
+          !seen.headings.some(([, text]) => text.includes(includeTitle)) &&
+          seen.rows.filter((row) => row.title === "Risk register").length === 2,
+        JSON.stringify(seen.headings),
+      );
+      const entries = await outline(width);
+      const chapters = [
+        "Directory",
+        "Governance",
+        "Requirements",
+        "Reading routes",
+        "Architecture",
+      ];
+      record(
+        `${who} (${at}): the ${width >= 1040 ? "outline rail" : "Contents sheet"} lists the chapters, "Architecture" once (M1), and neither "Documents", "Files" nor the include's title`,
+        JSON.stringify(entries.filter((entry) => chapters.includes(entry))) ===
+          JSON.stringify(chapters) &&
+          !entries.some(
+            (entry) =>
+              ["Documents", "Files"].includes(entry) ||
+              entry.includes(includeTitle),
+          ),
+        JSON.stringify(entries),
+      );
+      record(
+        `${who} (${at}): no text under its floor (running text 16 px, counts and meta 14 px)`,
+        seen.texts > 20 && seen.under.length === 0,
+        `${seen.texts} texts; under: ${seen.under.join(" | ")}`,
+      );
+      const { muted, strong, border } = seen.tokens;
+      const offTheme = [
+        ...seen.directories
+          .filter((d) => d.countColor !== muted)
+          .map((d) => `count ${d.countColor}`),
+        ...seen.rows
+          .filter((row) => row.border !== border)
+          .map((row) => `row border ${row.border}`),
+        ...seen.rows
+          .filter((row) => row.purposeColor !== muted)
+          .map((row) => `purpose ${row.purposeColor}`),
+        ...seen.rows
+          .filter((row) => row.titleColor !== strong)
+          .map((row) => `title ${row.titleColor}`),
+        ...seen.restricted
+          .filter((r) => r.color !== muted)
+          .map((r) => `restricted ${r.color}`),
+        ...seen.cards
+          .filter((c) => c.labelColor !== strong || c.countColor !== muted)
+          .map((c) => `card ${c.labelColor} ${c.countColor}`),
+      ];
+      record(
+        `${who} (${at}): counts, purposes, restricted words and card counts take --muted-foreground, titles and card labels --foreground-1, row rules --border`,
+        offTheme.length === 0 && Boolean(muted && strong && border),
+        `${JSON.stringify(seen.tokens)}; off: ${[...new Set(offTheme)].join(", ")}`,
+      );
+      await preview
+        .locator('[data-slot="atlas-route-card"]')
+        .first()
+        .scrollIntoViewIfNeeded();
+      await shot(admin, `archetype-hub-${theme}-${width}`);
+    }
+
+    // The reference.
+    await open(reference.body?.id, theme, referenceReady(theme));
+    if (theme === LIGHT)
+      await pagesHasNone("the reference", referenceReady(theme));
+    for (const width of [1392, 390]) {
+      await sizeTo(width);
+      const at = `reference, ${theme}, container ${width}px`;
+      const seen = await facts();
+      const prose =
+        '[data-slot="markdown-preview"][data-presentation="web"] [data-slot="documentation-prose"][data-variant="document"] > [data-web-block][data-role="heading"]';
+      const squash = (names) => names.map((name) => name.replace(/\s+/g, ""));
+      const accessibleNames = squash([
+        ...(await axNames(`${prose} > h2`)),
+        ...(await axNames(`${prose} > h3`)),
+      ]);
+      const drawn = (await drawnNumbers()).map(
+        ({ tag, number, words }) => `${tag} ${number} ${words}`,
+      );
+      console.log(
+        `ARCHETYPE ${JSON.stringify({ at, container: seen.container, body: [...new Set(seen.body)], drawn, accessibleNames, chapterNumbers: seen.chapterNumbers, sectionNumbers: seen.sectionNumbers })}`,
+      );
+      record(
+        `${who} (${at}): the container is ${width} px and the Web section[data-slot="markdown-preview"] is the one data-archetype holder, "reference"`,
+        Math.abs(seen.container - width) <= 1 && holder(seen, "reference"),
+        JSON.stringify({ container: seen.container, holders: seen.archetypes }),
+      );
+      record(
+        `${who} (${at}): every body paragraph is 17/27 (contract 4 §1)`,
+        seen.body.length >= 4 &&
+          seen.body.every((font) => font === "17px/27px"),
+        seen.body.join(", "),
+      );
+      record(
+        `${who} (${at}): the chapters are numbered 01 and 02 and their sections 1.1, 1.2 and 2.1`,
+        JSON.stringify(drawn) ===
+          JSON.stringify([
+            "h2 01 Overview",
+            "h3 1.1 Scope",
+            "h3 1.2 Constraints",
+            "h2 02 Design",
+            "h3 2.1 Components",
+          ]),
+        JSON.stringify({ drawn, accessibleNames }),
+      );
+      // The chapters' names first, then the sections' (spaces squashed); a counter alone is in
+      // no accessible name, so the number reaches a screen reader as the content's alt text.
+      record(
+        `${who} (${at}): a screen reader hears each heading with its number`,
+        JSON.stringify(accessibleNames) ===
+          JSON.stringify([
+            "01Overview",
+            "02Design",
+            "1.1Scope",
+            "1.2Constraints",
+            "2.1Components",
+          ]),
+        JSON.stringify(accessibleNames),
+      );
+      const numbers = [...seen.chapterNumbers, ...seen.sectionNumbers];
+      record(
+        `${who} (${at}): the numbers are counters in --muted-foreground, not literals`,
+        numbers.length === 5 &&
+          numbers.every(
+            (n) =>
+              n.content.includes("counter(") && n.color === seen.tokens.muted,
+          ),
+        `${seen.tokens.muted}; ${JSON.stringify(numbers)}`,
+      );
+      record(
+        `${who} (${at}): no text under its floor (running text 16 px)`,
+        seen.texts >= 5 && seen.under.length === 0,
+        `${seen.texts} texts; under: ${seen.under.join(" | ")}`,
+      );
+      await shot(admin, `archetype-reference-${theme}-${width}`);
+    }
+  }
+  record(
+    `${who}: the tokens differ between Light and Dark, so the colours above follow the theme`,
+    tokensSeen[LIGHT]?.muted &&
+      tokensSeen[DARK]?.muted &&
+      tokensSeen[LIGHT].muted !== tokensSeen[DARK].muted &&
+      tokensSeen[LIGHT].strong !== tokensSeen[DARK].strong,
+    JSON.stringify(tokensSeen),
+  );
+
+  await admin.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, viewsBefore);
+  await restoreTheme(admin, themeBefore);
+  await admin.setViewportSize(VIEWPORT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the reader archetypes walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the reader archetypes walk`,
     failed.length === 0,
     failed.join(", "),
   );
@@ -79893,6 +80959,11 @@ function walkSteps(origin) {
     // Step 21t3d (DG-374): the Web view's figures (wide, body, lane, draft, story, element card,
     // gallery) at containers of 1392 and 900 px, both themes; the rail's figures tab.
     admin(documentWebFiguresWalk),
+    // Step 21t3e (RS-33 contract 4: DG-377): a hub and a reference document: data-archetype on the
+    // Web container only, the reference's 17/27 body and numbers, directory rows on one template,
+    // routes cards, a restricted link, dropped include headings out of the outline; 1392 and
+    // 390 px, both themes.
+    admin(readerArchetypesWalk),
     // Step 21t7 (DG-251): Expand and the lightbox for every Web figure, the carousel of a story
     // chapter and the &figure address, both themes, phone.
     admin(figureLightboxWalk),

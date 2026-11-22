@@ -951,6 +951,31 @@ test("DG-323: document_validate of a text checks the front matter design against
   assert.equal(asked.length, 2);
 });
 
+test("DG-377: document_validate reports a reader the Web view does not know as a warning, and the document stays valid", async () => {
+  const call = caller(world());
+  const readers = (result) =>
+    result.value.diagnostics.filter((d) => d.path === "reader");
+  const magazine = await call("document_validate", {
+    text: "---\nreader: magazine\n---\n# Context {#s-c}\n",
+  });
+  assert.equal(magazine.ok, true, JSON.stringify(magazine.value));
+  assert.equal(magazine.value.valid, true);
+  assert.equal(readers(magazine).length, 1, JSON.stringify(magazine.value));
+  const [warning] = readers(magazine);
+  assert.equal(warning.severity, "warning");
+  assert.equal(warning.code, "not-in-enum");
+  assert.match(warning.message, /article/);
+  assert.match(warning.message, /reference/);
+  assert.match(warning.message, /hub/);
+  for (const reader of ["article", "reference", "hub"]) {
+    const named = await call("document_validate", {
+      text: `---\nreader: ${reader}\n---\n# Context {#s-c}\n`,
+    });
+    assert.equal(named.value.valid, true, reader);
+    assert.deepEqual(readers(named), [], reader);
+  }
+});
+
 test("document_validate with an id runs the save or create as a dry run only", async () => {
   const adapters = world();
   const call = caller(adapters);

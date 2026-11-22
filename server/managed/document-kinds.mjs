@@ -62,6 +62,13 @@
  * (the menu's first entry) in place of its `title`. Any other value than text
  * of 1 to 60 characters is `bad-value`, an `error` with path `menu-title`,
  * reported after `design`'s, with or without a kind.
+ *
+ * DG-377 (RS-33 contract 4 section 1): the optional `reader` chooses how the
+ * Web view draws the document (`READER_ARCHETYPES`: an article, a reference
+ * or a hub) in place of the choice from its kind and content. Any other value
+ * is ignored, and reported as `not-in-enum`, a `warning` with path `reader`
+ * (it blocks no save: the document is drawn as if it were absent), after
+ * `menu-title`'s, with or without a kind.
  */
 import { RESEARCH_BUNDLE_RULES } from "./research-bundle.mjs";
 
@@ -329,6 +336,9 @@ export const MAIN_HERO_VARIANTS = Object.freeze([
   "cover",
 ]);
 
+/** DG-377: the archetypes the front matter's `reader` names (RS-33 contract 4 section 1). */
+export const READER_ARCHETYPES = Object.freeze(["article", "reference", "hub"]);
+
 /** DG-166: the design each export style prints with when `design:` names none. */
 export const EXPORT_STYLE_DESIGNS = deepFreeze({
   "customer-cover": "plain",
@@ -527,6 +537,8 @@ export function frontMatterDiagnostics(value, { published } = {}) {
     );
   const menu = menuTitleDiagnostic(own("menu-title"));
   if (menu) diagnostics.push(menu);
+  const reader = readerDiagnostic(own("reader"));
+  if (reader) diagnostics.push(reader);
   return diagnostics;
 }
 
@@ -559,6 +571,20 @@ export function menuTitleDiagnostic(value) {
         "menu-title",
         `The front matter's \`menu-title\` must be text of 1 to ${MENU_TITLE_LIMIT} characters.`,
       );
+}
+
+/**
+ * DG-377: the diagnostic of a front matter's `reader`, or null when it is absent, blank or one
+ * of `READER_ARCHETYPES`. A warning: the value is ignored (RS-33 contract 4 section 1).
+ */
+export function readerDiagnostic(value) {
+  if (empty(value) || READER_ARCHETYPES.includes(value)) return null;
+  return issue(
+    "not-in-enum",
+    "reader",
+    `The front matter's \`reader\` must be ${named(READER_ARCHETYPES)}; another value is ignored.`,
+    "warning",
+  );
 }
 
 /** The kind's part of `frontMatterDiagnostics`. */

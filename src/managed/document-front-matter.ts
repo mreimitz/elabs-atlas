@@ -12,9 +12,11 @@
  */
 import {
   DOCUMENT_KIND_IDS,
+  READER_ARCHETYPES,
   frontMatterDiagnostics,
   type DocumentKindId,
   type FrontMatterDiagnostic,
+  type ReaderArchetype,
 } from "../../server/managed/document-kinds.mjs";
 import {
   researchBundleDiagnostics,
@@ -186,6 +188,24 @@ export function readFrontMatter(text: string): FrontMatterRead {
   if (!range) return { value: null, ok: true };
   if (!range.closed || range.yaml === null) return { value: null, ok: false };
   return readYamlText(range.yaml);
+}
+
+/**
+ * DG-377 (RS-33 contract 4 section 1): the archetype the front matter's `reader` names, or null
+ * when it names none (absent, not text, or not one of `READER_ARCHETYPES`: such a value is
+ * ignored, and `frontMatterDiagnostics` warns about it).
+ */
+export function readerOf(
+  frontMatter: Record<string, unknown> | null,
+): ReaderArchetype | null {
+  const value =
+    frontMatter && Object.hasOwn(frontMatter, "reader")
+      ? frontMatter.reader
+      : undefined;
+  return typeof value === "string" &&
+    (READER_ARCHETYPES as readonly string[]).includes(value)
+    ? (value as ReaderArchetype)
+    : null;
 }
 
 /** The document kind the front matter names, or null (none, unreadable or not a known kind). */

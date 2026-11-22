@@ -65,6 +65,18 @@ Refresh discovery when reconnecting, upgrading, or changing the deployment.
   `image_create` is offered: `dataBytes` (largest decoded `data`), `urlBytes`,
   `urlTimeoutMs` and `urlRedirects` (the guarded download) and `contentTypes`
   (PNG, JPEG, WebP, SVG).
+- The document front matter's `reader` key (tool contract 3.9.0, DG-377) is known
+  to a server whose tool entries list `3.9.0`. It takes `article`, `reference` or
+  `hub` and chooses how the Web view reads the document; the Pages view and the PDF
+  do not change. Without it a document holding at least 3 directory blocks (its
+  includes counted) is a hub; otherwise `solution-design`, `reference-architecture`,
+  `release-notes` and `research` are references and every other kind, or no kind,
+  an article. Any other value is ignored: `document_validate` reports it as a
+  `not-in-enum` warning on path `reader` and the document stays valid. The `guide`
+  tool's `doc` answer (`web.frontMatter`, `web.readers`, `web.hubBlocks`,
+  `web.includeHeadings`) teaches the key, the directory and routes blocks (the row
+  count is drawn inside the directory block, not beside its heading) and the include
+  heading rules.
 - `guide` points to the `guide` tool; authoring instructions and examples are not
   duplicated in the capability response.
 - Absent builders, recipes, profiles and future story/step playback appear in

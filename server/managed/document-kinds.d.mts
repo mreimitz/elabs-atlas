@@ -92,6 +92,12 @@ export function heroVariantOf(
   written?: string,
 ): MainHeroVariant;
 
+/** DG-377: the archetypes the front matter's `reader` names (RS-33 contract 4 section 1). */
+export type ReaderArchetype = "article" | "reference" | "hub";
+export const READER_ARCHETYPES: readonly ReaderArchetype[];
+/** DG-377: the warning for a `reader` outside `READER_ARCHETYPES`, or null. */
+export function readerDiagnostic(value: unknown): FrontMatterDiagnostic | null;
+
 /** DG-166: the designs a document can name in its front matter's `design`. */
 export type DocumentDesignId = "plain" | "whitepaper";
 export const DOCUMENT_DESIGN_IDS: readonly DocumentDesignId[];

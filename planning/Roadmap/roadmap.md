@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T16:57:47Z"
+timestamp: "2026-11-22T16:58:22Z"
 status: "active"
 ---
 
@@ -144,6 +144,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `planned`
 * [DG-421-story-slide-rendering-fixes](DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `planned`
+* [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

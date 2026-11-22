@@ -62,6 +62,20 @@ const ALIGN_UTILITIES = [
   ["u-right", "text-align: right;"],
   ["u-nowrap", "white-space: nowrap;"],
 ];
+// DG-430 (RS-37 P2): layout utilities every design issues after the arrows.
+const LAYOUT_UTILITIES = [
+  ["u-fill", "flex: 1 1 0; min-width: 0; min-height: 0;"],
+  ["u-stretch", "align-self: stretch; align-items: stretch;"],
+  ["u-middle", "align-items: center;"],
+  ["u-span-2", "grid-column: span 2;"],
+  ["u-span-3", "grid-column: span 3;"],
+  ["u-span-4", "grid-column: span 4;"],
+];
+/** DG-430 (RS-37 P3): the step an arrow label and a legend use: `caption`, else the smallest. */
+function labelStep(scale) {
+  if (Number.isFinite(scale.caption)) return scale.caption;
+  return Math.min(...Object.values(scale));
+}
 // Panel names that would collide with the generated `pr-` families or address fixed chrome.
 const RESERVED_PANEL = /^(?:fill|surface|fixed)(?:-|$)/;
 // DG-418 (RS-36 B1): names a design may not give an added token. `--pr-icon-*` and `--pr-r-*`
@@ -407,6 +421,35 @@ function referenceProblems(manifest) {
     for (const key of ["padding", "gap"])
       if (!spacing.has(String(spec[key])))
         fail(`${at}/${key}`, `Spacing step ${spec[key]} is not defined.`);
+    // DG-430 (RS-37 P1): a panel's appearance names tokens; its label a scale step and a weight.
+    for (const key of ["fill", "ink", "border"])
+      if (spec[key] !== undefined) token(`${at}/${key}`, spec[key]);
+    if (spec.borderWidth !== undefined && spec.border === undefined)
+      fail(`${at}/borderWidth`, "A border width needs a border token.");
+    if (spec.label) {
+      const label = spec.label;
+      if (!Object.hasOwn(manifest.scale, label.scale)) {
+        const nearest = nearestOf(label.scale, Object.keys(manifest.scale));
+        fail(
+          `${at}/label/scale`,
+          `Scale step ${label.scale} is not defined.${nearest ? ` Did you mean ${nearest}?` : ""}`,
+        );
+      }
+      if (label.ink !== undefined) token(`${at}/label/ink`, label.ink);
+      if (
+        typeof label.weight === "string" &&
+        manifest.fonts.weights[label.weight] === undefined
+      )
+        fail(
+          `${at}/label/weight`,
+          `Weight ${label.weight} is not in fonts.weights.`,
+        );
+      if (Object.hasOwn(manifest.vocabulary.panels, `${panel}-label`))
+        fail(
+          `${at}/label`,
+          `Panel ${panel}-label collides with the label class of panel ${panel}.`,
+        );
+    }
   }
   for (const [id, kind] of Object.entries(manifest.kinds)) {
     const at = pointer("/kinds", id);
@@ -578,11 +621,34 @@ function buildVocabulary(manifest) {
       ink: surface.ink,
     };
   }
-  for (const [panel, spec] of Object.entries(vocabulary.panels))
+  // DG-430 (RS-37 P1): a panel's fill, ink and border are rules of their own, printed before every
+  // other rule, so a pr-fill-*, pr-outline-* or u-ink-* written on the panel wins. The panel's own
+  // rule stays as before; a panel without the keys prints no appearance rule.
+  const appearance = [];
+  const labels = [];
+  for (const [panel, spec] of Object.entries(vocabulary.panels)) {
     add(
       `pr-${panel}`,
       `display: flex; flex-direction: column; gap: ${vocabulary.spacing[spec.gap]}px; padding: ${vocabulary.spacing[spec.padding]}px; border-radius: ${spec.radius}px;`,
     );
+    const look = [
+      spec.fill !== undefined
+        ? `background-color: var(--pr-${spec.fill});`
+        : null,
+      spec.ink !== undefined ? `color: var(--pr-${spec.ink});` : null,
+      spec.border !== undefined
+        ? `box-sizing: border-box; border: ${spec.borderWidth ?? 1}px solid var(--pr-${spec.border});`
+        : null,
+    ].filter(Boolean);
+    if (look.length) appearance.push([`pr-${panel}`, look.join(" ")]);
+    if (spec.fill !== undefined)
+      fill[`pr-${panel}`] = {
+        background: spec.fill,
+        ...(spec.ink !== undefined ? { ink: spec.ink } : {}),
+      };
+    else if (spec.ink !== undefined) ink[`pr-${panel}`] = spec.ink;
+    if (spec.label) labels.push([panel, spec.label]);
+  }
   for (const [name, body] of FIXED_UTILITIES) add(name, body);
   for (const count of vocabulary.grid)
     add(
@@ -613,16 +679,89 @@ function buildVocabulary(manifest) {
     add(arrow.name, arrow.body);
     pseudo.push(...arrow.pseudo);
   }
+  // DG-430 (RS-37 P3): text inside an arrow is a label the renderer wraps; it sits at the middle
+  // of the line, above a horizontal one and right of a vertical one, at the smallest step.
+  const caption = labelStep(scale);
+  for (const arrow of ARROWS) {
+    const horizontal =
+      !arrow.name.endsWith("-down") &&
+      !arrow.name.endsWith("-up") &&
+      !arrow.name.endsWith("-both-v");
+    pseudo.push([
+      `.${arrow.name} > [data-arrow-label]`,
+      `position: absolute; font-size: ${caption}px; line-height: 1.2; white-space: nowrap; ` +
+        (horizontal
+          ? "left: 50%; bottom: calc(50% + 4px); transform: translateX(-50%); text-align: center;"
+          : `top: 50%; left: calc(50% + ${ARROW_HALF + 4}px); transform: translateY(-50%);`),
+    ]);
+    pseudo.push([
+      `.${arrow.name}:has(> [data-arrow-label])`,
+      horizontal
+        ? `min-height: ${Math.ceil(caption * 1.2 + 4) * 2}px;`
+        : `min-width: ${Math.ceil(caption * 1.2 + ARROW_HALF + 4) * 2}px;`,
+    ]);
+  }
+  // DG-430 (RS-37 P2): layout and weight utilities, after the arrows so the issued list before
+  // them is unchanged. `u-middle` centres across a row and along a column.
+  for (const [name, body] of LAYOUT_UTILITIES) add(name, body);
+  pseudo.push(
+    [".u-stretch > *", "align-self: stretch;"],
+    [".u-col.u-middle", "justify-content: center; align-items: stretch;"],
+  );
+  add("u-regular", `font-weight: ${fonts.weights.regular};`);
+  if (fonts.weights.light !== undefined)
+    add("u-light", `font-weight: ${fonts.weights.light};`);
+  // DG-430 (RS-37 P4): the legend the renderer fills from the slide's data-legend elements.
+  add(
+    "u-legend",
+    `display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; font-size: ${caption}px;`,
+  );
+  pseudo.push(
+    [
+      ".u-legend > [data-legend-entry]",
+      "display: inline-flex; align-items: center; gap: 8px;",
+    ],
+    [
+      ".u-legend [data-legend-swatch]",
+      "display: inline-block; box-sizing: border-box; width: 1.2em; height: 0.8em; border-radius: 2px;",
+    ],
+  );
+  // DG-430 (RS-37 P1): the label class of a panel with a label.
+  for (const [panel, label] of labels) {
+    const weight =
+      typeof label.weight === "string"
+        ? fonts.weights[label.weight]
+        : label.weight;
+    appearance.push([
+      `pr-${panel}-label`,
+      [
+        `font-size: ${scale[label.scale]}px;`,
+        weight !== undefined ? `font-weight: ${weight};` : null,
+        label.ink !== undefined ? `color: var(--pr-${label.ink});` : null,
+        label.caps
+          ? "text-transform: uppercase; letter-spacing: 0.04em;"
+          : null,
+        "align-self: flex-start;",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    ]);
+    rules.push([`pr-${panel}-label`, null]);
+    if (label.ink !== undefined) ink[`pr-${panel}-label`] = label.ink;
+  }
   // DG-419 (RS-36 B6): every rule here is one class in one layer, so the later rule wins. A fill
   // and a surface set the ink they imply; an ink class written beside them (or below them) must
   // win, so the ink rules are written last. `issued` keeps its order.
-  const isInk = ([name]) => Object.hasOwn(ink, name);
+  const isInk = ([name]) => name.startsWith("u-ink-");
   const ordered = [
     ...rules.filter((rule) => !isInk(rule)),
     ...rules.filter(isInk),
   ];
   const css = `@layer content {\n${[
-    ...ordered.map(([name, body]) => `  .${name} { ${body} }`),
+    ...appearance.map(([name, body]) => `  .${name} { ${body} }`),
+    ...ordered
+      .filter(([, body]) => body !== null)
+      .map(([name, body]) => `  .${name} { ${body} }`),
     ...pseudo.map(([selector, body]) => `  ${selector} { ${body} }`),
   ].join("\n")}\n}\n`;
   return {
@@ -634,6 +773,9 @@ function buildVocabulary(manifest) {
     weight: {
       regular: fonts.weights.regular,
       bold: fonts.weights.bold,
+      ...(fonts.weights.light !== undefined
+        ? { light: fonts.weights.light }
+        : {}),
     },
     css,
   };

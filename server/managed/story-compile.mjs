@@ -1149,6 +1149,14 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         if (BOLD_TAGS.has(element.tag)) {
           weight = Math.max(weight, bold);
         }
+        // DG-430 (RS-37 P2): a written regular or light weight is the element's weight, even on a
+        // bold tag or beside u-bold: their rules come after u-bold's, light's last.
+        if (
+          element.classes.includes("u-light") &&
+          Number.isFinite(weightOf.light)
+        )
+          weight = weightOf.light;
+        else if (element.classes.includes("u-regular")) weight = regular;
         for (const name of element.classes)
           if (c.inkClasses[name]) {
             ink = c.inkClasses[name];

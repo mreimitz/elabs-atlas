@@ -461,6 +461,7 @@ export const DIAGNOSTIC_CODES = [
   "L-108",
   "L-109",
   "L-110",
+  "L-111",
   "L-301",
   "L-302",
   "L-303",

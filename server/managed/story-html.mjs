@@ -10,7 +10,9 @@
  * - L-104 a `font` tag, a `face`/`size` attribute, a font size or family in a `style` value;
  * - L-105 inline `svg` (dropped with its content), an `img` without an `asset:` source, or an
  *   icon span (`<span data-icon="set/name">`) naming an icon outside the design's sets;
- * - L-110 a class that addresses fixed chrome (`pr-fixed-…`).
+ * - L-110 a class that addresses fixed chrome (`pr-fixed-…`);
+ * - L-111 (DG-430, RS-37 P3/P4) an arrow label longer than 16 characters or holding an element,
+ *   a `u-legend` with content (the renderer fills it), a `data-legend` longer than 40 characters.
  * Pure: no imports, no Node APIs. The colour check names no colour: a colour property whose
  * value is anything but a role token (`var(--pr-…)`) is a literal.
  */
@@ -39,6 +41,9 @@ const ALLOWED = new Set(HTML_TAGS);
 const VOID = new Set(["br", "img"]);
 const DROP_WITH_CONTENT = new Set(["script", "style"]);
 export const FIXED_CHROME_CLASS = "pr-fixed-";
+// DG-430 (RS-37 P3, P4): the longest arrow label and legend label.
+export const ARROW_LABEL_MAX = 16;
+export const LEGEND_LABEL_MAX = 40;
 
 const TAG =
   /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y;
@@ -113,8 +118,15 @@ export function sanitizeHtml(
   let at = 0;
   const report = (code, message, where) =>
     problems.push({ code, message, at: where });
+  // DG-430: the text directly in each element, the elements holding another, where each starts.
+  const ownText = [];
+  const holdsChild = [];
+  const starts = [];
   const holdsText = (value) => {
-    if (open.length && /\S/.test(value)) elements[openIndex.at(-1)].text = true;
+    if (!open.length) return;
+    const index = openIndex.at(-1);
+    ownText[index] = (ownText[index] ?? "") + value;
+    if (/\S/.test(value)) elements[index].text = true;
   };
   while (at < source.length) {
     const char = source[at];
@@ -239,7 +251,17 @@ export function sanitizeHtml(
       } else if (name === "img" && key === "alt") kept.push(["alt", value]);
       else if (icon && name === "span" && key === "data-icon") iconRef = value;
       else if (icon && name === "span" && key === "aria-label") label = value;
-      else report("L-101", `Attribute ${key} removed from <${name}>.`, start);
+      else if (key === "data-legend") {
+        const legend = value.replace(/\s+/g, " ").trim();
+        if (!legend) report("L-111", "An empty data-legend removed.", start);
+        else if (legend.length > LEGEND_LABEL_MAX)
+          report(
+            "L-111",
+            `A data-legend label has ${legend.length} characters; at most ${LEGEND_LABEL_MAX}. Removed.`,
+            start,
+          );
+        else kept.push(["data-legend", legend]);
+      } else report("L-101", `Attribute ${key} removed from <${name}>.`, start);
     }
     // An icon span keeps its reference and its label; a label without an icon is removed.
     if (iconRef !== null) {
@@ -265,6 +287,8 @@ export function sanitizeHtml(
     if (imageSource) kept.unshift(["src", imageSource]);
     if (classes.length) kept.unshift(["class", classes.join(" ")]);
     html += `<${name}${kept.map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`).join("")}>`;
+    if (open.length) holdsChild[openIndex.at(-1)] = true;
+    starts[elements.length] = start;
     elements.push({
       tag: name,
       classes,
@@ -278,5 +302,28 @@ export function sanitizeHtml(
     }
   }
   for (let pop = open.length - 1; pop >= 0; pop--) html += `</${open[pop]}>`;
+  elements.forEach((element, index) => {
+    const own = (ownText[index] ?? "").replace(/\s+/g, " ").trim();
+    if (element.classes.some((c) => c.startsWith("u-arrow-"))) {
+      if (holdsChild[index])
+        report(
+          "L-111",
+          "An arrow label is plain text; an element inside an arrow is not allowed.",
+          starts[index],
+        );
+      else if (own.length > ARROW_LABEL_MAX)
+        report(
+          "L-111",
+          `An arrow label has ${own.length} characters; at most ${ARROW_LABEL_MAX}.`,
+          starts[index],
+        );
+    }
+    if (element.classes.includes("u-legend") && (own || holdsChild[index]))
+      report(
+        "L-111",
+        "A u-legend is filled from the slide's data-legend elements; leave it empty.",
+        starts[index],
+      );
+  });
   return { html, text, problems, elements };
 }

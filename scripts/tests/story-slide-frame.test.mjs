@@ -20,7 +20,10 @@ import {
 import { compilePresentation } from "../../server/managed/story-compile.mjs";
 import { regionLook } from "../../server/managed/story-look.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
-import { renderDigest } from "./helpers/story-render-digest.mjs";
+import {
+  renderDigest,
+  withoutDg430Rules,
+} from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
@@ -344,7 +347,8 @@ test("additive: the existing story fixtures render byte for byte as before DG-42
   const stored = JSON.parse(
     await read("tests/fixtures/story-render/dg429-base-digest.json"),
   );
-  const now = await renderDigest(root);
+  // DG-430 adds rules to every design's stylesheet; without them it is the one stored here.
+  const now = await renderDigest(root, {}, { stylesheet: withoutDg430Rules });
   assert.ok(Object.keys(stored).length > 40);
   assert.deepEqual(now, stored);
 });

@@ -606,7 +606,7 @@
       }
     },
     "vocabulary": {
-      "description": "Inputs of the generated class vocabulary (contract §4 layer 5): `u-ink-<token>` per ink token, `pr-fill-<token>` per fill, `pr-outline-<token>` and `pr-outline-dashed-<token>` per outline token, `pr-surface-<id>` per listed surface, `pr-<panel>` per panel, `u-gap-<step>` per spacing step, `u-grid-<n>` per grid count. Every design also issues the arrow utilities `u-arrow-right`, `-left`, `-down`, `-up`, `-both` and `-both-v`.",
+      "description": "Inputs of the generated class vocabulary (contract §4 layer 5): `u-ink-<token>` per ink token, `pr-fill-<token>` per fill, `pr-outline-<token>` and `pr-outline-dashed-<token>` per outline token, `pr-surface-<id>` per listed surface, `pr-<panel>` per panel (and `pr-<panel>-label` for a panel with a label), `u-gap-<step>` per spacing step, `u-grid-<n>` per grid count. Every design also issues the arrow utilities `u-arrow-right`, `-left`, `-down`, `-up`, `-both` and `-both-v`, then (DG-430, RS-37 P2) `u-fill`, `u-stretch`, `u-middle`, `u-span-2`, `u-span-3`, `u-span-4`, `u-regular`, `u-light` (only when `fonts.weights` has light) and `u-legend`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["ink", "fills", "surfaces", "panels", "spacing", "grid"],
@@ -657,6 +657,52 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 200
+              },
+              "fill": {
+                "description": "DG-430 (RS-37 P1): the panel's background token. Its text colour stays inherited unless `ink` is set. A `pr-fill-*` written on the panel wins.",
+                "$ref": "#/$defs/name"
+              },
+              "ink": {
+                "description": "DG-430 (RS-37 P1): the panel's text token. A `u-ink-*` written on the panel wins.",
+                "$ref": "#/$defs/name"
+              },
+              "border": {
+                "description": "DG-430 (RS-37 P1): a solid border in this token. A `pr-outline-*` written on the panel wins.",
+                "$ref": "#/$defs/name"
+              },
+              "borderWidth": {
+                "description": "DG-430 (RS-37 P1): the border's width in px; absent: 1.",
+                "enum": [1, 2]
+              },
+              "label": {
+                "description": "DG-430 (RS-37 P1): issues `pr-<panel>-label`, a header label at the panel's top left.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["scale"],
+                "properties": {
+                  "scale": {
+                    "description": "A type-scale step.",
+                    "$ref": "#/$defs/name"
+                  },
+                  "weight": {
+                    "description": "A name of `fonts.weights` or a number from 100 to 900.",
+                    "anyOf": [
+                      {
+                        "enum": ["light", "regular", "medium", "bold"]
+                      },
+                      {
+                        "$ref": "#/$defs/weight"
+                      }
+                    ]
+                  },
+                  "ink": {
+                    "$ref": "#/$defs/name"
+                  },
+                  "caps": {
+                    "description": "Uppercase with 0.04em letter spacing.",
+                    "type": "boolean"
+                  }
+                }
               }
             }
           }

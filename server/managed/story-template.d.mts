@@ -44,7 +44,8 @@ export interface TemplateVocabulary {
   pattern: string;
   issued: string[];
   ink: Record<string, string>;
-  fill: Record<string, { background: string; ink: string }>;
+  /** A `pr-fill-*` class always names its ink; a DG-430 panel fill (`pr-<panel>`) may leave it inherited. */
+  fill: Record<string, { background: string; ink?: string }>;
   /** DG-418: `pr-outline-<token>` (solid) and `pr-outline-dashed-<token>` (dashed) classes. */
   outline: Record<string, { token: string; style: "solid" | "dashed" }>;
   /** One CSS text; every rule sits inside `@layer content`. */

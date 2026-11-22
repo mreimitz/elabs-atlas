@@ -27,8 +27,14 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
 /**
  * `{ "<design>/stylesheet": hash, "<design>/<story>#<n>": hash }` for every slide the renderer
  * makes. `designs` maps a design key to its YAML text (defaults to the files at `root`).
+ * `stylesheet` maps the sample stylesheet before it is hashed: a later change that only adds
+ * rules passes one that removes them, and so proves every earlier rule kept its text and order.
  */
-export async function renderDigest(root, designs = {}) {
+export async function renderDigest(
+  root,
+  designs = {},
+  { stylesheet = (css) => css } = {},
+) {
   const at = (path) => new URL(path, root);
   const { parseTemplate, contractFromManifest } = await import(
     at("server/managed/story-template.mjs").href
@@ -46,7 +52,9 @@ export async function renderDigest(root, designs = {}) {
     if (!manifest) throw new Error(`${path} does not parse`);
     // The neutral design gains a layout in DG-429, so only the sample design's stylesheet is pinned.
     if (key === "sample")
-      digest[`${key}/stylesheet`] = sha(presentationStylesheet(manifest));
+      digest[`${key}/stylesheet`] = sha(
+        stylesheet(presentationStylesheet(manifest)),
+      );
     const contract = contractFromManifest(manifest, {});
     for (const story of DIGEST_STORIES) {
       const source = await readFile(at(story), "utf8");
@@ -59,3 +67,16 @@ export async function renderDigest(root, designs = {}) {
   }
   return digest;
 }
+
+/**
+ * DG-430 (RS-37 P2-P4): the stylesheet without the rules DG-430 adds to every design (the arrow
+ * labels, the layout and weight utilities, the legend), one rule per line as the vocabulary
+ * prints them. What remains must be the stylesheet as it was before.
+ */
+const DG430_RULE =
+  /^ {2}\.(?:u-arrow-[a-z-]+(?:::?has\(> \[data-arrow-label\]\)| > \[data-arrow-label\])|u-fill|u-stretch(?: > \*)?|u-middle|u-col\.u-middle|u-span-[234]|u-regular|u-light|u-legend(?: > \[data-legend-entry\]| \[data-legend-swatch\])?) \{.*\}$/;
+export const withoutDg430Rules = (css) =>
+  css
+    .split("\n")
+    .filter((line) => !DG430_RULE.test(line))
+    .join("\n");

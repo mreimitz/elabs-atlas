@@ -414,6 +414,8 @@ const SENTENCES: Record<string, (d: WordedProblem) => string> = {
   "L-109": () => "Some text does not stand out enough from its background.",
   "L-110": () =>
     "The design's fixed parts, such as its artwork, are moved or changed on this slide.",
+  "L-111": () =>
+    "An arrow's label or a legend here is longer or fuller than the design allows.",
   "L-201": (d) =>
     d.region
       ? `The text runs past the edge of ${area(d.region)}.`

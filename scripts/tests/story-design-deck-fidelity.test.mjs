@@ -163,12 +163,25 @@ test("B1: the sample design without additions issues what it issued, in the same
     vocabulary.issued.filter((name) => name.startsWith("u-arrow-")),
   );
   assert.equal(added.size, 6);
-  // The arrows are the only classes every design gains, and they come last.
+  // The arrows follow every class issued before them; only DG-430's utilities (RS-37 P2-P4)
+  // come after the arrows.
+  const first = vocabulary.issued.indexOf("u-arrow-right");
   assert.deepEqual(
-    vocabulary.issued.slice(-6),
+    vocabulary.issued.slice(first, first + 6),
     [...added],
     "the arrow utilities follow every class issued before",
   );
+  assert.deepEqual(vocabulary.issued.slice(first + 6), [
+    "u-fill",
+    "u-stretch",
+    "u-middle",
+    "u-span-2",
+    "u-span-3",
+    "u-span-4",
+    "u-regular",
+    "u-light",
+    "u-legend",
+  ]);
   assert.ok(!vocabulary.issued.some((name) => name.startsWith("pr-outline-")));
 });
 

@@ -28,7 +28,7 @@
  * and attribute values are escaped; HTML from the tree is re-parsed and rebuilt from the custom
  * HTML allow-list (never passed through), so a hand-made tree cannot inject markup either.
  */
-import { HTML_TAGS, sanitizeHtml } from "./story-html.mjs";
+import { HTML_TAGS, LEGEND_LABEL_MAX, sanitizeHtml } from "./story-html.mjs";
 import { inlineIcon } from "./story-icons.mjs";
 import { buildStylesheet } from "./story-stylesheet.mjs";
 import {
@@ -285,6 +285,10 @@ function rebuildHtml(ctx, source, markdown, top = false) {
       open.push(name);
       continue;
     }
+    // DG-430 (RS-37 P4): a legend label rides on its element; it draws nothing by itself.
+    const legend = values["data-legend"]?.replace(/\s+/g, " ").trim();
+    if (legend && legend.length <= LEGEND_LABEL_MAX)
+      attrs += attr("data-legend", legend);
     if (name === "img") {
       const url = values.src?.startsWith("asset:")
         ? resolved(ctx, values.src)
@@ -300,7 +304,46 @@ function rebuildHtml(ctx, source, markdown, top = false) {
   }
   flush();
   for (let pop = open.length - 1; pop >= 0; pop -= 1) out += `</${open[pop]}>`;
-  return out;
+  return arrowLabels(out);
+}
+
+// DG-430 (RS-37 P3): an arrow that holds plain text draws it as a label at the line's middle.
+const ARROW_WITH_TEXT =
+  /(<(div|span)\b[^>]*\bclass="[^"]*\bu-arrow-[a-z-]+\b[^"]*"[^>]*>)([^<]*[^<\s][^<]*)(<\/\2>)/g;
+const arrowLabels = (html) =>
+  html.includes("u-arrow-")
+    ? html.replace(
+        ARROW_WITH_TEXT,
+        (_whole, open, _tag, text, close) =>
+          `${open}<span data-arrow-label>${text.trim()}</span>${close}`,
+      )
+    : html;
+
+// DG-430 (RS-37 P4): an empty `u-legend` lists the slide's data-legend elements in first-use
+// order, each a swatch with the element's fill and outline classes and its label.
+const LEGEND_SOURCE = /<[a-z0-9]+\b([^>]*\bdata-legend="([^"]*)"[^>]*)>/g;
+const LEGEND_SLOT =
+  /<div\b([^>]*\bclass="[^"]*\bu-legend\b[^"]*"[^>]*)><\/div>/g;
+const SWATCH_CLASS = /^pr-(?:fill|outline|outline-dashed)-[a-z0-9-]+$/;
+function fillLegends(html) {
+  if (!html.includes("u-legend")) return html;
+  const entries = [];
+  const seen = new Set();
+  for (const [, attributes, label] of html.matchAll(LEGEND_SOURCE)) {
+    const classes = (/\bclass="([^"]*)"/.exec(attributes)?.[1] ?? "")
+      .split(/\s+/)
+      .filter((c) => SWATCH_CLASS.test(c));
+    const key = `${label}\u0000${classes.join(" ")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(
+      `<span data-legend-entry><span data-legend-swatch${classes.length ? ` class="${classes.join(" ")}"` : ""} aria-hidden="true"></span><span>${label}</span></span>`,
+    );
+  }
+  return html.replace(
+    LEGEND_SLOT,
+    (_whole, attributes) => `<div${attributes}>${entries.join("")}</div>`,
+  );
 }
 
 const BLOCK_START = /^\s*<(?:div|p|h3|h4|ul|ol|table)\b/i;
@@ -771,6 +814,8 @@ export function renderSlide(slide, manifest, options = {}) {
         : renderNodes(ctx, nodes, true);
     regions += `<div${attr("data-region", name)}${attr("data-type", def.type)}${def.positionable ? attr("data-positionable", "true") : ""}>${body}</div>`;
   }
+
+  regions = fillLegends(regions);
 
   // Template part HTML (decorations), rebuilt like custom HTML.
   const partHtml = layoutId && manifest.parts?.[layoutId]?.html;

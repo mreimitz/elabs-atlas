@@ -5,7 +5,8 @@ slide's free HTML may use. `story_contract` lists them (`sections: ["classes"]`)
 `story_validate` refuses any other class, an inline style, a literal colour and inline SVG. This
 page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
 with DG-419, the type scale on a wrapper and Markdown tables fixed with DG-421, and the region
-type keys of RS-37 (DG-429). Every design written before keeps its classes, its stylesheet and its
+type keys of RS-37 (DG-429), and the panel frames, layout utilities, arrow labels and legend of
+RS-37 (DG-430). Every design written before keeps its classes, its stylesheet and its
 diagnostics.
 
 ## Colour tokens
@@ -46,7 +47,79 @@ is at least 32px long. Put it between two blocks:
 </div>
 ```
 
-The arrows sit at the end of the issued list, so the classes issued before keep their order.
+The arrows follow every class issued before them, so those keep their order; only the layout
+utilities below (DG-430) come after the arrows.
+
+### Arrow labels
+
+Plain text inside an arrow, at most 16 characters, is drawn as a small label at the middle of the
+line: above a horizontal arrow, right of a vertical one, at the design's `caption` step (or its
+smallest step) in `currentColor`. The arrow grows across its axis to make room; its length and
+heads are unchanged. An empty arrow renders as before. Longer text, or any element inside an
+arrow, is an error (L-111).
+
+```html
+<span class="u-arrow-right u-ink-ink-strong">Sync</span>
+```
+
+## Panel frames and labels
+
+A panel (`vocabulary.panels.<name>`) may set five optional keys besides `padding`, `gap` and
+`radius`. A panel without them issues the same single rule as before.
+
+| Key           | Values                         | Effect                                                                                                                                                      |
+| ------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fill`        | a token                        | the panel's background; its text colour stays inherited unless `ink` is set. Counts for contrast like a `pr-fill-*` class                                   |
+| `ink`         | a token                        | the panel's text colour                                                                                                                                     |
+| `border`      | a token                        | a solid border                                                                                                                                              |
+| `borderWidth` | 1 or 2                         | the border's width (default 1; needs `border`)                                                                                                              |
+| `label`       | `{ scale, weight, ink, caps }` | issues `pr-<name>-label`, a header label at the panel's top left: a type-scale step, a weight as for regions, a token, `caps` uppercase with 0.04em spacing |
+
+The panel's appearance and label rules are printed before every other class of the vocabulary,
+so a `pr-fill-*`, `pr-outline-*`, `u-ink-*`, `t-*` or `u-bold` written on the same element wins.
+A token or scale step the design does not define is an error naming the nearest one; a panel
+named `<name>-label` beside a panel `<name>` with a label is refused.
+
+```html
+<div class="pr-group u-gap-2">
+  <div class="pr-group-label">Platform</div>
+  <div class="u-row u-gap-2">…</div>
+</div>
+```
+
+## Layout and weight utilities
+
+Every design issues these after the arrows, in this order:
+
+| Class                              | Effect                                                                |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| `u-fill`                           | grows to fill its row or column (`flex: 1 1 0`, no minimum size)      |
+| `u-stretch`                        | stretches itself and its children across the row or column            |
+| `u-middle`                         | centres across a row; along a column with `u-col`                     |
+| `u-span-2`, `u-span-3`, `u-span-4` | spans that many columns of a `u-grid-*`                               |
+| `u-regular`                        | the design's regular weight                                           |
+| `u-light`                          | the design's light weight (only when `fonts.weights` defines `light`) |
+| `u-legend`                         | the generated legend below                                            |
+
+`u-regular` and `u-light` count for a contrast pair qualified by weight: written on a bold tag or
+beside `u-bold`, they set the weight the check uses, as they set the weight drawn. A two-line tile
+is a filled box with a bold line and a smaller regular one:
+
+```html
+<div class="pr-fill-accent u-col u-middle u-center u-gap-1">
+  <strong>Service</strong>
+  <span class="t-small u-regular">Managed in the region</span>
+</div>
+```
+
+## Generated legend
+
+An empty `<div class="u-legend"></div>` lists, in first-use order, every distinct element on the
+same slide that carries `data-legend="<label>"` (plain text, at most 40 characters): a small swatch
+with that element's `pr-fill-*` and `pr-outline-*` classes (a dashed outline shows dashed) and
+the label. `data-legend` may sit on any element of slide HTML and draws nothing by itself. A
+legend with content, or a label over 40 characters, is an error (L-111). A slide without
+`data-legend` leaves the legend empty.
 
 ## Icons in free HTML
 

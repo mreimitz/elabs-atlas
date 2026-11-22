@@ -7,6 +7,7 @@ export const BLOCK_AUDIT_ACTIONS: {
   readonly update: "block.update";
   readonly rename: "block.rename";
   readonly remove: "block.delete";
+  readonly adopt: "block.adopt";
 };
 
 export const BLOCK_ETAG_KIND: "document-block";

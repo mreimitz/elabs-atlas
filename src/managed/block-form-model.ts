@@ -807,6 +807,15 @@ export function textInput(raw: string, required = false): string | undefined {
   return raw === "" && !required ? undefined : raw;
 }
 
+/**
+ * How a reader's (read-only) text inputs look: the brand-ui select and switch already fade when
+ * disabled (opacity and the plain border), so a read-only input and textarea take the same two
+ * classes and every field of the form reads alike. Set on the form's root, which reaches each
+ * one, nested lists and tables included.
+ */
+export const READ_ONLY_FIELDS =
+  "[&_input[readonly]]:border-border [&_input[readonly]]:opacity-50 [&_textarea[readonly]]:border-border [&_textarea[readonly]]:opacity-50";
+
 // ── Problems at their fields ────────────────────────────────────────────────────────────
 
 export const dotted = (path: FormPath): string => path.map(String).join(".");

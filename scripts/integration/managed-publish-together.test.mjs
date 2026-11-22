@@ -22,6 +22,7 @@ import { createCatalogCompatibility } from "../../server/managed/catalog-compati
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createFolderPublicationServices } from "../../server/managed/folder-publication-services.mjs";
 import { createMoveServices } from "../../server/managed/move-services.mjs";
+import { createBlockServices } from "../../server/managed/block-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -93,6 +94,8 @@ const diagramText = (title) =>
   `diagram: "1"\ntitle: ${title}\nkind: architecture\nnodes:\n  - id: a\n  - id: b\n`;
 const part = (id) => `::diagram{ref=ws/${id}}`;
 const ws = (id) => `ws/${id}`;
+const CHART = "type: bar\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n";
+const CHART_2 = "type: line\ndata: |\n  Quarter,Revenue\n  Q1,11\n  Q2,15\n";
 /** A project's releases document (the release-notes front matter). */
 const RELEASES = [
   "---",
@@ -1525,7 +1528,11 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
           requestId: randomUUID(),
         });
       };
-      const loop = async (name, slug) => {
+      const blocks = createBlockServices(settings);
+      // DG-414: `chart` gives the guide a chart block its text shows, edited
+      // after the save, so the resealed publication is seen to show what the
+      // saved head pinned.
+      const loop = async (name, slug, { chart = false } = {}) => {
         const created = await postJson(erin, "/api/v1/products", {
           parentFolderId: erinRoot,
           name,
@@ -1548,12 +1555,42 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
           product.id,
           `${await headText(product.id)}defaults:\n  documentation: ${ws(guide.id)}\n`,
         );
+        const shown = chart
+          ? (
+              await blocks.create({
+                actor: erin.actor,
+                documentId: guide.id,
+                input: {
+                  kind: "chart",
+                  title: `${name} chart`,
+                  definition: CHART,
+                },
+                requestId: randomUUID(),
+              })
+            ).value
+          : null;
         await save(
           before,
           erin,
           guide.id,
-          `# ${name} guide\n\n::product{ref="${ws(product.id)}" show=name}\n`,
+          `# ${name} guide\n\n::product{ref="${ws(product.id)}" show=name}\n${shown ? `\n::block{ref="blk/${shown.id}"}\n` : ""}`,
         );
+        const savedHead = (await row(guide.id)).head_revision_id;
+        if (shown)
+          await blocks.update({
+            actor: erin.actor,
+            documentId: guide.id,
+            blockId: shown.id,
+            input: { definition: CHART_2 },
+            ifMatch: (
+              await blocks.get({
+                actor: erin.actor,
+                documentId: guide.id,
+                blockId: shown.id,
+              })
+            ).etag,
+            requestId: randomUUID(),
+          });
         await intoPublic(folder);
         assert.equal((await row(product.id)).folder_id, folder);
         const productDraft = await row(product.id);
@@ -1566,7 +1603,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
           productDraft.head_revision_id,
         );
         assert.equal(back.source_publication_id, null);
-        return { product, guide };
+        return { product, guide, chart: shown, savedHead };
       };
       const publicationDocument = async (publicationId) =>
         (
@@ -1600,7 +1637,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
         assert.equal(read.status, 200, read.body);
       };
 
-      const ring = await loop("Ring", "ring-together");
+      const ring = await loop("Ring", "ring-together", { chart: true });
       await save(
         content,
         erin,
@@ -1608,6 +1645,41 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
         `${await headText(ring.product.id)}# saved\n`,
       );
       await together(ring);
+      // The guide, published along before the product it names was, is
+      // published again once it is (resealed): a new revision of the guide
+      // that shows the block revision the saved head pinned, not the edit.
+      const blockPins = async (revisionId) =>
+        (
+          await db.query(
+            "SELECT p.block_id,p.document_id,r.number,r.definition_yaml FROM revision_block_pins p JOIN document_block_revisions r ON r.id=p.block_revision_id WHERE p.revision_id=$1 ORDER BY p.block_id",
+            [revisionId],
+          )
+        ).rows.map((r) => [
+          r.block_id,
+          r.document_id,
+          r.number,
+          r.definition_yaml,
+        ]);
+      const pinnedFirst = [[ring.chart.id, ring.guide.id, 1, CHART]];
+      assert.deepEqual(await blockPins(ring.savedHead), pinnedFirst);
+      const resealed = (await row(ring.guide.id)).published_revision_id;
+      assert.notEqual(resealed, ring.savedHead);
+      const resealedRow = (
+        await db.query(
+          "SELECT document_id,parent_revision_id FROM revisions WHERE id=$1",
+          [resealed],
+        )
+      ).rows[0];
+      assert.equal(resealedRow.document_id, ring.guide.id);
+      assert.notEqual(resealedRow.parent_revision_id, null);
+      assert.deepEqual(await blockPins(resealed), pinnedFirst);
+      const edited = await blocks.get({
+        actor: erin.actor,
+        documentId: ring.guide.id,
+        blockId: ring.chart.id,
+      });
+      assert.equal(edited.value.definition, CHART_2);
+      assert.equal(edited.value.revision.number, 2);
 
       const loop2 = await loop("Hoop", "hoop-together");
       await save(

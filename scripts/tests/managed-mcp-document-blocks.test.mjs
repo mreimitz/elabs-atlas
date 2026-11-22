@@ -17,6 +17,7 @@ import {
   blockDirective,
   blockPutArguments,
   BLOCK_DEFINITIONS,
+  BLOCK_REFUSAL_HINTS,
 } from "../../server/managed/mcp/block-tools.mjs";
 import { ToolArgumentError } from "../../server/managed/mcp/errors.mjs";
 import {
@@ -580,4 +581,233 @@ test("the contract's BlockTitle refuses a lone surrogate, as the services do", (
     validateManagedModel("BlockTitle", title);
   for (const title of ["", " a", "a ", "a\tb", "a\nb", "a\u0007b"])
     assert.throws(() => validateManagedModel("BlockTitle", title));
+});
+
+test("block-title-taken, blocks-full and block-in-use each carry their own hint, and a saved definition's hint is kept with it", async () => {
+  const hintFor = {
+    "block-title-taken": /another title/,
+    "blocks-full": /at most 500 live blocks/,
+    "block-in-use":
+      /Remove its ::block\{ref="blk\/<id>"\} line with document_write/,
+  };
+  assert.deepEqual(Object.keys(BLOCK_REFUSAL_HINTS).sort(), [
+    "block-in-use",
+    "block-title-taken",
+    "blocks-full",
+  ]);
+  for (const [code, pattern] of Object.entries(hintFor)) {
+    const throws = async () => {
+      throw new StoreError(code);
+    };
+    const { blocks } = fakeBlocks({ create: throws, remove: throws });
+    const call = caller(blocks);
+    const created = await call("document_block_put", {
+      documentId: DOC,
+      kind: "datatable",
+      title: "Costs",
+      definition: "data: x",
+    });
+    assert.equal(created.value.code, code);
+    assert.match(created.value.hint, pattern, `put ${code}`);
+    const deleted = await call("document_block_delete", {
+      documentId: DOC,
+      blockId: BLK,
+      etag: ETAG("a"),
+    });
+    assert.equal(deleted.value.code, code);
+    assert.match(deleted.value.hint, pattern, `delete ${code}`);
+  }
+  // A refusal that is not one of the three keeps the generic hint.
+  const { blocks } = fakeBlocks({
+    remove: async () => {
+      throw new StoreError("precondition-failed");
+    },
+  });
+  const stale = await caller(blocks)("document_block_delete", {
+    documentId: DOC,
+    blockId: BLK,
+    etag: ETAG("a"),
+  });
+  assert.equal(stale.value.code, "precondition-failed");
+  assert.doesNotMatch(stale.value.hint ?? "", /Remove its|another title/);
+  // A rename refused after the definition was saved says both.
+  const taken = fakeBlocks({
+    rename: async () => {
+      throw new StoreError("block-title-taken");
+    },
+  });
+  const both = await caller(taken.blocks)("document_block_put", {
+    documentId: DOC,
+    blockId: BLK,
+    etag: ETAG("a"),
+    definition: "data: y",
+    title: "Taken",
+  });
+  assert.match(both.value.hint, /another title/);
+  assert.match(both.value.hint, /definition was saved/);
+});
+
+test("put's description no longer promises both an instant live change and a change only on the next save", () => {
+  const put = toolsWith(fakeBlocks().blocks).get("document_block_put");
+  assert.match(
+    put.description,
+    /Readers see a changed block only when the document's text is next saved and published \(in Public, editLive: true only allows the block change itself; it publishes nothing\)/,
+  );
+  assert.doesNotMatch(put.description, /reaches readers only when/);
+});
+
+/** Route adapters for a Public document: OWNER authors it, READER reads its publication. */
+function publicWorld() {
+  const PUBLIC_ROOT = ID(500);
+  const SUB = ID(501);
+  const PUB_DOC = ID(502);
+  const OWNER = { id: ID(100) };
+  const READER = { id: ID(101) };
+  const doc = {
+    id: PUB_DOC,
+    folderId: SUB,
+    kind: "doc",
+    title: "Handbook",
+    visibility: "shared",
+    headRevisionId: ID(503),
+    publicationId: ID(504),
+    deletedAt: null,
+  };
+  const folders = new Map([
+    [PUBLIC_ROOT, { id: PUBLIC_ROOT, parentId: null, slot: "public-root" }],
+    [SUB, { id: SUB, parentId: PUBLIC_ROOT }],
+  ]);
+  const reads = {
+    getDocument: async ({ actor }) => {
+      if (actor.id !== OWNER.id) throw new StoreError("not-found");
+      return { value: doc, etag: '"head"' };
+    },
+    getFolder: async ({ folderId }) => {
+      if (!folders.has(folderId)) throw new StoreError("not-found");
+      return { value: folders.get(folderId) };
+    },
+  };
+  const proposals = {
+    getPublishedDocument: async () => ({
+      document: doc,
+      publication: { id: doc.publicationId, revisionId: doc.headRevisionId },
+    }),
+  };
+  return { PUB_DOC, OWNER, READER, reads, proposals };
+}
+
+test("composed tool list: the block tools run behind the Public guard, and a person without the right is refused before any block service call", async () => {
+  const w = publicWorld();
+  const { blocks, calls } = fakeBlocks();
+  const stub = {};
+  const composed = (dependencies) =>
+    new Map(
+      createManagedTools({
+        writes: stub,
+        history: stub,
+        deletions: stub,
+        personal: stub,
+        moves: stub,
+        reads: w.reads,
+        proposals: w.proposals,
+        blocks,
+        ...dependencies,
+      }).map((tool) => [tool.name, tool]),
+    );
+  const tools = composed({});
+  // Wiring: every block tool is in the composed list, and the guarded two
+  // are the guard's wrappers (editLive in the schema, the guard's text).
+  for (const name of BLOCK_TOOLS) assert.ok(tools.has(name), name);
+  for (const name of ["document_block_put", "document_block_delete"]) {
+    assert.equal(
+      tools.get(name).inputSchema.properties.editLive.type,
+      "boolean",
+      name,
+    );
+    assert.match(
+      tools.get(name).description,
+      /A change in Public needs editLive: true/,
+      name,
+    );
+  }
+  for (const name of ["document_block_list", "document_block_get"])
+    assert.equal(
+      Object.hasOwn(tools.get(name).inputSchema.properties, "editLive"),
+      false,
+      name,
+    );
+
+  const put = {
+    documentId: w.PUB_DOC,
+    kind: "datatable",
+    title: "C",
+    definition: "data: x",
+  };
+  const del = { documentId: w.PUB_DOC, blockId: BLK, etag: ETAG("a") };
+  const run = (name, actor, args) =>
+    tools.get(name).run({ actor, args, requestId: "r", state: {} });
+  const refusal = async (name, actor, args) => {
+    const state = {};
+    const error = await tools
+      .get(name)
+      .run({ actor, args, requestId: "r", state })
+      .then(
+        () => assert.fail(`${name} was not refused`),
+        (e) => e,
+      );
+    return {
+      mapped: tools.get(name).mapError(error),
+      extra: tools.get(name).errorExtra(state),
+    };
+  };
+  for (const [name, args] of [
+    ["document_block_put", put],
+    ["document_block_delete", del],
+  ]) {
+    // Without editLive: refused as conflict, even for the document's author.
+    const required = await refusal(name, w.OWNER, args);
+    assert.equal(required.mapped.status, 409, name);
+    assert.equal(required.mapped.code, "conflict", name);
+    assert.equal(required.extra.reason, "public-live-edit-required", name);
+    // A reader with editLive: forbidden, as the guard refuses every live change.
+    const reader = await refusal(name, w.READER, { ...args, editLive: true });
+    assert.equal(reader.mapped.status, 403, name);
+    assert.equal(reader.mapped.code, "forbidden", name);
+    assert.equal(reader.extra.reason, "public-live-edit-refused", name);
+  }
+  assert.deepEqual(calls, [], "no block service ran for a refused change");
+  // DG-414: the block tools' own editLive text and 403 hint; other tools keep the generic ones.
+  for (const name of ["document_block_put", "document_block_delete"]) {
+    const text = tools.get(name).inputSchema.properties.editLive.description;
+    assert.match(text, /changes the block only/, name);
+    assert.match(text, /not at once/, name);
+    assert.doesNotMatch(text, /sees it at once/, name);
+    const forbidden = await refusal(name, w.READER, {
+      ...(name === "document_block_put" ? put : del),
+      editLive: true,
+    });
+    assert.match(forbidden.extra.hint, /A block has no Personal copy/, name);
+    assert.doesNotMatch(forbidden.extra.hint, /Drop editLive/, name);
+  }
+  assert.match(
+    tools.get("diagram_write").inputSchema.properties.editLive.description,
+    /every signed-in person sees it at once/,
+  );
+
+  // The author with editLive reaches the block service and the result is live.
+  const created = await run("document_block_put", w.OWNER, {
+    ...put,
+    editLive: true,
+  });
+  assert.equal(created.live, true);
+  assert.equal(created.created, true);
+  await run("document_block_delete", w.OWNER, { ...del, editLive: true });
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["create", "remove"],
+  );
+  assert.equal(calls[0][1].actor.id, w.OWNER.id);
+  // Reads need no editLive and are never guarded.
+  await run("document_block_list", w.READER, { documentId: w.PUB_DOC });
+  assert.equal(calls.at(-1)[0], "list");
 });

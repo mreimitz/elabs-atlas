@@ -1294,7 +1294,7 @@
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "6fdcbea8d1129f7b4fa982b050e59d2dd65bc7d04c5726d35a6413fcaa9a7b19"
+      "inputSchemaHash": "5694c547b58db9566be1df2c8e6768a4531b2f60fc4346d3f2d2bc0d567265ec"
     },
     {
       "name": "document_block_get",
@@ -1318,7 +1318,7 @@
       "write": true,
       "maxBodyBytes": 3227648,
       "cost": 3,
-      "inputSchemaHash": "21c339e45a56aa4414057f6b6011da1418fc4b29223fd0f6e35eeeb0874b6d6b"
+      "inputSchemaHash": "d07996fe486a346a252eecd965ce468c823a3ac8cbe68dd7eb49962baad2e31a"
     },
     {
       "name": "document_changed_since_visit",

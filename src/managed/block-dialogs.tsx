@@ -102,6 +102,8 @@ export function NewBlockDialog({
   const [lens, setLens] = useState<"technical" | "visual" | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  // Submitted as a diagram view with no diagram: said beside the diagram, not at the title.
+  const [diagramRefused, setDiagramRefused] = useState(false);
   const steps = useDiagramSteps(kind === "diagram-view" ? diagram?.id : null);
   useEffect(() => {
     if (!open) return;
@@ -109,7 +111,12 @@ export function NewBlockDialog({
     setDiagram(null);
     setLens(null);
     setStep(null);
+    setDiagramRefused(false);
   }, [open, initialKind]);
+  // A diagram chosen, or another kind, ends the refusal.
+  useEffect(() => {
+    if (diagram || kind !== "diagram-view") setDiagramRefused(false);
+  }, [diagram, kind]);
   return (
     <>
       <NameDialog
@@ -121,11 +128,12 @@ export function NewBlockDialog({
         submitLabel={BLOCK_DIALOG_LABELS.create}
         workingLabel={BLOCK_DIALOG_LABELS.creating}
         maxLength={TITLE_MAX}
-        errorMessage={(error) =>
-          error instanceof DiagramMissing
-            ? BLOCK_DIALOG_LABELS.diagramRequired
-            : managedErrorMessage(error)
-        }
+        errorMessage={(error) => {
+          if (!(error instanceof DiagramMissing))
+            return managedErrorMessage(error);
+          setDiagramRefused(true);
+          return null;
+        }}
         onSubmit={async (title) => {
           let definition: string;
           if (kind === "diagram-view") {
@@ -194,13 +202,27 @@ export function NewBlockDialog({
                   size="sm"
                   onClick={() => setPicking(true)}
                   data-slot="new-block-choose-diagram"
-                  aria-describedby="new-block-diagram"
+                  aria-describedby={
+                    diagramRefused
+                      ? "new-block-diagram new-block-diagram-error"
+                      : "new-block-diagram"
+                  }
                 >
                   {diagram
                     ? BLOCK_DIALOG_LABELS.changeDiagram
                     : BLOCK_DIALOG_LABELS.chooseDiagram}
                 </Button>
               </div>
+              {diagramRefused ? (
+                <p
+                  id="new-block-diagram-error"
+                  role="alert"
+                  className="text-meta text-destructive"
+                  data-slot="new-block-diagram-error"
+                >
+                  {BLOCK_DIALOG_LABELS.diagramRequired}
+                </p>
+              ) : null}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">

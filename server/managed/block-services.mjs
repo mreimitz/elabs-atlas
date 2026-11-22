@@ -22,6 +22,9 @@ export const BLOCK_AUDIT_ACTIONS = Object.freeze({
   update: "block.update",
   rename: "block.rename",
   remove: "block.delete",
+  // DG-414: a block filed into a document's Blocks by a publication or copy
+  // (repositories/document-blocks.mjs `adopt`, BLOCK_ADOPT_AUDIT_ACTION).
+  adopt: "block.adopt",
 });
 
 /** The ETag kind of one block (preconditions.mjs). */

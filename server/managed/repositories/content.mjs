@@ -95,7 +95,7 @@ export function contentRepositories(tx) {
   async function insertRevision(
     doc,
     input,
-    { id = randomUUID(), parentRevisionId = null } = {},
+    { id = randomUUID(), parentRevisionId = null, audit = null } = {},
   ) {
     const bytes = exactBytes(input.sourceBytes);
     // DG-212: how the revision was made; the service decides, default edit.
@@ -158,6 +158,14 @@ export function contentRepositories(tx) {
       pinsRefIds: pinsRefIds && Object.freeze({ ...pinsRefIds }),
       sourceBytes: bytes,
       revisionKind,
+      // DG-414: the actor and request of the write's own audit, for the
+      // audit rows a hook writes (block-pins.mjs: the blocks it files).
+      audit:
+        audit &&
+        Object.freeze({
+          actorId: audit.actorId,
+          requestId: audit.requestId,
+        }),
     };
     await runBeforeRevision(tx, hookEvent);
     // A schema before migration 042 has no `revision_kind`: the kind is
@@ -324,7 +332,7 @@ export function contentRepositories(tx) {
       throw new StoreError("invalid-input");
     if (catalogSource) await tx.catalogs.attachDescriptor(id, catalogSource);
     const doc = await document(id);
-    await insertRevision(doc, input, { id: revisionId });
+    await insertRevision(doc, input, { id: revisionId, audit });
     return audited(doc, audit);
   }
   return {
@@ -551,6 +559,7 @@ export function contentRepositories(tx) {
         precondition(doc, expectedVersion, expectedHeadRevisionId);
         const id = await insertRevision(doc, input, {
           parentRevisionId: doc.headRevisionId,
+          audit,
         });
         const value = row(
           (

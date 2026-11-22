@@ -130,10 +130,17 @@ function fakeTx({ pins = {}, heads = [], definitions = [] }) {
 }
 const D = "aaaaaaaa-0000-4000-8000-000000000001";
 const E = "aaaaaaaa-0000-4000-8000-000000000002";
+// DG-414: the write's own audit (content.mjs `insertRevision`), here by
+// another person than the revision's actor, so the test sees which is used.
+const AUDIT = Object.freeze({
+  actorId: "aaaaaaaa-0000-4000-8000-0000000000ad",
+  requestId: "req-approve",
+});
 const event = (documentId, more) => ({
   documentId,
   kind: "doc",
   actorId: "aaaaaaaa-0000-4000-8000-0000000000ac",
+  audit: AUDIT,
   parentRevisionId: "parent",
   restoredFromRevisionId: null,
   revisionId: "new",
@@ -177,7 +184,11 @@ test("the hook: a revision built from another document's revision files its bloc
         "adopt",
         D,
         [pin(A, "a1"), pin(B, "b1")],
-        { actorId: "aaaaaaaa-0000-4000-8000-0000000000ac", refIds: null },
+        {
+          actorId: "aaaaaaaa-0000-4000-8000-0000000000ac",
+          refIds: null,
+          audit: AUDIT,
+        },
       ],
       ["pin", "new", D, [pin(A, "a1-copy"), pin(B, "b1-copy")]],
     ],
@@ -197,6 +208,7 @@ test("the hook: a publication that rewrote the text's ws/ ids files its blocks w
   assert.deepEqual(adopted[3], {
     actorId: "aaaaaaaa-0000-4000-8000-0000000000ac",
     refIds,
+    audit: AUDIT,
   });
 });
 

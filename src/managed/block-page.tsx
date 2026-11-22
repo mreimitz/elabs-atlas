@@ -17,10 +17,10 @@
  * YAML (the Form / YAML switch). Both edit one draft, the definition text: a form edit rewrites
  * the YAML and keeps the rest of it, a YAML edit redraws the form, and the drawing and the
  * problems follow either; in the form a problem shows at its field. While the draft is unsaved,
- * leaving the page by a link (Back to document, a sidebar row) or, where the browser has the
- * Navigation API, by another address asks first, and closing or reloading the tab asks the
- * browser's question (`block-form-guard.ts`); Save and Discard changes end it. The browser's
- * own Back is held only where its history move can be cancelled.
+ * leaving the page by a link (Back to document, a sidebar row), the browser's own Back or another
+ * address asks first (cancelled with the Navigation API, else undone before the app's routes see
+ * it), and closing or reloading the tab asks the browser's question (`block-form-guard.ts`);
+ * Save and Discard changes end it.
  *
  * DG-165 part 8b: a diagram view's drawing is the figure of its `::diagram`, its target read from
  * the references answer of the document revision the block was read on (`BlockDetail.revisionId`:

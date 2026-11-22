@@ -28,7 +28,8 @@ import {
  *   first filed into this document's own Blocks under the same block ids
  *   (`documentBlocks.adopt`, migration 096), as Media files the pictures,
  *   with a diagram view's `ref` switched as the text's `ws/` ids were
- *   (`pinsRefIds`, DG-315: the parts published along with it);
+ *   (`pinsRefIds`, DG-315: the parts published along with it), each block
+ *   written audited under the revision's own audit (`audit`, DG-414);
  * - a restore: the block revision the restored revision pinned, so the
  *   restored text shows exactly what it showed; a block it did not pin falls
  *   through to the rules of a save;
@@ -104,6 +105,9 @@ async function afterRevision(tx, event) {
       reviewed = await blocks.adopt(event.documentId, reviewed, {
         actorId: event.actorId,
         refIds: event.pinsRefIds ?? null,
+        // DG-414: one `block.adopt` audit row per block filed, under the
+        // publication's or copy's own audit.
+        audit: event.audit,
       });
     // The same document's revision, its text's ws/ ids rewritten (DG-315):
     // a diagram view naming one is rewritten too.

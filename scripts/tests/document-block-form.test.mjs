@@ -289,11 +289,13 @@ test("a new diagram view names its diagram, lens and step, and passes its schema
 
 /**
  * A stand-in browser tab: its router listens to `hashchange` on the window, added before the
- * block page arms its guard (as the app's routes are); a link click and a scripted move happen
- * only when nothing cancels them, as in a browser with the Navigation API (`navigation: true`)
- * or without it.
+ * block page arms its guard (as the app's routes are); a link click, a scripted move and the
+ * browser's Back happen only when nothing cancels them, as in a browser with the Navigation API
+ * (`navigation: true`, which cancels before the address changes) or without it (the address has
+ * changed when `hashchange` fires; capture listeners on the window run before the others, and
+ * `stopImmediatePropagation` hides the event from those, as in a browser).
  */
-function standInTab({ hash, navigation }) {
+function standInTab({ hash, navigation, history = true }) {
   const origin = "https://atlas.test/";
   const address = {
     hash,
@@ -301,11 +303,51 @@ function standInTab({ hash, navigation }) {
       return `${origin}${this.hash}`;
     },
   };
-  const win = new EventTarget();
-  win.document = new EventTarget();
+  const entries = [hash];
+  let at = 0;
+  const win = { document: new EventTarget() };
+  const listeners = { capture: new Map(), bubble: new Map() };
+  win.addEventListener = (type, listener, options) => {
+    const list =
+      options?.capture === true || options === true ? "capture" : "bubble";
+    listeners[list].set(type, [...(listeners[list].get(type) ?? []), listener]);
+  };
+  win.removeEventListener = (type, listener, options) => {
+    const list =
+      options?.capture === true || options === true ? "capture" : "bubble";
+    listeners[list].set(
+      type,
+      (listeners[list].get(type) ?? []).filter((one) => one !== listener),
+    );
+  };
+  win.dispatchEvent = (event) => {
+    let stopped = false;
+    event.stopImmediatePropagation = () => {
+      stopped = true;
+    };
+    for (const list of ["capture", "bubble"])
+      for (const listener of [...(listeners[list].get(event.type) ?? [])]) {
+        if (stopped) break;
+        listener(event);
+      }
+    return !event.defaultPrevented;
+  };
   if (navigation) win.navigation = new EventTarget();
+  if (history)
+    win.history = {
+      pushState: (_data, _unused, url) => {
+        entries.splice(at + 1, entries.length, url);
+        at = entries.length - 1;
+        address.hash = url;
+      },
+    };
   const drawn = [];
   win.addEventListener("hashchange", () => drawn.push(address.hash));
+  const hashchange = () => {
+    const event = new Event("hashchange");
+    event.newURL = address.href;
+    win.dispatchEvent(event);
+  };
   const moveTo = (target) => {
     if (target === address.hash) return;
     if (win.navigation) {
@@ -315,8 +357,25 @@ function standInTab({ hash, navigation }) {
       win.navigation.dispatchEvent(event);
       if (event.defaultPrevented) return;
     }
+    entries.splice(at + 1, entries.length, target);
+    at = entries.length - 1;
     address.hash = target;
-    win.dispatchEvent(new Event("hashchange"));
+    hashchange();
+  };
+  /** The browser's own Back: no way to cancel it, and (with the Navigation API) it navigates. */
+  const back = () => {
+    if (at === 0) return;
+    const target = entries[at - 1];
+    if (win.navigation) {
+      const event = new Event("navigate", { cancelable: true });
+      event.hashChange = true;
+      event.destination = { url: `${origin}${target}` };
+      win.navigation.dispatchEvent(event);
+      if (event.defaultPrevented) return;
+    }
+    at -= 1;
+    address.hash = target;
+    hashchange();
   };
   // Assigning `location.hash` (the app's navigate(), a script) moves the tab like a link.
   win.location = new Proxy(address, {
@@ -336,14 +395,31 @@ function standInTab({ hash, navigation }) {
     const event = new Event("click", { cancelable: true, bubbles: true });
     event.button = init.button ?? 0;
     event.metaKey = Boolean(init.metaKey);
+    event.ctrlKey = Boolean(init.ctrlKey);
+    event.shiftKey = Boolean(init.shiftKey);
+    event.altKey = Boolean(init.altKey);
     Object.defineProperty(event, "target", {
-      value: { closest: () => anchor },
+      value: init.noLink ? {} : { closest: () => anchor },
     });
+    if (init.defaultPrevented) event.preventDefault();
     win.document.dispatchEvent(event);
     if (event.defaultPrevented) return false;
-    // A new tab (a modifier key, `target`) leaves this one where it is.
-    if (!init.metaKey && !init.attributes?.target)
-      moveTo(new URL(href, address.href).hash);
+    // A new tab (a modifier key, `target`, a download) leaves this one where it is.
+    const elsewhere =
+      init.metaKey ||
+      init.ctrlKey ||
+      init.shiftKey ||
+      init.button ||
+      init.noLink ||
+      init.attributes?.target === "_blank" ||
+      init.attributes?.download;
+    const to = new URL(href, address.href);
+    if (
+      !elsewhere &&
+      to.origin === origin.replace(/\/$/, "") &&
+      to.pathname === "/"
+    )
+      moveTo(to.hash);
     return true;
   };
   return {
@@ -351,9 +427,14 @@ function standInTab({ hash, navigation }) {
     drawn,
     click,
     moveTo,
+    back,
+    /** The history entry the tab is at, and the entries ahead of it. */
+    where: () => ({ at, entries: [...entries] }),
     /** Puts the tab at `target` without any event (the test's own reset). */
     reset: (target) => {
       address.hash = target;
+      entries.splice(0, entries.length, target);
+      at = 0;
       drawn.length = 0;
     },
   };
@@ -385,13 +466,11 @@ for (const navigation of [true, false])
     );
     tab.reset(here);
     assert.deepEqual(asked, ["#m/doc/a"]);
-    // A scripted move (the app's navigate()) is held where the browser can cancel it.
+    // A scripted move (the app's navigate()) is held: cancelled, or undone before the app's routes see it.
     tab.moveTo("#settings");
-    if (navigation) {
-      assert.deepEqual(asked, ["#m/doc/a", "#settings"]);
-      assert.equal(tab.win.location.hash, here);
-      assert.deepEqual(tab.drawn, []);
-    } else assert.equal(tab.win.location.hash, "#settings");
+    assert.deepEqual(asked, ["#m/doc/a", "#settings"]);
+    assert.equal(tab.win.location.hash, here);
+    assert.deepEqual(tab.drawn, []);
     tab.reset(here);
     asked.length = 0;
     const unload = new Event("beforeunload", { cancelable: true });
@@ -419,3 +498,141 @@ for (const navigation of [true, false])
     tab.moveTo("#m/doc/a");
     assert.deepEqual(asked, [], "a disarmed guard holds nothing");
   });
+
+/** A tab on a block page that was reached from the document, as after a link click. */
+function blockTab({ navigation, history }) {
+  const here = "#m/doc/a/block/b";
+  const tab = standInTab({ hash: "#m/doc/a", navigation, history });
+  tab.moveTo(here);
+  tab.drawn.length = 0;
+  return { here, tab };
+}
+
+for (const [navigation, history] of [
+  [true, true],
+  [false, true],
+  [false, false],
+])
+  test(`the browser's own Back with unsaved edits keeps the page and asks (Navigation API: ${navigation}, history: ${history})`, () => {
+    const { here, tab } = blockTab({ navigation, history });
+    let dirty = true;
+    const asked = [];
+    const held = guard.armLeaveGuard({
+      win: tab.win,
+      here,
+      dirty: () => dirty,
+      ask: (target) => asked.push(target),
+    });
+    tab.back();
+    assert.deepEqual(asked, ["#m/doc/a"]);
+    assert.equal(
+      tab.win.location.hash,
+      here,
+      "the address is back on the page",
+    );
+    assert.deepEqual(tab.drawn, [], "the app's routes never see the Back");
+    // Back again asks again; it never walks out.
+    tab.back();
+    assert.deepEqual(asked, ["#m/doc/a", "#m/doc/a"]);
+    assert.equal(tab.win.location.hash, here);
+    assert.deepEqual(tab.drawn, []);
+    // Discard: the move goes through once, and the app draws it.
+    asked.length = 0;
+    held.leave("#m/doc/a");
+    assert.equal(tab.win.location.hash, "#m/doc/a");
+    assert.deepEqual(tab.drawn, ["#m/doc/a"]);
+    assert.deepEqual(asked, []);
+    // Saved: Back goes through without a question.
+    dirty = false;
+    tab.reset(here);
+    tab.moveTo("#m/doc/a");
+    tab.moveTo(here);
+    tab.drawn.length = 0;
+    tab.back();
+    assert.deepEqual(asked, []);
+    assert.deepEqual(tab.drawn, ["#m/doc/a"]);
+    held.disarm();
+  });
+
+test("a disarmed fallback guard leaves the app's own hashchange listeners alone", () => {
+  const { here, tab } = blockTab({ navigation: false, history: true });
+  const held = guard.armLeaveGuard({
+    win: tab.win,
+    here,
+    dirty: () => true,
+    ask: () => assert.fail("a disarmed guard asks nothing"),
+  });
+  held.disarm();
+  tab.back();
+  assert.deepEqual(tab.drawn, ["#m/doc/a"]);
+});
+
+for (const navigation of [true, false])
+  test(`the leave guard lets pass what the browser opens elsewhere or what is no move away (Navigation API: ${navigation})`, () => {
+    const here = "#m/doc/a/block/b";
+    const tab = standInTab({ hash: here, navigation });
+    const asked = [];
+    guard.armLeaveGuard({
+      win: tab.win,
+      here,
+      dirty: () => true,
+      ask: (target) => asked.push(target),
+    });
+    const passes = [
+      ["a Cmd-click (new tab)", "#m/doc/a", { metaKey: true }],
+      ["a Ctrl-click (new tab)", "#m/doc/a", { ctrlKey: true }],
+      ["a Shift-click (new window)", "#m/doc/a", { shiftKey: true }],
+      ["a middle-button click", "#m/doc/a", { button: 1 }],
+      [
+        "a link with a download",
+        "#m/doc/a",
+        { attributes: { download: "x.yaml" } },
+      ],
+      [
+        "a link with another target",
+        "#m/doc/a",
+        { attributes: { target: "_blank" } },
+      ],
+      ["a link to another origin", "https://elsewhere.test/#m/doc/a", {}],
+      ["a link to another page of this origin", "/other#m/doc/a", {}],
+      ["a click on something that is no link", "#m/doc/a", { noLink: true }],
+      [
+        "a click another handler already cancelled",
+        "#m/doc/a",
+        { defaultPrevented: true },
+      ],
+      ["a link to this same page", here, {}],
+    ];
+    for (const [name, href, init] of passes) {
+      tab.reset(here);
+      const followed = tab.click(href, init);
+      assert.deepEqual(asked, [], `${name} asks nothing`);
+      assert.equal(
+        followed,
+        !init.defaultPrevented,
+        `${name} is not cancelled by the guard`,
+      );
+    }
+    // A link whose target is this tab ("_self") is a move away, and is held.
+    tab.reset(here);
+    assert.equal(
+      tab.click("#m/doc/a", { attributes: { target: "_self" } }),
+      false,
+    );
+    assert.deepEqual(asked, ["#m/doc/a"]);
+  });
+
+test("a reader's read-only text fields take the look a disabled select and switch already have", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const look = form.READ_ONLY_FIELDS;
+  for (const control of ["input", "textarea"])
+    for (const token of ["opacity-50", "border-border"])
+      assert.ok(
+        look.includes(`[&_${control}[readonly]]:${token}`),
+        `${control} takes ${token} while read-only`,
+      );
+  // The brand-ui select and switch fade by these same tokens when disabled.
+  const source = await readFile(`${root}src/managed/block-form.tsx`, "utf8");
+  assert.match(source, /readOnly && READ_ONLY_FIELDS/);
+  assert.equal(/(^|\s)!|style=\{\{/.test(look), false, "tokens only");
+});

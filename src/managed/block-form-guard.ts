@@ -7,12 +7,17 @@
  * - a click on a same-document link (Back to document, a sidebar row) is cancelled in the
  *   capture phase on `document`, before the link is followed or the app's own click handlers run;
  * - where the browser has the Navigation API, its cancelable `navigate` event holds every other
- *   fragment change too (the app's `navigate()`, a script, a typed address).
+ *   fragment change too (the browser's own Back and Forward, the app's `navigate()`, a script, a
+ *   typed address);
+ * - without it (Firefox, Safari) the move cannot be cancelled, so the guard answers `hashchange`
+ *   in the capture phase on `window`, which runs before the app's route listeners (a capture
+ *   listener on its target runs first): it stops the event there, so the app never draws the new
+ *   route, puts the address back on this page (a new history entry, so Back asks again) and asks.
  * Closing or reloading the tab asks the browser's own question (as `guardUnload` does for the
  * other editors). `leave(target)` is the Discard answer: that move goes through.
  *
- * Reacting to `hashchange` instead cannot work: it fires after the address has changed, and the
- * app's route listeners on `window`, added earlier, run first and draw the new route.
+ * A bubble-phase `hashchange` listener instead cannot work: the app's route listeners on
+ * `window`, added earlier, run first and draw the new route (and the page, with its draft, goes).
  */
 
 interface Listening {
@@ -31,6 +36,8 @@ interface Listening {
 export interface LeaveGuardWindow extends Listening {
   location: { hash: string; href: string };
   document: Listening;
+  /** The session history, where the browser has it (a new entry restores the address). */
+  history?: { pushState(data: unknown, unused: string, url?: string): void };
   /** The Navigation API, where the browser has it. */
   navigation?: Listening;
 }
@@ -49,6 +56,11 @@ interface NavigateEventLike extends Event {
 
 // Added and removed with one options object: Node's EventTarget does not match a bare `true`.
 const CAPTURE = { capture: true } as const;
+
+/** What the guard reads of a `hashchange` event. */
+interface HashChangeEventLike extends Event {
+  newURL?: string;
+}
 
 /** The fragment `href` goes to when it stays in this document; null when it leaves it. */
 function sameDocumentHash(href: string, base: string): string | null {
@@ -131,11 +143,40 @@ export function armLeaveGuard({
     event.preventDefault();
     ask(target);
   };
+  /** Set while the guard's own `location.hash = here` (no history API) is yet to be heard. */
+  let restoring = false;
+  const onHashChange = (event: Event) => {
+    const url = (event as HashChangeEventLike).newURL;
+    const target = sameDocumentHash(
+      typeof url === "string" ? url : win.location.href,
+      win.location.href,
+    );
+    if (restoring && target === here) {
+      restoring = false;
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (target !== null && target === allowed) {
+      allowed = null;
+      return;
+    }
+    if (!holds(target)) return;
+    // The address has changed but nothing has seen it: hide it from the app and put it back.
+    event.stopImmediatePropagation();
+    if (win.history) win.history.pushState(null, "", here);
+    else {
+      restoring = true;
+      win.location.hash = here;
+    }
+    ask(target);
+  };
   const onBeforeUnload = (event: Event) => {
     if (dirty()) event.preventDefault();
   };
   win.document.addEventListener("click", onClick, CAPTURE);
   win.navigation?.addEventListener("navigate", onNavigate);
+  if (!win.navigation)
+    win.addEventListener("hashchange", onHashChange, CAPTURE);
   win.addEventListener("beforeunload", onBeforeUnload);
   return {
     leave(target) {
@@ -145,6 +186,8 @@ export function armLeaveGuard({
     disarm() {
       win.document.removeEventListener("click", onClick, CAPTURE);
       win.navigation?.removeEventListener("navigate", onNavigate);
+      if (!win.navigation)
+        win.removeEventListener("hashchange", onHashChange, CAPTURE);
       win.removeEventListener("beforeunload", onBeforeUnload);
     },
   };

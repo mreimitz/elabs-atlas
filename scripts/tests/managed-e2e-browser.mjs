@@ -35472,6 +35472,21 @@ async function documentBlocksWalk(
       await expect(leave).toHaveCount(0, { timeout: 10000 });
     },
   );
+  // DG-414: leaving by a sidebar row (a link click) while the draft is unsaved asks first too.
+  await expandBlocks("block page, unsaved edits");
+  await sidebar.locator(`a[data-managed-document="${docId}"]`).click();
+  await verify(
+    `${who}: leaving by the document's sidebar row with unsaved changes asks, and Keep editing stays with the draft`,
+    async () => {
+      await expect(leave).toBeVisible({ timeout: 10000 });
+      await expect(admin).toHaveURL(
+        new RegExp(`#m/doc/${docId}/block/${blockId}$`),
+      );
+      await leave.locator('[data-slot="block-leave-keep"]').click();
+      await expect(leave).toHaveCount(0, { timeout: 10000 });
+      await expect(field(admin, "title")).toHaveValue(formTitle);
+    },
+  );
   const asksUnsaved = await unloadAsks();
   check(
     `${who}: closing or reloading the tab with unsaved changes asks the browser's question`,

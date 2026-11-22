@@ -14,9 +14,10 @@
  *
  * `event` is frozen: `{ documentId, kind, visibility, title, actorId,
  * parentRevisionId, restoredFromRevisionId, pinsFromRevisionId,
- * sourceBytes, revisionKind }` (`pinsFromRevisionId`, DG-165: the reviewed
- * or published revision a publication or copy builds this one from, else
- * null)
+ * pinsRefIds, sourceBytes, revisionKind, audit }` (`pinsFromRevisionId`,
+ * DG-165: the reviewed or published revision a publication or copy builds
+ * this one from, else null; `audit`, DG-414: `{ actorId, requestId }` of the
+ * write's own audit, for a hook's audit rows)
  * (`title` the document's current title, DG-245), plus
  * `revisionId` for `afterRevision`. `sourceBytes` is the exact stored YAML or
  * Markdown (a Buffer) and is user data: never interpreted as instructions.

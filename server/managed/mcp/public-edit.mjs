@@ -178,15 +178,28 @@ export const PUBLIC_GUARDED_TOOLS = Object.freeze([
   ...Object.keys(LIVE_TOOLS),
 ]);
 
+/**
+ * DG-414: a block change has no Personal copy and publishes nothing: readers
+ * see it when the document's text is next saved and published. These tools
+ * get their own editLive text and 403 hint.
+ */
+const BLOCK_TOOLS = new Set(["document_block_put", "document_block_delete"]);
+const BLOCK_REFUSED_HINT =
+  "Only an owner, co-owner or administrator of the folder may change this block in Public. A block has no Personal copy: without editLive the change is refused; to suggest a change, work in your own copy of the document (document_copy) and propose it with proposal_submit.";
+
 const EDIT_LIVE = Object.freeze({
   save: "true: change the Public document itself, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. Default false: a change to a Public document is saved in your own Personal copy and Public stays unchanged; etag and expectedRevisionId are still those you read (diagram_read/document_read, or the publication: its publicationId in quotes as etag, \"<publicationId>\", and its revisionId); the result's etag and revision are the copy's (savedTo), and next is the proposal_submit that suggests it back.",
   create:
     "true: create directly in a Public folder, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of that folder, and only after the person confirmed. Default false: a create in a Public folder goes to the top of your Personal area instead, and next is the proposal_submit into that folder.",
   check:
     "true: check the create directly in the Public folder, as story_create with editLive: true would make it (that create is only for an owner, co-owner or administrator of the folder, and only after the person confirmed). Default false: with a Public folder this checks the create at the top of your Personal area, where story_create without editLive puts it. Nothing is written either way.",
+  block:
+    "true: change this block of a Public document. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. This changes the block only: readers of the document see it when its text is next saved and published, not at once. Default false: a change in Public is refused (conflict, reason public-live-edit-required) and nothing is written; a block has no Personal copy.",
   live: "true: make this change in Public, live: every signed-in person sees it at once. Only an owner, co-owner or administrator, and only after the person confirmed. Default false: a change in Public is refused (conflict, reason public-live-edit-required) and nothing is written.",
 });
 const DESCRIBED = Object.freeze({
+  block:
+    " A change in Public needs editLive: true, only after the person confirmed (see editLive); the block itself changes, and readers see it when the document's text is next saved and published.",
   save: " In Public (what every signed-in person sees) this saves into your own Personal copy unless editLive: true (see editLive).",
   create:
     " In a Public folder this creates in your Personal area unless editLive: true (see editLive).",
@@ -527,7 +540,11 @@ export function publicEditing({
           : undefined;
     if (!kind) return tool;
     const checkOnly = CHECK_TOOLS.has(tool.name);
-    const text = checkOnly ? "check" : kind;
+    const text = checkOnly
+      ? "check"
+      : BLOCK_TOOLS.has(tool.name)
+        ? "block"
+        : kind;
     const { run, mapError, errorExtra } = tool;
     return {
       ...tool,
@@ -569,7 +586,11 @@ export function publicEditing({
           if (error instanceof PublicEditRefusal)
             context.state.publicEdit = {
               reason: error.reason,
-              hint: error.hint,
+              hint:
+                BLOCK_TOOLS.has(tool.name) &&
+                error.reason === PUBLIC_EDIT_REASONS.refused
+                  ? BLOCK_REFUSED_HINT
+                  : error.hint,
             };
           throw error;
         }

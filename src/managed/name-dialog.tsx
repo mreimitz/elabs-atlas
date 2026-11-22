@@ -44,8 +44,11 @@ export function NameDialog({
   maxLength: number;
   /** Resolve when created; throw to keep the dialog open with the error shown. */
   onSubmit: (name: string) => Promise<void>;
-  /** The sentence for a refusal; default: the managed API's sentence for its code. */
-  errorMessage?: (error: unknown) => string;
+  /**
+   * The sentence for a refusal; default: the managed API's sentence for its code. Null: the
+   * caller shows the refusal beside its own field, and the name field is not marked.
+   */
+  errorMessage?: (error: unknown) => string | null;
   /** The field's starting text (a rename's current name); selected on focus. */
   initialValue?: string;
   /** The submit button's text while the request is out. */

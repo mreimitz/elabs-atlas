@@ -18,6 +18,29 @@ import "../block-pins.mjs";
  */
 export const BLOCK_LOCK_CLASS = 742913012;
 
+/**
+ * DG-414: the audit action of a block filed into a document's Blocks by a
+ * publication or copy (`adopt`), one row per block it creates, restores or
+ * revises there, the block as resource (block-services.mjs
+ * BLOCK_AUDIT_ACTIONS.adopt).
+ */
+export const BLOCK_ADOPT_AUDIT_ACTION = "block.adopt";
+
+/**
+ * DG-414: `title` as a filed block's title with the " (n)" suffix of its
+ * `n`-th try (none for 1), cut to BLOCK_LIMITS.titleCharacters characters
+ * (code points, as isBlockTitle counts them, never UTF-16 units, so a
+ * character outside the Basic Multilingual Plane is neither split nor
+ * counted twice), white space at the cut end dropped. Pure.
+ */
+export function suffixedBlockTitle(title, n) {
+  const suffix = n === 1 ? "" : ` (${n})`;
+  const kept = [...title]
+    .slice(0, BLOCK_LIMITS.titleCharacters - suffix.length)
+    .join("");
+  return `${kept.trimEnd()}${suffix}`;
+}
+
 const BLOCK_SELECT =
   "SELECT b.id,b.document_id,b.kind,b.title,b.version,b.created_at,b.deleted_at,r.id AS revision_id,r.number,r.definition_yaml,r.content_hash,r.created_at AS revised_at,s.id AS created_by,s.display_name AS created_by_name,a.id AS revised_by,a.display_name AS revised_by_name";
 
@@ -38,6 +61,21 @@ const requireDefinition = (text) => {
   if (typeof text !== "string" || !text.length)
     throw new StoreError("invalid-input");
   return text;
+};
+/** An audit's actor and request ID, as commandAudit (service-context.mjs) checks them. */
+const requireAudit = (audit) => {
+  const requestId = audit?.requestId;
+  if (
+    typeof requestId !== "string" ||
+    !requestId.length ||
+    requestId.length > 128 ||
+    [...requestId].some(
+      (ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127,
+    )
+  )
+    throw new StoreError("invalid-input");
+  requireUuid(audit.actorId);
+  return { actorId: audit.actorId, requestId };
 };
 const requireVersion = (value) => {
   if (typeof value !== "string" || !/^[1-9][0-9]{0,18}$/.test(value))
@@ -150,16 +188,36 @@ export function documentBlockRepositories(tx) {
    * place is `unavailable`.
    *
    * Each new block revision keeps the source revision's actor; a new block
-   * is created by `actorId`. More than `BLOCK_LIMITS.maxBlocks` live blocks
-   * afterwards is `capacity-exceeded`; a block id of another kind there (no
-   * service creates one) is `conflict`. The caller holds `documentId` FOR
-   * UPDATE (a revision in this transaction), which excludes every block
-   * write of the document.
+   * is created by `actorId`. Every block it creates, restores or revises
+   * gets one `block.adopt` audit row (BLOCK_ADOPT_AUDIT_ACTION) by
+   * `audit.actorId` under `audit.requestId` (the publication's or copy's own
+   * audit, DG-414), the block as resource at its new version, and in
+   * `details` the document, kind, pinned block revision and its number, the
+   * source document and whether the block was restored (never a title or a
+   * definition); a block pinned at an unchanged live head writes nothing
+   * and gets none. More than `maxBlocks` live blocks afterwards (the limit
+   * the block services hold a document's Blocks to, BLOCK_LIMITS.maxBlocks
+   * unless a caller lowers it, DG-414) is `capacity-exceeded`; a block id of
+   * another kind there (no service creates one) is `conflict`. The caller
+   * holds `documentId` FOR UPDATE (a revision in this transaction), which
+   * excludes every block write of the document; a refusal leaves the
+   * caller's transaction to roll back.
    */
-  async function adopt(documentId, sources, { actorId, refIds = null }) {
+  async function adopt(
+    documentId,
+    sources,
+    {
+      actorId,
+      refIds = null,
+      audit: given,
+      maxBlocks = BLOCK_LIMITS.maxBlocks,
+    } = {},
+  ) {
     tx.write();
     requireUuid(documentId);
     requireUuid(actorId);
+    const audit = requireAudit(given);
+    const cap = limit(maxBlocks);
     if (!Array.isArray(sources) || sources.length > BLOCK_LIMITS.maxBlocks)
       throw new StoreError("invalid-input");
     for (const { blockId, blockRevisionId } of sources) {
@@ -186,7 +244,7 @@ export function documentBlockRepositories(tx) {
     const held = new Map(
       (
         await tx.query(
-          "SELECT b.id,b.kind,b.title,b.deleted_at,b.head_revision_id,h.content_hash FROM document_blocks b JOIN document_block_revisions h ON h.id=b.head_revision_id WHERE b.document_id=$1 AND b.id=ANY($2::uuid[])",
+          "SELECT b.id,b.kind,b.title,b.deleted_at,b.head_revision_id,h.number,h.content_hash FROM document_blocks b JOIN document_block_revisions h ON h.id=b.head_revision_id WHERE b.document_id=$1 AND b.id=ANY($2::uuid[])",
           [documentId, sources.map((s) => s.blockId)],
         )
       ).rows.map((r) => [r.id, r]),
@@ -202,8 +260,7 @@ export function documentBlockRepositories(tx) {
     let live = titles.size;
     const freeTitle = (title, blockId) => {
       for (let n = 1; ; n += 1) {
-        const suffix = n === 1 ? "" : ` (${n})`;
-        const candidate = `${title.slice(0, BLOCK_LIMITS.titleCharacters - suffix.length).trimEnd()}${suffix}`;
+        const candidate = suffixedBlockTitle(title, n);
         const holder = titles.get(candidate.toLowerCase());
         if (isBlockTitle(candidate) && (!holder || holder === blockId)) {
           titles.set(candidate.toLowerCase(), blockId);
@@ -211,6 +268,22 @@ export function documentBlockRepositories(tx) {
         }
       }
     };
+    const audited = (s, blockId, version, blockRevisionId, number, restored) =>
+      tx.audit.append({
+        actorId: audit.actorId,
+        action: BLOCK_ADOPT_AUDIT_ACTION,
+        requestId: audit.requestId,
+        resourceId: blockId,
+        resourceVersion: String(version),
+        details: {
+          documentId,
+          kind: s.kind,
+          blockRevisionId,
+          number: Number(number),
+          sourceDocumentId: s.document_id,
+          restored,
+        },
+      });
     const out = [];
     for (const { blockId, blockRevisionId } of sources) {
       const s = from.get(blockRevisionId);
@@ -229,8 +302,8 @@ export function documentBlockRepositories(tx) {
       if (!t) {
         const revisionId = randomUUID();
         live += 1;
-        await tx.query(
-          "INSERT INTO document_blocks(id,document_id,kind,title,head_revision_id,created_by) VALUES($1,$2,$3,$4,$5,$6)",
+        const created = await tx.query(
+          "INSERT INTO document_blocks(id,document_id,kind,title,head_revision_id,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING version",
           [
             blockId,
             documentId,
@@ -244,33 +317,58 @@ export function documentBlockRepositories(tx) {
           "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) VALUES($1,$2,$3,1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5)",
           [revisionId, documentId, blockId, definition, s.actor_id],
         );
+        await audited(
+          s,
+          blockId,
+          created.rows[0].version,
+          revisionId,
+          1,
+          false,
+        );
         out.push({ blockId, blockRevisionId: revisionId });
         continue;
       }
-      if (t.deleted_at !== null) {
+      const restored = t.deleted_at !== null;
+      let version = null;
+      if (restored) {
         live += 1;
-        await tx.query(
-          "UPDATE document_blocks SET deleted_at=NULL,deleted_by=NULL,title=$3,version=version+1 WHERE id=$1 AND document_id=$2",
-          [blockId, documentId, freeTitle(t.title, blockId)],
-        );
+        version = (
+          await tx.query(
+            "UPDATE document_blocks SET deleted_at=NULL,deleted_by=NULL,title=$3,version=version+1 WHERE id=$1 AND document_id=$2 RETURNING version",
+            [blockId, documentId, freeTitle(t.title, blockId)],
+          )
+        ).rows[0].version;
       }
       if (t.content_hash === contentHash) {
+        if (restored)
+          await audited(
+            s,
+            blockId,
+            version,
+            t.head_revision_id,
+            t.number,
+            true,
+          );
         out.push({ blockId, blockRevisionId: t.head_revision_id });
         continue;
       }
       const revisionId = randomUUID();
-      await tx.query(
-        "UPDATE document_blocks SET head_revision_id=$3,version=version+1 WHERE id=$1 AND document_id=$2",
-        [blockId, documentId, revisionId],
-      );
-      await tx.query(
-        "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,$2,$3,coalesce(max(number),0)+1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3",
-        [revisionId, documentId, blockId, definition, s.actor_id],
-      );
+      version = (
+        await tx.query(
+          "UPDATE document_blocks SET head_revision_id=$3,version=version+1 WHERE id=$1 AND document_id=$2 RETURNING version",
+          [blockId, documentId, revisionId],
+        )
+      ).rows[0].version;
+      const { number } = (
+        await tx.query(
+          "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,$2,$3,coalesce(max(number),0)+1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3 RETURNING number",
+          [revisionId, documentId, blockId, definition, s.actor_id],
+        )
+      ).rows[0];
+      await audited(s, blockId, version, revisionId, number, restored);
       out.push({ blockId, blockRevisionId: revisionId });
     }
-    if (live > BLOCK_LIMITS.maxBlocks)
-      throw new StoreError("capacity-exceeded");
+    if (live > cap) throw new StoreError("capacity-exceeded");
     return out;
   }
   /**
@@ -283,11 +381,17 @@ export function documentBlockRepositories(tx) {
    * its definition with that `ref` rewritten (block-kinds.mjs
    * `rewriteBlockViewRef`; one that cannot be rewritten in place is
    * `unavailable`) and is pinned there. Every other pin is kept as it is.
-   * The new revision keeps the source revision's actor; it becomes the
-   * block's head only when the head is still the source revision of a live
-   * block (a block edited or deleted since keeps its head, and a deleted
-   * block stays deleted). A head already holding the rewritten definition is
-   * pinned instead. The caller holds `documentId` FOR UPDATE.
+   * The new revision keeps the source revision's actor and takes the next
+   * number after the block's head; the head is always the block's newest
+   * revision afterwards (DG-414). When the head is still the source
+   * revision, the new revision becomes the head (a deleted block stays
+   * deleted); when the block was edited since, its head's definition is
+   * appended once more after the new revision (keeping the head's hash and
+   * actor) and becomes the head, so what the block's editor shows is
+   * unchanged and no revision is numbered above the head. Either moves the
+   * block's version, so an editor's open ETag gets a 412. A head already
+   * holding the rewritten definition is pinned instead. The caller holds
+   * `documentId` FOR UPDATE.
    */
   async function rewriteViews(documentId, pins, { refIds }) {
     tx.write();
@@ -335,11 +439,19 @@ export function documentBlockRepositories(tx) {
         "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,$2,$3,coalesce(max(number),0)+1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3",
         [revisionId, documentId, blockId, definition, s.actor_id],
       );
-      if (s.deleted_at === null && s.head_revision_id === blockRevisionId)
+      let headRevisionId = revisionId;
+      if (s.head_revision_id !== blockRevisionId) {
+        // Edited since: the head's definition again, as the newest revision.
+        headRevisionId = randomUUID();
         await tx.query(
-          "UPDATE document_blocks SET head_revision_id=$3,version=version+1 WHERE id=$1 AND document_id=$2",
-          [blockId, documentId, revisionId],
+          "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) SELECT $1,h.document_id,h.block_id,(SELECT max(number)+1 FROM document_block_revisions WHERE document_id=$2 AND block_id=$3),h.definition_yaml,h.content_hash,h.actor_id FROM document_block_revisions h WHERE h.id=$4 AND h.document_id=$2 AND h.block_id=$3",
+          [headRevisionId, documentId, blockId, s.head_revision_id],
         );
+      }
+      await tx.query(
+        "UPDATE document_blocks SET head_revision_id=$3,version=version+1 WHERE id=$1 AND document_id=$2",
+        [blockId, documentId, headRevisionId],
+      );
       out.push({ blockId, blockRevisionId: revisionId });
     }
     return out;

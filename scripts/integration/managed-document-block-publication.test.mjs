@@ -15,7 +15,10 @@ import { createContentCompatibility } from "../../server/managed/content-compati
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createFolderPublicationServices } from "../../server/managed/folder-publication-services.mjs";
-import { createBlockServices } from "../../server/managed/block-services.mjs";
+import {
+  BLOCK_AUDIT_ACTIONS,
+  createBlockServices,
+} from "../../server/managed/block-services.mjs";
 import { createAssetServices } from "../../server/managed/asset-services.mjs";
 import { createDocumentResolution } from "../../server/managed/document-resolution.mjs";
 import { REFERENCE_MESSAGES } from "../../server/managed/document-pins.mjs";
@@ -66,7 +69,26 @@ import { personalFolders } from "./personal-folders.mjs";
  *    Personal diagram, published as itself: the diagram is published along as
  *    a Public copy and the block's republished revision names that copy (a
  *    new block revision of the same document, its head when not edited
- *    since), so a reader resolves it.
+ *    since), so a reader resolves it;
+ * j. (DG-414) the same with the view edited after submitting: the
+ *    rewritten revision takes the number after the head and the edit is
+ *    appended again as the head, so no revision is numbered above it;
+ * k. a view whose `ref` cannot be rewritten in place (an escaped scalar)
+ *    refuses the approval as `unavailable` and nothing is written;
+ * l. a Public draft published along with a document that includes it
+ *    (`publishHeadIn`) files its view naming the Public copy;
+ * m. a stale suggestion's merged approval files the target's view naming
+ *    the Public copy of the diagram its head names again;
+ * n. a hero's picture changed between a save's prepare and commit is 412;
+ *    a restore and a deleted block's carried pin link the picture their
+ *    block revision names;
+ * o. a block deleted from the Public document is filed again (revived)
+ *    under a free title by the next publication along, with one
+ *    `block.adopt` audit row per block written;
+ * p. filing directly: a 200-character title outside the Basic Multilingual
+ *    Plane keeps its characters when suffixed, the document's block limit
+ *    refuses with nothing filed, and a block id of another kind is
+ *    `conflict`.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -1321,6 +1343,607 @@ test("document Blocks follow publications and copies on PostgreSQL", async (t) =
       });
       assert.equal(now.value.definition, rewritten);
       assert.equal(now.value.revision.number, 2);
+    },
+  );
+
+  // DG-414: the paths a publication or copy files and rewrites blocks by.
+  const erinDocuments = (
+    await personalFolders(folders, { actor: erin, requestId: randomUUID() })
+  ).children["personal-documents"].id;
+  /** A diagram in Erin's Personal documents. */
+  const erinDiagram = async (title) =>
+    (
+      await content.create({
+        actor: erin,
+        input: {
+          folderId: erinDocuments,
+          title,
+          kind: "diagram",
+          yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+        requestId: randomUUID(),
+      })
+    ).value;
+  /** A proposal of `documentId`'s head into itself, against its current publication. */
+  const submitItself = async (who, documentId) => {
+    const now = await row(documentId);
+    const proposal = await review.submit({
+      actor: who,
+      input: {
+        targetDocumentId: documentId,
+        submittedDocumentId: documentId,
+        submittedRevisionId: now.head_revision_id,
+        expectedPublicationId: now.publication_id,
+        summary: "Publish it.",
+      },
+      requestId: randomUUID(),
+    });
+    return {
+      id: proposal.id,
+      head: now.head_revision_id,
+      expectedPublicationId: now.publication_id,
+    };
+  };
+  const approveWith = async (
+    service,
+    who,
+    { id, head, expectedPublicationId = null },
+  ) =>
+    service.approve({
+      actor: who,
+      proposalId: id,
+      input: {
+        expectedPublicationId,
+        submittedRevisionId: head,
+        comment: "Approved.",
+      },
+      ifMatch: (await service.proposal({ actor: who, proposalId: id })).etag,
+      idempotencyKey: randomUUID(),
+      requestId: randomUUID(),
+    });
+  /** Every revision of a block, oldest first: `[number, definition]`. */
+  const blockRevisions = async (documentId, blockId) =>
+    (
+      await db.query(
+        "SELECT number,definition_yaml FROM document_block_revisions WHERE document_id=$1 AND block_id=$2 ORDER BY number",
+        [documentId, blockId],
+      )
+    ).rows.map((r) => [r.number, r.definition_yaml]);
+  const headOf = async (documentId, blockId) =>
+    (
+      await db.query(
+        "SELECT b.head_revision_id,b.deleted_at,b.title,r.number FROM document_blocks b JOIN document_block_revisions r ON r.id=b.head_revision_id WHERE b.document_id=$1 AND b.id=$2",
+        [documentId, blockId],
+      )
+    ).rows[0];
+  /** The block.adopt audit rows of `documentId`'s blocks, oldest first. */
+  const adoptAudits = async (documentId) =>
+    (
+      await db.query(
+        "SELECT actor_id,resource_id,resource_version,request_id,details FROM audit WHERE action=$1 AND details->>'documentId'=$2 ORDER BY created_at,id",
+        [BLOCK_AUDIT_ACTIONS.adopt, documentId],
+      )
+    ).rows;
+
+  await t.test(
+    "a Public document's diagram view edited after submitting: the publication shows it rewritten, the head keeps the edit and stays the newest revision",
+    async () => {
+      const outline = await erinDiagram("Outline");
+      const plan = await create(erin, publicAssets, "Plan", "# Plan\n");
+      const definition = `ref: ws/${outline.id}\nlens: technical\n`;
+      const view = await block(
+        erin,
+        plan.id,
+        "diagram-view",
+        "Outline view",
+        definition,
+      );
+      await save(erin, plan.id, uses("Plan", view.id));
+      const proposal = await submitItself(erin, plan.id);
+      // Edited after submitting, without a save.
+      const edited = `ref: ws/${outline.id}\nlens: visual\n`;
+      assert.equal(
+        (await edit(erin, plan.id, view.id, edited)).revision.number,
+        2,
+      );
+      await approveWith(review, erin, proposal);
+      const after = await row(plan.id);
+      assert.equal(after.revision_document_id, plan.id);
+      const outlineCopy = (await row(outline.id)).published_as;
+      assert.ok(outlineCopy);
+      const rewritten = `ref: ws/${outlineCopy}\nlens: technical\n`;
+      // The rewritten revision takes the number after the head (2)...
+      assert.deepEqual(await shown(after.published_revision_id), [
+        [view.id, plan.id, 3, rewritten],
+      ]);
+      // ...and the edit is the head again, as the newest revision.
+      assert.deepEqual(await blockRevisions(plan.id, view.id), [
+        [1, definition],
+        [2, edited],
+        [3, rewritten],
+        [4, edited],
+      ]);
+      const now = await blocks.get({
+        actor: erin,
+        documentId: plan.id,
+        blockId: view.id,
+      });
+      assert.equal(now.value.definition, edited);
+      assert.equal(now.value.revision.number, 4);
+    },
+  );
+
+  await t.test(
+    "a diagram view whose ref cannot be rewritten in place refuses the approval as unavailable and changes nothing",
+    async () => {
+      const vaultPlan = await erinDiagram("Vault plan");
+      const vault = await create(erin, publicAssets, "Vault", "# Vault\n");
+      // An escaped double-quoted scalar: it reads as the Personal diagram's
+      // id but does not hold it as written (block-kinds.mjs rewriteBlockViewRef).
+      const hex = vaultPlan.id.charCodeAt(0).toString(16);
+      const escaped = `ref: "ws/\\x${hex}${vaultPlan.id.slice(1)}"\n`;
+      const view = await block(
+        erin,
+        vault.id,
+        "diagram-view",
+        "Vault view",
+        escaped,
+      );
+      const head = await save(erin, vault.id, uses("Vault", view.id));
+      assert.deepEqual(await shown(head), [[view.id, vault.id, 1, escaped]]);
+      const proposal = await submitItself(erin, vault.id);
+      const counts = async () =>
+        (
+          await db.query(
+            "SELECT (SELECT count(*) FROM documents)::int AS documents,(SELECT count(*) FROM publications)::int AS publications,(SELECT count(*) FROM revisions)::int AS revisions,(SELECT count(*) FROM document_blocks)::int AS blocks,(SELECT count(*) FROM document_block_revisions)::int AS block_revisions,(SELECT count(*) FROM revision_block_pins)::int AS pins,(SELECT count(*) FROM audit WHERE action LIKE 'block.%' OR action LIKE 'publication.%')::int AS audit",
+          )
+        ).rows[0];
+      const before = await counts();
+      const vaultBefore = await row(vault.id);
+      await assert.rejects(
+        approveWith(review, erin, proposal),
+        (error) => error?.code === "unavailable",
+      );
+      assert.deepEqual(await counts(), before);
+      assert.deepEqual(await row(vault.id), vaultBefore);
+      assert.equal(vaultBefore.publication_id, null);
+      assert.equal((await row(vaultPlan.id)).published_as, null);
+      assert.deepEqual(await blockRevisions(vault.id, view.id), [[1, escaped]]);
+      assert.equal(
+        (
+          await db.query("SELECT status FROM proposals WHERE id=$1", [
+            proposal.id,
+          ])
+        ).rows[0].status,
+        "submitted",
+      );
+    },
+  );
+
+  await t.test(
+    "a Public draft published along with a document that includes it files its diagram view naming the Public copy of the author's Personal diagram",
+    async () => {
+      const shelfPlan = await erinDiagram("Shelf plan");
+      const part = await create(
+        erin,
+        publicAssets,
+        "Shelf part",
+        "# Shelf part\n",
+      );
+      const definition = `ref: ws/${shelfPlan.id}\n`;
+      const view = await block(
+        erin,
+        part.id,
+        "diagram-view",
+        "Shelf view",
+        definition,
+      );
+      await save(erin, part.id, uses("Shelf part", view.id));
+      assert.equal((await row(part.id)).publication_id, null);
+      const shelf = await create(
+        erin,
+        publicAssets,
+        "Shelf",
+        `# Shelf\n\n::include{ref=ws/${part.id}}\n`,
+      );
+      await approveWith(review, erin, await submitItself(erin, shelf.id));
+      assert.ok((await row(shelf.id)).publication_id);
+      // The included draft is published as itself, along.
+      const partNow = await row(part.id);
+      assert.ok(partNow.publication_id);
+      assert.equal(partNow.revision_document_id, part.id);
+      const planCopy = (await row(shelfPlan.id)).published_as;
+      assert.ok(planCopy);
+      const rewritten = `ref: ws/${planCopy}\n`;
+      assert.deepEqual(await shown(partNow.published_revision_id), [
+        [view.id, part.id, 2, rewritten],
+      ]);
+      const head = await headOf(part.id, view.id);
+      assert.equal(head.number, 2);
+      assert.deepEqual(await blockRevisions(part.id, view.id), [
+        [1, definition],
+        [2, rewritten],
+      ]);
+    },
+  );
+
+  await t.test(
+    "a stale suggestion's merged approval files the target's diagram view naming the Public copy of the diagram its head names again",
+    async () => {
+      // The approval merges only with the content services' prepared save.
+      const merging = createReviewServices({
+        ...settings,
+        loadEngine,
+        contentServices: content,
+      });
+      const boardPlan = await erinDiagram("Board plan");
+      const board = await create(erin, publicAssets, "Board", "# Board\n");
+      const definition = `ref: ws/${boardPlan.id}\n`;
+      const view = await block(
+        erin,
+        board.id,
+        "diagram-view",
+        "Board view",
+        definition,
+      );
+      const base = `# Board\n\nIntro.\n\n::block{ref="blk/${view.id}"}\n\nEnd.\n`;
+      await save(erin, board.id, base);
+      await approveWith(review, erin, await submitItself(erin, board.id));
+      const first = (await row(board.id)).publication_id;
+      const planCopy = (await row(boardPlan.id)).published_as;
+      assert.ok(planCopy);
+      const rewritten = `ref: ws/${planCopy}\n`;
+      assert.equal((await headOf(board.id, view.id)).number, 2);
+      // Bob suggests a change from a private copy of the first publication.
+      const copy = (
+        await content.copy({
+          actor: bob,
+          input: { sourcePublicationId: first },
+          requestId: randomUUID(),
+        })
+      ).value.documentId;
+      const suggested = await save(
+        bob,
+        copy,
+        base.replace("End.", "End, by Bob."),
+      );
+      const suggestion = await review.submit({
+        actor: bob,
+        input: {
+          targetDocumentId: board.id,
+          submittedDocumentId: copy,
+          submittedRevisionId: suggested,
+          expectedPublicationId: first,
+          summary: "Suggest it.",
+        },
+        requestId: randomUUID(),
+      });
+      // Erin publishes her own change meanwhile, then points the view at
+      // her Personal diagram again, without a save.
+      await save(
+        erin,
+        board.id,
+        base.replace("Intro.", "Intro, by Erin."),
+        first,
+      );
+      await approveWith(review, erin, await submitItself(erin, board.id));
+      assert.notEqual((await row(board.id)).publication_id, first);
+      assert.equal(
+        (await edit(erin, board.id, view.id, definition)).revision.number,
+        3,
+      );
+      await approveWith(merging, erin, {
+        id: suggestion.id,
+        head: suggested,
+        expectedPublicationId: first,
+      });
+      const after = await row(board.id);
+      assert.equal(after.published_revision_id, after.head_revision_id);
+      assert.equal(after.revision_document_id, board.id);
+      // The merged revision shows the view rewritten, as a new revision
+      // after the head it was saved from, which becomes the head.
+      assert.deepEqual(await shown(after.published_revision_id), [
+        [view.id, board.id, 4, rewritten],
+      ]);
+      assert.deepEqual(await blockRevisions(board.id, view.id), [
+        [1, definition],
+        [2, rewritten],
+        [3, definition],
+        [4, rewritten],
+      ]);
+      assert.equal((await headOf(board.id, view.id)).number, 4);
+      assert.equal((await row(boardPlan.id)).published_as, planCopy);
+    },
+  );
+
+  await t.test(
+    "a hero block's pictures: a picture changed between a save's prepare and commit is 412; a restore and a deleted block's carried pin link what their block revision names",
+    async () => {
+      const card = await create(alice, aliceDocuments, "Card", "# Card\n");
+      const front = await upload(alice, card.id);
+      const back = await upload(alice, card.id);
+      const faceFront = pictured("Card face", front);
+      const faceBack = pictured("Card face", back);
+      const hero = await block(alice, card.id, "hero", "Card face", faceFront);
+      const first = await save(alice, card.id, uses("Card", hero.id));
+      assert.deepEqual(await links(first), [front]);
+      // The hero names the other picture between the prepare and the commit.
+      const prepared = await content.preparedCommands.prepareSave({
+        actor: alice,
+        documentId: card.id,
+        input: {
+          expectedRevisionId: first,
+          yaml: `${uses("Card", hero.id)}\nSecond.\n`,
+          schemaVersion: "1",
+          summary: "Stale",
+        },
+        ifMatch: await etagOf(card.id),
+        requestId: randomUUID(),
+      });
+      await edit(alice, card.id, hero.id, faceBack);
+      await assert.rejects(
+        store.transaction((tx) =>
+          content.preparedCommands.execute(tx, { actor: alice, prepared }),
+        ),
+        (error) => error?.code === "precondition-failed",
+      );
+      assert.equal((await row(card.id)).head_revision_id, first);
+      // Saved again, the revision links the picture the hero names now.
+      const second = await save(
+        alice,
+        card.id,
+        `${uses("Card", hero.id)}\nSecond.\n`,
+      );
+      assert.deepEqual(await shown(second), [[hero.id, card.id, 2, faceBack]]);
+      assert.deepEqual(await links(second), [back]);
+      // A restore shows and links what the restored revision showed.
+      await content.restoreRevision({
+        actor: alice,
+        documentId: card.id,
+        input: {
+          revisionId: first,
+          expectedRevisionId: second,
+          summary: "Restore",
+        },
+        ifMatch: await etagOf(card.id),
+        requestId: randomUUID(),
+      });
+      const restored = (await row(card.id)).head_revision_id;
+      assert.notEqual(restored, first);
+      assert.deepEqual(await shown(restored), [
+        [hero.id, card.id, 1, faceFront],
+      ]);
+      assert.deepEqual(await links(restored), [front]);
+      // Deleted since (saved without it first: a block the head pins
+      // cannot be deleted): a restore of a revision that pinned it carries
+      // that pin, and links the picture its block revision names — not
+      // the block's later head, which names a third picture.
+      const side = await upload(alice, card.id);
+      const faceSide = pictured("Card face", side);
+      await edit(alice, card.id, hero.id, faceSide);
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT max(number)::int AS n FROM document_block_revisions WHERE document_id=$1 AND block_id=$2",
+            [card.id, hero.id],
+          )
+        ).rows[0].n,
+        3,
+      );
+      const plain = await save(alice, card.id, "# Card\n\nNo blocks.\n");
+      assert.deepEqual(await shown(plain), []);
+      await blocks.remove({
+        actor: alice,
+        documentId: card.id,
+        blockId: hero.id,
+        ifMatch: (
+          await blocks.get({
+            actor: alice,
+            documentId: card.id,
+            blockId: hero.id,
+          })
+        ).etag,
+        requestId: randomUUID(),
+      });
+      await content.restoreRevision({
+        actor: alice,
+        documentId: card.id,
+        input: {
+          revisionId: second,
+          expectedRevisionId: plain,
+          summary: "Restore",
+        },
+        ifMatch: await etagOf(card.id),
+        requestId: randomUUID(),
+      });
+      const carried = (await row(card.id)).head_revision_id;
+      assert.notEqual(carried, second);
+      assert.deepEqual(await shown(carried), [[hero.id, card.id, 2, faceBack]]);
+      assert.deepEqual(await links(carried), [back]);
+    },
+  );
+
+  await t.test(
+    "a block deleted from the Public document is filed again by the next publication along, under a free title, audited",
+    async () => {
+      const manual = await create(
+        alice,
+        aliceDocuments,
+        "Manual",
+        "# Manual\n",
+      );
+      const steps = await block(alice, manual.id, "chart", "Steps", CHART);
+      await save(alice, manual.id, uses("Manual", steps.id));
+      const first = await submit(alice, manual.id, publicAssets);
+      await approve(erin, first);
+      const twin = await createdBy(first.id);
+      // Erin deletes the filed block (saving the text without it first: a
+      // block the head pins cannot be deleted) and gives its title to
+      // another one.
+      await save(
+        erin,
+        twin,
+        "# Manual\n\nNo blocks.\n",
+        (await row(twin)).publication_id,
+      );
+      await blocks.remove({
+        actor: erin,
+        documentId: twin,
+        blockId: steps.id,
+        ifMatch: (
+          await blocks.get({ actor: erin, documentId: twin, blockId: steps.id })
+        ).etag,
+        requestId: randomUUID(),
+      });
+      const other = await block(erin, twin, "chart", "Steps", CHART_3);
+      await edit(alice, manual.id, steps.id, CHART_2);
+      await save(alice, manual.id, `${uses("Manual", steps.id)}\nRevised.\n`);
+      const notes = await create(
+        alice,
+        aliceDocuments,
+        "Manual notes",
+        `# Manual notes\n\n::include{ref=ws/${manual.id}}\n`,
+      );
+      await approve(erin, await submit(alice, notes.id, publicAssets));
+      // Live again, under a free title, at a new revision with what was published.
+      const revived = await headOf(twin, steps.id);
+      assert.equal(revived.deleted_at, null);
+      assert.equal(revived.title, "Steps (2)");
+      assert.equal(revived.number, 2);
+      assert.deepEqual(await shown((await row(twin)).published_revision_id), [
+        [steps.id, twin, 2, CHART_2],
+      ]);
+      assert.equal((await headOf(twin, other.id)).title, "Steps");
+      // One block.adopt row per write, by the approver, without a title or a definition.
+      const audits = await adoptAudits(twin);
+      assert.deepEqual(
+        audits.map((a) => [
+          a.actor_id,
+          a.resource_id,
+          a.details.number,
+          a.details.restored,
+          a.details.kind,
+          a.details.sourceDocumentId,
+        ]),
+        [
+          [erin.id, steps.id, 1, false, "chart", manual.id],
+          [erin.id, steps.id, 2, true, "chart", manual.id],
+        ],
+      );
+      assert.equal(audits[1].details.blockRevisionId, revived.head_revision_id);
+      for (const a of audits) {
+        assert.equal(typeof a.resource_version, "string");
+        assert.ok(a.request_id);
+        assert.deepEqual(Object.keys(a.details).sort(), [
+          "blockRevisionId",
+          "documentId",
+          "kind",
+          "number",
+          "restored",
+          "sourceDocumentId",
+        ]);
+      }
+    },
+  );
+
+  await t.test(
+    "filing blocks directly: a title of 200 characters outside the Basic Multilingual Plane, the document's block limit and a block id of another kind",
+    async () => {
+      const from = await create(alice, aliceDocuments, "From", "# From\n");
+      const into = await create(alice, aliceDocuments, "Into", "# Into\n");
+      const wide = "\u{1F4CA}".repeat(200);
+      const chartBlock = await block(alice, from.id, "chart", wide, CHART);
+      const heroBlock = await block(alice, from.id, "hero", "Banner", HERO);
+      // The target's own block holds the same title.
+      await block(alice, into.id, "chart", wide, CHART_2);
+      const sourceOf = async (b) => ({
+        blockId: b.id,
+        blockRevisionId: (await headOf(from.id, b.id)).head_revision_id,
+      });
+      const sources = [await sourceOf(chartBlock), await sourceOf(heroBlock)];
+      const audit = { actorId: alice.id, requestId: randomUUID() };
+      const live = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM document_blocks WHERE document_id=$1 AND deleted_at IS NULL",
+            [into.id],
+          )
+        ).rows[0].n;
+      // Three live blocks afterwards where the limit is two: refused, nothing filed.
+      await assert.rejects(
+        store.transaction((tx) =>
+          tx.documentBlocks.adopt(into.id, sources, {
+            actorId: alice.id,
+            audit,
+            maxBlocks: 2,
+          }),
+        ),
+        (error) => error?.code === "capacity-exceeded",
+      );
+      assert.equal(await live(), 1);
+      assert.deepEqual(await adoptAudits(into.id), []);
+      // Within the limit: the suffixed title keeps 196 of the 200 characters.
+      const [filed] = await store.transaction((tx) =>
+        tx.documentBlocks.adopt(into.id, [sources[0]], {
+          actorId: alice.id,
+          audit,
+          maxBlocks: 2,
+        }),
+      );
+      const title = (await headOf(into.id, chartBlock.id)).title;
+      assert.equal(title, `${"\u{1F4CA}".repeat(196)} (2)`);
+      assert.equal([...title].length, 200);
+      assert.deepEqual(
+        (await adoptAudits(into.id)).map((a) => [
+          a.actor_id,
+          a.request_id,
+          a.resource_id,
+          a.details.blockRevisionId,
+          a.details.restored,
+        ]),
+        [
+          [
+            alice.id,
+            audit.requestId,
+            chartBlock.id,
+            filed.blockRevisionId,
+            false,
+          ],
+        ],
+      );
+      // The hero's block id held by a chart of the target: conflict.
+      const client = new pg.Client({ connectionString: url.href });
+      await client.connect();
+      try {
+        const revisionId = randomUUID();
+        await client.query("BEGIN");
+        await client.query(
+          "INSERT INTO document_blocks(id,document_id,kind,title,head_revision_id,created_by) VALUES($1,$2,'chart','Held',$3,$4)",
+          [heroBlock.id, into.id, revisionId, alice.id],
+        );
+        await client.query(
+          "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id) VALUES($1,$2,$3,1,$4,'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex'),$5)",
+          [revisionId, into.id, heroBlock.id, CHART, alice.id],
+        );
+        await client.query("COMMIT");
+      } finally {
+        await client.end();
+      }
+      await assert.rejects(
+        store.transaction((tx) =>
+          tx.documentBlocks.adopt(into.id, [sources[1]], {
+            actorId: alice.id,
+            audit,
+          }),
+        ),
+        (error) => error?.code === "conflict",
+      );
+      assert.deepEqual(await blockRevisions(into.id, heroBlock.id), [
+        [1, CHART],
+      ]);
+      assert.equal((await adoptAudits(into.id)).length, 1);
     },
   );
 });

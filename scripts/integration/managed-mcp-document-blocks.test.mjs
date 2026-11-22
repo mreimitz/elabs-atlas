@@ -507,6 +507,17 @@ test("MCP document Blocks tools on PostgreSQL", async (t) => {
 
   // A definition its kind refuses: validation-failed with problems, nothing written.
   let before = await snapshot();
+  // DG-414: a second block with the same title (ignoring case) is refused
+  // block-title-taken with its hint, and nothing is written.
+  const beforeTaken = await snapshot();
+  const taken = await refused(
+    author,
+    "document_block_put",
+    { documentId, kind: "datatable", title: "COSTS", definition: TABLE },
+    "block-title-taken",
+  );
+  assert.match(taken.hint, /another title/);
+  assert.deepEqual(await snapshot(), beforeTaken);
   const invalid = await refused(
     author,
     "document_block_put",
@@ -631,12 +642,13 @@ test("MCP document Blocks tools on PostgreSQL", async (t) => {
   assert.deepEqual(await snapshot(), before);
 
   // Delete: refused while the head shows the block, soft once it does not.
-  await refused(
+  const inUse = await refused(
     author,
     "document_block_delete",
     { documentId, blockId: made.id, etag: changed.etag },
     "block-in-use",
   );
+  assert.match(inUse.hint, /Remove its .*line with document_write/);
   assert.deepEqual(await snapshot(), before);
   await saved(documentId, "# Guide\n");
   const current = await ok(author, "document_block_get", {

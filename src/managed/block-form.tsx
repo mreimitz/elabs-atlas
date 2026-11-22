@@ -44,6 +44,7 @@ import {
   moveItem,
   newRecord,
   placeProblems,
+  READ_ONLY_FIELDS,
   priceInput,
   readForm,
   refDocumentId,
@@ -171,7 +172,10 @@ export function BlockForm({
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-4"
+      className={cn(
+        "flex min-w-0 flex-col gap-4",
+        readOnly && READ_ONLY_FIELDS,
+      )}
       data-slot="block-form"
       data-kind={kind}
     >

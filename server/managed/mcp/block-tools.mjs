@@ -106,6 +106,37 @@ export function blockPutArguments(args) {
   return "change";
 }
 
+/**
+ * The advice a block refusal's tool error carries (DG-414): what to do next.
+ * The routes' sentences (BLOCK_MESSAGES) stay the `error`; these are the
+ * `hint`. Fixed text, never a title or a definition.
+ */
+export const BLOCK_REFUSAL_HINTS = Object.freeze({
+  "block-title-taken":
+    "Titles are unique among the document's blocks, ignoring case. Choose another title, or read document_block_list for the titles in use.",
+  "blocks-full": `A document holds at most ${BLOCK_LIMITS.maxBlocks} live blocks. Delete a block the document's text no longer shows (document_block_delete, after the person confirms), or change an existing block instead.`,
+  "block-in-use": `The document's saved text still shows this block. Remove its ${blockDirective("<id>")} line with document_write and save, then delete the block.`,
+});
+
+/** Remembers which block refusal this was, for the tool error's hint. */
+function noteRefusal(state, error) {
+  if (
+    error?.name === "StoreError" &&
+    Object.hasOwn(BLOCK_REFUSAL_HINTS, error.code)
+  )
+    state.refusal = error.code;
+}
+
+/** `run` that notes a block refusal in `state` before it throws on. */
+const refusing = (run) => async (context) => {
+  try {
+    return await run(context);
+  } catch (error) {
+    noteRefusal(context.state, error);
+    throw error;
+  }
+};
+
 /** The `problems` a refused definition carries in the tool error. */
 function noteProblems(state, error) {
   if (error?.name === "StoreError" && error.code === "block-invalid") {
@@ -163,7 +194,7 @@ export function blockTools({ tool, envelope, blocks }) {
     tool({
       name: "document_block_put",
       title: "Create or change a block",
-      description: `Create or change one block of a Markdown document the person may edit. Without blockId it creates a block from kind (${BLOCK_KINDS.join(", ")}), title and definition and returns its new id; insert the returned directive (${blockDirective("<id>")}) into the document's text with document_write so the document shows it. With blockId and its etag it changes that block: definition saves the block's whole new definition as a new block version, title renames it, both do both (definition first, then title; when the title is then refused, the error says definitionSaved with the new etag). The kind of a block never changes. The definition is a YAML mapping checked against its kind's schema (keys, * required, any other refused: ${DEFINITION_KEYS}; at most ${DEFINITION_LIMITS} UTF-8 bytes): a refused one is validation-failed with problems [{path, message}] and nothing is saved. A title is 1 to ${BLOCK_LIMITS.titleCharacters} characters on one line, unique among the document's blocks ignoring case (else block-title-taken); a document holds at most ${BLOCK_LIMITS.maxBlocks} blocks (else blocks-full). A changed block reaches readers only when the document is next saved and published. A stale etag is precondition-failed: read again with document_block_get. Returns {created, id, ref, kind, title, revision, pinnedInHead, etag, directive} plus, after a definition was saved, definition, markdown and warnings (the first ${BLOCK_SHOWN_WARNINGS}). A document or block the person cannot change is not-found.`,
+      description: `Create or change one block of a Markdown document the person may edit. Without blockId it creates a block from kind (${BLOCK_KINDS.join(", ")}), title and definition and returns its new id; insert the returned directive (${blockDirective("<id>")}) into the document's text with document_write so the document shows it. With blockId and its etag it changes that block: definition saves the block's whole new definition as a new block version, title renames it, both do both (definition first, then title; when the title is then refused, the error says definitionSaved with the new etag). The kind of a block never changes. The definition is a YAML mapping checked against its kind's schema (keys, * required, any other refused: ${DEFINITION_KEYS}; at most ${DEFINITION_LIMITS} UTF-8 bytes): a refused one is validation-failed with problems [{path, message}] and nothing is saved. A title is 1 to ${BLOCK_LIMITS.titleCharacters} characters on one line, unique among the document's blocks ignoring case (else block-title-taken); a document holds at most ${BLOCK_LIMITS.maxBlocks} blocks (else blocks-full). Readers see a changed block only when the document's text is next saved and published (in Public, editLive: true only allows the block change itself; it publishes nothing). A stale etag is precondition-failed: read again with document_block_get. Returns {created, id, ref, kind, title, revision, pinnedInHead, etag, directive} plus, after a definition was saved, definition, markdown and warnings (the first ${BLOCK_SHOWN_WARNINGS}). A document or block the person cannot change is not-found.`,
       kind: "write",
       mapError: blockError,
       maxBodyBytes: envelope(BLOCK_DEFINITION_BODY_BYTES),
@@ -187,17 +218,22 @@ export function blockTools({ tool, envelope, blocks }) {
       },
       required: ["documentId"],
       precheck: ({ args }) => blockPutArguments(args),
-      errorExtra: (state) => ({
-        ...(state.problems ? { problems: state.problems } : {}),
-        ...(state.definitionSaved
-          ? {
-              definitionSaved: true,
-              etag: state.definitionSaved,
-              hint: "The definition was saved as a new block version but the title was not changed. Send the title again with this etag, or keep the title.",
-            }
-          : {}),
-      }),
-      run: async ({ actor, args, requestId, state }) => {
+      errorExtra: (state) => {
+        const hints = [
+          state.refusal ? BLOCK_REFUSAL_HINTS[state.refusal] : undefined,
+          state.definitionSaved
+            ? "The definition was saved as a new block version but the title was not changed. Send the title again with this etag, or keep the title."
+            : undefined,
+        ].filter(Boolean);
+        return {
+          ...(state.problems ? { problems: state.problems } : {}),
+          ...(state.definitionSaved
+            ? { definitionSaved: true, etag: state.definitionSaved }
+            : {}),
+          ...(hints.length ? { hint: hints.join(" ") } : {}),
+        };
+      },
+      run: refusing(async ({ actor, args, requestId, state }) => {
         const mode = blockPutArguments(args);
         const { documentId } = args;
         if (mode === "create") {
@@ -266,7 +302,7 @@ export function blockTools({ tool, envelope, blocks }) {
           etag: latest.etag,
           directive: blockDirective(latest.value.id),
         };
-      },
+      }),
     }),
     tool({
       name: "document_block_delete",
@@ -277,7 +313,9 @@ export function blockTools({ tool, envelope, blocks }) {
       mapError: blockError,
       properties: { documentId: DOCUMENT, blockId: BLOCK, etag: BLOCK_ETAG },
       required: ["documentId", "blockId", "etag"],
-      run: async ({ actor, args, requestId }) => {
+      errorExtra: (state) =>
+        state.refusal ? { hint: BLOCK_REFUSAL_HINTS[state.refusal] } : {},
+      run: refusing(async ({ actor, args, requestId }) => {
         await blocks.remove({
           actor,
           documentId: args.documentId,
@@ -290,7 +328,7 @@ export function blockTools({ tool, envelope, blocks }) {
           blockId: args.blockId,
           deleted: true,
         };
-      },
+      }),
     }),
   ];
 }

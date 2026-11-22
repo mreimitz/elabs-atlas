@@ -23,6 +23,7 @@ after(() => server.close());
 const TABLES = {
   "/src/story-studio/story-studio.tsx": ["STUDIO_LABELS"],
   "/src/story-studio/scene-panel.tsx": ["SCENE_PANEL_LABELS"],
+  "/src/story-studio/scene-steps.tsx": ["SCENE_STEPS_LABELS"],
   "/src/story-studio/route-model.ts": ["ROUTE_LABELS", "CONNECTION_LABELS"],
   "/src/story-studio/studio-chooser.tsx": ["CHOOSER_LABELS"],
   "/src/story-studio/section-model.ts": ["SECTION_LABELS", "GROUP_LABELS"],

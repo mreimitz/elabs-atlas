@@ -1,0 +1,18 @@
+{
+  "description": "Only a diagram or illustration scene has steps; an image scene is refused.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-query",
+      "action": "add",
+      "label": "Query"
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "sc-query",
+    "image"
+  ]
+}

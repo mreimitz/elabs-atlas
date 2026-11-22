@@ -22,11 +22,18 @@
  *   counted on the tab. Choosing one reveals its line (`onRevealLine`).
  * - The presented slide is the story's (`store.ts`): a view switch, or a slide edited away from
  *   its place, finds it again by id.
+ * - DG-368: in Edit a beat scrubber under the slide shows it at any beat (the opening, each
+ *   step); it follows the last beat until the author moves it, and starts there again on
+ *   another slide. The Build toggle turns on Build mode: the build layer (`build-layer.tsx`,
+ *   click targets and numbered badges) replaces the slot and box layers, and the build list
+ *   (`build-panel.tsx`) replaces the slide panel. Every Build mode action is one
+ *   `setBuildOrder` / `setBuild` run (`build-mode.ts`), one undo step.
  */
-import { Badge, Button } from "@elabs-ai/components-ui";
+import { Badge, Button, Slider } from "@elabs-ai/components-ui";
 import {
   ChevronLeft,
   ChevronRight,
+  ListOrdered,
   PanelRight,
   Redo2,
   Undo2,
@@ -48,7 +55,7 @@ import { templatePreviewResolve } from "../managed/template-preview-model";
 import { baseLineIconText, storyIconText } from "../managed/story-icon-text";
 import { WithTooltip } from "../shell/with-tooltip";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
-import { slideBeats } from "../story-player/slide/slide-steps";
+import { clampBeat, slideBeats } from "../story-player/slide/slide-steps";
 import { deckSlides, type DeckSlide } from "../story-player/slide/slide-deck";
 import {
   SlideStage,
@@ -56,6 +63,16 @@ import {
   slideTitle,
 } from "../story-player/slide/slide-view";
 import { BoxLayer } from "./box-layer";
+import { BuildLayer } from "./build-layer";
+import {
+  buildBadges,
+  buildModel,
+  designMotion,
+  togglePlan,
+  type BuildPlan,
+} from "./build-mode";
+import { BuildPanel } from "./build-panel";
+import { applyEditorOperations } from "./slide-actions";
 import { Filmstrip } from "./filmstrip";
 import { InsertMenu, type FindAssets } from "./insert-menu";
 import { markStoryStep, useStoryHistory } from "./story-history";
@@ -87,6 +104,12 @@ export const SLIDES_PANE_LABELS = {
   empty: "This story has no slides yet.",
   undo: "Undo",
   redo: "Redo",
+  build: "Build",
+  buildName: "Build mode: what appears, in which order and how",
+  beat: "Beat",
+  opening: "Opening",
+  beatAt: (beat: number, last: number) =>
+    beat === 0 ? "Opening" : `Step ${beat} of ${last}`,
 } as const;
 
 /** The editor's deck of a story: every slide, hidden ones included and marked. */
@@ -260,6 +283,13 @@ export function SlidesPane({
     editable && !isolatedStage,
   );
   const [pictureFor, setPictureFor] = useState<string | null>(null);
+  const [buildMode, setBuildMode] = useState(false);
+  const [buildRefusal, setBuildRefusal] = useState<string | null>(null);
+  // The beat the author scrubbed to, on the slide it was chosen on; otherwise the last beat.
+  const [scrub, setScrub] = useState<{
+    slideId: string | null;
+    beat: number;
+  } | null>(null);
   const { manifest, contract, defaulted } = template;
   const { compilation, deck, hidden } = useMemo(
     () => editorDeck(source, template),
@@ -362,6 +392,16 @@ export function SlidesPane({
     [editable, iconsLoaded, embeds, manifest],
   );
   const { width, height } = canvasOf(manifest);
+  const motion = useMemo(() => designMotion(manifest), [manifest]);
+  const build = useMemo(() => (node ? buildModel(node) : null), [node]);
+  const badges = useMemo(
+    () => (build ? buildBadges(build) : new Map<string, number>()),
+    [build],
+  );
+  const buildLabels = useMemo(
+    () => new Map((build?.elements ?? []).map((e) => [e.id, e.label])),
+    [build],
+  );
   const filmstripSlides = useMemo(
     () =>
       deck.flatMap((d) =>
@@ -393,6 +433,27 @@ export function SlidesPane({
       </div>
     );
   const slideId = shown.id;
+  const beats = stageDeck[position]!.beats;
+  const lastBeat = Math.max(0, beats - 1);
+  const beat =
+    scrub && scrub.slideId === slideId
+      ? clampBeat(scrub.beat, beats)
+      : lastBeat;
+  const building = buildMode && editable && !!slideId && !!build;
+  const runPlan = (plan: BuildPlan) => {
+    if (!plan.ok) {
+      setBuildRefusal(plan.message);
+      return;
+    }
+    if (!plan.operations.length) return;
+    const result = applyEditorOperations(source, plan.operations);
+    if (!result.ok) {
+      setBuildRefusal(result.message);
+      return;
+    }
+    setBuildRefusal(null);
+    if (result.text !== source) edit(result.text);
+  };
   const editing: SlideEditingProps | null =
     editable && slideId
       ? {
@@ -421,7 +482,7 @@ export function SlidesPane({
       data-editable={editable || undefined}
       aria-label={SLIDES_PANE_LABELS.region}
       className={
-        editing && filmstrip && phone
+        editing && (filmstrip || building) && phone
           ? "relative flex h-full min-h-0 w-full min-w-0 flex-col"
           : "relative flex h-full min-h-0 w-full min-w-0"
       }
@@ -457,6 +518,21 @@ export function SlidesPane({
               pictureFor={pictureFor}
               onPictureHandled={() => setPictureFor(null)}
             />
+            <WithTooltip label={SLIDES_PANE_LABELS.buildName}>
+              <Button
+                variant={building ? "secondary" : "ghost"}
+                size="sm"
+                data-slot="story-build-toggle"
+                aria-pressed={building}
+                onClick={() => {
+                  setBuildRefusal(null);
+                  setBuildMode((on) => !on);
+                }}
+              >
+                <ListOrdered aria-hidden="true" />
+                {SLIDES_PANE_LABELS.build}
+              </Button>
+            </WithTooltip>
             <div className="ms-auto flex items-center gap-1">
               <WithTooltip label={SLIDES_PANE_LABELS.undo}>
                 <Button
@@ -494,7 +570,7 @@ export function SlidesPane({
             deck={stageDeck}
             manifest={manifest}
             index={position}
-            beat={Math.max(0, stageDeck[position]!.beats - 1)}
+            beat={beat}
             mode="render"
             contentTheme={template.contentTheme}
             options={options}
@@ -512,7 +588,17 @@ export function SlidesPane({
                 : undefined
             }
             overlay={
-              editing ? (
+              editing && building ? (
+                <BuildLayer
+                  canvas={stage.canvas}
+                  scale={stage.scale}
+                  editable={editable}
+                  badges={badges}
+                  labels={buildLabels}
+                  revision={`${beat}:${source.length}`}
+                  onToggle={(id) => runPlan(togglePlan(build!, slideId!, id))}
+                />
+              ) : editing ? (
                 <>
                   <SlotLayer
                     {...editing}
@@ -535,6 +621,35 @@ export function SlidesPane({
             style={stageStyle}
           />
         </div>
+        {editing && beats > 1 ? (
+          <div
+            data-slot="story-beat-scrubber"
+            data-beat={beat}
+            className="flex shrink-0 items-center gap-3 border-t px-4 py-2"
+          >
+            <span className="shrink-0 text-meta text-muted-foreground">
+              {SLIDES_PANE_LABELS.beat}
+            </span>
+            <Slider
+              aria-label={SLIDES_PANE_LABELS.beat}
+              aria-valuetext={SLIDES_PANE_LABELS.beatAt(beat, lastBeat)}
+              min={0}
+              max={lastBeat}
+              step={1}
+              value={[beat]}
+              onValueChange={([value]) =>
+                setScrub({ slideId: slideId ?? null, beat: value ?? lastBeat })
+              }
+              className="min-w-0 flex-1"
+            />
+            <span
+              data-slot="story-beat-position"
+              className="min-w-24 shrink-0 text-end text-meta tabular-nums"
+            >
+              {SLIDES_PANE_LABELS.beatAt(beat, lastBeat)}
+            </span>
+          </div>
+        ) : null}
         <nav
           data-slot="story-slide-nav"
           aria-label={SLIDES_PANE_LABELS.region}
@@ -579,7 +694,7 @@ export function SlidesPane({
               {SLIDES_PANE_LABELS.hidden}
             </Badge>
           ) : null}
-          {editing ? (
+          {editing && !building ? (
             <WithTooltip label={SLIDES_PANE_LABELS.panel}>
               <Button
                 variant="ghost"
@@ -597,7 +712,16 @@ export function SlidesPane({
           ) : null}
         </nav>
       </div>
-      {editing ? (
+      {editing && building ? (
+        <BuildPanel
+          model={build!}
+          motion={motion}
+          slideId={slideId!}
+          onPlan={runPlan}
+          refusal={buildRefusal}
+          phone={phone}
+        />
+      ) : editing ? (
         <StoryPanel
           {...editing}
           path={path}

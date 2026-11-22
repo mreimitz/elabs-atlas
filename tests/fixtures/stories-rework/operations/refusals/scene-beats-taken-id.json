@@ -1,0 +1,18 @@
+{
+  "description": "A new step cannot take an id the story already uses.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "add",
+      "beatId": "bt-src",
+      "label": "Sources again"
+    }
+  ],
+  "index": 0,
+  "reason": "duplicate-id",
+  "messageIncludes": [
+    "bt-src"
+  ]
+}

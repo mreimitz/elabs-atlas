@@ -365,6 +365,9 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
     "slideId, region (a layout region name, not title or subtitle), body (Markdown blocks, as setSlot takes them; not empty). Opens ::slot{name=region} after the slide's last content and before its notes, with body under it. Refused with duplicate-id when the slide already has that region (use setSlot), invalid-value for a bad name, title or subtitle or an empty body, unknown-id for an unknown slide.",
   moveRegion:
     "slideId, from (a ::slot name, or null for the default region), to (a ::slot name, or null for the default region). Moves the text of region from into region to: from's lines go, its body is appended to to (opened when the slide has no such region). The remedy a layout change offers for text the new layout has no place for. Refused with invalid-value when from and to are the same, a name is invalid or from holds nothing, and with unknown-id when the slide or the from region is not there.",
+  // Scene steps (RS-32 builds, DG-368).
+  setSceneBeats:
+    "sceneId (a diagram or illustration scene), action (add, rename, move or remove), beatId? (the step; on add the new step's id, a bt- id generated when omitted), label? (add and rename: one line, at most 200 characters), focus? (add: the element ids the step focuses), after? (add and move: the step it goes after; null puts it first; omitted on add: last). One call changes one step; removing the last step removes beats:. A slide's steps are its builds (setBuild, setBuildOrder): a slide is refused with invalid-value, as is another scene kind; refused with unknown-scene for an unknown scene, unknown-id for an unknown step, duplicate-id for a taken id, unsupported-style for steps written as a one-line list.",
 });
 
 /**

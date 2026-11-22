@@ -127,7 +127,7 @@ test("the guide names every dispatched operation and none outside them", () => {
     Object.keys(STORY_GUIDE.operations).sort(),
     [...DISPATCHED_OPERATIONS].sort(),
   );
-  assert.equal(DISPATCHED_OPERATIONS.length, 57);
+  assert.equal(DISPATCHED_OPERATIONS.length, 58);
   for (const op of DISPATCHED_OPERATIONS) assert.ok(guideText.includes(op), op);
   for (const { op } of STORY_GUIDE_OPERATIONS_EXAMPLE)
     assert.ok(DISPATCHED_OPERATIONS.includes(op), op);
@@ -162,14 +162,20 @@ test("the guide names every dispatched operation and none outside them", () => {
       // DG-365 (contract 3.7.0): the slide editor's region table closes the list.
       "addRegion",
       "moveRegion",
+      // DG-368 (contract 3.8.0): the scene steps table follows.
+      "setSceneBeats",
     ],
   );
-  for (const name of ["addRegion", "moveRegion"]) {
+  for (const name of ["addRegion", "moveRegion", "setSceneBeats"]) {
     assert.ok(STORY_GUIDE.operations[name].length > 80, name);
     assert.ok(skillText.includes(`\`${name}\``), `the skill names ${name}`);
   }
   assert.match(STORY_GUIDE.operations.addRegion, /duplicate-id/);
   assert.match(STORY_GUIDE.operations.moveRegion, /null for the default/);
+  assert.match(
+    STORY_GUIDE.operations.setSceneBeats,
+    /add, rename, move or remove/,
+  );
   assert.match(skillText, /start from its `starter` in `story_contract`/);
 });
 

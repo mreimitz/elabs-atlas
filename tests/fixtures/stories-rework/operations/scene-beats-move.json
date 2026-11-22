@@ -1,0 +1,20 @@
+{
+  "description": "Move a step of a diagram scene to the front: its lines move whole, every other byte stays.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "move",
+      "beatId": "bt-eng",
+      "after": null
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/scene-beats-move.after.md",
+  "previews": [
+    "Scene sc-arch: step bt-eng moved to 1 of 2."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

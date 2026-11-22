@@ -1,0 +1,19 @@
+{
+  "description": "Renaming a step the scene does not have is refused and names the steps it has.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "rename",
+      "beatId": "bt-zzz",
+      "label": "Later"
+    }
+  ],
+  "index": 0,
+  "reason": "unknown-id",
+  "messageIncludes": [
+    "bt-zzz",
+    "bt-src, bt-eng"
+  ]
+}

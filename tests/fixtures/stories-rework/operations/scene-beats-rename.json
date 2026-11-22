@@ -1,0 +1,20 @@
+{
+  "description": "Rename a step of a diagram scene: only its label changes; a label YAML would misread is quoted.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "rename",
+      "beatId": "bt-eng",
+      "label": "Query engine: one model"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/scene-beats-rename.after.md",
+  "previews": [
+    "Scene sc-arch: step bt-eng renamed to \"Query engine: one model\"."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

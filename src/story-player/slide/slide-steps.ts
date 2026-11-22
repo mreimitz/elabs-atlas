@@ -195,3 +195,82 @@ export function clampBeat(beat: number, beats: number): number {
   if (!Number.isFinite(beat)) return 0;
   return Math.min(Math.max(0, Math.trunc(beat)), Math.max(0, beats - 1));
 }
+
+/**
+ * DG-368 (RS-32 motion contract section 6): what one element shows at a beat. `gone` takes no
+ * space (`only=`), `hidden` keeps it (`reveal=`), `enter:<effect>` is the beat it becomes visible
+ * at, `exit:<effect>` the beat it stops being visible at (it plays its exit, then is gone or
+ * hidden). An element without a build is `shown` at every beat. The cases are
+ * `tests/fixtures/stories-rework/motion/build-beats.cases.json`.
+ */
+export type BuildBeatState =
+  "gone" | "hidden" | "shown" | `enter:${string}` | `exit:${string}`;
+
+/** The build keys of an element the beat states read (a compiled node's `build`). */
+export interface BuildBeatKeys {
+  reveal?: unknown;
+  only?: unknown;
+  animate?: unknown;
+  exit?: unknown;
+}
+
+/** The enter and exit effects when a build names none (motion contract section 1). */
+export const DEFAULT_ENTER_EFFECT = "appear";
+export const DEFAULT_EXIT_EFFECT = "disappear";
+
+/** The step spec that decides an element's visibility (`reveal=` before `only=`, as the stepper). */
+function buildSpec(build: BuildBeatKeys): {
+  spec: StepSpec | null;
+  refused: boolean;
+  removes: boolean;
+} {
+  const removes = build.only !== undefined && build.only !== null;
+  const value =
+    build.reveal !== undefined && build.reveal !== null
+      ? build.reveal
+      : removes
+        ? build.only
+        : undefined;
+  if (value === undefined) return { spec: null, refused: false, removes };
+  const spec = parseStepSpec(typeof value === "number" ? String(value) : value);
+  return { spec, refused: spec === null, removes };
+}
+
+const effectName = (value: unknown, fallback: string): string =>
+  typeof value === "string" && value ? value : fallback;
+
+/**
+ * The state of an element with build `build` at `beat`, or null when its step value is no step,
+ * range or list (the compiler's L-009). Stepping back a beat plays nothing: a caller moving back
+ * shows `shown` for an `enter:` state and `gone`/`hidden` for an `exit:` one.
+ */
+export function buildStateAt(
+  build: BuildBeatKeys,
+  beat: number,
+): BuildBeatState | null {
+  const { spec, refused, removes } = buildSpec(build);
+  if (refused) return null;
+  if (!spec) return "shown";
+  const now = visibleAt(spec, beat);
+  const before = beat > 0 && visibleAt(spec, beat - 1);
+  if (now)
+    return beat > 0 && !before
+      ? `enter:${effectName(build.animate, DEFAULT_ENTER_EFFECT)}`
+      : "shown";
+  if (before) return `exit:${effectName(build.exit, DEFAULT_EXIT_EFFECT)}`;
+  return removes ? "gone" : "hidden";
+}
+
+/** Every beat's state of one element over `beats` beats, or the compiler's refusal code. */
+export function buildBeatStates(
+  build: BuildBeatKeys,
+  beats: number,
+): { ok: true; states: BuildBeatState[] } | { ok: false; code: "L-009" } {
+  const states: BuildBeatState[] = [];
+  for (let beat = 0; beat < Math.max(0, Math.trunc(beats)); beat++) {
+    const state = buildStateAt(build, beat);
+    if (state === null) return { ok: false, code: "L-009" };
+    states.push(state);
+  }
+  return { ok: true, states };
+}

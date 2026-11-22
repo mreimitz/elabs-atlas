@@ -39,6 +39,7 @@ import {
 import type { StoryScene } from "../../server/managed/story-envelope.mjs";
 import type { SceneOperation } from "../spec/story-ops/scene-ops";
 import type { SceneAccess, StudioContext, StudioPanel } from "./extensions";
+import { hasSteps, SceneSteps } from "./scene-steps";
 import { SCENE_TYPE_NAMES, TypeGlyph } from "./studio-map";
 import { lockProps, READ_ONLY_NOTE, routeName, titleOf } from "./studio-model";
 
@@ -500,6 +501,7 @@ function SceneEditor({
           </ToggleGroup>
         </div>
       ) : null}
+      {hasSteps(scene) ? <SceneSteps context={context} scene={scene} /> : null}
       {scene.type === "image" ? (
         <Field
           id={`${ids}-alt`}

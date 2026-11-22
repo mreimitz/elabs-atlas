@@ -1,0 +1,18 @@
+{
+  "description": "A step needs a label; a blank one is refused.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "rename",
+      "beatId": "bt-eng",
+      "label": "  "
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "label"
+  ]
+}

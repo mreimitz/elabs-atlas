@@ -50,6 +50,10 @@ import {
   type SlideElementOperation,
 } from "./slide-element-ops";
 import { REGION_OPERATIONS, type RegionOperation } from "./region-ops";
+import {
+  SCENE_BEATS_OPERATIONS,
+  type SceneBeatsOperation,
+} from "./scene-beats-ops";
 
 export type SectionOperation =
   | ({ op: "createReusableSection" } & CreateReusableSectionArgs)
@@ -73,7 +77,8 @@ export type AnyStoryOperation =
   | SlideOperation
   | SceneStructureOperation
   | SlideElementOperation
-  | RegionOperation;
+  | RegionOperation
+  | SceneBeatsOperation;
 
 /** Every reason a dispatched operation can be refused (the slide reasons include the rest). */
 export type AnyStoryOpRefusalReason =
@@ -94,6 +99,7 @@ const JOINED: Readonly<Record<string, Run>> = Object.freeze({
   ...(SCENE_STRUCTURE_OPERATIONS as unknown as Record<string, Run>),
   ...(SLIDE_ELEMENT_OPERATIONS as unknown as Record<string, Run>),
   ...(REGION_OPERATIONS as unknown as Record<string, Run>),
+  ...(SCENE_BEATS_OPERATIONS as unknown as Record<string, Run>),
 });
 
 /** The names `dispatchStoryOperation` accepts, structure operations first. */

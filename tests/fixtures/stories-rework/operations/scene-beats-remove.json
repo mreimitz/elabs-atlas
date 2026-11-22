@@ -1,0 +1,19 @@
+{
+  "description": "Remove a step of a diagram scene: its lines go, the other steps keep their bytes.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "remove",
+      "beatId": "bt-src"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/scene-beats-remove.after.md",
+  "previews": [
+    "Scene sc-arch: step bt-src removed, 1 step left."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "unknown-id",
+  "todayDiagnostics": []
+}

@@ -15,7 +15,16 @@
  * person's reduced-motion setting and for renders) and nothing else animates (contract §7.6).
  * Colours only as role tokens (`--pr-<role>`); no company, no colour value (P39, P44).
  * DG-224: the diagram embeds' rules (`slideEmbedCss`, `slide-embeds.ts`) sit in the same layer.
+ *
+ * DG-368 (RS-32 motion contract sections 1 and 6): exit effects `disappear`, `slide-down` and
+ * `shrink` play on an element the stepper marks leaving (`data-sv-exit`); it stays drawn while
+ * its exit plays and ends invisible, and with motion off it is hidden or gone at once. A build's
+ * `speed=` (the design's `fast`, `base`, `slow` in ms), `delay=` (tenths of a second) and
+ * `easing=` (the engine's curves of `standard`, `enter`, `exit`) time its entrance and its exit;
+ * the renderer's markup carries them as `data-speed`, `data-delay` and `data-easing`
+ * (`buildTimingAttributes`). A build without them keeps the player's build timing.
  */
+import { STAGE_EASINGS } from "../stage/scene-stage";
 import { slideEmbedCss } from "./slide-embeds";
 
 /** Durations of the player's motion, ms; one place for CSS and the stage's timers. */
@@ -30,8 +39,51 @@ export const STAGE_CLASSES = ["sv-stage", "sv-layer", "sv-canvas"] as const;
 
 const OFF = `animation: none !important; transition: none !important;`;
 
-/** The engine-layer CSS of the slide player. */
-export function slidePlayerCss(): string {
+/** The speeds a design names when it says nothing (motion contract section 1). */
+export const DEFAULT_BUILD_SPEEDS = Object.freeze({
+  fast: 200,
+  base: 400,
+  slow: 700,
+});
+export type BuildSpeeds = Readonly<Record<"fast" | "base" | "slow", number>>;
+
+/** The exit effects the engine draws; a name it does not know plays `disappear`. */
+export const EXIT_EFFECTS = ["disappear", "slide-down", "shrink"] as const;
+
+/** The highest `delay=`, in tenths of a second. */
+export const MAX_BUILD_DELAY = 30;
+
+const BUILDING = (selector: string) =>
+  `[data-sv-enter]${selector}, [data-sv-exit]${selector}`;
+
+/** The per-build timing rules: speed, delay and easing on an entrance or an exit. */
+function timingCss(speeds: BuildSpeeds): string {
+  const rows: string[] = [];
+  for (const name of ["fast", "base", "slow"] as const) {
+    const ms = Number(speeds[name]);
+    if (Number.isFinite(ms) && ms > 0)
+      rows.push(
+        `${BUILDING(`[data-speed="${name}"]`)} { animation-duration: ${Math.round(ms)}ms !important; }`,
+      );
+  }
+  for (let delay = 1; delay <= MAX_BUILD_DELAY; delay++)
+    rows.push(
+      `${BUILDING(`[data-delay="${delay}"]`)} { animation-delay: ${delay * 100}ms !important; }`,
+    );
+  for (const [name, curve] of Object.entries(STAGE_EASINGS))
+    rows.push(
+      `${BUILDING(`[data-easing="${name}"]`)} { animation-timing-function: ${curve} !important; }`,
+    );
+  return rows.join("\n");
+}
+
+/**
+ * The engine-layer CSS of the slide player. `speeds` are the design's (`motion.speeds`); absent,
+ * the section 1 defaults.
+ */
+export function slidePlayerCss(
+  speeds: BuildSpeeds = DEFAULT_BUILD_SPEEDS,
+): string {
   const { slideMs, buildMs, ease } = SLIDE_MOTION;
   return `
 :host { display: block; }
@@ -40,8 +92,11 @@ export function slidePlayerCss(): string {
 .sv-layer[data-phase="leave"] { pointer-events: none; }
 .sv-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--sv-scale, 1)); }
 
-[data-sv-state="hidden"] { visibility: hidden !important; }
-[data-sv-state="gone"] { display: none !important; }
+[data-sv-state="hidden"]:not([data-sv-exit]) { visibility: hidden !important; }
+[data-sv-state="gone"]:not([data-sv-exit]) { display: none !important; }
+[data-sv-exit] { pointer-events: none; animation: sv-exit-disappear var(--sv-build) var(--sv-ease) both; }
+[data-sv-exit="slide-down"] { animation-name: sv-exit-slide-down; }
+[data-sv-exit="shrink"] { animation-name: sv-exit-shrink; }
 
 [data-sv-enter][data-animate="appear"] { animation: sv-appear var(--sv-build) var(--sv-ease) both; }
 [data-sv-enter][data-animate="slide-up"] { animation: sv-slide-up var(--sv-build) var(--sv-ease) both; }
@@ -63,6 +118,9 @@ export function slidePlayerCss(): string {
 .sv-layer[data-transition="auto"] [data-sv-aa] { transform-origin: 0 0; animation: sv-auto-move var(--sv-slide) var(--sv-ease) both; }
 .sv-layer[data-phase="enter"][data-transition="auto"] [data-sv-aa-new] { animation: sv-fade-in var(--sv-slide) var(--sv-ease) both; }
 
+@keyframes sv-exit-disappear { from { opacity: 1; } to { opacity: 0; visibility: hidden; } }
+@keyframes sv-exit-slide-down { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(48px); visibility: hidden; } }
+@keyframes sv-exit-shrink { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(0.8); visibility: hidden; } }
 @keyframes sv-appear { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sv-slide-up { from { opacity: 0; transform: translateY(48px); } to { opacity: 1; transform: none; } }
 @keyframes sv-grow { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
@@ -76,10 +134,41 @@ export function slidePlayerCss(): string {
 @keyframes sv-zoom-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.2); } }
 @keyframes sv-auto-move { from { transform: var(--sv-aa-from, none); } to { transform: none; } }
 
+${timingCss(speeds)}
+
 ${slideEmbedCss()}
 .sv-stage[data-motion="off"], .sv-stage[data-motion="off"] * { ${OFF} }
+.sv-stage[data-motion="off"] [data-sv-exit][data-sv-state="hidden"] { visibility: hidden !important; }
+.sv-stage[data-motion="off"] [data-sv-exit][data-sv-state="gone"] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .sv-stage, .sv-stage * { ${OFF} }
+  [data-sv-exit][data-sv-state="hidden"] { visibility: hidden !important; }
+  [data-sv-exit][data-sv-state="gone"] { display: none !important; }
 }
 `;
+}
+
+/** The build keys that time an element, as the renderer's annotation writes them. */
+const TIMING_KEYS = ["exit", "speed", "delay", "easing"] as const;
+
+/**
+ * The `data-*` attributes of a compiled node's timing keys (`exit`, `speed`, `delay`, `easing`),
+ * which the renderer does not write itself; the player adds them through `annotate`.
+ */
+export function buildTimingAttributes(node: {
+  build?: unknown;
+  [key: string]: unknown;
+}): Record<string, string> | null {
+  const build =
+    node.build && typeof node.build === "object"
+      ? (node.build as Record<string, unknown>)
+      : null;
+  if (!build) return null;
+  let out: Record<string, string> | null = null;
+  for (const key of TIMING_KEYS) {
+    const value = build[key];
+    if (typeof value === "string" || typeof value === "number")
+      (out ??= {})[`data-${key}`] = String(value);
+  }
+  return out;
 }

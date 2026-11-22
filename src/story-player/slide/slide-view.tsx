@@ -51,7 +51,13 @@ import {
   type ContentThemeInput,
 } from "../../themes/content-root.mjs";
 import type { DeckSlide, SlideTransition } from "./slide-deck";
-import { SLIDE_MOTION, slidePlayerCss } from "./slide-motion";
+import {
+  DEFAULT_BUILD_SPEEDS,
+  SLIDE_MOTION,
+  buildTimingAttributes,
+  slidePlayerCss,
+  type BuildSpeeds,
+} from "./slide-motion";
 import { attachLiveEmbeds, type LiveEmbedMount } from "./slide-live-embed";
 import { applySlideStep } from "./slide-stepper";
 import { clampBeat } from "./slide-steps";
@@ -143,12 +149,23 @@ export function slideTitle(slide: PresentationTreeNode): string | null {
   return text || null;
 }
 
+/** The design's build speeds (`motion.speeds`), or the section 1 defaults (DG-368). */
+export function designSpeeds(manifest: TemplateManifest): BuildSpeeds {
+  const motion = (manifest as { motion?: { speeds?: unknown } }).motion;
+  const speeds = motion?.speeds as Partial<Record<string, unknown>> | undefined;
+  const pick = (name: keyof BuildSpeeds) => {
+    const ms = Number(speeds?.[name]);
+    return Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_BUILD_SPEEDS[name];
+  };
+  return { fast: pick("fast"), base: pick("base"), slow: pick("slow") };
+}
+
 const stylesheets = new WeakMap<TemplateManifest, string>();
 /** The shipped layered stylesheet with the player's CSS in its engine layer, one per manifest. */
 export function slideStageStylesheet(manifest: TemplateManifest): string {
   let css = stylesheets.get(manifest);
   if (!css) {
-    const engine = [{ css: slidePlayerCss() }];
+    const engine = [{ css: slidePlayerCss(designSpeeds(manifest)) }];
     // The builder declares the role tokens on `:root` (its export is a whole page); inside the
     // stage's shadow root `:root` matches nothing, so the tokens go on the shadow host, whence
     // every slide inherits them. They are `#RRGGBB` literals by the template schema and read no
@@ -178,8 +195,15 @@ export function slideMarkup(
   manifest: TemplateManifest,
   options: SlideRenderOptions = {},
 ): string {
+  const own = options.annotate;
   return renderSlide(entry.slide, manifest, {
     ...options,
+    // DG-368: a build's exit and timing keys reach the markup beside the renderer's own.
+    annotate: (node) => {
+      const timing = buildTimingAttributes(node);
+      const extra = own?.(node);
+      return timing || extra ? { ...timing, ...(extra ?? {}) } : null;
+    },
     number: entry.number,
     vocabulary: vocabularyOf(manifest),
   });

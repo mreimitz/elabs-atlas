@@ -193,9 +193,9 @@ test("refusals map as the routes': another person's folder is not-found", () => 
   assert.equal(stale.status, 412);
 });
 
-test("the contract lists the tools, their operations and version 3.7.0", () => {
+test("the contract lists the tools, their operations and version 3.8.0", () => {
   const mcp = managedContract["x-managed-mcp"];
-  assert.equal(MCP_SERVER_VERSION, "3.7.0");
+  assert.equal(MCP_SERVER_VERSION, "3.8.0");
   assert.equal(mcp.serverInfo.version, MCP_SERVER_VERSION);
   const byName = new Map(mcp.tools.map((entry) => [entry.name, entry]));
   assert.deepEqual(byName.get("shared_item_move").operations, [

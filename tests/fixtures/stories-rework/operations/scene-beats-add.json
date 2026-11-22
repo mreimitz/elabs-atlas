@@ -1,0 +1,24 @@
+{
+  "description": "Add a step to a diagram scene after another one: its id, its label and the elements it focuses.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setSceneBeats",
+      "sceneId": "sc-arch",
+      "action": "add",
+      "beatId": "bt-app",
+      "label": "Apps",
+      "focus": [
+        "app"
+      ],
+      "after": "bt-src"
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/scene-beats-add.after.md",
+  "previews": [
+    "Scene sc-arch: step bt-app added after bt-src, 3 steps."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "duplicate-id",
+  "todayDiagnostics": []
+}

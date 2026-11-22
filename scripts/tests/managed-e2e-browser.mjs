@@ -398,6 +398,7 @@ import {
   runSceneMotionWalk,
 } from "./helpers/scene-motion-walk.mjs";
 import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
+import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -72004,6 +72005,22 @@ async function slideEditorWalk(origin, people) {
   });
 }
 
+/**
+ * DG-368: a person sets a build order by clicking, scrubs the beats and adds a diagram scene's
+ * step in its inspector (scripts/tests/helpers/build-mode-walk.mjs).
+ */
+async function buildModeWalk(origin, people) {
+  return runBuildModeWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+    openDocumentEditor,
+    showStoryMap,
+    storyHead,
+  });
+}
+
 async function storySessionIsolationWalk(origin, people) {
   return runStorySessionIsolationWalk(origin, people, {
     api,
@@ -78695,6 +78712,7 @@ function walkSteps(origin) {
     // DG-365: a new slide filled end to end in Slides: add it from the filmstrip, type into the
     // empty body, change the layout with its remedy, Cmd/Ctrl+Z, light and dark, no Source.
     admin(slideEditorWalk, starter),
+    admin(buildModeWalk, starter),
     // The studio's parts in the hosted app: chooser, Scene, Routes, Validation, Readiness, shared
     // sections, a restricted scene, a refused save and an unfinished slide, with light, dark and
     // phone evidence.

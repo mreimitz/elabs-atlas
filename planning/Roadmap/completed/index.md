@@ -268,6 +268,7 @@
 * [Hosted browser checks for the deck fidelity features](DG-423-hosted-browser-checks-for/) - Browse hosted browser checks for the deck fidelity features.
 * [Visual lens on a diagram kind without one draws the technical lens in documents](DG-424-visual-lens-on-a/) - Browse visual lens on a diagram kind without one draws the technical lens in documents.
 * [Marketecture: an empty diagram warns, and bands or tiles point to the right key](DG-426-marketecture-an-empty-diagram/) - Browse marketecture: an empty diagram warns, and bands or tiles point to the right key.
+* [Marketecture: a two-way arrow between neighbours keeps a minimum length](DG-427-marketecture-a-two-way/) - Browse marketecture: a two-way arrow between neighbours keeps a minimum length.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

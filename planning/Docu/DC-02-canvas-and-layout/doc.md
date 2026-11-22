@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-22T18:13:06Z"
+timestamp: "2026-11-22T22:15:21Z"
 status: "current"
 ---
 
@@ -647,6 +647,20 @@ Completed 2026-11-22. Roadmap item: [DG-417](/Roadmap/completed/DG-417-marketect
 - `src/spec/dialect/`
 - `src/edges/`
 - `src/nodes/marketecture/`
+
+### DG-427 — Marketecture: a two-way arrow between neighbours keeps a minimum length
+
+Completed 2026-11-22. Roadmap item: [DG-427](/Roadmap/completed/DG-427-marketecture-a-two-way/item.md).
+
+**Shipped:** A two-way marketecture arrow between adjacent siblings is at least 40 px long (two 9 px heads and 22 px of line): the gap it crosses widens, counting the padding between each end and the gap; a pinned gaps entry stays as written; one-way, channel and grid arrows lay out as before (71d7dac9; pnpm gate exit 0 in 1099 s on de046a76, 832 of 1069 unit tests; new marketecture-two-way-arrow-length test fails 3 of 4 without the fix).
+
+**Planned vs delivered:** The reservation reuses the labelled-arrow gap reservation in the lane-grid layout instead of a separate pass; dialect-v2 §8 gains one sentence. No DB suite is reached; the marketecture rendering walk step runs in the next full walk after the one on 577b1c15.
+
+**Known gaps:** Arrows that are not between adjacent siblings (rows 1 and 3, cross-region) are not lengthened; a pinned gaps entry can still make a two-way arrow shorter than 40 px.
+
+**Where the code lives:**
+
+- `src/layout/families/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

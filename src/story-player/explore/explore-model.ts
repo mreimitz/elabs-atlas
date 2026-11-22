@@ -38,6 +38,8 @@ import {
 export interface ExploreRouteInfo {
   /** Who the route is for (the envelope's route `audience`). */
   readonly audience?: string;
+  /** DG-411: the stops a presenter may skip (the envelope's route `optional`). */
+  readonly optional?: readonly SceneKey[];
   /** What the reader should remember at the end of this route. */
   readonly takeaway?: string;
   /** The next action the author offers at the end of this route. */
@@ -50,7 +52,56 @@ export interface ExploreNextAction {
   readonly href?: string;
 }
 
-export interface ExploreStoryInfo {
+/** DG-411: the title block's facts, read from the document record (never from the story text). */
+export interface StoryByline {
+  /** The owner's display name. */
+  readonly owner?: string;
+  /** When the shown revision was saved (ISO 8601). */
+  readonly updated?: string;
+  /** The document's name: the title a story whose title is still a template token falls back to. */
+  readonly documentName?: string;
+}
+
+/** DG-411: one of the story's own sections, in authored order, for the Scenes tab. */
+export interface SceneGroupInfo {
+  /** The section's id, when the page edits: two sections may share a title. */
+  readonly id?: string;
+  readonly title: string;
+  readonly scenes: readonly SceneKey[];
+}
+
+/** A section of the authored story, as far as the Scenes tab reads it. */
+interface AuthoredSection {
+  readonly kind: string;
+  readonly id?: string | null;
+  readonly title?: string | null;
+  readonly scenes?: readonly SceneKey[];
+  readonly details?: readonly SceneKey[];
+}
+
+/**
+ * DG-411: the story's own (owned, titled) sections as the Scenes tab groups them, in reading and
+ * in Edit alike. Each keeps its id, so two sections that share a title stay two groups.
+ */
+export function ownSceneGroups(
+  sections: readonly AuthoredSection[],
+): SceneGroupInfo[] {
+  return sections.flatMap((section) =>
+    section.kind === "owned" && section.title
+      ? [
+          {
+            ...(section.id ? { id: section.id } : {}),
+            title: section.title,
+            scenes: [...(section.scenes ?? []), ...(section.details ?? [])],
+          },
+        ]
+      : [],
+  );
+}
+
+export interface ExploreStoryInfo extends StoryByline {
+  /** DG-411: the story's own (owned) sections; linked sections come from the manifest. */
+  readonly groups?: readonly SceneGroupInfo[];
   /** The one-paragraph promise of the opening. */
   readonly promise?: string;
   /** Per route id. */
@@ -245,6 +296,8 @@ export const OUTLINE_STOPS = 3;
 
 export interface StorylineScene extends EntrancePreview {
   readonly sectionTitle: string | null;
+  /** DG-411: the scene's beat positions, only when it has more than one. */
+  readonly steps?: number;
   readonly branches: readonly {
     id: string;
     key: SceneKey;
@@ -290,6 +343,12 @@ export interface OpeningModel {
   readonly sections: readonly SectionEntrance[];
   /** Every scene, including optional details and scenes outside all named routes. */
   readonly scenes: readonly StorylineScene[];
+  /** DG-411: owner, last saved and the document name, when the host knows them. */
+  readonly byline?: StoryByline;
+  /** DG-411: the story's own sections, when the host read them. */
+  readonly groups?: readonly SceneGroupInfo[];
+  /** DG-411: each route's optional stops, by route id, when the host read them. */
+  readonly optional?: Readonly<Record<string, readonly SceneKey[]>>;
 }
 
 export function openingModel(
@@ -317,8 +376,11 @@ export function openingModel(
   const storylineScene = (key: SceneKey): StorylineScene => {
     const scene = preview(key) ?? { key, title: null, type: null };
     const section = sectionOf(manifest, key);
+    const found = manifest.scenes.find((x) => x.id === key);
+    const beats = found && !isPlaceholder(found) ? found.beats : undefined;
     return {
       ...scene,
+      ...(beats !== undefined && beats > 1 ? { steps: beats } : {}),
       sectionTitle:
         scene.title !== null && section ? plainSlideText(section.title) : null,
       branches:
@@ -384,6 +446,27 @@ export function openingModel(
     routes: empty ? [] : routes,
     sections: empty ? [] : sections,
     scenes: manifest.scenes.map((scene) => storylineScene(scene.id)),
+    ...(info.owner || info.updated || info.documentName
+      ? {
+          byline: {
+            ...(text(info.owner) ? { owner: text(info.owner)! } : {}),
+            ...(text(info.updated) ? { updated: text(info.updated)! } : {}),
+            ...(text(info.documentName)
+              ? { documentName: text(info.documentName)! }
+              : {}),
+          },
+        }
+      : {}),
+    ...(info.groups?.length ? { groups: info.groups } : {}),
+    ...(Object.values(info.routes ?? {}).some((r) => r.optional?.length)
+      ? {
+          optional: Object.fromEntries(
+            Object.entries(info.routes ?? {}).flatMap(([id, r]) =>
+              r.optional?.length ? [[id, r.optional]] : [],
+            ),
+          ),
+        }
+      : {}),
   };
 }
 

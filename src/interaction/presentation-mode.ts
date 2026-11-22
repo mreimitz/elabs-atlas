@@ -76,9 +76,16 @@ export function storyPresentHash(storyId: string): string {
   return `#story/${storyId}&${PRESENT_PARAM}`;
 }
 
-export async function presentStory(storyId: string): Promise<void> {
+/**
+ * Owner ruling 2026-11-22: Rehearse (the presenter view without an audience window) is the
+ * document bar's More item on a story's page; the same launch as Present with `mode: "rehearse"`.
+ */
+export async function presentStory(
+  storyId: string,
+  mode: "present" | "rehearse" = "present",
+): Promise<void> {
   try {
-    await launchStory(storyId);
+    await launchStory(storyId, mode === "rehearse" ? { mode } : {});
   } catch (error) {
     const { toast } = await import("@elabs-ai/components-ui");
     toast.error("Presentation could not start", {

@@ -19,6 +19,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -31,14 +32,18 @@ import {
   ListCollapse,
   Maximize2,
   MonitorPlay,
+  Redo2,
+  Undo2,
   Network,
   PanelRightClose,
+  Pencil,
   PanelRightOpen,
   Rows3,
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
 import {
+  Badge,
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
@@ -144,6 +149,12 @@ import { SEVERITY_STATUS } from "../panes/issues-panel";
 import { InboxButton } from "../managed/inbox-button"; // DG-143: the owner inbox bell
 import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the feedback lightbulb
 import { WithTooltip } from "./with-tooltip";
+import {
+  markdownTextActions,
+  markdownTextStore,
+} from "../managed/editing/use-managed-editing";
+import { useStoryHistory } from "../story-editor/story-history";
+import { shortcutLabel } from "../document-editor/toolbar/tools";
 import { usePageDrawsTitle } from "./page-title-store"; // DG-375: the Web masthead's h1
 import {
   DocumentViewControls,
@@ -151,7 +162,9 @@ import {
 } from "../document-editor/document-view-controls";
 import {
   StoryViewControls,
+  StoryMapMenuItem,
   StoryViewMenuItems,
+  useStoryBarView,
 } from "../story-editor/view-controls";
 import {
   ProfileEditorMenuItems,
@@ -205,6 +218,7 @@ import {
   FoldMenuItems,
   InteractionControls,
   InteractionMenuItems,
+  StoryRehearseItem,
   useFoldsAvailable,
 } from "../interaction/interaction-controls"; // DG-18
 import { CommentsMenuItem, CommentsToggle } from "../comments/comments-toggle"; // DG-218
@@ -295,6 +309,12 @@ const TOP_BAR_LABELS = {
   theme: "Theme",
   edit: "Edit",
   done: "Done",
+  /** DG-411: a story's Edit, a pencil whose name and key are in its tooltip. */
+  editStory: "Edit story",
+  editKey: "E",
+  /** DG-411: the version a `#story/…&view=` page reads, shown once, in the bar. */
+  publishedVersion: "Published version",
+  savedVersion: "Current saved version",
   viewOnly: "View only",
   saving: "Saving…",
   saved: "Saved",
@@ -557,6 +577,13 @@ export function TopBar() {
     documentKind === "story" && managedPath !== null
       ? managedDocumentId(managedPath)
       : null;
+  // DG-411 (owner ruling 2026-11-22, targets 01, 06 and 08): a story's own bar. Reading: the
+  // location and Private draft, then Edit (a pencil), Export (a download) and More. Edit: the
+  // save state beside the badges, Story / Slides / Source, then Undo, Redo, Done (the screen's
+  // one accent) and More. No Present (Play, then the player's Presenter view), no Map switch,
+  // no Export in Edit. Every other kind keeps its bar as it was.
+  const storyBar = presentStoryId !== null;
+  const storyView = useStoryBarView(isMobile);
   const hasAst = useDiagram((s) => s.compiled.ast !== undefined);
   // Show only controls that the current diagram can use. A radial tree ignores direction.
   const radialTree = useDiagram(
@@ -632,6 +659,19 @@ export function TopBar() {
   const promoteAction = lensList.includes("visual") ? (
     <PromoteLensMenuItem />
   ) : null;
+  // Owner ruling 2026-11-22: a story's Rehearse is in this More menu (not on the story page).
+  // TEMPORARY until DG-413's Flow tab (owner ruling 2026-11-22, "Menu line until Flow"): in Edit,
+  // one "Story map" line opens the old map. The compact bar has no More; its options menu keeps
+  // the map's single entry.
+  const storyMapLine = presentStoryId !== null && edit && !compact;
+  const moreActions =
+    promoteAction || presentStoryId ? (
+      <>
+        {promoteAction}
+        {storyMapLine ? <StoryMapMenuItem /> : null}
+        {presentStoryId ? <StoryRehearseItem storyId={presentStoryId} /> : null}
+      </>
+    ) : null;
 
   return (
     // One provider for every tooltip in the bar (`WithTooltip`); `IconButton` brings its own.
@@ -676,6 +716,30 @@ export function TopBar() {
           )}
           {managedPath !== null && !drilling ? (
             <ManagedDocumentBadges path={managedPath} />
+          ) : null}
+          {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through. */}
+          {storyBar && managedPath !== null && !drilling ? (
+            <ManagedSaveState path={managedPath} always={edit} />
+          ) : null}
+          {/* DG-411 (fix round 1): a story page opened at a named version (`&view=`) says which
+            one it reads, here and only here; the story page itself draws no version line.
+            Visual review 2026-11-22: the page always records its view in the address, so the
+            badge shows only when that view is not the one the page opens by default (the
+            publication of a published story, else the saved head); the target draws none.
+            Whether the story is published is the document's own fact: a page reading the saved
+            head of a published story shows no publication. */}
+          {route.kind === "story" &&
+          route.view &&
+          shownDocument &&
+          route.view !==
+            (shownDocument.document.publicationId
+              ? "publication-live"
+              : "revision-live") ? (
+            <Badge variant="secondary" data-slot="story-version">
+              {route.view.startsWith("revision")
+                ? TOP_BAR_LABELS.savedVersion
+                : TOP_BAR_LABELS.publishedVersion}
+            </Badge>
           ) : null}
           {/* Keep the file input and listeners mounted while drilling. */}
           <div
@@ -840,32 +904,58 @@ export function TopBar() {
             ) : onDoc && managedPath === null ? (
               <ComponentPublicationControls />
             ) : null}
-            {managedPath !== null ? (
+            {storyBar ? null : managedPath !== null ? (
               <ManagedSaveState path={managedPath} />
             ) : onDoc ? (
               <SaveState />
             ) : null}
             {publishedStoryEditHref && !edit ? (
-              <Button
-                asChild
-                variant="outline"
-                size="sm"
-                data-slot="managed-document-edit"
+              <WithTooltip
+                label={TOP_BAR_LABELS.editStory}
+                shortcut={TOP_BAR_LABELS.editKey}
               >
-                <a href={publishedStoryEditHref}>Edit story</a>
-              </Button>
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="icon-sm"
+                  data-slot="managed-document-edit"
+                >
+                  <a href={publishedStoryEditHref}>
+                    <Pencil aria-hidden="true" />
+                  </a>
+                </Button>
+              </WithTooltip>
             ) : onDoc && !draftOnPhone ? (
-              <EditToggle
-                edit={edit}
-                diagram={bar.diagram}
-                managedPath={managedPath}
-                slot={
-                  managedPath !== null ? "managed-document-edit" : undefined
-                }
-              />
+              <>
+                {/* DG-411 (reviewer finding 6): the story page's Undo and Redo, on the Story view
+                  only. The Slides view draws its own pair (`slides-pane.tsx`), the map its own
+                  (`story-studio.tsx`), Source its editor's keys: one entry per action. */}
+                {edit &&
+                storyBar &&
+                managedPath !== null &&
+                !compact &&
+                storyView === "page" ? (
+                  <StoryHistoryButtons path={managedPath} />
+                ) : null}
+                <EditToggle
+                  edit={edit}
+                  diagram={bar.diagram}
+                  managedPath={managedPath}
+                  slot={
+                    managedPath !== null ? "managed-document-edit" : undefined
+                  }
+                  accent={edit && storyBar}
+                  icon={!edit && storyBar && !compact}
+                />
+              </>
             ) : null}
+            {/* DG-411: a story's bar draws no Present (Play, then the player's Presenter view);
+              mounted still, it keeps the `P` key's story and the focus return. */}
             {onDoc && bar.diagram ? (
-              <InteractionControls compact={compact} storyId={presentStoryId} />
+              <InteractionControls
+                compact={compact || storyBar}
+                storyId={presentStoryId}
+              />
             ) : null}
             {/* DG-218: an Image asset's comments toggle, where a diagram's sits; DG-272 (owner
               2026-10-27): a Markdown document's too, right of Edit. */}
@@ -875,7 +965,9 @@ export function TopBar() {
             (documentKind === "image" || documentKind === "doc") ? (
               <CommentsToggle />
             ) : null}
-            {onDoc && bar.export ? (
+            {/* DG-411: no Export while a story is edited (the compact bar's menu keeps its item,
+              whose dialog this mounts). */}
+            {onDoc && bar.export && !(storyBar && edit && !compact) ? (
               <ExportMenu
                 compact={compact}
                 {...(presentStoryId ? { story: presentStoryId } : {})}
@@ -891,12 +983,12 @@ export function TopBar() {
                 <FileMenu
                   trashPath={null}
                   items={<ManagedFileItems path={managedPath} />}
-                  actions={promoteAction}
+                  actions={moreActions}
                 />
               ) : (
                 <FileMenu
                   trashPath={edit ? workspacePath : null}
-                  actions={promoteAction}
+                  actions={moreActions}
                 />
               )
             ) : null}
@@ -1254,6 +1346,8 @@ function EditToggle({
   diagram,
   managedPath,
   slot,
+  accent = false,
+  icon = false,
 }: {
   edit: boolean;
   /** The open document is a diagram: its compile's issues are its problems. */
@@ -1262,6 +1356,13 @@ function EditToggle({
   managedPath: string | null;
   /** A test hook for a managed document's toggle. */
   slot?: string;
+  /**
+   * Done is the screen's one accent control (a story's page in Edit, `ui-controls.md`). It draws
+   * no key chip: the key is named by `aria-keyshortcuts` (DG-411, keys go in tooltips only).
+   */
+  accent?: boolean;
+  /** DG-411 target-01: a story's Edit in reading, a bare pencil; name and key in its tooltip. */
+  icon?: boolean;
 }) {
   const path = useDiagram((s) => s.path);
   const text = useDiagram((s) => s.text);
@@ -1285,7 +1386,7 @@ function EditToggle({
   const label = edit
     ? TOP_BAR_LABELS.done
     : documents[path ?? ""]?.kind === "story"
-      ? "Edit story"
+      ? TOP_BAR_LABELS.editStory
       : TOP_BAR_LABELS.edit;
   // 2026-10-06: a managed document may be held in one mode (`ModeLock`); its reason shows.
   const lock = useModeLock();
@@ -1346,6 +1447,31 @@ function EditToggle({
     [held || editsCopy ? reasonId : null, sign ? problemsId : null]
       .filter(Boolean)
       .join(" ") || undefined;
+  if (icon && !edit)
+    return (
+      <>
+        <WithTooltip label={label} shortcut={TOP_BAR_LABELS.editKey}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-slot={slot}
+            aria-keyshortcuts="E"
+            aria-describedby={describedBy}
+            title={editsCopy ? lock?.reason : undefined}
+            onClick={modeActions.toggleMode}
+          >
+            <Pencil aria-hidden="true" />
+          </Button>
+        </WithTooltip>
+        {editsCopy ? (
+          <span id={reasonId} className="sr-only">
+            {lock?.reason}
+          </span>
+        ) : null}
+      </>
+    );
+  // The accent Done draws its word alone: no key chip (DG-411); a problem's sign still shows.
+  const chipless = accent && !SignIcon;
   return (
     <>
       <Popover
@@ -1357,7 +1483,7 @@ function EditToggle({
       >
         <PopoverAnchor asChild>
           <Button
-            variant="outline"
+            variant={accent ? "default" : "outline"}
             size="sm"
             ref={button}
             data-slot={slot}
@@ -1370,7 +1496,7 @@ function EditToggle({
             aria-haspopup={sign ? "dialog" : undefined}
             aria-expanded={sign ? shown : undefined}
             title={held || editsCopy ? lock?.reason : undefined}
-            className="aria-disabled:opacity-50"
+            className={cn("aria-disabled:opacity-50", chipless && "relative")}
             onClick={held ? undefined : modeActions.toggleMode}
             onPointerEnter={(event) => {
               if (sign && event.pointerType === "mouse") {
@@ -1390,26 +1516,44 @@ function EditToggle({
               }
             }}
           >
-            <span aria-hidden="true">{label}</span>
-            <span aria-hidden="true" className="relative inline-flex">
-              {SignIcon ? (
-                <SignIcon
-                  data-slot="edit-problems-sign"
-                  className={cn(
-                    "size-4",
-                    sign === SEVERITY_STATUS.error
-                      ? "text-destructive"
-                      : "text-warning-text",
-                    finishing && "invisible",
-                  )}
-                />
-              ) : (
-                <Kbd className={finishing ? "invisible" : undefined}>E</Kbd>
-              )}
-              {finishing ? (
-                <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin motion-reduce:animate-none" />
-              ) : null}
+            <span
+              aria-hidden="true"
+              className={chipless && finishing ? "invisible" : undefined}
+            >
+              {label}
             </span>
+            {chipless ? (
+              finishing ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="absolute inset-0 m-auto size-4 animate-spin motion-reduce:animate-none"
+                />
+              ) : null
+            ) : (
+              <span aria-hidden="true" className="relative inline-flex">
+                {SignIcon ? (
+                  <SignIcon
+                    data-slot="edit-problems-sign"
+                    className={cn(
+                      "size-4",
+                      // On the accent fill the sign takes the button's ink (amber on the
+                      // accent reads at 1.39:1 in dark); its shape still names the severity.
+                      accent
+                        ? "text-current"
+                        : sign === SEVERITY_STATUS.error
+                          ? "text-destructive"
+                          : "text-warning-text",
+                      finishing && "invisible",
+                    )}
+                  />
+                ) : (
+                  <Kbd className={finishing ? "invisible" : undefined}>E</Kbd>
+                )}
+                {finishing ? (
+                  <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin motion-reduce:animate-none" />
+                ) : null}
+              </span>
+            )}
           </Button>
         </PopoverAnchor>
         {problems && sign ? (
@@ -1434,6 +1578,7 @@ function EditToggle({
           >
             <ProblemsList
               issues={issues}
+              fixOf={problems.fixOf}
               onReveal={(issue) => {
                 revealed.current = true;
                 clearTimeout(timer.current);
@@ -2383,5 +2528,80 @@ function DiagramOptionsMenu({
         <InteractionMenuItems storyId={presentStoryId} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The story's text, while the text store holds that story. */
+function useStoryText(path: string): string {
+  return useSyncExternalStore(
+    markdownTextStore.subscribe,
+    () => {
+      const state = markdownTextStore.get();
+      return state.path === path ? state.text : "";
+    },
+    () => "",
+  );
+}
+
+export const STORY_HISTORY_LABELS = { undo: "Undo", redo: "Redo" } as const;
+
+/**
+ * DG-411 (target-06): a story's Undo and Redo, left of Done while it is edited. They step the
+ * story's one history (DG-365), the same one Cmd+Z and Shift+Cmd+Z step, whatever view changed
+ * the text. The keys stay bound by the story's own host; these buttons bind none.
+ * `aria-disabled`, not `disabled`: the last undo would drop the focus to <body>.
+ */
+function StoryHistoryButtons({ path }: { path: string }) {
+  const text = useStoryText(path);
+  const history = useStoryHistory(
+    path,
+    text,
+    markdownTextActions.setText,
+    false,
+  );
+  const control = (
+    which: "undo" | "redo",
+    icon: ReactNode,
+    can: boolean,
+    keys: string,
+    shortcut: string,
+  ) => (
+    <WithTooltip
+      label={STORY_HISTORY_LABELS[which]}
+      shortcut={shortcutLabel(shortcut)}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        data-slot={`story-${which}`}
+        aria-disabled={!can}
+        aria-keyshortcuts={keys}
+        className="aria-disabled:opacity-50"
+        onClick={() => {
+          if (can) history[which]();
+        }}
+      >
+        {icon}
+      </Button>
+    </WithTooltip>
+  );
+  return (
+    <>
+      {control(
+        "undo",
+        <Undo2 aria-hidden="true" />,
+        history.canUndo,
+        "Control+Z Meta+Z",
+        "Mod-Z",
+      )}
+      {control(
+        "redo",
+        <Redo2 aria-hidden="true" />,
+        history.canRedo,
+        "Control+Shift+Z Meta+Shift+Z Control+Y",
+        "Shift-Mod-Z",
+      )}
+    </>
   );
 }

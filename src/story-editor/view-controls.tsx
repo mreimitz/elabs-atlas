@@ -1,8 +1,10 @@
 /**
  * DG-225 D1, DG-365 (RS-32 D3): a story's view controls in Edit are Story, Slides and Source,
- * each with its icon and a word (owner 2026-11-19). The story page and its map are one view,
- * Story; Split is a toggle shown inside Source, and the map is a toggle shown inside Story, kept
- * reachable there until the story page's grid has its parity (DG-363). The same segmented group
+ * in words (owner 2026-11-19; DG-411 target-06 draws the words alone). The story page and its
+ * map are one view, Story; Split is a toggle shown inside Source. DG-411 (owner ruling
+ * 2026-11-22): the bar no longer carries the map's toggle; the map comes back as the story
+ * page's Flow tab (DG-413). Until then the compact bar's menu keeps its checkbox, and a scene
+ * edited from the player still opens the map (`document-view.tsx`). The same segmented group
  * as a document's layout (`document-view-controls.tsx`) over the same stored layout
  * (`editor-mode-store.ts`), named for slides; a story has no visual editor and no web or paged
  * result, so those groups are not drawn. A phone, or a row too narrow for two panes, offers
@@ -10,6 +12,7 @@
  */
 import {
   DropdownMenuCheckboxItem,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -20,13 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@elabs-ai/components-ui";
-import {
-  Columns2,
-  LayoutGrid,
-  PanelLeft,
-  PanelRight,
-  Workflow,
-} from "lucide-react";
+import { Columns2, Workflow } from "lucide-react";
 import { useCompareDocked } from "../shell/use-workspace-layout";
 import { storyEditorActions, useStoryView } from "./store";
 import type { EditorView } from "./types";
@@ -81,11 +78,11 @@ export const STORY_VIEW_SHORT_LABELS = {
   split: "Split",
 } as const satisfies Record<EditorView, string>;
 
-const VIEWS: { id: StoryBarView; label: string; icon: typeof PanelLeft }[] = [
+const VIEWS: { id: StoryBarView; label: string }[] = [
   // DG-360: the story page itself, editable: title, description, routes and scenes.
-  { id: "page", label: STORY_VIEW_LABELS.page, icon: LayoutGrid },
-  { id: "slides", label: STORY_VIEW_LABELS.slides, icon: PanelRight },
-  { id: "source", label: STORY_VIEW_LABELS.source, icon: PanelLeft },
+  { id: "page", label: STORY_VIEW_LABELS.page },
+  { id: "slides", label: STORY_VIEW_LABELS.slides },
+  { id: "source", label: STORY_VIEW_LABELS.source },
 ];
 
 const TOGGLES = {
@@ -113,11 +110,29 @@ function useOnePane(phone: boolean): boolean {
   return phone || !docked;
 }
 
+/** The story view shown now, as the bar sees it (the map is Story's). */
+export function useStoryBarView(phone = false): EditorView {
+  return useStoryView(useOnePane(phone));
+}
+
+/**
+ * The view the wide bar's item opens. Story always opens the story page itself: the bar has no
+ * map toggle (DG-411), so Story must also be the way back from a remembered map.
+ */
+export function barItemView(
+  item: StoryBarView,
+  current: EditorView,
+): EditorView {
+  return item === "page" ? "page" : viewOfBar(item, current);
+}
+
 /** The top bar's centre group for a story in Edit. */
 export function StoryViewControls({ phone = false }: { phone?: boolean }) {
   const onePane = useOnePane(phone);
   const view = useStoryView(onePane);
-  const toggle = innerToggle(view, onePane);
+  // DG-411 (owner ruling 2026-11-22): the map's switch left the bar; Split stays in Source.
+  const inner = innerToggle(view, onePane);
+  const toggle = inner?.id === "map" ? null : inner;
   return (
     <div data-slot="story-view-controls" className="flex items-center gap-2">
       <ToggleGroup
@@ -127,16 +142,21 @@ export function StoryViewControls({ phone = false }: { phone?: boolean }) {
         aria-label={STORY_VIEW_LABELS.views}
         value={barView(view)}
         onValueChange={(value) => {
-          if (value)
-            storyEditorActions.setView(viewOfBar(value as StoryBarView, view));
+          // A click on the active item sends "": in the map (shown as Story) it still leads
+          // back to the story page, since the bar has no Map switch (DG-411).
+          const next = barItemView(
+            (value || barView(view)) as StoryBarView,
+            view,
+          );
+          if (next !== view) storyEditorActions.setView(next);
         }}
       >
-        {/* Each item is named by its visible word (WCAG 2.5.3); the tooltip adds the full name. */}
-        {VIEWS.map(({ id, label, icon: Icon }) => (
+        {/* Each item is named by its visible word (WCAG 2.5.3); the tooltip adds the full name.
+          DG-411 target-06 draws the words alone, without icons. */}
+        {VIEWS.map(({ id, label }) => (
           <Tooltip key={id}>
             <TooltipTrigger asChild>
               <ToggleGroupItem value={id} data-story-view={id}>
-                <Icon aria-hidden="true" />
                 {STORY_VIEW_SHORT_LABELS[id]}
               </ToggleGroupItem>
             </TooltipTrigger>
@@ -166,6 +186,25 @@ export function StoryViewControls({ phone = false }: { phone?: boolean }) {
         </Tooltip>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * TEMPORARY until DG-413's Flow tab (owner ruling 2026-11-22, "Menu line until Flow"): the old
+ * story map opens from this one line in the story edit bar's More menu, for any story. The bar
+ * draws no Map switch; the compact bar's options menu keeps its own single entry instead.
+ */
+export const STORY_MAP_LINE = "Story map";
+
+export function StoryMapMenuItem() {
+  return (
+    <DropdownMenuItem
+      data-story-view="map"
+      onSelect={() => storyEditorActions.setView("map")}
+    >
+      <Workflow aria-hidden="true" />
+      {STORY_MAP_LINE}
+    </DropdownMenuItem>
   );
 }
 

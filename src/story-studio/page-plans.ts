@@ -296,8 +296,10 @@ export function detourPlan(
 }
 
 /**
- * Where "+" between two columns puts a new scene on `routeId`: after the route's last stop that
- * sits in an earlier column (`before`), or first on the route. Other routes pass through it.
+ * Where "+" between two columns puts a new scene on `routeId`: after the route's stop drawn in the
+ * nearest earlier column (`before`, the places left of the "+" in column order), or first on the
+ * route. Drawn order, not route order: a route may hold a stop late that the main route draws
+ * early, and "+" on the line inserts right after the scene it follows. Other routes pass by.
  */
 export function gapInsertPoint(
   model: StudioModel,
@@ -306,8 +308,9 @@ export function gapInsertPoint(
 ): { after: string | null; route: string } | null {
   const route = routeOf(model, routeId);
   if (!route) return null;
-  const earlier = route.stops.filter((stop) => before.has(stop));
-  return { after: earlier.at(-1) ?? null, route: routeId };
+  const onRoute = new Set(route.stops);
+  const nearest = [...before].filter((place) => onRoute.has(place)).at(-1);
+  return { after: nearest ?? null, route: routeId };
 }
 
 /** The merged story order of the top-level stops (the page's columns, owned sections whole). */

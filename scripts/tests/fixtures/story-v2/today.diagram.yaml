@@ -1,0 +1,17 @@
+diagram: "1"
+title: "Today: the batch pipeline"
+nodes:
+  - { id: shop, title: Shop }
+  - { id: order-db, title: Order DB, type: datastore }
+  - {
+      id: nightly-export,
+      title: Nightly export,
+      description: "Runs at 02:00, once a day",
+    }
+  - { id: warehouse, title: Warehouse, type: datastore }
+  - { id: reports, title: Reports }
+edges:
+  - { from: shop, to: order-db }
+  - { from: order-db, to: nightly-export }
+  - { from: nightly-export, to: warehouse, label: "02:00, once a day" }
+  - { from: warehouse, to: reports }

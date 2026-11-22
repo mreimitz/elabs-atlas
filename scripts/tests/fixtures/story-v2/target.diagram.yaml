@@ -1,0 +1,15 @@
+diagram: "1"
+title: "Target: one event backbone"
+nodes:
+  - { id: shop, title: Shop }
+  - { id: order-service, title: Order service }
+  - { id: backbone, title: Event backbone, type: queue }
+  - { id: warehouse, title: Warehouse }
+  - { id: fulfilment, title: Fulfilment }
+  - { id: alerts, title: Alerts }
+edges:
+  - { from: shop, to: backbone }
+  - { from: order-service, to: backbone }
+  - { from: backbone, to: warehouse }
+  - { from: backbone, to: fulfilment }
+  - { from: backbone, to: alerts }

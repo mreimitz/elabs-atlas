@@ -15,7 +15,7 @@
  * is one studio apply, so one Undo; the plans live in `page-plans.ts`. Dragging stays on the
  * story map ("Arrange in map").
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import {
   effectiveStops,
@@ -24,7 +24,10 @@ import {
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import { storyEditorActions } from "../story-editor/store";
 import type { StoryTemplateState } from "../story-editor/template-load";
-import { openingModel } from "../story-player/explore/explore-model";
+import {
+  openingModel,
+  ownSceneGroups,
+} from "../story-player/explore/explore-model";
 import { routeMapModel } from "../story-player/explore/route-map-model";
 import {
   ExploreOpening,
@@ -43,6 +46,14 @@ import type {
   StoryManifest,
 } from "../story-player/manifest";
 import { hostedScenePicture } from "../story-player/page/scene-picture";
+import {
+  dropEditPlay,
+  peekEditReturn,
+  playFromEdit,
+  takeEditReturn,
+  type EditPlace,
+} from "../story-player/page/story-edit-play";
+import { currentMode, modeActions } from "../shell/mode-store";
 import type { StudioContext } from "../story-studio/extensions";
 import { followMainLine } from "../story-studio/map-drop";
 import {
@@ -84,11 +95,7 @@ import { applyManagedDocumentRename } from "./rename-effects";
 import { managedClient, managedNavActions } from "./store";
 import { renameStoryInLibrary } from "./story-library-title";
 import { documentHref, findStudioAssets } from "./story-section-library";
-import {
-  chooserLayouts,
-  readsSources,
-  useHeadManifest,
-} from "./story-studio-extensions";
+import { chooserLayouts, useHeadManifest } from "./story-studio-extensions";
 import { liveScenePicture, useLiveSlides } from "./studio-scene-render";
 
 export const STORY_PAGE_LABELS = {
@@ -105,6 +112,9 @@ export const STORY_PAGE_LABELS = {
   mainRoute: "Make a route main",
   deleteRoute: "Delete a route",
   addScene: "Add a scene",
+  addSceneToSection: "Add a scene to a section",
+  newSection: "Add a section",
+  newSectionTitle: "New section",
   renameScene: "Rename a scene",
   deleteScene: "Delete a scene",
   addStop: "Add a stop",
@@ -120,6 +130,9 @@ export const STORY_PAGE_LABELS = {
   addDetail: "Add a detail scene",
   storyTransition: "Change the story's transition",
   sceneTransition: "Change a scene's transition",
+  // DG-411: a station that is one scene of an owned section the route stops at.
+  inSection: (scene: string, section: string) =>
+    `${scene} belongs to the section ${section} on this route, so it moves with that section.`,
 } as const;
 
 const assetHref = (asset: ChooserAsset) => documentHref(asset.id);
@@ -169,6 +182,10 @@ export function editManifest(
   const effective = effectiveStops(story);
   for (const scene of story?.scenes ?? []) {
     if (!scene.id) continue;
+    // A scene's steps are counted by the compiler; Edit reads them from the head's manifest, so a
+    // frame's caption says "Slide · 3 steps" in Edit as in reading (visual review 2026-11-22).
+    const read = head?.scenes.find((entry) => entry.id === scene.id);
+    const beats = read && "beats" in read ? read.beats : undefined;
     scenes.push({
       id: scene.id,
       status: "ok",
@@ -177,6 +194,7 @@ export function editManifest(
       capabilities: [],
       documentId: storyId,
       revisionId: "",
+      ...(beats !== undefined ? { beats } : {}),
     });
   }
   for (const section of story?.sections ?? []) {
@@ -237,7 +255,9 @@ export function editManifest(
               id: route.id,
               title: route.title ?? "",
               default: route.id === story?.defaultRoute,
-              stops: effective[route.id] ?? route.stops,
+              // DG-411: as the reader's manifest (story-resolution `members`), so Edit shows the
+              // same stations, groups and route counts as reading.
+              stops: readingStops(story, effective[route.id] ?? route.stops),
             },
           ]
         : [],
@@ -245,6 +265,151 @@ export function editManifest(
     connections,
     diagnostics: [],
   };
+}
+
+const ownedSections = (story: Story | null) =>
+  new Map(
+    (story?.sections ?? []).flatMap((section) =>
+      section.id && section.kind === "owned"
+        ? [[section.id, section] as const]
+        : [],
+    ),
+  );
+
+/**
+ * DG-411: a route's stops as the reader's manifest holds them (story-resolution `members`): an
+ * owned section, nested ones too, gives way to its scenes in order (its details stay detours); a
+ * shared section stays one stop. A section met twice on one route is expanded once.
+ */
+export function readingStops(
+  story: Story | null,
+  stops: readonly string[],
+): string[] {
+  const owned = ownedSections(story);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const expand = (id: string) => {
+    const section = owned.get(id);
+    if (!section) return void out.push(id);
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const member of section.scenes) expand(member);
+  };
+  for (const stop of stops) expand(stop);
+  return out;
+}
+
+/** The stop on `stops`, an owned section, whose scenes hold `key`; null when there is none. */
+export function sectionStopOf(
+  story: Story | null,
+  stops: readonly string[],
+  key: string,
+): string | null {
+  for (const stop of stops)
+    if (stop !== key && readingStops(story, [stop]).includes(key)) return stop;
+  return null;
+}
+
+/**
+ * DG-411: where a place on the page's line (`at`, counted over the reading stops of `stops`) falls
+ * on the authored stops: the index of the authored stop it lands before. A place inside an owned
+ * section's run lands after that section when `later`, else before it.
+ */
+function authoredIndex(
+  story: Story | null,
+  stops: readonly string[],
+  at: number,
+  later: boolean,
+): number {
+  let start = 0;
+  for (let index = 0; index < stops.length; index++) {
+    if (at <= start) return index;
+    const length = readingStops(story, [stops[index]!]).length;
+    if (at < start + length) return later ? index + 1 : index;
+    start += length;
+  }
+  return stops.length;
+}
+
+/**
+ * DG-411: a move along the page's line, which shows an owned section's scenes as stations, as the
+ * authored route's `moveStop`. `to` is the place among the line's stations without the moved one
+ * (the board's `dropPlan` and `nudgePlan`). A station that is one scene of an owned section the
+ * route stops at moves with that section: `{ section }`, for the refusal. A stop that lands inside
+ * a section's run goes before the section when it moved earlier, after it when it moved later.
+ * Null: nothing changes; a key the route does not reach is passed on for `moveStop` to refuse.
+ */
+export function authoredMove(
+  story: Story | null,
+  routeId: string,
+  stop: string,
+  to: number,
+): { readonly to: number } | { readonly section: string } | null {
+  const route = story?.routes.find((r) => r.id === routeId);
+  if (!route) return { to };
+  const shown = effectiveStops(story)[routeId] ?? route.stops;
+  if (!shown.includes(stop)) {
+    const section = sectionStopOf(story, shown, stop);
+    return section ? { section } : { to };
+  }
+  const now = readingStops(story, shown).indexOf(stop);
+  const rest = shown.filter((s) => s !== stop);
+  const target = rest[authoredIndex(story, rest, to, to > now)];
+  const others = route.stops.filter((s) => s !== stop);
+  const index = target === undefined ? others.length : others.indexOf(target);
+  return index === route.stops.indexOf(stop) ? null : { to: index };
+}
+
+/**
+ * DG-411: a place on another route's line (a frame dropped there; `at` counts its stations) as
+ * the index on that route's authored stops (`setSceneVisibility`'s `at`). Inside an owned
+ * section's run it lands after the section.
+ */
+export function authoredAt(
+  story: Story | null,
+  routeId: string,
+  at: number,
+): number {
+  const route = story?.routes.find((r) => r.id === routeId);
+  if (!route) return at;
+  const shown = effectiveStops(story)[routeId] ?? route.stops;
+  const target = shown[authoredIndex(story, shown, at, true)];
+  return target === undefined
+    ? route.stops.length
+    : route.stops.indexOf(target);
+}
+
+/**
+ * The places left of a map column, for `gapInsertPoint` and `addStopAtPlan`: each column's key and
+ * its top-level place, so a route that stops at a section's scene and one that stops at the
+ * section both find their stop among them.
+ */
+export function placesLeftOf(
+  model: ReturnType<typeof readStudio>,
+  columns: readonly { readonly key: string }[],
+  column: number,
+): Set<string> {
+  return new Set(
+    columns
+      .slice(0, Math.max(0, column))
+      .flatMap((c) => [c.key, topLevelOf(model, c.key)]),
+  );
+}
+
+/**
+ * The owned section a Scenes-tab group shows, matched by the section's id (two sections may share
+ * a title); null for a shared section, the unsectioned group and the off-route group.
+ */
+export function ownedSectionOfGroup(
+  story: Story | null,
+  group: { readonly id: string | null },
+): string | null {
+  if (group.id === null) return null;
+  return (
+    story?.sections.find(
+      (section) => section.kind === "owned" && section.id === group.id,
+    )?.id ?? null
+  );
 }
 
 /** The scenes the story holds itself (not a shared section's): the page may rename or delete them. */
@@ -289,11 +454,10 @@ export function StoryPageEditor({
       ? (s.loaded?.head.id ?? null)
       : null,
   );
-  // The map's rule (owner report 2026-11-19: a diagram card stayed blank here): read the head's
-  // manifest for a linked section and for any scene that is not a slide, whose figure part
-  // (document and revision) only the manifest names.
-  const wanted = useMemo(() => readsSources(text), [text]);
-  const { manifest: headManifest } = useHeadManifest(storyId, head, wanted);
+  // The head's manifest names a linked section's scenes and a figure's document and revision
+  // (owner report 2026-11-19: a diagram card stayed blank here), and counts every scene's steps
+  // ("Slide · 3 steps", target-06), so Edit reads it for every story.
+  const { manifest: headManifest } = useHeadManifest(storyId, head, true);
   const title = frontString(front, "title") ?? documentTitle ?? "";
   const description = frontString(front, "description");
   const cover = frontString(front, "cover");
@@ -315,11 +479,24 @@ export function StoryPageEditor({
       ...(cover ? { cover } : {}),
       routes: Object.fromEntries(
         (studio.story?.routes ?? []).flatMap((route) =>
-          route.id && route.audience
-            ? [[route.id, { audience: route.audience }]]
+          route.id && (route.audience || route.optional.length)
+            ? [
+                [
+                  route.id,
+                  {
+                    ...(route.audience ? { audience: route.audience } : {}),
+                    ...(route.optional.length
+                      ? { optional: route.optional }
+                      : {}),
+                  },
+                ],
+              ]
             : [],
         ),
       ),
+      // DG-411: as the reader's page (story-modes.tsx): optional stops draw hollow, and the
+      // story's own sections group the Scenes tab, in Edit as in reading.
+      groups: ownSceneGroups(studio.story?.sections ?? []),
     }),
     [description, cover, studio],
   );
@@ -405,6 +582,45 @@ export function StoryPageEditor({
     template.status === "ready" ? template.template.contract : null;
   const main = studio.route;
   const openMap = useCallback(() => storyEditorActions.setSurface("map"), []);
+  // Owner ruling 2026-11-22 ("Reader, back to edit"): a route's Play saves the story and leaves
+  // Edit as Done does, and the reader plays that route (`story-edit-play.ts`). A save that could
+  // not finish keeps Edit, and nothing is asked of the reader.
+  // The board's selected scene, carried through the reader so Edit selects it again.
+  const selected = useRef<EditPlace["selection"]>(null);
+  const noteSelection = useCallback((selection: EditPlace["selection"]) => {
+    selected.current = selection;
+  }, []);
+  const [returnedSelection] = useState(
+    () => peekEditReturn(storyId)?.selection ?? null,
+  );
+  const play = useCallback(
+    async (routeId?: string) => {
+      if (!routeId) return;
+      playFromEdit(storyId, { routeId, selection: selected.current });
+      await modeActions.finishEditing();
+      if (currentMode() === "edit") dropEditPlay(storyId);
+    },
+    [storyId],
+  );
+  // Back from the reader: the route that was played is in view, its Play focused. Held in a ref
+  // because React StrictMode replays the effect after the record is taken.
+  const back = useRef<EditPlace | null | undefined>(undefined);
+  useEffect(() => {
+    back.current ??= takeEditReturn(storyId);
+    const routeId = back.current?.routeId;
+    if (!routeId) return;
+    const frame = requestAnimationFrame(() => {
+      back.current = null;
+      const row = document.querySelector<HTMLElement>(
+        `[data-board-route="${CSS.escape(routeId)}"]`,
+      );
+      row?.scrollIntoView({ block: "nearest" });
+      row
+        ?.querySelector<HTMLElement>('[data-board-action="play"]')
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [storyId]);
   const layouts = useMemo(
     () => chooserLayouts(contract, text),
     [contract, text],
@@ -415,13 +631,18 @@ export function StoryPageEditor({
   );
   /** The top-level places of the map's columns left of `column`. */
   const leftOf = useCallback(
-    (column: number) =>
-      new Set(
-        lines.columns
-          .slice(0, Math.max(0, column))
-          .map((c) => topLevelOf(studio, c.key)),
-      ),
+    (column: number) => placesLeftOf(studio, lines.columns, column),
     [lines, studio],
+  );
+  /** The refusal for a station that moves with its owned section. */
+  const inSection = useCallback(
+    (key: string, section: string) =>
+      STORY_PAGE_LABELS.inSection(
+        titleOf(studio, key),
+        studio.story?.sections.find((s) => s.id === section)?.title?.trim() ||
+          section,
+      ),
+    [studio],
   );
 
   const effective = useMemo(() => effectiveStops(studio.story), [studio]);
@@ -453,6 +674,7 @@ export function StoryPageEditor({
             code: d.code,
             sentence: plainDiagnostic(studio, d, restricted),
             sceneId: d.sceneId ?? null,
+            severity: d.severity === "error" ? "error" : "warning",
             fix: fix
               ? {
                   label: fix.label,
@@ -612,6 +834,50 @@ export function StoryPageEditor({
           STORY_PAGE_LABELS.addScene,
         );
       },
+      // DG-411: the Scenes tab's add tiles. A group is an owned section's by its id, never its
+      // title (two sections may share one); a shared section takes no tile.
+      sectionOfGroup: (group) => ownedSectionOfGroup(studio.story, group),
+      onAddSceneToSection: (id) => {
+        const section = studio.story?.sections.find((s) => s.id === id);
+        apply(
+          [
+            {
+              op: "insertScene",
+              section: id,
+              after: section?.scenes[section.scenes.length - 1] ?? null,
+              scene: newSlide(
+                freshId(text, "s-"),
+                STORY_PAGE_LABELS.newSlideTitle,
+              ),
+            },
+          ],
+          STORY_PAGE_LABELS.addSceneToSection,
+        );
+      },
+      onNewSection: () => {
+        // One new slide in it, so the section is a group with a scene from the start.
+        const id = freshId(text, "se-");
+        apply(
+          followMainLine(text, [
+            {
+              op: "insertSection",
+              id,
+              title: STORY_PAGE_LABELS.newSectionTitle,
+              after: main?.stops[main.stops.length - 1] ?? null,
+            },
+            {
+              op: "insertScene",
+              section: id,
+              after: null,
+              scene: newSlide(
+                freshId(text, "s-"),
+                STORY_PAGE_LABELS.newSlideTitle,
+              ),
+            },
+          ]),
+          STORY_PAGE_LABELS.newSection,
+        );
+      },
       ownScenes: ownKeys(studio.story),
       onRenameScene: (id, next) =>
         apply(
@@ -684,9 +950,18 @@ export function StoryPageEditor({
       onRenameShown: () => setRenameRoute(null),
       // DG-363: the storyline page.
       optionalStops: (route) => new Set(routeOf(route)?.optional ?? []),
+      // DG-411: a scene the route reaches through its owned section is a stop there; it is
+      // taken off or made optional with that section, not on its own.
       visibilityOf: (key, route): Visibility =>
-        sceneVisibility(studio.story, effective, route, key),
-      onVisibility: (id, route, state, at) =>
+        sectionStopOf(studio.story, effective[route] ?? [], key)
+          ? "stop"
+          : sceneVisibility(studio.story, effective, route, key),
+      onVisibility: (id, route, state, at) => {
+        const section = sectionStopOf(studio.story, effective[route] ?? [], id);
+        if (section) {
+          if (state !== "stop") refuse(inSection(id, section));
+          return;
+        }
         void apply(
           [
             {
@@ -694,11 +969,14 @@ export function StoryPageEditor({
               id,
               route,
               state,
-              ...(at !== undefined && state !== "off" ? { at } : {}),
+              ...(at !== undefined && state !== "off"
+                ? { at: authoredAt(studio.story, route, at) }
+                : {}),
             },
           ],
           STORY_PAGE_LABELS.visibility,
-        ),
+        );
+      },
       explanationOf: (key) =>
         studio.story?.scenes.find((scene) => scene.id === key)?.explanation ??
         null,
@@ -747,24 +1025,38 @@ export function StoryPageEditor({
           ],
           STORY_PAGE_LABELS.duplicate,
         ),
-      onMoves: (moves) =>
-        void apply(
-          moves.map((m) => ({
-            op: "moveStop" as const,
+      // DG-411: the board's places count an owned section's scenes as stations; the route
+      // stops at the section, so each move is translated, or refused for a scene inside it.
+      onMoves: (moves) => {
+        const operations: AnyStoryOperation[] = [];
+        for (const m of moves) {
+          const move = authoredMove(studio.story, m.route, m.stop, m.to);
+          if (move === null) continue;
+          if ("section" in move)
+            return void refuse(inSection(m.stop, move.section));
+          operations.push({
+            op: "moveStop",
             route: m.route,
             stop: m.stop,
-            to: m.to,
-          })),
-          STORY_PAGE_LABELS.moveScene,
-        ),
+            to: move.to,
+          });
+        }
+        if (operations.length)
+          void apply(operations, STORY_PAGE_LABELS.moveScene);
+      },
       onOperations: (operations, label) =>
         void apply(
           followMainLine(text, [...operations] as AnyStoryOperation[]),
           label,
         ),
       checks,
+      path,
+      initialSelection: returnedSelection,
+      onSelectionChange: noteSelection,
     }),
     [
+      returnedSelection,
+      noteSelection,
       description,
       cover,
       apply,
@@ -784,6 +1076,7 @@ export function StoryPageEditor({
       openMap,
       restricted,
       leftOf,
+      inSection,
       chooserInsert,
       routeOf,
       effective,
@@ -804,7 +1097,7 @@ export function StoryPageEditor({
         map={lines}
         picture={picture}
         edit={edit}
-        onStart={openMap}
+        onStart={(routeId) => void play(routeId)}
         onRoute={openMap}
         onScene={(key) => {
           // The scene's card on the map, selected and brought into view.

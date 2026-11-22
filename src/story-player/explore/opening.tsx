@@ -65,6 +65,7 @@ import {
   type RouteMapModel,
 } from "./route-map-model";
 import { SceneFilm } from "./scene-film";
+import { StoryBoard } from "./story-board";
 import { StorylinePage, type StorylinePageEdit } from "./storyline-page";
 import { ScenePreview, TYPE_FACES, type ScenePicture } from "./scene-preview";
 
@@ -946,8 +947,14 @@ const isStorylineEdit = (
 export function ExploreOpening({ layout, ...props }: ExploreOpeningProps) {
   if (layout === "storyline") {
     const { edit, ...rest } = props;
-    return (
-      <StorylinePage {...rest} {...(isStorylineEdit(edit) ? { edit } : {})} />
+    // DG-411: reading and Edit are the v2 board (Routes and Scenes tabs; in Edit the inspector
+    // takes the title block's column). An empty story is not designed in v2 (README), so it keeps
+    // the DG-363 page's empty state (Open in studio, Play disabled as Nothing to present).
+    const storyEdit = isStorylineEdit(edit) ? edit : undefined;
+    return rest.model.empty ? (
+      <StorylinePage {...rest} {...(storyEdit ? { edit: storyEdit } : {})} />
+    ) : (
+      <StoryBoard {...rest} {...(storyEdit ? { edit: storyEdit } : {})} />
     );
   }
   return <RoutesOpening {...props} />;

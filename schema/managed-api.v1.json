@@ -43651,7 +43651,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.12.0"
+      "version": "3.13.0"
     },
     "limits": {
       "bodyBytes": 4259840,

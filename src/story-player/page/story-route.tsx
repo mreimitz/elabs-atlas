@@ -11,6 +11,7 @@
  * is the mode's own surface: Present, its audience window (`&present=audience`, read with
  * `mode=explore`) or Explore. Without `modes` it is the story page with its slots.
  */
+import type { StoryByline } from "../explore/explore-model";
 import {
   Fragment,
   useCallback,
@@ -81,6 +82,8 @@ export interface StoryRouteProps {
   readonly embedded?: boolean;
   readonly expectedRevisionId?: string;
   readonly expectedPublicationId?: string;
+  /** DG-411: the document record's owner, last saved and name, for the story page. */
+  readonly byline?: StoryByline;
 }
 
 type Load =
@@ -103,6 +106,7 @@ export function StoryRoute({
   embedded,
   expectedRevisionId,
   expectedPublicationId,
+  byline,
 }: StoryRouteProps) {
   // Rehearse (`&rehearse`) is Present without an audience window: the presenter's read, with
   // notes. The route grammar reads it as no `present`, so the hash decides, once at mount.
@@ -322,6 +326,7 @@ export function StoryRoute({
       studioHref,
       view: view.current,
       embedded,
+      ...(byline ? { byline } : {}),
       ...(rehearse ? { rehearse } : {}),
     };
     // A presenter tab whose hash no longer asks for Present or Rehearse (Close, Back) is

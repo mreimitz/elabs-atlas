@@ -378,8 +378,18 @@ test("one control: the hosted gates are gone, and local mode still writes a work
     );
     assert.doesNotMatch(bar.slice(start, at), /managedPath/, `${element} gate`);
   }
+  // Owner ruling 2026-11-22: the More menus' actions are `moreActions` (Promote, and a story's
+  // Rehearse). It must carry `promoteAction` ungated, and both More menus must take it.
+  const more = /const moreActions =([\s\S]*?);\n/.exec(bar)?.[1] ?? "";
+  assert.match(more, /\{promoteAction\}/, "moreActions carries Promote");
+  assert.doesNotMatch(more, /managedPath/, "moreActions gate");
+  assert.match(
+    more,
+    /promoteAction \|\|/,
+    "moreActions exists whenever Promote does",
+  );
   assert.equal(
-    bar.match(/actions=\{promoteAction\}/g)?.length,
+    bar.match(/actions=\{moreActions\}/g)?.length,
     2,
     "both More menus, hosted and local, carry Promote",
   );

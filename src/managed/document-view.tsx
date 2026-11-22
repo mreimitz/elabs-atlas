@@ -1365,6 +1365,13 @@ export function ManagedDocumentPage({
             embedded
             expectedRevisionId={storyRoute.revision ?? head?.id}
             expectedPublicationId={published?.id}
+            byline={{
+              documentName: document.title,
+              ...(document.owner?.displayName
+                ? { owner: document.owner.displayName }
+                : {}),
+              ...(head?.createdAt ? { updated: head.createdAt } : {}),
+            }}
           />
         ) : document && head && workspaceFor(document.kind) === "markdown" ? (
           // DG-218: an Image asset's picture draws and takes its comments.

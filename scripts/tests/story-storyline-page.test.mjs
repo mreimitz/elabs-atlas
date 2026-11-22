@@ -1,8 +1,8 @@
-// DG-363 (RS-32 D2 to D6, D8): the storyline story page, rendered in a DOM. Reading: at most 8
-// controls besides the thumbnails, the type ladder only, the chosen route and one comparison
-// route, a scene picked on the strip shown at the top right with Play from here. Edit: one click
-// from the inspector to the scene's editor, the eye control, problems as sentences with an action
-// and backup scenes listed, not counted.
+// DG-363 (RS-32 D2 to D6, D8), translated to DG-411 (RS-32 v2): the storyline story page, rendered
+// in a DOM. Reading: one row per route, one accent Play, the type ladder only. Edit: the same board
+// with one inspector: one click to the scene's editor, Stop / Optional / Off for the selected route,
+// problems as sentences with an action, scenes on no route as the Scenes tab's last group, and the
+// arrange gestures (drag, Alt with an arrow, +) on every route's own line.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,8 @@ function editActions(calls, overrides = {}) {
     onlyStopOf: () => null,
     canMove: () => true,
     canStop: () => true,
+    // DG-411 D1: the Scenes tab's group tiles ask which owned section a group is.
+    sectionOfGroup: () => null,
     ...Object.fromEntries(
       [
         "onUndo",
@@ -123,6 +125,8 @@ function editActions(calls, overrides = {}) {
         "onDuplicate",
         "onMoves",
         "onOperations",
+        "onAddSceneToSection",
+        "onNewSection",
       ].map((name) => [name, rec(name)]),
     ),
     ...overrides,
@@ -147,7 +151,9 @@ const controls = (host) =>
     ),
   ].filter((el) => el.dataset.explore !== "scene");
 
-test("DG-363 reading: route picker, Start, the picked scene top right, two route lines, at most 8 controls", async () => {
+// DG-411 (RS-32 v2): the reading page is one row per route. The DG-363 picker, Start, comparison
+// lines and inspector are gone; what replaces each is asserted here.
+test("DG-411 reading: one row per route, accent Play on the main route only, a frame plays from that scene, controls are Play, pager and More per row", async () => {
   const calls = [];
   const ui = await render(reading(calls));
   try {
@@ -155,132 +161,262 @@ test("DG-363 reading: route picker, Start, the picked scene top right, two route
       ui.q('[data-slot="explore-opening"]').dataset.layout,
       "storyline",
     );
+    assert.ok(ui.q('[data-board="v2"]'), "the v2 board");
     const title = ui.q("h1");
     assert.equal(title.textContent, model.title);
-    assert.ok(
-      title.classList.contains("text-kpi"),
-      "the title is 32 (text-kpi)",
-    );
     // The old page's tabs, radio chooser and line map are gone from this layout.
     assert.equal(ui.q('[data-explore="route-chooser"]'), null);
     assert.equal(ui.q('[data-explore="route-line-map"]'), null);
     assert.equal(ui.q('[data-explore="tab-scenes"]'), null);
 
-    const picker = ui.q('[data-explore="route-picker-button"]');
-    assert.ok(picker, "one route picker");
-    const main = map.routes.find((r) => r.main) ?? map.routes[0];
-    assert.equal(picker.dataset.route, main.id);
-    assert.ok(ui.q('[data-explore="start"]'));
-    assert.ok(ui.q('[data-explore="download-pdf"]'));
+    // The picker, comparison lines, inspector and left-off card are not designed on v2.
+    for (const gone of [
+      "route-picker-button",
+      "strip-line",
+      "play-from",
+      "left-off",
+    ])
+      assert.equal(
+        ui.q(`[data-explore="${gone}"]`),
+        null,
+        `${gone} is not on the v2 reading page`,
+      );
+    assert.equal(ui.q('[data-slot="scene-inspector"]'), null);
 
-    const found = controls(ui.host);
-    assert.ok(
-      found.length <= 8,
-      `at most 8 controls besides thumbnails, found ${found.length}: ${found
-        .map(
-          (el) =>
-            el.dataset.explore ??
-            el.getAttribute("aria-label") ??
-            el.textContent,
-        )
-        .join(", ")}`,
+    // Replaces the picker: every route is one row, in route order, the main one marked.
+    const rows = ui.qa("[data-board-route]");
+    assert.deepEqual(
+      rows.map((r) => r.dataset.boardRoute),
+      map.routes.map((r) => r.id),
     );
-    const thumbs = ui.qa('[data-explore="scene"]');
-    assert.equal(thumbs.length, map.columns.length + map.unplaced.length);
+    const main = map.routes.find((r) => r.main) ?? map.routes[0];
+    assert.deepEqual(
+      rows
+        .filter((r) => r.hasAttribute("data-main"))
+        .map((r) => r.dataset.boardRoute),
+      [main.id],
+    );
 
-    // The chosen route and one comparison route; never a third line.
-    const lines = new Set(
-      ui.qa('[data-explore="strip-line"]').map((el) => el.dataset.route),
+    // One accent control: Play on the main route. The others use the gray plate.
+    const plays = ui.qa('[data-board-action="play"]');
+    assert.equal(plays.length, map.routes.length);
+    assert.deepEqual(
+      plays
+        .filter((b) => b.classList.contains("bg-primary"))
+        .map((b) => b.dataset.route),
+      [main.id],
+    );
+    assert.equal(ui.qa('[data-explore="start"]').length, 1);
+    const start = ui.q('[data-explore="start"]');
+    assert.equal(start.dataset.route, main.id);
+    // Download moved into each route's More menu; it is not a control of the page itself.
+    assert.equal(ui.q('[data-explore="download-pdf"]'), null);
+    assert.equal(ui.qa('[data-board-action="more"]').length, map.routes.length);
+
+    // Controls besides the frames: two tabs, and per route Play, earlier, later, More, plus a
+    // toggle for each scene that has detours. Nothing else.
+    const toggles = ui.qa("[data-board-detours]").length;
+    const found = controls(ui.host).filter(
+      (el) =>
+        el.getAttribute("role") !== "tablist" &&
+        !el.hasAttribute("data-board-frame") &&
+        !el.hasAttribute("data-board-detour"),
     );
     assert.equal(
-      lines.size,
-      Math.min(2, map.routes.length),
-      `route lines: ${[...lines]}`,
+      found.length,
+      2 + map.routes.length * 4 + toggles,
+      `controls: ${found.map((el) => el.getAttribute("aria-label") ?? el.textContent).join(", ")}`,
     );
-    assert.ok(lines.has(main.id));
+    const frames = ui.qa("[data-board-frame]");
+    assert.equal(
+      frames.length,
+      map.routes.reduce((n, r) => n + r.stops.length, 0),
+      "every stop of every route is a frame",
+    );
 
     for (const size of sizeClasses(ui.host))
       assert.ok(LADDER_CLASSES.has(size), `${size} is on the type ladder`);
 
-    // A thumbnail picks its scene for the panel; Play from here opens it on the route.
-    const second = thumbs[1];
-    await click(second);
-    const panel = ui.q('[data-slot="scene-inspector"]');
-    assert.equal(
-      panel.dataset.scene,
-      second.closest("[data-scene]").dataset.scene,
-    );
-    assert.equal(second.getAttribute("aria-pressed"), "true");
-    await click(ui.q('[data-explore="play-from"]'));
-    const played = calls.find((c) => c[0] === "scene");
-    assert.equal(played[1], panel.dataset.scene);
+    // A frame plays its route from that scene; no picked-scene panel replaces Play from here.
+    const own = ui.qa(`[data-board-route="${main.id}"] [data-board-frame]`);
+    assert.ok(own.length > 1);
+    await click(own[1]);
+    assert.deepEqual(calls.at(-1), ["scene", own[1].dataset.scene, main.id]);
+    assert.equal(ui.q('[data-slot="scene-inspector"]'), null);
 
-    await click(ui.q('[data-explore="start"]'));
+    await click(start);
     assert.deepEqual(calls.at(-1), ["start", main.id]);
+    const other = plays.find((b) => b.dataset.route !== main.id);
+    assert.ok(other, "the pilot has a second route");
+    await click(other);
+    assert.deepEqual(calls.at(-1), ["start", other.dataset.route]);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: one click to Edit slide, the eye control, sentences with an action, backup scenes listed", async () => {
-  const calls = [];
-  const fixed = [];
-  const slide = map.columns.find((c) => c.type === "slide" && !c.restricted);
-  assert.ok(slide, "the pilot has a readable slide");
-  const edit = editActions(calls, {
-    checks: [
-      {
-        id: "L-413-x",
-        code: "L-413",
-        sentence:
-          "Intro is marked hidden, which a story with routes no longer uses: readers skip it on every route. Use the eye control to take it off every route; that removes the mark.",
-        sceneId: slide.key,
-        fix: { label: "Take it off every route", run: () => fixed.push(1) },
-      },
-    ],
+// DG-411 (RS-32 v2 README, editing rules 1 to 6): Edit is the same board with one inspector. The
+// DG-363 edit tests are translated here, each to what replaces its control on the board: the eye and
+// the dots become Stop / Optional / Off in the inspector (target-06), the backup list becomes the
+// Scenes tab's "Not on any route" group, the scene menu sits behind the selected frame's More, and
+// the strip's gestures (drag, Alt with an arrow, +) work on every route's own line.
+const fire = (el, event) => act(async () => void el.dispatchEvent(event));
+/** A drag event with the `dataTransfer` the page writes to (jsdom has no DragEvent). */
+function dragEvent(type) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  const data = new Map();
+  Object.defineProperty(event, "dataTransfer", {
+    value: {
+      effectAllowed: "all",
+      dropEffect: "none",
+      setData: (k, v) => data.set(k, v),
+      getData: (k) => data.get(k) ?? "",
+    },
   });
-  const ui = await render({ ...reading(), edit });
+  return event;
+}
+/** Drags the frame `from` (a button) onto the cell `onto`; true when `onto` was marked as the drop. */
+async function drag(from, onto) {
+  await fire(from, dragEvent("dragstart"));
+  await fire(onto, dragEvent("dragover"));
+  const marked = onto.hasAttribute("data-drop");
+  await fire(onto, dragEvent("drop"));
+  await fire(from, dragEvent("dragend"));
+  return marked;
+}
+const clickWith = (el, mods = {}) =>
+  fire(
+    el,
+    new MouseEvent("click", { bubbles: true, cancelable: true, ...mods }),
+  );
+const key = (el, k, mods = {}) =>
+  fire(
+    el,
+    new KeyboardEvent("keydown", {
+      key: k,
+      bubbles: true,
+      cancelable: true,
+      ...mods,
+    }),
+  );
+const mainLine = map.routes.find((r) => r.main) ?? map.routes[0];
+const frameOf = (ui, route, k) =>
+  ui.q(`[data-board-route="${route}"] [data-board-frame][data-scene="${k}"]`);
+const cellOf = (ui, route, k) =>
+  ui.q(`[data-board-route="${route}"] [data-board-cell="${k}"]`);
+/** Radix tabs switch on mousedown with the main button (a person's click). */
+async function openTab(ui, name) {
+  await fire(
+    ui.q(`[data-board-tab="${name}"]`),
+    new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
+  );
+  assert.ok(ui.q(`[data-board-view="${name}"]`), `the ${name} tab shows`);
+}
+const named = (calls, name) => calls.filter((c) => c[0] === name);
+/** The pilot with Technical deep dive cut down to one stop, s-arch. */
+const lone = {
+  ...manifest,
+  routes: manifest.routes.map((r) =>
+    r.id === "rt-tech" ? { ...r, stops: ["s-arch"] } : r,
+  ),
+};
+
+test("DG-411 edit (was DG-363 one click to Edit slide, the eye control): the inspector's first control is Edit slide, Stop / Optional / Off replaces the eye, detour and duplicate are its icons", async () => {
+  const calls = [];
+  const slide = mainLine.stops
+    .map((k) => map.columns.find((c) => c.key === k))
+    .find((c) => c && c.type === "slide" && !c.restricted);
+  assert.ok(slide, "the main route stops at a readable slide");
+  const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
-    // No Confirm or Discard: Undo and Redo.
-    assert.ok(ui.q('[data-explore-edit="undo"], [aria-label="Undo"]'));
+    assert.ok(ui.q('[data-board="edit"]'), "Edit is the v2 board");
+    // No Confirm or Discard: every change is one write (Undo is the document bar's, target-06).
     for (const word of ["Confirm", "Discard"])
       assert.ok(
         !ui.qa("button").some((b) => b.textContent.trim() === word),
         `no ${word}`,
       );
-    assert.ok(ui.q('[data-explore-edit="title"]'), "title edits in place");
+    // Title and description edit in place (editing rule 3): a click turns each into a field.
+    await click(ui.q('[data-board-edit="title"]'));
+    const titleField = ui.q('[data-board-field="title"]');
+    assert.ok(titleField, "the title edits in place");
+    titleField.value = "A new title";
+    await act(async () => titleField.blur());
+    assert.deepEqual(named(calls, "onTitle"), [["onTitle", "A new title"]]);
     assert.ok(
-      ui.q('[data-explore-edit="description"]'),
-      "description edits in place",
+      ui.q('[data-board-edit="promise"]'),
+      "the description edits in place",
     );
 
-    const thumb = ui.q(
-      `[data-slot="storyline-scene"][data-scene="${slide.key}"] [data-explore="scene"]`,
+    // Nothing selected: the inspector shows the story.
+    const inspector = () => ui.q('[data-board="inspector"]');
+    assert.equal(inspector().dataset.inspecting, "story");
+    await click(frameOf(ui, mainLine.id, slide.key));
+    assert.equal(inspector().dataset.inspecting, "scene");
+    assert.equal(
+      frameOf(ui, mainLine.id, slide.key).getAttribute("aria-pressed"),
+      "true",
     );
-    await click(thumb);
-    const editButton = ui.q('[data-explore-edit="edit-scene"]');
+    const editButton = ui.q('[data-board-action="edit-scene"]');
     assert.equal(editButton.textContent.trim(), "Edit slide");
+    assert.equal(
+      [...inspector().querySelectorAll("button")].find(
+        (b) => !b.closest("[data-board-heading]"),
+      ),
+      editButton,
+      "Edit slide is the inspector's first control below its heading",
+    );
     await click(editButton);
     assert.deepEqual(
-      calls.filter((c) => c[0] === "onEditScene"),
+      named(calls, "onEditScene"),
       [["onEditScene", slide.key]],
-      "Edit slide is one click from the picked scene",
+      "Edit slide is one click from the selected scene",
     );
 
-    assert.ok(ui.q('[data-explore-edit="eye"]'), "the eye control");
-    await click(ui.q('[data-explore-edit="eye-off"]'));
-    const eye = calls.find((c) => c[0] === "onVisibility");
-    assert.equal(eye[1], slide.key);
-    assert.equal(eye[3], "off");
+    // The eye control is now one segmented control for the selected route (editing rule 4).
+    const seg = ui.q('[data-board="visibility"]');
+    assert.ok(seg, "Stop / Optional / Off for the selected route");
+    assert.deepEqual(
+      [...seg.querySelectorAll("[data-board-state]")].map((b) => [
+        b.dataset.boardState,
+        b.textContent.trim(),
+      ]),
+      [
+        ["stop", "Stop"],
+        ["optional", "Optional"],
+        ["off", "Off"],
+      ],
+    );
+    assert.equal(
+      seg
+        .querySelector('[data-board-state="stop"]')
+        .getAttribute("aria-checked"),
+      "true",
+      "the scene's state on this route is shown",
+    );
+    await click(seg.querySelector('[data-board-state="optional"]'));
+    await click(ui.q('[data-board-state="off"]'));
+    assert.deepEqual(named(calls, "onVisibility"), [
+      ["onVisibility", slide.key, mainLine.id, "optional"],
+      ["onVisibility", slide.key, mainLine.id, "off"],
+    ]);
+    assert.equal(
+      inspector().dataset.inspecting,
+      "story",
+      "Off takes the scene off this line, so the inspector lets go of it",
+    );
 
-    await click(ui.q('[data-explore-edit="add-detail"]'));
-    assert.equal(calls.find((c) => c[0] === "onAddDetailScene")[1], slide.key);
-
-    const check = ui.q('[data-explore-edit="check"]');
-    assert.match(check.textContent, /eye control/);
-    assert.doesNotMatch(check.textContent, /L-\d{3}/, "no code shown");
-    await click(check.querySelector('[data-explore-edit="check-fix"]'));
-    assert.deepEqual(fixed, [1]);
+    // Was the inspector's "add detail": the heading's detour icon, and Duplicate beside it.
+    await click(frameOf(ui, mainLine.id, slide.key));
+    await click(ui.q('[data-board-action="add-detour"]'));
+    const detour = named(calls, "onAddDetailScene");
+    assert.equal(detour.length, 1);
+    assert.equal(detour[0][1], slide.key);
+    assert.match(detour[0][2], /^More on /);
+    await click(ui.q('[data-board-action="duplicate"]'));
+    assert.deepEqual(named(calls, "onDuplicate"), [
+      ["onDuplicate", slide.key, false],
+    ]);
 
     for (const size of sizeClasses(ui.host))
       assert.ok(LADDER_CLASSES.has(size), `${size} is on the type ladder`);
@@ -289,7 +425,202 @@ test("DG-363 edit: one click to Edit slide, the eye control, sentences with an a
   }
 });
 
-test("DG-363 edit: backup scenes are listed under their own heading, never as a problem", async () => {
+/**
+ * Done's problem list as the top bar shows it (`useEditProblems` with `ProblemsList`), for the
+ * story at `path`: the owner ruling of 2026-11-22 puts the story page's checks there, once.
+ */
+async function renderDone(path) {
+  const { ProblemsList, useEditProblems } = await load(
+    "src/shell/edit-problems.tsx",
+  );
+  function Done() {
+    const problems = useEditProblems(path, true, false);
+    return problems
+      ? h(ProblemsList, {
+          issues: problems.issues,
+          fixOf: problems.fixOf,
+          onReveal: (issue) => problems.reveal(issue),
+        })
+      : null;
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(h(ThemeProvider, { storageKey: null }, h(Done))),
+  );
+  return {
+    host,
+    list: () => host.querySelector('[data-slot="edit-problems"]'),
+    row: (text) =>
+      [...host.querySelectorAll("li")].find((li) =>
+        li.textContent.includes(text),
+      ),
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+test("DG-411 edit (was DG-363 sentences with an action): the page's problems show in Done's list as sentences with their action, never as a code, and not on the board", async () => {
+  // Owner ruling 2026-11-22: the page's checks join Done's problems sign and list; a state is
+  // shown once, so the board has no problem list of its own. The sentence, its action and the
+  // missing code are checked where the problem now shows: Done's list.
+  const fixed = [];
+  const slide = map.columns.find((c) => c.type === "slide" && !c.restricted);
+  const sentence =
+    "Intro is marked hidden, which a story with routes no longer uses: readers skip it on every route.";
+  const path = "/stories/sentences.md";
+  const done = await renderDone(path);
+  const ui = await render({
+    ...reading(),
+    edit: editActions([], {
+      path,
+      checks: [
+        {
+          id: "L-413-x",
+          code: "L-413",
+          sentence,
+          sceneId: slide.key,
+          fix: { label: "Take it off every route", run: () => fixed.push(1) },
+        },
+      ],
+    }),
+  });
+  try {
+    assert.ok(ui.q('[data-board="edit"]'), "Edit is the v2 board");
+    assert.ok(
+      !ui.host.textContent.includes(sentence),
+      "the board does not list the problem: it shows once, in Done",
+    );
+    assert.equal(
+      ui.q('[data-slot="page-checks"]'),
+      null,
+      "no list on the board",
+    );
+    assert.ok(done.list(), "Done lists the story's problems");
+    assert.ok(
+      done.host.textContent.includes(sentence),
+      "the problem is shown as its sentence",
+    );
+    assert.doesNotMatch(done.host.textContent, /L-\d{3}/, "no code shown");
+    const fix = [...done.host.querySelectorAll("button")].find(
+      (b) => b.textContent.trim() === "Take it off every route",
+    );
+    assert.ok(fix, "the problem's action is a button");
+    assert.ok(done.row(sentence).contains(fix), "under its own problem");
+    await click(fix);
+    assert.deepEqual(fixed, [1]);
+  } finally {
+    await ui.close();
+    await done.close();
+  }
+  assert.equal(done.list(), null, "leaving Edit withdraws the page's problems");
+});
+
+test("DG-411 edit (owner ruling 2026-11-22, page checks in Done): a page check joins the workspace's problems in Done's one list, and choosing it selects its scene on the board", async () => {
+  const { publishEditProblems } = await load(
+    "src/shell/edit-problems-store.ts",
+  );
+  const path = "/stories/merged.md";
+  const slide = mainLine.stops
+    .map((k) => map.columns.find((c) => c.key === k))
+    .find(
+      (c) => c && c.type === "slide" && !c.restricted && c.kind === "scene",
+    );
+  const sentence = `${slide.title ?? "This scene"} has no way back to the main route.`;
+  // The story workspace's own publisher: a front matter problem, and the saved text's copy of a
+  // story check that the page now computes from the text being edited.
+  const revealed = [];
+  const frontMatter = {
+    stage: "dialect",
+    path: "",
+    code: "L-001",
+    message: "Audience is missing from the front matter.",
+    severity: "error",
+  };
+  const savedCopy = {
+    stage: "dialect",
+    path: "",
+    code: "L-409",
+    message: "raw saved copy of the page's check",
+    severity: "warning",
+  };
+  const withdraw = publishEditProblems({
+    path,
+    issues: [frontMatter, savedCopy],
+    reveal: (issue) => revealed.push(issue.code),
+  });
+  const done = await renderDone(path);
+  const ui = await render({
+    ...reading(),
+    edit: editActions([], {
+      path,
+      checks: [
+        {
+          id: "L-409-x",
+          code: "L-409",
+          sentence,
+          sceneId: slide.key,
+          fix: null,
+        },
+      ],
+    }),
+  });
+  try {
+    const rows = [...done.host.querySelectorAll("li")].map((li) =>
+      li.textContent.trim(),
+    );
+    assert.equal(rows.length, 2, `one list, each problem once: ${rows}`);
+    assert.ok(done.row(frontMatter.message), "the workspace's problem shows");
+    assert.ok(done.row(sentence), "the page's check shows in the same list");
+    assert.ok(
+      !done.host.textContent.includes(savedCopy.message),
+      "the saved copy of the page's check is left out",
+    );
+    assert.match(
+      done.host.textContent,
+      /1 error, 1 warning/,
+      "the heading counts both sets",
+    );
+
+    const frame = frameOf(ui, mainLine.id, slide.key);
+    assert.equal(frame.getAttribute("aria-pressed"), "false");
+    await click(done.row(sentence).querySelector("button"));
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    assert.equal(
+      frameOf(ui, mainLine.id, slide.key).getAttribute("aria-pressed"),
+      "true",
+      "choosing the check selects its scene on the main route",
+    );
+    assert.equal(
+      ui.q('[data-board="inspector"]').dataset.inspecting,
+      "scene",
+      "the inspector shows the scene",
+    );
+    assert.equal(
+      document.activeElement,
+      frameOf(ui, mainLine.id, slide.key),
+      "its frame has the focus",
+    );
+    assert.deepEqual(revealed, [], "the workspace's reveal is not asked");
+
+    await click(done.row(frontMatter.message).querySelector("button"));
+    assert.deepEqual(
+      revealed,
+      ["L-001"],
+      "the workspace's problem is revealed by the workspace",
+    );
+  } finally {
+    await ui.close();
+    await done.close();
+    withdraw();
+  }
+});
+
+test("DG-411 edit (was DG-363 backup scenes under their own heading): a scene off every route is the Scenes tab's last group, Not on any route, with a route checklist", async () => {
+  const calls = [];
   // A scene taken off every route is a backup scene (RS-32 motion contract 7).
   const off = manifest.scenes.find(
     (scene) =>
@@ -312,441 +643,443 @@ test("DG-363 edit: backup scenes are listed under their own heading, never as a 
     ...reading(),
     model: openingModel(backed, pilotInfo),
     map: backupMap,
-    edit: editActions([]),
+    edit: editActions(calls),
   });
   try {
-    const list = ui.q('[data-explore="backup-list"]');
-    assert.ok(list, "the backup scenes are listed");
-    assert.ok(list.querySelector(`[data-scene="${off}"]`));
-    assert.equal(ui.q('[data-slot="page-checks"]').dataset.count, "0");
-    assert.equal(ui.q('[data-explore-edit="check"]'), null, "not a problem");
-    assert.notEqual(
-      ui.q(`[data-slot="storyline-scene"][data-scene="${off}"]`).dataset.backup,
-      undefined,
-      "the strip shows it as a backup scene",
+    assert.equal(
+      ui.q(`[data-board-frame][data-scene="${off}"]`),
+      null,
+      "no route's line draws it",
     );
+    await openTab(ui, "scenes");
+    const groups = ui.qa("[data-board-group]");
+    const last = groups.at(-1);
+    assert.equal(last.dataset.boardGroup, "Not on any route");
+    assert.ok(last.hasAttribute("data-unused"), "listed last, dimmed");
+    assert.ok(last.querySelector(`[data-board-card="${off}"]`));
+    assert.equal(
+      groups.filter((g) => g.querySelector(`[data-board-card="${off}"]`))
+        .length,
+      1,
+      "listed once",
+    );
+    // Its heading says what it is, not that something is wrong.
+    assert.match(
+      last.querySelector(".sb-meta").textContent,
+      /^\d+ scenes? · readers never reach (it|them)$/,
+    );
+    assert.doesNotMatch(last.textContent, /problem|warning|error/i);
+
+    // Selecting it lists every route, none ticked; ticking adds it to the end of that route.
+    await click(ui.q(`[data-board-card="${off}"] [data-explore="scene"]`));
+    const checks = ui.q('[data-board="route-checks"]');
+    assert.ok(checks, "the scene's route checklist");
+    const boxes = [...checks.querySelectorAll('[role="checkbox"]')];
+    assert.equal(boxes.length, backupMap.routes.length);
+    assert.ok(boxes.every((b) => b.getAttribute("aria-checked") === "false"));
+    await click(ui.q(`[data-board-check="${mainLine.id}"] [role="checkbox"]`));
+    assert.deepEqual(named(calls, "onVisibility"), [
+      ["onVisibility", off, mainLine.id, "stop"],
+    ]);
   } finally {
     await ui.close();
   }
 });
 
-// DG-363: the strip's and the grid's edit gestures, driven through the page as a person does.
-// Each asserts the one operation list the page hands its host (one apply, so one Undo).
-const fire = (el, event) => act(async () => void el.dispatchEvent(event));
-/** A drag event with the `dataTransfer` the page writes to (jsdom has no DragEvent). */
-function dragEvent(type) {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  const data = new Map();
-  Object.defineProperty(event, "dataTransfer", {
-    value: {
-      effectAllowed: "all",
-      dropEffect: "none",
-      setData: (k, v) => data.set(k, v),
-      getData: (k) => data.get(k) ?? "",
-    },
-  });
-  return event;
-}
-async function drag(from, onto) {
-  await fire(from, dragEvent("dragstart"));
-  await fire(onto, dragEvent("dragover"));
-  const over = onto.dataset.over !== undefined;
-  await fire(onto, dragEvent("drop"));
-  await fire(from, dragEvent("dragend"));
-  return over;
-}
-const clickWith = (el, mods = {}) =>
-  fire(
-    el,
-    new MouseEvent("click", { bubbles: true, cancelable: true, ...mods }),
-  );
-const key = (el, k, mods = {}) =>
-  fire(
-    el,
-    new KeyboardEvent("keydown", {
-      key: k,
-      bubbles: true,
-      cancelable: true,
-      ...mods,
-    }),
-  );
-const mainLine = map.routes.find((r) => r.main) ?? map.routes[0];
-const order = [...map.columns.map((c) => c.key), ...map.unplaced];
-const restrictedKeys = new Set(
-  map.columns.filter((c) => c.restricted).map((c) => c.key),
-);
-
-test("DG-363 edit: dragging a scene in the strip moves its stop on each shown route that has it", async () => {
+test("DG-411 edit (was DG-363 dragging in the strip): dragging a frame along its line moves its stop on that route; onto another route adds it there", async () => {
   const calls = [];
   const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
-    const li = (k) => ui.q(`[data-slot="storyline-scene"][data-scene="${k}"]`);
-    assert.equal(li("s-demo").getAttribute("draggable"), "true");
-    const over = await drag(li("s-demo"), li("s-overview"));
-    assert.ok(over, "the scene under the pointer is marked while dragging");
-    assert.equal(li("s-overview").dataset.over, undefined, "and cleared");
-    // rt-main stops at s-demo; rt-tech (the comparison route) does not, so it gets no move.
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onMoves"),
-      [["onMoves", [{ route: mainLine.id, stop: "s-demo", to: 1 }]]],
-    );
+    const demo = frameOf(ui, mainLine.id, "s-demo");
+    assert.equal(demo.getAttribute("draggable"), "true");
+    const target = cellOf(ui, mainLine.id, "s-overview");
+    const marked = await drag(demo, target);
+    assert.ok(marked, "the frame under the pointer is marked while dragging");
+    assert.equal(target.hasAttribute("data-drop"), false, "and cleared");
+    // Only the route the frame was dragged on: rt-tech does not stop at s-demo and gets nothing.
+    assert.deepEqual(named(calls, "onMoves"), [
+      [
+        "onMoves",
+        [
+          {
+            route: mainLine.id,
+            stop: "s-demo",
+            to: mainLine.stops.indexOf("s-overview"),
+          },
+        ],
+      ],
+    ]);
     // A drop on itself writes nothing.
-    await drag(li("s-demo"), li("s-demo"));
-    assert.equal(calls.filter((c) => c[0] === "onMoves").length, 1);
+    await drag(demo, cellOf(ui, mainLine.id, "s-demo"));
+    assert.equal(named(calls, "onMoves").length, 1);
+
+    // Onto another route: added there, before the frame it was dropped on.
+    await drag(
+      frameOf(ui, mainLine.id, "s-demo"),
+      cellOf(ui, "rt-tech", "s-arch"),
+    );
+    assert.deepEqual(named(calls, "onVisibility"), [
+      ["onVisibility", "s-demo", "rt-tech", "stop", 1],
+    ]);
+    // A route that already stops at the scene takes no second stop.
+    await drag(
+      frameOf(ui, mainLine.id, "s-overview"),
+      cellOf(ui, "rt-tech", "s-arch"),
+    );
+    assert.equal(named(calls, "onVisibility").length, 1);
+    assert.equal(named(calls, "onMoves").length, 1);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: the grid selects a range with Shift, adds one with Cmd or Ctrl, and runs bulk actions as one list", async () => {
+// The design lists "selecting several scenes" as not designed (README, "Not designed here"), so
+// the DG-363 grid's Shift and Cmd selection and its bulk actions are not on the board. This test
+// proves their absence: a modified click selects one scene, as a plain click does.
+test("DG-411 edit (was DG-363 grid range and bulk actions): selecting several scenes is not designed, so Shift and Cmd select one scene and no bulk action shows", async () => {
   const calls = [];
   const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
+    assert.equal(ui.q('[data-explore-edit="grid"]'), null, "no Arrange grid");
     assert.equal(ui.q('[data-slot="storyline-grid"]'), null);
-    const toggle = ui.q('[data-explore-edit="grid"]');
-    await click(toggle);
-    assert.equal(toggle.getAttribute("aria-pressed"), "true");
-    assert.ok(ui.q('[data-slot="storyline-grid"]'), "Arrange opens the grid");
-    const cell = (k) =>
-      ui.q(`[data-explore-edit="grid-scene"][data-scene="${k}"]`);
     const pressed = () =>
       ui
-        .qa('[data-explore-edit="grid-scene"][aria-pressed="true"]')
-        .map((el) => el.dataset.scene);
-    const count = () => ui.q('[data-explore-edit="grid-count"]').textContent;
+        .qa('[aria-pressed="true"]')
+        .map((el) => `${el.dataset.route ?? ""}:${el.dataset.scene}`);
+    const [a, b, c] = mainLine.stops;
+    await clickWith(frameOf(ui, mainLine.id, a));
+    assert.deepEqual(pressed(), [`${mainLine.id}:${a}`]);
+    await clickWith(frameOf(ui, mainLine.id, b), { shiftKey: true });
+    assert.deepEqual(pressed(), [`${mainLine.id}:${b}`], "Shift selects one");
+    await clickWith(frameOf(ui, mainLine.id, c), { metaKey: true });
+    assert.deepEqual(pressed(), [`${mainLine.id}:${c}`], "Cmd selects one");
+    await clickWith(frameOf(ui, "rt-tech", "s-arch"), { ctrlKey: true });
+    assert.deepEqual(pressed(), ["rt-tech:s-arch"], "Ctrl selects one");
+    assert.equal(ui.q('[data-board="inspector"]').dataset.inspecting, "scene");
+    assert.equal(ui.q('[data-explore-edit^="bulk-"]'), null, "no bulk action");
+    assert.equal(ui.q('[data-explore-edit="grid-count"]'), null);
 
-    // Plain click picks one (and the panel shows it); Shift extends to a range in strip order.
-    await clickWith(cell(order[0]));
-    assert.deepEqual(pressed(), [order[0]]);
-    assert.equal(ui.q('[data-slot="scene-inspector"]').dataset.scene, order[0]);
-    await clickWith(cell(order[3]), { shiftKey: true });
-    const range = order.slice(0, 4);
-    assert.deepEqual(new Set(pressed()), new Set(range));
-    assert.equal(count(), "4 scenes selected");
-
-    const offs = range.filter(
-      (k) => mainLine.stops.includes(k) && !restrictedKeys.has(k),
-    );
-    assert.ok(offs.length > 1, "the range holds stops of the main route");
-    await click(ui.q('[data-explore-edit="bulk-off"]'));
-    assert.deepEqual(calls.filter((c) => c[0] === "onOperations").at(-1), [
-      "onOperations",
-      offs.map((id) => ({
-        op: "setSceneVisibility",
-        id,
-        route: mainLine.id,
-        state: "off",
-      })),
-      "Change 4 scenes",
-    ]);
-
-    // Ctrl takes one out of the selection, Cmd puts another in.
-    await clickWith(cell(order[1]), { ctrlKey: true });
-    const extra = order.find(
-      (k) => !range.includes(k) && !restrictedKeys.has(k),
-    );
-    await clickWith(cell(extra), { metaKey: true });
-    const chosen = [order[0], order[2], order[3], extra];
-    assert.deepEqual(new Set(pressed()), new Set(chosen));
-    await click(ui.q('[data-explore-edit="bulk-delete"]'));
-    const deleted = calls.filter((c) => c[0] === "onOperations").at(-1);
-    const scenes = new Set(
-      [...map.columns, ...map.unplaced.map((k) => ({ key: k, kind: "scene" }))]
-        .filter((c) => c.kind === "scene" && !restrictedKeys.has(c.key))
-        .map((c) => c.key),
-    );
-    assert.deepEqual(
-      deleted[1],
-      order
-        .filter((k) => chosen.includes(k) && scenes.has(k))
-        .map((id) => ({ op: "removeScene", id })),
-    );
-    assert.equal(deleted[2], "Change 4 scenes");
-    assert.deepEqual(pressed(), [], "Delete clears the selection");
-
-    // Dragging in the grid moves the stop the same way as in the strip.
-    const gridLi = (k) =>
-      ui.q(`[data-slot="storyline-grid-scene"][data-scene="${k}"]`);
-    await drag(gridLi("s-demo"), gridLi("s-overview"));
-    assert.deepEqual(calls.filter((c) => c[0] === "onMoves").at(-1), [
-      "onMoves",
-      [{ route: mainLine.id, stop: "s-demo", to: 1 }],
-    ]);
-
-    await click(
-      ui.q('[data-slot="storyline-grid"] [data-explore-edit="arrange"]'),
-    );
-    assert.equal(calls.filter((c) => c[0] === "onArrange").length, 1);
-    await click(toggle);
-    assert.equal(
-      ui.q('[data-slot="storyline-grid"]'),
-      null,
-      "back to the strip",
-    );
+    await openTab(ui, "scenes");
+    const card = (k) => ui.q(`[data-board-card="${k}"] [data-explore="scene"]`);
+    await clickWith(card("s-open"));
+    await clickWith(card("s-arch"), { shiftKey: true });
+    assert.deepEqual(pressed(), [":s-arch"], "the Scenes tab selects one too");
+    assert.equal(named(calls, "onOperations").length, 0);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: the scene menu duplicates (and duplicates with animation), moves and covers the picked scene", async () => {
+test("DG-411 edit (was DG-363 the scene menu): the selected frame's pencil opens its editor; its More duplicates with animation, moves later and covers, and leaves plain Duplicate to the inspector", async () => {
   const calls = [];
-  const slide = map.columns.find(
-    (c) => c.type === "slide" && !c.restricted && c.kind === "scene",
-  );
+  const slide = mainLine.stops
+    .map((k) => map.columns.find((c) => c.key === k))
+    .find(
+      (c) => c && c.type === "slide" && !c.restricted && c.kind === "scene",
+    );
   const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
-    await click(
-      ui.q(
-        `[data-slot="storyline-scene"][data-scene="${slide.key}"] [data-explore="scene"]`,
-      ),
-    );
+    await click(frameOf(ui, mainLine.id, slide.key));
+    const cell = cellOf(ui, mainLine.id, slide.key);
+    // target-06: the selected frame carries a pencil and a More icon.
+    await click(cell.querySelector('[data-board-action="frame-edit"]'));
+    assert.deepEqual(named(calls, "onEditScene"), [["onEditScene", slide.key]]);
+    const trigger = () =>
+      cell.querySelector(
+        '[data-board-action="frame-more"], [data-explore-edit="scene-menu"]',
+      );
+    assert.ok(trigger(), "the selected frame's More (target-06)");
     const item = async (name) => {
-      const trigger = ui.q(
-        '[data-slot="scene-inspector"] [data-explore-edit="scene-menu"]',
-      );
       // ArrowDown opens the menu (Enter toggles it, which races the last item's close).
-      await key(trigger, "ArrowDown");
+      await key(trigger(), "ArrowDown");
       const found = document.querySelector(
-        `[role="menuitem"][data-explore-edit="${name}"]`,
+        `[role="menuitem"][data-explore-edit="${name}"], [role="menuitem"][data-board-menu="${name}"]`,
       );
-      assert.ok(found, `the scene menu offers ${name}`);
+      assert.ok(found, `the frame's More offers ${name}`);
       await click(found);
       // Let the closed menu hand focus back to its trigger before the next one opens.
       await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-      assert.equal(trigger.getAttribute("aria-expanded"), "false");
+      assert.equal(trigger().getAttribute("aria-expanded"), "false");
     };
-    await item("duplicate");
-    await item("duplicate-animate");
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onDuplicate"),
-      [
-        ["onDuplicate", slide.key, false],
-        ["onDuplicate", slide.key, true],
-      ],
+    // One entry per action (ui-controls): plain Duplicate is the inspector header's icon only.
+    await key(trigger(), "ArrowDown");
+    assert.ok(
+      document.querySelector(
+        '[role="menuitem"][data-board-menu="duplicate-animate"]',
+      ),
+      "the More menu is open",
     );
-    await item("later");
-    assert.deepEqual(calls.filter((c) => c[0] === "onMove").at(-1), [
-      "onMove",
-      slide.key,
+    assert.equal(
+      document.querySelector('[role="menuitem"][data-board-menu="duplicate"]'),
+      null,
+      "plain Duplicate is not in the frame's More",
+    );
+    await key(document.activeElement, "Escape");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    assert.equal(
+      ui.qa('[data-board-action="duplicate"]').length,
       1,
+      "Duplicate has one entry: the inspector header's icon",
+    );
+    await item("duplicate-animate");
+    assert.deepEqual(named(calls, "onDuplicate"), [
+      ["onDuplicate", slide.key, true],
     ]);
+    await item("later");
+    // Later moves the scene one place on its route: one onMove (the page's own move by one).
+    const moved = calls.filter((c) => c[0] === "onMove" || c[0] === "onMoves");
+    assert.deepEqual(moved, [["onMove", slide.key, 1]]);
     await item("cover");
-    assert.deepEqual(calls.filter((c) => c[0] === "onCover").at(-1), [
-      "onCover",
-      slide.key,
-    ]);
-    await item("hide-everywhere");
-    assert.deepEqual(calls.filter((c) => c[0] === "onVisibility").at(-1), [
-      "onVisibility",
-      slide.key,
-      "*",
-      "off",
-    ]);
+    assert.deepEqual(named(calls, "onCover").at(-1), ["onCover", slide.key]);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: arrows move between thumbnails, Alt with an arrow moves the scene, + adds one after it", async () => {
+test("DG-411 edit (was DG-363 arrows, Alt with an arrow, +): arrows move between frames, Alt with an arrow moves the scene on its line, + inserts after it, the dashed tile adds at the end", async () => {
   const calls = [];
   const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
-    const thumb = (i) =>
-      ui.q(`[data-explore="scene"][data-strip-index="${i}"]`);
-    thumb(1).focus();
-    await key(thumb(1), "ArrowRight");
-    assert.equal(
-      document.activeElement,
-      thumb(2),
-      "ArrowRight focuses the next",
-    );
-    await key(thumb(2), "ArrowLeft");
-    assert.equal(document.activeElement, thumb(1));
-    const k = thumb(1).dataset.scene;
-    await key(thumb(1), "ArrowRight", { altKey: true });
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onMove"),
-      [["onMove", k, 1]],
-    );
-    assert.equal(document.activeElement, thumb(1), "Alt moves, not focus");
+    const frames = () =>
+      ui.qa(`[data-board-route="${mainLine.id}"] [data-board-frame]`);
+    const f = (i) => frames()[i];
+    f(1).focus();
+    await key(f(1), "ArrowRight");
+    assert.equal(document.activeElement, f(2), "ArrowRight focuses the next");
+    await key(f(2), "ArrowLeft");
+    assert.equal(document.activeElement, f(1));
+    await key(f(1), "End");
+    assert.equal(document.activeElement, frames().at(-1), "End: the last");
+    await key(frames().at(-1), "Home");
+    assert.equal(document.activeElement, f(0), "Home: the first");
 
-    await click(thumb(1));
-    const plus = ui.q('[data-explore-edit="insert-after"]');
-    assert.equal(
-      plus.closest("[data-scene]").dataset.scene,
-      k,
-      "+ sits on the picked scene",
+    const k = f(1).dataset.scene;
+    f(1).focus();
+    await key(f(1), "ArrowRight", { altKey: true });
+    assert.deepEqual(named(calls, "onMoves"), [
+      ["onMoves", [{ route: mainLine.id, stop: k, to: 2 }]],
+    ]);
+    assert.equal(document.activeElement, f(1), "Alt moves, not focus");
+    // At the start of the line there is no earlier place: nothing is written.
+    f(0).focus();
+    await key(f(0), "ArrowLeft", { altKey: true });
+    assert.equal(named(calls, "onMoves").length, 1);
+
+    const plus = ui.q(
+      `[data-board-route="${mainLine.id}"] [data-board-action="insert"][data-after="${k}"]`,
     );
+    assert.ok(plus, "+ on the line after the scene");
+    assert.equal(plus.closest("[data-board-cell]").dataset.boardCell, k);
     await click(plus);
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onInsert"),
-      [["onInsert", 2, mainLine.id]],
+    const column = map.columns.find((c) => c.key === k).index;
+    assert.deepEqual(named(calls, "onInsert"), [
+      ["onInsert", column + 1, mainLine.id],
+    ]);
+    const lastColumn = map.columns.find(
+      (c) => c.key === mainLine.stops.at(-1),
+    ).index;
+    await click(
+      ui.q(
+        `[data-board-route="${mainLine.id}"] [data-board-action="add-scene"]`,
+      ),
     );
-    await click(ui.q('[data-explore-edit="add-scene"]'));
-    assert.equal(calls.filter((c) => c[0] === "onAddScene").length, 1);
+    assert.deepEqual(named(calls, "onInsert").at(-1), [
+      "onInsert",
+      lastColumn + 1,
+      mainLine.id,
+    ]);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: a dot adds a stop at its place or takes one off; a route's only stop stays", async () => {
+test("DG-411 edit (was DG-363 a dot adds a stop at its place): a drop adds a stop at its place, the checklist adds at the end; a route's only stop shows Off disabled", async () => {
   const calls = [];
-  const lone = {
-    ...manifest,
-    routes: manifest.routes.map((r) =>
-      r.id === "rt-tech" ? { ...r, stops: ["s-arch"] } : r,
-    ),
-  };
   const loneMap = routeMapModel(lone, pilotInfo);
   const ui = await render({
     ...reading(),
     model: openingModel(lone, pilotInfo),
     map: loneMap,
-    selectedRoute: "rt-tech",
     edit: editActions(calls),
   });
   try {
-    const dot = (k) =>
-      ui.q(
-        `[data-explore-edit="dot"][data-route="rt-tech"][data-scene="${k}"]`,
-      );
+    // A drop before s-arch adds at 0; on the dashed tile, after it (1).
+    await drag(
+      frameOf(ui, mainLine.id, "s-demo"),
+      cellOf(ui, "rt-tech", "s-arch"),
+    );
+    await drag(
+      frameOf(ui, mainLine.id, "s-video"),
+      ui
+        .q('[data-board-route="rt-tech"] [data-board-action="add-scene"]')
+        .closest("li"),
+    );
+    assert.deepEqual(named(calls, "onVisibility"), [
+      ["onVisibility", "s-demo", "rt-tech", "stop", 0],
+      ["onVisibility", "s-video", "rt-tech", "stop", 1],
+    ]);
+
+    await click(frameOf(ui, "rt-tech", "s-arch"));
+    const off = ui.q('[data-board-state="off"]');
+    assert.equal(off.disabled, true, "the only stop cannot be turned off");
+    assert.match(
+      off.getAttribute("title"),
+      /only scene on Technical deep dive/,
+    );
+    await click(off);
     assert.equal(
-      ui.q('[data-explore-edit="dot"]:not([data-route="rt-tech"])'),
-      null,
-      "only the chosen route's dots edit",
+      named(calls, "onVisibility").length,
+      2,
+      "the only stop's Off changes nothing",
     );
-    const only = dot("s-arch");
-    assert.equal(only.dataset.state, "stop");
-    assert.notEqual(only.dataset.only, undefined);
-    assert.equal(only.getAttribute("aria-disabled"), "true");
-    assert.match(only.getAttribute("aria-label"), /only stop/);
-    await click(only);
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onVisibility"),
-      [],
-      "the only stop's dot changes nothing",
-    );
-    // An off dot after s-arch becomes a stop after it (index 1 on the route).
-    // An off dot becomes a stop after the route's stops left of it: before s-arch at 0, the
-    // backup scene after it at 1.
-    assert.deepEqual(
-      loneMap.columns.map((c) => c.key).at(-1),
-      "s-arch",
-      "s-arch is drawn last of the route columns",
-    );
-    await click(dot("s-demo"));
-    await click(dot("s-appendix"));
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onVisibility"),
-      [
-        ["onVisibility", "s-demo", "rt-tech", "stop", 0],
-        ["onVisibility", "s-appendix", "rt-tech", "stop", 1],
-      ],
-    );
+
+    // Was the off dot of a backup scene: the Scenes tab's checklist adds it to the route.
+    await openTab(ui, "scenes");
+    await click(ui.q('[data-board-card="s-appendix"] [data-explore="scene"]'));
+    await click(ui.q('[data-board-check="rt-tech"] [role="checkbox"]'));
+    assert.deepEqual(named(calls, "onVisibility").at(-1), [
+      "onVisibility",
+      "s-appendix",
+      "rt-tech",
+      "stop",
+    ]);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: a route's only stop cannot be hidden everywhere or turned off on that route", async () => {
+test("DG-411 edit (was DG-363 only stop cannot be hidden everywhere or turned off): Off, the route's checkbox and Delete are all refused for a route's only stop", async () => {
   const calls = [];
-  const lone = {
-    ...manifest,
-    routes: manifest.routes.map((r) =>
-      r.id === "rt-tech" ? { ...r, stops: ["s-arch"] } : r,
-    ),
-  };
   const ui = await render({
     ...reading(),
     model: openingModel(lone, pilotInfo),
     map: routeMapModel(lone, pilotInfo),
-    selectedRoute: "rt-tech",
     edit: editActions(calls, {
       onlyStopOf: (k) => (k === "s-arch" ? "Technical deep dive" : null),
     }),
   });
   try {
-    await click(
-      ui.q(
-        '[data-slot="storyline-scene"][data-scene="s-arch"] [data-explore="scene"]',
-      ),
-    );
-    const off = ui.q('[data-explore-edit="eye-off"]');
+    await click(frameOf(ui, "rt-tech", "s-arch"));
+    const off = ui.q('[data-board-state="off"]');
     assert.ok(
       off.disabled,
       "Off is disabled on the route it is the only stop of",
     );
-    assert.match(off.getAttribute("title"), /only stop of Technical deep dive/);
+    assert.match(
+      off.getAttribute("title"),
+      /only scene on Technical deep dive/,
+    );
     await click(off);
 
-    const trigger = ui.q(
-      '[data-slot="scene-inspector"] [data-explore-edit="scene-menu"]',
-    );
-    await key(trigger, "ArrowDown");
-    const hide = document.querySelector(
-      '[role="menuitem"][data-explore-edit="hide-everywhere"]',
-    );
-    assert.ok(hide, "the scene menu still lists Hide everywhere");
-    assert.equal(hide.getAttribute("aria-disabled"), "true");
-    assert.match(
-      hide.getAttribute("title"),
-      /only stop of Technical deep dive/,
-    );
-    await click(hide);
+    // Was Hide everywhere: on the Scenes tab, each route's checkbox takes it off that route.
+    await openTab(ui, "scenes");
+    await click(ui.q('[data-board-card="s-arch"] [data-explore="scene"]'));
+    const box = ui.q('[data-board-check="rt-tech"] [role="checkbox"]');
+    assert.equal(box.getAttribute("aria-checked"), "true");
+    assert.equal(box.disabled, true, "the only stop's route stays ticked");
+    await click(box);
     assert.deepEqual(
-      calls.filter((c) => c[0] === "onVisibility"),
+      named(calls, "onVisibility"),
       [],
       "neither writes an operation the server refuses with last-stop",
     );
+
+    // Delete takes the scene off every route, so the only stop of a route cannot be deleted.
+    await openTab(ui, "routes");
+    await click(frameOf(ui, "rt-tech", "s-arch"));
+    const del = ui.q('[data-board-action="delete"]');
+    assert.equal(
+      del.disabled,
+      true,
+      "Delete is refused for a route's only stop",
+    );
+    await click(del);
+    assert.deepEqual(named(calls, "onDeleteScene"), []);
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363: the strip is one tab stop, the picked thumbnail (the first before any pick)", async () => {
+test("DG-411 (was DG-363 the strip is one tab stop): each route's line is one tab stop, the focused frame (the first before any)", async () => {
   const ui = await render({ ...reading(), edit: editActions([]) });
   try {
-    const thumbs = () => ui.qa('[data-explore="strip"] [data-explore="scene"]');
-    const stops = () => thumbs().filter((t) => t.tabIndex === 0);
-    assert.ok(thumbs().length > 2, "the pilot draws several thumbnails");
-    assert.deepEqual(
-      stops().map((t) => t.dataset.stripIndex),
-      ["0"],
-      "before a pick, the first thumbnail is the strip's tab stop",
-    );
-    assert.ok(thumbs().every((t) => t.tabIndex === 0 || t.tabIndex === -1));
-    const third = thumbs()[2];
+    const line = (route) =>
+      ui.qa(`[data-board-route="${route}"] [data-board-frame]`);
+    const stops = (route) => line(route).filter((t) => t.tabIndex === 0);
+    for (const route of map.routes) {
+      assert.ok(line(route.id).length > 2, `${route.id} draws several frames`);
+      assert.deepEqual(
+        stops(route.id),
+        [line(route.id)[0]],
+        `before any focus, ${route.id}'s first frame is its tab stop`,
+      );
+      assert.ok(
+        line(route.id).every((t) => t.tabIndex === 0 || t.tabIndex === -1),
+      );
+    }
+    const third = line(mainLine.id)[2];
+    third.focus();
     await click(third);
+    assert.equal(third.getAttribute("aria-pressed"), "true");
     assert.deepEqual(
-      stops().map((t) => t.dataset.scene),
-      [third.dataset.scene],
-      "the picked thumbnail is the only tab stop",
+      stops(mainLine.id),
+      [third],
+      "the focused frame is its line's only tab stop",
     );
+    const other = map.routes.find((r) => r.id !== mainLine.id).id;
+    assert.deepEqual(stops(other), [line(other)[0]], "other lines keep theirs");
   } finally {
     await ui.close();
   }
 });
 
-test("DG-363 edit: a backup scene is not draggable, in the strip or the grid (no route has a stop to move)", async () => {
+test("DG-411 edit (was DG-363 a backup scene is not draggable): a scene on no route has no frame, its Scenes card is not draggable, and dragging it writes nothing", async () => {
   const calls = [];
   const ui = await render({ ...reading(), edit: editActions(calls) });
   try {
-    const backup = ui.q('[data-slot="storyline-scene"][data-backup]');
-    assert.ok(backup, "the pilot has a backup scene");
-    const li = (k) => ui.q(`[data-slot="storyline-scene"][data-scene="${k}"]`);
-    assert.equal(li("s-demo").getAttribute("draggable"), "true");
-    assert.equal(backup.getAttribute("draggable"), "false");
-    await drag(backup, li("s-overview"));
-    assert.deepEqual(
-      calls.filter((c) => c[0] === "onMoves"),
-      [],
+    const backup = map.unplaced[0];
+    assert.ok(backup, "the pilot has a scene on no route");
+    assert.equal(ui.q(`[data-board-frame][data-scene="${backup}"]`), null);
+    const frames = ui.qa("[data-board-frame]");
+    assert.ok(frames.length > 0);
+    assert.ok(
+      frames.every((f) => f.getAttribute("draggable") === "true"),
+      "every frame on a line drags",
     );
 
-    await click(ui.q('[data-explore-edit="grid"]'));
-    const cell = (k) =>
-      ui.q(`[data-slot="storyline-grid-scene"][data-scene="${k}"]`);
-    assert.equal(cell("s-demo").getAttribute("draggable"), "true");
-    assert.equal(cell(backup.dataset.scene).getAttribute("draggable"), "false");
+    await openTab(ui, "scenes");
+    const card = ui.q(`[data-board-card="${backup}"] [data-explore="scene"]`);
+    assert.ok(card, "the backup scene is on the Scenes tab");
+    assert.notEqual(card.getAttribute("draggable"), "true");
+    assert.notEqual(card.closest("li").getAttribute("draggable"), "true");
+    await fire(card, dragEvent("dragstart"));
+    await openTab(ui, "routes");
+    const onto = cellOf(ui, mainLine.id, mainLine.stops[1]);
+    await fire(onto, dragEvent("dragover"));
+    assert.equal(onto.hasAttribute("data-drop"), false, "no drop is offered");
+    await fire(onto, dragEvent("drop"));
+    assert.deepEqual(named(calls, "onMoves"), []);
+    assert.deepEqual(named(calls, "onVisibility"), []);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("DG-411 edit (target-08): a route's audience reads For ... in edit as in reading, and edits as the bare audience", async () => {
+  const calls = [];
+  const ui = await render({ ...reading(), edit: editActions(calls) });
+  try {
+    const line = map.routes.find((r) => r.audience?.trim());
+    assert.ok(line, "the pilot has a route with an audience");
+    const lowered = `${line.audience.charAt(0).toLowerCase()}${line.audience.slice(1)}`;
+    const button = ui.q(`[data-board-edit="route-audience:${line.id}"]`);
+    assert.equal(button.textContent, `For ${lowered}`);
+    await click(button);
+    assert.equal(
+      ui.q(`[data-board-field="route-audience:${line.id}"]`).value,
+      line.audience,
+      "the field holds the audience itself, not the For line",
+    );
   } finally {
     await ui.close();
   }

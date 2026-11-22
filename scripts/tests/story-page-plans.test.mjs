@@ -214,6 +214,26 @@ test('"+" between columns inserts after the route\'s last earlier stop', () => {
   });
 });
 
+test('"+" after a frame inserts right after that frame, also when the route draws a later stop earlier', () => {
+  // rt-tech ends on s-value, which the main route draws in an early column: the columns left of
+  // the "+" after s-arch hold s-value too, yet the new scene goes after s-arch (README v2,
+  // editing 3: "+" on the line inserts after a scene), not after the route's last stop.
+  const model = readStudio(
+    TWO.replace(
+      "stops: [s-open, s-arch, s-engine, s-demo, s-next]",
+      "stops: [s-open, s-arch, s-engine, s-demo, s-next, s-value]",
+    ),
+  );
+  assert.deepEqual(
+    plans.gapInsertPoint(
+      model,
+      "rt-tech",
+      new Set(["s-open", "s-overview", "s-value", "s-arch"]),
+    ),
+    { after: "s-arch", route: "rt-tech" },
+  );
+});
+
 test("topLevelOf climbs owned sections; canStop takes the story's own places", () => {
   const model = readStudio(TWO);
   assert.equal(plans.topLevelOf(model, "s-value"), "s-value");

@@ -2,8 +2,9 @@
  * DG-364 milestone 1 in a real browser, over the player harness
  * (tests/story-player/player-harness/: the reader with the hosted story page's entry points):
  *
- * - one Play entry with a caret menu: Play reads the route; the caret offers "Play with presenter
- *   view" and "Rehearse" for the same route;
+ * - one Play entry (owner ruling 2026-11-22): Play reads the route; no caret, and no Present,
+ *   Rehearse or PDF on a route row (Rehearse is the document bar's More item, PDF its Export,
+ *   presenter view the reader's own control after Play);
  * - the reader's chrome is one bar above the scene (back to the storyline, title, position, Draft,
  *   Presenter view S, Edit E, More) and one below (Back, the progress rail, Next): no third bar;
  * - Draft is a badge, shown only on a draft; the next button names the next scene;
@@ -159,30 +160,43 @@ async function test(name, run) {
   }
 }
 
-await test("one Play entry with a caret menu: presenter view and rehearse for the same route", async () => {
+await test("one Play entry (owner ruling 2026-11-22): Play reads the route; presenter view and rehearse live off the route row", async () => {
   const { page, context, errors } = await open();
-  assert.equal((await play(page).innerText()).trim(), "Play");
+  // Play is one icon control that names itself and the route it reads.
+  assert.match(await play(page).getAttribute("aria-label"), /^Play/);
   const route = await play(page).getAttribute("data-route");
   assert.ok(route, "Play names the route it reads");
-  const caret = page.locator("[data-story-action='play-menu']");
-  assert.equal(await caret.count(), 1, "one caret beside Play");
-  assert.match(await caret.getAttribute("aria-label"), /presenter view/i);
-  // Play and its caret are one entry: one group, nothing else in it.
+  // No caret and no Present/Rehearse/PDF entry on the route rows, even inside the route's more menu.
   assert.equal(
-    await page.locator("[data-slot='play-entry'] button").count(),
-    2,
+    await page.locator("[data-story-action='play-menu']").count(),
+    0,
   );
-  await caret.click();
-  const present = page.locator("[data-story-menu='present']");
-  const rehearse = page.locator("[data-story-menu='rehearse']");
-  await present.waitFor();
-  assert.equal((await present.innerText()).trim(), "Play with presenter view");
-  assert.equal((await rehearse.innerText()).trim(), "Rehearse");
-  await present.click();
-  assert.deepEqual(await calls(page), [`play:present:${route}`]);
-  await caret.click();
-  await rehearse.click();
-  assert.deepEqual((await calls(page)).at(-1), `play:rehearse:${route}`);
+  assert.equal(await page.locator("[data-slot='play-entry']").count(), 0);
+  const more = page.locator(
+    `[data-board-route='${route}'] [data-board-action='more']`,
+  );
+  assert.equal(await more.count(), 1, "the route keeps its more icon");
+  // In reading the route's more is off (the board enables it in Edit only), so it opens no
+  // menu that could carry a Present, Rehearse or PDF entry.
+  assert.equal(
+    await more.isDisabled(),
+    true,
+    "in reading the route's more is off",
+  );
+  for (const gone of [
+    "[data-story-menu='present']",
+    "[data-story-menu='rehearse']",
+    "[data-explore='download-pdf']",
+  ])
+    assert.equal(await page.locator(gone).count(), 0, gone);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(await calls(page), []);
+  // Presenter view is the reader's own control once Play has started the route.
+  await startReading(page);
+  assert.equal(
+    await page.getByRole("button", { name: /presenter view/i }).count(),
+    1,
+  );
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -248,17 +262,15 @@ await test("S asks for the presenter view from the scene read; E edits the scene
   await context.close();
 });
 
-await test("screenshots: Play menu and the reader's bars, light and dark, 1280 and 390", async () => {
+await test("screenshots: the Play entry and the reader's bars, light and dark, 1280 and 390", async () => {
   for (const theme of ["light", "dark"])
     for (const [width, height] of [
       [1280, 800],
       [390, 844],
     ]) {
       const { page, context, errors } = await open({ width, height, theme });
-      await page.locator("[data-story-action='play-menu']").click();
-      await page.locator("[data-story-menu='present']").waitFor();
-      await page.screenshot({ path: `${out}play-menu-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
+      await play(page).waitFor();
+      await page.screenshot({ path: `${out}play-entry-${theme}-${width}.png` });
       await startReading(page);
       assert.equal(
         await overflow(page),

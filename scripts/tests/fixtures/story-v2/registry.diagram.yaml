@@ -1,0 +1,11 @@
+diagram: "1"
+title: "Schema registry"
+nodes:
+  - { id: producers, title: Producers }
+  - { id: registry, title: Schema registry, type: datastore }
+  - { id: consumers, title: Consumers }
+  - { id: compatibility, title: Compatibility check }
+edges:
+  - { from: producers, to: registry }
+  - { from: registry, to: consumers }
+  - { from: registry, to: compatibility }

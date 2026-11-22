@@ -56,7 +56,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Badge, Button, StatePanel, toast } from "@elabs-ai/components-ui";
+import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
 import type { SceneSources, PresenterStructure } from "./scene-sources";
 import { PresenterStoryMap } from "../present/presenter-story-map";
 import { StoryMarkdown } from "../../story/story-markdown";
@@ -68,7 +68,7 @@ import { liveStoryPdfDeps } from "../export/story-pdf-dialog";
 import { hostedScenePicture, openingScenePicture } from "./scene-picture";
 import type { FigureLens } from "../../managed/figures/figure-renderer";
 import { presenterScenePicture } from "../../managed/studio-scene-render";
-import { EXPLORE_LABELS } from "../explore/explore-model";
+import { EXPLORE_LABELS, ownSceneGroups } from "../explore/explore-model";
 import { type ExploreSession } from "../explore/explore-session";
 import { createStoryReaderSession } from "../../shell/story-reader-session";
 import type { ReadableScene, StoryManifest } from "../manifest";
@@ -94,11 +94,16 @@ import {
   refreshStory,
   switchToReader,
 } from "./story-launch";
+import {
+  holdEditReturn,
+  takeEditPlay,
+  type EditPlace,
+} from "./story-edit-play";
 import { editSceneFromPlayer, sceneAtOf } from "./story-scene-edit";
 import type { PlayMode } from "../explore/explore";
 import { isStoryVersionChanged } from "./story-version";
 import { markPresented } from "../../interaction/presentation-mode";
-import type { ExploreStoryInfo } from "../explore/explore-model";
+import type { ExploreStoryInfo, StoryByline } from "../explore/explore-model";
 import type { AdaptersFor } from "./story-session";
 
 /** The hash part that makes a Present tab the audience window. */
@@ -203,6 +208,8 @@ export interface StorySurfaceProps {
   onAdapterError?(key: string): void;
   /** "Open in studio" address when the person may edit the story (read once by the route). */
   readonly studioHref?: string | null;
+  /** DG-411: owner, last saved and document name for the story page's title block. */
+  readonly byline?: StoryByline;
   /** Present without an audience window (`&rehearse`); Present surfaces only. */
   readonly rehearse?: boolean;
 }
@@ -364,11 +371,25 @@ function HostedPresent(props: StorySurfaceProps) {
   );
 }
 
+/** DG-411: only the byline facts the host knows; an absent one is left out, never invented. */
+function bylineInfo(byline: StoryByline | undefined): ExploreStoryInfo {
+  return {
+    ...(byline?.owner ? { owner: byline.owner } : {}),
+    ...(byline?.updated ? { updated: byline.updated } : {}),
+    ...(byline?.documentName ? { documentName: byline.documentName } : {}),
+  };
+}
+
 function HostedExplore(props: StorySurfaceProps) {
   const [session, setSession] = useState<ExploreSession | null>(null);
   const [opened] = useState(props);
   const returning = useRef<ReturnType<typeof restoreStoryReturn>>(undefined);
-  const [info, setInfo] = useState<ExploreStoryInfo>({});
+  /** The route Edit's Play asked for; leaving its scene returns to Edit (`story-edit-play.ts`). */
+  const fromEdit = useRef<EditPlace | null | undefined>(undefined);
+  const playedForEdit = useRef(false);
+  const [info, setInfo] = useState<ExploreStoryInfo>(() =>
+    bylineInfo(props.byline),
+  );
   // The lens each diagram scene asks for, so its opening card draws as the scene does.
   const [lenses, setLenses] = useState<Readonly<Record<string, FigureLens>>>(
     {},
@@ -389,15 +410,29 @@ function HostedExplore(props: StorySurfaceProps) {
           ),
         );
         setInfo({
+          ...bylineInfo(opened.byline),
           ...(structure.description ? { promise: structure.description } : {}),
           ...(structure.cover ? { cover: structure.cover } : {}),
           routes: Object.fromEntries(
             structure.story.routes.flatMap((route) =>
-              route.id && route.audience
-                ? [[route.id, { audience: route.audience }]]
+              route.id && (route.audience || route.optional.length)
+                ? [
+                    [
+                      route.id,
+                      {
+                        ...(route.audience ? { audience: route.audience } : {}),
+                        ...(route.optional.length
+                          ? { optional: route.optional }
+                          : {}),
+                      },
+                    ],
+                  ]
                 : [],
             ),
           ),
+          // DG-411: the story's own sections, which the manifest flattens, group the Scenes tab,
+          // each with its id as in Edit (two sections may share a title).
+          groups: ownSceneGroups(structure.story.sections),
         });
       })
       .catch(() => undefined);
@@ -418,6 +453,10 @@ function HostedExplore(props: StorySurfaceProps) {
     returning.current ??= restoreStoryReturn(opened.storyId);
     if (returning.current?.routeId)
       created.selectRoute(returning.current.routeId);
+    // Owner ruling 2026-11-22 ("Reader, back to edit"): Edit's Play plays its route here, as
+    // reading's Play does. Held in a ref: React StrictMode replays this effect on a new session.
+    fromEdit.current ??= takeEditPlay(opened.storyId);
+    if (fromEdit.current) void created.start(fromEdit.current.routeId);
     setSession(created);
     return () => created.dispose();
   }, [opened]);
@@ -525,6 +564,21 @@ function HostedExplore(props: StorySurfaceProps) {
     session ? session.subscribe : NO_SUBSCRIBE,
     () => session?.snapshot().view ?? null,
   );
+  // Owner ruling 2026-11-22 ("Reader, back to edit"): once the route Edit asked for has played,
+  // leaving its scene (close, Back, Escape, the ending) opens Edit again where the author was.
+  useEffect(() => {
+    const place = fromEdit.current;
+    if (!place || !session) return;
+    if (view === "scene") {
+      playedForEdit.current = true;
+      return;
+    }
+    if (!playedForEdit.current || !studioHref) return;
+    fromEdit.current = null;
+    playedForEdit.current = false;
+    holdEditReturn(opened.storyId, place);
+    window.location.hash = studioHref;
+  }, [view, session, studioHref, opened]);
   const version = opened.view ?? "publication-live";
   const play = usePlayLauncher({
     storyId: opened.storyId,
@@ -566,20 +620,12 @@ function HostedExplore(props: StorySurfaceProps) {
       ready={state !== null && sceneShown}
       title={plainSlideText(opened.manifest.title)}
     >
-      {opened.embedded ? (
-        <div
-          data-slot="story-version"
-          className="shrink-0 border-b border-border px-4 py-1 text-caption text-muted-foreground"
-        >
-          {opened.view?.startsWith("revision")
-            ? "Current saved version"
-            : "Published version"}
-        </div>
-      ) : view === "scene" ? null : (
+      {/* DG-411 (fix round 1): inside the hosted document page nothing sits above the page: the
+        document bar shows the draft and save state, once (`ui-controls.md`). */}
+      {opened.embedded || view === "scene" ? null : (
         <ExploreBar
           empty={opened.manifest.scenes.length === 0}
           studioHref={studioHref}
-          view={version}
         />
       )}
       <div className="min-h-0 flex-1">
@@ -656,20 +702,19 @@ function usePlayLauncher({
 }
 
 /**
- * The page bar above the storyline page: which version it reads (Draft, a badge, for the saved
- * draft) and "Open in studio" when the person's own document read says they may edit
- * (`useStudioHref`, read once by the route). DG-364: Play and its caret are on the page itself.
+ * The page bar above the storyline page: "Open in studio" when the person's own document read
+ * says they may edit (`useStudioHref`, read once by the route). DG-364: Play and its caret are on
+ * the page itself. DG-411 (RS-32 v2, a state is shown once): reading no longer repeats which
+ * version it reads (Draft, Published version); "Private draft" and "Saved" belong to the
+ * document bar.
  */
 function ExploreBar({
   empty,
   studioHref,
-  view,
 }: {
   empty: boolean;
   studioHref: string | null;
-  view: ManifestView;
 }) {
-  const draft = view.startsWith("revision");
   return (
     <div
       role="toolbar"
@@ -677,17 +722,6 @@ function ExploreBar({
       data-slot="story-page-bar"
       className="flex shrink-0 items-center justify-end gap-2 border-b border-border px-4 py-1.5"
     >
-      <span data-slot="story-version" className="mr-auto">
-        {draft ? (
-          <Badge variant="outline" className="text-eyebrow">
-            Draft
-          </Badge>
-        ) : (
-          <span className="text-caption text-muted-foreground">
-            Published version
-          </span>
-        )}
-      </span>
       {studioHref && !empty ? (
         <Button asChild type="button" size="sm" variant="outline">
           <a href={studioHref} data-story-action="studio">

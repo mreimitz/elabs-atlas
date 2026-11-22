@@ -185,6 +185,22 @@ test("the guide names every dispatched operation and none outside them", () => {
   assert.match(skillText, /start from its `starter` in `story_contract`/);
 });
 
+test("DG-411 (contract 3.13.0): the guide and the skill say insertScene takes an owned section instead of a route", () => {
+  assert.match(
+    STORY_GUIDE.operations.insertScene,
+    /Or section \(an owned section id\) instead of route/,
+  );
+  assert.match(STORY_GUIDE.operations.insertScene, /L-501/);
+  assert.match(STORY_GUIDE.operations.insertScene, /shared section is refused/);
+  assert.match(STORY_GUIDE.operations.insertScene, /unknown-section/);
+  const docs = readFileSync(
+    new URL("../../docs/managed-mcp.md", import.meta.url),
+    "utf8",
+  );
+  assert.match(docs, /an unknown section with `unknown-section`/);
+  assert.match(skillText, /contract 3\.13\.0 adds `section` to `insertScene`/);
+});
+
 test("the guide says ungroupSection refuses a shared section and points to removeSection", () => {
   // Review R6: an MCP client learns the refusal before it is refused.
   assert.match(

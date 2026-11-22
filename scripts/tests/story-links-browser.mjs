@@ -6,8 +6,8 @@
  * - a click on a slide's linked box, and Enter on its linked words, lands on the target scene as
  *   a go-to that keeps the way back (one frame, the derived connection named), with no page jump;
  * - Return comes back to the source scene and the beat the link left (the second beat);
- * - the storyline draws the link under its slide as a link chip, apart from the slide's detour,
- *   with the target's number on the route, and the legend names links.
+ * - the v2 story page (DG-411) draws no link chip or legend (links are not in its design); the
+ *   slide's detour is a collapsed toggle with its count and the link is never mistaken for it.
  *
  * Over the slot harness (tests/story-player/slot-harness/: the real slot layer), it proves the
  * slot editor's words Link button: select words, pick a scene by its plain label, and the slot's
@@ -208,81 +208,46 @@ for (const how of ["click on the linked box", "Enter on the linked words"]) {
 }
 
 for (const theme of ["light", "dark"]) {
+  // DG-411 (RS-32 v2): the story page lists routes and their scenes; a slide's link is not drawn
+  // on it (links are not in the design target), and it is never mistaken for a detour.
   await check(
-    `storyline (${theme}): the link is a chip apart from the detour`,
+    `story page (${theme}): the detour is a collapsed toggle with its count; the link is not drawn as a chip or a detour`,
     async () => {
       const { page, context, errors } = await openReader({ theme });
       try {
-        const strip = page
-          .locator(
-            "[data-explore='storyline-strip'], [data-slot='storyline-strip']",
-          )
-          .first();
-        const link = page.locator(
-          `[data-explore='link'][data-connection='${LINK}']`,
-        );
-        await link.waitFor();
-        assert.equal(await link.getAttribute("data-scene"), "s-detail");
-        const shown = (
-          await link.locator("[aria-hidden='true']:not(svg)").innerText()
-        )
-          .replace(/\s+/g, " ")
-          .trim();
-        assert.equal(shown, "3 Detail", "the target's route number and title");
-        assert.equal(
-          await link.locator(".sr-only").textContent(),
-          "Links to 3 Detail",
-        );
-        // Not a control: the reading page's control budget stays as it is.
-        assert.equal(
-          await link.evaluate((el) => el.closest("button, a, [role='button']")),
-          null,
-        );
-        // Apart from the detour of the same slide.
-        const detour = page
-          .locator(
-            "[data-explore='detour'][data-connection='cn-aside'], [data-connection='cn-aside']",
-          )
-          .first();
-        await detour.waitFor();
-        assert.notEqual(
-          await detour.getAttribute("data-explore"),
-          "link",
-          "the detour is not drawn as a link",
-        );
-        await page.locator("[data-explore='legend-link']").waitFor();
-        // One detour and one link under the agenda: the row holds both whole, with no scroll box
-        // a mouse alone could scroll, and its label names links too.
-        const fit = await link.evaluate((el) => {
-          const row = el.closest("[data-explore='chip-row']");
-          const box = el.getBoundingClientRect();
-          const area = row.getBoundingClientRect();
-          return {
-            chips: row.querySelectorAll(
-              "[data-explore='detour'], [data-explore='link']",
-            ).length,
-            inside:
-              box.top >= area.top - 0.5 &&
-              box.bottom <= area.bottom + 0.5 &&
-              box.left >= area.left - 0.5 &&
-              box.right <= area.right + 0.5,
-            scrolls: row.scrollHeight > row.clientHeight + 0.5,
-            label: document
-              .querySelector("[data-explore='chip-row-label']")
-              ?.textContent.trim(),
-          };
-        });
+        await page.locator("[data-board='v2']").waitFor();
+        const cell = page.locator("[data-board-cell='s-open']").first();
+        const toggle = cell.locator("[data-board-detours]");
+        await toggle.waitFor();
+        assert.equal(await toggle.getAttribute("aria-label"), "1 detour");
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+        const detours = await cell
+          .locator("[data-board-detour]")
+          .evaluateAll((els) => els.map((el) => el.dataset.boardDetour));
         assert.deepEqual(
-          fit,
-          {
-            chips: 2,
-            inside: true,
-            scrolls: false,
-            label: "Detours and links",
-          },
-          "the link chip lies whole inside its row, beside the detour",
+          detours,
+          ["s-aside"],
+          "the detour cn-aside, and not the link to s-detail",
         );
-        void strip;
+        // No link chip, legend or link connection anywhere on the page.
+        assert.equal(await page.locator("[data-explore='link']").count(), 0);
+        assert.equal(
+          await page.locator("[data-explore='legend-link']").count(),
+          0,
+        );
+        assert.equal(
+          await page.locator(`[data-connection='${LINK}']`).count(),
+          0,
+        );
+        // The linked scene is still a scene of the story, reached from its frame.
+        assert.ok(
+          (await page
+            .locator("[data-board-frame][data-scene='s-detail']")
+            .count()) > 0,
+          "the link target is a frame on a route",
+        );
+        await toggle.click();
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
         await page.screenshot({ path: `${out}storyline-link-${theme}.png` });
         assert.deepEqual(errors, []);
       } finally {

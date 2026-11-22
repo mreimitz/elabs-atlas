@@ -1,0 +1,1105 @@
+/*
+ * DG-411: the v2 story page in reading (scripts/spikes/rs32/design/v2/README.md, measured values).
+ * Theme tokens only, so light and dark follow the app theme. A route is one line that never wraps.
+ */
+.sb {
+  --sb-rail: color-mix(in oklch, var(--foreground) 62%, var(--background));
+  --sb-faint: color-mix(
+    in oklch,
+    var(--muted-foreground) 70%,
+    var(--background)
+  );
+  --sb-gap: 24px;
+  --sb-px: 56px;
+  --sb-pr: 56px;
+  --sb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  max-width: 1392px;
+  margin: 0 auto;
+  padding: 40px var(--sb-pr) 56px var(--sb-px);
+  color: var(--foreground);
+  min-width: 0;
+}
+.sb-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  column-gap: 72px;
+  align-items: start;
+}
+.sb-title {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0;
+  text-wrap: balance;
+  max-width: 24ch;
+  outline: none;
+}
+.sb-promise {
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--muted-foreground);
+  margin: 8px 0 0;
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+.sb-block {
+  margin: 6px 0 0;
+}
+.sb-block > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  min-height: 36px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 18px;
+}
+.sb-block > div:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.sb-block dt {
+  color: var(--muted-foreground);
+}
+.sb-block dd {
+  margin: 0;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sb-block dd > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-lead {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  margin-top: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.sb-tabs {
+  display: flex;
+  gap: 24px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.sb .sb-tab {
+  position: relative;
+  height: 40px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transition: color 0.12s var(--sb-ease);
+}
+.sb .sb-tab:hover {
+  color: var(--foreground);
+}
+.sb .sb-tab[data-state="active"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.sb .sb-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: transparent;
+}
+.sb .sb-tab[data-state="active"]::after {
+  background: var(--foreground);
+}
+.sb-count {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.sb-spacer {
+  flex: 1;
+}
+.sb-find {
+  position: relative;
+  margin-bottom: 4px;
+  width: 240px;
+  flex: none;
+}
+.sb-find > svg {
+  position: absolute;
+  left: 10px;
+  top: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.sb .sb-find input {
+  height: 32px;
+  width: 100%;
+  padding-left: 30px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.sb-row {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 16px;
+  scroll-margin-top: 12px;
+}
+.sb-board > .sb-row:first-child {
+  border-top: 0;
+  margin-top: 0;
+}
+/* The route's Play glyph is the design's 12px triangle at a 1.75 stroke (target-01, -12). */
+.sb-rh [data-board-action="play"] svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.75;
+}
+.sb-rh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+.sb-rn {
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0;
+  white-space: nowrap;
+}
+.sb-tag {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--secondary);
+  color: var(--foreground);
+  flex: none;
+}
+.sb-meta {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sb-pager {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.sb-pager[hidden] {
+  display: none;
+}
+.sb-pager > span {
+  margin-right: 6px;
+}
+.sb-empty {
+  margin: 24px 0 0;
+  color: var(--muted-foreground);
+}
+.sb-link {
+  font-weight: 600;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sb-line {
+  container-type: inline-size;
+  margin-top: 14px;
+}
+.sb-strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0 calc(-1 * var(--sb-pr)) 0 calc(-1 * var(--sb-gap));
+  scroll-padding-left: var(--sb-gap);
+  clip-path: inset(0 0 0 2px);
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  padding-bottom: 16px;
+}
+.sb-grid {
+  --per: 4.2;
+  --n: 4;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100cqw - var(--sb-gap) * var(--n)) / var(--per));
+  column-gap: var(--sb-gap);
+  width: max-content;
+  padding: 2px var(--sb-pr) 0 var(--sb-gap);
+  margin: 0;
+  list-style: none;
+}
+@container (max-width: 1000px) {
+  .sb-grid {
+    --per: 3.2;
+    --n: 3;
+  }
+}
+@container (max-width: 700px) {
+  .sb-grid {
+    --per: 2.2;
+    --n: 2;
+  }
+}
+@container (max-width: 440px) {
+  .sb-grid {
+    --per: 1.25;
+    --n: 1;
+  }
+}
+.sb-cell {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-auto-rows: min-content;
+  position: relative;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.sb-frame {
+  grid-column: 1 / -1;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  padding: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition:
+    box-shadow 0.12s var(--sb-ease),
+    opacity 0.16s var(--sb-ease);
+}
+.sb-frame:hover,
+.sb-frame:focus-visible {
+  box-shadow: 0 0 0 1px var(--sb-rail);
+}
+.sb-frame:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.sb-frame > :not(.sb-pill) {
+  width: 100%;
+  height: 100%;
+}
+/* A frame far along its line keeps its size and draws its picture once it nears the view. */
+.sb-unpictured {
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: var(--muted);
+}
+.sb-pill {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--foreground);
+  color: var(--background);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.12s var(--sb-ease),
+    transform 0.12s var(--sb-ease);
+  pointer-events: none;
+}
+/* The play glyph is drawn here rather than as an icon per frame (a 40-scene story has 56). */
+.sb-pill::before {
+  content: "";
+  width: 9px;
+  height: 11px;
+  margin-left: 2px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.sb-frame:hover .sb-pill,
+.sb-frame:focus-visible .sb-pill {
+  opacity: 1;
+  transform: none;
+}
+.sb-rail {
+  grid-column: 1 / -1;
+  height: 20px;
+  margin-top: 10px;
+  position: relative;
+}
+.sb-rail::before,
+.sb-rail::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  height: 2px;
+  background: var(--sb-rail);
+}
+.sb-rail::before {
+  left: calc(-1 * var(--sb-gap));
+  width: var(--sb-gap);
+}
+.sb-rail::after {
+  left: 20px;
+  right: calc(-1 * var(--sb-gap));
+}
+.sb-cell[data-first] .sb-rail::before {
+  display: none;
+}
+.sb-cell[data-last] .sb-rail::after {
+  right: auto;
+  width: 22px;
+}
+.sb-end {
+  position: absolute;
+  left: 42px;
+  top: 4px;
+  width: 2px;
+  height: 12px;
+  background: var(--sb-rail);
+  border-radius: 1px;
+}
+.sb-st {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sb-rail);
+  color: var(--background);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  z-index: 1;
+}
+.sb-cell[data-optional] .sb-st {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1.5px var(--sb-rail);
+}
+.sb-cap {
+  grid-column: 2;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 8px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: pretty;
+}
+.sb-kind {
+  grid-column: 2;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  margin: 2px 0 0;
+}
+.sb-drop {
+  grid-column: 1;
+  grid-row: 3 / 5;
+  width: 0;
+  margin-left: 9px;
+  border-left: 1.5px dashed var(--sb-rail);
+}
+.sb-det {
+  grid-column: 1 / -1;
+  padding-left: 28px;
+}
+.sb-dtw {
+  display: block;
+  position: relative;
+  margin-top: 8px;
+  height: 24px;
+}
+.sb-dtw::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: -8px;
+  width: 14px;
+  height: 20px;
+  border-left: 1.5px dashed var(--sb-rail);
+  border-bottom: 1.5px dashed var(--sb-rail);
+}
+.sb-det[data-open="true"] .sb-dtw::after {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: 12px;
+  bottom: 0;
+  border-left: 1.5px dashed var(--sb-rail);
+}
+.sb-dt {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 0 2px;
+  margin-left: -2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    color 0.12s var(--sb-ease),
+    background-color 0.12s var(--sb-ease);
+}
+.sb-dt:hover,
+.sb-dt[aria-expanded="true"] {
+  color: var(--foreground);
+}
+.sb-dt:hover {
+  background: var(--secondary);
+}
+.sb-dt svg {
+  width: 13px;
+  height: 13px;
+}
+.sb-dt svg:last-child {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.18s var(--sb-ease);
+}
+.sb-dt[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.sb-bw {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-left: -28px;
+  transition: grid-template-rows 0.18s var(--sb-ease);
+}
+.sb-det[data-open="true"] .sb-bw {
+  grid-template-rows: 1fr;
+}
+.sb-branch {
+  min-height: 0;
+  overflow: hidden;
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 28px;
+  visibility: hidden;
+  transition: visibility 0s 0.18s;
+}
+.sb-det[data-open="true"] .sb-branch {
+  visibility: visible;
+  transition-delay: 0s;
+  padding-bottom: 2px;
+}
+.sb-branch li {
+  position: relative;
+  padding-top: 10px;
+  display: grid;
+  grid-template-columns: minmax(72px, 36%) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.sb-branch li::before {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: 0;
+  width: 14px;
+  height: calc(50% + 5px);
+  border-left: 1.5px dashed var(--sb-rail);
+  border-bottom: 1.5px dashed var(--sb-rail);
+}
+.sb-branch li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: -19px;
+  top: calc(50% + 5px);
+  bottom: 0;
+  border-left: 1.5px dashed var(--sb-rail);
+}
+.sb-branch .sb-frame {
+  grid-column: auto;
+}
+.sb-branch b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+.sb-branch small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  margin-top: 1px;
+}
+
+.sb-gh {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 28px;
+}
+.sb-pool {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  gap: 28px 24px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sb-card {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* A card as tall as its row keeps its caption lines together at the top (target-05, -07). */
+  align-content: start;
+}
+.sb-card .sb-cap,
+.sb-card .sb-kind {
+  grid-column: 1;
+}
+.sb-card .sb-cap {
+  margin-top: 10px;
+}
+.sb-use {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  min-width: 0;
+}
+.sb-use span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-use svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.sb-group[data-unused] .sb-frame {
+  opacity: 0.5;
+}
+.sb-group[data-unused] .sb-frame:hover,
+.sb-group[data-unused] .sb-frame:focus-visible {
+  opacity: 1;
+}
+
+@media (max-width: 720px) {
+  .sb {
+    --sb-px: 16px;
+    --sb-pr: 16px;
+    padding-top: 24px;
+    padding-bottom: 48px;
+  }
+  .sb-head {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+  }
+  .sb-title {
+    font-size: 24px;
+    line-height: 32px;
+    letter-spacing: -0.01em;
+  }
+  .sb-block {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+  }
+  .sb-block > div,
+  .sb-block > div:last-child {
+    display: flex;
+    gap: 6px;
+    min-height: 0;
+    border: 0;
+  }
+  .sb-block > div:nth-child(n + 3) {
+    display: none;
+  }
+  .sb-lead {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    gap: 0;
+    border-bottom: 0;
+  }
+  .sb-tabs {
+    flex: 1 1 100%;
+    gap: 0;
+  }
+  .sb .sb-tab {
+    flex: 1;
+    justify-content: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .sb-spacer {
+    display: none;
+  }
+  .sb-find {
+    width: 100%;
+    margin: 12px 0 0;
+  }
+  .sb-pool {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+  .sb-rh {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .sb-rh .sb-meta {
+    order: 9;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  .sb-pager {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb *,
+  .sb *::before,
+  .sb *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/*
+ * DG-411 deliverable C: the same board in Edit (README, editing rules; targets 06 to 08). Every
+ * line stays where it was: the title block's column becomes the 320px inspector, frames keep
+ * their size, the right inset narrows to 40px.
+ */
+/* Reading: the page scrolls inside the story view, as the Edit board's main column does. */
+.sb-read {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sb-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  height: 100%;
+  min-height: 0;
+}
+.sb-edit-main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.sb[data-edit] {
+  --sb-pr: 40px;
+  max-width: none;
+}
+/* Frames keep their reading size: the line is 320px shorter, so it shows one frame fewer a
+ * little sooner (a 1440 window: 282px frames reading, 297px in Edit, instead of 221px). */
+@container (min-width: 1001px) and (max-width: 1040px) {
+  .sb[data-edit] .sb-grid {
+    --per: 3.2;
+    --n: 3;
+  }
+}
+.sb[data-edit] .sb-head {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sb-inplace {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0 8px;
+  margin-left: -8px;
+  border-radius: 4px;
+  cursor: text;
+  max-width: 100%;
+  transition: background-color 0.12s var(--sb-ease);
+}
+.sb-inplace:hover {
+  background: var(--secondary);
+}
+.sb-inplace:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+}
+.sb-prompt {
+  color: var(--sb-faint);
+}
+.sb-inplace-field.sb-title,
+.sb-inplace-field.sb-promise {
+  height: auto;
+  margin-left: -8px;
+  padding: 0 7px;
+  font: inherit;
+  max-width: 62ch;
+}
+.sb-inplace-field.sb-title {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.sb-inplace-field.sb-promise {
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.sb-rh .sb-inplace {
+  padding: 2px 6px;
+  margin: -2px -6px;
+}
+.sb-rh .sb-inplace-field {
+  height: 28px;
+  width: 240px;
+  font-size: 14px;
+}
+.sb-aud .sb-inplace {
+  padding: 0 4px;
+  margin: 0 -4px;
+}
+.sb[data-edit] .sb-frame {
+  cursor: grab;
+}
+.sb-fw {
+  grid-column: 1 / -1;
+  position: relative;
+}
+/* The picked scene's own frame only: its open detours' thumbnails keep their hairline (target-06). */
+.sb-cell[data-selected] > .sb-fw > .sb-frame,
+.sb-card[data-selected] > .sb-frame {
+  box-shadow: 0 0 0 2px var(--foreground);
+}
+.sb-cell[data-selected] .sb-st {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: inset 0 0 0 1.5px var(--primary-foreground);
+}
+.sb-cell[data-dragging] .sb-frame {
+  opacity: 0.4;
+}
+.sb-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  gap: 2px;
+  z-index: 2;
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: var(--shadow-sm);
+}
+.sb-cell:hover .sb-tools,
+.sb-cell:focus-within .sb-tools,
+.sb-cell[data-selected] .sb-tools {
+  display: flex;
+}
+.sb-ins {
+  position: absolute;
+  right: calc(var(--sb-gap) / -2 - 10px);
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1.5px var(--sb-rail);
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s var(--sb-ease);
+}
+.sb-ins svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.25;
+}
+.sb-cell:hover .sb-ins,
+.sb-ins:focus-visible {
+  opacity: 1;
+}
+.sb-ins:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 1px;
+}
+.sb-cell[data-drop]::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--sb-gap) / -2 - 1px);
+  top: 0;
+  width: 2px;
+  aspect-ratio: auto;
+  height: calc(
+    (100cqw - var(--sb-gap) * var(--n, 4)) / var(--per, 4.2) * 9 / 16
+  );
+  background: var(--foreground);
+  border-radius: 1px;
+}
+.sb-add .sb-addf {
+  box-shadow: none;
+  border: 1px dashed var(--input);
+  background: none;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color 0.12s var(--sb-ease),
+    border-color 0.12s var(--sb-ease),
+    background-color 0.12s var(--sb-ease);
+}
+.sb-add .sb-addf > * {
+  width: auto;
+  height: auto;
+}
+.sb-add .sb-addf svg {
+  width: 20px;
+  height: 20px;
+}
+.sb-add .sb-addf:hover {
+  color: var(--foreground);
+  border-color: var(--sb-rail);
+  background: var(--card);
+  box-shadow: none;
+}
+.sb-newroute {
+  margin-top: 16px;
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--input);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sb-newroute svg {
+  width: 16px;
+  height: 16px;
+}
+.sb-newroute:hover:not(:disabled) {
+  color: var(--foreground);
+  border-color: var(--sb-rail);
+}
+.sb-newroute:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The inspector (README, editing rule 4): 320 wide, sections padded 16, fields 32, labels 12. */
+.sb-insp {
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  color: var(--foreground);
+}
+.sb-ih {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  z-index: 1;
+}
+.sb-ih > span:not(.sb-spacer) {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  margin-left: 6px;
+}
+.sb-ih .sb-spacer {
+  flex: 1;
+}
+.sb-is {
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: 16px;
+}
+.sb-is:last-child {
+  border-bottom: 0;
+}
+.sb-is h4 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+.sb-ih-n {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.sb-f {
+  display: grid;
+  gap: 6px;
+}
+.sb-f > span {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.sb-in {
+  min-height: 32px;
+  height: 32px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.sb-in.sb-area {
+  height: auto;
+  min-height: 56px;
+  resize: vertical;
+}
+.sb-select {
+  width: 100%;
+}
+.sb-edit-scene {
+  width: 100%;
+  justify-content: flex-start;
+}
+.sb-seg {
+  width: 100%;
+}
+.sb-seg > * {
+  flex: 1;
+  height: 28px;
+}
+.sb-iroutes {
+  display: grid;
+  margin: -4px -8px;
+  padding: 0;
+  list-style: none;
+}
+.sb-iroutes [data-board-jump],
+.sb-iroutes [data-board-check] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+.sb-iroutes [data-board-jump]:hover,
+.sb-iroutes [data-board-check]:hover {
+  background: var(--muted);
+}
+.sb-iroutes em {
+  font-size: 12px;
+  line-height: 16px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.sb-iroutes :is([data-board-jump], [data-board-check]) > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-tip {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  margin: 0;
+  text-wrap: pretty;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-inplace,
+  .sb-ins,
+  .sb-add .sb-addf {
+    transition: none;
+  }
+}
+/* A ticked route reads in the text colour, as target-07 shows it: the accent stays on Done. */
+.sb-checks [role="checkbox"][data-state="checked"] {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+}

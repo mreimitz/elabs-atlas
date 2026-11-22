@@ -25,6 +25,7 @@ const CONTROL_LABELS = {
   collapseAll: "Collapse all zones",
   expandAll: "Expand all zones",
   present: "Present (P)",
+  rehearse: "Rehearse",
 } as const;
 
 /**
@@ -185,6 +186,22 @@ export function InteractionMenuItems({
         <Presentation aria-hidden="true" />
         {CONTROL_LABELS.present}
       </DropdownMenuItem>
+      {storyId !== null ? <StoryRehearseItem storyId={storyId} /> : null}
     </>
+  );
+}
+
+/**
+ * Owner ruling 2026-11-22: a story's Rehearse is an item of the document bar's More menu (the
+ * wide bar's, and the compact bar's options menu), never a control on the story page's rows.
+ */
+export function StoryRehearseItem({ storyId }: { storyId: string }) {
+  return (
+    <DropdownMenuItem
+      data-story-menu="rehearse"
+      onSelect={() => void presentStory(storyId, "rehearse")}
+    >
+      {CONTROL_LABELS.rehearse}
+    </DropdownMenuItem>
   );
 }

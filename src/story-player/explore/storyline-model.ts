@@ -445,6 +445,8 @@ export interface PageCheck {
   readonly code: string;
   readonly sentence: string;
   readonly sceneId: string | null;
+  /** DG-411: Done's sign and list tell errors from warnings; a warning when not given. */
+  readonly severity?: "error" | "warning";
   /** The fix it offers in place (L-413's eye control); else the page offers to show the scene. */
   readonly fix: { readonly label: string; run(): void } | null;
 }

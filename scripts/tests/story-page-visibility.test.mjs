@@ -1,7 +1,8 @@
-// DG-363 the eye control on the storyline page reads the scene's state from the host
-// (src/managed/story-page-edit.tsx, sceneVisibility, what the page's visibilityOf calls). An
-// optional stop is always in its route's stops too (L-411), so it must read "optional", never
-// "On the route"; a stop only is "stop"; a scene not on the route is "off".
+// DG-363, kept by DG-411: the story page's Stop / Optional / Off control (the board inspector's
+// segmented control for the selected route; it replaced the DG-363 eye control) reads the scene's
+// state from the host (src/managed/story-page-edit.tsx, sceneVisibility, what the page's
+// visibilityOf calls). An optional stop is always in its route's stops too (L-411), so it must
+// read "optional", never "On the route"; a stop only is "stop"; a scene not on the route is "off".
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";

@@ -59,6 +59,7 @@ export type StoryOpRefusalReason =
   | "duplicate-id"
   | "invalid-value"
   | "unknown-scene"
+  | "unknown-section"
   | "unknown-route"
   | "unknown-connection"
   | "not-on-route"
@@ -129,10 +130,19 @@ export interface EnvelopeOptions {
 
 export interface InsertSceneArgs extends EnvelopeOptions {
   scene: NewScene;
-  /** The scene the new one follows on the route; null puts it first. */
+  /**
+   * The scene the new one follows on the route, or with `section` in that section's
+   * continuation (one of its `scenes`); null puts it first.
+   */
   after: string | null;
-  /** The route it is inserted on; the default route when omitted. */
+  /** The route it is inserted on; the default route when omitted. Not with `section`. */
   route?: string;
+  /**
+   * DG-411: an owned section the scene joins instead of a route. It goes into the section's
+   * `scenes` after `after`, so the continuation keeps it connected (L-501), and is reached
+   * wherever the section is; no route changes. A shared (linked) section is refused.
+   */
+  section?: string;
 }
 
 export interface RemoveSceneArgs {
@@ -944,6 +954,7 @@ export function insertScene(
   if ("ok" in ctx) return ctx;
   const bad = validateScene(ctx, args?.scene);
   if (bad) return bad;
+  if (args.section !== undefined) return insertSceneInSection(ctx, args);
   const route = routeOf(ctx.story, args.route);
   if ("ok" in route) return route;
   const after = args.after ?? null;
@@ -982,6 +993,83 @@ export function insertScene(
     const refused = edits.find((e): e is StoryOpRefusal => "ok" in e);
     return refused ?? applyEdits(env.text, edits as Edit[]);
   });
+}
+
+/**
+ * `insertScene` into an owned section (DG-411): the id goes into the section's `scenes` after
+ * `after` (first when null); the continuation joins it to its neighbours, so the section stays one
+ * connected set (L-501). A new slide's block goes after the nearest slide before it in the
+ * continuation, else before the nearest slide after it, else at the end of the body.
+ */
+function insertSceneInSection(ctx: Ctx, args: InsertSceneArgs): StoryOpResult {
+  const id = args.section;
+  if (typeof id !== "string" || !id)
+    return refuse("invalid-value", "Name the section the scene joins.");
+  if (args.route !== undefined)
+    return refuse(
+      "invalid-value",
+      "A scene joins a route or a section, not both: give route or section.",
+    );
+  const section = ctx.story.sections.find((s) => s.id === id);
+  if (!section)
+    return refuse("unknown-section", `The story has no section ${id}.`);
+  if (section.kind !== "owned")
+    return refuse(
+      "invalid-value",
+      `${id} is a shared section: its scenes come from its source. Make it a copy (makeSectionCopy) to add scenes here.`,
+      section.line ?? undefined,
+    );
+  const map = elementOf(ctx, "sections", id);
+  if (!map)
+    return refuse(
+      "unknown-section",
+      `Section ${id} has no id to address.`,
+      section.line ?? undefined,
+    );
+  const after = args.after ?? null;
+  if (after !== null && !section.scenes.includes(after))
+    return refuse(
+      "invalid-value",
+      `${after} is not one of the scenes of section ${id}.`,
+    );
+  const scene = args.scene;
+  const position = after === null ? 0 : section.scenes.indexOf(after) + 1;
+  const members = [...section.scenes];
+  members.splice(position, 0, scene.id);
+  const edits: (Edit | StoryOpRefusal)[] = [
+    setIdList(ctx, map, "scenes", members),
+  ];
+  if (scene.kind === "slide") {
+    const blocks = slideBlocks(ctx);
+    const inBody = new Set(blocks.map((b) => b.id));
+    const before = section.scenes
+      .slice(0, position)
+      .reverse()
+      .find((m) => inBody.has(m));
+    const next = section.scenes.slice(position).find((m) => inBody.has(m));
+    const content = slideText(ctx, scene);
+    const nextBlock = blocks.find((b) => b.id === next);
+    const last = blocks[blocks.length - 1];
+    edits.push(
+      before !== undefined
+        ? insertSlideBlock(ctx, content, before)
+        : nextBlock
+          ? {
+              from: nextBlock.from,
+              to: nextBlock.from,
+              insert: `${content}${ctx.eol}${ctx.eol}`,
+            }
+          : last
+            ? {
+                from: last.contentEnd,
+                to: last.contentEnd,
+                insert: `${ctx.eol}${ctx.eol}${content}`,
+              }
+            : insertSlideBlock(ctx, content, null),
+    );
+  } else edits.push(appendToEnvelopeList(ctx, "scenes", assetLines(scene)));
+  const refused = edits.find((e): e is StoryOpRefusal => "ok" in e);
+  return refused ?? applyEdits(ctx.text, edits as Edit[]);
 }
 
 /**

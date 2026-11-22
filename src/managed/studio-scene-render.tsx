@@ -159,19 +159,19 @@ export function FigureCardPicture({
             ? "sketch"
             : "loading"
       }
-      className={
-        ready
-          ? "absolute inset-0 grid place-items-center bg-card p-2"
-          : "absolute inset-0"
-      }
+      className={ready ? "absolute inset-0 bg-card p-2" : "absolute inset-0"}
     >
       {ready ? (
+        // DG-411 fix round 1: the board cropped a diagram's sheet header and its largest nodes.
+        // A block picture the size of the padded frame, letterboxed by `object-contain`, keeps
+        // the whole figure inside; a grid track around it sized itself to the picture's own
+        // height instead, so a tall figure overflowed the frame and was cut.
         <img
           src={state.figure.url}
           alt=""
           data-slot="studio-card-picture"
           draggable={false}
-          className="size-full object-contain"
+          className="block size-full object-contain"
         />
       ) : null}
     </div>

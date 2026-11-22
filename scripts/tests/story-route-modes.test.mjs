@@ -102,6 +102,7 @@ const {
   useEffect,
   useState,
   StrictMode,
+  Fragment,
 } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ssrTestServer } = await import("./helpers/vite-server.mjs");
@@ -118,10 +119,17 @@ const noCss = {
 // A server that stays open: "Review follow-up" imports the hosted save on demand.
 const server = await ssrTestServer(root, { plugins: [noCss] });
 after(() => server.close());
-const { StoryRoute, HOSTED_STORY_MODES, GateSessionProvider, useStudioHref } =
-  await server.ssrLoadModule(
-    "/scripts/tests/helpers/story-route-modes-entry.ts",
-  );
+const {
+  StoryRoute,
+  HOSTED_STORY_MODES,
+  GateSessionProvider,
+  useStudioHref,
+  StoryRehearseItem,
+  FileMenu,
+  TooltipProvider,
+} = await server.ssrLoadModule(
+  "/scripts/tests/helpers/story-route-modes-entry.ts",
+);
 const { documentBody, managedSession } =
   await import("./helpers/managed-ui-fixtures.mjs");
 const { ThemeProvider } = await import("@elabs-ai/components-tokens");
@@ -211,7 +219,7 @@ const click = (element) =>
  * grammar), and Present or Rehearse mounts apart from the shell's Explore, so leaving either
  * for `#story/<id>` mounts Explore afresh. `fixed` keeps the first route (a second window).
  */
-function AppStory({ route, fixed }) {
+function AppStory({ route, fixed, embedded = false }) {
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
     if (fixed) return undefined;
@@ -229,11 +237,17 @@ function AppStory({ route, fixed }) {
     key: full ? "full" : "shell",
     route: { kind: "story", id: ID, ...now },
     modes: HOSTED_STORY_MODES,
+    // The hosted document page's mount (`document-view.tsx`) passes `embedded`.
+    ...(embedded ? { embedded: true } : {}),
   });
 }
 
 /** Mounts the hosted route at `hash` as the app does; `unmount` removes it all. */
-async function render(hash, route, { fixed = false, session = null } = {}) {
+async function render(
+  hash,
+  route,
+  { fixed = false, session = null, embedded = false } = {},
+) {
   window.sessionStorage.clear();
   reads.length = 0;
   others.length = 0;
@@ -250,7 +264,7 @@ async function render(hash, route, { fixed = false, session = null } = {}) {
         h(
           ThemeProvider,
           { storageKey: null, motionStorageKey: null },
-          h(AppStory, { route, fixed }),
+          h(AppStory, { route, fixed, embedded }),
         ),
       ),
     ),
@@ -388,20 +402,12 @@ test("without present the route shows Explore: the opening, then a deep link's s
       document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
       0,
     );
-    // DG-363: the storyline page offers its routes in the route picker's list, one per route.
+    // DG-411 (v2, no route picker): the story page shows every route as one row, one per route.
     assert.equal(
       $('[data-slot="explore-opening"]').getAttribute("data-layout"),
       "storyline",
     );
-    await click($('[data-explore="route-picker-button"]'));
-    await until(
-      () => $('[data-explore="route-choice"]'),
-      "the route picker's list",
-    );
-    assert.equal(
-      document.querySelectorAll('[data-explore="route-choice"]').length,
-      1,
-    );
+    assert.equal(document.querySelectorAll("[data-board-route]").length, 1);
     assert.equal(
       document.querySelectorAll('[data-slot="explore-scene-picture"]').length,
       0,
@@ -632,23 +638,79 @@ test("&rehearse opens the presenter view without an audience window, reads only 
   }
 });
 
-test("the one Play entry: the storyline page offers Play and its caret's Present and Rehearse, and a scene offers Presenter view and Rehearse at the current scene", async () => {
+test("the one Play entry (owner ruling 2026-11-22): a route row offers Play only, Rehearse is the document bar's More item, and a scene offers Presenter view and Rehearse at the current scene", async () => {
   answer = () => ({ status: 200, body: MANIFEST });
   const storyline = await render(`#story/${ID}`, {});
+  let more = null;
   try {
     await until(() => $('[data-story-action="play"]'), "Play on the storyline");
     const play = $('[data-story-action="play"]');
     assert.equal(play.disabled, false);
     assert.equal($('[data-story-action="present"]'), null, "no second Present");
-    const caret = $('[data-story-action="play-menu"]');
+    assert.equal($('[data-story-action="play-menu"]'), null, "no Play caret");
+    // The route's own "more" holds none of Present, Rehearse or Download PDF.
+    const routeMore = $('[data-board-action="more"]');
+    assert.ok(routeMore, "the route's more icon stays");
+    // Reading: the route's own actions are not designed (README, "Not designed here"), so its
+    // More opens nothing; the absence checks below hold for the whole page, not only a menu.
+    assert.equal(
+      routeMore.disabled,
+      true,
+      "reading: the route's More has no items",
+    );
     await act(async () => {
-      caret.dispatchEvent(
+      routeMore.dispatchEvent(
         new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
-    await until(() => $('[data-story-menu="rehearse"]'), "Play's menu");
-    assert.ok($('[data-story-menu="present"]'));
+    for (let turn = 0; turn < 5; turn++) await tick();
+    for (const gone of [
+      '[data-story-menu="present"]',
+      '[data-story-menu="rehearse"]',
+      '[data-explore="download-pdf"]',
+    ])
+      assert.equal($(gone), null, `${gone} is not on the story page`);
+    // The document bar's More menu (top-bar.tsx mounts this item there) rehearses the route
+    // this page shows, through the page's own launch preparation.
+    const host = document.createElement("div");
+    document.body.append(host);
+    more = createRoot(host);
+    await act(async () =>
+      more.render(
+        h(
+          TooltipProvider,
+          null,
+          h(FileMenu, {
+            trashPath: null,
+            items: h(Fragment),
+            actions: h(StoryRehearseItem, { storyId: ID }),
+          }),
+        ),
+      ),
+    );
+    const barMore = $('[data-slot="document-file-menu"]');
+    await act(async () => {
+      barMore.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    await until(() => $('[data-story-menu="rehearse"]'), "the bar's More item");
+    await click($('[data-story-menu="rehearse"]'));
+    await until(
+      () => /&rehearse&launch=/.test(window.location.hash),
+      "Rehearse from the bar's More",
+    );
+    assert.match(
+      window.location.hash,
+      new RegExp(
+        `^#story/${ID}(/s-a)?&rehearse&launch=\\d+&view=publication-live&revision=rev-1$`,
+      ),
+    );
+    await act(async () => more.unmount());
+    host.remove();
+    more = null;
   } finally {
+    if (more) await act(async () => more.unmount());
     await storyline.unmount();
   }
   window.location.hash = "";
@@ -1504,6 +1566,54 @@ test("an Explore deep link is ready only once its scene holds focus, so the firs
   } finally {
     observer.disconnect();
     shell.remove();
+    await page.unmount();
+  }
+});
+
+// DG-411 fix round 1: the hosted document page (the route mounted `embedded`) drew a line above
+// the page saying which version it reads; no target draws it, and draft and saved state belong to
+// the document bar only (`.claude/rules/ui-controls.md`).
+test("the story page inside the hosted document page draws no version line", async () => {
+  for (const view of ["revision-live", "publication-live"]) {
+    answer = () => ({ status: 200, body: { ...MANIFEST, view } });
+    const page = await render(
+      `#story/${ID}&view=${view}`,
+      { view },
+      { fixed: true, embedded: true },
+    );
+    try {
+      await until(
+        () => $('[data-board="v2"]'),
+        `the v2 reading page (${view})`,
+      );
+      for (let turn = 0; turn < 5; turn++) await tick();
+      assert.equal(Boolean($('[data-slot="story-version"]')), false, view);
+      assert.doesNotMatch(
+        document.body.textContent,
+        /Published version|Current saved version/,
+        view,
+      );
+    } finally {
+      await page.unmount();
+    }
+  }
+});
+
+// DG-411 (RS-32 v2 rule 5, a state is shown once): the reading page's bar no longer says which
+// version it reads (a Draft badge, or "Published version"); that state belongs to the document bar.
+test("the reading page does not repeat the story's version or save state", async () => {
+  const page = await exploreWithDocument(managedSession(), () =>
+    storyDocument(),
+  );
+  try {
+    assert.ok($('[data-board="v2"]'), "the v2 reading page");
+    assert.equal(Boolean($('[data-slot="story-version"]')), false);
+    assert.doesNotMatch(
+      document.body.textContent,
+      /Published version|Current saved version|\bDraft\b|\bSaved\b/,
+    );
+  } finally {
+    documentAnswer = null;
     await page.unmount();
   }
 });

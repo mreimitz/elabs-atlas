@@ -260,7 +260,7 @@ export const STORY_GUIDE_EXAMPLES = Object.freeze({
 export const STORY_GUIDE_OPERATIONS = Object.freeze({
   // Scenes, connections, routes and layout (structure operations).
   insertScene:
-    "scene: {kind: slide, id, layout, title?, titleSlot? (the ::slot the title goes in, for a layout with no place for a heading)} or {kind: asset, id, type: diagram|illustration|document-excerpt|image|demo, ref, title?, lens?, alt?, fallback?}; after: scene id or null (first); route? (default: the default route). Adds the scene as a stop.",
+    "scene: {kind: slide, id, layout, title?, titleSlot? (the ::slot the title goes in, for a layout with no place for a heading)} or {kind: asset, id, type: diagram|illustration|document-excerpt|image|demo, ref, title?, lens?, alt?, fallback?}; after: scene id or null (first); route? (default: the default route). Adds the scene as a stop. Or section (an owned section id) instead of route: after is then one of that section's scenes or null (first), the scene joins the section's scenes there and is reached wherever the section is, no route changes, and the section stays one connected set (L-501); a shared section is refused (makeSectionCopy first), an unknown section is refused as unknown-section.",
   removeScene:
     "id; connections?: remove (default, deletes the connections at the scene) or keep (leaves them dangling: L-402).",
   moveStop:

@@ -449,8 +449,19 @@ function StatusIcon({ status }: { status: SaveStatus }) {
 /**
  * The autosave's state in the bar, like a workspace file's ("Saved", "Saving…", "Not saved").
  * A document that is not edited here reads "Saved": what is on screen is the server's.
+ *
+ * By default only a state that needs action shows (owner report 2026-10-10). `always` (DG-411,
+ * a story in Edit, target-06/08) shows the state the whole time, "✓ Saved" included, beside the
+ * name and badges: the one place a story's save state is shown. It keeps one place in the row,
+ * so it no longer comes and goes as the person types; a change on its way reads "Saving…".
  */
-export function ManagedSaveState({ path }: { path: string }) {
+export function ManagedSaveState({
+  path,
+  always = false,
+}: {
+  path: string;
+  always?: boolean;
+}) {
   const documentId = useManagedEditing((s) => s.documentId);
   const status = useManagedEditing((s) => s.status);
   const shown = useShownManagedDocument(path);
@@ -463,23 +474,27 @@ export function ManagedSaveState({ path }: { path: string }) {
   // errors says so in the errors button's list (`InvalidSaveNote`): a label here came and went
   // as the person typed and pushed the bar into its folded layout (owner report 2026-10-10).
   if (
-    own.kind === "saved" ||
-    own.kind === "pending" ||
-    own.kind === "saving" ||
-    own.kind === "invalid"
+    !always &&
+    (own.kind === "saved" ||
+      own.kind === "pending" ||
+      own.kind === "saving" ||
+      own.kind === "invalid")
   )
     return null;
+  // Shown the whole time, a change on its way is one state: "Saving…" (autosave sends it).
+  const shownStatus: SaveStatus =
+    always && own.kind === "pending" ? { kind: "saving" } : own;
   return (
     <span
       role="status"
       data-slot="managed-save-status"
-      data-status={own.kind}
-      title={statusWords(own, markdown)}
+      data-status={shownStatus.kind}
+      title={statusWords(shownStatus, markdown)}
       className="inline-flex items-center gap-1 text-meta text-nowrap text-muted-foreground tabular-nums"
     >
-      <StatusIcon status={own} />
-      {shortWords(own)}
-      <span className="sr-only">{` ${statusWords(own, markdown)}`}</span>
+      <StatusIcon status={shownStatus} />
+      {shortWords(shownStatus)}
+      <span className="sr-only">{` ${statusWords(shownStatus, markdown)}`}</span>
     </span>
   );
 }

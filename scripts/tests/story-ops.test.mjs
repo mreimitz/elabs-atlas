@@ -10,8 +10,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { compileStory } from "../../server/managed/story-envelope.mjs";
-import { compilePresentation } from "../../server/managed/story-compile.mjs";
+import {
+  compilePresentation,
+  compileStorySections,
+} from "../../server/managed/story-compile.mjs";
 import contract from "../../tests/fixtures/presentation-contract/corporate.mjs";
+import { insertSection } from "../../src/spec/story-ops/scene-ops.ts";
 import {
   readTestFixture,
   testFixtureEntries,
@@ -894,4 +898,218 @@ test("DG-361: an audience with a line break, an unknown route or the implicit ro
   });
   assert.equal(implicit.ok, false);
   assert.equal(implicit.reason, "implicit-route");
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-411 D1: a scene added into an owned section (insertScene with `section`)
+
+const SECTIONED = [
+  "---",
+  "kind: customer-pitch",
+  "template: corporate",
+  'title: "Sections"',
+  "story:",
+  "  scenes:",
+  "    - type: diagram",
+  "      id: sc-arch",
+  '      title: "The architecture"',
+  `      ref: ${ASSET}`,
+  "  sections:",
+  "    # The problem, told in order.",
+  "    - id: se-problem",
+  '      title: "The problem"',
+  "      scenes:",
+  "        - s-why",
+  "        - sc-arch",
+  "      exits: [done]",
+  "    - id: in-gov",
+  "      link: govlib#se-gov",
+  "      exits:",
+  "        done: s-end",
+  "  routes:",
+  "    - id: rt-main",
+  "      title: Main",
+  "      default: true",
+  "      stops: [s-open, se-problem, in-gov, s-end]",
+  "---",
+  "",
+  "--- {#s-open}",
+  "# Opening",
+  "",
+  "--- {#s-why}",
+  "# Why",
+  "",
+  "--- {#s-end}",
+  "# End",
+  "",
+].join("\n");
+const NEW_SLIDE = {
+  kind: "slide",
+  id: "s-cost",
+  layout: "title-content",
+  title: "Cost",
+};
+const l501 = (text) =>
+  compileStorySections(text)
+    .diagnostics.filter((d) => d.code === "L-501")
+    .map((d) => d.message);
+
+test("DG-411: a slide added to a section lands after its last member, its block after the last slide member, and no route changes", () => {
+  const result = insertScene(SECTIONED, {
+    section: "se-problem",
+    after: "sc-arch",
+    scene: NEW_SLIDE,
+  });
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(lineDiff(SECTIONED, result.text), {
+    removed: [],
+    added: [
+      "        - s-cost\n",
+      "--- {#s-cost layout=title-content}\n",
+      "# Cost\n",
+      "\n",
+    ],
+  });
+  // Bytes outside the edit: the comment above the section stays, the slide block follows s-why.
+  assert.ok(
+    result.text.includes(
+      "    # The problem, told in order.\n    - id: se-problem",
+    ),
+  );
+  assert.ok(
+    result.text.includes(
+      "# Why\n\n--- {#s-cost layout=title-content}\n# Cost\n\n--- {#s-end}",
+    ),
+  );
+  const { story } = storyOf(result.text);
+  const section = story.sections.find((s) => s.id === "se-problem");
+  assert.deepEqual(section.scenes, ["s-why", "sc-arch", "s-cost"]);
+  assert.deepEqual(story.routes[0].stops, [
+    "s-open",
+    "se-problem",
+    "in-gov",
+    "s-end",
+  ]);
+  assert.deepEqual(newCodes(SECTIONED, result.text), []);
+  // Through the dispatch table, as story_write sends it.
+  const viaTable = applyStoryOperation(SECTIONED, {
+    op: "insertScene",
+    section: "se-problem",
+    after: "sc-arch",
+    scene: NEW_SLIDE,
+  });
+  assert.equal(viaTable.text, result.text);
+});
+
+test("DG-411: an asset added first in a section, and a slide into an empty section, stay one connected set (L-501)", () => {
+  const first = insertScene(SECTIONED, {
+    section: "se-problem",
+    after: null,
+    scene: {
+      kind: "asset",
+      id: "sc-flow",
+      type: "diagram",
+      ref: ASSET,
+      title: "Flow",
+    },
+  });
+  assert.equal(first.ok, true, first.message);
+  assert.deepEqual(
+    storyOf(first.text).story.sections.find((s) => s.id === "se-problem")
+      .scenes,
+    ["sc-flow", "s-why", "sc-arch"],
+  );
+  assert.deepEqual(l501(first.text), []);
+  // The check is live: the same scene as a detail with no connection is an island.
+  const island = SECTIONED.replace(
+    "      exits: [done]\n    - id: in-gov",
+    "      details: [sc-flow]\n      exits: [done]\n    - id: in-gov",
+  ).replace(
+    "  sections:",
+    `    - type: diagram\n      id: sc-flow\n      ref: ${ASSET}\n  sections:`,
+  );
+  assert.equal(l501(island).length, 1);
+
+  // A section with no scenes yet (as insertSection writes it): `scenes: []` takes the id.
+  const emptySection = SECTIONED.replace(
+    "      scenes:\n        - s-why\n        - sc-arch\n",
+    "      scenes: []\n",
+  );
+  const into = insertScene(emptySection, {
+    section: "se-problem",
+    after: null,
+    scene: NEW_SLIDE,
+  });
+  assert.equal(into.ok, true, into.message);
+  assert.ok(into.text.includes("      scenes: [s-cost]\n"));
+  // No slide member before or after it: the block goes at the end of the body.
+  assert.ok(
+    into.text.endsWith("# End\n\n--- {#s-cost layout=title-content}\n# Cost\n"),
+  );
+  assert.deepEqual(l501(into.text), []);
+});
+
+test("DG-411: a shared section, an unknown section, a non-member after or a route with a section is refused, and nothing changes", () => {
+  for (const [args, reason, says] of [
+    [{ section: "in-gov", after: null }, "invalid-value", /shared section/],
+    [
+      { section: "se-nope", after: null },
+      "unknown-section",
+      /no section se-nope/,
+    ],
+    [
+      { section: "se-problem", after: "s-open" },
+      "invalid-value",
+      /not one of the scenes/,
+    ],
+    [
+      { section: "se-problem", after: null, route: "rt-main" },
+      "invalid-value",
+      /not both/,
+    ],
+    [{ section: "", after: null }, "invalid-value", /Name the section/],
+  ]) {
+    const result = insertScene(SECTIONED, { ...args, scene: NEW_SLIDE });
+    assert.equal(result.ok, false, JSON.stringify(args));
+    assert.equal(result.reason, reason);
+    assert.match(result.message, says);
+  }
+  // A slides-only story has no sections.
+  const result = insertScene(empty, {
+    section: "se-problem",
+    after: null,
+    scene: NEW_SLIDE,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "unknown-section");
+});
+
+test("DG-411: the page's New section (insertSection, then insertScene into it) ends the route with a section holding one new slide", () => {
+  // As the page sends it: two operations, the second on the first's text.
+  const made = insertSection(SECTIONED, {
+    id: "se-new",
+    title: "New section",
+    after: "s-end",
+  });
+  assert.equal(made.ok, true, made.message);
+  const result = insertScene(made.text, {
+    section: "se-new",
+    after: null,
+    scene: NEW_SLIDE,
+  });
+  assert.equal(result.ok, true, result.message);
+  const { story } = storyOf(result.text);
+  assert.deepEqual(story.sections.find((s) => s.id === "se-new").scenes, [
+    "s-cost",
+  ]);
+  assert.deepEqual(story.routes[0].stops, [
+    "s-open",
+    "se-problem",
+    "in-gov",
+    "s-end",
+    "se-new",
+  ]);
+  assert.ok(result.text.includes("    # The problem, told in order.\n"));
+  assert.deepEqual(newCodes(SECTIONED, result.text), []);
+  assert.deepEqual(l501(result.text), []);
 });

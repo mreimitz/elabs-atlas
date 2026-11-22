@@ -74,6 +74,31 @@ export interface StorylinePageEdit extends StoryPageEdit, SceneEditActions {
   onOperations(operations: readonly BulkOperation[], label: string): void;
   /** The page's problems, already in sentences; backup scenes are not among them. */
   readonly checks: readonly PageCheck[];
+  /** DG-411: the story's document path; the board lists its checks in Done's problem list. */
+  readonly path?: string;
+  /**
+   * Owner ruling 2026-11-22 ("Reader, back to edit"): the scene selected when the board mounts
+   * (back from Play in the reader), and every later selection, so the page can carry it there.
+   */
+  readonly initialSelection?: {
+    readonly route: string | null;
+    readonly key: string;
+  } | null;
+  onSelectionChange?(
+    selection: { readonly route: string | null; readonly key: string } | null,
+  ): void;
+  /**
+   * DG-411: the owned section a Scenes-tab group shows, by the group's id; null for a shared
+   * section, the unsectioned group and the off-route group (they take no section add tile).
+   */
+  sectionOfGroup(group: {
+    readonly id: string | null;
+    readonly title: string;
+  }): string | null;
+  /** DG-411: a new slide at the end of an owned section's scenes (insertScene with `section`). */
+  onAddSceneToSection(section: string): void;
+  /** DG-411: a new owned section, holding one new slide, at the end of the main route. */
+  onNewSection(): void;
 }
 
 const NO_SCENES: ReadonlySet<SceneKey> = new Set();

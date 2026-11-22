@@ -1,6 +1,6 @@
-// DG-363 (RS-32 D2 to D6): the reader host (`ExploreMode`) draws the storyline story page, the
-// same page Edit draws, so a reader sees the route picker, the strip and Start; coming back from
-// a scene focuses that scene's card on the strip.
+// DG-363 and DG-411 (RS-32 D2 to D6, v2): the reader host (`ExploreMode`) draws the v2 story page,
+// one row per route with Play on the main route; coming back from a scene focuses that scene's
+// frame on its route line.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,8 @@ const adapter = (scene) => ({
   accessibleDescription: () => scene.title,
 });
 
+const CONTROLS = 'button, a[href], input, select, textarea, [role="combobox"]';
+
 async function mount(source = manifest) {
   const session = createExploreSession({
     manifest: source,
@@ -73,19 +75,33 @@ async function mount(source = manifest) {
   };
 }
 
-test("the reader's story page is the storyline page: route picker, strip and Start, no routes page", async () => {
+test("the reader's story page is the v2 board: one row per route, accent Play on the main route, no picker, no routes page", async () => {
   const page = await mount();
   try {
     const opening = page.q('[data-slot="explore-opening"]');
     assert.ok(opening, "the story page is drawn");
     assert.equal(opening.getAttribute("data-layout"), "storyline");
-    assert.ok(page.q('[data-explore="route-picker-button"]'));
-    assert.ok(page.q('[data-slot="storyline"] [data-explore="scene"]'));
+    assert.equal(opening.getAttribute("data-board"), "v2");
+    // The DG-363 picker is gone; every route is a row that carries its own Play.
+    assert.equal(page.q('[data-explore="route-picker-button"]'), null);
+    const rows = [...document.querySelectorAll("[data-board-route]")];
+    assert.deepEqual(
+      rows.map((row) => row.getAttribute("data-board-route")),
+      manifest.routes.map((route) => route.id),
+    );
+    assert.ok(page.q('[data-board-strip] [data-explore="scene"]'));
+    const mainId =
+      manifest.routes.find((r) => r.default)?.id ?? manifest.routes[0].id;
     const start = page.q('[data-explore="start"]');
-    assert.ok(start, "Start the chosen route");
-    assert.equal(
-      start.getAttribute("data-route"),
-      manifest.routes.find((r) => r.default)?.id ?? manifest.routes[0].id,
+    assert.ok(start, "Play on the main route");
+    assert.equal(start.getAttribute("data-route"), mainId);
+    assert.equal(document.querySelectorAll('[data-explore="start"]').length, 1);
+    assert.deepEqual(
+      [...document.querySelectorAll('[data-board-action="play"]')]
+        .filter((b) => b.classList.contains("bg-primary"))
+        .map((b) => b.getAttribute("data-route")),
+      [mainId],
+      "only the main route's Play is the accent",
     );
     // Reading has no Edit tools.
     assert.equal(page.q("[data-explore-edit]"), null);
@@ -94,7 +110,7 @@ test("the reader's story page is the storyline page: route picker, strip and Sta
   }
 });
 
-test("coming back from a scene focuses that scene's card on the storyline strip", async () => {
+test("coming back from a scene focuses that scene's frame on a route line", async () => {
   const page = await mount();
   try {
     await act(async () => {
@@ -109,13 +125,17 @@ test("coming back from a scene focuses that scene's card on the storyline strip"
     const focused = document.activeElement;
     assert.equal(focused?.getAttribute("data-explore"), "scene");
     assert.equal(focused?.getAttribute("data-scene"), scene);
-    assert.ok(focused.closest('[data-slot="storyline"]'));
+    assert.ok(focused.closest("[data-board-strip]"));
+    assert.ok(focused.closest("[data-board-route]"));
   } finally {
     await page.close();
   }
 });
 
-test("the strip card of the scene the reader left says where you left off, and only that card", async () => {
+// The DG-363 page marked the scene the reader left with a "Where you left off" card. The v2 design
+// has no such card (a state is shown once; the reader's place is the focus), so the page must not
+// show one.
+test("the v2 page shows no where-you-left-off card or marker; the left scene's frame is only focused", async () => {
   const page = await mount();
   try {
     await act(async () => {
@@ -126,40 +146,25 @@ test("the strip card of the scene the reader left says where you left off, and o
       page.session.openOpening();
       await page.session.idle();
     });
-    const column = page.q(
-      `[data-slot="storyline-scene"][data-scene="${scene}"]`,
-    );
-    assert.ok(column, "the scene left off is a strip column");
-    assert.ok(column.hasAttribute("data-here"));
+    assert.equal(page.q('[data-explore="left-off"]'), null);
+    assert.equal(document.querySelector("[data-here]"), null);
+    assert.doesNotMatch(document.body.textContent, /where you left off/i);
+    const frame = document.activeElement;
+    assert.equal(frame.getAttribute("data-scene"), scene);
     assert.match(
-      column.querySelector('[data-explore="scene"]').getAttribute("aria-label"),
-      /^Scene 1 of \d+: .+, where you left off$/,
+      frame.getAttribute("aria-label"),
+      /^.+, scene \d+ of \d+: .+$/,
     );
-    assert.equal(
-      column.querySelector('[data-explore="left-off"]')?.textContent,
-      "Where you left off",
-    );
-    const marked = Array.from(
-      document.querySelectorAll('[data-slot="storyline-scene"][data-here]'),
-    ).map((each) => each.getAttribute("data-scene"));
-    assert.deepEqual(marked, [scene]);
+    assert.doesNotMatch(frame.getAttribute("aria-label"), /left off/i);
   } finally {
     await page.close();
   }
 });
 
-// RS-32 3.2 (DG-363 milestone 2): the reading page keeps at most 8 controls besides the scene
-// thumbnails, however many detours the picked scene has. The header and strip spend up to five
-// (the hosted walk counts five on a scene without detours), so the picked scene's detours get at
-// most three: two chips and one menu with the rest.
-const CONTROLS = 'button, a[href], input, select, textarea, [role="combobox"]';
-const readingControls = (root) =>
-  Array.from(root.querySelectorAll(CONTROLS)).filter(
-    (el) =>
-      el.getAttribute("data-explore") !== "scene" && !el.closest("[hidden]"),
-  );
-
-test("a picked scene with four detours spends at most three controls on them, so the reading page stays at 8 or fewer", async () => {
+// RS-32 3.2 (DG-363 milestone 2) kept a picked scene's detours to three controls. In v2 a scene's
+// detours collapse behind one toggle with their count, however many there are, and their frames
+// are out of the tab order until it opens.
+test("a scene with four detours shows one collapsed toggle with the count; its frames are unreachable until it opens", async () => {
   const extra = ["s-security", "s-appendix"].map((to, i) => ({
     id: `cn-more-${i}`,
     from: "s-overview",
@@ -174,29 +179,42 @@ test("a picked scene with four detours spends at most three controls on them, so
   };
   const page = await mount(source);
   try {
-    const opening = page.q('[data-slot="explore-opening"]');
-    const column = () =>
-      page.q('[data-slot="storyline-scene"][data-scene="s-overview"]');
-    await act(async () =>
-      column().querySelector('[data-explore="scene"]').click(),
+    const mainId = source.routes.find((r) => r.default)?.id;
+    const cell = page.q(
+      `[data-board-route="${mainId}"] [data-board-cell="s-overview"]`,
     );
-    assert.ok(column().hasAttribute("data-picked"), "s-overview is picked");
-    const detourControls = readingControls(column()).filter((el) =>
-      ["detour", "more-detours"].includes(el.getAttribute("data-explore")),
-    );
-    assert.deepEqual(
-      detourControls.map((el) => el.getAttribute("data-explore")),
-      ["detour", "detour", "more-detours"],
-      "two detour chips and one menu for the other two",
+    assert.ok(cell, "s-overview is on the main route");
+    const toggles = cell.querySelectorAll("[data-board-detours]");
+    assert.equal(toggles.length, 1, "one control for all its detours");
+    const toggle = toggles[0];
+    assert.equal(toggle.getAttribute("aria-label"), "4 detours");
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    const detours = [...cell.querySelectorAll("[data-board-detour]")];
+    assert.equal(detours.length, 4);
+    assert.ok(
+      detours.every((el) => el.tabIndex === -1),
+      "closed detour frames are not tab stops",
     );
     assert.equal(
-      column().querySelector('[data-explore="more-detours"]').textContent,
-      "2 more detours",
+      cell.querySelector(".sb-branch").getAttribute("aria-hidden"),
+      "true",
     );
-    const controls = readingControls(opening);
+    await act(async () => toggle.click());
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
     assert.ok(
-      controls.length <= 8,
-      `${controls.length} controls: ${controls.map((el) => el.getAttribute("data-explore")).join(", ")}`,
+      [...cell.querySelectorAll("[data-board-detour]")].every(
+        (el) => el.tabIndex === 0,
+      ),
+      "open detour frames are reachable",
+    );
+    // Closed again, four detours add no tab stop beyond their one toggle (the cell's own frame is
+    // a tab stop only on the first scene of a line).
+    await act(async () => toggle.click());
+    assert.deepEqual(
+      [...cell.querySelectorAll(CONTROLS)].filter(
+        (el) => el.tabIndex >= 0 && !el.closest("[hidden]"),
+      ),
+      [toggle],
     );
   } finally {
     await page.close();

@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Story page v2: routes as rows, a Scenes tab and the control rules"
 description: "The story page looks like the v2 target in reading and in edit: every route is one row that scrolls sideways and never wraps, detours are a counted toggle, a Scenes tab shows every scene once grouped by section, and every control is one of three kinds with one accent per screen."
 tags: ["roadmap", "DG-411"]
-timestamp: "2026-11-22T10:43:23Z"
+timestamp: "2026-11-22T12:31:23Z"
 status: "active"
-mcp: "n/a: a page layout over existing story operations; no new hosted capability"
+mcp: "in-item"
 ---
 
 # Story page v2: routes as rows, a Scenes tab and the control rules

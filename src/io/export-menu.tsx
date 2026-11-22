@@ -666,7 +666,7 @@ function StoryExportItem({ story }: { story: string }) {
   );
 }
 
-/** The wide bar's Export menu on a hosted story, and its route dialog. */
+/** The wide bar's Export menu on a hosted story (read only: Edit has none), and its route dialog. */
 function StoryExportMenu({
   story,
   compact,
@@ -681,15 +681,15 @@ function StoryExportMenu({
       <DropdownMenu>
         <WithTooltip label={EXPORT_LABELS.export}>
           <DropdownMenuTrigger asChild>
+            {/* DG-411 target-01: a bare download icon; its name is in the tooltip. */}
             <Button
               ref={storyPdfTrigger}
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
               data-slot="story-export"
               aria-label={EXPORT_LABELS.export}
             >
               <Download aria-hidden="true" />
-              {EXPORT_LABELS.export}
             </Button>
           </DropdownMenuTrigger>
         </WithTooltip>

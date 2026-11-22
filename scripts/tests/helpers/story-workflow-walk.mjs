@@ -16,72 +16,66 @@ const LIGHT = PACK.manifest.theme.schemes.light;
 const DARK = PACK.manifest.theme.schemes.dark;
 
 /**
- * DG-363: the storyline page offers its routes in the route picker's list. `routeIds` opens the
- * list, reads the routes it offers and closes it; `chooseRoute` picks one.
+ * DG-411 (story page v2, `scripts/spikes/rs32/design/v2/`): the page shows every route as its own
+ * row, one under the other (no route picker). `routeRows` reads the rows in page order, each with
+ * the routes its frames play; `showTab` brings the Routes or Scenes tab to the front.
  */
-async function routeIds(page) {
-  const picker = page.locator(
-    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
-  );
-  const choices = page.locator('[data-explore="route-choice"]');
-  await picker.click();
-  await expect(choices.first()).toBeVisible();
-  const ids = await choices.evaluateAll((els) =>
-    els.map((el) => el.getAttribute("data-route")),
-  );
-  await page.keyboard.press("Escape");
-  await expect(choices).toHaveCount(0);
-  return ids;
+async function routeRows(page) {
+  return page
+    .locator('[data-slot="explore-opening"] [data-board-route]')
+    .evaluateAll((rows) =>
+      rows.map((row) => [
+        row.dataset.boardRoute,
+        [
+          ...new Set(
+            [...row.querySelectorAll("[data-board-frame]")].map(
+              (frame) => frame.dataset.route,
+            ),
+          ),
+        ],
+      ]),
+    );
 }
-async function chooseRoute(page, routeId) {
-  const picker = page.locator(
-    '[data-slot="explore-opening"] [data-explore="route-picker-button"]',
-  );
-  await picker.click();
-  await page
-    .locator(`[data-explore="route-choice"][data-route="${routeId}"]`)
-    .click();
-  await expect(picker).toHaveAttribute("data-route", String(routeId));
+async function showTab(page, tab) {
+  const opening = page.locator('[data-slot="explore-opening"]');
+  const view = opening.locator(`[data-board-view="${tab}"]`);
+  if (!(await view.isVisible())) {
+    await opening.locator(`[data-board-tab="${tab}"]`).click();
+    await expect(view).toBeVisible();
+  }
 }
 
 /** The Technical tour's stops in the walk's source. */
 const TECH_STOPS = ["s-arch", "s-engine", "s-security", "s-query"];
 /**
- * DG-363 (RS-32 D4: a scene's number is its position on the chosen route): the strip as drawn,
- * its route, its numbered scenes in number order, and the route each column's first line draws.
+ * DG-363 (RS-32 D4: a scene's number is its position on its route), DG-411: a route's row as
+ * drawn, its numbered scenes in number order, and the routes its frames play.
  */
-async function storyStrip(page) {
+async function storyRow(page, routeId) {
   return page
-    .locator('[data-slot="explore-opening"] [data-slot="storyline"]')
-    .evaluate((strip) => {
-      const columns = [
-        ...strip.querySelectorAll('[data-slot="storyline-scene"]'),
-      ];
+    .locator(`[data-slot="explore-opening"] [data-board-route="${routeId}"]`)
+    .evaluate((row) => {
+      const cells = [...row.querySelectorAll("[data-board-cell]")];
       return {
-        route: strip.dataset.route ?? null,
-        numbered: columns
-          .flatMap((li) => {
-            const n =
-              li
-                .querySelector('[data-explore="scene-number"]')
-                ?.textContent.trim() ?? "";
-            return /^\d+$/.test(n) ? [[li.dataset.scene, Number(n)]] : [];
+        route: row.dataset.boardRoute ?? null,
+        numbered: cells
+          .flatMap((cell) => {
+            const n = cell.querySelector(".sb-st")?.textContent.trim() ?? "";
+            return /^\d+$/.test(n) ? [[cell.dataset.boardCell, Number(n)]] : [];
           })
           .sort((a, b) => a[1] - b[1]),
         lines: [
           ...new Set(
-            columns.map(
-              (li) =>
-                li.querySelector('[data-explore="strip-line"]')?.dataset
-                  .route ?? null,
+            [...row.querySelectorAll("[data-board-frame]")].map(
+              (frame) => frame.dataset.route ?? null,
             ),
           ),
         ],
       };
     });
 }
-/** The strip draws `routeId`: its line under every column, its stops numbered 1 to n in order. */
-function stripDrawsRoute(drawn, routeId, stops) {
+/** The row draws `routeId`: its own line, its stops numbered 1 to n in order. */
+function rowDrawsRoute(drawn, routeId, stops) {
   return (
     drawn.route === routeId &&
     drawn.lines.length === 1 &&
@@ -103,26 +97,29 @@ async function openRouteMapAt(page, routeId) {
 }
 
 /**
- * DG-363: a scene is opened from the storyline page by picking its card on the strip (Enter or a
- * click) and pressing Play from here in the scene inspector.
+ * DG-411 (design README, Scenes tab rule 9: "Clicking a card opens that scene on its own"): a
+ * scene is opened on its own from its card on the Scenes tab, by Enter or a click. The keyboard
+ * reaches the Scenes tab with the arrow key from the Routes tab ("Left and Right switch tabs").
+ * A frame on a route's row plays that route instead (reading rule 2).
  */
-async function playFromStrip(page, scene, { keyboard = false } = {}) {
+async function openAlone(page, scene, { keyboard = false } = {}) {
   const opening = page.locator('[data-slot="explore-opening"]');
+  const scenes = opening.locator('[data-board-view="scenes"]');
   const card = opening.locator(
-    `[data-slot="storyline"] [data-explore="scene"][data-scene="${scene}"]`,
-  );
-  const play = opening.locator(
-    `[data-slot="scene-inspector"] [data-explore="play-from"][data-scene="${scene}"]`,
+    `[data-board-card="${scene}"] [data-explore="scene"]`,
   );
   if (keyboard) {
+    if (!(await scenes.isVisible())) {
+      await opening.locator('[data-board-tab="routes"]').focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(scenes).toBeVisible();
+    }
     await card.focus();
     await page.keyboard.press("Enter");
-    await play.focus();
-    await page.keyboard.press("Enter");
   } else {
+    await showTab(page, "scenes");
     await card.scrollIntoViewIfNeeded();
     await card.click();
-    await play.click();
   }
 }
 
@@ -205,6 +202,25 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   const closePresentation = async () => {
     await endPresentation(admin);
   };
+  // DG-411 (owner ruling 2026-11-22): a story's bar draws no Present. In Edit, where no Play is
+  // drawn (the studio map, Source), the page's `P` key still presents the story (`keymap.ts`,
+  // `presentStory`), through the same save flush the bar's Present had.
+  const presentByKey = async () => {
+    await admin.evaluate(() => document.activeElement?.blur());
+    await admin.keyboard.press("p");
+  };
+  // DG-411: the story page presents through Play, so End returns to the player Play opened (the
+  // scene it showed); the player's Overview leads back to the story page.
+  const closeToPage = async () => {
+    await closePresentation();
+    await expect(admin.locator('[data-slot="explore-scene"]')).toBeVisible({
+      timeout: 30000,
+    });
+    await admin
+      .locator('[data-explore="storyline"]')
+      .filter({ visible: true })
+      .click();
+  };
   const writes = [];
   const onRequest = (request) => {
     const pathname = new URL(request.url()).pathname;
@@ -232,31 +248,38 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(
       admin.locator('[data-slot="document-file-menu"]'),
     ).toBeVisible();
-    // DG-361: the story page shows a header with its cover, one choice per route and every
-    // scene of the story. DG-363: the choices sit in the route picker, the strip draws both
-    // routes (the chosen one and one comparison route) over every scene; no Scenes tab.
-    await expect(opening.locator('[data-slot="explore-cover"]')).toBeVisible();
-    expect(await routeIds(admin)).toHaveLength(2);
-    expect(
-      await opening
-        .locator('[data-slot="storyline"] [data-explore="strip-line"]')
-        .evaluateAll((els) => [...new Set(els.map((el) => el.dataset.route))]),
-    ).toHaveLength(2);
-    await expect(opening.locator('[data-slot="storyline-scene"]')).toHaveCount(
-      10,
+    // DG-361: the story page shows a header, one choice per route and every scene of the story.
+    // DG-411 (story page v2): the design draws no cover (`scripts/spikes/rs32/design/v2/`
+    // target-01: the title block heads the page), so the header is read by its title. Every
+    // route is its own row, main first, each drawing its own line (no route picker); every
+    // scene is a card on the Scenes tab (rule 9), reached below with the keyboard.
+    await expect(opening.locator('h1[data-explore="title"]')).toHaveText(
+      `Story workflow ${stamp}`,
     );
+    expect(await routeRows(admin)).toEqual([
+      ["rt-exec", ["rt-exec"]],
+      ["rt-tech", ["rt-tech"]],
+    ]);
+    await expect(
+      opening.locator("[data-board-route][data-main]"),
+    ).toHaveAttribute("data-board-route", "rt-exec");
     await expect(opening).not.toContainText("==Opening==");
-    check(
-      "Opening an existing story shows its cover, both routes and every scene, one selected asset tab and File",
-      true,
-    );
 
     const backToStory = admin.locator('[data-explore="back-to-story"]');
-    // DG-361: a scene off the chosen (main) route opens on its own.
+    // DG-361: a scene opens on its own; DG-411: from its card on the Scenes tab.
     const value = opening.locator(
-      '[data-slot="storyline"] [data-explore="scene"][data-scene="s-arch"]',
+      '[data-board-card="s-arch"] [data-explore="scene"]',
     );
-    await playFromStrip(admin, "s-arch", { keyboard: true });
+    await opening.locator('[data-board-tab="routes"]').focus();
+    await admin.keyboard.press("ArrowRight");
+    await expect(opening.locator('[data-board-view="scenes"]')).toBeVisible();
+    await expect(opening.locator("[data-board-card]")).toHaveCount(10);
+    await expect(opening).not.toContainText("==Opening==");
+    check(
+      "Opening an existing story shows its title, both routes and every scene, one selected asset tab and File (DG-411: no cover)",
+      true,
+    );
+    await openAlone(admin, "s-arch", { keyboard: true });
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-arch",
@@ -267,14 +290,15 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expectStoryTab();
     await backToStory.click();
     await expect(opening).toBeVisible();
-    // DG-363: no Scenes tab; Back to story returns the focus to the scene's card on the strip.
+    // DG-411: Back to story returns to the Scenes tab and the focus to the scene's card.
+    await expect(opening.locator('[data-board-view="scenes"]')).toBeVisible();
     await expect(value).toBeFocused();
     check(
       "Keyboard selection opens a scene on its own, and Back to story restores its card's focus",
       true,
     );
 
-    await playFromStrip(admin, "s-engine");
+    await openAlone(admin, "s-engine");
     await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
       "data-scene",
       "s-engine",
@@ -309,13 +333,12 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await expect(opening).toBeVisible();
 
     const routeMap = admin.locator('[data-slot="explore-route-map"]');
-    // DG-361: the route's story map opens from the cards' header of the chosen route.
-    await chooseRoute(admin, "rt-tech");
-    // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
-    const drawn = await storyStrip(admin);
+    // DG-411: no route picker; the Technical tour's own row draws its line and numbering.
+    await showTab(admin, "routes");
+    const drawn = await storyRow(admin, "rt-tech");
     check(
-      "Picking a route in the route picker redraws the strip on that route, its numbering and its line (DG-363)",
-      stripDrawsRoute(drawn, "rt-tech", TECH_STOPS),
+      "The Technical tour's row draws that route, its numbering and its line (DG-411)",
+      rowDrawsRoute(drawn, "rt-tech", TECH_STOPS),
       JSON.stringify(drawn),
     );
     await openRouteMapAt(admin, "rt-tech");
@@ -325,6 +348,13 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     ).toBeVisible({ timeout: 30000 });
     await expect.poll(currentHash).toContain("route=rt-tech");
     const storylineHash = await currentHash();
+    // DG-411 (owner ruling 2026-11-22): the route map has no Present of its own. Its Start route
+    // plays that route; the player's Presenter view presents from the scene it shows, and End
+    // returns to reading that scene. Nothing in the player leads back to a route map, so the walk
+    // reopens the map by its address before the scene steps below.
+    await routeMap.locator('[data-explore="start"]').click();
+    await settledSceneHash("s-arch");
+    const playingHash = await currentHash();
     await startPresentation();
     await expect(presenter).toBeVisible({ timeout: 60000 });
     await expect(presenter).toHaveAttribute("data-scene", "s-arch");
@@ -342,12 +372,22 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     ).toBe("revision-live");
     await expect(admin.locator('[data-slot="story-version"]')).toHaveCount(0);
     await closePresentation();
-    await expect(routeMap).toHaveAttribute("data-route", "rt-tech");
-    await expect.poll(currentHash).toBe(storylineHash);
+    await expect(admin.locator('[data-slot="explore-scene"]')).toHaveAttribute(
+      "data-scene",
+      "s-arch",
+    );
+    await expect.poll(currentHash).toBe(playingHash);
     check(
-      "Present from a route map uses that route and returns to the same map",
+      "Start route from a route map plays that route; presenting it returns to reading the same scene (DG-411: the map has no Present)",
       true,
     );
+    await admin.evaluate((hash) => {
+      location.hash = hash;
+    }, storylineHash);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(routeMap).toHaveAttribute("data-route", "rt-tech", {
+      timeout: 60000,
+    });
 
     await routeMap
       .getByRole("button", { name: "Fit view", exact: true })
@@ -417,12 +457,27 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     timeout: 30000,
   });
   // DG-360 (owner decision 2026-11-19): Edit lands on the editable story page; the map is one click away.
+  // DG-411: the Edit board's in-place title (`story-board.tsx`, `data-board-edit="title"`).
   await expect(
-    admin.locator('[data-slot="explore-opening"] [data-explore-edit="title"]'),
+    admin.locator('[data-slot="explore-opening"] [data-board-edit="title"]'),
   ).toBeVisible({ timeout: 60000 });
+  // DG-411 (owner ruling 2026-11-22): the Map switch left the story's bar. Until DG-413's Flow
+  // tab ("Menu line until Flow"), the map opens from the bar's More line "Story map".
+  await expect(
+    admin
+      .locator('[data-slot="story-view-controls"]')
+      .filter({ visible: true }),
+  ).toBeVisible({ timeout: 60000 });
+  await expect(
+    admin.locator('[data-story-view="map"]').filter({ visible: true }),
+  ).toHaveCount(0);
   await admin
-    .locator('[data-story-view="map"]')
+    .locator('[data-slot="document-file-menu"]')
     .filter({ visible: true })
+    .click();
+  await admin
+    .getByRole("menuitem", { name: "Story map" })
+    .and(admin.locator('[data-story-view="map"]'))
     .click();
   await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
     timeout: 60000,
@@ -432,7 +487,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     .poll(currentHash)
     .toMatch(new RegExp(`^#m/doc/${id}&edit-story(?:&|$)`));
   const editingHash = await currentHash();
-  await startPresentation();
+  await presentByKey();
   await expect(presenter).toBeVisible({ timeout: 60000 });
   await closePresentation();
   await expect(workspace).toHaveAttribute("data-mode", "edit");
@@ -477,7 +532,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     );
     await admin.keyboard.insertText(`\n\nStory workflow unsaved ${stamp}\n`);
     await expect.poll(() => refused, { timeout: 30000 }).toBeGreaterThan(0);
-    await startPresentation();
+    await presentByKey();
     await expect(
       admin.getByText("Presentation could not start", { exact: true }),
     ).toBeVisible({ timeout: 15000 });
@@ -491,7 +546,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
     await admin.unroute(isSave, failSave);
   }
   // Retry through Present's real save flush; the resulting presenter must use that saved revision.
-  await startPresentation();
+  await presentByKey();
   await expect(presenter).toBeVisible({ timeout: 60000 });
   const doc = await api(admin, "GET", `/api/v1/documents/${id}`);
   const revision = new URLSearchParams(
@@ -539,7 +594,9 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         waitUntil: "domcontentloaded",
       });
       await expect(opening).toBeVisible({ timeout: 60000 });
-      expect(await routeIds(admin)).toHaveLength(2);
+      await expect(opening.locator("[data-board-route]")).toHaveCount(2, {
+        timeout: 60000,
+      });
       await expect(
         opening.locator('[data-preview-state="ready"]').first(),
       ).toBeVisible({ timeout: 60000 });
@@ -611,7 +668,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         );
       }
       await admin.setViewportSize(viewport);
-      await closePresentation();
+      await closeToPage();
       await expect(opening).toBeVisible({ timeout: 30000 });
       if (defaultSizes) {
         await startPresentation();
@@ -621,19 +678,17 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
           `A fresh presentation resets all three panel sizes (${theme})`,
           true,
         );
-        await closePresentation();
+        await closeToPage();
         await expect(opening).toBeVisible();
       }
       if (theme === LIGHT) {
         const routeMap = admin.locator('[data-slot="explore-route-map"]');
-        // DG-361: below md the route list gave way to a segmented chooser; DG-363: one route
-        // picker at every width.
-        await chooseRoute(admin, "rt-tech");
-        // RS-32 D4 replaces the route card's map entry: the route picker redraws the strip.
-        const drawn = await storyStrip(admin);
+        // DG-361: below md the route list gave way to a segmented chooser; DG-411: one row per
+        // route at every width.
+        const drawn = await storyRow(admin, "rt-tech");
         check(
-          `Picking a route in the route picker redraws the strip on that route, its numbering and its line (${size}, DG-363)`,
-          stripDrawsRoute(drawn, "rt-tech", TECH_STOPS),
+          `The Technical tour's row draws that route, its numbering and its line (${size}, DG-411)`,
+          rowDrawsRoute(drawn, "rt-tech", TECH_STOPS),
           JSON.stringify(drawn),
         );
         await openRouteMapAt(admin, "rt-tech");
@@ -852,9 +907,23 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       const stage = admin.locator('[data-explore="stage"]');
       await expect(stage).toContainText(text, { timeout: 60000 });
       await expect(stage).not.toContainText(absent);
-      await expect(
-        admin.locator('[data-slot="story-version"]').first(),
-      ).toContainText(label);
+      // DG-411 (fix round 1): the version read is named once, in the document bar; visual
+      // review 2026-11-22: only when it is not the page's default (this story is published, so
+      // its publication is the default and draws no badge, as target-01 draws none).
+      if (view === "publication-live")
+        await expect(admin.locator('[data-slot="story-version"]')).toHaveCount(
+          0,
+        );
+      else {
+        await expect(
+          admin.locator(
+            '[data-slot="diagram-toolbar-location"] [data-slot="story-version"]',
+          ),
+        ).toContainText(label);
+        await expect(admin.locator('[data-slot="story-version"]')).toHaveCount(
+          1,
+        );
+      }
       await expectDraftUnchanged();
       const viewedHash = await currentHash();
       await startPresentation();
@@ -989,11 +1058,12 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   });
   const reading = reader.locator('[data-slot="explore-opening"]');
   await expect(reading).toBeVisible({ timeout: 60000 });
-  // DG-360: every scene of the story, readable or not, is listed; DG-363: on the storyline
-  // strip, with no Scenes tab to open first.
-  await expect(
-    reading.locator('[data-slot="storyline-scene"][data-scene="sc-private"]'),
-  ).toContainText("Content unavailable");
+  // DG-360: every scene of the story, readable or not, is listed; DG-411: on the Scenes tab
+  // (sc-private is on no route, so the Routes tab does not repeat it, rule 10).
+  await showTab(reader, "scenes");
+  await expect(reading.locator('[data-board-card="sc-private"]')).toContainText(
+    "Content unavailable",
+  );
   await expect(reading).not.toContainText(secret);
   await expect(
     reader.locator('[data-slot="story-slot-editor"], [data-slot="studio-map"]'),

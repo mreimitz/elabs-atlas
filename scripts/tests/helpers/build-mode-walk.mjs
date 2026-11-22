@@ -153,8 +153,9 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
 
-  // The diagram scene's steps: added in the scene inspector on the map (Story view, Map toggle).
-  await showStoryMap(admin);
+  // The diagram scene's steps: added in the scene inspector on the map, opened from the scene's
+  // Edit on the board (DG-411: the bar has no Map switch).
+  await showStoryMap(admin, "sc-parts");
   await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
     timeout: 60000,
   });

@@ -5,9 +5,10 @@
  * panel under every editor and the separate count button beside Done.
  */
 import type { ReactNode } from "react";
+import { Button } from "@elabs-ai/components-ui";
 import type { DiagramIssue } from "../state/compile-text";
 import { editActions, useDiagram } from "../state/diagram-store";
-import { usePublishedProblems } from "./edit-problems-store";
+import { usePublishedProblems, type ProblemFix } from "./edit-problems-store";
 import { modeActions } from "./mode-store";
 import { ProblemRow, ProblemsHeading } from "./problem-row";
 
@@ -51,6 +52,7 @@ export function useEditProblems(
 ): {
   issues: readonly DiagramIssue[];
   reveal: (issue: DiagramIssue) => void;
+  fixOf?: (issue: DiagramIssue) => ProblemFix | null;
 } | null {
   const published = usePublishedProblems(path);
   const compiled = useDiagram((s) => s.compiled.issues);
@@ -59,14 +61,20 @@ export function useEditProblems(
   return diagram ? { issues: compiled, reveal: revealInDiagramEditor } : null;
 }
 
-/** The list Done shows: a heading with the counts, one row per problem, then `footer`. */
+/**
+ * The list Done shows: a heading with the counts, one row per problem, then `footer`. A problem
+ * with a fix in place (`fixOf`, such as a story page check's "Take it off every route") carries
+ * it under its row as a gray plate (DG-411: the board's own problem list moved here).
+ */
 export function ProblemsList({
   issues,
   onReveal,
+  fixOf,
   footer,
 }: {
   issues: readonly DiagramIssue[];
   onReveal: (issue: DiagramIssue) => void;
+  fixOf?: ((issue: DiagramIssue) => ProblemFix | null) | undefined;
   /** Shown under the list, such as why a shared document is not saved. */
   footer?: ReactNode;
 }) {
@@ -79,16 +87,32 @@ export function ProblemsList({
       <ul className="flex max-h-80 flex-col overflow-y-auto py-1">
         {issues.map((issue, index) => {
           const start = issue.range?.start ?? { line: 1, col: 1 };
+          const fix = fixOf?.(issue) ?? null;
           return (
             <ProblemRow
               key={`${issue.code}-${issue.path}-${index}`}
+              className={fix ? "flex flex-col" : undefined}
               severity={issue.severity}
               message={issue.message}
               place={
                 issue.range ? PROBLEMS_LABELS.line(start.line, start.col) : null
               }
               onChoose={() => onReveal(issue)}
-            />
+            >
+              {fix ? (
+                <div className="flex ps-3.5 pe-3 pb-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    data-slot="edit-problem-fix"
+                    onClick={() => fix.run()}
+                  >
+                    {fix.label}
+                  </Button>
+                </div>
+              ) : null}
+            </ProblemRow>
           );
         })}
       </ul>

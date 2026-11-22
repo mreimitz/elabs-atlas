@@ -188,6 +188,7 @@ import {
   managedEditing,
   showReadOnlyText,
   markdownBinding,
+  markdownTextActions,
   markdownTextStore,
   useManagedEditing,
 } from "./editing/use-managed-editing";
@@ -427,6 +428,7 @@ export function ManagedDocumentPage({
   const markdown = state.kind === "ready" && isMarkdown(state.loaded.document);
   // A publication shown to a reader is not followed: the draft's head is not theirs to read.
   const canFollow = state.kind === "ready" && !state.loaded.published;
+  const storyReading = storyRoute !== undefined;
 
   const installCatalog = useCallback(
     (loaded: Loaded): void => {
@@ -498,14 +500,26 @@ export function ManagedDocumentPage({
           : page.loaded;
       },
       apply: (loaded, since) => {
-        if (diagramStore.get().path !== path) return;
+        // DG-432: a story read on its story route holds its text in the Markdown store while
+        // a scene on screen draws its own diagram in the diagram store (`shownHere`). It takes
+        // the new head there, and leaves the scene's drawing alone.
+        const sceneDraws =
+          storyReading &&
+          loaded.document.kind === "story" &&
+          markdownTextStore.get().path === path &&
+          diagramStore.get().path !== path;
+        if (!sceneDraws && diagramStore.get().path !== path) return;
         const text = isMarkdown(loaded.document);
         const applyReferences = () => {
           if (text) return;
           installCatalog(loaded);
           putComponentFiles(loaded.components);
         };
-        if (editable(session, loaded.document)) {
+        if (sceneDraws) {
+          if (editable(session, loaded.document)) {
+            if (!managedEditing().follow(loaded, since)) return;
+          } else markdownTextActions.setText(loaded.head.yaml);
+        } else if (editable(session, loaded.document)) {
           if (!managedEditing().open(loaded, since, applyReferences)) return;
           if (!text) diagramActions.recompile();
         } else {
@@ -561,7 +575,7 @@ export function ManagedDocumentPage({
       window.removeEventListener("focus", resume);
       window.document.removeEventListener("visibilitychange", resume);
     };
-  }, [id, path, canFollow, session, subjectId, installCatalog]);
+  }, [id, path, canFollow, storyReading, session, subjectId, installCatalog]);
 
   useEffect(() => {
     const controller = new AbortController();

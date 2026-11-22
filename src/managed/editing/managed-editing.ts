@@ -631,6 +631,15 @@ export interface ManagedEditing {
     applyReferences?: () => void,
   ): boolean;
   /**
+   * DG-432: a newer head of the held story while it is read, not edited: its text stays in the
+   * Markdown store, but a story scene draws its own diagram in the diagram store, so the editor
+   * is not shown and `open` would load the story into both stores anew. The caller has checked
+   * that the Markdown store still holds this document. Takes the head and its text there (as
+   * `open` does for the document shown) and touches no other store. False for another document,
+   * a kind held as YAML, or when `open` would refuse the same re-read.
+   */
+  follow(loaded: EditingLoaded, since?: string | null): boolean;
+  /**
    * The open document was renamed (the sidebar's Rename…): adopt its new name and ETag so the
    * next save is not refused as stale. Ignored when another save moved the head meanwhile; the
    * save's own re-read then catches up.
@@ -1119,41 +1128,54 @@ export function createManagedEditing({
     });
   }
 
+  /**
+   * The held document's head again, or a newer one: takes it unless a save is in flight, an
+   * editor cannot commit its deferred text, or one of this editor's own saves landed since the
+   * read began (`since`). Unsaved text a newer head cannot replace is a conflict.
+   */
+  function takeHead(
+    loaded: EditingLoaded,
+    since?: string | null,
+    applyReferences?: () => void,
+  ): boolean {
+    const state = store.get();
+    // A background refresh must not race an outstanding save or deferred editor text.
+    if (inFlight || !held.flush()) return false;
+    // An own save landed while this re-read was in flight: the editor is newer.
+    if (since !== undefined && (state.loaded?.head.id ?? null) !== since)
+      return false;
+    applyReferences?.();
+    const current = held.get().text;
+    if (loaded.head.id === state.loaded?.head.id) {
+      store.set({ loaded });
+      return true;
+    }
+    // A newer head from elsewhere (a restore, another person).
+    store.set({ loaded, savedText: loaded.head.yaml });
+    if (
+      current === loaded.head.yaml ||
+      asSent(current) === state.savedText ||
+      unedited(saveCodec(loaded.document.kind), current, state.savedText)
+    ) {
+      cancel();
+      held.replace(loaded.head.yaml);
+      // The ids remembered for the old shown text were computed against an older head.
+      sentFor = null;
+      setStatus(SETTLED);
+    } else {
+      cancel();
+      setStatus({ kind: "conflict", theirs: loaded.head });
+    }
+    return true;
+  }
+
   return {
     store,
     open(loaded, since, applyReferences) {
       const id = loaded.document.id;
       const state = store.get();
-      if (state.documentId === id && active()) {
-        // A background refresh must not race an outstanding save or deferred editor text.
-        if (inFlight || !held.flush()) return false;
-        // An own save landed while this re-read was in flight: the editor is newer.
-        if (since !== undefined && (state.loaded?.head.id ?? null) !== since)
-          return false;
-        applyReferences?.();
-        const current = held.get().text;
-        if (loaded.head.id === state.loaded?.head.id) {
-          store.set({ loaded });
-          return true;
-        }
-        // A newer head from elsewhere (a restore, another person).
-        store.set({ loaded, savedText: loaded.head.yaml });
-        if (
-          current === loaded.head.yaml ||
-          asSent(current) === state.savedText ||
-          unedited(saveCodec(loaded.document.kind), current, state.savedText)
-        ) {
-          cancel();
-          held.replace(loaded.head.yaml);
-          // The ids remembered for the old shown text were computed against an older head.
-          sentFor = null;
-          setStatus(SETTLED);
-        } else {
-          cancel();
-          setStatus({ kind: "conflict", theirs: loaded.head });
-        }
-        return true;
-      }
+      if (state.documentId === id && active())
+        return takeHead(loaded, since, applyReferences);
       applyReferences?.();
       cancel();
       again = null;
@@ -1189,6 +1211,14 @@ export function createManagedEditing({
       // A store that reports the load before it shows the path (the Markdown one) catches up.
       if (keptText !== null) onTextChange();
       return true;
+    },
+    follow(loaded, since) {
+      if (
+        store.get().documentId !== loaded.document.id ||
+        !heldAsPlainText(loaded.document.kind)
+      )
+        return false;
+      return takeHead(loaded, since);
     },
     renamed(document, etag) {
       const { documentId, loaded } = store.get();

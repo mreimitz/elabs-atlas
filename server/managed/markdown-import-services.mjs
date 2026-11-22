@@ -12,7 +12,7 @@ import {
   CONTENT_RENDERER,
   exactSource,
 } from "./source-selection.mjs";
-import { lockSourceDocuments } from "./content-services.mjs";
+import { lockSourceDocuments, storedHeadingIds } from "./content-services.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { kindsPlaceable } from "./catalog-documents.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
@@ -281,6 +281,8 @@ export function createMarkdownImportServices(config) {
         documentId: d.id,
         headRevisionId: d.headRevisionId,
         headHash: head.contentHash,
+        // DG-317: the head's text, so the file's id-less headings get the ids they had.
+        headText: facts.revisions?.[d.headRevisionId]?.yaml,
         version: String(d.version),
         visibility: d.visibility === "private" ? "private-draft" : "shared",
         changedInAtlas: d.headRevisionId !== r.revisionId,
@@ -452,9 +454,11 @@ export function createMarkdownImportServices(config) {
         item.headRevisionId = e.headRevisionId;
         item.visibility = e.visibility;
         item.changedInAtlas = e.changedInAtlas;
+        // DG-317: compared as the import would store it, with its headings' ids.
         if (
           !r.rewritten.some((id) => newIds.has(id)) &&
-          contentHash(r.text) === e.headHash
+          contentHash(storedHeadingIds(DOC, r.text, e.headText).text) ===
+            e.headHash
         )
           item.action = "unchanged";
       }
@@ -817,10 +821,11 @@ export function createMarkdownImportServices(config) {
           continue;
         }
         const rid = `${requestId.slice(0, 100)}/${index}`;
-        const text = rewriteLinks(
-          item.text,
-          item.path,
-          (p) => ids.get(p) ?? null,
+        // DG-317: every heading is stored with its id; an update gives back the head's.
+        const text = storedHeadingIds(
+          DOC,
+          rewriteLinks(item.text, item.path, (p) => ids.get(p) ?? null).text,
+          item.existing?.headText,
         ).text;
         try {
           let outcome;

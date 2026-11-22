@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { createAssetServices } from "./asset-services.mjs";
 import { createDatabaseByteStore } from "./byte-store.mjs";
-import { createContentServices } from "./content-services.mjs";
+import {
+  createContentServices,
+  storedHeadingIds,
+} from "./content-services.mjs";
 import {
   createFolderServices,
   STARTER_GROUP_SLOTS,
@@ -568,6 +571,21 @@ const STARTER_SUMMARY = "Atlas starter content.";
  * is proposed again, and the answer is `{ waiting: "decided" }`. A person who publishes the document
  * ends the wait. Otherwise `ownDraft` answers the revision `actor` may propose.
  */
+/**
+ * DG-317: whether `headText` is the shipped `text` as the seed stored it: the same text, or for
+ * a Markdown document the text with its headings' ids added (a create and a save store every
+ * heading with an id; given the head, `storedHeadingIds` gives its ids back, so an unedited
+ * starter compares equal and an edited one never does).
+ */
+export function storedAsShipped(doc, text, headText) {
+  if (headText === text) return true;
+  return (
+    doc?.kind === "doc" &&
+    typeof headText === "string" &&
+    storedHeadingIds("doc", text, headText).text === headText
+  );
+}
+
 async function approveStarter({
   store,
   review,
@@ -598,7 +616,8 @@ async function approveStarter({
           ),
   }));
   if (decided) return { waiting: "decided" };
-  if (text !== null && headText !== text) return { waiting: "edited" };
+  if (text !== null && !storedAsShipped(doc, text, headText))
+    return { waiting: "edited" };
   const revisionId = open || !ownDraft ? doc.headRevisionId : await ownDraft();
   const proposalId =
     open ??

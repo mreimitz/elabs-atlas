@@ -65,6 +65,11 @@ import {
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import {
+  addMissingHeadingIds,
+  diagnosticsInSent,
+  diagnosticsInStored,
+} from "./document-heading-ids.mjs";
 
 /** Rolls back a dry run's transaction after every step of the save ran (`run`). */
 class DryRunRollback extends StoreError {
@@ -158,6 +163,33 @@ export function designDraftText(text, diagnostics = []) {
         : d,
     ),
   };
+}
+/**
+ * DG-317: the text a create, save or copy stores for `kind`: a Markdown document's id-less
+ * headings get their ids (`addMissingHeadingIds`, the editor's id rules; `head` is the text the
+ * write replaces), every other character as sent; any other kind, and a text the ids would take
+ * past its kind's size limit, stays exactly as sent. `insertions` maps diagnostics between the
+ * two (`diagnosticsInSent`, `diagnosticsInStored`).
+ */
+export function storedHeadingIds(kind, text, head) {
+  const unchanged = { text, insertions: [] };
+  if (assetKind(kind)?.format !== "markdown" || typeof text !== "string")
+    return unchanged;
+  const added = addMissingHeadingIds(
+    text,
+    typeof head === "string" ? head : undefined,
+  );
+  const limit = assetKind(kind).maxBytes ?? MAX_REVISION_SOURCE_BYTES;
+  return added.text.length > limit ||
+    Buffer.byteLength(added.text, "utf8") > limit
+    ? unchanged
+    : added;
+}
+/** DG-317: a refusal's diagnostics positioned in the text its caller sent. */
+function refusedInSent(error, insertions) {
+  if (Array.isArray(error?.diagnostics) && insertions?.length)
+    error.diagnostics = diagnosticsInSent(error.diagnostics, insertions);
+  return error;
 }
 /** DG-212: the kinds a trusted server caller may ask for. */
 const CALLER_KINDS = new Set(["edit", "autosave", "import", "mcp"]);
@@ -405,6 +437,12 @@ export function createContentServices(config) {
       story ? request : validateRequest("CreateDocument", request),
     );
     exactSource(input.yaml);
+    // DG-317: a create through the public command stores every heading with its id.
+    const ids =
+      options.headingIds === true
+        ? storedHeadingIds(input.kind, input.yaml)
+        : { text: input.yaml, insertions: [] };
+    input.yaml = ids.text;
     commandAudit(actor, "document.create", requestId);
     const catalogKnows = await catalogCheck(actor, input.yaml);
     const captured = await c.store.read(async (tx) => {
@@ -448,7 +486,8 @@ export function createContentServices(config) {
         schemaVersion: input.schemaVersion,
       }),
       data = sources.get(source);
-    if (!data.valid) throw invalidContent(input.kind, data);
+    if (!data.valid)
+      throw refusedInSent(invalidContent(input.kind, data), ids.insertions);
     // DG-201: a Markdown folder import allocates its documents' ids before it
     // writes their text, so links between them resolve in one first revision.
     if (options.documentId !== undefined) requireUuid(options.documentId);
@@ -462,6 +501,7 @@ export function createContentServices(config) {
       source,
       documentId: options.documentId,
       revisionKind: options.revisionKind ?? "edit",
+      insertions: ids.insertions,
       policyMutation: false,
       // A catalog entry may register its slot (claimCatalogSlot): the registry lock, no policy
       // change (DG-275).
@@ -751,9 +791,17 @@ export function createContentServices(config) {
     preconditions.validateIfMatch(ifMatch);
     commandAudit(actor, options.action ?? "document.write", requestId);
     const catalogKnows = await catalogCheck(actor, input.yaml);
+    // DG-317: a save through the public command stores every heading with its id, the head's
+    // ids given back first; the kind and the head are known once the read below has them.
+    const sent = input.yaml;
+    let insertions = [];
     const initial = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
         h = await head(tx, actor, state, documentId);
+      ({ text: input.yaml, insertions } =
+        options.headingIds === true
+          ? storedHeadingIds(h.d.kind, sent, h.r.yaml)
+          : { text: sent, insertions: [] });
       // DG-145: the request names no kind, so the check above held it to the
       // largest kind's limit; now the document's kind is known, its own limit
       // applies (an Image asset's 8,000 bytes), a restore's text included.
@@ -995,7 +1043,10 @@ export function createContentServices(config) {
       }),
       inspection = sources.get(source);
     if (initial.h.d.visibility === "shared" && !inspection.valid)
-      throw invalidContent(initial.h.d.kind, inspection);
+      throw refusedInSent(
+        invalidContent(initial.h.d.kind, inspection),
+        insertions,
+      );
     if (
       input.schemaVersion !==
       (initial.restore?.schemaVersion ?? input.schemaVersion)
@@ -1015,6 +1066,7 @@ export function createContentServices(config) {
       action: options.action ?? "document.write",
       component: options.component ?? null,
       revisionKind: saveKind(input, options),
+      insertions,
       // DG-260: a new project owner gains a folder-owner grant.
       policyMutation: Boolean(initial.profile?.ownerSubjectId),
     });
@@ -1469,9 +1521,15 @@ export function createContentServices(config) {
     } catch (error) {
       if (!(error instanceof DryRunRollback)) throw error;
       const { valid, diagnostics } = sources.get(p.source);
+      // DG-317: positioned in the text the caller sent, as a refusal's are.
       return {
         dryRun: true,
-        ...validateManagedModel("Validation", { valid, diagnostics }),
+        ...validateManagedModel("Validation", {
+          valid,
+          diagnostics: p.insertions?.length
+            ? diagnosticsInSent(diagnostics, p.insertions)
+            : diagnostics,
+        }),
       };
     }
   }
@@ -1719,10 +1777,16 @@ export function createContentServices(config) {
         sourceRevisionId: p.revisionId,
       };
       // DG-328: a design draft starts without the build's "do not edit" header; the source
-      // revision keeps it (revisions are immutable). Any other copy is the exact source.
+      // revision keeps it (revisions are immutable). DG-317: a Markdown document's copy has
+      // every heading's id (its source revision stays as it is), its diagnostics moved with
+      // the ids. Any other copy is the exact source.
+      const ided = design ? null : storedHeadingIds(target.kind, r.yaml);
       const first = design
         ? designDraftText(r.yaml, r.diagnostics)
-        : { text: r.yaml, diagnostics: r.diagnostics };
+        : {
+            text: ided.text,
+            diagnostics: diagnosticsInStored(r.diagnostics, ided.insertions),
+          };
       const d = await tx.documents.createWithRevision({
         folderId: destinationFolderId,
         ownerId: actor.id,
@@ -1809,7 +1873,10 @@ export function createContentServices(config) {
       if (dryRun !== undefined && typeof dryRun !== "boolean")
         throw new StoreError("invalid-input");
       closedInput(args, ["actor", "input", "requestId"]);
-      const options = { revisionKind: callerKind(revisionKind) };
+      const options = {
+        revisionKind: callerKind(revisionKind),
+        headingIds: true,
+      };
       return settled(args.actor, () => prepareCreate(args, options), {
         dryRun: dryRun === true,
       });
@@ -1853,7 +1920,10 @@ export function createContentServices(config) {
         "ifMatch",
         "requestId",
       ]);
-      const options = { revisionKind: callerKind(revisionKind) };
+      const options = {
+        revisionKind: callerKind(revisionKind),
+        headingIds: true,
+      };
       return settled(args.actor, () => prepareSave(args, options), {
         dryRun: dryRun === true,
       });

@@ -58,16 +58,18 @@ const opaque = () => randomBytes(32).toString("base64url");
 const sha = (value) => createHash("sha256").update(value).digest("hex");
 const DIAGRAM =
   'diagram: "1"\ntitle: Flow\nkind: architecture\nnodes:\n  - id: a\n';
+// DG-317: every stored heading carries its comment id, so the fixture is the
+// text as Atlas stores it and each merge compares exact bytes.
 const DOC = [
-  "# Payments",
+  "# Payments {#payments}",
   "",
   "Intro paragraph.",
   "",
-  "## Flow",
+  "## Flow {#flow}",
   "",
   "Card is charged.",
   "",
-  "## Risks",
+  "## Risks {#risks}",
   "",
   "Fraud.",
   "",

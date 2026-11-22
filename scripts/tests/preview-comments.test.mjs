@@ -1795,6 +1795,112 @@ test("DG-374: the margin + beside a block inside an active lane group addresses 
   }
 });
 
+test("DG-317: the margin + beside a Web heading's own line is that heading's section, never the one before it", () => {
+  // The Web reader wraps every top-level block (`atlasWebBlock`), so the heading is its
+  // wrapper's first child: the wrapper's start is both the earlier section's end and the
+  // heading's section's start.
+  const text = [
+    "## Intro {#intro}",
+    "",
+    "The intro text.",
+    "",
+    "## Later {#later}",
+    "",
+    "After the heading.",
+    "",
+  ].join("\n");
+  const host = document.createElement("div");
+  host.innerHTML = [
+    '<div data-slot="documentation-prose">',
+    '<div data-web-block="heading#0" id="first"><h2>Intro</h2></div>',
+    '<div data-web-block="paragraph#0" id="intro-text"><p>The intro text.</p></div>',
+    '<div data-web-block="heading#1" id="second"><h2>Later</h2></div>',
+    '<div data-web-block="paragraph#1" id="after"><p>After the heading.</p></div>',
+    "</div>",
+  ].join("");
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  const rects = new Map([
+    ["#first", [0, 40, 400, 40]],
+    ["#intro-text", [0, 100, 400, 40]],
+    ["#second", [0, 160, 400, 40]],
+    ["#after", [0, 220, 400, 40]],
+  ]);
+  const saved = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    for (const [selector, [x, y, w, h]] of rects)
+      if (this.matches(selector)) return new window.DOMRect(x, y, w, h);
+    return zero();
+  };
+  try {
+    const sections = m.previewSections(prose, text);
+    const at = (y) => m.previewBlockAt(prose, sections, y);
+    assert.equal(at(60)?.section.id, "intro");
+    assert.equal(at(120)?.section.id, "intro");
+    assert.equal(at(180)?.block, prose.querySelector("#second"));
+    assert.equal(at(180)?.section.id, "later", "the heading's own line");
+    assert.equal(at(240)?.section.id, "later");
+  } finally {
+    window.HTMLElement.prototype.getBoundingClientRect = saved;
+    host.remove();
+  }
+});
+
+test("DG-317: a top-level block holding a heading in its middle is the section it stands in; its end and its start agree", () => {
+  // Why `previewBlockAt` may use a block's end: only top-level headings open sections, so a
+  // heading inside a block (here a quote) is no section and the block's end lies in the same
+  // section as its start. Were it one, the block would take that later section.
+  const text = [
+    "## Intro {#intro}",
+    "",
+    "The intro text.",
+    "",
+    "> The quote's lead.",
+    ">",
+    "> ## Quoted {#quoted}",
+    ">",
+    "> The quote's rest.",
+    "",
+  ].join("\n");
+  const host = document.createElement("div");
+  host.innerHTML = [
+    '<div data-slot="documentation-prose">',
+    '<div data-web-block="heading#0" id="first"><h2>Intro</h2></div>',
+    '<div data-web-block="paragraph#0" id="intro-text"><p>The intro text.</p></div>',
+    '<div data-web-block="blockquote#0" id="quote"><blockquote><p>The quote\'s lead.</p><h2>Quoted</h2><p>The quote\'s rest.</p></blockquote></div>',
+    "</div>",
+  ].join("");
+  document.body.append(host);
+  const prose = host.firstElementChild;
+  const rects = new Map([
+    ["#first", [0, 40, 400, 40]],
+    ["#intro-text", [0, 100, 400, 40]],
+    ["#quote", [0, 160, 400, 120]],
+  ]);
+  const saved = window.HTMLElement.prototype.getBoundingClientRect;
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    for (const [selector, [x, y, w, h]] of rects)
+      if (this.matches(selector)) return new window.DOMRect(x, y, w, h);
+    return zero();
+  };
+  try {
+    const sections = m.previewSections(prose, text);
+    assert.deepEqual(
+      sections.map((s) => s.id),
+      ["intro"],
+      "a quoted heading opens no section",
+    );
+    const at = (y) => m.previewBlockAt(prose, sections, y);
+    assert.equal(at(120)?.section.id, "intro");
+    assert.equal(at(170)?.block, prose.querySelector("#quote"));
+    assert.equal(at(170)?.section.id, "intro", "beside the quote's lead text");
+    assert.equal(at(260)?.section.id, "intro", "beside its heading");
+  } finally {
+    window.HTMLElement.prototype.getBoundingClientRect = saved;
+    host.remove();
+  }
+});
+
 test("DG-378: no comment anchor attaches to a footnote's lane copy or to the end matter; the note is found in the end list", () => {
   const text = [
     "## Claims {#claims}",

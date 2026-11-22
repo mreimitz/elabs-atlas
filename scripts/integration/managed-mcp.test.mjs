@@ -47,6 +47,10 @@ import {
   PUBLICATION_DECISION_HINT,
 } from "../../server/managed/mcp/errors.mjs";
 import { comparesMarkdown } from "../../server/managed/mcp/documents.mjs";
+import {
+  assertStoredWithIds,
+  headingIds,
+} from "../tests/helpers/stored-heading-ids.mjs";
 
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -2860,7 +2864,10 @@ story:
       // Read: the exact Markdown, kind doc, and no drawing address.
       const read = await ok(bea, "diagram_read", { documentId: doc });
       assert.equal(read.document.kind, "doc");
-      assert.equal(read.revision.yaml, second);
+      // DG-317: the stored heading carries its comment id; every other byte
+      // is the sent text.
+      assertStoredWithIds(read.revision.yaml, second);
+      const storedSecond = read.revision.yaml;
       assert.equal(read.revision.id, secondRevision);
       assert.equal(read.viewUrl, `${ORIGIN}/#m/doc/${doc}`);
       assert.equal(Object.hasOwn(read, "canvasUrl"), false);
@@ -2870,7 +2877,10 @@ story:
         documentId: doc,
         revisionId: firstRevision,
       });
-      assert.equal(old.revision.yaml, first);
+      assertStoredWithIds(old.revision.yaml, first);
+      const storedFirst = old.revision.yaml;
+      // The save without the id kept the one the create gave.
+      assert.deepEqual(headingIds(storedSecond), headingIds(storedFirst));
 
       // Listing shows it as a document.
       const listed = await ok(bea, "document_list", {
@@ -2891,7 +2901,7 @@ story:
         documentId: doc,
         revisionId: firstRevision,
       });
-      assert.equal(snapshot.root.yaml, first);
+      assert.equal(snapshot.root.yaml, storedFirst);
       assert.deepEqual(snapshot.components, []);
       const compared = await ok(bea, "history_compare", {
         documentId: doc,
@@ -3072,11 +3082,11 @@ story:
       });
       const published = await ok(chris, "published_read", { documentId: doc });
       assert.equal(published.document.kind, "doc");
-      assert.equal(published.snapshot.root.yaml, second);
+      assert.equal(published.snapshot.root.yaml, storedSecond);
       const publication = await ok(chris, "publication_read", {
         publicationId: published.publication.id,
       });
-      assert.equal(publication.snapshot.root.yaml, second);
+      assert.equal(publication.snapshot.root.yaml, storedSecond);
     },
   );
 

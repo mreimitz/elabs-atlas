@@ -10,3 +10,17 @@ export function lostHeadingIds(
 ): (heading: { level: number; text: string }) => string | undefined;
 export function moveHeadingIdsToEnd(typed: string, head?: string): string;
 export function prepareMarkdownForSave(typed: string, head?: string): string;
+/** DG-317: a server write's text: ids added to id-less headings, every other character kept. */
+export function addMissingHeadingIds(
+  sent: string,
+  head?: string,
+  options?: { randomId?: (length: number) => string },
+): { text: string; insertions: [offset: number, length: number][] };
+export function diagnosticsInSent<T>(
+  diagnostics: T[],
+  insertions: [offset: number, length: number][],
+): T[];
+export function diagnosticsInStored<T>(
+  diagnostics: T[],
+  insertions: [offset: number, length: number][],
+): T[];

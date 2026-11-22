@@ -377,7 +377,8 @@ test("a document's pins are followed references on PostgreSQL", async (t) => {
   ];
 
   // A document in Team pinning the unreadable draft.
-  const restrictedText = `# Runbook\n\n${part(hidden.id)}\n`;
+  // DG-317: as stored, with its heading's comment id.
+  const restrictedText = `# Runbook {#runbook}\n\n${part(hidden.id)}\n`;
   const restricted = await create(
     alice,
     team.id,
@@ -553,7 +554,8 @@ test("a document's pins are followed references on PostgreSQL", async (t) => {
   );
 
   let sealedDocument, sealedPublication;
-  const sealedText = `# Overview\n\n${part(sealed.document_id)}\n`;
+  // DG-317: as stored, with its heading's comment id.
+  const sealedText = `# Overview {#overview}\n\n${part(sealed.document_id)}\n`;
   await t.test(
     "approval seals a part the approver cannot read, with no audience proof",
     async () => {

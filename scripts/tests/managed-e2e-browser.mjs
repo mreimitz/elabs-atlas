@@ -242,7 +242,9 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * 21f2. Markdown folder import (DG-201): the administrator imports an OKF-shaped .zip into
  *    Personal/Documents. The review reads New 4, Skipped 6 and Links to fix 4 with the broken
  *    file as Needs fixing; Import makes it a private draft and rewrites relative links, and a
- *    plain document link opens its document. One changed file re-imported is Updated 1 and gains
+ *    plain document link opens its document. Every imported heading has its id (DG-317), so
+ *    Chris, a reader of the topic shared with him alone, who cannot save it, comments on its
+ *    Citations section from the margin "+". One changed file re-imported is Updated 1 and gains
  *    exactly one revision; Replace from Markdown… asks, then saves the file's exact text. Adds
  *    one folder tree with four documents to that folder.
  * 21g. Markdown document (DG-136): the Create dialog's Document step (the picker offers no
@@ -20077,12 +20079,18 @@ async function folderImportWalk(origin, { admin, adminName }) {
  * Skipped 6 and Links to fix 4, and broken front matter is listed as "Needs fixing". Import
  * creates the folders and documents (the broken one a private draft), and a relative link in
  * an imported document opens the linked document, a plain `ws/<id>` one too (owner decision
- * 2026-10-27). The same folder with one changed file reads Updated 1 and Unchanged 3, and
+ * 2026-10-27). DG-317: every imported heading has its id; the administrator shares the topic on
+ * its own with a reader (Chris), whose save is refused, and the reader comments on its Citations
+ * section through the read view's margin "+", stored on that id. The same folder with one
+ * changed file reads Updated 1 and Unchanged 3, and
  * Import appends exactly one revision to that document only. Replace from Markdown… on a
  * document asks first and saves the file's exact text. Adds one folder tree with four documents
  * to that folder.
  */
-async function markdownImportWalk(origin, { admin, adminName }) {
+async function markdownImportWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
   const who = `${adminName}: Import folder… with Markdown`;
   const area = await api(admin, "GET", "/api/v1/personal?limit=50");
   const documents = area.body?.children?.items?.find(
@@ -20204,6 +20212,177 @@ async function markdownImportWalk(origin, { admin, adminName }) {
       (topicHead.yaml ?? "").includes("(sources/paper.pdf)"),
     topicHead.yaml ?? topicHead.statuses,
   );
+  // DG-317: the import stores every heading with its comment id, so its importer and a reader
+  // of the imported topic comment on one of its sections (before: no id, no section comment).
+  const topicText = topicHead.yaml ?? "";
+  const idless = topicText
+    .split("\n")
+    .filter((line) => /^#{1,6} /.test(line) && !/ \{#[^}]+\}$/.test(line));
+  const citations = /^# Citations \{#(s-[a-z0-9]{3,8})\}$/m.exec(
+    topicText,
+  )?.[1];
+  const sectionComment = citations
+    ? await api(admin, "POST", `/api/v1/documents/${topicId}/comments`, {
+        anchor: { kind: "block", blockId: citations },
+        anchorLabel: "Citations",
+        mode: "comment",
+        body: `On the imported citations (${top})`,
+      })
+    : null;
+  check(
+    `${who}: every imported heading has its id, and ${adminName} comments on the topic's Citations section`,
+    idless.length === 0 && sectionComment?.status === 201,
+    `${JSON.stringify(idless)} ${citations} ${sectionComment?.status} ${sectionComment?.body?.code ?? ""}`,
+  );
+  // A reader holds no edit right, so no editor can write a missing id for them
+  // (src/comments/section-ids.ts): their section comment needs the id the import stored. The
+  // topic is shared on its own with them as a reader (DG-301), so they read its current draft.
+  const readerWho = `${readerName}: a reader of the imported topic`;
+  const people = await apiAgain(
+    admin,
+    "GET",
+    `/api/v1/folders/${await personalRootId(admin)}/principals?query=${encodeURIComponent(readerName)}&type=user`,
+  );
+  const person = people.body?.items?.find((p) =>
+    p.displayName.startsWith(readerName),
+  );
+  const topicAccess = await api(
+    admin,
+    "GET",
+    `/api/v1/documents/${topicId}/access`,
+  );
+  const topicShared = await api(
+    admin,
+    "PUT",
+    `/api/v1/documents/${topicId}/access`,
+    {
+      grants: [
+        ...(topicAccess.body?.items ?? []).map((grant) => ({
+          principal: {
+            type: grant.principal.type,
+            tenantId: grant.principal.tenantId,
+            objectId: grant.principal.objectId,
+          },
+          role: grant.role,
+        })),
+        {
+          principal: {
+            type: "user",
+            tenantId: person?.tenantId,
+            objectId: person?.objectId,
+          },
+          role: "reader",
+        },
+      ],
+    },
+    { "If-Match": topicAccess.etag },
+  );
+  check(
+    `Setup: ${adminName} shares the imported topic (a shared document) on its own with ${readerName} as a reader (200)`,
+    topicHead.document?.visibility === "shared" &&
+      topicAccess.status === 200 &&
+      topicShared.status === 200 &&
+      Boolean(person),
+    `${topicHead.document?.visibility} ${topicAccess.status} ${topicShared.status} ${topicShared.body?.code ?? ""} ${person ? "found" : `no ${readerName}`}`,
+  );
+  const readerView = await api(reader, "GET", `/api/v1/documents/${topicId}`);
+  const readerSave = await api(
+    reader,
+    "POST",
+    `/api/v1/documents/${topicId}/revisions`,
+    {
+      expectedRevisionId: readerView.body?.headRevisionId,
+      yaml: `${topicText}\nA reader's line.\n`,
+      schemaVersion: "1",
+      summary: "A reader tries to save.",
+    },
+    { "If-Match": readerView.etag },
+  );
+  const afterSave = await api(admin, "GET", `/api/v1/documents/${topicId}`);
+  check(
+    `${readerWho}: reads it held read-only and a save is refused (200 canEdit false, 403 or 404, head unchanged)`,
+    readerView.status === 200 &&
+      readerView.body?.canEdit === false &&
+      [403, 404].includes(readerSave.status) &&
+      Boolean(topicHead.document?.headRevisionId) &&
+      afterSave.body?.headRevisionId === topicHead.document?.headRevisionId,
+    `${readerView.status} canEdit=${readerView.body?.canEdit} save=${readerSave.status} ${readerSave.body?.code ?? ""} head=${afterSave.body?.headRevisionId === topicHead.document?.headRevisionId}`,
+  );
+  // The reader's comment through the read view: the margin "+" beside the Citations section.
+  await reader.goto(`${origin}/#m/doc/${topicId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const readerPreview = reader
+    .locator('[data-slot="markdown-preview"]')
+    .first();
+  const readerToggle = reader.locator('[data-slot="comments-toggle"]').first();
+  const readerPanel = reader.getByRole("region", {
+    name: "Comments",
+    exact: true,
+  });
+  const citationsHeading = readerPreview.getByRole("heading", {
+    name: "Citations",
+    exact: true,
+  });
+  await verify(
+    `${readerWho}: the topic opens in View mode with its Citations section`,
+    async () => {
+      await expect(
+        reader.locator('[data-slot="markdown-document-workspace"]'),
+      ).toHaveAttribute("data-mode", "view", { timeout: 120000 });
+      await expect(citationsHeading).toBeVisible({ timeout: 60000 });
+    },
+  );
+  await verify(
+    `${readerWho}: the Comments toggle opens the panel in View mode`,
+    async () => {
+      await expect(readerToggle).toBeVisible({ timeout: 60000 });
+      await reader.waitForTimeout(500);
+      if (!(await readerPanel.isVisible())) await readerToggle.click();
+      await expect(readerPanel).toBeVisible({ timeout: 10000 });
+    },
+  );
+  // The heading's own line: the Web reader wraps it, and the + once took the section before it.
+  await citationsHeading.hover();
+  const readerMarginAdd = readerPreview.locator(
+    '[data-slot="comment-margin-add"] button',
+  );
+  await verify(
+    `${readerWho}: the margin "+" shows beside the hovered Citations section`,
+    () => expect(readerMarginAdd).toBeVisible({ timeout: 10000 }),
+  );
+  await readerMarginAdd.click();
+  const readerComposer = reader
+    .locator('[data-slot="comment-floating-composer"] textarea')
+    .first();
+  const readerText = `A reader on the imported citations (${top})`;
+  await verify(
+    `${readerWho}: the "+" opens a new comment, and it posts into the panel`,
+    async () => {
+      await expect(readerComposer).toBeVisible({ timeout: 10000 });
+      await readerComposer.fill(readerText);
+      await readerComposer.press("Control+Enter");
+      await expect(
+        readerPanel.locator('[data-slot="comment-thread"]'),
+      ).toContainText(readerText, { timeout: 15000 });
+    },
+  );
+  const readerThreads = await apiAgain(
+    reader,
+    "GET",
+    `/api/v1/documents/${topicId}/comments?status=all`,
+  );
+  const readerThread = (readerThreads.body?.threads ?? []).find(
+    (thread) => thread.firstEntry?.body === readerText,
+  );
+  check(
+    `${readerWho}: the thread is stored on the Citations section's id the import gave it`,
+    Boolean(citations) &&
+      readerThread?.anchor?.kind === "block" &&
+      readerThread.anchor.blockId === citations,
+    `${readerThreads.status} ${citations} ${JSON.stringify(readerThread?.anchor ?? null)}`,
+  );
+  await shot(reader, "reader-markdown-import-section-comment");
   // The item's folders, upwards: DG-01-y, Roadmap, the top folder, then Documents itself.
   const chain = [];
   for (
@@ -20317,13 +20496,19 @@ async function markdownImportWalk(origin, { admin, adminName }) {
     }),
   );
   await ask.locator('[data-slot="confirm-dialog-confirm"]').click();
+  // DG-317: the save stores the heading with its comment id and every other byte as sent.
+  const replaced =
+    /^# A note on the topic \{#s-[a-z0-9]{3,8}\}\n\nReplaced from a file\.\n$/;
   await expect
     .poll(async () => (await headOf(admin, noteId)).yaml, { timeout: 60000 })
-    .toBe(text)
+    .toMatch(replaced)
     .catch(() => {});
+  const replacedText = (await headOf(admin, noteId)).yaml ?? "";
   check(
-    `${who}: confirming saves the file's exact text as the document's text`,
-    (await headOf(admin, noteId)).yaml === text,
+    `${who}: confirming saves the file's exact text as the document's text, its heading with its comment id`,
+    replaced.test(replacedText) &&
+      replacedText.replace(/ \{#s-[a-z0-9]{3,8}\}$/m, "") === text,
+    JSON.stringify(replacedText),
   );
   await shot(admin, "admin-markdown-replaced");
 }
@@ -24353,13 +24538,13 @@ async function documentIncludesWalk(
  * headings without one. The editor's problem list shows the note's error and both warnings;
  * the error is fixed from its row in the editor and the save keeps the warnings, valid, and
  * gives each heading without an id one in its part's body (front matter untouched).
- * The editor and MCP give every heading they save an id, so a heading without one reaches a
- * reader only from a REST API client or an older document: an API client adds a last section
- * without an id to the note (setup). The bundle is proposed and approved as one publication.
+ * Since DG-317 the server gives every heading it stores an id on every write path, the REST API
+ * too: an API client adds a last section to the note without an id (setup) and the save stores
+ * it with one, every other byte as sent. The bundle is proposed and approved as one publication.
  * Its page shows the parts list right of the preview, grouped topic, notes, outputs. Picking
  * the note shows only its body (no marker, no front matter) and names `&part=notes/interviews`;
- * a chapter with an id names `/section:<id>` and scrolls its heading into view; the one without
- * scrolls too and names only the part. The address opens a part, and a part's chapter, directly.
+ * a chapter with an id names `/section:<id>` and scrolls its heading into view, the API client's
+ * one too, by the id the server gave it. The address opens a part, and a part's chapter, directly.
  * A second document (API setup) includes the note alone (`part=`): its preview shows only the
  * note's body. Last, one sentence of the note is edited in the published bundle's own editor
  * (a draft revision based on its publication) and History compares the published revision with
@@ -24689,8 +24874,9 @@ async function researchBundleWalk(origin, { admin, adminName }) {
   const findingsId =
     fixedText.match(/^## Findings \{#(s-[a-z0-9]+)\}$/m)?.[1] ?? "";
 
-  // d. Setup: an API client adds the note's last section without an id (the REST API stores
-  // text as written). The editor page is left first, so it never holds a stale head.
+  // d. Setup: an API client adds the note's last section without an id; the REST save stores it
+  // with one (DG-317), every other byte as written. The editor page is left first, so it never
+  // holds a stale head.
   await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
   const draft = await api(admin, "GET", `/api/v1/documents/${docId}`);
   const apiText = fixedText.replace(
@@ -24709,14 +24895,19 @@ async function researchBundleWalk(origin, { admin, adminName }) {
     },
     { "If-Match": draft.etag },
   );
+  const storedText = apiSaved.body?.yaml ?? "";
+  const openId = /^## Open questions \{#(s-[a-z0-9]{3,8})\}$/m.exec(
+    storedText,
+  )?.[1];
   check(
-    `Setup: an API client saves the note's last section without a heading id (201, valid)`,
+    `Setup: an API client saves the note's last section without a heading id, stored with one and every other byte as sent (201, valid)`,
     apiSaved.status === 201 &&
       apiSaved.body?.valid === true &&
-      apiSaved.body?.yaml === apiText &&
       apiText.includes("\n## Open questions\n") &&
+      Boolean(openId) &&
+      storedText.replace(` {#${openId}}`, "") === apiText &&
       /^s-[a-z0-9]+$/.test(findingsId),
-    `${apiSaved.status} ${apiSaved.body?.code ?? ""} valid ${apiSaved.body?.valid}; findings ${findingsId}`,
+    `${apiSaved.status} ${apiSaved.body?.code ?? ""} valid ${apiSaved.body?.valid}; open ${openId}; findings ${findingsId}`,
   );
 
   // e. Propose into Public / Diagrams and approve: one proposal, one publication of the bundle.
@@ -24781,7 +24972,7 @@ async function researchBundleWalk(origin, { admin, adminName }) {
       Boolean(publicId) &&
       publication.number === 1 &&
       read.status === 200 &&
-      read.body?.snapshot?.root?.yaml === apiText,
+      read.body?.snapshot?.root?.yaml === storedText,
     `${approval.status()} ${publication.code ?? ""} number ${publication.number}; read ${read.status}`,
   );
 
@@ -24870,9 +25061,10 @@ async function researchBundleWalk(origin, { admin, adminName }) {
       await expect(row("Method")).toHaveAttribute("aria-selected", "true");
     },
   );
-  // A chapter without an id: it scrolls, and the address names only its part.
+  // The API client's chapter, written without an id: the REST save gave it one (DG-317), so its
+  // address names that section too.
   await observe(
-    `${who}: picking the note's chapter without an id scrolls its heading into view and the address names only the part`,
+    `${who}: picking the note's chapter an API client wrote without an id names /section:${openId} and scrolls its heading into view`,
     async () => {
       await expect(heading("Open questions")).not.toBeInViewport();
       await row("Open questions").click();
@@ -24880,7 +25072,7 @@ async function researchBundleWalk(origin, { admin, adminName }) {
         timeout: 30000,
       });
       await expect(admin).toHaveURL(
-        new RegExp(`#m/doc/${publicId}&part=${notePath}$`),
+        new RegExp(`#m/doc/${publicId}&part=${notePath}/section:${openId}$`),
         { timeout: 30000 },
       );
       await expect(row("Open questions")).toHaveAttribute(
@@ -24983,7 +25175,7 @@ async function researchBundleWalk(origin, { admin, adminName }) {
   const publishedRevisionId =
     publication.revisionId ?? read.body?.snapshot?.root?.revisionId;
   const editedSentence = `The note now says apricots ${suffix}.`;
-  const noteLine = apiText.split("\n").indexOf(noteSentence) + 1;
+  const noteLine = storedText.split("\n").indexOf(noteSentence) + 1;
   await admin.goto(`${origin}/#m/doc/${publicId}`, {
     waitUntil: "domcontentloaded",
   });
@@ -81934,8 +82126,9 @@ function walkSteps(origin) {
     admin(lockoutWarningWalk),
     // Step 21f (DG-131): a folder import reviews a broken reference and links its two files.
     admin(folderImportWalk),
-    // Step 21f2 (DG-201): a Markdown folder is imported, its links open, a re-import updates one.
-    admin(markdownImportWalk),
+    // Step 21f2 (DG-201): a Markdown folder is imported, its links open, a re-import updates one;
+    // DG-317: a reader (Chris) comments on a section of the imported topic.
+    adminAndReader(markdownImportWalk),
     // Step 21n2 (DG-199): the copy table's theme names, Move to Trash, Publish… and Properties….
     admin(copyTableWalk),
     // Step 21n (DG-187): one diagram's menu reads alike on every surface; Replace content asks.

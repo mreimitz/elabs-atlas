@@ -183,3 +183,161 @@ export function prepareMarkdownForSave(typed, head) {
     return typed;
   }
 }
+
+/**
+ * DG-317: the head's ids the sent text lost, given back in document order: the n-th id-less
+ * heading of a level and text gets the id of the n-th heading of that level and text whose id
+ * the sent text no longer has, when both counts are equal. With one of each this is
+ * `lostHeadingIds`, the editor's rule; equal counts above one give back the ids of repeated
+ * headings too (a reference document's many "Parameters"), so a text sent again without its ids
+ * is stored exactly as before. Linear in the headings: every list is built once and read
+ * forward (`lostHeadingIds` filters the lost headings for each heading).
+ */
+function lostHeadingIdsInOrder(sent, head) {
+  const key = (h) => `${h.level}\n${h.text}`;
+  const sentHeadings = headingsOf(sent);
+  const kept = new Set(sentHeadings.map((h) => h.id));
+  const lost = new Map();
+  for (const h of headingsOf(head))
+    if (h.id !== null && !kept.has(h.id)) {
+      const ids = lost.get(key(h));
+      if (ids) ids.push(h.id);
+      else lost.set(key(h), [h.id]);
+    }
+  const idless = countBy(
+    sentHeadings.filter((h) => h.id === null && !h.idRange).map(key),
+  );
+  const given = new Map();
+  return (heading) => {
+    const k = key(heading);
+    const ids = lost.get(k);
+    if (!ids || ids.length !== idless.get(k)) return undefined;
+    const n = given.get(k) ?? 0;
+    given.set(k, n + 1);
+    return ids[n];
+  };
+}
+
+/**
+ * DG-317: the text a server write stores for a Markdown document `sent` (REST create and save, a
+ * Markdown folder import, a copy, a starter): an id for each heading without one, by the
+ * editor's rules (`addHeadingIds`: ` {#s-…}` after the heading text, never an id the document or
+ * `head` has; `head` is the text the write replaces, undefined for a new document), the head's
+ * lost ids given back first (`lostHeadingIdsInOrder`). Unlike the editor's save it moves no
+ * typed id: every character of `sent` stays, in order, and only ids are inserted. `insertions`
+ * lists each inserted run as `[offset in sent, length]`, in order, for mapping diagnostics
+ * between the two texts (`diagnosticsInSent`, `diagnosticsInStored`). A writer that throws, or a
+ * result that is not `sent` with one ` {#…}` run inserted at each id-less heading, leaves the
+ * text as sent: a write never fails because of it. Linear in the text.
+ */
+export function addMissingHeadingIds(sent, head, { randomId } = {}) {
+  const unchanged = { text: sent, insertions: [] };
+  try {
+    const at = headingsOf(sent)
+      .filter((h) => !h.idRange)
+      .map((h) => h.textRange[1]);
+    if (!at.length) return unchanged;
+    const { text } = addHeadingIds(sent, {
+      reuseId:
+        head === undefined ? undefined : lostHeadingIdsInOrder(sent, head),
+      reserved: head === undefined ? [] : headingIdsOf(head),
+      ...(randomId ? { randomId } : {}),
+    });
+    // Check the result run by run: the sent text between runs, then " {#…}" at each heading end.
+    const insertions = [];
+    let from = 0;
+    let shift = 0;
+    for (const offset of at) {
+      if (offset < from) return unchanged;
+      const q = offset + shift;
+      if (
+        text.slice(from + shift, q) !== sent.slice(from, offset) ||
+        !text.startsWith(" {#", q)
+      )
+        return unchanged;
+      const close = text.indexOf("}", q);
+      if (close === -1) return unchanged;
+      const length = close + 1 - q;
+      insertions.push([offset, length]);
+      shift += length;
+      from = offset;
+    }
+    if (text.slice(from + shift) !== sent.slice(from)) return unchanged;
+    return { text, insertions };
+  } catch {
+    return unchanged;
+  }
+}
+
+/** How many of `runs` (in order) satisfy `before`, which holds for a prefix. Binary search. */
+function prefixCount(runs, before) {
+  let low = 0;
+  let high = runs.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (before(runs[middle])) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** The runs as `{ at, length, before, stored }`: `before` the inserted length ahead of it. */
+function runsOf(insertions) {
+  let before = 0;
+  return insertions.map(([at, length]) => {
+    const run = { at, length, before, stored: at + before };
+    before += length;
+    return run;
+  });
+}
+
+const withRange = (diagnostics, map) =>
+  diagnostics.map((d) =>
+    Array.isArray(d?.range) &&
+    d.range.length === 2 &&
+    d.range.every(Number.isSafeInteger)
+      ? { ...d, range: map(d.range) }
+      : d,
+  );
+
+/**
+ * DG-317: diagnostics positioned in the stored text (`addMissingHeadingIds(...).text`) mapped
+ * back to the sent text: an offset after a run moves back by the inserted length before it, one
+ * inside a run lands where the run was inserted. A diagnostic without a `range` stays as it is.
+ */
+export function diagnosticsInSent(diagnostics, insertions) {
+  if (!Array.isArray(diagnostics) || !insertions?.length) return diagnostics;
+  const runs = runsOf(insertions);
+  const back = (offset) => {
+    const count = prefixCount(runs, (run) => run.stored < offset);
+    if (count === 0) return offset;
+    const run = runs[count - 1];
+    return offset < run.stored + run.length
+      ? run.at
+      : offset - run.before - run.length;
+  };
+  return withRange(diagnostics, ([start, end]) => [back(start), back(end)]);
+}
+
+/**
+ * DG-317: diagnostics positioned in the sent text mapped forward into the stored text (a copy
+ * keeps its source revision's diagnostics): a start at or after a run's offset moves past the
+ * run, an end only past the runs strictly before it, so a range that ends at a heading's text
+ * end still ends there. A diagnostic without a `range` stays as it is.
+ */
+export function diagnosticsInStored(diagnostics, insertions) {
+  if (!Array.isArray(diagnostics) || !insertions?.length) return diagnostics;
+  const runs = runsOf(insertions);
+  const forward = (offset, atOffset) => {
+    const count = prefixCount(runs, (run) =>
+      atOffset ? run.at <= offset : run.at < offset,
+    );
+    if (count === 0) return offset;
+    const run = runs[count - 1];
+    return offset + run.before + run.length;
+  };
+  return withRange(diagnostics, ([start, end]) => {
+    const from = forward(start, true);
+    return [from, Math.max(from, forward(end, false))];
+  });
+}

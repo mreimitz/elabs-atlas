@@ -973,7 +973,16 @@ export function previewBlockAt(
   for (const child of blocks) {
     const block = visit(child);
     if (!block) continue;
-    const section = previewSectionAt(prose, sections, block, 0);
+    // Its end, not its start: a Web heading is its wrapper's first child, so the wrapper's
+    // start is also the end of the section before it (DG-317). A block holding a heading in
+    // its middle (a quote) is the same section at both ends: only top-level headings open
+    // sections. Were one to, the block would take the later section.
+    const section = previewSectionAt(
+      prose,
+      sections,
+      block,
+      block.childNodes.length,
+    );
     return section ? { section, block } : null;
   }
   return null;

@@ -18,6 +18,10 @@ import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  assertStoredWithIds,
+  headingIds,
+} from "../tests/helpers/stored-heading-ids.mjs";
 
 /**
  * The Markdown document kind on PostgreSQL (DG-136 step 3): create in
@@ -229,7 +233,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
   const first = "---\r\ntitle: Runbook\r\ntags: [ops]\r\n---\r\n# Runbook\r\n";
   let doc;
   await t.test(
-    "a document is created in Personal/Diagrams with its exact text",
+    "a document is created in Personal/Diagrams with its exact text and an id on its heading",
     async () => {
       doc = (
         await createDoc(alice, personal["personal-diagrams"], "Runbook", first)
@@ -239,13 +243,20 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       assert.equal(stored.folder_id, personal["personal-diagrams"]);
       assert.equal(stored.visibility, "shared");
       const rev = await revisionRow(doc.headRevisionId);
-      assert.deepEqual(rev, { schema_version: "1", valid: true, text: first });
+      assert.deepEqual(
+        { ...rev, text: undefined },
+        { schema_version: "1", valid: true, text: undefined },
+      );
+      // DG-317: the heading gains its comment id; every other byte (CRLF,
+      // front matter) is the sent text.
+      assert.match(rev.text, /^# Runbook \{#s-[a-z0-9]{3,8}\}\r$/m);
+      assertStoredWithIds(rev.text, first);
       const read = await history.revision({
         actor: alice,
         documentId: doc.id,
         revisionId: doc.headRevisionId,
       });
-      assert.equal(read.yaml, first);
+      assert.equal(read.yaml, rev.text);
     },
   );
 
@@ -505,7 +516,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         actor: alice,
         publicationId: published.id,
       });
-      assert.equal(
+      assertStoredWithIds(
         snapshot.snapshot.root.yaml,
         first.replace("# Runbook", "# Runbook v2"),
       );
@@ -549,7 +560,9 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         (await row(copied.value.documentId)).head_revision_id,
       );
       assert.equal(rev.valid, false);
-      assert.equal(rev.text, invalid);
+      // DG-317: a private save stores the id too; the head's heading
+      // ("# Runbook v2") is not this one, so the id is new.
+      assertStoredWithIds(rev.text, invalid);
       const read = await history.revision({
         actor: alice,
         documentId: copied.value.documentId,
@@ -687,7 +700,14 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       const stored = await row(bundleDoc.id);
       assert.equal(stored.visibility, "shared");
       const rev = await revisionRow(stored.head_revision_id);
-      assert.deepEqual(rev, { schema_version: "1", valid: true, text: bundle });
+      assert.deepEqual(
+        { ...rev, text: undefined },
+        { schema_version: "1", valid: true, text: undefined },
+      );
+      // DG-317: the topic's heading and every part's heading gain an id.
+      assertStoredWithIds(rev.text, bundle);
+      assert.equal(headingIds(rev.text).length, 4);
+      assert.equal(new Set(headingIds(rev.text)).size, 4);
       const revisions = await db.query(
         "SELECT count(*)::int AS n FROM revisions WHERE document_id=$1",
         [bundleDoc.id],
@@ -701,7 +721,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         actor: alice,
         publicationId: bundlePublication.id,
       });
-      assert.equal(snapshot.snapshot.root.yaml, bundle);
+      assert.equal(snapshot.snapshot.root.yaml, rev.text);
     },
   );
 
@@ -733,11 +753,39 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       });
       const id = copied.value.documentId;
       assert.equal((await row(id)).visibility, "private");
+      const copyText = (await revisionRow((await row(id)).head_revision_id))
+        .text;
+      // DG-317: a dry run of the save names the problem in the text it was sent, not in the
+      // text with the ids the server adds. (A shared document's refusal carries only
+      // dependency-stage diagnostics, `invalidContent`, and its dry run raises that refusal.)
+      const dry = await content.save({
+        dryRun: true,
+        actor: alice,
+        documentId: id,
+        input: {
+          expectedRevisionId: (await row(id)).head_revision_id,
+          yaml: partError,
+          schemaVersion: "1",
+          summary: "Autosave",
+        },
+        ifMatch: await etagOf(id),
+        requestId: randomUUID(),
+      });
+      assert.equal(dry.valid, false);
+      const sentError = dry.diagnostics.find((d) => d.code === "not-in-enum");
+      assert.ok(sentError?.range, JSON.stringify(dry.diagnostics));
+      assert.equal(
+        partError.slice(...sentError.range),
+        "type: Research Output",
+      );
       await saveDoc(alice, id, partError);
       const head = (await row(id)).head_revision_id;
       const rev = await revisionRow(head);
       assert.equal(rev.valid, false);
-      assert.equal(rev.text, partError);
+      // DG-317: the sent text lost the head's ids; the save gives each
+      // heading back the id it had, in order.
+      assertStoredWithIds(rev.text, partError);
+      assert.deepEqual(headingIds(rev.text), headingIds(copyText));
       const stored = (
         await db.query("SELECT diagnostics FROM revisions WHERE id=$1", [head])
       ).rows[0].diagnostics;
@@ -752,10 +800,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         ]),
         [["dialect", "not-in-enum", "error", false]],
       );
-      assert.equal(
-        partError.slice(...stored[0].range),
-        "type: Research Output",
-      );
+      assert.equal(rev.text.slice(...stored[0].range), "type: Research Output");
       const read = await history.revision({
         actor: alice,
         documentId: id,
@@ -763,6 +808,62 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       });
       assert.equal(read.valid, false);
       assert.deepEqual(read.diagnostics, stored);
+    },
+  );
+
+  await t.test(
+    "a copy of a publication with an id-less heading has every heading's id; the source revision stays as it was",
+    async () => {
+      // DG-317: every write path now stores ids, so an older, id-less publication is made here
+      // by writing its revision's bytes directly (revisions are immutable: replica role).
+      const older =
+        "# Older runbook\n\nThe steps.\n\n## Rollback\n\nUndo them.\n";
+      const source = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Older runbook",
+          older,
+        )
+      ).value;
+      const sourceHead = (await row(source.id)).head_revision_id;
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE revisions SET source_bytes=convert_to($1,'UTF8'),content_hash=$2 WHERE id=$3",
+        [older, `sha256:${sha(older)}`, sourceHead],
+      );
+      await db.query("COMMIT");
+      const published = await publishFolderProposal(
+        source.id,
+        "Share the older runbook.",
+      );
+      assert.equal(
+        (await revisionRow(published.revision_id)).text,
+        older,
+        "the publication holds the id-less text",
+      );
+      const copied = await content.copy({
+        actor: alice,
+        input: {
+          sourcePublicationId: published.id,
+          destinationFolderId: personal["personal-diagrams"],
+        },
+        destinationFolderId: personal["personal-diagrams"],
+        requestId: randomUUID(),
+      });
+      const copyHead = (await row(copied.value.documentId)).head_revision_id;
+      assert.notEqual(copyHead, published.revision_id);
+      assertStoredWithIds(
+        (await revisionRow(copyHead)).text,
+        older,
+        "the copy stores every heading with its id",
+      );
+      assert.equal(
+        (await revisionRow(published.revision_id)).text,
+        older,
+        "the source revision is unchanged",
+      );
     },
   );
 
@@ -782,7 +883,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       assert.equal(stored.visibility, "shared");
       const rev = await revisionRow(stored.head_revision_id);
       assert.equal(rev.valid, true);
-      assert.equal(rev.text, outside);
+      assertStoredWithIds(rev.text, outside);
       const read = await history.revision({
         actor: alice,
         documentId: created.id,
@@ -797,10 +898,13 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       // A later shared save keeps the warning and stays valid.
       const again = outside.replace("Text.\n", "More text.\n");
       await saveDoc(alice, created.id, again);
-      assert.equal(
-        (await revisionRow((await row(created.id)).head_revision_id)).valid,
-        true,
+      const againRev = await revisionRow(
+        (await row(created.id)).head_revision_id,
       );
+      assert.equal(againRev.valid, true);
+      // DG-317: the save without ids keeps the ids the head gave each heading.
+      assertStoredWithIds(againRev.text, again);
+      assert.deepEqual(headingIds(againRev.text), headingIds(rev.text));
       await publishFolderProposal(created.id, "Share the outside status.");
     },
   );

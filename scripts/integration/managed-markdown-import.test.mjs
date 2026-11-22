@@ -28,6 +28,10 @@ import {
   zipOf,
 } from "../tests/helpers/markdown-import-zip.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
+import {
+  assertStoredWithIds,
+  headingIds,
+} from "../tests/helpers/stored-heading-ids.mjs";
 
 /**
  * DG-201: importing a Markdown folder (an OKF-shaped bundle zipped by the test) on PostgreSQL,
@@ -484,13 +488,15 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
   assert.equal(topic.valid, true);
   assert.equal(topic.revision_kind, "import");
   assert.equal(topic.title, "RS-01 Example topic");
-  // Links between imported files name the final ids; everything else is byte-identical.
+  // Links between imported files name the final ids; DG-317: every heading without an id gets
+  // one (`# Citations`); everything else is byte-identical.
   const source = fixtureFiles
     .find((f) => f.name === "Research/RS-01-x/topic.md")
     .data.toString("utf8");
   const itemId = ids["Roadmap/DG-01-y/item.md"],
     noteId = ids["Research/RS-01-x/notes/n.md"];
-  assert.equal(
+  assert.match(topic.text, /^# Citations \{#s-[a-z0-9]{3,8}\}$/m);
+  assertStoredWithIds(
     topic.text,
     source
       .replace(
@@ -508,6 +514,8 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
   assert.ok(topic.text.includes("# Example topic {#overview}\n"));
   assert.ok(topic.text.includes("## Findings {#findings}\n"));
   const itemDoc = await doc(itemId);
+  assert.match(itemDoc.text, /^# Example item \{#s-[a-z0-9]{3,8}\}$/m);
+  assert.ok(itemDoc.text.includes("## Scope {#scope}\n"));
   assert.ok(
     itemDoc.text.includes(
       `[RS-01](ws/${ids["Research/RS-01-x/topic.md"]}#section:findings)`,
@@ -523,6 +531,7 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
   assert.equal(brokenDoc.valid, false);
   assert.equal(brokenDoc.revision_kind, "import");
   assert.ok(brokenDoc.text.includes(`See [the item](ws/${itemId}).`));
+  assert.match(brokenDoc.text, /^# Broken item \{#s-[a-z0-9]{3,8}\}$/m);
   // One receipt per document, keyed by the target folder and the path; no text in it.
   const receipts = (
     await db.query(
@@ -540,7 +549,8 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
     assert.ok(!JSON.stringify(r.details).includes("Example"));
   }
 
-  // The same upload again: all unchanged, nothing written.
+  // The same upload again: all unchanged, nothing written (DG-317: compared with the ids the
+  // documents were stored with).
   const settled = await counts();
   const again = await run(author);
   assert.deepEqual(again.preview.summary, {
@@ -582,6 +592,8 @@ test("import a Markdown folder on PostgreSQL", async (t) => {
   assert.equal(itemNow.head_revision_id, updated.revisionId);
   assert.equal(itemNow.revision_kind, "import");
   assert.ok(itemNow.text.endsWith("One more line.\n"));
+  // DG-317: the update gives every heading back the id it had, so comments stay on it.
+  assert.deepEqual(headingIds(itemNow.text), headingIds(itemDoc.text));
 
   // An edit in Atlas: the next plan flags it and updates over it.
   const current = await call(port, `/api/v1/documents/${noteId}`, {

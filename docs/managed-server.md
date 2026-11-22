@@ -628,8 +628,9 @@ is sent without being written into the editor, so the next undo goes on taking b
 own steps. Both follow the write-back rules in "Story step and heading ids on save (DG-137)"
 below. An undo of the conversion is not saved again (the server already has its conversion).
 Nothing converts on open, refresh,
-conflict, publish or export, and the REST route stores the text it receives. Hosted MCP writes
-apply the same rule on the server (`docs/managed-mcp.md`, Tools).
+conflict, publish or export, and the REST route stores the zone text it receives. Hosted MCP writes
+apply the same rule on the server (`docs/managed-mcp.md`, Tools). Markdown heading ids are the
+one thing the server adds, on five write paths ("Heading ids on the server (DG-317)" below).
 
 ### Parts of a document on the document page (DG-137)
 
@@ -658,6 +659,28 @@ ahead. A catalog entry never gets ids. The rule is `SaveCodec.prepare` in
 `src/managed/editing/managed-editing.ts`; comparisons with the server's text (unsaved marks,
 "already saved") use the pure `stored`, which adds no id. A story has its own passes and never
 gets a Markdown heading id; `docs/story-envelope.md` holds its ids and what each save runs.
+
+#### Heading ids on the server (DG-317)
+
+The editor's save is not the only source of heading ids: on five write paths the server gives
+every id-less heading of a Markdown document's body an id, whoever sends the text. Create and
+save (the REST routes, the hosted MCP tools and their dry runs), the Markdown folder import, a
+private copy and the starter seed store the text with `{#s-xxx}` added at the end of each
+heading line that lacks an id (`storedHeadingIds` in `server/managed/content-services.mjs`,
+built on `addMissingHeadingIds` in `server/managed/document-heading-ids.mjs`, the same rules as
+the editor's). On a save the head's ids are given back first to headings of the same level and
+text, so a client that drops ids does not mint new ones for the same headings. Unlike the
+editor's one-to-one rule below, the server's (`lostHeadingIdsInOrder`) also gives back the ids
+of repeated headings, in order, when the head lost as many ids for that heading as the sent
+text has id-less copies of it. Nothing else in
+the text changes, and a text that already has every id is stored byte for byte. When adding the
+ids would take the text past its kind's size limit, the text is stored as sent. A dry run's and
+a refused write's diagnostics are positioned in the text the caller sent; a stored revision's
+diagnostics (the 201 body's included) are positioned in its stored text. An import that compares a file with what it stored earlier compares the file
+with its ids added, and the starter seed compares the shipped text the same way. A copy's
+stored diagnostics move with the ids it adds. Only kinds stored as Markdown get these heading
+ids; a revision stored before DG-317 keeps its bytes, and only the next write on one of these
+paths adds the missing ids. The git-history import, folder-publication copies and the prepared saves of the comment, move and component services (`comment-services.mjs`, `move-services.mjs`, `component-services.mjs`) do not add ids yet.
 
 Ids stay stable because, after the person's own change, the source editor takes the prepared
 text before the request (the same write-back carries the zone `flow` conversion above), so the
@@ -710,9 +733,10 @@ the id comes back as ` {#id}` right after the heading text. Anything else stays 
 two tokens, an invalid id, an id another heading has, a hand-written id such as `{#todo}` that
 the head does not have, or a token in a code span.
 
-Nothing adds ids on open, refresh, conflict reload, publish, export, compare or restore preview,
-and the REST route stores the text it receives. The one exception is opening a section edit
-(below), which writes the ids the next save would add into the editor first.
+Nothing in the browser adds ids on open, refresh, conflict reload, publish, export, compare or
+restore preview; the server adds a missing heading id on the five write paths named in
+"Heading ids on the server (DG-317)" above. The one exception is opening a section edit (below), which writes the ids the
+next save would add into the editor first.
 
 ### Editing one section (DG-254)
 

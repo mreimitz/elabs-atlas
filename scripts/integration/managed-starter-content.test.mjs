@@ -81,6 +81,7 @@ import {
   noPackContent,
   starterContentFile,
 } from "./helpers/active-pack.mjs";
+import { assertStoredWithIds } from "../tests/helpers/stored-heading-ids.mjs";
 // DG-347: the shipped icons are the base sets and the organization pack's sets, which the
 // managed build merges into one folder.
 const SHIPPED_ICON_ROOTS = [
@@ -1615,7 +1616,9 @@ test("DG-140: the solution-design Markdown template is seeded as a published doc
     [],
   );
   assert.equal(row.dependencies, 0);
-  assert.equal(Buffer.from(row.source_bytes).toString("utf8"), text);
+  // DG-317: the seeded document stores every heading with its comment id;
+  // every other byte is the shipped text.
+  assertStoredWithIds(Buffer.from(row.source_bytes).toString("utf8"), text);
 
   // A later batch (one starter per request here) finds it again as existing
   // and writes nothing; so does another click after completion.

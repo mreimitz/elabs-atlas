@@ -255,6 +255,12 @@
 * [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
+* [Diagram theme fills and outlines](DG-415-diagram-theme-fills-outlines/) - Browse diagram theme fills and outlines.
+* [Dark diagram canvas and presentation density](DG-416-dark-canvas-presentation-density/) - Browse dark diagram canvas and presentation density.
+* [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.
+* [Story design tokens, outlines, arrows, icons and contrast conditions](DG-418-story-design-tokens-outlines-arrows-icons/) - Browse story design tokens, outlines, arrows, icons and contrast conditions.
+* [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
+* [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

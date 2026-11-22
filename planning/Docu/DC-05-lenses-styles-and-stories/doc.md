@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-22T10:21:39Z"
+timestamp: "2026-11-22T18:13:57Z"
 status: "current"
 ---
 
@@ -445,6 +445,52 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-38](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-418 — Story design tokens, outlines, arrows, icons and contrast conditions
+
+Completed 2026-11-22. Roadmap item: [DG-418](/Roadmap/completed/DG-418-story-design-tokens-outlines-arrows-icons/item.md).
+
+**Shipped:** story designs take custom tokens and vocabulary.outlines classes; u-arrow utilities and data-icon icons in slide HTML pass the sanitizer and render; contrast.allowed takes minPx and weight
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main; the hosted validator does not check icon names inside slide HTML
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/design/`
+- `src/story-player/`
+
+### DG-419 — Story ink-on-fill and render-unavailable fixes
+
+Completed 2026-11-22. Roadmap item: [DG-419](/Roadmap/completed/DG-419-story-ink-and-render-fixes/item.md).
+
+**Shipped:** slide ink on filled regions follows the fill's contrast, with a regression test that fails without the fix; the render-unavailable conditions of story_render are traced and documented in docs/managed-runbooks.md
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295; render-unavailable on the hosted deployment proved environmental, so it is documented as runbook checks rather than fixed in code
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main; the deployed render service itself was not inspected (no deploy, owner decision)
+
+**Where the code lives:**
+
+- `server/managed/`
+- `docs/managed-runbooks.md`
+
+### DG-421 — Story slide rendering fixes: tables, product cards, kicker, grid type scale
+
+Completed 2026-11-22. Roadmap item: [DG-421](/Roadmap/completed/DG-421-story-slide-rendering-fixes/item.md).
+
+**Shipped:** Markdown tables render on content-region slides, ::product cards resolve in document-excerpt scenes, the section kicker flows below a long title, and t-* type-scale classes apply on u-grid wrappers; each with a test that fails without the fix
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/story-player/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

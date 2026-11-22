@@ -1,4 +1,4 @@
-# Dark diagram canvas and presentation density Update Log
+# Hosted browser checks for the deck fidelity features Update Log
 
 ## 2026-11-22
 

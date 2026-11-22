@@ -106,15 +106,10 @@
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
 * [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
-* [Diagram theme fills and outlines](DG-415-diagram-theme-fills-outlines/) - Browse diagram theme fills and outlines.
-* [Dark diagram canvas and presentation density](DG-416-dark-canvas-presentation-density/) - Browse dark diagram canvas and presentation density.
-* [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.
-* [Story design tokens, outlines, arrows, icons and contrast conditions](DG-418-story-design-tokens-outlines-arrows-icons/) - Browse story design tokens, outlines, arrows, icons and contrast conditions.
-* [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
-* [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
+* [Hosted browser checks for the deck fidelity features](DG-423-hosted-browser-checks-for/) - Browse hosted browser checks for the deck fidelity features.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

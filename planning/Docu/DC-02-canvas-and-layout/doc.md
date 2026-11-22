@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-05T22:14:12Z"
+timestamp: "2026-11-22T18:13:06Z"
 status: "current"
 ---
 
@@ -599,6 +599,54 @@ Completed 2026-11-01. Roadmap item: [DG-286](/Roadmap/completed/DG-286-element-e
 - `src/links/`
 - `src/spec/dialect/`
 
+### DG-415 — Diagram theme fills and outlines
+
+Completed 2026-11-22. Roadmap item: [DG-415](/Roadmap/completed/DG-415-diagram-theme-fills-outlines/item.md).
+
+**Shipped:** Diagrams and components take theme-role fills and solid or dashed outlines; renderers pick contrasting ink; new diagram.infra role; spec_schema carries the keys and the MCP contract version is bumped
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/nodes/`
+- `src/style/`
+- `schema/`
+
+### DG-416 — Dark diagram canvas and presentation density
+
+Completed 2026-11-22. Roadmap item: [DG-416](/Roadmap/completed/DG-416-dark-canvas-presentation-density/item.md).
+
+**Shipped:** style.canvas dark ground and density: presentation; dark frames and typography on canvas, live view, published viewer, document and story embeds; presentation density measured by the lane-grid family
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main
+
+**Where the code lives:**
+
+- `src/layout/families/`
+- `src/style/`
+- `src/viewer/`
+
+### DG-417 — Marketecture two-way arrows, layer label cells and legend
+
+Completed 2026-11-22. Roadmap item: [DG-417](/Roadmap/completed/DG-417-marketecture-arrows-label-cells-legend/item.md).
+
+**Shipped:** a <-> b arrow sugar and direction key with heads at both ends; titlePlacement: cell and titleFill on horizontal regions; legend none, auto or a label map drawn inside the sheet
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main; a two-way arrow between adjacent rows draws short, readable only at zoom
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/edges/`
+- `src/nodes/marketecture/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

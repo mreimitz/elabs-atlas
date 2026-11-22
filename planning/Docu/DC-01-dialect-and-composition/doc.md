@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Dialect and composition"
 description: "The YAML dialect: parser, validator, schema, compiler, reference-first composition and the visual layer block."
 tags: ["documentation", "DC-01"]
-timestamp: "2026-11-05T22:14:12Z"
+timestamp: "2026-11-22T18:13:06Z"
 status: "current"
 ---
 
@@ -322,7 +322,6 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-26](..
 
 **Evidence:** DG-26-dialect-v1.md (in the source repository), DG-26-inline.md (in the source repository)
 
-
 ### DG-36 — Visual layer in the dialect
 
 Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-36](../../Roadmap/completed/DG-36-visual-layer/item.md).
@@ -332,6 +331,39 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-36](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-36.md (in the source repository)
+
+### DG-415 — Diagram theme fills and outlines
+
+Completed 2026-11-22. Roadmap item: [DG-415](/Roadmap/completed/DG-415-diagram-theme-fills-outlines/item.md).
+
+**Shipped:** Diagrams and components take theme-role fills and solid or dashed outlines; renderers pick contrasting ink; new diagram.infra role; spec_schema carries the keys and the MCP contract version is bumped
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/nodes/`
+- `src/style/`
+- `schema/`
+
+### DG-417 — Marketecture two-way arrows, layer label cells and legend
+
+Completed 2026-11-22. Roadmap item: [DG-417](/Roadmap/completed/DG-417-marketecture-arrows-label-cells-legend/item.md).
+
+**Shipped:** a <-> b arrow sugar and direction key with heads at both ends; titlePlacement: cell and titleFill on horizontal regions; legend none, auto or a label map drawn inside the sheet
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main; a two-way arrow between adjacent rows draws short, readable only at zoom
+
+**Where the code lives:**
+
+- `src/spec/dialect/`
+- `src/edges/`
+- `src/nodes/marketecture/`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

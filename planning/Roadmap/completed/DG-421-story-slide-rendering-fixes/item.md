@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story slide rendering fixes: tables, product cards, kicker, grid type scale"
 description: "Markdown tables render on story slides, product cards resolve in document-excerpt scenes, the section kicker flows below a long title, and a type-scale class on a grid wrapper behaves as documented (RS-36 contract B8 to B11)."
 tags: ["roadmap", "DG-421"]
-timestamp: "2026-11-22T17:22:32Z"
-status: "planned"
+timestamp: "2026-11-22T18:13:57Z"
+status: "done"
 mcp: "n/a: fixes existing rendering of stories; no new capability"
 ---
 

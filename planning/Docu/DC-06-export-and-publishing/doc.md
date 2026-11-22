@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-10-27T15:52:08Z"
+timestamp: "2026-11-22T18:12:51Z"
 status: "current"
 ---
 
@@ -264,6 +264,22 @@ Completed 2026-10-18. Roadmap item: [DG-175](/Roadmap/completed/DG-175-illustrat
 - `src/spec/dialect/__fixtures__/illustration`
 - `scripts/tests/illustration-iso.test.mjs`
 - `scripts/tests/illustration-viewer.test.mjs`
+
+### DG-416 — Dark diagram canvas and presentation density
+
+Completed 2026-11-22. Roadmap item: [DG-416](/Roadmap/completed/DG-416-dark-canvas-presentation-density/item.md).
+
+**Shipped:** style.canvas dark ground and density: presentation; dark frames and typography on canvas, live view, published viewer, document and story embeds; presentation density measured by the lane-grid family
+
+**Planned vs delivered:** landed on main as squash ef931c0b; builder gate exit 0 (8 steps, 894 unit tests) on fce38b6f; one manual hosted browser check on port 6295
+
+**Known gaps:** no hosted end-to-end browser check added (follow-up DG-423); the 81 reached DB suites and the walk run in the supervisor's proof batch on main
+
+**Where the code lives:**
+
+- `src/layout/families/`
+- `src/style/`
+- `src/viewer/`
 
 ### DG-43 — Publish
 

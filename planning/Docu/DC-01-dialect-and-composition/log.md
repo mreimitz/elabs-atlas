@@ -1,5 +1,10 @@
 # DC-01 log
 
+## 2026-11-22
+
+* **Increment**: Recorded DG-415 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-417 delivery in [doc.md](doc.md).
+
 ## 2026-11-05
 
 * **Correction**: Withdrew the DG-316 delivery record; the change was reverted the same day and DG-316 is active again.

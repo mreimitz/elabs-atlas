@@ -76005,6 +76005,703 @@ async function themedDiagramWalk(origin, { admin }) {
 }
 
 /**
+ * DG-423 (RS-36 deck fidelity, hosted proof of DG-415 to DG-421): a marketecture with a dark
+ * canvas, presentation density, a legend, cell titles, fills, a dashed outline and a two-way arrow
+ * draws on its own page, as a document's figure and on a story slide; a story of a design with
+ * added tokens and outlines draws the design's fill, outline, arrow and icon classes in free HTML,
+ * a written ink over a fill's implied ink, and the four slide fixes (a Markdown table, a product
+ * card in a document-excerpt scene, a section kicker below a long title, a grid wrapper's type
+ * scale reaching its cells across blank lines). All content is generic.
+ *
+ * No route creates a story design from text, so the design is seeded through the harness database
+ * and published by its author's approved proposal, as themedDiagramWalk does. Against `--origin`
+ * the step skips. It deletes the documents it made; the product stays, as productTreeWalk's do.
+ */
+async function deckFidelityWalk(origin, { admin }) {
+  const who = "Deck fidelity";
+  if (!ready) {
+    const msg = `${who} needs the harness database (a seeded story design); not run against --origin`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+    return;
+  }
+  const { CONTENT_RENDERER } =
+    await import("../../server/managed/source-selection.mjs");
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const designName = `walk-deck-${suffix}`;
+
+  // The shipped corporate design with two added tokens, a fill and outlines on them, a four-column
+  // grid and the contrast pairs the slides below use (DG-418).
+  const designText = readFileSync(TEMPLATE_STARTER, "utf8")
+    .replace(/^template: corporate$/m, `template: ${designName}`)
+    .replace(
+      /^( {2}link-visited: .*)$/m,
+      '$1\n  deep: "#1D4D80"\n  line: "#3B6A9E"',
+    )
+    .replace(
+      /^( {2}allowed:)$/m,
+      "$1\n    - { ink: [ink-inverse], on: [deep, line] }\n    - { ink: [ink-strong], on: [highlight], minPx: 22, weight: bold }",
+    )
+    .replace(
+      /^( {2}fills: \{.*)muted: ink-inverse \}$/m,
+      "$1muted: ink-inverse, deep: ink-inverse }\n  outlines: [line, ink-inverse]",
+    )
+    .replace(/^ {2}grid: \[2, 3\]$/m, "  grid: [2, 3, 4]");
+  check(
+    `Setup: ${who}: the design text carries the added tokens, fill, outlines and grid`,
+    designText.includes('deep: "#1D4D80"') &&
+      designText.includes("outlines: [line, ink-inverse]") &&
+      designText.includes("grid: [2, 3, 4]") &&
+      designText.includes("minPx: 22"),
+  );
+
+  const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+  const storiesSlot = area.body?.children?.items?.find(
+    (folder) => folder.slot === "design-stories",
+  )?.id;
+  const ownerId = (await sessionStatus(admin)).body?.subject?.id;
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const made = [];
+  const removeMade = async () => {
+    const statuses = [];
+    for (const id of made.reverse()) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      statuses.push(removed.status);
+    }
+    check(
+      `Cleanup: ${who}: its design, diagram, documents and story are deleted`,
+      statuses.every((status) => status === 204),
+      statuses.join(" "),
+    );
+  };
+  try {
+    const store = createPostgresStore({
+      connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+      ssl: false,
+    });
+    try {
+      const created = await store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          folderId: storiesSlot,
+          ownerId,
+          title: designName,
+          kind: "story-template",
+          visibility: "shared",
+          revision: {
+            sourceBytes: Buffer.from(designText),
+            actorId: ownerId,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: {
+            actorId: ownerId,
+            action: "deck-fidelity.walk-fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      made.push(created.document?.id ?? created.id);
+    } finally {
+      await store.close();
+    }
+    const [designId] = made;
+    const head = (await api(admin, "GET", `/api/v1/documents/${designId}`)).body
+      ?.headRevisionId;
+    const proposal = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: designId,
+      submittedDocumentId: designId,
+      submittedRevisionId: head,
+      expectedPublicationId: null,
+      summary: "The walk's deck design.",
+    });
+    const review = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    const published = await api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: head,
+        comment: "Approved by its author (DG-423 walk).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+    check(
+      `Setup: ${who}: a story design with added tokens and outlines is published`,
+      published.status === 201,
+      `${published.status} ${JSON.stringify(published.body?.code ?? "")}`,
+    );
+    if (published.status !== 201) return;
+
+    const rootId = await personalRootId(admin);
+    const diagram = await api(admin, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `Deck blocks ${suffix}`,
+      kind: "diagram",
+      yaml: [
+        'diagram: "2"',
+        "kind: marketecture",
+        "title: Deck blocks",
+        "style: { canvas: dark }",
+        "density: presentation",
+        "legend:",
+        "  accent: Analytics",
+        "  highlight: Integration",
+        "  dashed: Optional",
+        "regions:",
+        "  - id: tiers",
+        "    type: stack",
+        "    gap: 8",
+        "    children:",
+        "      - id: apps",
+        "        type: row",
+        "        role: layer",
+        "        title: Applications",
+        "        titlePlacement: cell",
+        "        children:",
+        "          - { label: Reports, fill: accent }",
+        "          - { label: Dashboards, fill: accent }",
+        "      - id: flows",
+        "        type: row",
+        "        role: layer",
+        "        title: Integration",
+        "        titlePlacement: cell",
+        "        children:",
+        "          - { label: Pipelines, fill: highlight }",
+        "          - { label: Automation, outline: dashed }",
+        "      - id: store",
+        "        type: row",
+        "        role: layer",
+        "        title: Storage",
+        "        titlePlacement: cell",
+        "        children:",
+        "          - { label: Tables, fill: paper }",
+        "          - { label: Files, outline: dashed }",
+        "arrows:",
+        "  - flows <-> store: sync",
+        "",
+      ].join("\n"),
+      schemaVersion: "2",
+      dependencySelections: [],
+    });
+    if (diagram.status === 201) made.push(diagram.body.id);
+    const area2 = await api(admin, "GET", "/api/v1/public?limit=50");
+    const publicProducts = (area2.body?.children?.items ?? []).find(
+      (folder) => folder.slot === "public-products",
+    );
+    const product = await api(admin, "POST", "/api/v1/products", {
+      parentFolderId: publicProducts?.id,
+      name: `E2E deck product ${suffix}`,
+      slug: `e2e-deck-product-${suffix}`,
+    });
+    const productId = product.body?.document?.id;
+    const doc = await api(admin, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `Deck guide ${suffix}`,
+      kind: "doc",
+      yaml: [
+        "# Deck guide",
+        "",
+        "## Blocks {#blocks}",
+        "",
+        `::diagram{ref="ws/${diagram.body?.id}"}`,
+        "",
+        "## Data layer {#data-layer}",
+        "",
+        "The data layer stores and serves governed data.",
+        "",
+        `::product{ref="ws/${productId}"}`,
+        "",
+        "Words after the card.",
+        "",
+      ].join("\n"),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    if (doc.status === 201) made.push(doc.body.id);
+    const story = await api(admin, "POST", "/api/v1/stories", {
+      folderId: rootId,
+      title: `Deck story ${suffix}`,
+      yaml: [
+        "---",
+        "kind: internal-update",
+        `template: ${designName}`,
+        'title: "Deck fidelity walk"',
+        "team: Walk",
+        "story:",
+        "  scenes:",
+        "    - type: diagram",
+        "      id: sc-diagram",
+        '      title: "The block diagram"',
+        `      ref: ws/${diagram.body?.id}`,
+        "    - type: document-excerpt",
+        "      id: sc-excerpt",
+        '      title: "The data layer"',
+        `      ref: "ws/${doc.body?.id}#section:data-layer"`,
+        "  routes:",
+        "    - id: rt-main",
+        "      title: Main",
+        "      default: true",
+        "      stops: [s-cover, sc-diagram, s-embed, s-tiles, s-table, s-section, s-grid, sc-excerpt]",
+        "---",
+        "",
+        "--- {#s-cover layout=cover}",
+        "# Deck fidelity walk",
+        "",
+        "--- {#s-embed layout=freeform surface=dark}",
+        "# Blocks ==on a slide==",
+        "::slot{name=canvas}",
+        `::diagram{#e-blocks ref="ws/${diagram.body?.id}"}`,
+        "",
+        "--- {#s-tiles layout=freeform}",
+        "# Blocks and ==arrows==",
+        "::slot{name=canvas}",
+        '<div class="u-col u-gap-2">',
+        '<div class="u-row u-gap-2">',
+        '<div class="pr-card pr-fill-deep t-small u-bold">Filled block</div>',
+        '<div class="pr-card pr-outline-line t-small u-bold">Outlined block</div>',
+        '<div class="pr-card pr-outline-dashed-ink-inverse t-small u-bold">Optional block</div>',
+        "</div>",
+        '<div class="u-row u-gap-2"><span class="u-arrow-both"></span></div>',
+        '<div class="u-row u-gap-2">',
+        '<div class="pr-card pr-fill-highlight u-ink-ink-strong t-small u-bold">Ink on a fill</div>',
+        '<div class="pr-card pr-fill-deep t-small u-bold"><span data-icon="lucide/shield" class="ic-sm" aria-label="Security"></span> Security</div>',
+        "</div>",
+        "</div>",
+        "",
+        "--- {#s-table layout=title-content-light}",
+        "# Release ==summary==",
+        "| Layer | Status |",
+        "| --- | --- |",
+        "| Applications | Ready |",
+        "| Integration | In progress |",
+        "| Storage | Ready |",
+        "",
+        "--- {#s-section layout=section}",
+        "# Integration, storage and the shared services",
+        "::slot{name=kicker}",
+        "Part two",
+        "",
+        "--- {#s-grid layout=title-content}",
+        "# Type scale on a ==grid==",
+        '<div class="u-grid-4 u-gap-2 t-card-title">',
+        "",
+        '<div class="pr-card pr-fill-accent-2">Identity</div>',
+        "",
+        '<div class="pr-card pr-fill-accent-2">Security</div>',
+        "",
+        '<div class="pr-card pr-fill-accent-2">Backup</div>',
+        "",
+        '<div class="pr-card pr-fill-accent-2">Containers</div>',
+        "",
+        "</div>",
+        "",
+      ].join("\n"),
+    });
+    if (story.status === 201) made.push(story.body.id);
+    check(
+      `Setup: ${who}: the diagram, the product, the document and the story are saved`,
+      diagram.status === 201 &&
+        product.status === 201 &&
+        typeof productId === "string" &&
+        doc.status === 201 &&
+        story.status === 201,
+      `${diagram.status} ${JSON.stringify(diagram.body?.code ?? "")} ${product.status} ${doc.status} ${JSON.stringify(doc.body?.code ?? "")} ${story.status} ${JSON.stringify(story.body?.code ?? "")}`,
+    );
+    if (story.status !== 201 || doc.status !== 201) return;
+
+    const kept = await keepTheme(admin);
+    const open = async (hash, selector) => {
+      await admin.evaluate(
+        ([value, themeKey]) => localStorage.setItem(themeKey, value),
+        [PACK.manifest.theme.schemes.light, THEME_PREFERENCE_KEY],
+      );
+      await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+      await admin.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(admin.locator(selector).first()).toBeVisible({
+        timeout: 60000,
+      });
+    };
+    /**
+     * A drawn picture's median relative luminance (0 black, 1 white), or why it has none. The
+     * export paints the canvas ground over most of the picture, so a dark canvas reads dark on the
+     * light application. The picture itself would taint a canvas (an SVG figure), so its pixels
+     * are read from a screenshot of it.
+     */
+    const corner = async (locator) => {
+      const drawn = await locator.evaluate(async (img) => {
+        if (!img.complete) await img.decode().catch(() => {});
+        return img.naturalWidth > 0;
+      });
+      if (!drawn) return "not drawn";
+      const shot = (await locator.screenshot()).toString("base64");
+      return admin.evaluate(async (png) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${png}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const lin = (c) =>
+          c / 255 <= 0.04045
+            ? c / 255 / 12.92
+            : ((c / 255 + 0.055) / 1.055) ** 2.4;
+        const values = [];
+        for (let at = 0; at < data.length; at += 4 * 7)
+          values.push(
+            0.2126 * lin(data[at]) +
+              0.7152 * lin(data[at + 1]) +
+              0.0722 * lin(data[at + 2]),
+          );
+        values.sort((x, y) => x - y);
+        return values[Math.floor(values.length / 2)];
+      }, shot);
+    };
+    try {
+      // 1. The diagram alone: dark ground, fills, dashed outline, legend, cell titles, two heads.
+      await open(`#m/doc/${diagram.body.id}`, '[data-slot="mk-root"]');
+      const page = await admin.evaluate(() => {
+        const root = document.querySelector('[data-slot="mk-root"]');
+        const paint = (value) => {
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.fillStyle = value;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+          return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        };
+        // A dashed box draws its line as an SVG outline (fill-paint.tsx), not a CSS border.
+        const dashed = document.querySelector(
+          '[data-slot="mk-tile"][data-outline="dashed"] [data-slot="box-outline"] rect',
+        );
+        const arrow = document.querySelector(
+          '[data-slot="mk-arrow"][data-direction="both"]',
+        );
+        // The heads are the arrow path's siblings; the only arrow is the two-way one.
+        const heads = [
+          ...document.querySelectorAll('[data-slot="mk-arrow-head"]'),
+        ];
+        return {
+          ground: paint(getComputedStyle(root).getPropertyValue("--canvas")),
+          ink: getComputedStyle(root)
+            .getPropertyValue("--atlas-diagram-canvas-ink")
+            .trim(),
+          accent: document.querySelectorAll(
+            '[data-slot="mk-tile"][data-fill="accent"]',
+          ).length,
+          highlight: document.querySelectorAll(
+            '[data-slot="mk-tile"][data-fill="highlight"]',
+          ).length,
+          dashed: dashed ? getComputedStyle(dashed).strokeDasharray : "none",
+          legend: [
+            ...document.querySelectorAll('[data-slot="mk-legend-label"]'),
+          ].map((label) => label.textContent.trim()),
+          cells: document.querySelectorAll(
+            '[data-slot="mk-tile"][data-title-cell]',
+          ).length,
+          arrows: arrow ? 1 : 0,
+          heads: heads.length,
+          sourceHeads: heads.filter(
+            (head) => head.getAttribute("data-end") === "source",
+          ).length,
+        };
+      });
+      check(
+        `${who}: the diagram alone draws its dark canvas on the light application`,
+        page.ground < 0.3 && page.ink !== "",
+        JSON.stringify(page),
+      );
+      check(
+        `${who}: the diagram alone draws its fills, a dashed outline, the legend and a cell title per layer`,
+        page.accent === 2 &&
+          page.highlight === 1 &&
+          /^8(px)?,? 6(px)?$/.test(page.dashed) &&
+          JSON.stringify(page.legend) ===
+            JSON.stringify(["Analytics", "Integration", "Optional"]) &&
+          page.cells === 3,
+        JSON.stringify(page),
+      );
+      check(
+        `${who}: the two-way arrow draws a head at both ends`,
+        page.arrows === 1 && page.heads === 2 && page.sourceHeads === 1,
+        JSON.stringify(page),
+      );
+
+      // 2. The document's figure: drawn, no note, its picture dark.
+      await open(
+        `#m/doc/${doc.body.id}`,
+        'img[data-slot="web-figure-picture"]',
+      );
+      const docFigure = admin
+        .locator('img[data-slot="web-figure-picture"]')
+        .first();
+      const docCorner = await corner(docFigure);
+      const docNotes = await admin
+        .locator('[data-slot="document-figure"] [role="note"]')
+        .count();
+      check(
+        `${who}: the document draws the dark-canvas diagram as its figure, with no note`,
+        typeof docCorner === "number" && docCorner < 0.3 && docNotes === 0,
+        `median ${docCorner}, notes ${docNotes}`,
+      );
+
+      // 3. The story's diagram scene and the diagram on a slide.
+      await open(
+        `#story/${story.body.id}/sc-diagram`,
+        '[data-slot="story-page"][data-story-ready="true"] [data-slot="mk-root"]',
+      );
+      const scene = await admin
+        .locator('[data-slot="mk-root"]')
+        .first()
+        .evaluate((root) =>
+          getComputedStyle(root).getPropertyValue("--atlas-diagram-canvas-ink"),
+        );
+      check(
+        `${who}: the story's diagram scene draws the dark canvas`,
+        scene.trim() !== "",
+        JSON.stringify(scene),
+      );
+      const SLIDE = (id) =>
+        `[data-slot="slide-scene"][data-scene="${id}"] .pr-slide`;
+      await open(
+        `#story/${story.body.id}/s-embed`,
+        `${SLIDE("s-embed")} figure[data-embed="diagram"] img`,
+      );
+      const slideCorner = await corner(
+        admin
+          .locator(`${SLIDE("s-embed")} figure[data-embed="diagram"] img`)
+          .first(),
+      );
+      check(
+        `${who}: a slide embedding the diagram draws it, its picture dark`,
+        typeof slideCorner === "number" && slideCorner < 0.3,
+        `median ${slideCorner}`,
+      );
+
+      // 4. The design's classes in free HTML (DG-418, DG-419).
+      await open(
+        `#story/${story.body.id}/s-tiles`,
+        `${SLIDE("s-tiles")} .pr-card`,
+      );
+      const tiles = await admin
+        .locator(SLIDE("s-tiles"))
+        .first()
+        .evaluate((slide) => {
+          const style = (selector, pseudo) => {
+            const el = slide.querySelector(selector);
+            return el ? getComputedStyle(el, pseudo) : null;
+          };
+          const filled = style(".pr-fill-deep");
+          const outlined = style(".pr-outline-line");
+          const dashed = style(".pr-outline-dashed-ink-inverse");
+          const inked = style(".pr-fill-highlight.u-ink-ink-strong");
+          const arrow = slide.querySelector(".u-arrow-both");
+          const icon = slide.querySelector('span[data-icon="lucide/shield"]');
+          const vars = getComputedStyle(slide);
+          return {
+            fill: filled?.backgroundColor,
+            deep: vars.getPropertyValue("--pr-deep").trim(),
+            outline: outlined
+              ? `${outlined.borderTopStyle} ${outlined.borderTopWidth}`
+              : null,
+            dashed: dashed
+              ? `${dashed.borderTopStyle} ${dashed.borderTopWidth}`
+              : null,
+            ink: inked?.color,
+            inkStrong: vars.getPropertyValue("--pr-ink-strong").trim(),
+            arrowWidth: arrow ? arrow.getBoundingClientRect().width : 0,
+            arrowScale:
+              slide.getBoundingClientRect().width / slide.offsetWidth || 1,
+            heads: arrow
+              ? ["::before", "::after"].filter(
+                  (pseudo) =>
+                    getComputedStyle(arrow, pseudo).content !== "none",
+                ).length
+              : 0,
+            icon: icon
+              ? {
+                  svg: Boolean(icon.querySelector("svg")),
+                  role: icon.getAttribute("role"),
+                  label: icon.getAttribute("aria-label"),
+                }
+              : null,
+          };
+        });
+      const paint = (value) =>
+        admin.evaluate((colour) => {
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.fillStyle = colour;
+          ctx.fillRect(0, 0, 1, 1);
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+            .slice(0, 3)
+            .join(",");
+        }, value);
+      check(
+        `${who}: an added token's fill paints the token; its outlines are 2px solid and dashed`,
+        tiles.deep !== "" &&
+          (await paint(tiles.fill ?? "transparent")) ===
+            (await paint(tiles.deep)) &&
+          tiles.outline === "solid 2px" &&
+          tiles.dashed === "dashed 2px",
+        JSON.stringify(tiles),
+      );
+      check(
+        `${who}: an ink class written on a fill wins over the fill's implied ink`,
+        tiles.inkStrong !== "" &&
+          (await paint(tiles.ink ?? "transparent")) ===
+            (await paint(tiles.inkStrong)),
+        JSON.stringify(tiles),
+      );
+      check(
+        `${who}: the two-way arrow class draws both heads and is at least 32px long`,
+        tiles.heads === 2 && tiles.arrowWidth / tiles.arrowScale >= 32,
+        JSON.stringify(tiles),
+      );
+      check(
+        `${who}: an icon in free HTML is drawn as a named image`,
+        tiles.icon?.svg === true &&
+          tiles.icon.role === "img" &&
+          tiles.icon.label === "Security",
+        JSON.stringify(tiles.icon),
+      );
+
+      // 5. The four slide fixes (DG-421).
+      await open(
+        `#story/${story.body.id}/s-table`,
+        `${SLIDE("s-table")} table`,
+      );
+      const table = await admin
+        .locator(`${SLIDE("s-table")} table`)
+        .first()
+        .evaluate((el) => ({
+          head: [...el.querySelectorAll("thead th")].map((th) =>
+            th.textContent.trim(),
+          ),
+          rows: el.querySelectorAll("tbody tr").length,
+        }));
+      check(
+        `${who}: a Markdown table on a slide renders as a table with its header row`,
+        JSON.stringify(table.head) === JSON.stringify(["Layer", "Status"]) &&
+          table.rows === 3,
+        JSON.stringify(table),
+      );
+
+      await open(
+        `#story/${story.body.id}/s-section`,
+        `${SLIDE("s-section")} [data-region="kicker"]`,
+      );
+      const section = await admin
+        .locator(SLIDE("s-section"))
+        .first()
+        .evaluate((slide) => {
+          const title = slide
+            .querySelector('[data-region="title"]')
+            .getBoundingClientRect();
+          const kicker = slide
+            .querySelector('[data-region="kicker"]')
+            .getBoundingClientRect();
+          return {
+            titleBottom: title.bottom,
+            kickerTop: kicker.top,
+            sameColumn: Math.abs(title.left - kicker.left) < 1,
+          };
+        });
+      check(
+        `${who}: on a section slide the kicker sits below a long title, in its column`,
+        section.kickerTop >= section.titleBottom - 0.5 && section.sameColumn,
+        JSON.stringify(section),
+      );
+
+      await open(
+        `#story/${story.body.id}/s-grid`,
+        `${SLIDE("s-grid")} .u-grid-4`,
+      );
+      const grid = await admin
+        .locator(`${SLIDE("s-grid")} .u-grid-4`)
+        .first()
+        .evaluate((wrapper) => {
+          const own = getComputedStyle(wrapper);
+          return {
+            cells: wrapper.querySelectorAll(":scope > .pr-card").length,
+            columns: own.gridTemplateColumns.split(" ").filter(Boolean).length,
+            size: own.fontSize,
+            sizes: [...wrapper.querySelectorAll(":scope > .pr-card")].map(
+              (cell) => getComputedStyle(cell).fontSize,
+            ),
+          };
+        });
+      check(
+        `${who}: cells written after blank lines stay in their grid wrapper and take its type size`,
+        grid.cells === 4 &&
+          grid.columns === 4 &&
+          grid.sizes.every((size) => size === grid.size),
+        JSON.stringify(grid),
+      );
+
+      await open(
+        `#story/${story.body.id}/sc-excerpt`,
+        '[data-slot="excerpt-body"]',
+      );
+      const excerpt = admin.locator('[data-slot="excerpt-body"]').first();
+      await expect(
+        excerpt.locator('[data-slot="document-embed"]').first(),
+      ).toHaveAttribute("aria-label", /Product\./, { timeout: 30000 });
+      const card = await excerpt.evaluate((body) => {
+        const cards = [
+          ...body.querySelectorAll('[data-slot="document-embed"]'),
+        ];
+        return {
+          cards: cards.length,
+          state: cards[0]?.getAttribute("data-state"),
+          label: cards[0]?.getAttribute("aria-label"),
+          after: body.textContent.includes("Words after the card."),
+        };
+      });
+      check(
+        `${who}: a document-excerpt scene draws the section's product card, not a pending placeholder`,
+        card.cards === 1 && card.state !== "unresolved" && card.after,
+        JSON.stringify(card),
+      );
+
+      check(
+        `${who}: no page error and no server error during the step`,
+        admin.errors.length === errorsBefore &&
+          admin.serverErrors.length === serverErrorsBefore,
+        [
+          ...admin.errors.slice(errorsBefore),
+          ...admin.serverErrors.slice(serverErrorsBefore),
+        ]
+          .join(" | ")
+          .slice(0, 600),
+      );
+    } finally {
+      await restoreTheme(admin, kept);
+    }
+  } finally {
+    await removeMade();
+  }
+}
+
+/**
  * DG-289 (hosted proof of the story navigation controller and its control strip): the
  * administrator opens the concept §5 story (tests/fixtures/stories/concept-data-to-decisions.md)
  * in the story player, continues on the main route, takes a detour, reloads (the tab keeps its
@@ -84064,6 +84761,9 @@ function walkSteps(origin) {
     admin(illustrationKindWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
+    // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,
+    // in a document and on a slide; a design's fill, outline, arrow and icon classes; the slide fixes.
+    admin(deckFidelityWalk),
     // Step 21v, continued (DG-171): the Catalog's Illustration Primitives folder, its drawings drawn.
     admin(illustrationPrimitivesWalk),
     // Step 21w (owner report 2026-10-18): a layout grid's columns side by side and a block dragged

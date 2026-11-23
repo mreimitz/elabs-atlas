@@ -7,3 +7,4 @@
 * **Started (branch wp/DG-441, base 539fb121)**: Four bounded deliverables run in parallel on disjoint files: the story readers (story-source, story-envelope, story-ids, story-template), the stored-text readers in two halves (revision-digest, component-services, catalog-entry-text, block-kinds; product-text, project-text, design-fold), and the approval refusal in the review services. No active branch or worktree touches these files (checked 2026-11-23). The lead removed the stale Buffer claims in the document export actions and the browser front-matter reader (safe-yaml uses TextEncoder).
 
 * **Initialization**: Created roadmap item [item.md](item.md).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)

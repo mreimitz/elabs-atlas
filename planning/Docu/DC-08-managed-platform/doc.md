@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T11:38:49Z"
+timestamp: "2026-11-23T12:37:42Z"
 status: "current"
 ---
 
@@ -2215,6 +2215,30 @@ Completed 2026-11-23. Roadmap item: [DG-440](/Roadmap/completed/DG-440-security-
 - `server/managed/safe-yaml.mjs`
 - `server/catalog-core.mjs`
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-441 — Bound the remaining stored-YAML readers
+
+Completed 2026-11-23. Roadmap item: [DG-441](/Roadmap/completed/DG-441-bound-the-remaining-stored/item.md).
+
+**Shipped:** Every remaining server reader of stored YAML named in DG-441 checks the YAML write bounds before any parser runs: story source, envelope, ids and template readers; the revision digest; component reads and catalog links; catalog entry text; block definitions; product and project text; design folds. Past a bound each reader takes its existing unreadable path or answers 422 invalid-content, never a 500 or a partial parse. Approving a proposal whose submitted revision is past a bound answers 422 before anything is branched, read further or written, also when the proposal is stale; the proposal stays open. Landed as 8534e634 (gate exit 0 in 973 s, 8 DB suites green with 109 tests, opus reviewer PASS on all four deliverables).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The other stored-text readers and publish paths (snapshot comparison, raw parseDocument readers, safeYaml/front-matter/checkText readers, folder publication, together runs, server revision, Public catch-up, design defaults, profileOf) and the reviewer notes move to DG-443.; 73 reached DB suites and the browser walk were not run on this item; they run in the supervisor's nightly --db all on main.
+
+**Where the code lives:**
+
+- `server/managed/safe-yaml.mjs`
+- `server/managed/review-services.mjs`
+- `server/managed/story-source.mjs`
+- `server/managed/story-envelope.mjs`
+- `server/managed/revision-digest.mjs`
+- `server/managed/component-services.mjs`
+- `server/managed/catalog-entry-text.mjs`
+- `server/managed/block-kinds.mjs`
+- `server/managed/product-text.mjs`
+- `server/managed/project-text.mjs`
+- `server/managed/design-fold.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

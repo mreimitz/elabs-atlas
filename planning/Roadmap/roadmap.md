@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T12:18:20Z"
+timestamp: "2026-11-23T12:37:42Z"
 status: "active"
 ---
 
@@ -131,7 +131,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
-* [DG-441-bound-the-remaining-stored](DG-441-bound-the-remaining-stored/item.md) — Bound the remaining stored-YAML readers · `active`
 * [DG-443-bound-the-stored-yaml](DG-443-bound-the-stored-yaml/item.md) — Bound the stored-YAML readers DG-441 left · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -431,6 +430,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-438-diagram-walk-contrast-fixes](completed/DG-438-diagram-walk-contrast-fixes/item.md) — Diagram walk contrast fixes: selected node outline and field edges · `done`
 * [DG-439-presenter-view-resize-the](completed/DG-439-presenter-view-resize-the/item.md) — Presenter view: resize the stage and the side column again · `done`
 * [DG-440-security-follow-ups-left](completed/DG-440-security-follow-ups-left/item.md) — Security follow-ups left by the DG-64 hardening · `done`
+* [DG-441-bound-the-remaining-stored](completed/DG-441-bound-the-remaining-stored/item.md) — Bound the remaining stored-YAML readers · `done`
 * [DG-442-story-player-reliable-arrow](completed/DG-442-story-player-reliable-arrow/item.md) — Story player: reliable arrow keys on detours, and detours that move up and down · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

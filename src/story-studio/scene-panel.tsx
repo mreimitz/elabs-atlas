@@ -140,7 +140,15 @@ export function ScenePanel({
             ? SCENE_PANEL_LABELS.linkedSection
             : SCENE_TYPE_NAMES.section}
         </div>
-        <div className="font-medium text-body">{titleOf(model, selection)}</div>
+        <div
+          className="font-medium text-body"
+          role="heading"
+          aria-level={3}
+          tabIndex={-1}
+          data-panel-heading
+        >
+          {titleOf(model, selection)}
+        </div>
         <div className="text-meta text-muted-foreground">
           {SCENE_PANEL_LABELS.section(section.scenes.length)}
         </div>
@@ -334,6 +342,10 @@ function SceneEditor({
       <div
         className="font-medium text-body break-words"
         data-slot="scene-panel-title"
+        role="heading"
+        aria-level={3}
+        tabIndex={-1}
+        data-panel-heading
       >
         {access === "restricted" ? SCENE_PANEL_LABELS.restricted : title}
       </div>

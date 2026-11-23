@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T12:48:40Z"
+timestamp: "2026-11-23T12:51:47Z"
 status: "active"
 ---
 
@@ -102,7 +102,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
 * [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `planned`
-* [DG-385-story-map-card-details-button](DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `planned`
+* [DG-385-story-map-card-details-button](DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `active`
 * [DG-386-story-status-stamp](DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `planned`
 * [DG-387-compare-scenes-full-size](DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `planned`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`

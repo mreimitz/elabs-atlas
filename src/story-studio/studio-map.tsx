@@ -34,7 +34,7 @@ import {
   Link2,
   PenLine,
   Plus,
-  Scan,
+  PanelRightOpen,
   LogOut,
   TriangleAlert,
   X,
@@ -219,7 +219,7 @@ export const STUDIO_MAP_LABELS = {
     ahead: "not visited",
   } as const,
   open: "Open",
-  inspect: "Inspect",
+  details: "Details",
   after: "After",
   addAfter: "Add a stop after this one",
   expand: "Expand section",
@@ -317,8 +317,8 @@ interface MapContextValue {
   onToggle(section: string, collapsed: boolean, press?: SectionPress): void;
   onFocus(section: string, press?: SectionPress): void;
   onOpen(id: string): void;
-  /** Inspect on a card: selects it and opens its panel. */
-  onInspect(id: string): void;
+  /** Details on a card: selects it, opens its panel and moves focus to the panel's heading. */
+  onDetails(id: string): void;
   /** "+ After" on a card: the insertion after it. */
   onInsertAfter(id: string): void;
   /** At low zoom a card shows its type, title and ownership only (`COMPACT_ZOOM`). */
@@ -793,7 +793,7 @@ const SceneNode = memo(function SceneNode({
     slides,
     onToggle,
     onOpen,
-    onInspect,
+    onDetails,
     onInsertAfter,
     onRemoveRestricted,
     onKeepRestricted,
@@ -916,7 +916,7 @@ const SceneNode = memo(function SceneNode({
                   {STUDIO_MAP_LABELS.expand}
                 </Button>
               ) : navigation ? null : (
-                <InspectButton id={card.id} onInspect={onInspect} />
+                <DetailsButton id={card.id} onDetails={onDetails} />
               )}
               <AddAfterButton
                 id={card.id}
@@ -1017,7 +1017,7 @@ const SceneNode = memo(function SceneNode({
                 </Button>
               </div>
             ) : navigation ? null : (
-              <InspectButton id={card.id} onInspect={onInspect} />
+              <DetailsButton id={card.id} onDetails={onDetails} />
             )}
             <AddAfterButton
               id={card.id}
@@ -1033,7 +1033,7 @@ const SceneNode = memo(function SceneNode({
 
 /**
  * Add after: the insertion every entry point opens, after this card or section. A reader has no
- * insertion, so the row keeps only Inspect (as the head drops its grip).
+ * insertion, so the row keeps only Details (as the head drops its grip).
  */
 function AddAfterButton({
   id,
@@ -1075,13 +1075,17 @@ function missingFace(id: string, context: StudioContext): CardFace {
   };
 }
 
-/** Inspect: selects the card and opens its panel (the scene panel; the card stays on the map). */
-function InspectButton({
+/**
+ * Details: selects the card and opens its panel (the scene panel; the card stays on the map), with
+ * focus on the panel's heading. It always answers: when the panel already shows the card, the panel
+ * pulses once (DG-385; the name and the panel icon say what it opens, RS-34 D7).
+ */
+function DetailsButton({
   id,
-  onInspect,
+  onDetails,
 }: {
   id: string;
-  onInspect(id: string): void;
+  onDetails(id: string): void;
 }) {
   return (
     <Button
@@ -1089,11 +1093,11 @@ function InspectButton({
       variant="ghost"
       tabIndex={-1}
       className="nodrag"
-      data-slot="studio-card-inspect"
-      onClick={() => onInspect(id)}
+      data-slot="studio-card-details"
+      onClick={() => onDetails(id)}
     >
-      <Scan aria-hidden="true" />
-      {STUDIO_MAP_LABELS.inspect}
+      <PanelRightOpen aria-hidden="true" />
+      {STUDIO_MAP_LABELS.details}
     </Button>
   );
 }
@@ -4145,11 +4149,8 @@ export function StudioMap({
     },
     [isRestricted, context, path, onNavigate],
   );
-  const onInspect = useCallback(
-    (id: string) => {
-      studioActions.select(path, id);
-      studioActions.setPanel(path, "scene");
-    },
+  const onDetails = useCallback(
+    (id: string) => studioActions.details(path, id),
     [path],
   );
   const onInsertAfter = useCallback(
@@ -4433,7 +4434,7 @@ export function StudioMap({
       onToggle: groups.toggle,
       onFocus,
       onOpen,
-      onInspect,
+      onDetails,
       onInsertAfter,
       compact,
       slides,
@@ -4456,7 +4457,7 @@ export function StudioMap({
       groups.toggle,
       onFocus,
       onOpen,
-      onInspect,
+      onDetails,
       onInsertAfter,
       compact,
       slides,

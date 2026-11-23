@@ -3927,7 +3927,7 @@ await check(
 
 // Critic r12, findings 1 and 3: Escape from inside a card, where React Flow's own handler still
 // hears it. A port, gone when its card is deselected, dropped focus to the page and could open its
-// tooltip again; Inspect and After, which stay, let a further Escape select the card again.
+// tooltip again; Details and After, which stay, let a further Escape select the card again.
 const PORT = (id, side) =>
   `.react-flow__node[data-id="${id}"] [data-slot="studio-port"][data-port="${side}"]`;
 const selected = (page, id) =>
@@ -4026,7 +4026,7 @@ for (const theme of ["light", "dark"]) {
       await context.close();
     },
   );
-  for (const slot of ["studio-card-inspect", "studio-card-add-after"])
+  for (const slot of ["studio-card-details", "studio-card-add-after"])
     await check(
       `${theme}: a card's ${slot} pressed by the pointer, then Escape after Escape: the card is never selected again and focus stays in the studio`,
       async () => {

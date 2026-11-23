@@ -269,6 +269,58 @@ test("a selected connection shows its meaning and full label in the panel", asyn
   assert.doesNotMatch(panel.textContent, ID);
 });
 
+test("DG-385: a card's Details opens the panel with focus on its heading, and pulses the panel when it already shows the card", async () => {
+  const { host } = await mount(SECTIONED);
+  const details = (id) =>
+    mapNode(host, id).querySelector('[data-slot="studio-card-details"]');
+  const panel = () => $(host, '[data-slot="studio-panel"]');
+  const heading = () =>
+    panel().querySelector(
+      '[data-slot="studio-panel-content"][data-state="active"] [data-panel-heading]',
+    );
+  assert.equal(STUDIO_MAP_LABELS.details, "Details");
+  assert.equal(details("s-end").textContent, "Details");
+  assert.equal(panel(), null, "the panel starts closed");
+
+  await click(details("s-end"));
+  assert.equal(studioState(P).panel, "scene");
+  assert.equal(studioState(P).selection, "s-end");
+  assert.ok(heading(), "the scene tab shows a heading");
+  assert.equal(
+    document.activeElement,
+    heading(),
+    "focus moves to the panel's heading",
+  );
+  assert.equal(
+    panel().getAttribute("data-pulse"),
+    null,
+    "a panel that opens on the card does not pulse",
+  );
+
+  // Pressed again while the panel shows that card: it still answers, focus and a pulse.
+  $(host, '[data-slot="studio-panel-toggle"]').focus();
+  await click(details("s-end"));
+  assert.equal(document.activeElement, heading());
+  assert.ok(
+    panel().getAttribute("data-pulse"),
+    "the panel already showing the card pulses once",
+  );
+  await act(async () => {
+    panel().dispatchEvent(
+      Object.assign(new Event("animationend", { bubbles: true }), {
+        animationName: "studio-panel-pulse",
+      }),
+    );
+  });
+  assert.equal(panel().getAttribute("data-pulse"), null, "the pulse ends");
+
+  // Another card's Details moves the panel to that card, with no pulse.
+  await click(details("s-open"));
+  assert.equal(studioState(P).selection, "s-open");
+  assert.equal(document.activeElement, heading());
+  assert.equal(panel().getAttribute("data-pulse"), null);
+});
+
 test("N4: every refusal reason is a plain sentence without an id or a code", async () => {
   const source = read("src/spec/story-ops/story-ops.ts");
   const union = source.slice(

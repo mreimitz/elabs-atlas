@@ -52,6 +52,11 @@ export interface StudioState {
   outlineOpen: boolean;
   /** The right panel's tab id, or null when the panel is closed. */
   panel: string | null;
+  /**
+   * A card's Details asked the panel to show itself (DG-385): focus goes to the panel's heading,
+   * and `pulse` is true when the panel already showed that card, so the press still answers.
+   */
+  reveal: { request: number; pulse: boolean } | null;
   /** The last status message, for the live region; `request` grows with each. */
   status: { message: string; request: number };
   /** A request to frame a card on the map (outline selection, return from the slide editor). */
@@ -82,6 +87,7 @@ const INITIAL: StudioState = {
   focus: [],
   outlineOpen: true,
   panel: null,
+  reveal: null,
   status: { message: "", request: 0 },
   frame: null,
   returnTo: null,
@@ -264,6 +270,21 @@ export const studioActions = {
   },
   setPanel(path: string, panel: string | null): void {
     update(path, { panel });
+  },
+  /**
+   * A card's Details (DG-385): selects the card, opens the panel on its scene tab and asks the
+   * panel to move focus to its heading; when the panel already showed that card it pulses once.
+   */
+  details(path: string, id: string): void {
+    update(path, (s) => ({
+      reveal: {
+        request: (s.reveal?.request ?? 0) + 1,
+        pulse: s.selection === id && s.panel === "scene",
+      },
+      selection: id,
+      picked: [],
+      panel: "scene",
+    }));
   },
   announce,
   /** Opens a scene in the slide editor: remembers the card to come back to. */

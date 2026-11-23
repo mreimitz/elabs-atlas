@@ -444,3 +444,18 @@
   * {
   transition-property: none !important;
 }
+
+/* A card's Details pressed while the panel already shows that card (DG-385): the panel's ring
+   lights once and fades, so the press always answers. Under reduced motion the tokens' backstop
+   cuts it to nothing; the focus moving to the panel's heading still answers. */
+[data-slot="studio-panel"][data-pulse] {
+  animation: studio-panel-pulse var(--duration-slow) var(--ease-standard) 1;
+}
+@keyframes studio-panel-pulse {
+  from {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+  to {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}

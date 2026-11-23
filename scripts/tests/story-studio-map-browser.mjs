@@ -25,7 +25,7 @@
 // - The cards (owner directive 2026-11-07, the mockup is the minimum): 292×316 with a 36px
 //   head and a 164px (16:9) preview band, the same size selected, focused and compact (where the
 //   preview takes the card below the head and the copy and actions go, owner 2026-11-15); focus drawn
-//   apart from selection; Inspect opens the scene panel; + After focuses the new card; a
+//   apart from selection; Details opens the scene panel with focus on its heading; + After focuses the new card; a
 //   restricted card shows no title, preview or owner; a loading thumbnail is a skeleton.
 // - No page or console error. ATLAS_STORY_STUDIO_SHOTS=<dir> saves the review set (light and
 //   dark, 1280 and 390 wide).
@@ -728,7 +728,7 @@ await check(
 );
 
 await check(
-  "cards: the 292×316 anatomy, the same size selected and focused; Inspect opens the scene panel, + After focuses the new card; restricted shows nothing; skeleton; compact at low zoom",
+  "cards: the 292×316 anatomy, the same size selected and focused; Details opens the scene panel, + After focuses the new card; restricted shows nothing; skeleton; compact at low zoom",
   async () => {
     const { page, errors, context } = await open({ query: "fixture=mixed" });
     /** A card's own size (CSS pixels, unscaled) and its rows' heights. */
@@ -789,11 +789,22 @@ await check(
     assert.equal(focusLook.size, "292x316", "focused: same size");
     assert.notEqual(focusLook.ring, rest["sc-demo"].ring, "focus is drawn");
     assert.notEqual(focusLook.ring, selected.ring, "focus is not selection");
-    // Inspect selects the card and opens its scene panel.
+    // Details selects the card and opens its scene panel, with focus on its heading (DG-385).
     await node(page, "sc-detail")
-      .locator('[data-slot="studio-card-inspect"]')
+      .locator('[data-slot="studio-card-details"]')
       .click();
     await page.waitForSelector('[data-slot="studio-scene-panel"]');
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.activeElement?.closest(
+            '[data-slot="studio-scene-panel"]',
+          ) !== null &&
+          document.activeElement?.hasAttribute("data-panel-heading"),
+      ),
+      true,
+      "focus is on the panel's heading",
+    );
     assert.equal(
       await node(page, "sc-detail").evaluate((n) =>
         n.classList.contains("selected"),

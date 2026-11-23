@@ -496,6 +496,30 @@ export function StoryStudio({
     }
     wasPanelOpen.current = panelOpen;
   }, [panelOpen]);
+  // A card's Details (DG-385) always answers: focus moves to the panel's heading (the open tab's
+  // `data-panel-heading`, or the tab itself), and a panel that already showed the card pulses once.
+  // Declared after the opener's effect, which must read the focus before it moves.
+  const revealSeen = useRef(state.reveal?.request ?? 0);
+  const [pulse, setPulse] = useState(0);
+  const reveal = state.reveal;
+  useEffect(() => {
+    if (!reveal || reveal.request === revealSeen.current) return;
+    revealSeen.current = reveal.request;
+    if (!panelOpen) return;
+    if (reveal.pulse) setPulse(reveal.request);
+    const heading = () => {
+      const content = panelRef.current?.querySelector<HTMLElement>(
+        '[data-slot="studio-panel-content"][data-state="active"]',
+      );
+      return (
+        content?.querySelector<HTMLElement>("[data-panel-heading]") ?? content
+      );
+    };
+    const now = heading();
+    if (now) return now.focus();
+    const frame = requestAnimationFrame(() => heading()?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [reveal, panelOpen]);
   const closePanel = () => {
     const focusWasInside = panelRef.current?.contains(document.activeElement);
     studioActions.setPanel(path, null);
@@ -703,8 +727,13 @@ export function StoryStudio({
                 <aside
                   ref={panelRef}
                   data-slot="studio-panel"
+                  data-pulse={pulse ? pulse : undefined}
                   aria-label={STUDIO_LABELS.panelTitle}
                   className="flex h-full min-h-0 shrink-0"
+                  onAnimationEnd={(event) => {
+                    if (event.animationName === "studio-panel-pulse")
+                      setPulse(0);
+                  }}
                 >
                   <InspectorPanel
                     open
@@ -903,7 +932,13 @@ function ScenePanel({ context, restricted }: ShellPanelProps) {
         <TypeGlyph type={type} />
         {SCENE_TYPE_NAMES[type]}
       </div>
-      <div className="font-medium text-body">
+      <div
+        className="font-medium text-body"
+        role="heading"
+        aria-level={3}
+        tabIndex={-1}
+        data-panel-heading
+      >
         {shownTitle(model, selection, restricted)}
       </div>
       <div className="text-meta text-muted-foreground">

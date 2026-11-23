@@ -44,6 +44,15 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
     schemaVersion: "1",
     dependencySelections: [],
   });
+  // DG-385: a document excerpt card, the kind the "Inspect does not work" report named.
+  const doc = await api(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Build mode guide ${stamp}`,
+    kind: "doc",
+    yaml: "# Build mode guide\n\n## Data layer {#data-layer}\n\nThe data layer stores governed data.\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
   const yaml = [
     "---",
     "kind: customer-pitch",
@@ -57,11 +66,15 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
     '      title: "The parts"',
     `      ref: ws/${diagram.body?.id}`,
     "      lens: technical",
+    "    - type: document-excerpt",
+    "      id: sc-excerpt",
+    '      title: "The data layer"',
+    `      ref: "ws/${doc.body?.id}#section:data-layer"`,
     "  routes:",
     "    - id: rt-main",
     "      title: Main",
     "      default: true",
-    "      stops: [s-boxes, sc-parts]",
+    "      stops: [s-boxes, sc-parts, sc-excerpt]",
     "---",
     "",
     "--- {#s-boxes layout=title-content}",
@@ -77,17 +90,22 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
     "",
   ].join("\n");
   const created =
-    diagram.status === 201
+    diagram.status === 201 && doc.status === 201
       ? await api(admin, "POST", "/api/v1/stories", {
           folderId,
           title: `Build mode ${stamp}`,
           yaml,
         })
-      : diagram;
+      : diagram.status === 201
+        ? doc
+        : diagram;
   const id = created.body?.id ?? created.body?.document?.id;
   check(
-    `${who}: a person creates a diagram and a story with a two-box slide and a diagram scene`,
-    diagram.status === 201 && created.status === 201 && Boolean(id),
+    `${who}: a person creates a diagram, a document and a story with a two-box slide, a diagram scene and an excerpt`,
+    diagram.status === 201 &&
+      doc.status === 201 &&
+      created.status === 201 &&
+      Boolean(id),
     JSON.stringify(created.body?.error ?? created.status),
   );
   if (!id) return;
@@ -159,10 +177,10 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
   await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
     timeout: 60000,
   });
-  // Inspect on the card selects it and opens its panel; a plain click only selects.
+  // Details on the card selects it and opens its panel; a plain click only selects.
   await admin
     .locator('[data-slot="studio-scene-card"][data-scene-id="sc-parts"]')
-    .locator('[data-slot="studio-card-inspect"]')
+    .locator('[data-slot="studio-card-details"]')
     .click();
   const steps = admin.locator('[data-slot="scene-steps"]');
   await expect(steps).toBeVisible({ timeout: 30000 });
@@ -186,6 +204,34 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
     JSON.stringify((await headYaml(id)).split("---")[1] ?? ""),
   );
   await shot(admin, "build-mode-scene-steps");
+
+  // DG-385: Details on a document excerpt card opens the panel with focus on its heading, the
+  // excerpt's title; pressed again while the panel shows it, focus comes back to that heading.
+  const excerptDetails = admin
+    .locator('[data-slot="studio-scene-card"][data-scene-id="sc-excerpt"]')
+    .locator('[data-slot="studio-card-details"]');
+  const heading = admin.locator(
+    '[data-slot="studio-panel"] [data-slot="scene-panel-title"]',
+  );
+  const headingFocused = () =>
+    admin.evaluate(
+      () =>
+        document.activeElement?.getAttribute("data-slot") ===
+        "scene-panel-title",
+    );
+  await excerptDetails.click();
+  await expect(heading).toHaveText("The data layer", { timeout: 30000 });
+  check(
+    `${who}: Details on a document excerpt card opens the panel with focus on the excerpt's title`,
+    await headingFocused(),
+  );
+  await admin.locator('[data-slot="studio-panel-toggle"]').focus();
+  await excerptDetails.click();
+  check(
+    `${who}: Details pressed again while the panel shows that excerpt moves focus to its title again`,
+    (await headingFocused()) &&
+      (await heading.textContent())?.trim() === "The data layer",
+  );
 
   const fresh = admin.errors.slice(errorsBefore);
   check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));

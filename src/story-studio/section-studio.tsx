@@ -627,6 +627,10 @@ function InstanceDetails({
         <span
           className="font-medium text-body"
           data-slot="section-source-title"
+          role="heading"
+          aria-level={3}
+          tabIndex={-1}
+          data-panel-heading
         >
           {title}
         </span>

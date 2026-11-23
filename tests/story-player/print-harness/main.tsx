@@ -23,7 +23,6 @@ import { harnessTheme } from "../../harness-theme";
 import "@elabs-ai/components-tokens/styles.css";
 import "../../../src/index.css";
 import { createRoot } from "react-dom/client";
-const pilot = packCheckData("presentation-contract/pilot-tree.json");
 import { fixtureEmbed } from "../../fixtures/story-player/til-layers-embed.mjs";
 import {
   parseTemplate,
@@ -69,11 +68,18 @@ document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
 const parsed = parseTemplate(manifestText);
 if (!parsed.manifest) throw new Error(JSON.stringify(parsed.diagnostics));
 const template: TemplateManifest = parsed.manifest;
-const tree = (pilot as { tree: PresentationTreeNode }).tree;
+// The pilot slides are the organization's own sample; `kinds=1` prints native scenes only, so it
+// runs under a pack that ships none (the neutral one) with an empty deck.
+const tree = kinds
+  ? ({ slides: [] } as unknown as PresentationTreeNode)
+  : packCheckData<{ tree: PresentationTreeNode }>(
+      "presentation-contract/pilot-tree.json",
+    ).tree;
 const deck = deckSlides(tree, template);
 
 /** The legal slide with its text twelve times over: more than its content region holds. */
 const overflowing = (() => {
+  if (!overflow) return undefined;
   const legal = (tree.slides as PresentationTreeNode[]).find(
     (s) => s.id === "s-legal",
   );

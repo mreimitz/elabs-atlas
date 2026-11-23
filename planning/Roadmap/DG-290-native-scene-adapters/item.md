@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Native scene adapters: diagram, illustration, document excerpt, image, demo and video"
 description: "Give each non-slide scene type a full-stage adapter: diagram and illustration scenes host the existing canvas with the diagram walkthrough steps as beats, document excerpts render a slide-sized section, images render the asset, demo scenes load an external page in a sandboxed frame with deliberate activation, no steering and an authored static fallback, and video scenes play within the lifecycle rules decided by RS-26 study 7."
 tags: ["roadmap", "DG-290"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-23T20:26:11Z"
 status: "active"
 depends_on: ["DG-289"]
 effort: "M (5–6 days)"
@@ -23,10 +23,10 @@ Owner decision S1: a slide is one possible scene; a diagram, illustration, demo 
 
 ## Milestones
 
-- [ ] Diagram and illustration adapters over the existing canvas pane: walkthrough steps appear as beats; the camera returns to the authored entry state on return (browser test).
-- [ ] Document excerpt and image adapters with restricted and withdrawn placeholders.
-- [ ] Demo adapter: link-info check, deliberate activation, sandbox and referrer policy as the link preview, frame timeout to the static fallback, Escape handling documented (browser test with a local page).
-- [ ] Video adapter per the RS-26 study 7 decision; static substitute in the handout.
+- [x] Diagram and illustration adapters over the existing canvas pane: walkthrough steps appear as beats; the camera returns to the authored entry state on return (browser test).
+- [x] Document excerpt and image adapters with restricted and withdrawn placeholders.
+- [x] Demo adapter: link-info check, deliberate activation, sandbox and referrer policy as the link preview, frame timeout to the static fallback, Escape handling documented (browser test with a local page).
+- [x] Video adapter per the RS-26 study 7 decision; static substitute in the handout.
 
 ## Linked research
 

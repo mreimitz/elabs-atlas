@@ -9,7 +9,8 @@
  *  1. diagram: the walkthrough steps are the beats; Continue advances one beat with that step's
  *     callouts; Continue at the last beat leaves the scene; Return after a detour restores camera
  *     and step; a deep link opens the beat with the step's own camera (never a restored one);
- *  2. panning, zooming and 20 arrow keys inside the canvas never change the URL's scene id;
+ *  2. panning, zooming and 20 story keys inside the canvas never change the URL's scene id;
+ *     an arrow moves the story one step (DG-412: arrows move the story when a diagram has focus);
  *  3. the illustration scene does the same with its DG-174 steps;
  * 10. light and dark, 1280 and 390 px, loading / ready / placeholder: screenshots match the
  *     committed baselines (tests/story-player/canvas-harness/baselines/), and no element is
@@ -438,7 +439,7 @@ const frameProblems = (page, pad = 8) =>
   await page.close();
 }
 
-// ── 2: pan, zoom and 20 arrow keys inside the canvas keep the scene in the URL ─────────────────
+// ── 2: pan, zoom and 20 story keys inside the canvas keep the scene in the URL ─────────────────
 for (const width of [1280, 390]) {
   const { page, errors } = await open({
     width,
@@ -471,7 +472,9 @@ for (const width of [1280, 390]) {
   );
   assert.equal((await view(page)).focusOwner, "canvas");
   const logged = (await view(page)).keys.length;
-  const keys = ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"];
+  // DG-412 (owner, 2026-11-22): the four arrows move the story also when a diagram has the
+  // focus, so the 20 presses are the story's other keys, which a focused drawing keeps.
+  const keys = [" ", "Home", "j", "m"];
   for (let i = 0; i < 20; i++) await page.keyboard.press(keys[i % 4]);
   await idle(page);
   const after = await view(page);
@@ -484,11 +487,19 @@ for (const width of [1280, 390]) {
   assert.equal(
     after.keys.slice(logged).filter((k) => !k.endsWith(":none")).length,
     0,
-    `the canvas kept every arrow key: ${after.keys.slice(logged).join(" ")} (focus ${after.focusOwner})`,
+    `the canvas kept every story key: ${after.keys.slice(logged).join(" ")} (focus ${after.focusOwner})`,
   );
+  // An arrow from inside the drawing moves the story exactly one step, in the same scene.
+  await press(page, "ArrowRight");
+  const stepped = await view(page);
+  assert.equal(stepped.scene, IDS.diagram, "an arrow keeps the scene");
+  assert.equal(stepped.beat, 2, "an arrow moves one beat");
+  assert.equal(stepped.walkIndex, 2, "and one walkthrough step");
+  assert.equal(sceneOfHash(stepped.hash), IDS.diagram);
+  assert.ok(!/[&?]step=/.test(stepped.hash), "no &step in a scene's URL");
   assert.deepEqual(errors, []);
   note(
-    `${width} px: pan, wheel, pinch zoom ${before.viewport.zoom.toFixed(2)} to ${zoomed.zoom.toFixed(2)} and 20 arrows: scene ${after.scene}, beat ${after.beat}`,
+    `${width} px: pan, wheel, pinch zoom ${before.viewport.zoom.toFixed(2)} to ${zoomed.zoom.toFixed(2)} and 20 story keys: scene ${after.scene}, beat ${after.beat}; one arrow: beat ${stepped.beat}`,
   );
   await page.close();
 }

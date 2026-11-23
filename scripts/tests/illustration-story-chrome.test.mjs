@@ -3,7 +3,8 @@
  * illustration step draws beyond its parts' artwork and the step camera must also frame: one
  * callout pin per callout, stood above its visible target's box, and the step marker rows of the
  * lit parts, read back from the drawn canvas into flow coordinates. A step without parts frames
- * nothing extra.
+ * nothing extra. `illustrationCutMarkers`: the other parts' marker rows the step's frame would
+ * slice at the stage's edge, so the camera frames them whole.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -25,13 +26,17 @@ const { module: M } = await runnerImport("virtual:illustration-story-chrome", {
           : null,
       load: (id) =>
         id === "\0illustration-story-chrome"
-          ? `export {illustrationStoryChrome} from '${root}src/story/illustration-frame.ts'; export {CALLOUT_PIN_HALF_WIDTH, CALLOUT_PIN_HEIGHT} from '${root}src/story/sequence-story.ts';`
+          ? `export {illustrationStoryChrome, illustrationCutMarkers} from '${root}src/story/illustration-frame.ts'; export {CALLOUT_PIN_HALF_WIDTH, CALLOUT_PIN_HEIGHT} from '${root}src/story/sequence-story.ts';`
           : null,
     },
   ],
 });
-const { illustrationStoryChrome, CALLOUT_PIN_HALF_WIDTH, CALLOUT_PIN_HEIGHT } =
-  M;
+const {
+  illustrationStoryChrome,
+  illustrationCutMarkers,
+  CALLOUT_PIN_HALF_WIDTH,
+  CALLOUT_PIN_HEIGHT,
+} = M;
 
 // The function escapes ids for its selector; jsdom has no CSS.escape, and these ids need none.
 globalThis.CSS ??= { escape: (value) => String(value) };
@@ -167,4 +172,60 @@ test("the lit parts' marker rows are read back from the canvas into flow coordin
     { x: 50, y: 25, width: 20, height: 10 },
     { x: 100, y: 40, width: 30, height: 10 },
   ]);
+});
+
+// The frame in flow coordinates (screen / 2): x 50..250, y 0..200, edge room 10 on every side.
+const view = { x: 50, y: 0, width: 200, height: 200 };
+const inner = { x: 60, y: 10, width: 180, height: 180 };
+/** A marker row in flow coordinates, drawn at zoom 2. */
+const at = (x, y, width = 20, height = 10) => ({
+  left: 2 * x,
+  top: 2 * y,
+  right: 2 * (x + width),
+  bottom: 2 * (y + height),
+});
+
+test("a neighbouring part's marker row the frame's edge would cut is returned whole, in flow coordinates", () => {
+  const drawn = canvas([
+    ["fig", "lit", at(40, 100)],
+    ["fig", "left", at(40, 50)],
+    ["fig", "edge", at(55, 120)],
+    ["fig", "inside", at(100, 100)],
+    ["fig", "away", at(300, 100)],
+    ["other", "half", at(240, 100)],
+  ]);
+  const step = { parts: { fig: ["lit"] } };
+  assert.deepEqual(illustrationCutMarkers(step, drawn, toFlow, view, inner), [
+    { x: 40, y: 50, width: 20, height: 10 },
+    { x: 55, y: 120, width: 20, height: 10 },
+  ]);
+});
+
+test("rows of unlit figures, rows wholly inside or outside the frame, and empty rows are never cut", () => {
+  const drawn = canvas([
+    ["fig", "inside", at(100, 100)],
+    ["fig", "outside", at(0, 300)],
+    ["fig", "empty", { left: 90, top: 0, right: 90, bottom: 0 }],
+    ["other", "half", at(240, 100)],
+  ]);
+  assert.deepEqual(
+    illustrationCutMarkers(
+      { parts: { fig: ["lit"] } },
+      drawn,
+      toFlow,
+      view,
+      inner,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    illustrationCutMarkers(
+      {},
+      canvas([["fig", "x", at(40, 50)]]),
+      toFlow,
+      view,
+      inner,
+    ),
+    [],
+  );
 });

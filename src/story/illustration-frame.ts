@@ -88,3 +88,46 @@ export function illustrationStoryChrome(
   }
   return rects;
 }
+
+/**
+ * DG-290: the other step markers a lit step's frame would cut. A lit part's neighbour carries
+ * its own step's marker; when the step camera's frame (`view`, in flow coordinates) takes part
+ * of that marker row but not all of it (`inner`, the frame less its edge room), the stage's edge
+ * would slice the marker in two. These rows are returned so the camera frames them whole. Rows
+ * wholly outside the frame stay out; the lit parts' own rows are framed already.
+ */
+export function illustrationCutMarkers(
+  step: Pick<ResolvedStoryStep, "parts">,
+  canvas: ParentNode,
+  toFlow: (point: { x: number; y: number }) => { x: number; y: number },
+  view: FrameRect,
+  inner: FrameRect,
+): FrameRect[] {
+  const rects: FrameRect[] = [];
+  for (const [id, parts] of Object.entries(step.parts ?? {})) {
+    const rows = canvas.querySelectorAll<Element>(
+      `.react-flow__node[data-id="${CSS.escape(id)}"] [data-slot="illustration-story-markers"]`,
+    );
+    for (const row of Array.from(rows)) {
+      const part = row.closest("[data-part]")?.getAttribute("data-part");
+      if (part && parts.includes(part)) continue;
+      const r = row.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const a = toFlow({ x: r.left, y: r.top });
+      const z = toFlow({ x: r.right, y: r.bottom });
+      const rect = { x: a.x, y: a.y, width: z.x - a.x, height: z.y - a.y };
+      const meets =
+        rect.x < view.x + view.width &&
+        rect.x + rect.width > view.x &&
+        rect.y < view.y + view.height &&
+        rect.y + rect.height > view.y;
+      const whole =
+        rect.x >= inner.x &&
+        rect.y >= inner.y &&
+        rect.x + rect.width <= inner.x + inner.width &&
+        rect.y + rect.height <= inner.y + inner.height;
+      if (meets && !whole) rects.push(rect);
+    }
+  }
+  return rects;
+}

@@ -25,6 +25,14 @@ export function IllustrationStoryMarkers({
   const [targets, setTargets] = useState<Target[]>([]);
   useLayoutEffect(() => {
     if (!root) return;
+    // A marker sits above its part's top-right corner, so a part at the drawing's edge puts it
+    // past the drawing's frame. An SVG clips its overflow, which would cut the marker off and
+    // pass its click to the canvas below; while markers are placed the frame lets them show.
+    let opened: SVGSVGElement | null = null;
+    const close = () => {
+      opened?.style.removeProperty("overflow");
+      opened = null;
+    };
     const update = () => {
       const svg = Array.from(
         root.querySelectorAll<SVGSVGElement>("svg[data-atlas-illustration]"),
@@ -94,6 +102,11 @@ export function IllustrationStoryMarkers({
             : 0;
         return { part, markers: own, x: x + 8, y: y - MARKER_SIZE - 6 };
       });
+      if (svg !== opened || !next.length) close();
+      if (svg && next.length && opened !== svg) {
+        svg.style.setProperty("overflow", "visible");
+        opened = svg;
+      }
       setTargets((previous) =>
         previous.length === next.length &&
         previous.every(
@@ -111,7 +124,10 @@ export function IllustrationStoryMarkers({
     update();
     const observer = new MutationObserver(update);
     observer.observe(root, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      close();
+    };
   }, [root, nodeId, markers]);
   return targets.map(({ part, markers: own, x, y }) =>
     createPortal(

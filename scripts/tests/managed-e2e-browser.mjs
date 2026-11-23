@@ -80008,6 +80008,458 @@ story:
 }
 
 /**
+ * DG-290 (hosted proof of the native scene adapters, `storyScenesWalk`): a story on the hosted
+ * server with a diagram scene and an illustration scene that each carry four walkthrough steps
+ * (the RS-26 study 5 fixtures), and two demo scenes, presented by its author.
+ * - Criterion 1: the diagram's walkthrough steps are the scene's beats; each Next shows the next
+ *   step with its callout pins and never changes the scene in the address; a detour to the
+ *   illustration and Return come back to the same step with the same camera; Next at the last
+ *   step leaves the scene.
+ * - Criterion 2: panning, zooming and pinching inside the drawing change neither the scene nor
+ *   the step. Its arrow-key half was replaced by DG-412 (owner, 2026-11-22: the arrow keys move
+ *   the story also when a diagram has the focus), so an arrow pressed on a focused node moves one
+ *   step, and a clicker's Page Down there stays with the drawing.
+ * - Criterion 3: the illustration, reached as a detour, steps through its own four steps.
+ * - Criterion 6: the demo shows its poster and the site it opens, with no frame and no request to
+ *   the site before Start demo; after Start the frame has the shared sandbox and no referrer, the
+ *   page loads with no `Referer`, and the scene stays put; Leave demo goes on and removes the frame.
+ *   A site whose link check answers `frameable: false` shows the authored fallback and Open in a
+ *   new tab at once and is never contacted. Neither site reaches the internet: the link check and
+ *   both sites are answered by stand-ins (the server's guarded fetch refuses these test hosts).
+ * - Criterion 7: no request from the page leaves the origin except to the declared demo site.
+ * The harness checks (`story-canvas-browser.mjs`, `story-media-browser.mjs`) cover the same
+ * criteria in more depth on hand-made manifests; this proves the hosted server's story reaches them.
+ */
+async function storyScenesWalk(origin, { admin }) {
+  const tag = Date.now();
+  const folderId = await personalRootId(admin);
+  const fixture = (path) => readFileSync(join(root, path), "utf8");
+  const document = (title, yaml) =>
+    api(admin, "POST", "/api/v1/documents", {
+      folderId,
+      title,
+      kind: "diagram",
+      yaml,
+      schemaVersion: yaml.includes('diagram: "2"') ? "2" : "1",
+      dependencySelections: [],
+    });
+  const diagram = await document(
+    `Scene walkthrough ${tag}`,
+    fixture("tests/fixtures/stories/scene-walkthrough.yaml"),
+  );
+  const illustration = await document(
+    `Scene illustration ${tag}`,
+    fixture("tests/fixtures/story-player/scene-illustration.yaml"),
+  );
+  const DEMO = "https://demo.example.test";
+  const REFUSED = "https://refuse.example.test";
+  const source = `---
+kind: customer-pitch
+template: corporate
+title: Native scenes ${tag}
+customer: Scene proof
+story:
+  scenes:
+    - { id: s-open, type: slide }
+    - type: diagram
+      id: sc-diagram
+      title: Two paths into the engine
+      ref: ws/${diagram.body?.id}
+      lens: technical
+    - type: illustration
+      id: sc-illus
+      title: Grounded answers
+      ref: ws/${illustration.body?.id}
+    - type: demo
+      id: sc-demo
+      title: The live app
+      ref: ${DEMO}/app
+      fallback: "A screenshot of the live app."
+    - type: demo
+      id: sc-refused
+      title: The partner portal
+      ref: ${REFUSED}/portal
+      fallback: "The portal lists the partner's open orders."
+    - { id: s-end, type: slide }
+  routes:
+    - id: rt-main
+      title: Main
+      default: true
+      stops: [s-open, sc-diagram, sc-demo, sc-refused, s-end]
+  connections:
+    - id: cn-illus
+      from: sc-diagram
+      to: sc-illus
+      meaning: explore
+      label: "How answers are grounded"
+---
+
+--- {#s-open layout=cover}
+# Native scenes ${tag}
+
+--- {#s-end layout=cover}
+# Thank you
+`;
+  const created =
+    diagram.body?.id && illustration.body?.id
+      ? await api(admin, "POST", "/api/v1/stories", {
+          folderId,
+          title: `Native scenes ${tag}`,
+          yaml: source,
+        })
+      : { status: 0, body: null };
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=present`,
+      )
+    : { status: 0, body: null };
+  const sceneOf = (key) => manifest.body?.scenes?.find((s) => s.id === key);
+  check(
+    "Setup: a story with a diagram and an illustration of four walkthrough steps each, and two demos",
+    diagram.status === 201 &&
+      illustration.status === 201 &&
+      created.status === 201 &&
+      ["sc-diagram", "sc-illus", "sc-demo", "sc-refused"].every(
+        (key) => sceneOf(key) && sceneOf(key).status !== "restricted",
+      ),
+    `diagram ${diagram.status} ${JSON.stringify(diagram.body?.error ?? "")}, illustration ${illustration.status} ${JSON.stringify(illustration.body?.error ?? "")}, story ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status} ${JSON.stringify((manifest.body?.scenes ?? []).map((s) => [s.id, s.status, s.beats]))}`,
+  );
+  if (!id || manifest.status !== 200) return;
+
+  const page = await admin.context().newPage();
+  const errors = [];
+  const outside = [];
+  const demoAsked = [];
+  const refusedAsked = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    const url = request.url();
+    if (!/^https?:/.test(url)) return;
+    const at = new URL(url).origin;
+    if (at !== origin && at !== DEMO) outside.push(url);
+  });
+  // Neither site reaches the internet: the link check and both sites are answered here.
+  const site = (asked, body) => async (route) => {
+    asked.push({
+      url: route.request().url(),
+      referer: (await route.request().allHeaders()).referer ?? null,
+    });
+    return route.fulfill({ status: 200, contentType: "text/html", body });
+  };
+  await page.route(
+    `${DEMO}/**`,
+    site(
+      demoAsked,
+      "<!doctype html><title>Demo stand-in</title><h1>Demo stand-in</h1>",
+    ),
+  );
+  await page.route(`${REFUSED}/**`, site(refusedAsked, ""));
+  const linkInfo = async (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url") ?? "";
+    const host = [DEMO, REFUSED].find((h) => url.startsWith(`${h}/`));
+    if (!host) return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        url,
+        domain: new URL(host).host,
+        title: null,
+        description: null,
+        image: null,
+        siteName: null,
+        frameable: host === DEMO,
+      }),
+    });
+  };
+  await page.route("**/api/v1/link-info?**", linkInfo);
+
+  const view = page.locator('[data-slot="presenter-view"]');
+  const LIVE = (scene) =>
+    `[data-story-stage][data-scene="${scene}"]:not([hidden]):not([data-stage-layer="leave"]):not([inert])`;
+  const live = (scene) => page.locator(LIVE(scene)).first();
+  const sceneInUrl = () =>
+    page.evaluate(() => location.hash.split("/")[2]?.split("&")[0] ?? null);
+  const stepInUrl = () => page.evaluate(() => /[&?]step=/.test(location.hash));
+  const at = async (scene, beat) => {
+    await expect(view).toHaveAttribute("data-scene", scene, { timeout: 30000 });
+    if (beat !== undefined)
+      await expect(view).toHaveAttribute("data-beat", String(beat));
+  };
+  const ready = async (scene) => {
+    await expect(
+      live(scene).locator('[data-slot="canvas-scene-view"]'),
+    ).toHaveAttribute("data-state", "ready", { timeout: 60000 });
+    await expect(live(scene).locator(".react-flow__node").first()).toBeVisible({
+      timeout: 60000,
+    });
+  };
+  const blur = () =>
+    page.evaluate(() =>
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.blur()
+        : undefined,
+    );
+  const next = async () => {
+    await blur();
+    await page.keyboard.press("PageDown");
+  };
+  // The drawing's camera, in drawing units (the viewport transform of the scene's canvas).
+  const camera = (scene) =>
+    page.evaluate((selector) => {
+      const port = document.querySelector(`${selector} .react-flow__viewport`);
+      if (!port) return null;
+      const m = new DOMMatrix(getComputedStyle(port).transform);
+      return { x: m.e, y: m.f, zoom: m.a };
+    }, LIVE(scene));
+  const near = (a, b) =>
+    Boolean(a && b) &&
+    Math.abs(a.x - b.x) <= 2 &&
+    Math.abs(a.y - b.y) <= 2 &&
+    Math.abs(a.zoom - b.zoom) <= 0.01;
+  const pins = (scene) =>
+    live(scene).locator('[data-slot="story-callout-pin"]:visible').count();
+
+  try {
+    await page.setViewportSize(VIEWPORT);
+    await page.goto(`${origin}/#story/${id}/s-open&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await at("s-open");
+
+    // Criterion 1: the diagram's four steps are its beats; callouts on the last three.
+    await next();
+    await at("sc-diagram", 0);
+    await ready("sc-diagram");
+    const beats = [];
+    for (let beat = 0; beat < 4; beat++) {
+      if (beat > 0) {
+        await next();
+        await at("sc-diagram", beat);
+      }
+      await page.waitForTimeout(700); // the step camera's fit tween
+      beats.push({
+        beat: Number(await view.getAttribute("data-beat")),
+        pins: await pins("sc-diagram"),
+        url: await sceneInUrl(),
+        step: await stepInUrl(),
+      });
+      if (beat === 1) await shot(page, "story-scenes-diagram-beat");
+    }
+    check(
+      "Scenes: the diagram's four walkthrough steps are its beats, each with its callouts, the scene unchanged in the address",
+      beats.map((b) => b.beat).join() === "0,1,2,3" &&
+        beats.map((b) => b.pins).join() === "0,1,1,1" &&
+        beats.every((b) => b.url === "sc-diagram" && !b.step),
+      JSON.stringify(beats),
+    );
+
+    // Criterion 2: pan, zoom and pinch inside the drawing keep the scene and the step.
+    await page.keyboard.press("PageUp");
+    await at("sc-diagram", 2);
+    await page.waitForTimeout(700);
+    const pane = live("sc-diagram").locator(".react-flow__pane");
+    const box = await pane.boundingBox();
+    const beforeMoves = await camera("sc-diagram");
+    await page.mouse.move(box.x + 40, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 160, box.y + 110, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -300);
+    // Pinch on a trackpad or phone reaches the canvas as a ctrl-wheel.
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -200);
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(300);
+    const moved = await camera("sc-diagram");
+    const focusNode = () =>
+      live("sc-diagram")
+        .locator(".react-flow__node")
+        .first()
+        .evaluate((node) => node.focus());
+    // A clicker's Page Down is not an arrow: the focused drawing keeps it.
+    await focusNode();
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(300);
+    const kept = {
+      scene: await view.getAttribute("data-scene"),
+      beat: await view.getAttribute("data-beat"),
+      url: await sceneInUrl(),
+      step: await stepInUrl(),
+      zoomed: moved?.zoom > beforeMoves?.zoom,
+    };
+    check(
+      "Scenes: panning, zooming, pinching and Page Down inside the diagram keep its scene and step",
+      kept.scene === "sc-diagram" &&
+        kept.beat === "2" &&
+        kept.url === "sc-diagram" &&
+        !kept.step &&
+        kept.zoomed,
+      JSON.stringify({ kept, beforeMoves, moved }),
+    );
+    // DG-412: an arrow on a focused node moves the story one step, and only one.
+    await focusNode();
+    await page.keyboard.press("ArrowLeft");
+    await at("sc-diagram", 1);
+    check(
+      "Scenes: an arrow key on a focused node moves the story one step (DG-412), the scene unchanged",
+      (await sceneInUrl()) === "sc-diagram" && !(await stepInUrl()),
+    );
+
+    // Criterion 1, Return: the camera and step the diagram had when the detour left.
+    await next();
+    await at("sc-diagram", 2);
+    await page.waitForTimeout(700);
+    const left = await camera("sc-diagram");
+    await view
+      .locator('[data-present-control="explore"][data-edge="cn-illus"]')
+      .click();
+    // Criterion 3: the illustration's own four steps are its beats.
+    await at("sc-illus", 0);
+    await ready("sc-illus");
+    const illusBeats = [Number(await view.getAttribute("data-beat"))];
+    for (let beat = 1; beat < 4; beat++) {
+      await next();
+      await at("sc-illus", beat);
+      illusBeats.push(Number(await view.getAttribute("data-beat")));
+    }
+    await page.waitForTimeout(700);
+    await shot(page, "story-scenes-illustration-beat");
+    check(
+      "Scenes: the illustration, taken as a detour, steps through its four walkthrough steps as beats",
+      illusBeats.join() === "0,1,2,3" && (await sceneInUrl()) === "sc-illus",
+      illusBeats.join(),
+    );
+    await blur();
+    await page.keyboard.press("ArrowUp");
+    await at("sc-diagram", 2);
+    await ready("sc-diagram");
+    await expect
+      .poll(async () => near(left, await camera("sc-diagram")), {
+        timeout: 10000,
+      })
+      .toBe(true);
+    check(
+      "Scenes: Return from the detour restores the diagram's step and camera",
+      near(left, await camera("sc-diagram")),
+      JSON.stringify({ left, back: await camera("sc-diagram") }),
+    );
+
+    // Criterion 1: Next at the last beat leaves the scene.
+    await next();
+    await at("sc-diagram", 3);
+    await next();
+    await at("sc-demo");
+    check("Scenes: Next at the diagram's last step leaves the scene", true);
+
+    // Criterion 6: the poster first, nothing framed or asked before Start.
+    const demo = live("sc-demo");
+    await expect(demo.locator('[data-slot="demo-poster"]')).toBeVisible({
+      timeout: 30000,
+    });
+    const poster = {
+      site: (
+        await demo.locator('[data-slot="demo-poster-site"]').innerText()
+      ).trim(),
+      frames: await demo.locator("iframe").count(),
+      asked: demoAsked.length,
+    };
+    await shot(page, "story-scenes-demo-poster");
+    check(
+      "Scenes: the demo shows its poster and the site it opens, with no frame and no request before Start demo",
+      poster.site === "demo.example.test" &&
+        poster.frames === 0 &&
+        poster.asked === 0,
+      JSON.stringify(poster),
+    );
+    await demo.locator('[data-slot="demo-start"]').click();
+    const frame = demo.locator('[data-slot="demo-frame"]');
+    await expect(frame).toBeVisible({ timeout: 30000 });
+    await expect(
+      page
+        .frameLocator(`${LIVE("sc-demo")} [data-slot="demo-frame"]`)
+        .locator("h1"),
+    ).toHaveText("Demo stand-in", { timeout: 30000 });
+    const started = {
+      sandbox: await frame.getAttribute("sandbox"),
+      referrer: await frame.getAttribute("referrerpolicy"),
+      src: await frame.getAttribute("src"),
+      asked: demoAsked.map((a) => a.referer),
+      scene: await view.getAttribute("data-scene"),
+      url: await sceneInUrl(),
+    };
+    await shot(page, "story-scenes-demo-live");
+    check(
+      "Scenes: Start demo frames the page with the shared sandbox and no referrer, and the scene stays put",
+      started.sandbox ===
+        "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" &&
+        started.referrer === "no-referrer" &&
+        started.src === `${DEMO}/app` &&
+        started.asked.length > 0 &&
+        started.asked.every((referer) => referer === null) &&
+        started.scene === "sc-demo" &&
+        started.url === "sc-demo",
+      JSON.stringify(started),
+    );
+    await demo.locator('[data-slot="demo-leave"]').click();
+    await at("sc-refused");
+    const frameAfterLeave = await page
+      .locator('[data-slot="demo-frame"]')
+      .count();
+    check(
+      "Scenes: Leave demo goes on to the next scene and removes the frame",
+      frameAfterLeave === 0,
+      `frames ${frameAfterLeave}`,
+    );
+
+    // Criterion 6: a site that refuses frames shows the fallback at once and is never contacted.
+    const refused = live("sc-refused");
+    await refused.locator('[data-slot="demo-start"]').click();
+    await expect(
+      refused.getByText("The portal lists the partner's open orders."),
+    ).toBeVisible({ timeout: 30000 });
+    const fallback = {
+      reason: await refused.getByText("This page cannot be shown here").count(),
+      frames: await refused.locator("iframe").count(),
+      link: await refused
+        .locator('[data-slot="demo-open-tab"]')
+        .first()
+        .getAttribute("href")
+        .catch(() => null),
+      asked: refusedAsked.length,
+    };
+    await shot(page, "story-scenes-demo-refused");
+    check(
+      "Scenes: a site that refuses frames shows the authored fallback and Open in a new tab, and is never contacted",
+      fallback.reason > 0 &&
+        fallback.frames === 0 &&
+        fallback.link === `${REFUSED}/portal` &&
+        fallback.asked === 0,
+      JSON.stringify(fallback),
+    );
+    await next();
+    await at("s-end");
+
+    // Criterion 7 and the page's health.
+    check(
+      "Scenes: no request left the origin except to the declared demo site, and no page error",
+      outside.length === 0 && errors.length === 0,
+      [...outside, ...errors].join(" | ").slice(0, 600),
+    );
+  } catch (error) {
+    await shot(page, "failure-story-scenes");
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * Opens the reader bar's More menu and returns its "Create follow-up draft" line. The reader is
  * the only place a follow-up starts (DG-412, owner ruling 2026-11-22): the presenter has none.
  */
@@ -88831,6 +89283,8 @@ function walkSteps(origin) {
     admin(presentPointerWalk, starter),
     // Owner report 2026-11-15: the audience follows a diagram scene's camera, card and pointer.
     admin(presentDiagramWalk, starter),
+    // DG-290: a diagram's and an illustration's walkthrough steps as beats, and two demos, in Present.
+    admin(storyScenesWalk, starter),
     admin(storySessionIsolationWalk, starter),
     // exploreWalk also opens a Public story as Chris (a reader who may not edit it).
     step(exploreWalk, async (w) => {

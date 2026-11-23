@@ -44,9 +44,16 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testPort } from "../../server/local-settings.mjs";
+import { hasTestFixture } from "./helpers/dialect-fixtures.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
+// The default route's slides are the organization's own pilot (its pack's checks); a pack that
+// ships none (the neutral one) runs only the native-scene handout (DG-290 criterion 9), which
+// needs no pilot, and says which cases it left out.
+const PILOT = hasTestFixture(
+  "tests/fixtures/presentation-contract/pilot-tree.json",
+);
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_PRINT_PORT ?? testPort(5306));
@@ -220,8 +227,12 @@ const EXPECTED = [
 ];
 
 try {
+  if (!PILOT)
+    note(
+      `pack ${ORGANIZATION_PACK.id} ships no pilot tree: the pilot-slide cases are left out, the native-scene handout runs`,
+    );
   // The browser's print: light, desktop.
-  {
+  if (PILOT) {
     const { page, errors } = await open("theme=light");
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.renderState),
@@ -436,7 +447,7 @@ try {
   }
 
   // The render service's load.
-  {
+  if (PILOT) {
     const { page, errors } = await open("theme=light&render=1");
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.renderState),
@@ -484,7 +495,7 @@ try {
   }
 
   // A slide that cannot be read fails the page.
-  {
+  if (PILOT) {
     const { page } = await open("theme=light&render=1&fail=1");
     const state = await page.evaluate(() => ({
       ...document.documentElement.dataset,
@@ -497,30 +508,31 @@ try {
   }
 
   // A slide of the story itself refused (403 or 404): the reader can no longer open the story.
-  for (const [deny, code] of [
-    ["1", "http-403"],
-    ["404", "http-404"],
-  ]) {
-    const { page } = await open(`theme=light&render=1&deny=${deny}`);
-    const state = await page.evaluate(() => ({
-      ...document.documentElement.dataset,
-    }));
-    assert.equal(state.renderState, "failed", `deny=${deny}`);
-    assert.equal(
-      state.renderError,
-      code,
-      "a short code, not the server's text",
-    );
-    assert.equal(await page.locator("[data-render-page]").count(), 0);
-    note(
-      `a slide of the story itself refused (deny=${deny}): failed, "${code}"`,
-    );
-    await page.close();
-  }
+  if (PILOT)
+    for (const [deny, code] of [
+      ["1", "http-403"],
+      ["404", "http-404"],
+    ]) {
+      const { page } = await open(`theme=light&render=1&deny=${deny}`);
+      const state = await page.evaluate(() => ({
+        ...document.documentElement.dataset,
+      }));
+      assert.equal(state.renderState, "failed", `deny=${deny}`);
+      assert.equal(
+        state.renderError,
+        code,
+        "a short code, not the server's text",
+      );
+      assert.equal(await page.locator("[data-render-page]").count(), 0);
+      note(
+        `a slide of the story itself refused (deny=${deny}): failed, "${code}"`,
+      );
+      await page.close();
+    }
 
   // The shared section's story refused (403 on its slides): restricted placeholders with nothing
   // of that story, the page still ready.
-  {
+  if (PILOT) {
     const { page, errors } = await open("theme=light&render=1&deny=linked");
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.renderState),
@@ -577,7 +589,7 @@ try {
   }
 
   // A slide whose text overflows its region: measure() reports it.
-  {
+  if (PILOT) {
     const { page, errors } = await open("theme=light&render=1&overflow=1");
     assert.equal(
       await page.evaluate(() => document.documentElement.dataset.renderState),
@@ -769,57 +781,60 @@ try {
 
   // Themes and widths, long titles and many scenes: the screenshot set.
   const paper = new Map();
-  for (const theme of ["light", "dark"])
-    for (const width of [1280, 390]) {
-      const { page, errors } = await open(`theme=${theme}&long=1`, {
-        width,
-        height: width > 500 ? 800 : 844,
-      });
-      const count = await page.locator("[data-render-page]").count();
-      assert.equal(count, EXPECTED.length + 8);
-      const fit = await page.evaluate(() => ({
-        scroll: document.scrollingElement.scrollWidth,
-        view: window.innerWidth,
-        sheetBg: getComputedStyle(
-          document.querySelector(
-            '[data-render-kind="static-fallback"] [data-slot=story-print-fallback]',
-          ),
-        ).backgroundColor,
-        barBg: getComputedStyle(
-          document.querySelector("[data-slot=story-print-bar]"),
-        ).backgroundColor,
-      }));
-      assert.ok(
-        fit.scroll <= fit.view,
-        `no sideways scroll at ${width}: ${JSON.stringify(fit)}`,
-      );
-      if (theme === "light") paper.set(width, fit);
-      else {
-        // The app around the sheets is dark; the paper is the light theme's, as in light.
-        const light = paper.get(width);
-        assert.notEqual(
-          fit.barBg,
-          light.barBg,
-          "the toolbar follows the theme",
+  if (PILOT)
+    for (const theme of ["light", "dark"])
+      for (const width of [1280, 390]) {
+        const { page, errors } = await open(`theme=${theme}&long=1`, {
+          width,
+          height: width > 500 ? 800 : 844,
+        });
+        const count = await page.locator("[data-render-page]").count();
+        assert.equal(count, EXPECTED.length + 8);
+        const fit = await page.evaluate(() => ({
+          scroll: document.scrollingElement.scrollWidth,
+          view: window.innerWidth,
+          sheetBg: getComputedStyle(
+            document.querySelector(
+              '[data-render-kind="static-fallback"] [data-slot=story-print-fallback]',
+            ),
+          ).backgroundColor,
+          barBg: getComputedStyle(
+            document.querySelector("[data-slot=story-print-bar]"),
+          ).backgroundColor,
+        }));
+        assert.ok(
+          fit.scroll <= fit.view,
+          `no sideways scroll at ${width}: ${JSON.stringify(fit)}`,
         );
-        assert.equal(fit.sheetBg, light.sheetBg, "the sheet stays light");
+        if (theme === "light") paper.set(width, fit);
+        else {
+          // The app around the sheets is dark; the paper is the light theme's, as in light.
+          const light = paper.get(width);
+          assert.notEqual(
+            fit.barBg,
+            light.barBg,
+            "the toolbar follows the theme",
+          );
+          assert.equal(fit.sheetBg, light.sheetBg, "the sheet stays light");
+        }
+        await page.screenshot({
+          path: `${out}print-${theme}-${width}.png`,
+          fullPage: true,
+        });
+        await page.screenshot({
+          path: `${out}print-${theme}-${width}-top.png`,
+        });
+        for (const kind of ["static-fallback", "placeholder"])
+          await page
+            .locator(`[data-render-kind="${kind}"]`)
+            .first()
+            .screenshot({ path: `${out}print-${theme}-${width}-${kind}.png` });
+        assert.deepEqual(errors, []);
+        note(
+          `${theme} ${width}: ${count} sheets, no sideways scroll, light paper`,
+        );
+        await page.close();
       }
-      await page.screenshot({
-        path: `${out}print-${theme}-${width}.png`,
-        fullPage: true,
-      });
-      await page.screenshot({ path: `${out}print-${theme}-${width}-top.png` });
-      for (const kind of ["static-fallback", "placeholder"])
-        await page
-          .locator(`[data-render-kind="${kind}"]`)
-          .first()
-          .screenshot({ path: `${out}print-${theme}-${width}-${kind}.png` });
-      assert.deepEqual(errors, []);
-      note(
-        `${theme} ${width}: ${count} sheets, no sideways scroll, light paper`,
-      );
-      await page.close();
-    }
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

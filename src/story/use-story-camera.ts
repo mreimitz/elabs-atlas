@@ -36,6 +36,7 @@ import { sequenceCameraFrame } from "./sequence-story"; // DG-92
 import { processCameraFrame } from "./process-story"; // DG-94
 import {
   illustrationCameraFrame,
+  illustrationCutMarkers,
   illustrationStoryChrome,
 } from "./illustration-frame";
 import { treeCameraFrame } from "./tree-story"; // DG-96
@@ -333,36 +334,60 @@ export function useStoryCamera(
       if (free) target = free;
     }
     if (illustrationFrame) {
-      target =
+      const size = { width: box.width, height: box.height };
+      const insets = overlayInsets(size, storyOverlays(pane));
+      const toFlow = (point: { x: number; y: number }) =>
+        flow.screenToFlowPosition(point, { snapToGrid: false });
+      const rects: FrameRect[] = [
+        illustrationFrame,
+        ...illustrationStoryChrome(
+          step,
+          flow.getNodes(),
+          (id) => {
+            const node = flow.getInternalNode(id);
+            return node && !node.hidden
+              ? {
+                  ...node.internals.positionAbsolute,
+                  width: node.measured.width ?? node.width ?? 0,
+                  height: node.measured.height ?? node.height ?? 0,
+                }
+              : undefined;
+          },
+          pane,
+          toFlow,
+        ),
+      ];
+      const fitRects = () =>
         storyFrameViewport(
-          [
-            illustrationFrame,
-            ...illustrationStoryChrome(
-              step,
-              flow.getNodes(),
-              (id) => {
-                const node = flow.getInternalNode(id);
-                return node && !node.hidden
-                  ? {
-                      ...node.internals.positionAbsolute,
-                      width: node.measured.width ?? node.width ?? 0,
-                      height: node.measured.height ?? node.height ?? 0,
-                    }
-                  : undefined;
-              },
-              pane,
-              (point) =>
-                flow.screenToFlowPosition(point, { snapToGrid: false }),
-            ),
-          ],
-          { width: box.width, height: box.height },
-          overlayInsets(
-            { width: box.width, height: box.height },
-            storyOverlays(pane),
-          ),
+          rects,
+          size,
+          insets,
           { minZoom: 0.05, maxZoom: 2 },
           44,
-        ) ?? target;
+        );
+      let framed = fitRects();
+      // A neighbouring part's marker the frame would slice at the stage's edge is framed whole;
+      // the wider frame may reach one more, so this settles in at most two refits.
+      for (let pass = 0; framed && pass < 2; pass++) {
+        const z = framed.zoom;
+        const view = {
+          x: -framed.x / z,
+          y: -framed.y / z,
+          width: box.width / z,
+          height: box.height / z,
+        };
+        const inner = {
+          x: view.x + insets.left / z,
+          y: view.y + insets.top / z,
+          width: view.width - (insets.left + insets.right) / z,
+          height: view.height - (insets.top + insets.bottom) / z,
+        };
+        const cut = illustrationCutMarkers(step, pane, toFlow, view, inner);
+        if (!cut.length) break;
+        rects.push(...cut);
+        framed = fitRects();
+      }
+      target = framed ?? target;
     }
     fit.current = target;
     // Follow pans along the flows only when the whole union cannot be read at once.

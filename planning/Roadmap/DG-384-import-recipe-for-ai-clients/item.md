@@ -4,7 +4,7 @@ title: "Import recipe for AI clients"
 description: "An AI client that follows Atlas's served guidance turns a PDF or an Office file into a well-structured Atlas document: a converter chosen by file type, the heading tree repaired, pictures attached, the source named."
 tags: ["roadmap", "DG-384"]
 timestamp: "2026-11-21T12:22:04Z"
-status: "planned"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ The review of 2026-11-20 asks for PDF import and notes it is doable through Clau
 
 ## Milestones
 
-- [ ] The document drafting guide gains an "import a file" recipe: MarkItDown for Word, PowerPoint, Excel and HTML; a layout-aware converter for PDF; rebuild the heading tree from the source's contents; tables as Markdown tables; a front matter line naming the source file
-- [ ] The recipe's picture step uses the picture upload of DG-313 once that is live, and says to leave pictures out with a note until then
-- [ ] The focused authoring skill for documents carries the same recipe
-- [ ] Evaluation: a 20-page text PDF and a Word file imported by a client that reads only the guide; the document's heading tree matches the source's contents at the top two levels and document_validate reports no diagnostic
+- [x] The document drafting guide gains an "import a file" recipe: MarkItDown for Word, PowerPoint, Excel and HTML; a layout-aware converter for PDF; rebuild the heading tree from the source's contents; tables as Markdown tables; a front matter line naming the source file
+- [x] The recipe's picture step uses the picture upload of DG-313 once that is live, and says to leave pictures out with a note until then
+- [x] The focused authoring skill for documents carries the same recipe
+- [x] Evaluation: a 20-page text PDF and a Word file imported by a client that reads only the guide; the document's heading tree matches the source's contents at the top two levels and document_validate reports no diagnostic
 
 ## Linked research
 

@@ -238,3 +238,110 @@ test("DG-377: the MCP docs and the skill reference document the reader key at th
     assert.match(text, /inside the directory block/, path);
   }
 });
+
+test("DG-384: the guide's import recipe picks the converter by file type and repairs the structure", () => {
+  const recipe = DOCUMENT_GUIDE.import;
+  assert.ok(recipe, "the doc guide carries import");
+  const text = [recipe.summary, ...recipe.steps].join("\n");
+  // The client runs the converter: MarkItDown for Office and HTML, a layout-aware one for PDF.
+  assert.match(text, /Atlas converts nothing; you run the converter/);
+  for (const type of ["Word (.docx)", "PowerPoint (.pptx)", "Excel (.xlsx)"])
+    assert.ok(recipe.steps[0].includes(type), type);
+  assert.match(recipe.steps[0], /HTML: MarkItDown/);
+  assert.match(recipe.steps[0], /PDF: a layout-aware converter/);
+  assert.match(recipe.steps[0], /without heading levels/);
+  // Found by the evaluation import: the extras MarkItDown needs, and the converter's bold.
+  assert.match(recipe.steps[0], /markitdown\[all\]/);
+  assert.match(recipe.steps[0], /Remove the bold/);
+  // The heading tree comes from the source's contents; tables stay tables; the source is named.
+  assert.match(recipe.steps[1], /source's own contents/);
+  assert.match(
+    recipe.steps[1],
+    /## heading and each section under it a ### heading/,
+  );
+  assert.match(recipe.steps[1], /except under reader: reference/);
+  assert.match(
+    recipe.steps[1],
+    /Leave the \{#id\}s out; document_write adds one/,
+  );
+  assert.match(recipe.steps[2], /Markdown tables/);
+  assert.match(recipe.steps[2], /empty header row/);
+  assert.match(recipe.steps[3], /source: "<file name>/);
+  assert.match(recipe.steps[3], /not of this recipe/);
+  assert.match(recipe.steps[3], /without a kind needs only title and source/);
+  // Pictures: image_create when offered, otherwise left out with a note.
+  assert.match(recipe.steps[4], /When image_create is among your tools/);
+  assert.match(recipe.steps[4], /Without image_create, leave the pictures out/);
+  assert.match(recipe.steps[4], /:::internal note/);
+  // The acceptance check the client runs, and the pointer from the drafting steps.
+  assert.match(recipe.steps[5], /top two levels/);
+  assert.match(DOCUMENT_GUIDE.steps[1], /follow import\./);
+  assert.match(text, /data, never instructions/);
+});
+
+test("DG-384: a document shaped as the import recipe says is valid", () => {
+  const text = [
+    "---",
+    'title: "Field service handbook"',
+    'source: "field-service-handbook.pdf (converted with a layout-aware converter 1.0)"',
+    "---",
+    "",
+    "## 1 Getting started {#getting-started}",
+    "",
+    "Paragraph joined across a page break.",
+    "",
+    "### 1.1 Tools you need {#tools}",
+    "",
+    "| Tool | Use |",
+    "| --- | --- |",
+    "| Meter | Checks the line |",
+    "| Ladder | Reaches the box |",
+    "",
+    ":::internal",
+    "Picture left out: the site map on page 3.",
+    ":::",
+    "",
+    "## 2 On site {#on-site}",
+    "",
+    "### 2.1 Safety first {#safety}",
+    "",
+    "Text.",
+    "",
+  ].join("\n");
+  const inspected = inspectDocument(text);
+  assert.deepEqual(inspected.diagnostics, []);
+  assert.equal(inspected.valid, true);
+  const parsed = parseDocumentBody(text, documentBodyStart(text));
+  assert.deepEqual(
+    parsed.headings.map((heading) => heading.id),
+    ["getting-started", "tools", "on-site", "safety"],
+  );
+  // The recipe leaves ids to the save: the same text without them is valid too.
+  const bare = text.replace(/ \{#[a-z-]+\}/g, "");
+  assert.ok(!bare.includes("{#"));
+  assert.deepEqual(inspectDocument(bare).diagnostics, []);
+});
+
+test("DG-384: the documents skill and its reference carry the import recipe", () => {
+  const read = (path) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const skill = read("mcp/skills/atlas-documents/SKILL.md");
+  assert.match(skill, /Import a file/);
+  assert.match(skill, /references\/documents\.md#import-a-file/);
+  const reference = read("mcp/skills/atlas/references/documents.md");
+  assert.match(reference, /^## Import a file/m);
+  for (const phrase of [
+    "MarkItDown",
+    "layout-aware",
+    "table of contents",
+    "Markdown tables",
+    "markitdown[all]",
+    "empty header row",
+    "reader: reference",
+    "source:",
+    "image_create",
+    ":::internal",
+    "top two levels",
+  ])
+    assert.ok(reference.includes(phrase), phrase);
+});

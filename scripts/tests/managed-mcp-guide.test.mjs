@@ -375,3 +375,10 @@ test("resources/list answers an empty list in both eras; it is logged by name", 
     assert.equal("unknownMethod" in entry, false);
   }
 });
+
+test("DG-384: guide write for documents serves the import recipe", async () => {
+  const value = await run({ verb: "write", kind: "doc" });
+  assert.ok(Array.isArray(value.import?.steps), "write doc carries import");
+  assert.match(value.import.steps[0], /MarkItDown/);
+  assert.match(value.import.steps[4], /image_create/);
+});

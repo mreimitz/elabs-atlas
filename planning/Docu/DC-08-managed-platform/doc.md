@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T12:37:42Z"
+timestamp: "2026-11-23T14:14:28Z"
 status: "current"
 ---
 
@@ -2239,6 +2239,25 @@ Completed 2026-11-23. Roadmap item: [DG-441](/Roadmap/completed/DG-441-bound-the
 - `server/managed/product-text.mjs`
 - `server/managed/project-text.mjs`
 - `server/managed/design-fold.mjs`
+
+### DG-443 — Bound the stored-YAML readers DG-441 left
+
+Completed 2026-11-23. Roadmap item: [DG-443](/Roadmap/completed/DG-443-bound-the-stored-yaml/item.md).
+
+**Shipped:** a538e5f0: every server reader of stored YAML (raw parsers, profile, resolution, document, image and MCP readers, checkText callers, publish paths, hosted catalog startup corrections) holds the YAML write bounds before it parses; a stored text past one is refused with 422 naming the bound or treated as unreadable, before anything is published. Browser design-default reader bounded; product edit answers 422 naming the bound; a project release is refused before its releases document is made. Hostile-YAML test budget measured in CPU time. pnpm gate exit 0 789s on source-identical 2bca455c; DB suites managed-publish-yaml-bound, managed-folder-publications, managed-publish-together, hosted-catalog-store, managed-catalog-references, managed-projects, managed-document-block-publication, managed-products green (114 tests, 236s); the other 123 reached DB suites run in tonight's supervisor --db all. Opus reviewer PASS on all six deliverables.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The browser's own front-matter reader is not yet bounded (DG-444).; A concurrent project save between the releases document's create and its link can still leave that document orphaned; reviewer cleanups collected there (DG-445).
+
+**Where the code lives:**
+
+- `server/managed/safe-yaml.mjs`
+- `server/managed/document-inspection.mjs`
+- `server/managed/review-services.mjs`
+- `server/managed/folder-publication-services.mjs`
+- `server/managed/repositories/hosted-catalog.mjs`
+- `server/managed/project-services.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

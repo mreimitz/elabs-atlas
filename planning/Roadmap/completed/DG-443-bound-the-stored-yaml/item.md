@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Bound the stored-YAML readers DG-441 left"
 description: "Every remaining server read of stored YAML checks the YAML write bounds of its kind before any parser runs, not only the safeYaml read budget, so no stored text past a bound is parsed on any path."
 tags: ["roadmap", "DG-443"]
-timestamp: "2026-11-23T19:30:00Z"
-status: "active"
+timestamp: "2026-11-23T14:14:28Z"
+status: "done"
 mcp: "n/a: security hardening, no new capability"
 ---
 

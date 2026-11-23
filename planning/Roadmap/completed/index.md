@@ -292,6 +292,7 @@
 * [Security follow-ups left by the DG-64 hardening](DG-440-security-follow-ups-left/) - Browse security follow-ups left by the dg-64 hardening.
 * [Bound the remaining stored-YAML readers](DG-441-bound-the-remaining-stored/) - Browse bound the remaining stored-yaml readers.
 * [Story player: reliable arrow keys on detours, and detours that move up and down](DG-442-story-player-reliable-arrow/) - Browse story player: reliable arrow keys on detours, and detours that move up and down.
+* [Bound the stored-YAML readers DG-441 left](DG-443-bound-the-stored-yaml/) - Browse bound the stored-yaml readers dg-441 left.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

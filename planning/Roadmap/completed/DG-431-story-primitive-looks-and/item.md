@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story primitive looks and design table styling"
 description: "A design defines named looks per primitive (fill, border, inline icon, title marker, kicker colour, chevron headers) selected with look=, and vocabulary.table styles Markdown tables (header, stripe, first column, note) (RS-37 contract L and T)."
 tags: ["roadmap", "DG-431"]
-timestamp: "2026-11-22T22:51:08Z"
-status: "planned"
+timestamp: "2026-11-23T09:24:19Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,9 +20,9 @@ The deck's grey inline-icon cards, dotted card titles, kicker callouts, chevron 
 
 ## Milestones
 
-- [ ] Looks in the schema, the contract's look attribute and the renderer CSS for card, callout, band and step-list
-- [ ] vocabulary.table
-- [ ] Unit tests and MCP story guide and docs rows
+- [x] Looks in the schema, the contract's look attribute and the renderer CSS for card, callout, band and step-list
+- [x] vocabulary.table
+- [x] Unit tests and MCP story guide and docs rows
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T02:07:43Z"
+timestamp: "2026-11-23T09:24:23Z"
 status: "current"
 ---
 
@@ -533,6 +533,71 @@ Completed 2026-11-22. Roadmap item: [DG-423](/Roadmap/completed/DG-423-hosted-br
 **Where the code lives:**
 
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-429 — Story slide frame: region weight, ink and alignment, mirrored section, box budget
+
+Completed 2026-11-23. Roadmap item: [DG-429](/Roadmap/completed/DG-429-story-slide-frame-region/item.md).
+
+**Shipped:** A story design region sets its own weight (title and subtitle headings included), ink and horizontal and vertical alignment; the neutral design gains a mirrored section layout and a 24-box budget on content layouts; a design without the keys renders byte-identically (landed as 7dcea678; story-slide-frame tests and the dg429 base digest; walk --only batch of the reached steps on 71078a36 green for deckFidelityWalk, deckRebuildWalk, presentWalk, slideEditorWalk, storyDesignEditorWalk, storyPageWalk and designAreaWalk)
+
+**Planned vs delivered:** The footnote beside a logo was already right and is pinned by a test only; the MCP story guide, docs/managed-mcp.md row and skill reference changed in the same commit (mcp: in-item).
+
+**Known gaps:** storyPageEditWalk is red on main from the DG-413 fallout, owned by the story session; it is not one of this item's steps.
+
+**Where the code lives:**
+
+- `server/managed/story-look.mjs`
+- `server/managed/story-template.mjs`
+- `server/managed/story-render.mjs`
+- `schema/story-template.v1.json`
+
+### DG-430 — Story panels, layout utilities, labelled arrows and a generated legend
+
+Completed 2026-11-23. Roadmap item: [DG-430](/Roadmap/completed/DG-430-story-panels-layout-utilities/item.md).
+
+**Shipped:** Design panels draw a fill, border and a header label class; every design issues u-fill, u-stretch, u-middle, u-span-2/3/4, u-regular and u-light; text inside an arrow draws as its label; an empty u-legend lists the slide's data-legend fills and outlines, with validator rules (landed as 755d75b4; story-panels-utilities tests; reached walk steps green)
+
+**Planned vs delivered:** The MCP story guide, docs/managed-mcp.md row and skill reference changed in the same commit (mcp: in-item).
+
+**Known gaps:** None beyond the RS-37 contract scope.
+
+**Where the code lives:**
+
+- `server/managed/story-html.mjs`
+- `server/managed/story-template.mjs`
+- `server/managed/story-render.mjs`
+- `src/story-editor/validation-model.ts`
+
+### DG-431 — Story primitive looks and design table styling
+
+Completed 2026-11-23. Roadmap item: [DG-431](/Roadmap/completed/DG-431-story-primitive-looks-and/item.md).
+
+**Shipped:** A design defines named looks per primitive (fill, border, inline icon, title marker, kicker colour, chevron headers) selected with look=, plus callout kickers and step dates; vocabulary.table styles Markdown tables (header, stripe, first column, note) (landed as 5e0b5ee6; story-looks-table tests; reached walk steps green)
+
+**Planned vs delivered:** The MCP story guide, docs/managed-mcp.md row and skill reference changed in the same commit (mcp: in-item).
+
+**Known gaps:** Looks cover card, callout, band and step-list only, as the contract names.
+
+**Where the code lives:**
+
+- `server/managed/story-render.mjs`
+- `server/managed/story-template-schema.mjs`
+- `schema/story-template.v1.json`
+
+### DG-433 — Deck rebuild fixtures and side-by-side check
+
+Completed 2026-11-23. Roadmap item: [DG-433](/Roadmap/completed/DG-433-deck-rebuild-fixtures-and/item.md).
+
+**Shipped:** A generic deck-rebuild fixture design and a twenty-slide fixture story, with a render test (story-deck-rebuild) and the deckRebuildWalk step, recreate the reference deck; each slide was screenshotted on an isolated hosted dev app beside its reference and the remaining differences listed (landed as c2da38eb; deckRebuildWalk green in the walk --only batch on 71078a36)
+
+**Planned vs delivered:** The side-by-side sheet and the differences list stay outside the repository, because the reference slides are company material; they go to the owner in the session report, not into the repository.
+
+**Known gaps:** The remaining differences on the list are not fixed here.
+
+**Where the code lives:**
+
+- `tests/fixtures/story/deck-rebuild.story.md`
+- `scripts/tests/story-deck-rebuild.test.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

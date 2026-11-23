@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story slide frame: region weight, ink and alignment, mirrored section, box budget"
 description: "A design sets each slide region's weight (reaching the title and subtitle headings), ink, horizontal and vertical alignment; the neutral design gains a mirrored section layout and a 24-box budget on content layouts; the footnote beside a logo is pinned by a test (RS-37 contract F1-F4)."
 tags: ["roadmap", "DG-429"]
-timestamp: "2026-11-22T22:51:05Z"
-status: "planned"
+timestamp: "2026-11-23T09:24:12Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,9 +20,9 @@ The owner's deck shows light subtitles, semibold titles, a mirrored divider and 
 
 ## Milestones
 
-- [ ] Region keys weight, ink, align, valign in the schema, renderer and Design-area preview
-- [ ] section-mirrored layout and the raised box budget in the neutral design
-- [ ] Unit tests, including identical output for a design without the keys
+- [x] Region keys weight, ink, align, valign in the schema, renderer and Design-area preview
+- [x] section-mirrored layout and the raised box budget in the neutral design
+- [x] Unit tests, including identical output for a design without the keys
 
 ## Linked research
 

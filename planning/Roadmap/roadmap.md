@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T09:01:55Z"
+timestamp: "2026-11-23T09:24:24Z"
 status: "active"
 ---
 
@@ -132,11 +132,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
-* [DG-429-story-slide-frame-region](DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `planned`
-* [DG-430-story-panels-layout-utilities](DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `planned`
-* [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
 * [DG-432-open-story-page-follows](DG-432-open-story-page-follows/item.md) — Open story page follows a new head revision · `planned`
-* [DG-433-deck-rebuild-fixtures-and](DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -421,7 +417,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-426-marketecture-an-empty-diagram](completed/DG-426-marketecture-an-empty-diagram/item.md) — Marketecture: an empty diagram warns, and bands or tiles point to the right key · `done`
 * [DG-427-marketecture-a-two-way](completed/DG-427-marketecture-a-two-way/item.md) — Marketecture: a two-way arrow between neighbours keeps a minimum length · `done`
 * [DG-428-engine-bundle-before-tests](completed/DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `done`
+* [DG-429-story-slide-frame-region](completed/DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
+* [DG-430-story-panels-layout-utilities](completed/DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `done`
+* [DG-431-story-primitive-looks-and](completed/DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `done`
+* [DG-433-deck-rebuild-fixtures-and](completed/DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `done`
 * [DG-434-heading-ids-on-single](completed/DG-434-heading-ids-on-single/item.md) — Heading ids on single-document approvals into Public · `done`
 * [DG-435-seven-db-suites-follow](completed/DG-435-seven-db-suites-follow/item.md) — Seven DB suites follow stored heading ids · `done`
 * [DG-436-twelve-document-area-walk](completed/DG-436-twelve-document-area-walk/item.md) — Twelve document-area walk steps pass on main again · `done`

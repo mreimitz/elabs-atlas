@@ -274,7 +274,11 @@
 * [Marketecture: an empty diagram warns, and bands or tiles point to the right key](DG-426-marketecture-an-empty-diagram/) - Browse marketecture: an empty diagram warns, and bands or tiles point to the right key.
 * [Marketecture: a two-way arrow between neighbours keeps a minimum length](DG-427-marketecture-a-two-way/) - Browse marketecture: a two-way arrow between neighbours keeps a minimum length.
 * [DB suites build the managed engine bundle when it is missing or stale](DG-428-engine-bundle-before-tests/) - Browse db suites build the managed engine bundle when it is missing or stale.
+* [Story slide frame: region weight, ink and alignment, mirrored section, box budget](DG-429-story-slide-frame-region/) - Browse story slide frame: region weight, ink and alignment, mirrored section, box budget.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
+* [Story panels, layout utilities, labelled arrows and a generated legend](DG-430-story-panels-layout-utilities/) - Browse story panels, layout utilities, labelled arrows and a generated legend.
+* [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.
+* [Deck rebuild fixtures and side-by-side check](DG-433-deck-rebuild-fixtures-and/) - Browse deck rebuild fixtures and side-by-side check.
 * [Heading ids on single-document approvals into Public](DG-434-heading-ids-on-single/) - Browse heading ids on single-document approvals into public.
 * [Seven DB suites follow stored heading ids](DG-435-seven-db-suites-follow/) - Browse seven db suites follow stored heading ids.
 * [Twelve document-area walk steps pass on main again](DG-436-twelve-document-area-walk/) - Browse twelve document-area walk steps pass on main again.

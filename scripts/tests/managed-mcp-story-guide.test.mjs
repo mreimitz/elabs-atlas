@@ -223,6 +223,22 @@ test("DG-382 (contract 3.15.0): the guide and the skills say what a client does 
   assert.match(step, /retryable is true .*call story_render again/);
 });
 
+test("DG-386 (contract 3.16.0): the guide, the skill and the docs document the stamp key", () => {
+  assert.match(
+    STORY_GUIDE.envelope.frontMatter,
+    /stamp \(one line of at most 40 characters/,
+  );
+  assert.match(STORY_GUIDE.envelope.frontMatter, /none by default/);
+  assert.match(STORY_GUIDE.operations.setFrontmatter, /stamp\? \(DG-386/);
+  assert.match(skillText, /add the front matter key `stamp`/);
+  assert.match(skillText, /only when the person asks for one/);
+  const docs = readFileSync(join(root, "docs/managed-mcp.md"), "utf8");
+  assert.match(
+    docs,
+    /`3\.16\.0` \(DG-386, owner decision 2026-11-23: no stamp by default\) adds the story front matter key `stamp`/,
+  );
+});
+
 test("the guide says ungroupSection refuses a shared section and points to removeSection", () => {
   // Review R6: an MCP client learns the refusal before it is refused.
   assert.match(

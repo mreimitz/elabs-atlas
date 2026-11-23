@@ -4560,5 +4560,5 @@ test("DG-382 render features: the contract says a deployment without a render se
   );
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.15.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.16.0");
 });

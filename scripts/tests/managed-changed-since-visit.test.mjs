@@ -132,8 +132,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
     ],
   );
   // 1.12.0 (DG-370) added the manifest's derived link go-tos after this read,
-  // 1.13.0 (DG-165) the references answer's diagram view blocks.
-  assert.equal(managedContract.info.version, "1.13.0");
+  // 1.13.0 (DG-165) the references answer's diagram view blocks, 1.14.0 (DG-386) the stamp.
+  assert.equal(managedContract.info.version, "1.14.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );
@@ -301,10 +301,11 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const mcp = read("docs/managed-mcp.md");
   // DG-165 moved the current contract to 3.11.0, DG-415 to 3.12.0, DG-411 to 3.13.0
-  // DG-429 to 3.14.0 and DG-382 to 3.15.0; 3.10.0 stays in the history.
+  // DG-429 to 3.14.0, DG-382 to 3.15.0 and DG-386 to 3.16.0; 3.10.0 stays in the history.
   assert.ok(
-    mcp.includes("The hosted tool contract is now `3.15.0`; `3.15.0` (DG-382"),
+    mcp.includes("The hosted tool contract is now `3.16.0`; `3.16.0` (DG-386"),
   );
+  assert.ok(mcp.includes("`3.15.0` (DG-382"));
   assert.ok(mcp.includes("`3.13.0` (DG-411"));
   assert.ok(mcp.includes("`3.12.0` (DG-415"));
   assert.ok(mcp.includes("`3.11.0` (DG-165) adds the four Blocks tools"));

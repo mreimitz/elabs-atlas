@@ -451,3 +451,17 @@ instance held (or writes a given local title) so it shows the new source's, and 
 interface does not declare (an input whose value no longer fits its type included); the result
 lists them as `dropped: { exits: [{ name, to }], inputs: [{ name, value }] }` so the author can
 map or fill them again. Neither leaves a title or anything else of the old source in the file.
+
+## 12. The stamp (DG-386)
+
+Beside the envelope, the front matter may name a stamp: `stamp: Draft` (or `Confidential`, or
+any other word). It is one line of text of at most 40 characters, and the default is none (owner
+decision 2026-11-23): a story without the key draws nothing in that place. The compiler carries
+the trimmed word onto every compiled slide (`stamp`) and the story's `meta`, so every place that
+draws a slide (the editor, presenting, the print page and the PDF) shows it, for the head draft
+and a publication alike. It is drawn in the design's stamp place, the fixed zone whose `text` is
+`confidentiality` (`fixed` in the story design; the default design places it at the bottom left,
+outside every content region, which `scripts/tests/story-stamp.test.mjs` measures); a design
+without such a zone draws no stamp. A value that is not one line of text is L-001 and one over 40
+characters L-004, both errors. Code: `server/managed/story-stamp.mjs`. A story PDF's export
+record names the stamp (`docs/managed-platform-contract.md`, "PDF").

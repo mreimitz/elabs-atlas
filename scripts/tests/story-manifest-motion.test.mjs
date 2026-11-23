@@ -452,8 +452,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
   );
   // 1.11.0 (DG-379) added the changed-since-visit read after the motion fields, 1.12.0
-  // (DG-370) the derived link go-tos, 1.13.0 (DG-165) the references answer's diagram view blocks.
-  assert.equal(contract.info.version, "1.13.0");
+  // (DG-370) the derived link go-tos, 1.13.0 (DG-165) the references answer's diagram view blocks,
+  // 1.14.0 (DG-386) the story PDF record's stamp.
+  assert.equal(contract.info.version, "1.14.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

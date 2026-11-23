@@ -213,8 +213,8 @@ test("DG-377: the MCP docs and the skill reference document the reader key at th
   const read = (path) =>
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   // DG-379 moved the current contract to 3.10.0, DG-165 to 3.11.0, DG-415 to 3.12.0,
-  // DG-411 to 3.13.0, DG-429 to 3.14.0 and DG-382 to 3.15.0; 3.9.0 stays in the history.
-  assert.equal(MCP_CONTRACT_VERSION, "3.15.0");
+  // DG-411 to 3.13.0, DG-429 to 3.14.0, DG-382 to 3.15.0 and DG-386 to 3.16.0; 3.9.0 stays in the history.
+  assert.equal(MCP_CONTRACT_VERSION, "3.16.0");
   const mcp = read("docs/managed-mcp.md");
   assert.ok(
     mcp.includes(

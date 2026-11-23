@@ -760,7 +760,8 @@ export function slideIconRefs(tree) {
  *   only `http(s):`, root-relative, `blob:` and `data:image/…` URLs are used.
  * - `icon(ref)`: the catalog SVG text of `set/name`, or null; inlined by story-icons.mjs.
  * - `number`: the page number shown in the page-number zone (string or number), or null.
- * - `confidentiality`: the text of the confidentiality zone (kind-driven), or null.
+ * - `confidentiality`: the text of the confidentiality zone when the slide carries no `stamp`
+ *   (DG-386: the compiler writes the story's front matter `stamp` onto every slide), or null.
  * - `footnote`: the presentation-wide footnote when the slide sets none.
  * - `embed(node)`: trusted markup for an embed node (DG-223's live embeds), or null for the
  *   static placeholder.
@@ -846,7 +847,12 @@ export function renderSlide(slide, manifest, options = {}) {
           ? ""
           : escapeText(options.number);
     else if (def.text === "confidentiality")
-      inner = escapeText(options.confidentiality ?? "");
+      // DG-386: the story's stamp (front matter `stamp`, compiled onto every slide) first.
+      inner = escapeText(
+        typeof slide?.stamp === "string"
+          ? slide.stamp
+          : (options.confidentiality ?? ""),
+      );
     fixed += `<div${attr("class", `pr-fixed-${zone}`)}${attr("data-zone", zone)}>${inner}</div>`;
   }
 

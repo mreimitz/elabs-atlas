@@ -63,6 +63,7 @@ import {
   effectiveStops,
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
+import { STORY_STAMP_MAX, stampProblem, storyStamp } from "./story-stamp.mjs";
 import {
   SECTION_DEPTH_BUDGET,
   sectionDiagnostic,
@@ -601,6 +602,26 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           { line: 1 },
         );
 
+  // DG-386: the stamp word, drawn in the design's `confidentiality` zone on every slide.
+  if (meta.stamp !== undefined) {
+    const problem = stampProblem(meta.stamp);
+    if (problem === "not-text")
+      report(
+        "L-001",
+        "error",
+        "Front matter stamp is one line of text, such as Draft or Confidential.",
+        { line: 1 },
+      );
+    else if (problem === "too-long")
+      report(
+        "L-004",
+        "error",
+        `The stamp has ${[...meta.stamp.trim()].length} characters; the budget is ${STORY_STAMP_MAX}.`,
+        { line: 1 },
+      );
+  }
+  const stamp = storyStamp(meta.stamp);
+
   // L-010. A slide id is unique in the presentation. An element id (a heading's or a
   // directive's) is unique on its slide and never a slide's id, but the same element id on two
   // slides is one element moving between them (auto-animate matches by it; DG-223a ruling).
@@ -650,6 +671,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   const slideStates = [];
   for (const slide of parsed.slides) {
     const compiled = compileSlide(slide);
+    if (stamp !== null) compiled.node.stamp = stamp;
     treeSlides.push(compiled.node);
     slides.push(compiled.entry);
     slideStates.push(compiled.state);
@@ -2258,6 +2280,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         ...(meta.surface !== undefined
           ? { surface: String(meta.surface) }
           : {}),
+        ...(stamp !== null ? { stamp } : {}),
       },
       slides: treeSlides,
     },

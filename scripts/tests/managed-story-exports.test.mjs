@@ -2014,8 +2014,9 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   );
   // 1.9.0 added the optional route and revisionId; 1.10.0 (DG-367) the manifest's motion;
   // 1.11.0 (DG-379) the changed-since-visit read; 1.12.0 (DG-370) the manifest's derived links;
-  // 1.13.0 (DG-165) the references answer's diagram view blocks.
-  assert.equal(contract.info.version, "1.13.0");
+  // 1.13.0 (DG-165) the references answer's diagram view blocks; 1.14.0 (DG-386) the story PDF
+  // record's stamp.
+  assert.equal(contract.info.version, "1.14.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",
@@ -2032,6 +2033,10 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   const route = contract.components.schemas.ExportRecord.properties.route;
   assert.equal(route.enum, undefined);
   assert.equal(route.pattern, "^[a-z][a-z0-9-]{0,63}$");
+  // DG-386: a story PDF's record names its stamp, or null.
+  const stamp = contract.components.schemas.ExportRecord.properties.stamp;
+  assert.deepEqual(stamp.type, ["string", "null"]);
+  assert.equal(stamp.maxLength, 40);
 });
 
 // DG-440: the story PDF record's own transaction is the authority on every drawn part's access.
@@ -2073,7 +2078,7 @@ function publishedManifest(drafts = []) {
   return manifest;
 }
 
-function recordContext() {
+function recordContext(yaml = "---\ntitle: Story\n---\n") {
   const committed = { exports: [], parts: [], audit: [] };
   const revoked = new Set();
   const decisions = [];
@@ -2087,7 +2092,7 @@ function recordContext() {
     [STORY_REV]: {
       id: STORY_REV,
       documentId: STORY,
-      yaml: "---\ntitle: Story\n---\n",
+      yaml,
     },
   };
   const harness = {
@@ -2156,8 +2161,8 @@ function recordContext() {
 }
 
 /** A story PDF over the real export records; `harness.beforeTransaction` runs after the reread. */
-function recordSetup(manifest) {
-  const harness = recordContext();
+function recordSetup(manifest, yaml) {
+  const harness = recordContext(yaml);
   const t = setup({ manifest });
   const exports = createStoryExports({
     manifests: t.manifests,
@@ -2188,6 +2193,31 @@ test("pdf: DG-440 control, every drawn part still readable in the record's trans
     result.record.parts.some((part) => part.publicationId === LIB_PUB),
     "the library's pages are drawn parts",
   );
+});
+
+test("pdf: DG-386 the record and its audit row name the story's stamp", async () => {
+  const t = recordSetup(
+    publishedManifest(),
+    '---\ntitle: Story\nstamp: " Confidential "\n---\n',
+  );
+  const result = await t.exports.pdf({
+    actor: person(),
+    storyId: STORY,
+    requestId: "r1",
+  });
+  assert.equal(result.record.stamp, "Confidential");
+  assert.equal(t.harness.committed.audit[0].details.stamp, "Confidential");
+});
+
+test("pdf: DG-386 a story without a stamp records null", async () => {
+  const t = recordSetup(publishedManifest());
+  const result = await t.exports.pdf({
+    actor: person(),
+    storyId: STORY,
+    requestId: "r1",
+  });
+  assert.equal(result.record.stamp, null);
+  assert.equal(t.harness.committed.audit[0].details.stamp, null);
 });
 
 test("pdf: DG-440 a drawn part's access removed after the reread, before the record: 409, no record", async () => {

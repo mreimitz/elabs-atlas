@@ -964,6 +964,8 @@ story:
         storyPublication.publicationId,
       );
       assert.equal(audit[0].details.parts, 3);
+      // DG-386: the story names no stamp, so its record names none.
+      assert.equal(audit[0].details.stamp, null);
     },
   );
 

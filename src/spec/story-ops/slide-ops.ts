@@ -45,6 +45,10 @@ import {
 } from "../../../server/managed/story-envelope.mjs";
 import { storyIdsOf } from "../../../server/managed/story-ids.mjs";
 import {
+  STORY_STAMP_MAX,
+  stampProblem,
+} from "../../../server/managed/story-stamp.mjs";
+import {
   appendSlotText,
   deleteBox as deleteBoxSource,
   insertBox as insertBoxSource,
@@ -227,6 +231,8 @@ export interface FrontmatterSet {
   /** The pinned template version; null returns to following the latest. */
   templateVersion?: string | number | null;
   surface?: string;
+  /** DG-386: the status word (Draft, Confidential) drawn in the design's stamp place on every slide. */
+  stamp?: string;
   /** The story's defaults; a null value removes that default. */
   defaults?: { transition?: string | null };
 }
@@ -1079,6 +1085,7 @@ const FRONT_KEYS: readonly [FrontmatterKey, string][] = [
   ["template", "template"],
   ["templateVersion", "template-version"],
   ["surface", "surface"],
+  ["stamp", "stamp"],
   ["defaults", "defaults"],
 ];
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -1225,6 +1232,20 @@ function scalarText(
       );
     return JSON.stringify(value);
   }
+  if (key === "stamp") {
+    const problem = stampProblem(value);
+    if (problem === "not-text")
+      return refuse(
+        "invalid-value",
+        "stamp is one line of text, such as Draft or Confidential; unset it to draw none.",
+      );
+    if (problem === "too-long")
+      return refuse(
+        "invalid-value",
+        `A stamp is at most ${STORY_STAMP_MAX} characters.`,
+      );
+    return JSON.stringify(value);
+  }
   if (key === "templateVersion") {
     const text = typeof value === "number" ? String(value) : value;
     if (typeof text !== "string" || !VERSION.test(text))
@@ -1356,7 +1377,8 @@ function frontEdit(
 /**
  * Sets or removes front matter keys: `title`, `description`, `cover` (a scene id of the story),
  * `customer`, `template`, `templateVersion` (the
- * `template-version` pin; null returns to following the latest), `surface`, `defaults`. Text
+ * `template-version` pin; null returns to following the latest), `surface`, `stamp` (DG-386: the
+ * status word every slide draws in the design's stamp place), `defaults`. Text
  * values are written double-quoted, names plain; a new key goes before `story:`. Only the
  * edited lines change; setting the current value writes nothing.
  */

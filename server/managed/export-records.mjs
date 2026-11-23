@@ -10,6 +10,7 @@ import {
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { boundedYaml, frontMatterOf } from "./document-inspection.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
+import { storyStamp } from "./story-stamp.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import {
   exportPartList,
@@ -179,6 +180,17 @@ export function exportFrontMatter(text) {
       customer = [...trimmed].slice(0, MAX_CUSTOMER).join("").trimEnd();
   }
   return { audience, customer: customer || null };
+}
+
+/**
+ * DG-386: the stamp word a story's front matter names (`stamp: Draft`), as the compiler draws
+ * it on every slide, or null when there is none or it is not one line of text within budget
+ * (the compiler refuses such a story, so a drawn PDF never has one).
+ */
+export function exportStamp(text) {
+  const front = typeof text === "string" ? frontMatterOf(text) : null;
+  const read = front?.yaml != null ? boundedYaml(front.yaml) : null;
+  return read?.ok && plain(read.value) ? storyStamp(read.value.stamp) : null;
 }
 
 /** Placeholder statuses an export part keeps; any other placeholder is `restricted`. */
@@ -585,6 +597,7 @@ export function createExportRecords(config) {
         // DG-440: the authority on every drawn part's access, in this transaction.
         await requireDrawnParts(tx, actor, state, documentId, parts);
         const front = exportFrontMatter(revision.yaml);
+        const stamp = exportStamp(revision.yaml);
         const id = randomUUID(),
           createdAt = new Date(state.now);
         await tx.query(
@@ -640,6 +653,7 @@ export function createExportRecords(config) {
             revisionId: resource.revisionId,
             publicationId,
             parts: parts.length,
+            stamp,
           },
         });
         return validateManagedModel("ExportRecord", {
@@ -653,6 +667,7 @@ export function createExportRecords(config) {
           revisionId: resource.revisionId,
           publicationId,
           customer: front.customer,
+          stamp,
           createdAt: createdAt.toISOString(),
           parts,
         });

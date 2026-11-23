@@ -192,9 +192,11 @@ layouts:
     density: [light, medium]
     surface: dark
     surfaces: [dark, light]
-    # The image fills the right half, where the ticks would sit.
+    # The image fills the right half, where the ticks would sit. The stamp keeps to the left
+    # column, outside the image (DG-386).
     fixed:
       ticks: false
+      confidentiality: { w: 800 }
     main: content
     regions:
       title: { type: inline, required: true, max: 40, lines: 2, mark: key-phrase, at: { x: 112, y: 96, w: 800, h: 180 } }

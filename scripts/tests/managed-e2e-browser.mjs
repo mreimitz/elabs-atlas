@@ -78155,6 +78155,104 @@ async function continueToNextScene(page, view) {
  * (DG-289 page, with the manifest route's `?mode=present`). Present itself is proven on a
  * two-page harness (scripts/tests/story-present-browser.mjs).
  */
+/**
+ * DG-386: a story's stamp word (front matter `stamp: Confidential`) is drawn in the design's stamp
+ * place on the presented slide and on every page of the print page the PDF is made from; a story
+ * without the key leaves that place empty (owner decision 2026-11-23: no stamp by default).
+ */
+async function storyStampWalk(origin, { admin }) {
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const make = async (label, yaml) => {
+    const created = await api(admin, "POST", "/api/v1/stories", {
+      folderId: await personalRootId(admin),
+      title: `Story stamp ${label} ${Date.now()}`,
+      yaml,
+    });
+    const id = created.body?.id;
+    const manifest = id
+      ? await api(
+          admin,
+          "GET",
+          `/api/v1/stories/${id}/manifest?view=revision-live`,
+        )
+      : { status: 0, body: null };
+    const route = manifest.body?.routes?.find((r) => r.default);
+    check(
+      `Setup: a ${label} story with a main route (DG-386)`,
+      created.status === 201 && manifest.status === 200 && Boolean(route),
+      `create ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status}`,
+    );
+    return route ? { id, first: route.stops[0] } : null;
+  };
+  const stamped = await make(
+    "stamped",
+    fixture.replace(
+      "template: corporate\n",
+      "template: corporate\nstamp: Confidential\n",
+    ),
+  );
+  const plain = await make("unstamped", fixture);
+  if (!stamped || !plain) return;
+  const ZONE = '[data-zone="confidentiality"]';
+  const presented = async ({ id, first }) => {
+    await admin.goto(`${origin}/#story/${id}/${first}&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    const stage = admin.locator(
+      '[data-slot="present-stage"] [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
+    );
+    const zone = stage.locator(ZONE).first();
+    await expect(zone).toBeAttached({ timeout: 60000 });
+    return (await zone.textContent())?.trim() ?? null;
+  };
+  const printed = async ({ id }) => {
+    await admin.goto(`${origin}/#story/${id}&print-pdf&draft`, {
+      waitUntil: "domcontentloaded",
+    });
+    const sheets = admin.locator('[data-slot="story-print-frame"]');
+    await expect(sheets.first().locator(ZONE).first()).toBeAttached({
+      timeout: 60000,
+    });
+    const texts = [];
+    for (let i = 0; i < (await sheets.count()); i += 1) {
+      const zone = sheets.nth(i).locator(ZONE).first();
+      texts.push(
+        (await zone.count())
+          ? ((await zone.textContent())?.trim() ?? "")
+          : null,
+      );
+    }
+    return texts;
+  };
+
+  const onStage = await presented(stamped);
+  await shot(admin, "story-stamp-present-light");
+  check(
+    "Present: the presented slide shows the story's stamp in the design's stamp place (DG-386)",
+    onStage === "Confidential",
+    JSON.stringify(onStage),
+  );
+  const pages = await printed(stamped);
+  await shot(admin, "story-stamp-print-light");
+  check(
+    "Print page: every page the PDF is made from shows the stamp (DG-386)",
+    pages.length > 1 && pages.every((text) => text === "Confidential"),
+    JSON.stringify(pages),
+  );
+  const plainStage = await presented(plain);
+  const plainPages = await printed(plain);
+  check(
+    "No stamp key, no stamp: the stamp place stays empty when presenting and printing (DG-386)",
+    plainStage === "" &&
+      plainPages.length > 1 &&
+      plainPages.every((text) => text === ""),
+    `${JSON.stringify(plainStage)} ${JSON.stringify(plainPages)}`,
+  );
+}
+
 async function presentWalk(origin, { admin }) {
   const source = readFileSync(
     join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
@@ -87878,6 +87976,8 @@ function walkSteps(origin) {
     // Each needs the release's story design, so each still works when run alone with --only.
     admin(storyNavigationWalk, starter),
     admin(presentWalk, starter),
+    // DG-386: a story's stamp word on the presented slide and every printed page; none unset.
+    admin(storyStampWalk, starter),
     admin(presentPointerWalk, starter),
     // Owner report 2026-11-15: the audience follows a diagram scene's camera, card and pointer.
     admin(presentDiagramWalk, starter),

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Edit Slides: scene keys, notes that keep their size, a resizable story panel"
 description: "In Edit, Slides a person changes scene from the keyboard as in a slide editor, the speaker notes field fills its panel and keeps its size from scene to scene, and the story panel can be made wider and stays that wide."
 tags: ["roadmap", "DG-381"]
-timestamp: "2026-11-23T10:22:48Z"
+timestamp: "2026-11-23T11:03:02Z"
 status: "active"
 mcp: "n/a: editor ergonomics in the browser, no hosted capability"
 ---

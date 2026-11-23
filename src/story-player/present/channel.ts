@@ -10,9 +10,10 @@
  *   presenter, seq }`: the frame to show. `native` is what a scene adapter exposes (DG-290):
  *   `camera` and `step` of a diagram or illustration, `media: { position, paused }` of a video.
  *   `seq` grows per presenter; a follower drops a frame not newer than the last it applied.
- *   `motion: { transition, direction }` (DG-367) rides only on the frame of a step that changed
- *   scene: the transition the presenter resolved, which the audience plays under its own
- *   reduced-motion setting. A frame without it (a hello answer, a beat) changes at once.
+ *   `motion: { transition, direction, enters? }` (DG-367; `enters`, the side the scene comes in
+ *   from, DG-442) rides only on the frame of a step that changed scene: the transition the
+ *   presenter resolved, which the audience plays under its own reduced-motion setting. A frame
+ *   without it (a hello answer, a beat) changes at once.
  * - `{ type: "pointer", storyId, sessionId, presenter, sceneId, frameSeq, pointerSeq, point }`: transient
  *   normalized slide coordinates and a validated hex color, or null to clear. Only the current
  *   presenter/frame/scene and increasing pointer sequence are accepted. Never replayed on hello;
@@ -49,6 +50,7 @@ import type { SceneFrame, SceneLiveView } from "../adapter";
 import { isSceneFrame } from "../live-frame";
 import type { StoryManifest } from "../manifest";
 import {
+  isSceneEnters,
   isStageTransition,
   isTransitionDirection,
   type ResolvedTransition,
@@ -296,14 +298,15 @@ function onlyKeys(value: object, allowed: readonly string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));
 }
 
-/** A step's transition: a stage transition name and a direction, nothing else. */
+/** A step's transition: a stage transition name, a direction and its side, nothing else. */
 function isMotion(value: unknown): value is ResolvedTransition {
   if (!value || typeof value !== "object") return false;
   const m = value as Record<string, unknown>;
   return (
-    onlyKeys(m, ["transition", "direction"]) &&
+    onlyKeys(m, ["transition", "direction", "enters"]) &&
     isStageTransition(m.transition) &&
-    isTransitionDirection(m.direction)
+    isTransitionDirection(m.direction) &&
+    (m.enters === undefined || isSceneEnters(m.enters))
   );
 }
 

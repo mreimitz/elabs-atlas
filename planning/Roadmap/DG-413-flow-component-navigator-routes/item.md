@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Flow component: compact navigator, any route on the canvas, the Flow tab"
 description: "The existing flow canvas (StudioMap) is the one map of a story everywhere: with compact nodes it is the navigator in the reader and the presenter, in edit it builds any route with detours and links on the canvas, and it is the third tab of the story page."
 tags: ["roadmap", "DG-413"]
-timestamp: "2026-11-23T09:13:20Z"
-status: "planned"
+timestamp: "2026-11-23T11:24:25Z"
+status: "active"
 depends_on: ["DG-412"]
 mcp: "n/a: a presentation of the existing story operations; no new hosted capability"
 ---
@@ -21,11 +21,11 @@ Owner ruling of 2026-11-22: the flow view is the main place to build complex rou
 
 ## Milestones
 
-- [ ] Compact node (thumbnail, station number, title) outside edit; no header row, tag or buttons there
-- [ ] Opens on the current scene with its neighbours at a readable size and follows the current scene while playing
-- [ ] Draws the route being played or selected, not only the default one; numbering, visited and current follow it
-- [ ] Navigate mode in reader (M) and presenter: a click goes there, the arrow keys follow the two-direction rule, no edit handles
-- [ ] Edit: selecting a connection opens its inspector beside the canvas, a connection can be deleted by key and by control, the inspector never covers nodes
+- [x] Compact node (thumbnail, station number, title) outside edit; no header row, tag or buttons there
+- [x] Opens on the current scene with its neighbours at a readable size and follows the current scene while playing
+- [x] Draws the route being played or selected, not only the default one; numbering, visited and current follow it
+- [x] Navigate mode in reader (M) and presenter: a click goes there, the arrow keys follow the two-direction rule, no edit handles
+- [x] Edit: selecting a connection opens its inspector beside the canvas, a connection can be deleted by key and by control, the inspector never covers nodes
 - [ ] The owner agrees a picture of the Flow tab in edit before the next two milestones are built
 - [ ] Edit: any route is built on the canvas (choose the route, add and reorder its stops there); the list editor in the panel goes
 - [ ] Flow is the third tab next to Routes and Scenes; the Map, Arrange and Arrange in map entries go

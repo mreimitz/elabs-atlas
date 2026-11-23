@@ -18,6 +18,9 @@
  * - Scene changes (DG-367): one stage with a leave and an enter layer for every scene kind
  *   (`stage/player-stage.ts`); the transition is resolved per step and mirrored on Back and
  *   Return. A scene entered from the opening page appears at once: there is no scene to leave.
+ *   A step into a detour comes in from below and one out of it from above (`sceneEnters`).
+ * - Steps queue (DG-442): a key pressed while a scene loads runs after it, planned against the
+ *   place reached then, not the one shown when it was pressed.
  * - Slide links (DG-370): a scene link clicked, or Enter on a focused one, on the attached stage
  *   is a go-to with Return (`followLink`); never a page navigation.
  */
@@ -49,7 +52,7 @@ import {
   type StorageOptions,
 } from "../state-storage";
 import { createPlayerStage, type PlayerStage } from "../stage/player-stage";
-import type { NavStep } from "../stage/transition-resolve";
+import { sceneEnters, type NavStep } from "../stage/transition-resolve";
 import { bindSlideLinks } from "../chrome/slide-links";
 import { moveStep } from "../chrome/pad-model";
 import { createCoverage, type CoverageEntry } from "../coverage";
@@ -189,6 +192,15 @@ export interface ExploreSession {
   /** Resolves when every queued step has finished. */
   idle(): Promise<void>;
   dispose(): void;
+}
+
+/** A step as planned when its turn in the queue comes (DG-442). */
+interface PlannedStep {
+  readonly operation: (capture: Capture) => NavState;
+  readonly meaning: NavStep;
+  readonly edgeId: string | null;
+  /** The pad direction pressed, when a key or the pad made the step. */
+  readonly key?: StoryDirection;
 }
 
 export function createExploreSession(
@@ -432,14 +444,18 @@ export function createExploreSession(
     if (entered) recheck();
   };
 
-  const step = (
-    operation: (capture: Capture) => NavState,
-    meaning: NavStep = "continue",
-    edgeId: string | null = null,
-  ) =>
+  /**
+   * Queues a step planned when its turn comes (DG-442): `plan` reads the place reached by the
+   * steps before it. Null: nothing to do there.
+   */
+  const planned = (plan: (at: NavState) => PlannedStep | null) =>
     (queue = queue.then(async () => {
       if (!state || disposed) return;
+      const planStep = plan(state);
+      if (!planStep) return;
+      const { operation, meaning, edgeId, key } = planStep;
       const started = performance.now();
+      const before = state;
       const from = state.node;
       const target = operation(undefined).node;
       const left = containers.get(from) ?? null;
@@ -449,13 +465,24 @@ export function createExploreSession(
       const moved = state.node !== from;
       if (moved && scenes)
         scenes.play(
-          { from, to: state.node, nav: meaning, edgeId },
+          {
+            from,
+            to: state.node,
+            nav: meaning,
+            edgeId,
+            enters: sceneEnters(before, state, meaning, key),
+          },
           left,
           container(state.node),
         );
       else if (target !== from) scenes?.cancel(left, container(target));
       afterStep(started, moved, moved && scenes !== null);
     }));
+  const step = (
+    operation: (capture: Capture) => NavState,
+    meaning: NavStep = "continue",
+    edgeId: string | null = null,
+  ) => planned(() => ({ operation, meaning, edgeId }));
 
   const session: ExploreSession = {
     snapshot: () => snap,
@@ -627,15 +654,17 @@ export function createExploreSession(
     },
 
     move(direction) {
-      const s = state;
-      if (!s || snap.alone) return queue;
-      const [meaning, edgeId] = moveStep(nav, s, direction);
-      if (!meaning) return queue;
-      return step(
-        (c) => nav.move(s, direction, { capture: c }),
-        meaning,
-        edgeId,
-      );
+      if (!state || snap.alone) return queue;
+      return planned((at) => {
+        const [meaning, edgeId] = moveStep(nav, at, direction);
+        if (!meaning) return null;
+        return {
+          operation: (c) => nav.move(at, direction, { capture: c }),
+          meaning,
+          edgeId,
+          key: direction,
+        };
+      });
     },
 
     go(key) {

@@ -6,30 +6,30 @@ changes, update the code, and this page will then need updating to match.
 
 `Mod` means ⌘ on macOS and Ctrl on Windows and Linux.
 
-| Keys                  | Second binding    | What it does                                                                                                                                                     |
-| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `E`                   |                   | Edit / Done: slide the editor in or out                                                                                                                          |
-| `P`                   |                   | Present the diagram                                                                                                                                              |
-| `L`                   |                   | Switch between the technical and visual lens (Full and Compact on a sequence diagram)                                                                            |
-| `Mod` `K`             |                   | Command palette: search diagrams, documents, components, folders and the catalog, run an action                                                                  |
-| `Mod` `W`             | `Alt` `W`         | Close the diagram tab                                                                                                                                            |
-| `Mod` `Shift` `]`     | `Alt` `Shift` `]` | Next tab                                                                                                                                                         |
-| `Mod` `Shift` `[`     | `Alt` `Shift` `[` | Previous tab                                                                                                                                                     |
-| `←` `→`               |                   | Previous / next story step (only while a story bar is shown)                                                                                                     |
-| `Esc`                 |                   | Back out one layer: close the open menu or dialog, then the inspector, then leave edit mode (asks first when a change could not be saved), then leave presenting |
-| `Mod` `B`             |                   | Show or hide the sidebar                                                                                                                                         |
-| `Mod` `Shift` `E`     |                   | Open or close the file explorer (hosted Atlas)                                                                                                                   |
-| `/`                   |                   | Open the command palette (in the file explorer: focus its search)                                                                                                |
-| `Alt` `←` `→`         |                   | Move the focused sequence participant, or marketecture tile or region, one place (edit mode; `↑` `↓` in a column region)                                         |
-| `Alt` `Shift` `←` `→` |                   | Shrink or grow the focused marketecture tile or region against its neighbour (edit mode; `↑` `↓` in a column region)                                             |
-| `Alt` `←` `→`         |                   | Slide the focused process step 16 px across its lane (edit mode; `↑` `↓` in a left-to-right process)                                                             |
-| `Esc`                 |                   | While dragging a process step: put it back, nothing is written                                                                                                   |
-| `Alt` `←` `→`         |                   | Move the focused tree card one place among its siblings (edit mode; `↑` `↓` in a left-to-right tree, any arrow in a radial one)                                  |
-| `C`                   |                   | Comment mode on a hosted diagram: the next click, or `Enter` on a focused element, opens a comment there (`Esc` leaves it)                                       |
-| `Shift` `C`           |                   | Comment on the focused or selected element of a hosted diagram                                                                                                   |
-| `Mod` `Alt` `M`       |                   | Comment on the selected text of a hosted document, in Edit and View mode                                                                                         |
-| `Mod` `Z`             |                   | Undo (edit mode)                                                                                                                                                 |
-| `Mod` `Shift` `Z`     |                   | Redo (edit mode)                                                                                                                                                 |
+| Keys                  | Second binding                                                                                                                                      | What it does                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E`                   |                                                                                                                                                     | Edit / Done: slide the editor in or out                                                                                                                          |
+| `P`                   |                                                                                                                                                     | Present the diagram                                                                                                                                              |
+| `L`                   |                                                                                                                                                     | Switch between the technical and visual lens (Full and Compact on a sequence diagram)                                                                            |
+| `Mod` `K`             |                                                                                                                                                     | Command palette: search diagrams, documents, components, folders and the catalog, run an action                                                                  |
+| `Mod` `W`             | `Alt` `W`                                                                                                                                           | Close the diagram tab                                                                                                                                            |
+| `Mod` `Shift` `]`     | `Alt` `Shift` `]`                                                                                                                                   | Next tab                                                                                                                                                         |
+| `Mod` `Shift` `[`     | `Alt` `Shift` `[`                                                                                                                                   | Previous tab                                                                                                                                                     |
+| `←`                   | Back: the previous build of this scene first, then the place seen before this one; after coming up out of a detour, the previous scene of the route |
+| `Esc`                 |                                                                                                                                                     | Back out one layer: close the open menu or dialog, then the inspector, then leave edit mode (asks first when a change could not be saved), then leave presenting |
+| `Mod` `B`             |                                                                                                                                                     | Show or hide the sidebar                                                                                                                                         |
+| `Mod` `Shift` `E`     |                                                                                                                                                     | Open or close the file explorer (hosted Atlas)                                                                                                                   |
+| `/`                   |                                                                                                                                                     | Open the command palette (in the file explorer: focus its search)                                                                                                |
+| `Alt` `←` `→`         |                                                                                                                                                     | Move the focused sequence participant, or marketecture tile or region, one place (edit mode; `↑` `↓` in a column region)                                         |
+| `Alt` `Shift` `←` `→` |                                                                                                                                                     | Shrink or grow the focused marketecture tile or region against its neighbour (edit mode; `↑` `↓` in a column region)                                             |
+| `Alt` `←` `→`         |                                                                                                                                                     | Slide the focused process step 16 px across its lane (edit mode; `↑` `↓` in a left-to-right process)                                                             |
+| `Esc`                 |                                                                                                                                                     | While dragging a process step: put it back, nothing is written                                                                                                   |
+| `Alt` `←` `→`         |                                                                                                                                                     | Move the focused tree card one place among its siblings (edit mode; `↑` `↓` in a left-to-right tree, any arrow in a radial one)                                  |
+| `C`                   |                                                                                                                                                     | Comment mode on a hosted diagram: the next click, or `Enter` on a focused element, opens a comment there (`Esc` leaves it)                                       |
+| `Shift` `C`           |                                                                                                                                                     | Comment on the focused or selected element of a hosted diagram                                                                                                   |
+| `Mod` `Alt` `M`       |                                                                                                                                                     | Comment on the selected text of a hosted document, in Edit and View mode                                                                                         |
+| `Mod` `Z`             |                                                                                                                                                     | Undo (edit mode)                                                                                                                                                 |
+| `Mod` `Shift` `Z`     |                                                                                                                                                     | Redo (edit mode)                                                                                                                                                 |
 
 ## The command palette
 
@@ -37,12 +37,12 @@ changes, update the code, and this page will then need updating to match.
 field opens it too, with the typed text. Its groups come in a fixed order: Actions, Diagrams,
 Documents, Components, Folders, Catalog. Each shows at most five rows, then a "Show all" row.
 
-| Keys          | What it does                                                   |
-| ------------- | -------------------------------------------------------------- |
-| `↑` `↓`       | Move the selection, across groups; the preview follows it      |
-| `Enter`       | Open the selected item, run the selected action, or "Show all" |
-| `Mod` `Enter` | Open the selected diagram, document or component in edit mode  |
-| `Esc`         | Close the palette only; what was beneath it stays as it was    |
+| Keys          | What it does                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `↑`           | Return (Up on the pad): from a detour to the scene's previous detour, or from the first one back to the scene, as it was |
+| `Enter`       | Open the selected item, run the selected action, or "Show all"                                                           |
+| `Mod` `Enter` | Open the selected diagram, document or component in edit mode                                                            |
+| `Esc`         | Close the palette only; what was beneath it stays as it was                                                              |
 
 ## Escape backs out one layer
 
@@ -212,7 +212,7 @@ keyboard. Present and Explore use the same keys.
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `→`, `Space` | Continue (Next on the pad): the next build, the next scene, or at the end of a detour back to the scene it hangs from; the pad's tooltip says which                                                                                                   |
 | `←`          | Back: the previous build of this scene first, then the place seen before this one                                                                                                                                                                     |
-| `↓`          | Explore (Down on the pad): enter this scene's first detour; inside a detour, go on to the scene's next one (an unavailable detour opens, its title withheld)                                                                                          |
+| `↓`          | Explore (Down on the pad): enter this scene's first detour; inside a detour with one of its own, go deeper; otherwise go on to the next detour (an unavailable detour opens, its title withheld)                                                      |
 | `↑`          | Return (Up on the pad): from a detour to the scene's previous detour, or from the first one back to the scene, as it was                                                                                                                              |
 | `J`          | Jump: follow this scene's link to another scene (the first one, when it has several); it leaves the route and does not come back                                                                                                                      |
 | `M`          | Map: open or close the story map                                                                                                                                                                                                                      |
@@ -242,6 +242,16 @@ gray plate when a detour is waiting, and its tooltip names the detour.
 - **On a phone** the strip shows Continue, Return and Map; the other controls are under More.
 - **At the end of a detour** `→` goes back to the scene the detour hangs from, so one clicker
   button is enough to get back on the route; `↑` goes back at any point.
+- **A detour that continues onto the route** (its own Next leads to a stop of the route)
+  rejoins the route there: on that stop `↑` has nowhere to go and `→` goes on along the route.
+- **Keys pressed quickly** while a scene is still coming in each wait their turn and are read
+  at the place the key before them reached: `→` then `↓` at once enters the next scene's
+  detour (DG-442).
+- **A focused diagram node** in a story keeps none of the arrows: they move the story, not the
+  focus between nodes. In a diagram outside a story, the arrows still move between nodes.
+- **A slide moves the way the step goes**: along the route it comes in from the right (back:
+  from the left); into a detour it pushes up from below, out of one down from above. The
+  audience window plays the same.
 
 ### Present
 

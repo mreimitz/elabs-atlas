@@ -6,14 +6,18 @@
  * - Two layers. The scene shown is the stage's only child, `data-stage-layer="enter"`. `go`
  *   appends the next container as the enter layer and turns the one shown into the leave layer
  *   (`data-stage-layer="leave"`, inert and hidden from assistive technology at once, so it takes
- *   no input while it fades). While a transition plays the stage carries `data-transition` and
- *   `data-direction`; afterwards the leave layer is removed and both attributes are gone.
+ *   no input while it fades). While a transition plays the stage carries `data-transition`,
+ *   `data-direction` and `data-enters`; afterwards the leave layer is removed and the attributes
+ *   are gone.
  * - A new step while one plays finishes the running one at once: there is never more than one
  *   leave layer, and the last scene asked for is the one that stays.
  * - Timing: the design's `base` speed (200/400/700 ms for fast/base/slow when the design says
  *   nothing), on the `standard` easing.
- * - Named transitions (section 4): `none`, `fade`, `slide` (mirrored going back), `zoom`
- *   (forward enters from 0.8 and leaves to 1.2; back enters from 1.2 and leaves to 0.8).
+ * - Named transitions (section 4): `none`, `fade`, `slide`, `zoom` (forward enters from 0.8
+ *   and leaves to 1.2; back enters from 1.2 and leaves to 0.8). A slide comes in from the step's
+ *   `enters` side and pushes the scene left out the other side (DG-442): from the right forward
+ *   and from the left back when the step does not say, from below into a detour and from above
+ *   out of one.
  * - `auto` (section 5): the caller's `pair(fromRoot, toRoot)` names the pairs. Each pair's
  *   entering element starts at its old place, size and style: place is a translate, size is
  *   `width` and `height` (text reflows, the transform never scales), and ink, fill, border
@@ -42,6 +46,7 @@
  */
 import { prefersReducedMotion } from "../../motion";
 import type {
+  SceneEnters,
   StageTransition,
   TransitionDirection,
 } from "./transition-resolve";
@@ -99,6 +104,8 @@ export interface SceneStageOptions {
 export interface StageStep {
   readonly transition?: StageTransition;
   readonly direction?: TransitionDirection;
+  /** The side a slide comes in from (DG-442); absent: right forward, left back. */
+  readonly enters?: SceneEnters;
   /**
    * Called once the next container is on the stage (laid out, still invisible) and before
    * anything is measured: the caller draws its scene here, so the scene is measured at its
@@ -177,6 +184,23 @@ const LAYER: Record<
         { opacity: 0, transform: "scale(0.8)" },
       ],
     },
+  },
+};
+
+/** A slide by the side the scene entered comes in from: it pushes the scene left out opposite. */
+const SLIDE: Record<SceneEnters, Record<"enter" | "leave", Keyframe[]>> = {
+  right: {
+    enter: LAYER.slide.enter.forward,
+    leave: LAYER.slide.leave.forward,
+  },
+  left: { enter: LAYER.slide.enter.back, leave: LAYER.slide.leave.back },
+  below: {
+    enter: [{ transform: "translateY(100%)" }, { transform: "none" }],
+    leave: [{ transform: "none" }, { transform: "translateY(-100%)" }],
+  },
+  above: {
+    enter: [{ transform: "translateY(-100%)" }, { transform: "none" }],
+    leave: [{ transform: "none" }, { transform: "translateY(100%)" }],
   },
 };
 
@@ -383,6 +407,7 @@ export function createSceneStage(
     morphed = [];
     host.removeAttribute("data-transition");
     host.removeAttribute("data-direction");
+    host.removeAttribute("data-enters");
   }
 
   function play(
@@ -390,6 +415,7 @@ export function createSceneStage(
     next: HTMLElement,
     transition: StageTransition,
     direction: TransitionDirection,
+    enters: SceneEnters,
     duration: number,
     speeds: StageSpeeds,
   ): Promise<void> {
@@ -401,6 +427,7 @@ export function createSceneStage(
     const name = transition === "auto" && !options.pair ? "fade" : transition;
     host.setAttribute("data-transition", name);
     host.setAttribute("data-direction", direction);
+    host.setAttribute("data-enters", enters);
     if (name === "auto" && options.pair) {
       const { pairs, enter } = options.pair(previous, next);
       const morph = playMorph(pairs, enter, duration, speeds);
@@ -408,6 +435,10 @@ export function createSceneStage(
       next.style.visibility = "";
       running.push(previous.animate(LAYER.fade.leave[direction], layer));
       running.push(...morph.animations);
+    } else if (name === "slide") {
+      next.style.visibility = "";
+      running.push(next.animate(SLIDE[enters].enter, layer));
+      running.push(previous.animate(SLIDE[enters].leave, layer));
     } else if (name !== "auto" && name !== "none") {
       next.style.visibility = "";
       running.push(next.animate(LAYER[name].enter[direction], layer));
@@ -458,6 +489,7 @@ export function createSceneStage(
       }
       const transition = step.transition ?? "fade";
       const direction = step.direction ?? "forward";
+      const enters = step.enters ?? (direction === "back" ? "left" : "right");
       // A document that cannot animate (a test DOM, an old engine) changes at once.
       const instant =
         !previous ||
@@ -487,10 +519,12 @@ export function createSceneStage(
         const step = generation;
         host.setAttribute("data-transition", "none");
         host.setAttribute("data-direction", direction);
+        host.setAttribute("data-enters", enters);
         await nextFrame(view);
         if (generation === step) {
           host.removeAttribute("data-transition");
           host.removeAttribute("data-direction");
+          host.removeAttribute("data-enters");
         }
         return;
       }
@@ -500,6 +534,7 @@ export function createSceneStage(
         next,
         transition,
         direction,
+        enters,
         step.duration ?? own.base,
         own,
       );

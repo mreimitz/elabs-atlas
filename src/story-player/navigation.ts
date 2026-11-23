@@ -117,6 +117,11 @@ export interface Successor {
   readonly to?: SceneKey;
   readonly routeIndex?: number | null;
   readonly label: string;
+  /**
+   * DG-442: the step leaves the detour it is taken in, onto the route (a detour whose own
+   * continue leads to a stop of the route): its frames are dropped.
+   */
+  readonly rejoins?: boolean;
 }
 
 export type OperationId =
@@ -469,7 +474,17 @@ export function createNavigator(
       child === s.node ? outgoing(s.node, "continue")[0] : undefined;
     if (detached || detour) {
       const next = ownContinue();
-      if (next) return finish(entryOf(next.to), s.routeIndex);
+      if (next) {
+        const to = entryOf(next.to);
+        // DG-442: a detour that continues onto a stop of the route rejoins it there; one that
+        // continues to another scene of its own stays a detour.
+        const rejoined = detour
+          ? routeIndexFor(s.route, to, s.routeIndex ?? 0)
+          : null;
+        return rejoined == null
+          ? finish(to, s.routeIndex)
+          : { ...finish(to, rejoined), rejoins: true };
+      }
       if (top)
         return {
           kind: "return",
@@ -599,6 +614,33 @@ export function createNavigator(
     return index === -1 ? null : { frame, edges, index };
   };
 
+  /**
+   * DG-442, owner decision 2026-11-23 ("Down goes deeper"): inside a detour, Down enters the
+   * scene's own first detour when it has one (and the detour limit allows another), otherwise the
+   * next detour of the scene the detour hangs from.
+   */
+  const deeper = (s: NavState): ManifestConnection | undefined =>
+    s.stack.length < MAX_FRAMES ? outgoing(s.node, "explore")[0] : undefined;
+
+  /**
+   * DG-442, owner decision 2026-11-23 ("previous route scene"): the history Left reads. After
+   * coming up from a detour (the place seen last is deeper than this one), the detour is not
+   * entered again: the places inside it, and this scene as seen before it, are passed over, so
+   * Left goes on back to what came before this scene.
+   */
+  const backHistory = (s: NavState): NavState["history"] => {
+    const depth = s.stack.length;
+    const last = s.history.at(-1);
+    if (!last || last.stack.length <= depth) return s.history;
+    let end = s.history.length;
+    while (end > 0) {
+      const seen = s.history[end - 1];
+      if (seen && (seen.stack.length > depth || seen.node === s.node)) end--;
+      else break;
+    }
+    return s.history.slice(0, end);
+  };
+
   /** From inside one detour to another of the same scene: the frame is kept, renamed. */
   const sibling = (
     s: NavState,
@@ -661,11 +703,14 @@ export function createNavigator(
     const edges = inDetour ? inDetour.edges : outgoing(s.node, "explore");
     const detours = edges.map(detourOf);
     const index = inDetour ? inDetour.index : -1;
-    const down = inDetour
-      ? (detours[index + 1] ?? null)
-      : s.stack.length < MAX_FRAMES
-        ? (detours[0] ?? null)
-        : null;
+    const inner = inDetour ? deeper(s) : undefined;
+    const down = inner
+      ? detourOf(inner)
+      : inDetour
+        ? (detours[index + 1] ?? null)
+        : s.stack.length < MAX_FRAMES
+          ? (detours[0] ?? null)
+          : null;
     const previous = inDetour ? detours[index - 1] : undefined;
     const top = s.stack.at(-1);
     const up: Directions["up"] = previous
@@ -673,9 +718,10 @@ export function createNavigator(
       : top
         ? { kind: "scene", to: top.origin }
         : null;
-    // Left: the previous build, else the place seen before; with no history, the scene a detour
-    // hangs from (as Up), else the previous press along the route at its last build.
-    const last = s.history.at(-1);
+    // Left: the previous build, else the place seen before (passing over a detour just come up
+    // from); with no history, the scene a detour hangs from (as Up), else the previous press
+    // along the route at its last build.
+    const last = backHistory(s).at(-1);
     const before = last || top ? null : routePredecessor(s);
     const back: Directions["back"] =
       s.beat > 0
@@ -750,7 +796,10 @@ export function createNavigator(
       return visit(
         s,
         step.to as SceneKey,
-        { routeIndex: step.routeIndex ?? s.routeIndex },
+        {
+          routeIndex: step.routeIndex ?? s.routeIndex,
+          ...(step.rejoins ? { stack: [] } : {}),
+        },
         capture,
       );
     },
@@ -1033,9 +1082,11 @@ export function createNavigator(
               restore: undefined,
               notice: undefined,
             };
-          if (s.history.length) return api.back(s);
+          const history = backHistory(s);
+          if (history.length) return api.back({ ...s, history });
           if (s.stack.length) return api.return(s, { capture });
-          // No history: along the route, leaving none behind (Left again goes on back).
+          // No history (or only the detour just come up from): along the route, leaving none
+          // behind (Left again goes on back).
           const before = routePredecessor(s);
           return before
             ? {
@@ -1055,6 +1106,8 @@ export function createNavigator(
             const first = outgoing(s.node, "explore")[0];
             return first ? api.explore(s, first.id, { capture }) : s;
           }
+          const inner = deeper(s);
+          if (inner) return api.explore(s, inner.id, { capture });
           const edge = inDetour.edges[inDetour.index + 1];
           return edge ? sibling(s, inDetour.frame, edge, capture) : s;
         }

@@ -559,11 +559,11 @@ test("DG-412: the pad's moves run in the presenter, and the audience window's fo
   await session.move("down");
   assert.deepEqual(
     at(),
-    ["s-engine", 1],
-    "Down again: the scene's next detour",
+    ["s-security", 2],
+    "Down again: s-arch has a detour of its own, so Down goes deeper (DG-442)",
   );
   await session.move("up");
-  assert.deepEqual(at(), ["s-arch", 1], "Up: the previous detour");
+  assert.deepEqual(at(), ["s-arch", 1], "Up: back out of it");
   await session.move("next");
   assert.deepEqual(at(), ["s-overview", 0], "Right at a detour's end returns");
   // The audience window forwards its arrows; they are the same presses.
@@ -574,8 +574,15 @@ test("DG-412: the pad's moves run in the presenter, and the audience window's fo
   await settled();
   assert.deepEqual(
     at(),
-    ["s-engine", 1],
-    "a forwarded Down goes to the next detour, not into s-arch's own",
+    ["s-security", 2],
+    "a forwarded Down goes where the presenter's Down goes: into s-arch's own detour",
+  );
+  tab.audienceKey("continue");
+  await settled();
+  assert.deepEqual(
+    at(),
+    ["s-arch", 1],
+    "Right at the inner detour's end returns",
   );
   tab.audienceKey("continue");
   await settled();

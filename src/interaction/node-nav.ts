@@ -26,6 +26,35 @@ export function isArrowKey(key: string): key is ArrowDirection {
   );
 }
 
+/** The parts of a keydown `nodeTakesArrow` reads. */
+export interface NodeArrowEvent {
+  readonly key: string;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+}
+
+/**
+ * Whether a plain arrow on a focused node moves to the nearest node (and is kept from every
+ * other listener). Not in a story scene (DG-442): there the four arrows always move the story
+ * (DG-412), so a reader or presenter who clicked a node can still go on with the arrows.
+ */
+export function nodeTakesArrow(
+  event: NodeArrowEvent,
+  options: { readonly onNode: boolean; readonly storyScene: boolean },
+): boolean {
+  return (
+    !options.storyScene &&
+    options.onNode &&
+    isArrowKey(event.key) &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  );
+}
+
 /**
  * The id of the nearest box in `direction` from `from`, or null when none lies that way. A box
  * counts only when its centre is strictly past the origin's centre along the arrow; the score

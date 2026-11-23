@@ -113,7 +113,8 @@ test("a waiting detour: Down on the gray plate names it; inside, Up and Down nam
   const arch = press(nav, overview, "down");
   const inArch = padModel(nav, arch);
   assert.equal(inArch.up.tooltip, "Back up to “Platform overview”");
-  assert.equal(inArch.down.tooltip, "Detour: How the engine works");
+  // DG-442: the detour has detours of its own; Down names the first (it goes deeper).
+  assert.equal(inArch.down.tooltip, "Detour: Security detail");
   assert.equal(inArch.down.waiting, true);
   assert.equal(
     inArch.next.tooltip,
@@ -121,12 +122,12 @@ test("a waiting detour: Down on the gray plate names it; inside, Up and Down nam
     "at a detour's end Next names the scene it returns to",
   );
 
-  const inEngine = padModel(nav, press(nav, arch, "down"));
-  assert.equal(inEngine.up.tooltip, "Detour: Explore the architecture");
-  assert.equal(inEngine.down.enabled, false);
-  assert.equal(inEngine.down.waiting, false);
-  assert.equal(padAction(inEngine, "down"), null);
-  assert.deepEqual(padAction(inEngine, "up"), move("up"));
+  const inDemo = padModel(nav, press(nav, arch, "down", "down"));
+  assert.equal(inDemo.up.tooltip, "Detour: Security detail");
+  assert.equal(inDemo.down.enabled, false);
+  assert.equal(inDemo.down.waiting, false);
+  assert.equal(padAction(inDemo, "down"), null);
+  assert.deepEqual(padAction(inDemo, "up"), move("up"));
 });
 
 test("builds first: Next says the build, Back the previous one", () => {
@@ -182,13 +183,15 @@ test("moveStep gives each move's scene change and connection", () => {
   const start = nav.start();
   const overview = press(nav, start, "next");
   const arch = press(nav, overview, "down");
-  const engine = press(nav, arch, "down");
+  const security = press(nav, arch, "down");
+  const demo = press(nav, security, "down");
   assert.deepEqual(moveStep(nav, start, "back"), [null, null]);
   assert.deepEqual(moveStep(nav, start, "next"), ["continue", null]);
   assert.deepEqual(moveStep(nav, overview, "down"), ["explore", "cn-arch"]);
-  assert.deepEqual(moveStep(nav, arch, "down"), ["explore", "cn-engine"]);
+  assert.deepEqual(moveStep(nav, arch, "down"), ["explore", "cn-security"]);
+  assert.deepEqual(moveStep(nav, security, "down"), ["explore", "cn-see-demo"]);
   assert.deepEqual(moveStep(nav, arch, "up"), ["return", null]);
-  assert.deepEqual(moveStep(nav, engine, "up"), ["explore", "cn-arch"]);
+  assert.deepEqual(moveStep(nav, demo, "up"), ["explore", "cn-security"]);
   assert.deepEqual(moveStep(nav, overview, "back"), ["back", null]);
   assert.deepEqual(moveStep(nav, overview, "link"), [null, null]);
   const branch = createNavigator(manifest("branch"));
@@ -552,8 +555,9 @@ test("the reader's session runs the pad's moves; a scene alone moves nowhere", a
     assert.deepEqual(at(), ["s-overview", 0]);
     await session.move("down");
     assert.deepEqual(at(), ["s-arch", 1]);
+    // DG-442: s-arch has a detour of its own; Down goes deeper.
     await session.move("down");
-    assert.deepEqual(at(), ["s-engine", 1]);
+    assert.deepEqual(at(), ["s-security", 2]);
     await session.move("up");
     assert.deepEqual(at(), ["s-arch", 1]);
     await session.move("up");
@@ -563,6 +567,59 @@ test("the reader's session runs the pad's moves; a scene alone moves nowhere", a
     await session.enterAlone("s-security");
     await session.move("link");
     assert.equal(session.snapshot().state.node, "s-security", "alone: no link");
+  } finally {
+    session.dispose();
+    stage.remove();
+  }
+});
+
+test("the reader reads each quick key at the place the key before it reached (DG-442)", async () => {
+  const manifest = pilotManifest();
+  const adapterFor = (scene) => ({
+    capabilities: {
+      beats: false,
+      capture: false,
+      native: false,
+      frame: false,
+      media: false,
+    },
+    // Each scene takes a moment to load: keys pressed meanwhile wait their turn.
+    load: () => new Promise((resolve) => setTimeout(resolve, 5)),
+    render(element) {
+      element.textContent = scene.title;
+    },
+    focus() {},
+    pause() {},
+    dispose() {},
+    staticFallback: () => null,
+    accessibleDescription: () => scene.title,
+  });
+  const hash = `#story/${manifest.story}`;
+  window.history.replaceState({}, "", hash);
+  const session = createExploreSession({
+    manifest,
+    hash,
+    adapterFor,
+    persist: false,
+  });
+  const stage = document.createElement("div");
+  document.body.append(stage);
+  session.attachStage(stage);
+  const at = () => {
+    const { state } = session.snapshot();
+    return [state.node, state.stack.length];
+  };
+  try {
+    await session.start("rt-main");
+    assert.deepEqual(at(), ["s-open", 0]);
+    // Right then Down at once: Down is read on the overview, which has detours.
+    await Promise.all([session.move("next"), session.move("down")]);
+    assert.deepEqual(at(), ["s-arch", 1]);
+    await Promise.all([session.move("up"), session.move("up")]);
+    assert.deepEqual(at(), ["s-overview", 0], "the second Up finds no way up");
+    // Left twice at once: one scene back, then nothing before the start.
+    await Promise.all([session.move("back"), session.move("back")]);
+    assert.deepEqual(at(), ["s-open", 0]);
   } finally {
     session.dispose();
     stage.remove();

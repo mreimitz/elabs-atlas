@@ -9,6 +9,9 @@
  *   state storage), then, once, the manifest is fetched again for access (no retry storm: at
  *   most one fetch in flight; a revoked current scene turns into its placeholder at once).
  * - Keys pressed in the audience window arrive as requests and run here.
+ * - Steps queue (DG-442): a key pressed while a scene loads runs after it, planned against the
+ *   place reached then, not the one shown when it was pressed (two quick Right presses go two
+ *   scenes on; Down at a detour's last scene, pressed while it loads, enters its detour).
  * - The current scene's live view (a canvas's zoom, pan and open details card, owner report
  *   2026-11-15) is sent after every frame and whenever it changes, at most once per animation
  *   frame, so the audience window shows what the presenter shows.
@@ -16,6 +19,7 @@
  * - Scene changes (DG-367): one stage with a leave and an enter layer (`stage/player-stage.ts`).
  *   The frame of a step that changes scene carries the transition it resolved (`motion`), so
  *   the audience window plays the same one; a step taken while the screen waits plays nothing.
+ *   A step into a detour comes in from below and one out of it from above (`sceneEnters`).
  * - Slide links (DG-370): a scene link clicked, or Enter on a focused one, on the presenter's
  *   stage is a go-to with Return (`followLink`); its frame reaches the audience window as every
  *   step's does. The audience window's own slide is not a control surface: it follows.
@@ -55,7 +59,11 @@ import { createCoverage, type CoverageEntry } from "../coverage";
 import { createPlayerStage } from "../stage/player-stage";
 import { bindSlideLinks } from "../chrome/slide-links";
 import { moveStep } from "../chrome/pad-model";
-import type { NavStep, ResolvedTransition } from "../stage/transition-resolve";
+import {
+  sceneEnters,
+  type NavStep,
+  type ResolvedTransition,
+} from "../stage/transition-resolve";
 import {
   createPresenterLink,
   nativeFromCapture,
@@ -202,6 +210,15 @@ export interface PresenterSession {
   /** Waits for the step queue (tests and the harness). */
   idle(): Promise<void>;
   dispose(): void;
+}
+
+/** A step as planned when its turn in the queue comes (DG-442). */
+interface PlannedStep {
+  readonly operation: (capture: Capture) => NavState;
+  readonly meaning: NavStep;
+  readonly edgeId: string | null;
+  /** The pad direction pressed, when a key or the pad made the step. */
+  readonly key?: StoryDirection;
 }
 
 const lostStory = (error: unknown) => {
@@ -476,15 +493,19 @@ export function createPresenterSession(
       });
   };
 
-  const step = (
-    operation: (capture: Capture) => NavState,
-    meaning: NavStep = "continue",
-    edgeId: string | null = null,
-  ) => {
+  /**
+   * Queues a step planned when its turn comes (DG-442): `plan` reads the place reached by the
+   * steps before it, so its operation, meaning and connection are that place's. Null: nothing
+   * to do there.
+   */
+  const planned = (plan: () => PlannedStep | null) => {
     void session.start();
     resetPointer();
     queue = queue.then(async () => {
       if (disposed || ended || unavailable || link?.displaced()) return;
+      const planStep = plan();
+      if (!planStep) return;
+      const { operation, meaning, edgeId, key } = planStep;
       busy = true;
       changed();
       const previous = state;
@@ -498,7 +519,13 @@ export function createPresenterSession(
         if (blank) scenes.show(container(state.node));
         else
           motion = scenes.play(
-            { from: previous.node, to: state.node, nav: meaning, edgeId },
+            {
+              from: previous.node,
+              to: state.node,
+              nav: meaning,
+              edgeId,
+              enters: sceneEnters(previous, state, meaning, key),
+            },
             left,
             container(state.node),
           ).authored;
@@ -524,6 +551,11 @@ export function createPresenterSession(
     });
     return queue;
   };
+  const step = (
+    operation: (capture: Capture) => NavState,
+    meaning: NavStep = "continue",
+    edgeId: string | null = null,
+  ) => planned(() => ({ operation, meaning, edgeId }));
 
   const find = (op: Operation["op"]) =>
     nav.available(state).find((o) => o.op === op);
@@ -632,23 +664,30 @@ export function createPresenterSession(
       return choice ? session.run(op, choice) : queue;
     },
     move(direction) {
-      const [meaning, edgeId] = moveStep(nav, state, direction);
-      if (!meaning) return queue;
-      return step(
-        (c) => nav.move(state, direction, { capture: c }),
-        meaning,
-        edgeId,
-      );
+      return planned(() => {
+        const at = state;
+        const [meaning, edgeId] = moveStep(nav, at, direction);
+        if (!meaning) return null;
+        return {
+          operation: (c) => nav.move(at, direction, { capture: c }),
+          meaning,
+          edgeId,
+          key: direction,
+        };
+      });
     },
     go(key) {
-      const from = state;
-      const plan = navigatorMove(nav, from, key);
-      if (!plan) return queue;
-      return step(
-        (c) => navigatorMove(nav, from, key, { capture: c })?.state ?? from,
-        plan.meaning,
-        plan.edgeId,
-      );
+      return planned(() => {
+        const from = state;
+        const plan = navigatorMove(nav, from, key);
+        if (!plan) return null;
+        return {
+          operation: (c) =>
+            navigatorMove(nav, from, key, { capture: c })?.state ?? from,
+          meaning: plan.meaning,
+          edgeId: plan.edgeId,
+        };
+      });
     },
     show(key) {
       return step((c) => nav.jump(state, key, { capture: c }), "goto");

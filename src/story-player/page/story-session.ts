@@ -27,7 +27,7 @@ import {
 } from "../adapter";
 import { renderSceneLoading } from "../adapters/scene-stage";
 import { createPlayerStage } from "../stage/player-stage";
-import type { NavStep } from "../stage/transition-resolve";
+import { sceneEnters, type NavStep } from "../stage/transition-resolve";
 import { storyKeyOperation } from "../chrome/story-keys";
 import { bindSlideLinks } from "../chrome/slide-links";
 import {
@@ -284,6 +284,7 @@ export function createStorySession(options: StorySessionOptions): StorySession {
     queue = queue.then(async () => {
       if (disposed || !state) return;
       recheck?.step();
+      const before = state;
       const from = state.node;
       const target = operation(undefined).node;
       let stop = () => {};
@@ -300,7 +301,14 @@ export function createStorySession(options: StorySessionOptions): StorySession {
       if (disposed) return;
       if (state.node !== from) {
         const played = stage.play(
-          { from, to: state.node, nav: meaning, edgeId },
+          {
+            from,
+            to: state.node,
+            nav: meaning,
+            edgeId,
+            // DG-442: into a detour from below, out of one from above.
+            enters: sceneEnters(before, state, meaning),
+          },
           containers.get(from) ?? null,
           container(state.node),
         );

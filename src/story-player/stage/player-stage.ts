@@ -33,7 +33,8 @@
  *   element's `speed=` is read against the design's `motion.speeds`.
  *
  * `authored` is the result without this window's reduced-motion setting: the presenter sends it
- * to the audience window, which plays it under its own setting.
+ * to the audience window, which plays it under its own setting. A step that says where its scene
+ * comes in from (`enters`, DG-442: below into a detour, above out of one) carries that into both.
  */
 import type { SceneKey, StoryManifest } from "../manifest";
 import { pairScenes } from "./scene-elements";
@@ -48,6 +49,7 @@ import {
   resolveTransition,
   type NavStep,
   type ResolvedTransition,
+  type SceneEnters,
   type TransitionDesign,
   type TransitionInput,
 } from "./transition-resolve";
@@ -105,6 +107,8 @@ export interface PlayerStep {
   readonly nav: NavStep;
   /** The connection the step follows, when it names one (Explore, Go to). */
   readonly edgeId?: string | null;
+  /** The side the scene entered comes in from (DG-442, `sceneEnters`); a given result's wins. */
+  readonly enters?: SceneEnters;
 }
 
 export interface PlayedStep extends ResolvedTransition {
@@ -303,6 +307,11 @@ export function createPlayerStage(
           renderMode: options.renderMode,
         };
         authored = resolveTransition(input);
+        // Only a side other than the direction's own is carried (DG-442): a frame of a step
+        // along a route stays what an audience window opened before this change accepts.
+        const along = authored.direction === "back" ? "left" : "right";
+        if (step.enters && step.enters !== along)
+          authored = { ...authored, enters: step.enters };
         if (!backwards)
           entered.set(step.to, {
             transition: authored.transition,
@@ -319,11 +328,13 @@ export function createPlayerStage(
       const played: ResolvedTransition = {
         transition: instant && from ? "none" : authored.transition,
         direction: authored.direction,
+        ...(authored.enters ? { enters: authored.enters } : {}),
       };
       const view = host.ownerDocument.defaultView;
       void stage.go(to, {
         transition: instant ? "none" : played.transition,
         direction: played.direction,
+        enters: played.enters,
         // DG-369: a morph measures both scenes. The scene entered was hidden until this step
         // (`prepare`) and fits its canvas to the stage only after it is first laid out (a
         // slide's ResizeObserver, then a render; late on a slow first load): measured before,

@@ -79,9 +79,53 @@ export const isTransitionDirection = (
   value: unknown,
 ): value is TransitionDirection => value === "forward" || value === "back";
 
+/**
+ * DG-442: the side the scene entered comes in from. A step along a route comes in from the
+ * right (back: from the left); a step into a detour comes in from below and a step up out of
+ * one from above, so a `slide` pushes up or down. `resolveTransition` leaves it out; the
+ * session that knows both places adds it (`sceneEnters`).
+ */
+export const SCENE_ENTERS = ["right", "left", "below", "above"] as const;
+export type SceneEnters = (typeof SCENE_ENTERS)[number];
+export const isSceneEnters = (value: unknown): value is SceneEnters =>
+  (SCENE_ENTERS as readonly unknown[]).includes(value);
+
 export interface ResolvedTransition {
   readonly transition: StageTransition;
   readonly direction: TransitionDirection;
+  /** Where the scene entered comes in from (DG-442); absent: right forward, left back. */
+  readonly enters?: SceneEnters;
+}
+
+/** The part of a navigation place `sceneEnters` reads: its detour frames. */
+export interface PlaceDepth {
+  readonly stack: readonly { readonly via: string }[];
+}
+
+/**
+ * DG-442: where the scene entered comes in from, given the place left, the place entered, the
+ * step's meaning and the pad direction pressed (`up`, `down`, `next`, `back`; when a key made
+ * the step).
+ *
+ * - Deeper (more detour frames): from below. Shallower (up, a return, a detour that rejoins
+ *   its route): from above.
+ * - The same depth in another detour (a sibling): from above for Up and for Back, else from
+ *   below.
+ * - Otherwise along a route: from the right, Back and Return from the left.
+ */
+export function sceneEnters(
+  from: PlaceDepth,
+  to: PlaceDepth,
+  nav: NavStep,
+  key?: string | null,
+): SceneEnters {
+  const backwards = nav === "back" || nav === "return";
+  if (to.stack.length > from.stack.length) return "below";
+  if (to.stack.length < from.stack.length) return "above";
+  const depth = to.stack.length;
+  if (depth > 0 && to.stack[depth - 1]?.via !== from.stack[depth - 1]?.via)
+    return key === "up" || backwards ? "above" : "below";
+  return backwards ? "left" : "right";
 }
 
 const named = (value: unknown): NamedTransition | null =>

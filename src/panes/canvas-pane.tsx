@@ -122,7 +122,11 @@ import {
 } from "../layout/tree-reorder-overlay"; // DG-96 T4
 import { treeCardDescription } from "../layout/use-tree-reorder"; // DG-96 T4
 import { canvasAltArrow, listenForAltArrows } from "../interaction/card-keys"; // DG-96 T4c, T4e
-import { isArrowKey, nearestInDirection } from "../interaction/node-nav";
+import {
+  nearestInDirection,
+  nodeTakesArrow,
+  type ArrowDirection,
+} from "../interaction/node-nav";
 import {
   TreeBranchContext,
   useTreeBranchState,
@@ -1545,14 +1549,13 @@ function DiagramCanvas({
               if (alt === "held") return;
               const target = event.target as HTMLElement;
               // QA 2026-10-07: a plain arrow on a focused node moves focus and selection to the
-              // nearest node in that direction (Alt + arrow stays the card reorder above).
+              // nearest node in that direction (Alt + arrow stays the card reorder above). Not in
+              // a story scene, where the arrows move the story (DG-442).
               if (
-                isArrowKey(event.key) &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey &&
-                !event.shiftKey &&
-                target.classList.contains("react-flow__node")
+                nodeTakesArrow(event, {
+                  onNode: target.classList.contains("react-flow__node"),
+                  storyScene: Boolean(storyScene),
+                })
               ) {
                 const boxes = [
                   ...(paneRef.current?.querySelectorAll<HTMLElement>(
@@ -1576,7 +1579,9 @@ function DiagramCanvas({
                   // Nodes of the other lens are in the DOM but not drawn (zero box).
                   .filter((box) => box.width > 0 && box.height > 0);
                 const from = boxes.find((b) => b.id === target.dataset.id);
-                const next = from && nearestInDirection(from, boxes, event.key);
+                const next =
+                  from &&
+                  nearestInDirection(from, boxes, event.key as ArrowDirection);
                 event.preventDefault();
                 event.stopPropagation();
                 if (next) {

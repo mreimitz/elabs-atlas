@@ -404,6 +404,7 @@ import {
 } from "./helpers/scene-motion-walk.mjs";
 import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
 import { runSlideKeysWalk } from "./helpers/slide-keys-walk.mjs";
+import { runDetourKeysWalk } from "./helpers/detour-keys-walk.mjs";
 import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
@@ -79106,6 +79107,20 @@ async function slideKeysWalk(origin, people) {
 }
 
 /**
+ * DG-442: the arrow keys on a story with detours, in the reader and in Present: quick keys, a
+ * focused diagram node, a detour that rejoins the route, and a slide that pushes up and down
+ * (scripts/tests/helpers/detour-keys-walk.mjs).
+ */
+async function detourKeysWalk(origin, people) {
+  return runDetourKeysWalk(origin, people, {
+    api,
+    check,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-368: a person sets a build order by clicking, scrubs the beats and adds a diagram scene's
  * step in its inspector (scripts/tests/helpers/build-mode-walk.mjs).
  */
@@ -87130,6 +87145,9 @@ function walkSteps(origin) {
     // DG-381: scene keys in Edit, Slides; a box keeps its arrows; the Notes field fills the panel;
     // the panel's edge widens it, kept across a scene and a reload.
     admin(slideKeysWalk, starter),
+    // DG-442: the arrows on detours in the reader and in Present; a detour step slides up or
+    // down, in the audience window too.
+    admin(detourKeysWalk, starter),
     admin(buildModeWalk, starter),
     // The studio's parts in the hosted app: chooser, Scene, Routes, Validation, Readiness, shared
     // sections, a restricted scene, a refused save and an unfinished slide, with light, dark and

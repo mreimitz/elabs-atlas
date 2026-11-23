@@ -54,6 +54,7 @@ import type { ProcStepSpec } from "../dialect/types";
 import { PROC_ASSOCIATION_PREFIX } from "../flow-spec/process";
 import { MAX_INLINE_ELEMENTS } from "./inline";
 import { MAX_COMPONENT_DEPTH, type ComponentTable } from "./resolver";
+import type { FrameHooks } from "./frame-types";
 
 /** How the expansion touched one scene step. */
 export interface ProcessStepMark {
@@ -68,7 +69,7 @@ export interface ExpandedProcess extends ResolvedProcess {
   marks: ReadonlyMap<string, ProcessStepMark>;
   /** Next and association edge ids imported from a child (drawn, never written back). */
   innerEdges: ReadonlySet<string>;
-  /** `expand-limit` warnings (the dialect's `ref-*` and `expand-kind` are validate.ts's). */
+  /** `expand-limit` warnings (the dialect's `ref-*` are validate.ts's). */
   expansionIssues: readonly ArchIssue[];
 }
 
@@ -102,6 +103,11 @@ export const asksExpansion = (spec: {
 export function expandProcess(
   resolved: ResolvedProcess,
   table: ComponentTable | undefined,
+  /**
+   * DG-116: a subprocess naming another kind is handed to `hooks.frame` (drawn in a frame), and
+   * the element budget and reference chain are the compile's, shared with every frame.
+   */
+  hooks?: FrameHooks,
 ): ExpandedProcess {
   const marks = new Map<string, ProcessStepMark>();
   const innerEdges = new Set<string>();
@@ -112,9 +118,18 @@ export function expandProcess(
     innerEdges,
     expansionIssues: issues,
   };
-  if (!table?.size || !resolved.steps.some(({ spec }) => asksExpansion(spec)))
+  const framed = (spec: ProcStepSpec, atRoot: boolean) =>
+    hooks !== undefined &&
+    subprocessFileOf(spec) !== undefined &&
+    hooks.wants(spec.id, spec.expand === true, atRoot);
+  if (
+    !table?.size ||
+    !resolved.steps.some(
+      ({ spec }) => asksExpansion(spec) || framed(spec, true),
+    )
+  )
     return untouched;
-  let remaining = MAX_INLINE_ELEMENTS;
+  const budget = hooks?.budget ?? { remaining: MAX_INLINE_ELEMENTS };
   // Every scene id; an imported level adds its own on entry (`splice`), before any `#2` is made.
   const taken = new Set<string>([
     ...resolved.lanes.map((l) => l.id),
@@ -170,8 +185,24 @@ export function expandProcess(
         : step;
       steps.push(own);
       const spec = step.spec;
+      const file = subprocessFileOf(spec);
+      const entry = file !== undefined ? table.get(file) : undefined;
+      // DG-116: another kind is drawn in a frame inside the step (the overrides apply at the root).
+      if (
+        entry?.status === "ok" &&
+        entry.kind !== "process" &&
+        framed(spec, prefix === "")
+      ) {
+        hooks!.frame(
+          own.spec.id,
+          entry,
+          chain,
+          anchor ?? spec.path,
+          spec.expand === true,
+        );
+        continue;
+      }
       if (!asksExpansion(spec)) continue;
-      const entry = table.get(subprocessFileOf(spec)!);
       if (
         entry?.status !== "ok" ||
         entry.kind !== "process" ||
@@ -187,7 +218,7 @@ export function expandProcess(
       if (
         chain.length >= MAX_COMPONENT_DEPTH ||
         chain.includes(entry.path) ||
-        cost > remaining
+        cost > budget.remaining
       ) {
         issues.push(
           issue(
@@ -198,7 +229,7 @@ export function expandProcess(
         );
         continue;
       }
-      remaining -= cost;
+      budget.remaining -= cost;
       const host = own.spec.id;
       const inner = `${host}.`;
       const child = splice(
@@ -401,7 +432,7 @@ export function expandProcess(
     return { steps, next, associations };
   };
 
-  const out = splice(resolved, [], "", undefined, undefined);
+  const out = splice(resolved, hooks?.chain ?? [], "", undefined, undefined);
   if (!marks.size) return untouched;
   // Dense orders again: imported entries sit right after their host. One default per source:
   // the first in order keeps it, so no wiring can give a step two default branches.

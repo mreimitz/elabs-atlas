@@ -19,6 +19,7 @@
  *
  * React-free and dependency-free.
  */
+import type { CompiledFrame } from "../compose/frame-types";
 import type {
   FlowSecure,
   FragmentType,
@@ -63,6 +64,8 @@ export type SeqPortName = keyof typeof SEQ_PORTS;
 
 /** `data` of a `seq/participant` node: one lifeline. */
 export type SeqParticipantData = {
+  /** DG-116: the referenced diagram of another kind, drawn read-only in a frame inside. */
+  frame?: CompiledFrame;
   /** Header text: authored `title`, else the catalog entry's label, else the id. */
   title: string;
   /** Stereotype; the header glyph when there is no `icon`. */

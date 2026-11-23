@@ -163,9 +163,18 @@ export function fitSize(
   fallback: { width: number; height: number },
 ): { width: number; height: number } {
   const box = pane?.getBoundingClientRect();
-  return box && box.width > 0 && box.height > 0
-    ? { width: box.width, height: box.height }
-    : fallback;
+  if (!pane || !box || !(box.width > 0) || !(box.height > 0)) return fallback;
+  // DG-116: a pane inside a scaled parent (a frame on a zoomed canvas) measures its own box, not
+  // the screen's; an unscaled pane keeps the exact (fractional) screen size.
+  const { offsetWidth, offsetHeight } = pane;
+  if (
+    offsetWidth > 0 &&
+    offsetHeight > 0 &&
+    (Math.abs(box.width - offsetWidth) > 1 ||
+      Math.abs(box.height - offsetHeight) > 1)
+  )
+    return { width: offsetWidth, height: offsetHeight };
+  return { width: box.width, height: box.height };
 }
 
 /** `frame` as a viewport for a pane of `width` x `height` within `limits`. */

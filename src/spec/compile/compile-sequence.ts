@@ -8,6 +8,9 @@
  * `compilesAsSequence` in src/spec/check-text.ts); until then a sequence file compiles through
  * `compileArch` from its shared keys.
  */
+import { planKindFrames } from "../compose/frames";
+import type { FrameInputs } from "../compose/frame-types";
+import type { ComponentTable } from "../compose/resolver";
 import type { ArchIssue } from "../dialect/issues";
 import {
   MESSAGE_KINDS,
@@ -134,7 +137,12 @@ export function sequenceActivations(
   return spans.sort((a, b) => a.from - b.from || a.depth - b.depth);
 }
 
-export function compileSequence(ast: ArchDiagram): SequenceCompileResult {
+export function compileSequence(
+  ast: ArchDiagram,
+  components?: ComponentTable,
+  inputs?: FrameInputs, // DG-116
+): SequenceCompileResult {
+  const plan = planKindFrames(ast, components, inputs);
   const seq = ast.sequence ?? EMPTY_SEQUENCE;
   const resolved = resolveSequence(seq);
   const origin: Record<string, string> = {};
@@ -166,6 +174,7 @@ export function compileSequence(ast: ArchDiagram): SequenceCompileResult {
       icon: p.icon,
       ref: p.ref,
       catalogEntry: p.catalogEntry,
+      frame: plan.frames.get(p.id),
       order,
       inferred: p.inferred,
       createdAt: firstTo("create", p.id),
@@ -252,7 +261,7 @@ export function compileSequence(ast: ArchDiagram): SequenceCompileResult {
     nodes,
     edges,
   });
-  return { issues: [], spec, view, origin };
+  return { issues: plan.issues, spec, view, origin };
 }
 
 // ── FlowSpec definitions (the pure half of a future sequence registry) ─────────────────
@@ -272,6 +281,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
       icon: { kind: "string" },
       ref: { kind: "string" },
       catalogEntry: { kind: "string" },
+      frame: { kind: "object" }, // DG-116
       order: { kind: "number", required: true },
       inferred: { kind: "boolean" },
       createdAt: { kind: "number" },

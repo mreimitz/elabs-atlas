@@ -18,7 +18,7 @@ nodes:
       - { title: "  ", description: A blank title reported like a blank entry }
 # expect: not-in-enum @ 4:10
 # expect-suggestion: not-in-enum @ 4:10 = radial
-# expect: unknown-prop @ 7:5
+# expect: expand-not-diagram @ 7:5
 # expect: bad-node @ 9:9
 # expect: wrong-type @ 10:9
 # expect: missing-prop @ 11:9

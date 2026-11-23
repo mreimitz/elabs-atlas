@@ -259,13 +259,14 @@ only reorder participants; no position is ever read or written.
 
 ### 7.1 `participants`
 
-| Key     | Type                                                                  | Default                      |
-| ------- | --------------------------------------------------------------------- | ---------------------------- |
-| `id`    | id (required; the v0 id grammar)                                      |                              |
-| `title` | string                                                                | the catalog label, else `id` |
-| `type`  | enum: `actor`, `system`, `service`, `boundary`, `control`, `database` | `service` (or from `ref`)    |
-| `ref`   | `catalog/<vendor>/…/<entry>` or `ws/<folder>/…/<file name>`           |                              |
-| `icon`  | `vendor/name`                                                         | the catalog entry's icon     |
+| Key      | Type                                                                          | Default                      |
+| -------- | ----------------------------------------------------------------------------- | ---------------------------- |
+| `id`     | id (required; the v0 id grammar)                                              |                              |
+| `title`  | string                                                                        | the catalog label, else `id` |
+| `type`   | enum: `actor`, `system`, `service`, `boundary`, `control`, `database`         | `service` (or from `ref`)    |
+| `ref`    | `catalog/<vendor>/…/<entry>` or `ws/<folder>/…/<file name>`                   |                              |
+| `icon`   | `vendor/name`                                                                 | the catalog entry's icon     |
+| `expand` | boolean; only beside a `ws/` ref: `true` draws the diagram in a frame (§8.10) | `false`                      |
 
 The list order is the column order, left to right. Without `participants`, every participant a
 message names is inferred, in order of first appearance (`from` before `to`), with its id as title.
@@ -273,7 +274,10 @@ With `participants` (even `[]`), a message or note naming an unlisted id is `unk
 A catalog `ref` supplies the title and icon the participant does not write, and its type when the
 entry is an `actor` (`actor`) or a `datastore` (`database`); a missing entry is `ref-missing`, as
 on a node. A `ws/` ref is a drill-in (DG-93 D4b, section 8.10): it supplies no title or icon, and
-the participant opens the referenced document of any kind.
+the participant opens the referenced document of any kind. With `expand: true` beside it
+(DG-116) the participant's header grows into a frame that draws that diagram read-only, its
+column widens to the frame and its lifeline starts below it; messages stay on the lifeline
+(§8.10). `expand` without a `ws/` ref is `expand-not-diagram`.
 
 **Reordering.** In edit mode a participant header can be dragged sideways (a line shows where it
 will land), or moved one place with Alt+← / Alt+→ on the focused participant. Under
@@ -522,34 +526,35 @@ weights (owner decision 2026-10-04); no position is ever read or written.
 | caption | `text`                                                                                                        | `- text: One sentence.`                                        |
 | badge   | `badge`                                                                                                       | `- badge: New`                                                 |
 
-`id`, `icon`, `ref`, `weight`, `slot` and `span` are shared and decide nothing. `role` (a
+`id`, `icon`, `ref`, `expand`, `weight`, `slot` and `span` are shared and decide nothing. `role` (a
 region's) and `emphasis` (a tile's) decide nothing either: on the wrong entry each is a
 `not-for-element` error on the key, and the value is not used (DG-121). An entry with keys of two
 kinds is `ambiguous-entry`. Region keys:
 
-| Key              | Type                                                              | Default                     |
-| ---------------- | ----------------------------------------------------------------- | --------------------------- |
-| `type`           | enum: `panel`, `band`, `column`, `row`, `grid`, `stack`, `hub`    | required                    |
-| `role`           | enum: `layer`, `pillar`, `platform`, `foundation`, `hub`, `aside` | none (§8.1.1)               |
-| `id`             | id                                                                | derived (§8.5)              |
-| `title`          | string (header band)                                              | none; a `ref` supplies it   |
-| `icon`           | `vendor/name` (header icon)                                       | none; a `ref` supplies it   |
-| `ref`            | `catalog/…` or `ws/…`                                             | none                        |
-| `direction`      | enum: `row` (left to right), `column` (top to bottom)             | by type                     |
-| `gap`            | number, 0–400 px                                                  | by type                     |
-| `padding`        | number, or `{ top, right, bottom, left }`, 0–400 px each          | by type                     |
-| `align`          | enum: `start`, `center`, `end`, `stretch` (cross axis)            | by type                     |
-| `justify`        | enum: `start`, `center`, `end`, `between` (spare main axis)       | `start` (`center` on a hub) |
-| `weight`         | number ≥ 0 (share of the parent's main axis)                      | own size                    |
-| `slot`           | integer ≥ 0 (shared row across sibling columns)                   | none                        |
-| `span`           | integer 1–12 (cells of its band or grid the entry takes)          | 1                           |
-| `columns`        | integer 1–12, **grid only**                                       | 3                           |
-| `connector`      | `chevron`, **horizontal row only**                                | none                        |
-| `fill`           | a theme fill name (§8.12)                                         | none (today's look)         |
-| `outline`        | enum: `solid`, `dashed` (§8.12)                                   | none                        |
-| `titlePlacement` | enum: `header`, `cell` (§8.1.3)                                   | `header` (today's look)     |
-| `titleFill`      | a theme fill name, the title cell's (§8.1.3)                      | `infra`                     |
-| `children`       | list of entries (above)                                           | empty                       |
+| Key              | Type                                                                          | Default                     |
+| ---------------- | ----------------------------------------------------------------------------- | --------------------------- |
+| `type`           | enum: `panel`, `band`, `column`, `row`, `grid`, `stack`, `hub`                | required                    |
+| `role`           | enum: `layer`, `pillar`, `platform`, `foundation`, `hub`, `aside`             | none (§8.1.1)               |
+| `id`             | id                                                                            | derived (§8.5)              |
+| `title`          | string (header band)                                                          | none; a `ref` supplies it   |
+| `icon`           | `vendor/name` (header icon)                                                   | none; a `ref` supplies it   |
+| `ref`            | `catalog/…` or `ws/…`                                                         | none                        |
+| `expand`         | boolean; only beside a `ws/` ref: `true` draws the diagram in a frame (§8.10) | `false`                     |
+| `direction`      | enum: `row` (left to right), `column` (top to bottom)                         | by type                     |
+| `gap`            | number, 0–400 px                                                              | by type                     |
+| `padding`        | number, or `{ top, right, bottom, left }`, 0–400 px each                      | by type                     |
+| `align`          | enum: `start`, `center`, `end`, `stretch` (cross axis)                        | by type                     |
+| `justify`        | enum: `start`, `center`, `end`, `between` (spare main axis)                   | `start` (`center` on a hub) |
+| `weight`         | number ≥ 0 (share of the parent's main axis)                                  | own size                    |
+| `slot`           | integer ≥ 0 (shared row across sibling columns)                               | none                        |
+| `span`           | integer 1–12 (cells of its band or grid the entry takes)                      | 1                           |
+| `columns`        | integer 1–12, **grid only**                                                   | 3                           |
+| `connector`      | `chevron`, **horizontal row only**                                            | none                        |
+| `fill`           | a theme fill name (§8.12)                                                     | none (today's look)         |
+| `outline`        | enum: `solid`, `dashed` (§8.12)                                               | none                        |
+| `titlePlacement` | enum: `header`, `cell` (§8.1.3)                                               | `header` (today's look)     |
+| `titleFill`      | a theme fill name, the title cell's (§8.1.3)                                  | `infra`                     |
+| `children`       | list of entries (above)                                                       | empty                       |
 
 The type sets the defaults (`LANE_GRID_REGION_DEFAULTS`): `panel` framed and stacked, `band` a
 full-width strip of children in a row, `column` one pillar, `row` children side by side, `grid`
@@ -665,19 +670,20 @@ regions:
 
 ### 8.2 Tiles
 
-| Key                            | Type                                                                         | Default                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `label`                        | string                                                                       | a catalog `ref`'s `tile.short`, else its name           |
-| `caption`                      | string                                                                       | a catalog `ref`'s `tile.caption` on `card` and `bullet` |
-| `icon`                         | `vendor/name`                                                                | a catalog `ref`'s icon                                  |
-| `size`                         | enum: `chip` (pill), `tile` (icon above label), `card`, `bullet` (list line) | `tile`                                                  |
-| `emphasis`                     | enum: `hero` (a card with a tinted frame), `normal`, `muted` (a bullet line) | `normal`                                                |
-| `ref`                          | `catalog/…` or `ws/…`                                                        | none                                                    |
-| `badges`                       | list of strings                                                              | none                                                    |
-| `members`                      | list of strings or `{ label, icon }`, **card only**                          | none                                                    |
-| `fill`                         | a theme fill name (§8.12)                                                    | none (today's look)                                     |
-| `outline`                      | enum: `solid`, `dashed` (§8.12)                                              | none                                                    |
-| `id`, `weight`, `slot`, `span` | as on a region                                                               |                                                         |
+| Key                            | Type                                                                          | Default                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `label`                        | string                                                                        | a catalog `ref`'s `tile.short`, else its name           |
+| `caption`                      | string                                                                        | a catalog `ref`'s `tile.caption` on `card` and `bullet` |
+| `icon`                         | `vendor/name`                                                                 | a catalog `ref`'s icon                                  |
+| `size`                         | enum: `chip` (pill), `tile` (icon above label), `card`, `bullet` (list line)  | `tile`                                                  |
+| `emphasis`                     | enum: `hero` (a card with a tinted frame), `normal`, `muted` (a bullet line)  | `normal`                                                |
+| `ref`                          | `catalog/…` or `ws/…`                                                         | none                                                    |
+| `expand`                       | boolean; only beside a `ws/` ref: `true` draws the diagram in a frame (§8.10) | `false`                                                 |
+| `badges`                       | list of strings                                                               | none                                                    |
+| `members`                      | list of strings or `{ label, icon }`, **card only**                           | none                                                    |
+| `fill`                         | a theme fill name (§8.12)                                                     | none (today's look)                                     |
+| `outline`                      | enum: `solid`, `dashed` (§8.12)                                               | none                                                    |
+| `id`, `weight`, `slot`, `span` | as on a region                                                                |                                                         |
 
 A tile needs a `label` or a `ref` (`missing-prop` otherwise). `emphasis` sets the size only when
 `size` is not written: a written size always wins, and a `hero` keeps its tinted frame. A bare string in `children` is a
@@ -692,7 +698,9 @@ included (it draws nothing); a key written with no value (`label:`) counts as no
 region's catalog ref supplies its `title` (`tile.short`, else the name) and `icon` the same way.
 An unknown entry is `ref-missing` with the nearest name as a quick fix. A `ref: ws/…` is a
 drill-in (section 8.10): it supplies nothing to the picture; without a label the tile shows the file
-name.
+name. With `expand: true` beside a `ws/` ref (DG-116), on a tile or a region, the element becomes
+a frame that draws the referenced diagram read-only and takes the space it needs in its row
+(§8.10).
 
 ### 8.3 Captions and badges
 
@@ -836,50 +844,183 @@ its own size, so the pair grows while the other children keep their size (those 
 shift along); the preview shows exactly this. A grid, a hub of three or more children and the
 children of a column under a slot-aligned row take no weights.
 
-### 8.10 Drill-in references and Promote lens (DG-93 D4b)
+### 8.10 Drill-in references, frames and Promote lens (DG-93 D4b, DG-116)
 
-RS-08 section 5 names three reference behaviours. **Inline expansion** stays what it was: an
-architecture node whose `ref: ws/…` names an architecture file (`expand: true`, read-only
-imported contents). **Identity only** stays what it was: a `catalog/…` ref supplies title, icon
-and the rest by `SUPPLIED_KEYS` precedence. **Drill-in** is new: an element that can carry
-identity opens a referenced document of any kind in the read-only nested canvas.
+RS-08 section 5 names three reference behaviours. **Expansion** draws a referenced workspace
+diagram in place: an architecture node naming an architecture file and a subprocess naming a
+process expand inline (read-only imported contents, v1 §2.5 and §9.11), and since DG-116 (owner
+decisions 2026-10-10 and 2026-10-27) every other element that can reference a workspace diagram
+draws it in a **frame** (below). **Identity only** stays what it was: a `catalog/…` ref supplies
+title, icon and the rest by `SUPPLIED_KEYS` precedence. **Drill-in** opens a referenced document
+of any kind in the read-only nested canvas; it is what a `ws/` ref does without `expand: true`.
 
-| Element                     | Referenced kind | Behaviour                                                      |
-| --------------------------- | --------------- | -------------------------------------------------------------- |
-| architecture node           | architecture    | inline expansion (unchanged)                                   |
-| architecture node           | any other kind  | drill-in card: the composite card with a kind badge; no expand |
-| marketecture region or tile | any kind        | drill-in                                                       |
-| sequence participant        | any kind        | drill-in                                                       |
+| Element                     | Referenced kind | Without `expand`                            | With `expand: true`                     |
+| --------------------------- | --------------- | ------------------------------------------- | --------------------------------------- |
+| architecture node           | architecture    | collapsed composite node (unchanged)        | inline expansion (unchanged, v1 §2.5)   |
+| architecture node           | any other kind  | drill-in card: the composite card and badge | frame inside the node                   |
+| sequence participant        | any kind        | drill-in                                    | frame in the participant's header       |
+| marketecture region or tile | any kind        | drill-in                                    | frame as the region or tile             |
+| tree node                   | any kind        | drill-in                                    | frame as the node's box                 |
+| ERD table or view           | any kind        | drill-in                                    | frame below the last column             |
+| process subprocess          | process         | drill-in                                    | inline expansion (unchanged, §9.11)     |
+| process subprocess          | any other kind  | drill-in                                    | frame inside the step (§9.11)           |
+| process lane                | any kind        | drill-in                                    | `expand-lane` warning; drill-in (§9.11) |
 
-**Resolution.** Participant, region and tile `ws/` refs join the resolver's file list
-(`diagramRefsOf`), so they load and cache as node refs do. Navigation-only links may point both
-ways (owner decision 2026-10-05): a drill-in (a participant's, region's or tile's ref, or a node's
-that names another kind) resolves its target's title, icon, description and kind one level deep
-and takes no part in cycle detection or the depth limit, so A's node may open M while M's tiles
-open A. A ref that expands inline keeps the bounded depth (8) and cycle rules exactly; a loop made
-only of expansions is still `ref-cycle`. A missing or unreadable drill-in is `ref-missing` or
-`ref-invalid` on the element's `ref`, exactly as on a node. A reference never changes the host
-diagram's layout family, and another kind's document never expands inline at any depth, even
-when it is reached through an expanded architecture reference.
+**Resolution.** Participant, region, tile, tree node and ERD table `ws/` refs join the resolver's
+file list (`diagramRefsOf`), so they load and cache as node refs do. Navigation-only links may
+point both ways (owner decision 2026-10-05): a drill-in resolves its target's title, icon,
+description and kind one level deep and takes no part in cycle detection or the depth limit, so
+A's node may open M while M's tiles open A. An element that asks to expand (`expand: true`, or a
+reader's temporary expand, below) follows its reference whatever the referenced kind, so an
+inline expansion and a frame keep the bounded depth (8) and cycle rules exactly, across kinds: a
+loop made only of expansions and frames (an architecture node framing a sequence whose
+participant frames that architecture) is `ref-cycle`, and a chain deeper than 8 levels is
+`ref-depth`, both on the `ref`. A missing or unreadable reference is `ref-missing` or
+`ref-invalid` on the element's `ref`, exactly as on a node, and the element draws collapsed. A
+reference never changes the host diagram's layout family: a frame only makes its host bigger.
+Code: `src/spec/dialect/ids.ts` (`frameHolders`, `frameRefsOf`), `src/spec/compose/resolver.ts`.
+
+**Frames (DG-116).** An element with `expand: true` and a `ws/` ref naming a diagram (any kind
+except the two inline expansions of the table) grows into a framed box that draws the referenced
+diagram read-only in its own kind's layout, as its own canvas would. The content is drawn at its
+natural layout size, capped at about 640 × 480 and zoomed to fit (never enlarged); a frame is not
+resizable. Until the diagram inside has been laid out once, the frame holds a 320 × 200
+placeholder and then takes its measured size. Nothing inside a frame can be selected for editing,
+dragged or deleted, and nothing inside is written back; cards and chips inside open on hover and
+with `?` as they do on their own canvas. Edit the referenced file to change what a frame shows.
+Code: `src/spec/compose/frames.ts`, `src/spec/compose/frame-types.ts`; each host's scene data
+carries the planned frame as `data.frame`.
+
+How each host makes room (owner decision 2026-10-27):
+
+- **Architecture node.** The node grows to hold the frame; the automatic layout places the bigger
+  box like any other.
+- **Sequence participant.** The header grows into the frame, the participant's column widens to
+  the frame's width, and the lifeline starts below the frame. Messages attach to the lifeline as
+  before, never to the frame's content.
+- **Marketecture tile or region.** The tile or region becomes the frame and takes the space it
+  needs in its row; its siblings keep their order, weight and span.
+- **Tree node.** The node's box becomes the frame, and the tree spacing lays out around its size.
+- **ERD table or view.** Its header and columns are drawn as before; the frame hangs below the
+  last column inside the table's outline. Relations keep attaching to their column rows (or the
+  header), so no relation anchor moves.
+- **Process subprocess.** The step holds the frame (§9.11). A lane never holds one.
+
+```yaml
+# A sequence participant that draws the architecture it stands for
+diagram: "2"
+kind: sequence
+participants:
+  - id: client
+    type: actor
+  - id: api
+    title: Orders API
+    ref: ws/platform/orders-api
+    expand: true # the frame sits in the header; the lifeline starts below it
+messages:
+  - client -> api: Place order
+```
+
+```yaml
+# An ERD table that draws, below its columns, the process that fills it
+diagram: "2"
+kind: erd
+entities:
+  - name: orders
+    ref: ws/processes/order-intake
+    expand: true # header and columns unchanged; relations still anchor on the rows
+    columns: [id uuid pk, customer_id uuid fk, ordered_at timestamptz]
+  - name: customers
+    columns: [id uuid pk, name text]
+relations:
+  - orders.customer_id -> customers.id: many-one
+```
+
+**Connections.** A connection to an expanded host attaches to the host, never to the frame's
+content: an architecture flow, a marketecture arrow, a tree link or cross link and a process next
+edge end on the host's box, which holds the frame; a sequence message stays on the lifeline and
+an ERD relation on its column row (above). A connection never attaches to an element inside
+another kind's frame: a dotted architecture flow end (`host.inner`) whose head is a node framing
+another kind is `unknown-endpoint` on that end (`<ref> has no id "<inner>".`, since only an
+architecture has nodes to point at) and is not drawn. Dotted ends into an architecture node's own
+inline expansion keep their v1 meaning.
+
+**Bounds.** Inline expansions and frames share one budget per compile: at most 1,000 imported
+elements and 8 reference levels, spent depth-first in document order. A frame reserves the whole
+diagram it draws before any of it: every element of that file, whatever its kind (zones, nodes
+and flows; participants, messages and fragments; regions, their children and arrows; lanes,
+steps and next edges; tree nodes and cross links; entities and relations; illustration elements
+and arrows), and what that diagram expands or frames in turn spends from the same budget. A host
+whose expansion or frame would pass either bound stays collapsed with an `expand-limit` warning
+on the `expand` of the compiled file's own host that leads to it (`“<id>” is drawn collapsed:
+expansion is limited to 8 reference levels and 1000 imported elements.`), and the canvas offers
+it as a drill-in; it never draws part of a diagram. A drill-in spends nothing.
+
+**Manual layout.** Under `layout: manual` every reference stays collapsed, so no frame is drawn,
+and `expand: true` on a participant, region, tile, tree node, ERD table, or a subprocess naming
+another kind is `expand-ignored` (info) on `expand`: `This diagram is drawn collapsed because the
+diagram around it is arranged by hand ("layout: manual").` A node keeps its v1 `expand-ignored`;
+a subprocess naming a process keeps its §9.11 behaviour.
+
+**Reader expand and collapse.** Every host whose `ws/` ref names another kind's diagram offers
+expand and collapse on the canvas, as an architecture node naming an architecture already did.
+In View mode the choice is temporary: it changes no YAML and leaves no unsaved state; the compile
+receives it as read-only `expand` and `collapse` sets of the root document's element ids, where
+`collapse` wins over authored `expand: true` (as for nodes, v1 §2.5). Inside a frame only authored
+`expand: true` counts. In Edit mode the same control writes `expand: true` on the element, or
+removes its `expand` key, and keeps the rest of the text, comments included. A temporary expand
+spends the same budget and follows the same bounds as an authored one.
+
+**Stories.** A story shows the diagram's authored expansions and frames. A step that targets an
+expanded host fits the whole host, frame included, in the camera. A step cannot expand or
+collapse a host (not part of DG-116).
+
+**Export and publishing.** Image export (PNG, SVG) shows what the canvas shows, frames included:
+it waits until every frame has left its placeholder size, within the export's usual wait for the
+canvas (10 seconds). A published page draws every authored `expand: true` frame exactly as the canvas does: the
+snapshot embeds the framed documents as it embeds drill-in targets (below), so the offline page
+makes no external request. A reader of the published page can expand or collapse the other hosts
+with a `ws/` ref without saving anything.
+
+**Schema and editor.** `expand` (boolean, default `false`) is a key of `seqParticipant`,
+`mkRegion`, `mkTile`, `treeNode` and `erdEntity` in `schema/arch-diagram.v2.schema.json`, beside
+the existing `node`, `nodeAuto`, `procStep` and `procStepAuto`; `procLane` has none. All come from
+one field definition (`FRAME_EXPAND`, `src/spec/dialect/definitions.ts`), and the editor completes
+the key, then `true` and `false`, from the same schema functions on each of those entries and never
+on a lane (`scripts/tests/yaml-context.test.mjs`).
+
+**Issue codes.** The DG-116 codes and the existing ones it extends:
+
+| Code                 | Severity | Message (template)                                                                                                                                               | On                                                                                                                                     |
+| -------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `expand-not-diagram` | warning  | `"expand" applies only to an element whose ref names a diagram (ws/…); here it does nothing.` (a node keeps its v1 text, `… only to a node whose ref names …`)   | `expand` on a participant, region, tile, tree node or ERD table without a `ws/` ref (a `ws/` ref with a bad grammar is `bad-ref` only) |
+| `expand-ignored`     | info     | `This diagram is drawn collapsed because the diagram around it is arranged by hand ("layout: manual").`                                                          | `expand: true` on those hosts, and on a subprocess naming another kind, under `layout: manual`                                         |
+| `expand-limit`       | warning  | `“<id>” is drawn collapsed: expansion is limited to 8 reference levels and 1000 imported elements.`                                                              | `expand` of the host whose inline expansion or frame passes the shared budget or depth                                                 |
+| `expand-lane`        | warning  | `A lane only opens the diagram it names; "expand" does nothing here. To draw a diagram in place, give a subprocess step the ref and write "expand: true" there.` | `expand` on a process lane (§9.11)                                                                                                     |
+
+`expand-kind` (DG-94 P4d: `expand: true` on a subprocess naming another kind) is retired: such a
+subprocess now draws a frame and reports nothing. Visible change, recorded with the delivery: a
+file whose `expand: true` names another kind, which warned and drilled in before, now draws a
+frame.
 
 **What the reader sees.** A drill-in never moves anything: the scene, the layout input and every
-rect stay as compiled, and only the drawn node is marked. A tile gets a second frame behind it
-(the collapsed card's stack, in the gap above it) and a kind badge on its top edge with the
-referenced document's icon; a participant gets the same badge on its header; a region opens
-without a mark of its own (the region renderer is outside D4b). The tooltip names the
-referenced document's kind, title and description, and the node's accessible name ends with
-"opens the <kind> diagram “<title>”. Press Enter or double-click to open it read-only."
-Enter or a double-click opens it through the existing `&into=<id>` route; the breadcrumb and
-Escape come back. The parent's editor, selection, scroll, camera and lens are kept, because the
-parent workspace stays mounted (hidden and inert) under the nested canvas. A drill-in card or
-mark never offers "Expand inline". Each drill-in inside the nested canvas adds a hop to the
-`&into=` chain, and a chain may name the same document again, so a reader can bounce between
-two documents that link both ways (A → M → A → …); Escape and the breadcrumb step back one hop
-at a time through the repeats. The chain holds at most 16 hops (`MAX_DRILL_HOPS`): the hop that
-would make it 17 cuts out the oldest loop instead (the hops between a document, the root
-included, and its next visit), so the chain still ends on the same document and nothing is
-reported. Only a chain more than 16 different documents deep, which has no loop to cut, does not
-open further. Code: `src/interaction/drill-refs.ts`,
+rect stay as compiled, and only the drawn node is marked. A tile gets a second frame behind it (the
+collapsed card's stack, in the gap above it) and a kind badge on its top edge with the referenced
+document's icon; a participant gets the same badge on its header; a region opens without a mark of
+its own (the region renderer is outside D4b). The tooltip names the referenced document's kind,
+title and description, and the node's accessible name ends with "opens the <kind> diagram “<title>”.
+Press Enter or double-click to open it read-only." Enter or a double-click opens it through the
+existing `&into=<id>` route; the breadcrumb and Escape come back. The parent's editor, selection,
+scroll, camera and lens are kept, because the parent workspace stays mounted (hidden and inert)
+under the nested canvas. Since DG-116 a drill-in card or mark whose ref names another kind also
+offers expand and collapse (above), which draws the frame in place instead of opening the nested
+canvas. Each drill-in inside the nested canvas adds a hop to the `&into=` chain, and a chain may
+name the same document again, so a reader can bounce between two documents that link both ways (A →
+M → A → …); Escape and the breadcrumb step back one hop at a time through the repeats. The chain
+holds at most 16 hops (`MAX_DRILL_HOPS`): the hop that would make it 17 cuts out the oldest loop
+instead (the hops between a document, the root included, and its next visit), so the chain still
+ends on the same document and nothing is reported. Only a chain more than 16 different documents
+deep, which has no loop to cut, does not open further. Code: `src/interaction/drill-refs.ts`,
 `src/interaction/drill-target.ts`, `src/spec/compile/compile-arch.ts` (`componentKind`).
 
 **Publishing.** Since DG-115 (owner decision 2026-10-27) the publisher keeps a participant's,
@@ -890,7 +1031,9 @@ drill-in as the canvas. The publisher writes what the ref would otherwise derive
 ref changes nothing drawn: an id the ref derived (section 8.5) and a tile's label (written, else
 the file name). Before DG-115 these refs were dropped and a published tile had no drill-in. The
 document limits of §9.11 apply: more than 100 documents or 12 MB refuses the publish with the
-existing message, and no ref is dropped to fit.
+existing message, and no ref is dropped to fit. Since DG-116 a host keeps `expand: true` beside
+its renamed ref exactly when the canvas draws its frame, so the published page draws the same
+frames from the embedded documents (Export and publishing, above).
 
 **Replacements.** `component_replacements` lists tiles, regions and participants whose `ref`
 names the component's catalog entry, as it does nodes. Because a `ws/` ref supplies nothing to
@@ -1035,7 +1178,8 @@ offline viewer draw it, with a lane legend, stories, export and a Create option 
 `process` out of `IMPLEMENTED_KINDS` is still the whole switch back. Since P4c a step can be
 dragged within its lane under `layout: manual` (§9.10), and since P4d a subprocess's `ws/` ref is
 resolved: it drills into the referenced diagram, or with `expand: true` draws the referenced
-process inline (§9.11).
+process inline (§9.11); since DG-116 `expand: true` naming another kind draws that diagram in a
+frame inside the step (§8.10, §9.11).
 
 Starters and personas (DG-94 P4b): four starters ship in `workspace/starters/process/`: `blank`,
 `swimlanes` ("With swimlanes"), `approval` and `sales-handoff` (the showcase: three lanes, three
@@ -1103,7 +1247,9 @@ Enter or a double-click, as a subprocess step does, and its card shows the diagr
 supplies no title. A lane's title strip with a reference is a hover and keyboard target (the card
 after 500 ms, and `?`); the lane's body stays click-through to the steps and canvas beneath it. A
 ref without a root gets a quick fix only when it is a catalog one (`generic/users` →
-`catalog/generic/users`). When `lanes` lists at
+`catalog/generic/users`). A lane never draws its diagram in place: `expand` on a lane is the
+`expand-lane` warning on the key and is not read, and the lane stays a drill-in (DG-116, §9.11).
+When `lanes` lists at
 least one lane, every step sits in one (§9.3); without lanes the process is a plain flowchart.
 
 ### 9.2 `phases`
@@ -1129,7 +1275,7 @@ along the flow. When `phases` lists at least one phase, every step sits in one.
 | `description` | string (tooltip and details card)                                                                            |                                           |
 | `icon`        | `vendor/name`                                                                                                | the catalog entry's icon                  |
 | `ref`         | `catalog/…` on any step (what it is); `ws/…` on a **subprocess only** (the diagram it opens)                 |                                           |
-| `expand`      | boolean, **subprocess only**, needs a `ws/` ref: `true` asks for the referenced process inline               | `false`                                   |
+| `expand`      | boolean, **subprocess only**, needs a `ws/` ref: `true` draws a process inline, another kind in a frame      | `false`                                   |
 | `gateway`     | enum: `exclusive` (one branch), `parallel` (every branch), **gateway only**                                  | `exclusive`                               |
 | `at`          | step id or list of step ids, **annotation only**: the steps the note explains                                |                                           |
 | `position`    | `{ x, y }`, either may be left out, **under `layout: manual` only**: where a drag put the step (§9.10)       | the automatic place                       |
@@ -1168,7 +1314,8 @@ DG-93 D4a); the personas carry no `usableIn`, so they are offered everywhere.
 **Subprocess references.** A subprocess's `ws/` ref is carried to the scene as written and
 resolved like a node's (DG-94 P4d, §9.11). Without `expand` it is a drill-in (§8.10: it only
 navigates, so it takes no part in cycle detection or the depth limit); with `expand: true`
-naming a process it is an inline expansion, which keeps the cycle and depth rules. A missing or
+naming a process it is an inline expansion, and naming another kind a frame inside the step
+(DG-116); both keep the cycle and depth rules. A missing or
 unreadable file is `ref-missing` or `ref-invalid` on the `ref`, and the step is drawn as a
 collapsed subprocess (a task with the `+` marker).
 
@@ -1238,20 +1385,21 @@ another scene id (§9.8).
 | `unknown-phase`     | error    | `No phase has the id "<id>".` (as `unknown-lane`)                                                                                                                                                                                                                      | `invalid-process-lanes.yaml` @ 15:56                                              |
 | `decision-branches` | warning  | `A decision branches, but "<id>" has no / one outgoing next edge; add at least two …`                                                                                                                                                                                  | `invalid-process-next.yaml` @ 12:24                                               |
 | `terminal-flow`     | warning  | `"<id>" is a start step: the flow begins there, so nothing leads into it. …` / the end mirror                                                                                                                                                                          | `invalid-process-next.yaml` @ 25:13, 25:5                                         |
-| `expand-kind`       | warning  | `"expand: true" draws only another process inline; <ref> is a(n) <kind> diagram, so this step opens it instead.` (on `expand`; DG-94 P4d)                                                                                                                              | `scripts/tests/process-subprocess.test.mjs`                                       |
+| `expand-lane`       | warning  | `A lane only opens the diagram it names; "expand" does nothing here. To draw a diagram in place, give a subprocess step the ref and write "expand: true" there.` (on `expand`; DG-116; replaces P4d's `expand-kind`)                                                   | unit tests (DG-116)                                                               |
 
 Existing codes keep their meaning here: `missing-prop` for a step without its lane or phase
 (`invalid-process-lanes.yaml` @ 13:5, 16:5), `unknown-endpoint` on a next end
-(`invalid-process-next.yaml` @ 16:14, `suggestion: work`) and on an annotation's `at` at the
-element written (`invalid-process-steps.yaml` @ 11:53), `duplicate-id`
-(`invalid-process-ids.yaml` @ 6:11, 9:11, 13:11), `ref-missing` (`invalid-process-lanes.yaml`
-@ 6:23, with its quick fix; a lane's `ws/` ref, @ 7:21, reports nothing since DG-115), `not-in-enum` for a step
-type (`invalid-process-steps.yaml` @ 5:20, `suggestion: decision`), `unknown-icon` (@ 13:37),
+(`invalid-process-next.yaml` @ 16:14, `suggestion: work`) and on an annotation's `at` at the element
+written (`invalid-process-steps.yaml` @ 11:53), `duplicate-id` (`invalid-process-ids.yaml` @ 6:11,
+9:11, 13:11), `ref-missing` (`invalid-process-lanes.yaml` @ 6:23, with its quick fix; a lane's `ws/`
+ref, @ 7:21, reports nothing since DG-115), `not-in-enum` for a step type
+(`invalid-process-steps.yaml` @ 5:20, `suggestion: decision`), `unknown-icon` (@ 13:37),
 `duplicate-step` (`invalid-process-next.yaml` @ 21:11), and since P4d `ref-invalid`, `ref-cycle`,
-`ref-depth` and `expand-limit` on a subprocess's `ws/` ref or `expand` (§9.11), `unknown-note-target` and
-`unknown-story-target` (`invalid-process-ids.yaml` @ 16:11, 20:47, 22:17), `bad-id`.
-`invalid-process-arch-keys.yaml` pins `not-for-kind` on all five rejected keys (`direction` there
-is accepted). Since drawing is switched on (P4a) no process fixture carries
+`ref-depth` and `expand-limit` on a subprocess's `ws/` ref or `expand` (§9.11), since DG-116
+`expand-ignored` on a subprocess naming another kind under `layout: manual` (§8.10),
+`unknown-note-target` and `unknown-story-target` (`invalid-process-ids.yaml` @ 16:11, 20:47, 22:17),
+`bad-id`. `invalid-process-arch-keys.yaml` pins `not-for-kind` on all five rejected keys
+(`direction` there is accepted). Since drawing is switched on (P4a) no process fixture carries
 `kind-not-implemented` any more; a process file reports it only when `process` is taken out of
 `IMPLEMENTED_KINDS`. `valid-process-min.yaml`, `valid-process-nolanes.yaml` and
 `valid-process-full.yaml` (three persona lanes, three phases, every step type, two decisions with
@@ -1263,26 +1411,26 @@ default edge, an annotation, notes and a story) carry no other issue.
 The `process` branch of `schema/arch-diagram.v2.schema.json` lists the shared keys plus `lanes`,
 `phases`, `steps`, `next` and its own `direction` (`TB` by default), and leaves out the five
 rejected keys (`additionalProperties: false`). It has its own position rule (DG-94 P4c), in an
-`allOf` so the branch's `if` stays the architecture one: without `layout: manual`, `steps` items
-are `procStepAuto`, which has no `position`. Its thirteen `$defs` are `procLane` (its `ref` a
-catalog reference only), `procPhase`, `procStep`, `procStepAuto`, `procNextItem`,
-`procNextObject`, `procNextShorthandValue`, `rootProcessDirection` and the five `rootProcess*`
-lists (`rootProcessStepsAuto` included), generated by `processSchemas()` in
-`src/spec/dialect/schema.ts`. The editor offers `position` inside a step only under
-`layout: manual`, as it does for a node. As
+`allOf` so the branch's `if` stays the architecture one: without `layout: manual`, `steps` items are
+`procStepAuto`, which has no `position`. Its thirteen `$defs` are `procLane` (its `ref` a catalog
+reference only), `procPhase`, `procStep`, `procStepAuto`, `procNextItem`, `procNextObject`,
+`procNextShorthandValue`, `rootProcessDirection` and the five `rootProcess*` lists
+(`rootProcessStepsAuto` included), generated by `processSchemas()` in `src/spec/dialect/schema.ts`.
+The editor offers `position` inside a step only under `layout: manual`, as it does for a node. As
 normalize does, `procStep` judges only a known step type (or none, a task): it forbids `gateway`,
-`expand` and `at` on another type and a `ws/` ref outside a subprocess, and needs a `ws/` ref
-beside `expand: true` on a subprocess (an `allOf` of `if`/`then`); an unknown type is one error, on
-`type`. These rules, the region and fragment ones of §7.7 and §8.7, normalize and the editor's
-key filter all come from one table, `TYPE_OWNED_KEYS` (`src/spec/dialect/types.ts`); the editor
-now also offers `columns` only on a grid and `connector` only on a row. A shorthand's value may be null,
-a label (string, number or boolean) or a mapping, and the map form's `id`, `from` and `to` follow
-the id grammar, exactly as normalize reads them; the sequence message and marketecture arrow
-`$defs` follow the same rule. The editor completes a process file from the same function, so it
-offers the four keys there and nowhere else, and inside a step it offers `gateway`, `expand` or
-`at` only on a step of that type. Its node, zone, flow and component-reference snippets are not
-offered in a process file (nor in a sequence or marketecture one), since their root keys are
-rejected there. The v0 and v1 schema files are unchanged.
+`expand` and `at` on another type and a `ws/` ref outside a subprocess, and needs a `ws/` ref beside
+`expand: true` on a subprocess (an `allOf` of `if`/`then`); an unknown type is one error, on `type`.
+`procLane` has no `expand`: a lane never holds a frame, so the schema reports the key as unknown and
+normalize reports `expand-lane` (DG-116). These rules, the region and fragment ones of §7.7 and
+§8.7, normalize and the editor's key filter all come from one table, `TYPE_OWNED_KEYS`
+(`src/spec/dialect/types.ts`); the editor now also offers `columns` only on a grid and `connector`
+only on a row. A shorthand's value may be null, a label (string, number or boolean) or a mapping,
+and the map form's `id`, `from` and `to` follow the id grammar, exactly as normalize reads them; the
+sequence message and marketecture arrow `$defs` follow the same rule. The editor completes a process
+file from the same function, so it offers the four keys there and nowhere else, and inside a step it
+offers `gateway`, `expand` or `at` only on a step of that type. Its node, zone, flow and
+component-reference snippets are not offered in a process file (nor in a sequence or marketecture
+one), since their root keys are rejected there. The v0 and v1 schema files are unchanged.
 
 ### 9.8 What the compiler produces
 
@@ -1425,42 +1573,72 @@ removes. Code: `src/layout/use-process-drag.ts`; the family attaches each step's
 a process has no sheet ratio, so the picture is the layout's own size (a top-to-bottom process
 exports taller than wide).
 
-**Publishing.** The offline viewer draws a process file as the canvas does, without the
-canvas-only drill-in mark (§9.11). The publisher
-keeps the process keys with their public fields only: `lanes` (`id`, `title`, `ref`, `icon`),
-`phases` (`id`, `title`), `steps` (`id`, `type`, `title`, `lane`, `phase`, `description`, `icon`,
-`ref`, `expand`, `gateway`, `at`, `position`) and `next` (every written form; `id`, `from`, `to`, `label`,
-`condition`, `default`, `step`). Notes stay out, as an architecture file's do (a process does not
-draw them). Since DG-115 a drill-in subprocess's and a lane's `ws/` ref stays, as a sequence
-participant's and a marketecture tile's do (§8.10): the snapshot embeds the diagram and renames
-the ref, so the published page opens the same drill-in. A step or lane that wrote no `id` gets the
-id the dialect derived written in its place (§9.5 derives it from the ref's last segment, so the
-renamed ref would otherwise change the id and break the edges, notes and story steps that name
-it). A drill-in subprocess carries no `expand`; a subprocess whose expansion the canvas draws
-keeps its ref and `expand: true` (§9.11). A `catalog/` ref on a lane or step stays, with its entry
-embedded. Code: `src/viewer/manifest.ts`,
+**Publishing.** The offline viewer draws a process file as the canvas does, without the canvas-only
+drill-in mark (§9.11). The publisher keeps the process keys with their public fields only: `lanes`
+(`id`, `title`, `ref`, `icon`), `phases` (`id`, `title`), `steps` (`id`, `type`, `title`, `lane`,
+`phase`, `description`, `icon`, `ref`, `expand`, `gateway`, `at`, `position`) and `next` (every
+written form; `id`, `from`, `to`, `label`, `condition`, `default`, `step`). Notes stay out, as an
+architecture file's do (a process does not draw them). Since DG-115 a drill-in subprocess's and a
+lane's `ws/` ref stays, as a sequence participant's and a marketecture tile's do (§8.10): the
+snapshot embeds the diagram and renames the ref, so the published page opens the same drill-in. A
+step or lane that wrote no `id` gets the id the dialect derived written in its place (§9.5 derives
+it from the ref's last segment, so the renamed ref would otherwise change the id and break the
+edges, notes and story steps that name it). A drill-in subprocess carries no `expand`; a subprocess
+whose expansion or frame the canvas draws keeps its ref and `expand: true` (§9.11). A `catalog/` ref
+on a lane or step stays, with its entry embedded. Code: `src/viewer/manifest.ts`,
 `src/viewer/create-snapshot.ts`.
 
-### 9.11 Subprocess drill-in and inline expansion (DG-94 P4d)
+### 9.11 Subprocess drill-in, inline expansion and frames (DG-94 P4d, DG-116)
 
-| Subprocess                                  | Referenced kind | Behaviour                                             |
-| ------------------------------------------- | --------------- | ----------------------------------------------------- |
-| `ref: ws/…`, no `expand`                    | any             | drill-in                                              |
-| `ref: ws/…`, `expand: true`                 | process         | inline expansion                                      |
-| `ref: ws/…`, `expand: true`                 | any other kind  | `expand-kind` warning; drill-in                       |
-| `ref: ws/…`, `expand: true`, loop or limits | process         | `ref-cycle` / `ref-depth` / `expand-limit`; see below |
+| Element                                      | Referenced kind | Behaviour                                                                       |
+| -------------------------------------------- | --------------- | ------------------------------------------------------------------------------- |
+| subprocess, `ref: ws/…`, no `expand`         | any             | drill-in                                                                        |
+| subprocess, `ref: ws/…`, `expand: true`      | process         | inline expansion                                                                |
+| subprocess, `ref: ws/…`, `expand: true`      | any other kind  | frame inside the step (DG-116; it was the `expand-kind` warning and a drill-in) |
+| subprocess, `expand: true`, loop or limits   | any             | `ref-cycle` / `ref-depth` / `expand-limit`; see below                           |
+| subprocess, `expand: true`, `layout: manual` | any other kind  | `expand-ignored` (info); drill-in                                               |
+| lane, `ref: ws/…`, any `expand`              | any             | `expand-lane` warning on `expand`; drill-in                                     |
 
 **Resolution.** A subprocess's `ws/` ref joins the resolver's file list (`diagramRefsOf`), so it
 loads and caches as a node's does. A drill-in resolves its target's title, icon, description and
 kind one level deep and takes no part in cycle detection or the depth limit, so two processes may
-open each other. An expansion follows the same bounded rules as an architecture node's (§8.10):
-a loop made only of expansions is `ref-cycle` on the `ref` and draws the plain step (no expansion,
-no drill-in); deeper than 8 levels is `ref-depth`. An expansion that would import more than 1,000
-steps and edges, or nest more than 8 levels inside the compile, stays collapsed with an
-`expand-limit` warning on the outermost host's `expand` (reported by the compile, which expands
-once), and the canvas offers it as a drill-in. A missing or unreadable file is `ref-missing` or
-`ref-invalid` and draws the plain step. Code: `src/spec/compose/resolver.ts`,
-`src/spec/dialect/validate.ts` (`subprocessRefIssues`), `src/spec/compile/compile-process.ts`.
+open each other. An expansion or a frame follows the same bounded rules as an architecture node's
+(§8.10), across kinds: a loop made only of expansions and frames is `ref-cycle` on the `ref` and
+draws the plain step (no expansion, no drill-in); deeper than 8 levels is `ref-depth`. An
+expansion or frame that would import more than the 1,000 elements left of the compile's one
+budget (shared with every frame, §8.10), or nest more than 8 levels inside the compile, stays
+collapsed with an `expand-limit` warning on the outermost host's `expand` (reported by the
+compile, which expands once), and the canvas offers it as a drill-in. A missing or unreadable
+file is `ref-missing` or `ref-invalid` and draws the plain step. Code:
+`src/spec/compose/resolver.ts`, `src/spec/dialect/validate.ts` (`subprocessRefIssues`,
+`frameIssues`), `src/spec/compose/expand-process.ts`, `src/spec/compile/compile-process.ts`.
+
+**Frame (DG-116).** A subprocess with `expand: true` naming a diagram of another kind holds that
+diagram, read-only and in its own kind's layout, in a frame inside the step, by the frame rules of
+§8.10 (natural size capped at about 640 × 480 and zoomed to fit; nothing inside is editable; cards
+and chips inside open on hover and `?`). The step keeps its lane, phase, id, incoming and outgoing
+next edges, notes, annotations and story targets; it only grows to hold the frame, and its edges
+attach to the step's box. No step is imported, so nothing is rewired. Under `layout: manual` the
+step stays a drill-in and `expand: true` is `expand-ignored`; a subprocess naming a process
+expands under manual layout as before.
+
+```yaml
+# A subprocess that draws the sequence it stands for
+steps:
+  - { id: start, type: start, lane: ops }
+  - id: handshake
+    type: subprocess
+    lane: ops
+    ref: ws/flows/token-handshake # a sequence diagram
+    expand: true # drawn in a frame inside the step
+  - { id: done, type: end, lane: ops }
+next: [start -> handshake, handshake -> done]
+```
+
+**Lanes.** A lane's `ws/` ref only opens its diagram (DG-115). A lane does not host a frame (owner
+decision 2026-10-27): `expand` on a lane, true or false, is the `expand-lane` warning on the key,
+its value is not read, and the lane stays a drill-in. To draw a diagram in place, give a
+subprocess step the ref and write `expand: true` there.
 
 **Drill-in.** The step keeps its rect and text; the canvas adds a second outline behind it, up and
 to the right (a stack), and a kind badge on its top edge with the referenced document's icon,
@@ -1515,30 +1693,29 @@ and have no editor origin (selecting one moves no cursor, nothing is written bac
 edges (`src/spec/flow-spec/process.ts`). Code: `src/spec/compose/expand-process.ts`.
 
 **Publishing.** The publisher decides per step from the canvas's own compile of each document it
-embeds that has a step asking to expand (other documents are not compiled). It reads the
-expansion and drill-in targets and the documents they reference, each once, at most 100
-(`MAX_DOCUMENTS`); a loader error with status 404 reads as not found, as in the editor. A
-subprocess keeps its `ref` and `expand: true` exactly when that compile draws its expansion
-(`data.expanded`), whichever way the document is embedded (the root, an expansion, an
+embeds that has a step asking to expand (other documents are not compiled). It reads the expansion
+and drill-in targets and the documents they reference, each once, at most 100 (`MAX_DOCUMENTS`); a
+loader error with status 404 reads as not found, as in the editor. A subprocess keeps its `ref` and
+`expand: true` exactly when that compile draws its expansion (`data.expanded`) or, since DG-116, its
+frame (`data.frame`), whichever way the document is embedded (the root, an expansion, an
 architecture node's reference). Every other subprocess keeps its `ws/` ref as a drill-in without
-`expand` (DG-115; before, the ref was dropped): a drill-in, an `expand: true` naming another kind,
-and an expansion the canvas draws collapsed at the element budget. The snapshot embeds each
-kept expansion's process and each drill-in's diagram, so the viewer draws the expanded steps as
-the canvas does and opens the same drill-ins. One case keeps a mark in the viewer: a nested expansion that
-its own document draws, but that the bigger expansion around it draws collapsed at the depth or
-element bound; both pictures then show it collapsed with the drill mark, and the viewer opens its
-embedded document. A step of the root document that asks to expand a missing, unreadable, cyclic
-or too-deep document refuses the publish with "Cannot embed referenced diagram “<file>”: " and the
-canvas's own `ref-*` message for that step (`ws/proc/nope does not exist (proc/nope.yaml).`).
-Such a step inside an embedded document stays collapsed on the canvas (which reports nothing
-there); since DG-115 its ref is kept as a drill-in, so its missing target refuses the publish with
-the same message rather than being dropped. The refusal collects every missing or unreadable
-document in the embedded set, adds "It is linked from this diagram." (or from the linking
+`expand` (DG-115; before, the ref was dropped): a drill-in, and an expansion or frame the canvas
+draws collapsed at the element budget. The snapshot embeds each kept expansion's process, each
+frame's diagram and each drill-in's diagram, so the viewer draws the expanded steps and frames as
+the canvas does and opens the same drill-ins. One case keeps a mark in the viewer: a nested
+expansion that its own document draws, but that the bigger expansion around it draws collapsed at
+the depth or element bound; both pictures then show it collapsed with the drill mark, and the viewer
+opens its embedded document. A step of the root document that asks to expand a missing, unreadable,
+cyclic or too-deep document refuses the publish with "Cannot embed referenced diagram “<file>”: "
+and the canvas's own `ref-*` message for that step (`ws/proc/nope does not exist
+(proc/nope.yaml).`). Such a step inside an embedded document stays collapsed on the canvas (which
+reports nothing there); since DG-115 its ref is kept as a drill-in, so its missing target refuses
+the publish with the same message rather than being dropped. The refusal collects every missing or
+unreadable document in the embedded set, adds "It is linked from this diagram." (or from the linking
 document's file) to each, and ends "Fix or remove the link and publish again." ("each link" when
 there are several; owner decision 2026-10-27). Code: `src/viewer/create-snapshot.ts`
-(`expansionsOf`),
-`src/viewer/manifest.ts` (`PublishedExpansion`; without a judge every subprocess keeps its `ws/`
-ref without `expand`).
+(`expansionsOf`), `src/viewer/manifest.ts` (`PublishedExpansion`; without a judge every subprocess
+keeps its `ws/` ref without `expand`).
 
 **Replacements.** `component_replacements` does not list process lanes or steps yet (it lists
 nodes, participants, regions and tiles), so a subprocess is never offered as a replacement; a
@@ -1625,17 +1802,21 @@ A schema is `name` (required), optional `id`, `title` (header text; else the nam
 `description`. An entity or a view is `name` (required; how the source spells it, spaces
 allowed), optional `id`, `schema` (a schema id or name; omitted: top level), `title` (else the
 referenced title, else the name), `description`, `rows` (approximate row count, a number ≥ 0),
-`hints` (§10.4), `ref` and `columns` (at most 1000).
+`hints` (§10.4), `ref`, `expand` and `columns` (at most 1000).
 
 `ref` (DG-115, owner decision 2026-10-27) names a catalog entry (`catalog/<vendor>/<entry>`) or a
-workspace diagram (`ws/<path>`). A catalog entry supplies an unwritten `title` and the table's
-card (description, documentation, its icon on the card only); a `ws/` diagram makes the table
-open it read-only on Enter or a double-click, and its card shows the diagram. A reference never
-supplies columns and never changes the drawn table: header icon, columns and size are the same
-with and without it. A missing reference is `ref-missing` (a catalog one with its nearby-name
-suggestion), an unreadable `ws/` file `ref-invalid`, a value without a root `bad-ref`, all at
-`entities[i].ref`. A table with a reference or a description opens the shared card after a 500 ms
-hover and with `?`.
+workspace diagram (`ws/<path>`). A catalog entry supplies an unwritten `title` and the table's card
+(description, documentation, its icon on the card only); a `ws/` diagram makes the table open it
+read-only on Enter or a double-click, and its card shows the diagram. A reference never supplies
+columns and never changes the drawn table: header icon, columns and size are the same with and
+without it. The one exception is `expand: true` beside a `ws/` ref (DG-116, §8.10): the table keeps
+its header and columns exactly as drawn and draws the referenced diagram read-only in a frame below
+the last column, inside the table's outline, so the table grows by the frame's height (and its width
+when the frame is wider); relations keep attaching to their column rows. `expand` without a `ws/`
+ref is `expand-not-diagram`. A missing reference is `ref-missing` (a catalog one with its
+nearby-name suggestion), an unreadable `ws/` file `ref-invalid`, a value without a root `bad-ref`,
+all at `entities[i].ref`. A table with a reference or a description opens the shared card after a
+500 ms hover and with `?`.
 
 A file names an entity (a relation end, `center`) or a schema (an entity's `schema`) by its id
 or, when no id matches, by its exact name: a table named `order_lines` has the id `order-lines`
@@ -1789,7 +1970,8 @@ switch back: the file then compiles from its shared keys with `kind-not-implemen
   Switching lays the same scene out again. The editor's live view draws the file's `detail`.
 - **Publishing.** The published file keeps the ERD keys of §10.1–§10.5 (model hints under the
   key as written) except a hint's `source`, which is not drawn and can name internal storage. Notes stay private, as for
-  architecture. A table's `ws/` ref stays, renamed to its embedded copy, as in §8.10 (DG-115).
+  architecture. A table's `ws/` ref stays, renamed to its embedded copy, as in §8.10 (DG-115), with its
+  `expand: true` when the canvas draws its frame (DG-116).
 - **Export.** PNG and SVG are the drawing at zoom 1, sized from the layout (no sheet ratio).
 - **Create.** The Create dialog offers _Data model_ with the starters in `starters/erd/` (Blank,
   Star schema, Data model); a workspace without `starters/erd/blank.yaml` gets a built-in Blank
@@ -1829,12 +2011,13 @@ story:
 ### 11.1 `nodes`
 
 An entry is a title scalar (a string, number or boolean, as written; `.nan` and `.inf` are
-refused) or a mapping with `id`, `title`, `description`, `details`, `linkLabel`, `icon`, `ref` and nested `children`.
+refused) or a mapping with `id`, `title`, `description`, `details`, `linkLabel`, `icon`, `ref`,
+`expand` and nested `children`.
 On a child node, `protocol`, `protocolRef`, and `secure` describe its incoming connection.
 More than one top-level entry is a forest: the roots are drawn side by side (tidy) or as the first
 ring around an empty centre (radial). Nesting is capped at 32 levels; the children of a node on
 level 32 are not drawn (`bad-node`). `ref: catalog/<vendor>/<entry>` supplies the title and icon a
-node does not write; `ref: ws/<path>` is a drill-in (§11.6).
+node does not write; `ref: ws/<path>` is a drill-in, or with `expand: true` a frame (§11.6).
 
 A node may add a `description` below its title. The card shows at most two lines; the complete
 text remains available on hover, keyboard focus, or touch. Optional `details` adds up to eight
@@ -1917,13 +2100,18 @@ Fixtures: `valid-tree-min.yaml`, `valid-tree-full.yaml`, `valid-tree-forest.yaml
   canvas, in the published viewer and in its export.
 - **Notes.** `notes` anchor to node ids.
 - **Drill-in.** A node with `ref: ws/<path>` opens that diagram read-only (Enter or double-click),
-  of any kind; it navigates only and never expands inline. A target that does not exist is
+  of any kind; without `expand: true` it navigates only. A target that does not exist is
   `ref-missing` on the `ref`, as for a participant's or tile's drill-in (§8.10). The card shows a
   mark at the end of its row: the target's own `icon`, else its kind's (DG-96 T4: architecture
   layers, marketecture a dashboard, sequence two arrows, process a workflow, ERD a table, tree a
   folder tree); the kind and title are in the tooltip and the card's name. A target that starts
   or stops resolving without a text change lays the tree out again, so the card is measured with
   or without the mark.
+- **Frame (DG-116).** With `expand: true` beside the `ws/` ref, the node's box becomes a frame that
+  draws the referenced diagram read-only in its own kind's layout (§8.10), and the tree spacing
+  lays out around the frame's size; links and cross links attach to the node's box. `expand`
+  without a `ws/` ref is `expand-not-diagram`; under `layout: manual` the node stays a drill-in
+  and `expand: true` is `expand-ignored`.
 
 ### 11.7 Drawing, manual layout, publishing and Create (DG-96 T3)
 
@@ -2009,8 +2197,9 @@ file then compiles from its shared keys with `kind-not-implemented`.
   without such repeats gains nothing. Re-layout lays
   the tree out again and writes nothing.
 - **Publishing.** The published file keeps `variant`, the nested `nodes` (`id`, `title`,
-  `description`, `details` (only `label` and `value`), `linkLabel`, `icon`, `ref`, `children`) and `cross` in every form. Notes stay private, as for
-  architecture.
+  `description`, `details` (only `label` and `value`), `linkLabel`, `icon`, `ref`, `children`,
+  and `expand: true` when the canvas draws the node's frame, DG-116) and `cross` in every form.
+  Notes stay private, as for architecture.
 - **Export.** PNG and SVG are the whole drawing at zoom 1, cross routes and labels included (no
   sheet ratio).
 - **Create.** The Create dialog offers _Tree_ with the starters in `starters/tree/` (Blank,

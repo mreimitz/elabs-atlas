@@ -9,6 +9,7 @@ import type {
 } from "../../layout/families/lane-grid-model";
 import { itemMetricsOf } from "../../layout/families/lane-grid-items";
 import { ArchMark } from "../arch-mark";
+import { Frame, FrameToggle } from "../frame-slot";
 import { MarketectureHandles } from "./marketecture-handles";
 import {
   frameStyle,
@@ -518,6 +519,28 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
           />
         ) : null}
       </div>
+      {drill ? (
+        // DG-116: the expand toggle on the tile's top edge, opposite the kind badge.
+        <div
+          className="absolute z-[2] flex rounded-full bg-(--mk-badge)"
+          style={{
+            left: g.rect.x - origin.x + 8,
+            top: g.rect.y - origin.y - 10,
+          }}
+        >
+          <FrameToggle
+            id={id}
+            title={data.laneGrid.label}
+            expanded={Boolean(data.frame)}
+            className="size-5 p-0"
+          />
+        </div>
+      ) : null}
+      {g.frame && data.frame ? (
+        <div className="absolute z-[2]" style={local(g.frame, origin)}>
+          <Frame frame={data.frame} title={data.laneGrid.label} />
+        </div>
+      ) : null}
     </div>
   );
 }

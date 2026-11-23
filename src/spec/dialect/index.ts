@@ -24,6 +24,10 @@ export interface ReferenceSources {
   collapse?: ReadonlySet<string>;
   /** DG-234: the technical lens's detail level; absent is `faithful`. */
   detail?: import("../compile/detail-level").DetailLevel;
+  /** DG-116: natural sizes of frames already laid out, by frame key (plain data). */
+  frameSizes?: import("../compose/frame-types").FrameInputs["frameSizes"];
+  /** DG-116: set when this document is drawn inside a frame (its chain and budget). */
+  frame?: import("../compose/frame-types").FrameScope;
 }
 
 export interface ArchCheckResult {
@@ -59,6 +63,7 @@ export function checkArchYaml(
         components = buildComponentTable(ast, sources.files, {
           catalog: sources.catalog,
           iconNames,
+          expand: sources.expand, // DG-116
         });
         ast = resolveProtocolComponents(ast, components);
       }

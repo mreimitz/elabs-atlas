@@ -341,6 +341,15 @@ const EXPAND = field.boolean({
   description:
     "Only when ref names a diagram: false draws it as one node, true draws its content inline as a zone.",
 });
+/**
+ * DG-116: `expand` on a host of another kind (participant, region, tile, tree node, ERD table):
+ * with a `ws/` ref, true draws the referenced diagram read-only in a frame inside the host.
+ */
+const FRAME_EXPAND = field.boolean({
+  default: false,
+  description:
+    "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+});
 const COMPONENT = field.object({
   fields: {
     catalog: field.string({
@@ -692,6 +701,7 @@ export interface ParticipantInput {
   type?: ParticipantType;
   icon?: string;
   ref?: string;
+  expand?: boolean;
 }
 
 export const PARTICIPANT_DEF = defineComponent<ParticipantInput>()({
@@ -707,6 +717,7 @@ export const PARTICIPANT_DEF = defineComponent<ParticipantInput>()({
       description:
         "What this participant is: catalog/<vendor>/<folder>/…/<entry> or ws/<folder>/<file name>. Keys written beside it override what it supplies.",
     }),
+    expand: FRAME_EXPAND,
     title: field.string({ tier: "essential" }),
     type: field.enum({
       values: PARTICIPANT_TYPES,
@@ -956,7 +967,7 @@ const MK_REF = (what: string) =>
   field.string({
     min: 1,
     tier: "essential",
-    description: `What this ${what} is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in). Keys written beside it override what it supplies.`,
+    description: `What this ${what} is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in, or with expand: true a frame drawing it). Keys written beside it override what it supplies.`,
   });
 const MK_ICON = field.string({
   nullable: true,
@@ -977,6 +988,7 @@ export interface RegionInput {
   title?: string | null;
   icon?: string | null;
   ref?: string;
+  expand?: boolean;
   direction?: RegionDirection;
   gap?: number;
   padding?: MkPadding;
@@ -1021,6 +1033,7 @@ export const REGION_DEF = defineComponent<RegionInput>()({
     }),
     icon: MK_ICON,
     ref: MK_REF("region"),
+    expand: FRAME_EXPAND,
     direction: field.enum({
       values: REGION_DIRECTIONS,
       description:
@@ -1101,6 +1114,7 @@ export interface TileInput {
   size?: TileSize;
   emphasis?: MkTileEmphasis;
   ref?: string;
+  expand?: boolean;
   badges?: readonly string[];
   members?: readonly (string | { label: string; icon?: string })[];
   fill?: FillName; // DG-415
@@ -1118,6 +1132,7 @@ export const TILE_DEF = defineComponent<TileInput>()({
   fields: {
     id: MK_ID,
     ref: MK_REF("tile"),
+    expand: FRAME_EXPAND,
     label: field.string({
       nullable: true,
       tier: "essential",
@@ -1457,12 +1472,12 @@ export const STEP_DEF = defineComponent<StepInput>()({
     ref: field.string({
       min: 1,
       description:
-        "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, a process draws inline).",
+        "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, it draws inline).",
     }),
     expand: field.boolean({
       default: false,
       description:
-        "subprocess only, with a ws/ ref to another process: true draws its steps inline.",
+        "subprocess only, with a ws/ ref: true draws another process's steps inline, and a diagram of any other kind in a frame inside the step.",
     }),
     gateway: field.enum({
       values: GATEWAY_KINDS,
@@ -1602,6 +1617,7 @@ export interface TreeNodeInput extends ProtocolFields {
   linkLabel?: string;
   icon?: string | null;
   ref?: string;
+  expand?: boolean;
   children?: readonly TreeNodeEntry[];
 }
 /** A `nodes` or `children` entry as written. */
@@ -1654,8 +1670,9 @@ export const TREE_NODE_DEF = defineComponent<TreeNodeInput>()({
       min: 1,
       tier: "essential",
       description:
-        "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (title and icon), or ws/<folder>/<file name> for another diagram (a drill-in; it never expands inline).",
+        "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (title and icon), or ws/<folder>/<file name> for another diagram (a drill-in, or with expand: true a frame drawing it).",
     }),
+    expand: FRAME_EXPAND,
     children: TREE_NODE_LIST(
       "The nodes below this one, in order: a title string or a node mapping each.",
     ),
@@ -1866,6 +1883,7 @@ export interface ErdEntityInput {
   id?: string;
   name: string;
   ref?: string;
+  expand?: boolean;
   schema?: string;
   title?: string;
   description?: string;
@@ -1887,8 +1905,9 @@ export const ERD_ENTITY_DEF = defineComponent<ErdEntityInput>()({
     ref: field.string({
       min: 1,
       description:
-        "What this table stands for: catalog/<vendor>/…/<entry> (its card; its name as the header when title is omitted) or ws/<path> (a diagram it opens read-only).",
+        "What this table stands for: catalog/<vendor>/…/<entry> (its card; its name as the header when title is omitted) or ws/<path> (a diagram it opens read-only, or with expand: true draws in a frame below its columns).",
     }),
+    expand: FRAME_EXPAND,
     schema: field.string({
       min: 1,
       tier: "essential",

@@ -7,6 +7,7 @@ import {
 } from "../dialect/catalog-refs";
 import {
   diagramRefsOf,
+  frameRefsOf,
   protocolHolders,
   refFileOf,
   subprocessFileOf,
@@ -33,7 +34,7 @@ export type ComponentEntry =
       description?: string;
       /** Nodes; DG-93 D4b: participants of a sequence, tiles of a marketecture. */
       count: number;
-      /** DG-93 D4b: the referenced document's kind (a cross-kind ref drills in, never expands). */
+      /** DG-93 D4b: the referenced document's kind. DG-116: another kind expands in a frame. */
       kind: DiagramKind;
       lifecycle?: "draft" | "published";
     }
@@ -44,6 +45,11 @@ export type ComponentTable = ReadonlyMap<string, ComponentEntry>;
 export interface ResolverSources {
   catalog?: CatalogLookup;
   iconNames?: ReadonlySet<string>;
+  /**
+   * DG-116: the root's read-only expand override (element ids): those elements' `ws/` refs
+   * join the bounded walk as an authored `expand: true` does.
+   */
+  expand?: ReadonlySet<string>;
 }
 
 /** Errors in a child remain local, including malformed or recursive YAML aliases. */
@@ -285,12 +291,19 @@ export function buildComponentTable(
     if (!result) return undefined;
     if (result.status === "ok") {
       const own = result;
-      for (const dependency of nodeRefsOf(own.ast)) {
-        const nested = follow(
-          dependency,
-          [...stack, path],
-          expansionKind(own.ast),
-        );
+      // DG-116: an element that asks to expand follows its reference whatever the kind, so a
+      // loop or a chain made of expansions across kinds is bounded as one of a single kind.
+      const frames = frameRefsOf(own.ast);
+      for (const dependency of [
+        ...frames.map((file) => () => visit(file, [...stack, path])),
+        ...nodeRefsOf(own.ast)
+          .filter((file) => !frames.includes(file))
+          .map(
+            (file) => () =>
+              follow(file, [...stack, path], expansionKind(own.ast)),
+          ),
+      ]) {
+        const nested = dependency();
         if (nested?.status === "cycle" || nested?.status === "too-deep") {
           if (result.status === "ok") result = { ...nested, path };
         }
@@ -306,7 +319,10 @@ export function buildComponentTable(
     }
     return result;
   };
-  for (const path of nodeRefsOf(ast)) follow(path, [], expansionKind(ast));
+  const rootFrames = frameRefsOf(ast, sources.expand); // DG-116
+  for (const path of rootFrames) visit(path, []);
+  for (const path of nodeRefsOf(ast))
+    if (!rootFrames.includes(path)) follow(path, [], expansionKind(ast));
   for (const path of navigationRefsOf(ast)) navigate(path);
   // Dotted endpoints can only be checked once every reachable child has a table entry.
   // Broken descendants stay local; malformed endpoints in this file make this file invalid.

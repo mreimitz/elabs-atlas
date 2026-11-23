@@ -1,3 +1,5 @@
+import { framePlan } from "../compose/frames";
+import type { FrameInputs } from "../compose/frame-types";
 import { protocolData, PROTOCOL_FLOW_FIELDS } from "../dialect/protocol";
 /**
  * DG-94 — `compileProcess(ast)`: a `kind: process` AST → the process scene (FlowSpec v1 with
@@ -66,10 +68,16 @@ function compact<T extends Record<string, unknown>>(value: T): T {
 export function compileProcess(
   ast: ArchDiagram,
   components?: ComponentTable, // DG-94 P4d: subprocess expansion
+  inputs?: FrameInputs, // DG-116
 ): ProcessCompileResult {
+  // DG-116: a subprocess naming another kind is drawn in a frame (one budget with the expansion).
+  const plan = components?.size
+    ? framePlan(ast, components, inputs)
+    : undefined;
   const resolved = expandProcess(
     resolveProcess(ast.process ?? EMPTY),
     components,
+    plan?.hooks,
   );
   const nodes: FlowSpecNode[] = [];
   const edges: FlowSpecEdge[] = [];
@@ -105,6 +113,7 @@ export function compileProcess(
       ref: step.ref,
       catalogEntry: step.catalogEntry,
       expand: step.expand,
+      frame: plan?.frames.get(step.id),
       gateway: step.gateway,
       // DG-94 P4c: a dragged step's position, under layout: manual only (as a node's).
       position:
@@ -175,7 +184,12 @@ export function compileProcess(
     edges,
   });
   // DG-94 P4d: `expand-limit` comes from this one expansion (check-text.ts positions it).
-  return { issues: resolved.expansionIssues, spec, view, origin };
+  return {
+    issues: [...resolved.expansionIssues, ...(plan?.issues ?? [])],
+    spec,
+    view,
+    origin,
+  };
 }
 
 // ── FlowSpec definitions (the pure half of a future process registry) ──────────────────
@@ -221,6 +235,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
       ref: { kind: "string" },
       catalogEntry: { kind: "string" },
       expand: { kind: "boolean" },
+      frame: { kind: "object" }, // DG-116
       gateway: { kind: "string" },
       position: { kind: "object" }, // DG-94 P4c
       expanded: { kind: "boolean" }, // DG-94 P4d

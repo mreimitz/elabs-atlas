@@ -1,3 +1,4 @@
+import type { CompiledFrame } from "../compose/frame-types";
 import type { ProtocolFields } from "../dialect/protocol";
 /**
  * DG-93 — the marketecture scene contract: what `compileMarketecture`
@@ -76,11 +77,15 @@ export type MkRegionData = {
   laneGrid: SceneItemOf<"region">;
   /** The catalog entry name once a `catalog/…` ref resolved. */
   catalogEntry?: string;
+  /** DG-116: set while its `ws/` ref to another kind's diagram is drawn in a frame. */
+  frame?: CompiledFrame;
 };
 /** `data` of an `mk/tile` node. `laneGrid.label` is always set (authored, catalog, ref tail or id). */
 export type MkTileData = {
   laneGrid: SceneItemOf<"tile">;
   catalogEntry?: string;
+  /** DG-116: set while its `ws/` ref to another kind's diagram is drawn in a frame. */
+  frame?: CompiledFrame;
 };
 /** `data` of an `mk/caption` node. */
 export type MkCaptionData = { laneGrid: SceneItemOf<"caption"> };

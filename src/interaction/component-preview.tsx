@@ -7,6 +7,7 @@ import {
   useRef,
   useSyncExternalStore,
   type Dispatch,
+  type MouseEvent as ReactMouseEvent,
   type SetStateAction,
 } from "react";
 import {
@@ -41,6 +42,9 @@ import {
 } from "../state/pipeline";
 import { StoryHighlightContext } from "../story/highlight-context";
 import { CompositeActionContext } from "./composite-actions";
+
+/** The zoom bounds a frame's diagram is framed with (as `CanvasShell` below). */
+const FRAME_LIMITS = { minZoom: 0.001, maxZoom: 1 };
 
 const PREVIEW_LABELS = {
   loading: "Loading diagram preview…",
@@ -159,14 +163,27 @@ function PreviewMessage({ text }: { text: string }) {
   );
 }
 
-function PreviewCanvas({
+/**
+ * DG-116: a preview drawn as a frame inside a host on the canvas. Its nodes take the pointer and
+ * focus (for their own card) but are never dragged, selected or connected; it reports the size the
+ * diagram has once laid out (with the fit's padding), which the compile caps and zooms.
+ */
+export interface LivePreview {
+  onNatural(size: { width: number; height: number }): void;
+  onNodeMouseEnter(event: ReactMouseEvent, node: Node): void;
+  onNodeMouseLeave(): void;
+}
+
+export function PreviewCanvas({
   compiled,
   title,
   particles,
+  live,
 }: {
   compiled: CompiledDiagram;
   title: string;
   particles: boolean;
+  live?: LivePreview;
 }) {
   const id = useId();
   const pane = useRef<HTMLDivElement>(null);
@@ -231,6 +248,18 @@ function PreviewCanvas({
     // A preview is a picture, not a workspace: fit it tight so it reads at card size.
     fitFrame: previewFrame,
   });
+  // DG-116: once laid out, a frame reports its diagram's size (as the fit frames it).
+  const onNatural = live?.onNatural;
+  useEffect(() => {
+    if (status !== "ready" || !onNatural) return;
+    const frame = previewFrame(nodes, FRAME_LIMITS, edges);
+    if (!frame) return;
+    const grow = 1 + (typeof frame.padding === "number" ? frame.padding : 0);
+    onNatural({
+      width: frame.bounds.width * grow,
+      height: frame.bounds.height * grow,
+    });
+  }, [status, nodes, edges, onNatural]);
   useEffect(() => {
     const element = pane.current;
     if (!element) return;
@@ -249,9 +278,12 @@ function PreviewCanvas({
         className="h-full w-full"
       >
         <div
-          inert
-          aria-hidden="true"
-          className="pointer-events-none h-full w-full"
+          inert={!live}
+          aria-hidden={live ? undefined : true}
+          className={cn(
+            "h-full w-full",
+            live ? "nodrag nopan nowheel" : "pointer-events-none",
+          )}
           style={{ opacity: status === "ready" ? 1 : 0 }}
         >
           <CanvasShell
@@ -268,7 +300,9 @@ function PreviewCanvas({
             background={false}
             nodesDraggable={false}
             nodesConnectable={false}
-            nodesFocusable={false}
+            nodesFocusable={Boolean(live)}
+            onNodeMouseEnter={live?.onNodeMouseEnter}
+            onNodeMouseLeave={live?.onNodeMouseLeave}
             edgesReconnectable={false}
             edgesFocusable={false}
             elementsSelectable={false}

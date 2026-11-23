@@ -137,7 +137,10 @@ references are rejected by validation and every write tool. Unwritten title, ico
 description inherit from the referenced diagram. Dotted flow endpoints such as
 `tenant.database` must name existing inner ids. To change an inner node, edit its own file;
 `compose_set` on `tenant.database` intentionally refuses. A parent flow such as
-`flow:tenant.database->warehouse` remains editable in the parent.
+`flow:tenant.database->warehouse` remains editable in the parent. With `expand: true`, a node,
+participant, region, tile, tree node, ERD table or subprocess step whose `ws/` ref names a
+diagram of another kind draws it read-only in a frame inside that element; a process lane never
+expands.
 
 Diagram previews use `&canvas=only` to hide workspace and canvas controls while retaining pan,
 zoom and detail popovers. Hosted previews use `#m/doc/<documentId>&canvas=only` with a verified

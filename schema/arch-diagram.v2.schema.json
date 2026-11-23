@@ -2602,6 +2602,11 @@
     "seqParticipant": {
       "type": "object",
       "properties": {
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+          "default": false
+        },
         "icon": {
           "type": "string",
           "description": "Icon name vendor/name; overrides the reference's icon."
@@ -3036,6 +3041,11 @@
           "enum": ["row", "column"],
           "description": "Main axis: row (left to right) or column (top to bottom). Default by type: band, row, grid and hub row; panel, column and stack column. A grid is always row-major."
         },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+          "default": false
+        },
         "fill": {
           "enum": [
             "hero",
@@ -3126,7 +3136,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this region is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in). Keys written beside it override what it supplies.",
+          "description": "What this region is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in, or with expand: true a frame drawing it). Keys written beside it override what it supplies.",
           "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
         },
         "role": {
@@ -3266,6 +3276,11 @@
           "enum": ["hero", "normal", "muted"],
           "description": "hero: the card size and a tinted frame (the tile the slide is about); muted: the bullet size; normal: no change. A written size wins. Omitted (the default): normal."
         },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+          "default": false
+        },
         "fill": {
           "enum": [
             "hero",
@@ -3349,7 +3364,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this tile is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in). Keys written beside it override what it supplies.",
+          "description": "What this tile is: catalog/<vendor>/<folder>/…/<entry> for a catalog item, or ws/<folder>/<file name> for another diagram (a drill-in, or with expand: true a frame drawing it). Keys written beside it override what it supplies.",
           "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
         },
         "size": {
@@ -3658,7 +3673,7 @@
         },
         "expand": {
           "type": "boolean",
-          "description": "subprocess only, with a ws/ ref to another process: true draws its steps inline.",
+          "description": "subprocess only, with a ws/ ref: true draws another process's steps inline, and a diagram of any other kind in a frame inside the step.",
           "default": false
         },
         "gateway": {
@@ -3720,7 +3735,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, a process draws inline).",
+          "description": "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, it draws inline).",
           "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
         },
         "secure": {
@@ -4080,7 +4095,7 @@
         },
         "expand": {
           "type": "boolean",
-          "description": "subprocess only, with a ws/ ref to another process: true draws its steps inline.",
+          "description": "subprocess only, with a ws/ ref: true draws another process's steps inline, and a diagram of any other kind in a frame inside the step.",
           "default": false
         },
         "gateway": {
@@ -4128,7 +4143,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, a process draws inline).",
+          "description": "What this step is: catalog/<vendor>/<folder>/…/<entry> on any step, or ws/<folder>/<file name> on a subprocess (opens that diagram; with expand: true, it draws inline).",
           "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
         },
         "secure": {
@@ -4675,6 +4690,11 @@
           "maxItems": 8,
           "description": "Optional plain-text label/value rows below the description, in order (at most 8)."
         },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+          "default": false
+        },
         "icon": {
           "anyOf": [
             {
@@ -4711,7 +4731,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (title and icon), or ws/<folder>/<file name> for another diagram (a drill-in; it never expands inline).",
+          "description": "What this node is: catalog/<vendor>/<folder>/…/<entry> for a catalog item (title and icon), or ws/<folder>/<file name> for another diagram (a drill-in, or with expand: true a frame drawing it).",
           "pattern": "^(?:catalog/[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*){1,8}|ws(?:/(?!_)(?!\\.)[^/\\\\\\s\\x00-\\x1f](?:[^/\\\\\\x00-\\x1f]*[^/\\\\\\s\\x00-\\x1f])?)+)$"
         },
         "secure": {
@@ -4884,6 +4904,11 @@
           "type": "string",
           "description": "A sentence about this entity (details card, tooltip)."
         },
+        "expand": {
+          "type": "boolean",
+          "description": "Only when ref names a diagram (ws/…): true draws that diagram read-only in a frame inside this element; false or absent opens it as a drill-in.",
+          "default": false
+        },
         "hints": {
           "$ref": "#/$defs/erdHints"
         },
@@ -4901,7 +4926,7 @@
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "What this table stands for: catalog/<vendor>/…/<entry> (its card; its name as the header when title is omitted) or ws/<path> (a diagram it opens read-only)."
+          "description": "What this table stands for: catalog/<vendor>/…/<entry> (its card; its name as the header when title is omitted) or ws/<path> (a diagram it opens read-only, or with expand: true draws in a frame below its columns)."
         },
         "rows": {
           "type": "number",

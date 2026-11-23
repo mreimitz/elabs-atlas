@@ -1,3 +1,6 @@
+import { planKindFrames } from "../compose/frames";
+import type { FrameInputs } from "../compose/frame-types";
+import type { ComponentTable } from "../compose/resolver";
 import { protocolData, PROTOCOL_FLOW_FIELDS } from "../dialect/protocol";
 /**
  * DG-96 — `compileTree(ast)`: a `kind: tree` AST → the tree scene (FlowSpec v1 with `tree/node`
@@ -64,7 +67,12 @@ function compact<T extends Record<string, unknown>>(value: T): T {
   return value;
 }
 
-export function compileTree(ast: ArchDiagram): TreeCompileResult {
+export function compileTree(
+  ast: ArchDiagram,
+  components?: ComponentTable,
+  inputs?: FrameInputs, // DG-116
+): TreeCompileResult {
+  const plan = planKindFrames(ast, components, inputs);
   const tree = ast.tree ?? EMPTY;
   const resolved = resolveTree(tree);
   const nodes: FlowSpecNode[] = [];
@@ -81,6 +89,7 @@ export function compileTree(ast: ArchDiagram): TreeCompileResult {
       icon: spec.icon,
       ref: spec.ref,
       catalogEntry: spec.catalogEntry,
+      frame: plan.frames.get(spec.id),
       parent: node.parent,
       depth: node.depth,
       sibling: node.sibling,
@@ -145,7 +154,7 @@ export function compileTree(ast: ArchDiagram): TreeCompileResult {
     nodes,
     edges,
   });
-  return { issues: [], spec, view, origin };
+  return { issues: plan.issues, spec, view, origin };
 }
 
 // ── FlowSpec definitions (the pure half of a future tree registry) ─────────────────────
@@ -166,6 +175,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
       linkLabel: { kind: "string" },
       icon: { kind: "string" },
       ref: { kind: "string" },
+      frame: { kind: "object" }, // DG-116
       catalogEntry: { kind: "string" },
       parent: { kind: "string" },
       depth: { kind: "number", required: true },

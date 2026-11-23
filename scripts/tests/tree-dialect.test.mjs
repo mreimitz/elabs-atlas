@@ -231,9 +231,10 @@ test("diagnostics: one table, each mistake reported once and on its own line and
     ],
     ["bad id", "nodes: [{ id: 1a, title: A }]\n", ["bad-id@3:15"]],
     [
-      "expand is not a tree key",
+      // DG-116: a tree node draws another kind's diagram in a frame (was unknown-prop@4:30).
+      "expand is a tree key",
       "nodes:\n  - { title: A, ref: ws/a/b, expand: true }\n",
-      ["unknown-prop@4:30"],
+      [],
     ],
     ["unknown variant", "variant: mindmap\nnodes: [A]\n", ["not-in-enum@3:10"]],
     [

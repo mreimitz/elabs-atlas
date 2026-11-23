@@ -35,6 +35,7 @@ import {
   written,
   type KindContext,
   type Rec,
+  readExpand,
 } from "./kind-shared";
 import { indexPath, joinPath } from "./source-map";
 import {
@@ -442,6 +443,7 @@ export function normalizeMarketecture(
       ...(writtenSize === undefined &&
         emphasisSize !== undefined && { sizeFrom: "emphasis" as const }),
       ...(emphasis !== undefined && { emphasis }),
+      ...readExpand(entry, found), // DG-116
       ...(ref !== undefined && {
         ref,
         unwritten: (["label", "caption", "icon"] as const).filter(
@@ -557,6 +559,7 @@ export function normalizeMarketecture(
       ...(role !== undefined && { role }),
       ...(title !== undefined && { title }),
       ...(icon !== undefined && { icon }),
+      ...readExpand(entry, found), // DG-116
       ...(ref !== undefined && {
         ref,
         unwritten: (["title", "icon"] as const).filter(

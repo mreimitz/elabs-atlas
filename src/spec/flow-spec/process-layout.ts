@@ -82,6 +82,8 @@ export type ProcStepGeometry = {
   label?: ProcTextBlock;
   /** Room for the step icon, when the step has one and its shape shows icons. */
   icon?: ProcRect;
+  /** DG-116: a subprocess's frame drawing another kind's diagram, below its title. */
+  frame?: ProcRect;
   /**
    * The area the step must stay inside: its lane's content intersected with its phase's content
    * (either one alone when only lanes or only phases exist; the whole drawing when neither).

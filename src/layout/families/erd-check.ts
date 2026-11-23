@@ -171,11 +171,15 @@ export function checkErdGeometry(
     ];
     if (!texts.every((t) => rectInside(t, card.rect)))
       add("text-outside-card", e.id, "text box leaves the card");
-    if (card.rect.width < K.minWidth || card.rect.width > K.maxWidth)
+    // DG-116: a frame may widen its table past the cap.
+    const maxWidth = card.frame
+      ? Math.max(K.maxWidth, card.frame.width + 2 * K.paddingX)
+      : K.maxWidth;
+    if (card.rect.width < K.minWidth || card.rect.width > maxWidth)
       add(
         "text-outside-card",
         e.id,
-        `card width ${card.rect.width} is outside ${K.minWidth}…${K.maxWidth}`,
+        `card width ${card.rect.width} is outside ${K.minWidth}…${maxWidth}`,
       );
   }
 

@@ -13,8 +13,8 @@
  *     parent's editor text, cursor/selection, scroll, canvas selection, camera and lens are
  *     unchanged and nothing was written. Light and dark.
  * (b) a sequence participant drills into the architecture component (double-click) and back.
- * (c) an architecture node referencing a marketecture file is a drill-in card (kind badge, no
- *     expand) that opens it, painted, and drills on into the sequence; the frozen-corpus
+ * (c) an architecture node referencing a marketecture file is a drill-in card (kind badge; since
+ *     DG-116 it also offers expansion in a frame) that opens it, painted, and drills on into the sequence; the frozen-corpus
  *     architecture pictures equal detached main's.
  * (d) Promote from the lakehouse visual lens writes a new file that compiles with no issue, opens
  *     drawn with zero geometry issues, and whose tiles drill back into the source; the source is
@@ -505,8 +505,9 @@ for (const theme of ["light", "dark"])
         );
         assert.equal(
           await card.getByRole("button", { name: /Expand .* inline/ }).count(),
-          0,
-          "a drill-in card has no inline expansion",
+          1,
+          // DG-116 (was: 0, no expansion): another kind's diagram expands in a frame.
+          "a drill-in card offers expansion in a frame",
         );
         assert.equal(
           await parentNode(page, "tenant")
@@ -556,7 +557,7 @@ for (const theme of ["light", "dark"])
         await page.keyboard.press("Escape");
         await backHome(page);
         assert.deepEqual(problems(), []);
-        return `kind badge, no expand; ${tileCount} tiles painted ${paint}; nested sequence; Escape twice`;
+        return `kind badge, frame expand offered; ${tileCount} tiles painted ${paint}; nested sequence; Escape twice`;
       } finally {
         await context.close();
       }

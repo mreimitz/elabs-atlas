@@ -188,24 +188,29 @@ const codes = (r) => r.issues.map((i) => `${i.severity}:${i.code}`);
 /** How the host drew the reference: its contents inline, or only a link to it. */
 function observed(hostKind, text, files, element) {
   const r = check(text, files);
-  if (hostKind === "architecture") {
-    assert.deepEqual(codes(r), []);
-    return r.spec.nodes[0].data.count === undefined ? "link" : "inline";
-  }
-  if (hostKind === "process" && element !== "lane") {
-    assert.deepEqual(codes(r), []);
+  assert.deepEqual(codes(r), []);
+  if (hostKind === "architecture" && r.spec.nodes[0].data.count !== undefined)
+    return "inline";
+  if (element !== "lane") {
+    // DG-116 (was: only a process subprocess naming a process expanded; every other host
+    // reported expand-kind): `expand: true` draws the contents inline (process in process) or
+    // in a frame (another kind) on every host but a lane.
     const expanded = check(
-      text.replace("ref: ws/t/comp }", "ref: ws/t/comp, expand: true }"),
+      text
+        .replace("ref: ws/t/comp }", "ref: ws/t/comp, expand: true }")
+        .replace(
+          "    ref: ws/t/comp\n",
+          "    ref: ws/t/comp\n    expand: true\n",
+        ),
       files,
     );
-    if (expanded.spec.nodes.length > r.spec.nodes.length) {
-      assert.deepEqual(codes(expanded), []);
+    assert.deepEqual(codes(expanded), []);
+    if (
+      expanded.spec.nodes.length > r.spec.nodes.length ||
+      expanded.spec.nodes.find((n) => n.id === "c")?.data.frame
+    )
       return "expand";
-    }
-    assert.deepEqual(codes(expanded), ["warning:expand-kind"]);
-    return "link";
   }
-  assert.deepEqual(codes(r), []);
   // A link never changes the host's drawing.
   assert.deepEqual(r.spec, check(text).spec);
   return "link";

@@ -307,6 +307,13 @@ small, that instance stays collapsed with a positioned `expand-limit` warning; i
 shows an incomplete subset of its own nodes or flows. Nested references may remain collapsed
 inside an otherwise expanded parent.
 
+In a version 2 document, `expand: true` on a node whose `ws/` ref names a diagram of another
+kind draws that diagram read-only in a frame instead of importing its elements (DG-116). Frames
+share this budget, counting every element of the framed diagram, and the same
+`expand-not-diagram`, `expand-ignored` and `expand-limit` issues apply to the other kinds'
+hosts (participants, regions, tiles, tree nodes, ERD tables and subprocess steps). See
+`docs/dialect-v2.md` sections 8.10 and 9.11.
+
 For temporary exploration, `compileArch(ast, components, { expand, collapse })` and
 `compileText(text, { files, catalog, expand, collapse })` accept sets of qualified instance
 ids. `expand` reveals additional references, and `collapse` takes precedence over both

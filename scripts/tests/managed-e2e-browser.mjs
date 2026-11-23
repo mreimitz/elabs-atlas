@@ -18291,6 +18291,179 @@ async function publishedDrillInWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21b5b (DG-116): another kind's diagram drawn in a frame. An architecture node names a
+ * sequence diagram with `expand: true`. The editor draws the sequence read-only inside the node:
+ * its participants are drawn and none of them can be selected. In View, collapsing and expanding
+ * the node changes nothing saved. The Interactive HTML export draws the same frame offline, a
+ * reader collapses and expands it there, and the page makes no external request.
+ */
+async function crossKindFrameWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: cross-kind frame`;
+  const folderId = await personalRootId(admin);
+  const target = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: "Sign-in exchange",
+    kind: "diagram",
+    yaml: [
+      'diagram: "2"',
+      "kind: sequence",
+      "title: Sign-in exchange",
+      "participants:",
+      "  - { id: person, title: Person, type: actor }",
+      "  - { id: portal, title: Portal }",
+      "messages:",
+      "  - person -> portal: Sign in",
+      "  - portal --> person: Welcome",
+      "",
+    ].join("\n"),
+    schemaVersion: "2",
+    dependencySelections: [],
+  });
+  const reference = `ws/${target.body?.id}`;
+  const hostYaml = [
+    'diagram: "2"',
+    "title: Front office",
+    "nodes:",
+    "  - { id: door, title: Front door }",
+    `  - { id: login, title: Login, ref: ${reference}, expand: true }`,
+    "  - { id: office, title: Back office }",
+    "flows:",
+    "  - door -> login",
+    "  - login -> office",
+    "",
+  ].join("\n");
+  const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: "Front office",
+    kind: "diagram",
+    yaml: hostYaml,
+    schemaVersion: "2",
+    dependencySelections: [
+      {
+        kind: "diagram",
+        reference,
+        source: {
+          type: "revision",
+          documentId: target.body?.id,
+          revisionId: target.body?.headRevisionId,
+        },
+      },
+    ],
+  });
+  check(
+    `${who}: a sequence and an architecture whose node expands it are saved`,
+    target.status === 201 && created.status === 201,
+    `${target.status} ${created.status} ${JSON.stringify(created.body?.code ?? "")}`,
+  );
+  await admin.goto(`${origin}/#m/doc/${created.body.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const host =
+    '[data-lens-pane="technical"] .react-flow__node[data-id="login"]';
+  const frameIn = (page) =>
+    page.locator(
+      `${host} [data-slot="kind-frame"][data-frame-kind="sequence"]`,
+    );
+  const innerIn = (page) =>
+    frameIn(page).locator('.react-flow__node[data-id="portal"]');
+  await verify(`${who}: the editor draws the sequence inside the node`, () =>
+    expect(innerIn(admin)).toHaveCount(1, { timeout: 60000 }),
+  );
+  check(
+    `${who}: nothing inside the frame can be selected`,
+    (await frameIn(admin).locator(".react-flow__node.selectable").count()) ===
+      0,
+  );
+  const inside = await admin.evaluate((selector) => {
+    const node = document.querySelector(selector);
+    const frame = node?.querySelector('[data-slot="kind-frame"]');
+    if (!node || !frame) return null;
+    const a = node.getBoundingClientRect();
+    const b = frame.getBoundingClientRect();
+    return (
+      b.left >= a.left - 1 &&
+      b.top >= a.top - 1 &&
+      b.right <= a.right + 1 &&
+      b.bottom <= a.bottom + 1
+    );
+  }, host);
+  check(`${who}: the frame sits inside the node's outline`, inside === true);
+  await admin.getByRole("button", { name: "Collapse Login" }).click();
+  await verify(`${who}: View collapses the frame`, () =>
+    expect(frameIn(admin)).toHaveCount(0, { timeout: 30000 }),
+  );
+  await admin.getByRole("button", { name: "Expand Login inline" }).click();
+  await verify(`${who}: View expands it again`, () =>
+    expect(innerIn(admin)).toHaveCount(1, { timeout: 30000 }),
+  );
+  const saved = await headOf(admin, created.body.id);
+  check(
+    `${who}: collapsing in View saves nothing`,
+    saved.yaml === hostYaml &&
+      saved.document?.headRevisionId === created.body?.headRevisionId,
+    saved.statuses,
+  );
+  const wide = admin
+    .locator('[data-slot="diagram-toolbar"]')
+    .getByRole("button", { name: "Export", exact: true });
+  if (await wide.isVisible()) {
+    await expect(wide).toBeEnabled({ timeout: 60000 });
+    await wide.click();
+  } else {
+    await admin.getByRole("button", { name: "Diagram options" }).click();
+    await admin.getByRole("menuitem", { name: "Export", exact: true }).click();
+  }
+  const published = join(out, "cross-kind-frame-viewer.html");
+  const [download] = await Promise.all([
+    admin.waitForEvent("download", { timeout: 120000 }),
+    admin
+      .getByRole("menuitem", { name: "Interactive HTML", exact: true })
+      .click(),
+  ]);
+  await download.saveAs(published);
+  const offline = await admin.context().browser().newContext({ offline: true });
+  const view = await offline.newPage();
+  const external = [];
+  view.on("request", (request) => {
+    if (!/^(file|data|blob):/.test(request.url())) external.push(request.url());
+  });
+  try {
+    await view.goto(pathToFileURL(published).href);
+    await verify(`${who}: the offline page draws the same frame`, () =>
+      expect(innerIn(view)).toHaveCount(1, { timeout: 60000 }),
+    );
+    const sizes = async (page) =>
+      page.evaluate(() => {
+        const frame = document.querySelector(
+          '[data-lens-pane="technical"] [data-slot="kind-frame"]',
+        );
+        return frame ? `${frame.offsetWidth}x${frame.offsetHeight}` : null;
+      });
+    const [editorSize, pageSize] = [await sizes(admin), await sizes(view)];
+    check(
+      `${who}: the published frame is the editor's size`,
+      editorSize !== null && editorSize === pageSize,
+      `${editorSize} ${pageSize}`,
+    );
+    await view.getByRole("button", { name: "Collapse Login" }).click();
+    await verify(`${who}: a reader collapses the frame`, () =>
+      expect(frameIn(view)).toHaveCount(0, { timeout: 30000 }),
+    );
+    await view.getByRole("button", { name: "Expand Login inline" }).click();
+    await verify(`${who}: and expands it again`, () =>
+      expect(innerIn(view)).toHaveCount(1, { timeout: 30000 }),
+    );
+    check(
+      `${who}: the page makes no external request`,
+      external.length === 0,
+      external.slice(0, 3).join(", "),
+    );
+  } finally {
+    await offline.close();
+  }
+}
+
+/**
  * Step 21b5a (DG-285, RS-24 "Referenced-diagram popup", live review finding 13): a referenced
  * diagram's popup is the same card in the editor and on the published page. A diagram names
  * another one on a node and as a connection's protocol. In Light and Dark, at desktop
@@ -86911,6 +87084,8 @@ function walkSteps(origin) {
     admin(detailLevelWalk),
     // Step 21b5 (DG-115): a published participant keeps its reference and drills in offline.
     admin(publishedDrillInWalk),
+    // Step 21b5b (DG-116): another kind's diagram in a frame, in the editor and published.
+    admin(crossKindFrameWalk),
     // Step 21b5a (DG-285): a referenced diagram's popup, the same in the editor and the published page.
     admin(referencePopupWalk),
     // Step 21c (DG-122 C): story acts put zones the story groups in one rank band.

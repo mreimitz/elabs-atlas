@@ -15,6 +15,7 @@ import {
 } from "./dialect";
 import { locate } from "./dialect/source-map";
 import type { ArchIssue } from "./dialect/issues"; // DG-94 P4d
+import type { FrameInputs } from "./compose/frame-types";
 import { compileArch, type ArchCompileView } from "./compile/compile-arch";
 import { ARCH_DEFINITIONS } from "./compile/arch-definitions";
 import { validateFlowSpec, type FlowSpec } from "./flow-spec";
@@ -187,6 +188,8 @@ interface KindPipelineEntry<K extends ViewKey, V> {
   compile(
     ast: ArchDiagram,
     components?: ComponentTable,
+    /** DG-116: the frame overrides, reported sizes and nesting scope. */
+    inputs?: FrameInputs,
   ): {
     spec: FlowSpec;
     view: V;
@@ -208,6 +211,7 @@ interface KindPipeline {
     ast: ArchDiagram,
     issues: DiagramIssue[],
     components?: ComponentTable,
+    inputs?: FrameInputs,
   ): CheckedText;
 }
 
@@ -222,8 +226,8 @@ export function kindPipeline<K extends ViewKey, V>(
 ): KindPipeline {
   return {
     applies: (ast) => entry.applies(ast),
-    check: (text, ast, issues, components) =>
-      checkKind(text, ast, issues, entry, components),
+    check: (text, ast, issues, components, inputs) =>
+      checkKind(text, ast, issues, entry, components, inputs),
   };
 }
 
@@ -283,13 +287,14 @@ function checkKind<K extends ViewKey, V>(
   issues: DiagramIssue[],
   pipeline: KindPipelineEntry<K, V>,
   components?: ComponentTable,
+  inputs?: FrameInputs,
 ): CheckedText {
   const {
     spec,
     view,
     origin,
     issues: compileIssues = [],
-  } = pipeline.compile(ast, components);
+  } = pipeline.compile(ast, components, inputs);
   if (compileIssues.length) {
     const { sourceMap } = parseArchYaml(text);
     for (const found of compileIssues)
@@ -347,7 +352,7 @@ export function checkText(
   const pipeline = KIND_PIPELINES.find((p) => p.applies(checked.ast!));
   if (pipeline)
     return {
-      ...pipeline.check(text, checked.ast, issues, checked.components),
+      ...pipeline.check(text, checked.ast, issues, checked.components, sources),
       ...table,
     };
   const {

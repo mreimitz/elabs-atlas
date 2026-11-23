@@ -24,6 +24,7 @@ import {
 import { ERD_PORTS } from "../../spec/flow-spec/erd";
 import type { ErdRowGeometry } from "../../spec/flow-spec/erd-layout";
 import { local } from "../marketecture/marketecture-data";
+import { Frame, FrameToggle } from "../frame-slot";
 import { Glyph, Line, type Origin } from "./erd-text";
 import {
   NO_SCHEMA_ACCENT,
@@ -164,7 +165,7 @@ function EntityPorts() {
   );
 }
 
-export function EntityNode({ data, selected }: NodeProps<ErdEntityNode>) {
+export function EntityNode({ id, data, selected }: NodeProps<ErdEntityNode>) {
   const g = data.geometry;
   // DG-95 E5: before its first layout an entity has no geometry (state/erd-graph.ts) and is
   // staged invisible, but React Flow creates its edges from the handles right away; draw them alone.
@@ -275,6 +276,22 @@ export function EntityNode({ data, selected }: NodeProps<ErdEntityNode>) {
             className="text-muted-foreground"
           />
         </>
+      ) : null}
+      {g.toggle ? (
+        // DG-116: the referenced diagram expands in a frame below the last row.
+        <div className="absolute z-20 flex" style={local(g.toggle, origin)}>
+          <FrameToggle
+            id={id}
+            title={data.title}
+            expanded={Boolean(data.frame)}
+            className="size-5 p-0"
+          />
+        </div>
+      ) : null}
+      {g.frame && data.frame ? (
+        <div className="absolute z-20" style={local(g.frame, origin)}>
+          <Frame frame={data.frame} title={data.title} />
+        </div>
       ) : null}
     </div>
   );

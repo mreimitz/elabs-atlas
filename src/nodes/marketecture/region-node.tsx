@@ -18,6 +18,8 @@ import {
   itemMetricsOf,
 } from "../../layout/families/lane-grid-items";
 import { ArchMark } from "../arch-mark";
+import { Frame, FrameToggle } from "../frame-slot";
+import { drillRefOf } from "../../interaction/drill-refs";
 import { MarketectureHandles } from "./marketecture-handles";
 import { local, type MkRegionNode } from "./marketecture-data";
 import { ReorderOverlay } from "./reorder-overlay";
@@ -359,6 +361,25 @@ export function RegionNode({ id, data, selected }: NodeProps<MkRegionNode>) {
         geometry={g}
         leading={data.laneGrid.cellTitle ? 1 : 0}
       />
+      {drillRefOf(data) ? (
+        // DG-116: the expand toggle on the region's top edge.
+        <div
+          className="absolute z-[2] flex rounded-full bg-(--mk-badge)"
+          style={{ left: 8, top: -10 }}
+        >
+          <FrameToggle
+            id={id}
+            title={title ?? id}
+            expanded={Boolean(data.frame)}
+            className="size-5 p-0"
+          />
+        </div>
+      ) : null}
+      {g.frame && data.frame ? (
+        <div className="absolute z-[2]" style={local(g.frame, origin)}>
+          <Frame frame={data.frame} title={title ?? id} />
+        </div>
+      ) : null}
     </div>
   );
 }

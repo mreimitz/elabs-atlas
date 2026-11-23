@@ -359,6 +359,8 @@ export interface StepShape {
   placement: TextPlacement;
   textOffset?: { x: number; y: number };
   icon?: { x: number; y: number };
+  /** DG-116: a subprocess's frame (another kind's diagram), from the shape's top-left. */
+  frame?: { x: number; y: number; width: number; height: number };
 }
 
 /** Shapes that show a step icon inside, left of the text. */
@@ -373,9 +375,55 @@ const ICON_SHAPES = new Set(["task", "subprocess", "document", "data"]);
  * diamond is as short as its text allows.
  */
 export function stepShape(
-  data: Pick<ProcStepData, "stepType" | "title" | "icon">,
+  data: Pick<ProcStepData, "stepType" | "title" | "icon" | "frame">,
   measure: ProcTextMeasure,
   direction: ProcLayoutDirection = "TB",
+): StepShape {
+  const shape = bareStepShape(data, measure, direction);
+  const frame = data.stepType === "subprocess" ? data.frame : undefined;
+  if (!frame) return shape;
+  // DG-116: the title row on top, the frame below it, the subprocess marker at the bottom.
+  const top = K.TASK_PAD_Y;
+  const contentH = Math.max(
+    shape.text?.height ?? 0,
+    shape.icon ? K.ICON_SIZE : 0,
+  );
+  const width = even(
+    Math.max(shape.width, Math.ceil(frame.width) + 2 * K.TASK_PAD_X),
+  );
+  const frameY = top + contentH + K.TASK_PAD_Y;
+  const height = even(
+    frameY + Math.ceil(frame.height) + K.TASK_PAD_Y + K.SUBPROCESS_MARKER_H,
+  );
+  const shift = Math.floor((width - shape.width) / 2);
+  return {
+    ...shape,
+    width,
+    height,
+    ...(shape.textOffset
+      ? { textOffset: { x: shape.textOffset.x + shift, y: top } }
+      : {}),
+    ...(shape.icon
+      ? {
+          icon: {
+            x: shape.icon.x + shift,
+            y: top + Math.floor((contentH - K.ICON_SIZE) / 2),
+          },
+        }
+      : {}),
+    frame: {
+      x: Math.floor((width - frame.width) / 2),
+      y: frameY,
+      width: frame.width,
+      height: frame.height,
+    },
+  };
+}
+
+function bareStepShape(
+  data: Pick<ProcStepData, "stepType" | "title" | "icon">,
+  measure: ProcTextMeasure,
+  direction: ProcLayoutDirection,
 ): StepShape {
   const title = data.title?.trim() ? data.title : undefined;
   const LR = direction === "LR";

@@ -1,3 +1,6 @@
+import { planKindFrames } from "../compose/frames";
+import type { FrameInputs } from "../compose/frame-types";
+import type { ComponentTable } from "../compose/resolver";
 import { protocolData, PROTOCOL_FLOW_FIELDS } from "../dialect/protocol";
 /**
  * DG-95 — `compileErd(ast)`: a `kind: erd` AST → the ERD scene (FlowSpec v1 with `erd/schema`
@@ -91,7 +94,12 @@ function hintsOf(read: ErdHintsSpec | undefined): ErdHints | undefined {
   });
 }
 
-export function compileErd(ast: ArchDiagram): ErdCompileResult {
+export function compileErd(
+  ast: ArchDiagram,
+  components?: ComponentTable,
+  inputs?: FrameInputs, // DG-116
+): ErdCompileResult {
+  const plan = planKindFrames(ast, components, inputs);
   const erd = ast.erd ?? EMPTY;
   const resolved = resolveErd(erd);
   const nodes: FlowSpecNode[] = [];
@@ -126,6 +134,7 @@ export function compileErd(ast: ArchDiagram): ErdCompileResult {
       description: spec.description,
       ref: spec.ref, // DG-115
       catalogEntry: spec.catalogEntry,
+      frame: plan.frames.get(spec.id),
       rows: spec.rows,
       hints: hintsOf(spec.hints),
       order,
@@ -180,7 +189,7 @@ export function compileErd(ast: ArchDiagram): ErdCompileResult {
     nodes,
     edges,
   });
-  return { issues: [], spec, view, origin };
+  return { issues: plan.issues, spec, view, origin };
 }
 
 // ── FlowSpec definitions (the pure half of a future ERD registry) ─────────────────────
@@ -211,6 +220,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
       schema: { kind: "string" },
       description: { kind: "string" },
       ref: { kind: "string" }, // DG-115
+      frame: { kind: "object" }, // DG-116
       catalogEntry: { kind: "string" },
       rows: { kind: "number" },
       hints: { kind: "object" },

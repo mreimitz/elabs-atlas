@@ -209,8 +209,10 @@ export async function createViewerSnapshot(
     const expanded = new Set<string>();
     checked.spec?.nodes.forEach((node, index) => {
       const path = checked.origin[`nodes[${index}]`];
-      if (node.data?.expanded === true && path !== undefined)
-        expanded.add(path);
+      // DG-116: a subprocess naming another kind expands in a frame.
+      const drawn =
+        node.data?.expanded === true || node.data?.frame !== undefined;
+      if (drawn && path !== undefined) expanded.add(path);
     });
     return (path) => expanded.has(path);
   };

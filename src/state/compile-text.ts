@@ -5,6 +5,7 @@
  * and the icon index (JSON). DG-35 moved the React-free half to `spec/check-text.ts` so the
  * dev server runs the same checks.
  */
+import { currentFrameSizes } from "./frame-sizes";
 import type { ArchDiagram, ReferenceSources } from "../spec/dialect";
 import type { DiagramKind } from "../spec/dialect/types";
 import type { ArchCompileView } from "../spec/compile/compile-arch";
@@ -136,7 +137,14 @@ export function compileText(
     files: currentComponentFiles(),
   }, // DG-26
 ): CompiledDiagram {
-  const checked = checkText(text, ICON_NAMES, sources);
+  // DG-116: frames take the sizes reported so far unless the caller hands its own.
+  const checked = checkText(
+    text,
+    ICON_NAMES,
+    sources.frameSizes
+      ? sources
+      : { ...sources, frameSizes: currentFrameSizes() },
+  );
   // DG-92: the sequence scene, drawable before its first layout (`sequence-graph.ts`).
   if (checked.sequence && checked.spec && checked.ast)
     return {

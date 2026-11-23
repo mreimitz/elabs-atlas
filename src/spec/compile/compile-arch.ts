@@ -3,6 +3,8 @@
  * silently skips what the dialect stage already reported (unknown endpoints, unknown or
  * non-zone parents, unknown note targets), so one mistake is reported once. React-free.
  */
+import { framePlan } from "../compose/frames";
+import type { CompiledFrame, FrameInputs } from "../compose/frame-types";
 import { applyDetailLevel, type DetailLevel } from "./detail-level"; // DG-234
 import { resolveStory } from "../../story/resolve-story";
 import { stepsByEdge } from "../../story/edge-steps";
@@ -215,6 +217,8 @@ export type CompiledCompositeData = CompiledNodeData & {
    * is a drill-in card: it never expands inline (RS-08 section 5), and the card shows the kind.
    */
   componentKind?: Exclude<DiagramKind, "architecture">;
+  /** DG-116: the referenced diagram of another kind, drawn read-only in a frame inside. */
+  frame?: CompiledFrame;
 };
 /** Broken references always have a written reason, not only a destructive tone. */
 export const COMPOSITE_LABELS = {
@@ -345,7 +349,7 @@ function flowFocus(
   return anyFocal ? { muted: true } : {};
 }
 
-export interface ArchCompileOptions {
+export interface ArchCompileOptions extends FrameInputs {
   /** Additional instance ids to reveal for this compile only. */
   expand?: ReadonlySet<string>;
   /** Viewer overrides take precedence over authored expansion and `expand`. */
@@ -360,8 +364,16 @@ export function compileArch(
   options: ArchCompileOptions = {},
 ): ArchCompileResult {
   // DG-93 D4b: `expandInstances` keeps a reference to another kind collapsed at every depth.
+  // DG-116: a reference to another kind with `expand: true` is drawn in a frame instead.
+  const plan = components ? framePlan(ast, components, options) : undefined;
   const expanded = components
-    ? expandInstances(ast, components, options.expand, options.collapse)
+    ? expandInstances(
+        ast,
+        components,
+        options.expand,
+        options.collapse,
+        plan?.hooks,
+      )
     : undefined;
   const src = expanded?.ast ?? ast;
   const manual = src.layout === "manual";
@@ -519,11 +531,17 @@ export function compileArch(
     }
     return null;
   };
+  // DG-116: a reference drawn in a frame shows another kind whole: an end inside it is reported
+  // (validate.ts) and its flow is not drawn, so it takes no port either.
+  const intoFrame = (end: string) => {
+    const found = compositeEnd(end);
+    return found !== null && plan?.frames.has(found.id) === true;
+  };
   const portsOf = new Map<string, string[]>();
   for (const flow of src.flows) {
     for (const end of [flow.from, flow.to]) {
       const found = compositeEnd(end);
-      if (!found) continue;
+      if (!found || intoFrame(end)) continue;
       const ports = portsOf.get(found.id) ?? [];
       if (!ports.includes(found.inner))
         portsOf.set(found.id, [...ports, found.inner]);
@@ -564,6 +582,7 @@ export function compileArch(
                   ...(entry.kind === "architecture"
                     ? { count: entry.count }
                     : { componentKind: entry.kind }),
+                  frame: plan?.frames.get(node.id),
                   componentState: entry.lifecycle,
                 }
               : {
@@ -654,6 +673,8 @@ export function compileArch(
     const to = endOf(flow.to);
     if (!from || !to || !endpoints.has(from.id) || !endpoints.has(to.id))
       continue;
+    if (intoFrame(flow.from) || intoFrame(flow.to)) continue; // DG-116
+
     // inner-flow (validate.ts warns): both ends inside one collapsed reference would draw a loop.
     if (
       from.id === to.id &&
@@ -776,7 +797,7 @@ export function compileArch(
     options.detail ?? "faithful",
   );
   return {
-    issues: expanded?.issues ?? [],
+    issues: [...(expanded?.issues ?? []), ...(plan?.issues ?? [])],
     spec: shown.spec,
     view: shown.view,
     origin,

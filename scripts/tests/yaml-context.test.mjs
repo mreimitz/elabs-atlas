@@ -174,3 +174,87 @@ test("flow shorthand attributes use canonical schema", () =>
       .flatMap((s) => s.enum ?? [])
       .includes("data"),
   ));
+
+// DG-116: `expand` is completed (key, then true / false) on every host of a cross-kind frame,
+// and never on a process lane, which only opens the diagram it names.
+const {
+  module: { suggestedValues },
+} = await runnerImport(`${root}/src/editor/yaml-schema.ts`, {
+  root,
+  configFile: false,
+  logLevel: "error",
+});
+const v2 = (kind, body) => `diagram: "2"\nkind: ${kind}\n${body}`;
+const keysAt = (path, text) =>
+  schemasAt(path, text).flatMap((schema) =>
+    Object.keys(schema.properties ?? {}),
+  );
+const FRAME_HOSTS = [
+  [
+    "sequence participant",
+    ["participants", 0],
+    v2("sequence", "participants:\n  - id: a\n    ref: ws/flows/login\n"),
+  ],
+  [
+    "marketecture region",
+    ["regions", 0],
+    v2("marketecture", "regions:\n  - type: panel\n    ref: ws/flows/login\n"),
+  ],
+  [
+    "marketecture tile",
+    ["regions", 0, "children", 0],
+    v2(
+      "marketecture",
+      "regions:\n  - type: row\n    children:\n      - ref: ws/flows/login\n",
+    ),
+  ],
+  [
+    "tree node",
+    ["nodes", 0, "children", 0],
+    v2("tree", "nodes:\n  - title: Root\n    children:\n      - ref: ws/a\n"),
+  ],
+  [
+    "ERD table",
+    ["entities", 0],
+    v2("erd", "entities:\n  - name: orders\n    ref: ws/flows/login\n"),
+  ],
+  [
+    "ERD view",
+    ["views", 0],
+    v2("erd", "views:\n  - name: active\n    ref: ws/flows/login\n"),
+  ],
+  [
+    "process subprocess",
+    ["steps", 0],
+    v2("process", "steps:\n  - type: subprocess\n    ref: ws/flows/login\n"),
+  ],
+];
+for (const [name, path, text] of FRAME_HOSTS)
+  test(`DG-116: expand is offered with true and false on a ${name}`, () => {
+    assert(keysAt(path, text).includes("expand"), name);
+    // Distinct, as the editor lists them (a `children` entry may be a region or a tile).
+    assert.deepEqual(
+      [
+        ...new Set(
+          suggestedValues(schemasAt([...path, "expand"], text)).map(
+            (s) => s.value,
+          ),
+        ),
+      ],
+      [true, false],
+      name,
+    );
+  });
+test("DG-116: expand is not offered on a process lane", () => {
+  const text = v2(
+    "process",
+    "lanes:\n  - id: ops\n    ref: ws/flows/login\nsteps:\n  - { id: a, lane: ops }\n",
+  );
+  const keys = keysAt(["lanes", 0], text);
+  assert(keys.includes("ref"), "the lane schema resolves");
+  assert(!keys.includes("expand"));
+  assert.deepEqual(
+    suggestedValues(schemasAt(["lanes", 0, "expand"], text)),
+    [],
+  );
+});

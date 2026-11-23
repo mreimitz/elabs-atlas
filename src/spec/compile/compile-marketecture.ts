@@ -1,3 +1,6 @@
+import { planKindFrames } from "../compose/frames";
+import type { FrameInputs } from "../compose/frame-types";
+import type { ComponentTable } from "../compose/resolver";
 import { protocolData, PROTOCOL_FLOW_FIELDS } from "../dialect/protocol";
 /**
  * DG-93 — `compileMarketecture(ast)`: a `kind: marketecture` AST → the marketecture scene
@@ -302,7 +305,10 @@ function legendRoom(
 
 export function compileMarketecture(
   ast: ArchDiagram,
+  components?: ComponentTable,
+  inputs?: FrameInputs, // DG-116
 ): MarketectureCompileResult {
+  const plan = planKindFrames(ast, components, inputs);
   const mk = ast.marketecture ?? EMPTY;
   const doc = marketectureDocument(ast);
   const origin: Record<string, string> = {};
@@ -352,7 +358,7 @@ export function compileMarketecture(
       id,
       type: MARKETECTURE_TYPE_KEYS[child.item],
       parent,
-      data: compact({ laneGrid, catalogEntry }),
+      data: compact({ laneGrid, catalogEntry, frame: plan.frames.get(id) }),
     });
     if (child.item === "region")
       for (const inner of child.children) visit(inner, child.id);
@@ -398,7 +404,7 @@ export function compileMarketecture(
     nodes,
     edges,
   });
-  return { issues: [], spec, view, origin };
+  return { issues: plan.issues, spec, view, origin };
 }
 
 // ── FlowSpec definitions (the pure half of a future marketecture registry) ─────────────
@@ -415,6 +421,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
     fields: fields({
       laneGrid: { kind: "object", required: true },
       catalogEntry: { kind: "string" },
+      frame: { kind: "object" }, // DG-116
     }),
     targets: MK_PORTS,
     capabilities: { container: true },
@@ -426,6 +433,7 @@ const DEFINITIONS: FlowSpecDefinition[] = [
     fields: fields({
       laneGrid: { kind: "object", required: true },
       catalogEntry: { kind: "string" },
+      frame: { kind: "object" }, // DG-116
     }),
     targets: MK_PORTS,
   },

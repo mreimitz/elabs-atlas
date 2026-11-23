@@ -197,6 +197,46 @@ export function drillRefHolders(
     ...(ast.tree?.nodes ?? []).filter((node) => node.hidden === undefined),
   ];
 }
+/**
+ * DG-116: every element that may draw a referenced diagram in place (`expand`): the
+ * `drillRefHolders` except process lanes (a lane's `ws/` ref only opens its diagram).
+ */
+export function frameHolders(
+  ast: Pick<ArchDiagram, "nodes"> &
+    Partial<
+      Pick<
+        ArchDiagram,
+        "sequence" | "marketecture" | "process" | "tree" | "erd"
+      >
+    >,
+): readonly { id: string; path: string; ref?: string; expand?: boolean }[] {
+  return drillRefHolders({
+    ...ast,
+    ...(ast.process && { process: { ...ast.process, lanes: [] } }),
+  });
+}
+/**
+ * DG-116: the `ws/` files of the elements that ask to expand (`expand: true`, or an id in the
+ * read-only `expand` override), whatever the referenced kind. These take part in the bounded
+ * reference walk (depth, cycles); a drill-in does not.
+ */
+export function frameRefsOf(
+  ast: Pick<ArchDiagram, "nodes"> &
+    Partial<
+      Pick<
+        ArchDiagram,
+        "sequence" | "marketecture" | "process" | "tree" | "erd"
+      >
+    >,
+  expand?: ReadonlySet<string>,
+): string[] {
+  const files = frameHolders(ast).flatMap((holder) => {
+    if (holder.expand !== true && !expand?.has(holder.id)) return [];
+    const file = holder.ref !== undefined ? refFileOf(holder.ref) : undefined;
+    return file !== undefined ? [file] : [];
+  });
+  return [...new Set(files)];
+}
 /** IDs occurring only in omitted tree subtrees; a drawn duplicate keeps its normal identity. */
 export function hiddenTreeNodeIds(
   nodes: readonly TreeNodeSpec[],

@@ -91,6 +91,8 @@ export const ERD_METRICS = {
   glyphSize: 14,
   /** Gap between a row's glyph, name, PII glyph and type. */
   gap: 8,
+  /** DG-116: the expand toggle at the end of the title line of a table with a `ws/` ref. */
+  toggleSize: 20,
   minWidth: 168,
   maxWidth: 320,
   titleFontSize: 13,
@@ -170,6 +172,10 @@ export type ErdEntityGeometry = {
   rows: ErdRowGeometry[];
   /** "+ n more columns" (keys) or "n columns" (names). Absent: nothing hidden. */
   footer?: { rect: ErdRect; text: ErdText };
+  /** DG-116: the expand toggle of a table with a `ws/` ref, at the end of the title line. */
+  toggle?: ErdRect;
+  /** DG-116: the frame drawing another kind's diagram, below the last row inside the outline. */
+  frame?: ErdRect;
 };
 
 /** Where a relation end meets its entity. */

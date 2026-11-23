@@ -113,6 +113,11 @@ export function withPositions<
  * lay out again. `""` when there is no graph. DG-15: a manual `position` is not structure —
  * `patchGraph` moves the node (a re-layout would re-fit the viewport after every drag).
  */
+function frameBoxOf(data: unknown): [number, number][] {
+  const frame = (data as { frame?: { width: number; height: number } })?.frame;
+  return frame ? [[frame.width, frame.height]] : [];
+}
+
 export function structureKey(compiled: CompiledDiagram): string {
   const { spec, view, graph } = compiled;
   if (!spec || !view || !graph) return "";
@@ -199,6 +204,8 @@ export function structureKey(compiled: CompiledDiagram): string {
       n.parentId ?? null,
       n.data.variant ?? null,
       n.data.direction ?? null,
+      // DG-116: a frame's box sizes its host.
+      ...frameBoxOf(n.data),
     ]),
     graph.edges.map((e) => [
       e.id,

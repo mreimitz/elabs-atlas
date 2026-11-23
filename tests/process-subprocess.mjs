@@ -13,7 +13,8 @@
  *     the host's lane and phase, dashed and named read-only; zero checkProcessGeometry errors;
  *     the DOM sits at the layout's rects; a drag on an imported step writes nothing.
  * (d) bad expansions: two processes expanding each other report `ref-cycle` and draw the plain
- *     step; `expand: true` on an architecture diagram reports `expand-kind` and drills in.
+ *     step; `expand: true` on an architecture diagram draws it in a read-only frame inside the
+ *     step and still drills in (DG-116; it was `expand-kind`).
  * (e) viewer: the published file keeps the expansion (embedded) and drops the drill-in refs;
  *     the viewer's DOM picture equals the canvas minus the canvas-only drill mark.
  * (f) keyboard: Tab reaches the subprocess, Enter opens it, Escape returns focus to it.
@@ -736,7 +737,7 @@ await check(
   },
 );
 await check(
-  "(d) expand: true on an architecture diagram is expand-kind and drills in",
+  "(d) expand: true on an architecture diagram draws a frame and drills in",
   async () => {
     const { context, page, problems } = await newPage("light", 1440);
     try {
@@ -745,12 +746,14 @@ await check(
         ready: `[data-slot="proc-step-drill"]`,
       });
       const g = await liveGeometry(page);
-      assert.deepEqual(g.codes, ["expand-kind"]);
+      // DG-116 (was: ["expand-kind"]): the architecture diagram draws in a frame in the step.
+      assert.deepEqual(g.codes, []);
       assert.ok(
         !g.steps.some((id) => id.startsWith("billing.")),
         "nothing imported",
       );
       const step = parentNode(page, "billing");
+      await step.locator(`[data-slot="kind-frame"]`).waitFor();
       assert.equal(
         await step
           .locator(`[data-slot="proc-step-drill"]`)
@@ -762,7 +765,7 @@ await check(
       await backHome(page);
       await page.screenshot({ path: `${out}d-wrong-kind-light.png` });
       assert.deepEqual(problems(), []);
-      return "expand-kind; falls back to the drill-in";
+      return "frame in the step; still drills in";
     } finally {
       await context.close();
     }

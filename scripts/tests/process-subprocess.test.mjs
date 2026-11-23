@@ -3,8 +3,8 @@
  * `ref: ws/…` and no `expand` is a drill-in (any kind, navigation only: two-way links are no
  * cycle); with `expand: true` naming a process it is drawn inline with prefixed, read-only ids in
  * the host's lane and phase (terminals not drawn, host kept as the entry); another kind with
- * `expand: true` is `expand-kind` and opens instead; an expansion loop is `ref-cycle`; publishing
- * keeps an expansion (embedded) and drops a drill-in.
+ * `expand: true` draws in a read-only frame and still opens (DG-116; it was `expand-kind`); an
+ * expansion loop is `ref-cycle`; publishing keeps an expansion and a drill-in (embedded).
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -268,15 +268,16 @@ test("a host edge whose label names an end leaves only from that end's steps", (
   );
 });
 
-test("another kind with expand: true is expand-kind and opens instead", () => {
+test("another kind with expand: true draws in a frame and still opens", () => {
+  // DG-116 (was: expand-kind, a drill-in only): the step keeps its place and draws the
+  // architecture diagram read-only in a frame; its steps are not imported.
   const r = compile(host(EXPAND.replace("ws/proc/child", "ws/proc/arch")));
-  assert.deepEqual(codes(r), ["expand-kind@11:113"]);
-  assert.equal(r.issues[0].severity, "warning");
+  assert.deepEqual(codes(r), []);
   assert.deepEqual(stepIds(r), ["won", "review", "bill", "lost"]);
-  assert.equal(
-    r.graph.nodes.find((n) => n.id === "review").data.component,
-    "proc/arch.yaml",
-  );
+  const review = r.graph.nodes.find((n) => n.id === "review");
+  assert.equal(review.data.component, "proc/arch.yaml");
+  assert.equal(review.data.frame?.kind, "architecture");
+  assert.equal(review.data.frame?.path, "proc/arch.yaml");
 });
 
 test("an expansion loop is ref-cycle and draws the plain step", () => {
@@ -448,8 +449,8 @@ test("publishing keeps an expansion (embedded) and a drill-in (embedded, without
       .map((n) => [n.id, n.data.component, n.data.componentKind]),
     [["arch", "embedded/component-2.yaml", "architecture"]],
   );
-  // Another kind with expand: true is a drill-in on the canvas: DG-115 (was: dropped, nothing
-  // embedded) kept as a drill-in, embedded, without its expand.
+  // Another kind with expand: true draws in a frame on the canvas: DG-116 (was: a drill-in,
+  // published without its expand) kept embedded with its expand, so the page draws the frame.
   const wrong = await createViewerSnapshot({
     text: host(EXPAND.replace("ws/proc/child", "ws/proc/arch")),
     theme: "light",
@@ -467,9 +468,8 @@ test("publishing keeps an expansion (embedded) and a drill-in (embedded, without
   ]);
   assert.match(
     wrong.documents["published.yaml"],
-    /ref: ws\/embedded\/component-1\.yaml/,
+    /ref: ws\/embedded\/component-1\.yaml\n {4}expand: true\n/,
   );
-  assert.doesNotMatch(wrong.documents["published.yaml"], /expand/);
 });
 
 test("a published expansion without an id keeps the id its ref derived", async () => {

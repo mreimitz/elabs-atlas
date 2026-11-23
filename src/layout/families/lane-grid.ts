@@ -127,8 +127,16 @@ export function laneGridDocumentFromScene(
 ): LaneGridDocument | null {
   const items = new Map<string, { node: Node; item: LaneGridSceneItem }>();
   for (const node of scene.nodes) {
-    const item = sceneItem(node);
-    if (item && !items.has(node.id)) items.set(node.id, { node, item });
+    const found = sceneItem(node);
+    if (!found || items.has(node.id)) continue;
+    // DG-116: an expanded `ws/` ref's frame takes its space in the tile or region.
+    const frame = (node.data as { frame?: { width: number; height: number } })
+      ?.frame;
+    const item =
+      frame && (found.item === "tile" || found.item === "region")
+        ? { ...found, frameSize: { width: frame.width, height: frame.height } }
+        : found;
+    items.set(node.id, { node, item });
   }
   if (!items.size) return null;
   const childrenOf = new Map<string | null, string[]>();

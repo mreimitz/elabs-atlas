@@ -85,7 +85,8 @@ const FLOW_KEYS =
 // DG-92: a `diagram: "2"` file keeps its `kind`; a sequence file keeps its own vocabulary,
 // notes included (owner decision 2026-10-04: a sequence note is part of the picture, so the
 // viewer draws exactly what the canvas draws). Architecture notes stay private, as before.
-const PARTICIPANT_KEYS = "id title type ref icon".split(" ");
+// DG-116: `expand` draws another kind's diagram in a frame on every host that takes a `ws/` ref.
+const PARTICIPANT_KEYS = "id title type ref expand icon".split(" ");
 const MESSAGE_KEYS =
   "id from to label kind protocol protocolRef security step".split(" ");
 const FRAGMENT_KEYS = "type title from to else and fragments".split(" ");
@@ -97,7 +98,7 @@ const SEQUENCE_NOTE_KEYS = ["at", "side", "text", "after"];
 // `outline` are part of the picture; DG-417: so are a region's `titlePlacement` and `titleFill`,
 // and an arrow's `direction`.
 const MK_CHILD_KEYS =
-  "id type role title icon art ref direction gap padding align justify weight slot span columns connector children label caption size emphasis badges members text badge fill outline titlePlacement titleFill".split(
+  "id type role title icon art ref expand direction gap padding align justify weight slot span columns connector children label caption size emphasis badges members text badge fill outline titlePlacement titleFill".split(
     " ",
   );
 const PROTOCOL_KEYS = ["protocol", "protocolRef", "secure"];
@@ -137,6 +138,7 @@ const ERD_ENTITY_KEYS = [
   ...ERD_HINTS_KEYS,
   "columns",
   "ref",
+  "expand",
 ];
 const ERD_HINT_KEYS = ["role", "synthetic-key", "link-table", "data-island"];
 const ERD_COLUMN_KEYS = "name type pk fk nullable pii description".split(" ");
@@ -148,7 +150,7 @@ const ERD_END_KEYS = ["entity", "column"];
 // DG-96 T3: a tree file keeps its own vocabulary (dialect v2 section 11): nested nodes (a title
 // scalar or a mapping) and cross links in any written form. Notes are not drawn on a tree.
 const TREE_NODE_KEYS =
-  "id title description details linkLabel icon ref children protocol protocolRef secure".split(
+  "id title description details linkLabel icon ref expand children protocol protocolRef secure".split(
     " ",
   );
 const TREE_CROSS_KEYS = ["id", "from", "to", "label", ...PROTOCOL_KEYS];

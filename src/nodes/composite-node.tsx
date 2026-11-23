@@ -9,7 +9,7 @@ import {
   type NodeProps,
 } from "../compat/flow";
 import { Badge, IconButton, cn } from "@elabs-ai/components-ui";
-import { ChevronRight, LayoutGrid } from "lucide-react";
+import { ChevronDown, ChevronRight, LayoutGrid } from "lucide-react";
 import { ArchMark } from "./arch-mark";
 import { ArchPorts } from "./service-node";
 import { archNodeVariants, archTileVariants } from "./arch-node-variants";
@@ -20,6 +20,8 @@ import {
 import { IDLE_PORT_CLASS, useConnectedPorts } from "./port-visibility";
 import type { DiagramKind } from "../spec/dialect/types";
 import { KIND_BADGE } from "../interaction/drill-refs";
+import type { CompiledFrame } from "../spec/compose/frame-types";
+import { Frame } from "./frame-slot";
 import {
   ARCH_KIND_DEFAULT_ICON,
   type ArchMarkedKind,
@@ -37,6 +39,8 @@ export interface CompositeNodeData extends ArchNodeData {
   inner?: true;
   /** DG-93 D4b: set on a reference to another kind's document; it drills in, never expands. */
   componentKind?: DiagramKind;
+  /** DG-116: that document, drawn expanded in a frame inside the node. */
+  frame?: CompiledFrame;
 }
 
 /** Real workspace references share the mock's stacked tile, with actual named endpoints. */
@@ -74,8 +78,10 @@ export function CompositeNode({
       emphasis={emphasis}
       className={cn(
         archNodeVariants({ variant: "icon", kind: "service" }),
-        "w-56 gap-2",
+        // DG-116: a frame sizes the node (`w-max`); a card keeps its fixed width.
+        data.frame ? "w-max gap-2" : "w-56 gap-2",
       )}
+      data-framed={data.frame ? "" : undefined}
     >
       <ArchPorts isConnectable={isConnectable} />
       <div className="flex w-full items-center justify-between gap-2">
@@ -86,18 +92,29 @@ export function CompositeNode({
           <Badge variant="outline">Draft</Badge>
         ) : null}
         {data.componentKind ? (
-          // DG-93 D4b: a drill-in card names the referenced kind and has no inline expansion.
+          // DG-93 D4b: the card names the referenced kind; DG-116: it expands in a frame.
           <Badge variant="outline" data-slot="drill-kind">
             {KIND_BADGE[data.componentKind]}
           </Badge>
-        ) : actions ? (
+        ) : null}
+        {actions ? (
           <IconButton
-            label={COMPOSITE_UI.expand(data.title)}
-            icon={<ChevronRight aria-hidden="true" />}
+            label={
+              data.frame
+                ? COMPOSITE_UI.collapse(data.title)
+                : COMPOSITE_UI.expand(data.title)
+            }
+            icon={
+              data.frame ? (
+                <ChevronDown aria-hidden="true" />
+              ) : (
+                <ChevronRight aria-hidden="true" />
+              )
+            }
             size="icon-sm"
             variant="ghost"
             className="nodrag nopan shrink-0"
-            aria-expanded={false}
+            aria-expanded={Boolean(data.frame)}
             disabled={Boolean(reason)}
             onClick={(event) => {
               event.stopPropagation();
@@ -106,41 +123,52 @@ export function CompositeNode({
           />
         ) : null}
       </div>
-      <span
-        className={cn(
-          archTileVariants({ kind }),
-          "mt-3 hairline-stack [--hairline-stack-inset:7px] [--hairline-stack-rise:6px]",
-        )}
-      >
-        <ArchMark
-          icon={data.icon ?? fallback}
-          art={data.art}
-          elementId={id}
-          size={32}
-        />
-      </span>
-      <div className="w-full break-words text-body font-medium">
-        {data.title}
-      </div>
-      {data.subtitle ? (
-        <div className="w-full break-words text-meta text-muted-foreground">
-          {data.subtitle}
-        </div>
-      ) : null}
-      {data.count !== undefined ? (
-        <div className="flex items-center gap-1 text-meta text-muted-foreground">
-          <LayoutGrid size={12} aria-hidden="true" />
-          {COMPOSITE_UI.count(data.count)}
-        </div>
-      ) : null}
-      {actions?.viewerOnly && !reason ? (
-        <Badge variant="outline">{COMPOSITE_UI.viewer}</Badge>
-      ) : null}
-      {reason && actions ? (
-        <div className="w-full break-words text-meta text-muted-foreground">
-          {reason}
-        </div>
-      ) : null}
+      {data.frame ? (
+        <>
+          <div className="w-full break-words text-body font-medium">
+            {data.title}
+          </div>
+          <Frame frame={data.frame} title={data.title} />
+        </>
+      ) : (
+        <>
+          <span
+            className={cn(
+              archTileVariants({ kind }),
+              "mt-3 hairline-stack [--hairline-stack-inset:7px] [--hairline-stack-rise:6px]",
+            )}
+          >
+            <ArchMark
+              icon={data.icon ?? fallback}
+              art={data.art}
+              elementId={id}
+              size={32}
+            />
+          </span>
+          <div className="w-full break-words text-body font-medium">
+            {data.title}
+          </div>
+          {data.subtitle ? (
+            <div className="w-full break-words text-meta text-muted-foreground">
+              {data.subtitle}
+            </div>
+          ) : null}
+          {data.count !== undefined ? (
+            <div className="flex items-center gap-1 text-meta text-muted-foreground">
+              <LayoutGrid size={12} aria-hidden="true" />
+              {COMPOSITE_UI.count(data.count)}
+            </div>
+          ) : null}
+          {actions?.viewerOnly && !reason ? (
+            <Badge variant="outline">{COMPOSITE_UI.viewer}</Badge>
+          ) : null}
+          {reason && actions ? (
+            <div className="w-full break-words text-meta text-muted-foreground">
+              {reason}
+            </div>
+          ) : null}
+        </>
+      )}
       {data.ports?.length ? (
         <div className="w-full border-t border-border pt-1">
           {data.ports.map((port) => (

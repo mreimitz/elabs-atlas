@@ -284,6 +284,8 @@ export interface SeqParticipantSpec {
   ref?: string;
   /** Only with `ref`: which of `title`, `icon`, `type` the participant does not write. */
   unwritten?: readonly ("title" | "icon" | "type")[];
+  /** DG-116: as written; with a `ws/` ref, true draws that diagram read-only in a frame inside. */
+  expand?: boolean;
   /** The catalog entry name once a catalog reference resolved. */
   catalogEntry?: string;
   /** True when `participants` is omitted and this one came from `messages`. */
@@ -473,6 +475,8 @@ export interface MkRegionSpec extends MkItemBase {
   ref?: string;
   /** Only with `ref`: which of `title`, `icon` the region does not write. */
   unwritten?: readonly ("title" | "icon")[];
+  /** DG-116: as written; with a `ws/` ref, true draws that diagram read-only in a frame inside. */
+  expand?: boolean;
   catalogEntry?: string;
   direction?: RegionDirection;
   gap?: number;
@@ -519,6 +523,8 @@ export interface MkTileSpec extends MkItemBase {
   ref?: string;
   /** Only with `ref`: which of `label`, `caption`, `icon` the tile does not write. */
   unwritten?: readonly ("label" | "caption" | "icon")[];
+  /** DG-116: as written; with a `ws/` ref, true draws that diagram read-only in a frame inside. */
+  expand?: boolean;
   catalogEntry?: string;
   badges?: readonly string[];
   members?: readonly MkMemberSpec[];
@@ -683,7 +689,10 @@ export interface ProcStepSpec extends ProtocolFields {
   /** Only with `ref`: which of `title`, `icon` the step does not write. */
   unwritten?: readonly ("title" | "icon")[];
   catalogEntry?: string;
-  /** A subprocess with a `ws/` ref and `expand: true`: draw the referenced process inline (P4d). */
+  /**
+   * A subprocess with a `ws/` ref and `expand: true`: draw the referenced process inline (P4d),
+   * or DG-116 a diagram of another kind in a frame inside the step.
+   */
   expand?: true;
   /** A gateway's kind: as written, else `exclusive`. Only on a gateway. */
   gateway?: GatewayKind;
@@ -798,12 +807,14 @@ export interface TreeNodeSpec extends ProtocolFields {
   linkLabel?: string;
   icon?: string;
   /**
-   * `catalog/…` (identity: title and icon) or `ws/…` (a drill-in to another diagram; recorded,
-   * never resolved or expanded), as written.
+   * `catalog/…` (identity: title and icon) or `ws/…` (a drill-in to another diagram, or with
+   * `expand: true` a frame drawing it), as written.
    */
   ref?: string;
   /** Only with `ref`: which of `title`, `icon` the node does not write. */
   unwritten?: readonly ("title" | "icon")[];
+  /** DG-116: as written; with a `ws/` ref, true draws that diagram read-only in a frame inside. */
+  expand?: boolean;
   catalogEntry?: string;
 }
 
@@ -948,6 +959,8 @@ export interface ErdEntitySpec {
   ref?: string;
   /** Only with `ref`: `title` when the entity does not write it. */
   unwritten?: readonly "title"[];
+  /** DG-116: as written; with a `ws/` ref, true draws that diagram read-only in a frame inside. */
+  expand?: boolean;
   catalogEntry?: string;
   /** A schema id, or a schema's name, as written (validate-erd.ts resolves it). */
   schema?: string;

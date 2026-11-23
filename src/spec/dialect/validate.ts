@@ -5,6 +5,7 @@ import type { ComponentTable } from "../compose/resolver";
 import { MAX_COMPONENT_DEPTH } from "../compose/resolver";
 import {
   endHead,
+  frameHolders,
   marketectureItems,
   protocolHolders,
   refFileOf,
@@ -21,8 +22,6 @@ import type { ArchDiagram, NodeStage } from "./types";
 import { validateSequence } from "./validate-sequence";
 import { validateMarketecture } from "./validate-marketecture";
 import { validateProcess } from "./validate-process";
-import type { DiagramKind } from "./types";
-
 import { validateTree } from "./validate-tree";
 import { validateErd } from "./validate-erd";
 import { validateIllustration } from "./validate-illustration"; // DG-174
@@ -35,6 +34,7 @@ export function validateArch(
 ): ArchIssue[] {
   return [
     ...validateKind(ast, iconNames, components),
+    ...frameIssues(ast, components), // DG-116
     // DG-114: a connection's `ws/` protocolRef is checked at its own key, navigation only.
     ...diagramRefIssues(
       protocolHolders(ast).map((h) => ({ path: h.path, ref: h.protocolRef })),
@@ -284,6 +284,19 @@ function validateKind(
           const file = ref && refFileOf(ref);
           const entry = file ? components?.get(file) : undefined;
           if (!entry || entry.status !== "ok") break;
+          // DG-116: another kind's diagram is drawn whole (in a frame or as a drill-in card);
+          // nothing inside it is a connection end.
+          if (entry.kind !== undefined && entry.kind !== "architecture") {
+            const holder = index === 0 ? head : parts[index - 1];
+            out.push(
+              issue(
+                "unknown-endpoint",
+                joinPath(f.path, end),
+                `"${holder}" shows a ${entry.kind} diagram, which a connection cannot point inside; connect to "${holder}" instead.`,
+              ),
+            );
+            break;
+          }
           const target = [...entry.ast.nodes, ...entry.ast.zones].find(
             (n) => n.id === inner,
           );
@@ -500,21 +513,11 @@ function validateKind(
   return out;
 }
 
-/** A kind with its article, in a sentence. */
-const A_KIND: Record<DiagramKind, string> = {
-  architecture: "an architecture",
-  marketecture: "a marketecture",
-  sequence: "a sequence",
-  process: "a process",
-  erd: "an ERD",
-  tree: "a tree",
-  illustration: "an illustration", // DG-174
-};
 /**
  * DG-94 P4d: a subprocess's `ws/` ref reports `ref-missing`, `ref-invalid`, `ref-cycle` and
  * `ref-depth` as a node's does (a drill-in takes no part in cycles or depth, so only an
- * expansion can be `ref-cycle` or `ref-depth`); `expand: true` naming another kind is
- * `expand-kind` (the step opens it instead). An expansion past the depth or element budget is
+ * expansion can be `ref-cycle` or `ref-depth`); DG-116: `expand: true` naming another kind draws
+ * it in a frame (it was `expand-kind`). An expansion past the depth or element budget is
  * `expand-limit`, which the compile reports from its one expansion (`compileProcess`).
  */
 /**
@@ -935,21 +938,55 @@ function subprocessRefIssues(
     (step) => subprocessFileOf(step) !== undefined,
   );
   if (!steps.length || !components) return [];
-  const out = diagramRefIssues(steps, components);
-  for (const step of steps) {
-    if (step.expand !== true) continue;
-    const entry = components.get(subprocessFileOf(step)!);
-    if (entry?.status !== "ok" || entry.kind === "process") continue;
-    out.push(
-      issue(
-        "expand-kind",
-        joinPath(step.path, "expand"),
-        `"expand: true" draws only another process inline; ${step.ref} is ${A_KIND[entry.kind]} diagram, so this step opens it instead.`,
-      ),
-    );
+  // DG-116: `expand: true` naming another kind draws it in a frame (it was `expand-kind`).
+  return diagramRefIssues(steps, components);
+}
+
+/**
+ * DG-116 — `expand` on an element of another kind than architecture (a participant, a region or
+ * tile, a tree node, an ERD table or view): `expand-not-diagram` when its ref names no diagram,
+ * as on a node, and `expand-ignored` under `layout: manual`, where every reference stays
+ * collapsed. A node's are checked with the architecture vocabulary; a process step's `expand`
+ * without a `ws/` ref is `bad-step` (normalize-process.ts). Under `layout: manual` a subprocess
+ * naming another kind stays a drill-in too (`expand-ignored`); one naming a process expands as
+ * before (DG-94 P4d).
+ */
+function frameIssues(
+  ast: ArchDiagram,
+  components: ComponentTable | undefined,
+): ArchIssue[] {
+  const out: ArchIssue[] = [];
+  const hosts = frameHolders({ ...ast, nodes: [], process: undefined });
+  for (const host of hosts) {
+    if (host.expand === undefined) continue;
+    const file = host.ref !== undefined ? refFileOf(host.ref) : undefined;
+    if (file === undefined) {
+      // A `ws/` ref with a bad grammar is `bad-ref` already; do not add a second issue.
+      if (host.ref?.startsWith("ws/")) continue;
+      out.push(
+        issue(
+          "expand-not-diagram",
+          joinPath(host.path, "expand"),
+          '"expand" applies only to an element whose ref names a diagram (ws/…); here it does nothing.',
+        ),
+      );
+    } else if (host.expand && ast.layout === "manual") out.push(ignored(host));
   }
+  if (ast.layout === "manual")
+    for (const step of ast.process?.steps ?? []) {
+      const file = step.expand === true ? subprocessFileOf(step) : undefined;
+      const entry = file !== undefined ? components?.get(file) : undefined;
+      if (entry?.status === "ok" && entry.kind !== "process")
+        out.push(ignored(step));
+    }
   return out;
 }
+const ignored = (host: { path: string }) =>
+  issue(
+    "expand-ignored",
+    joinPath(host.path, "expand"),
+    'This diagram is drawn collapsed because the diagram around it is arranged by hand ("layout: manual").',
+  );
 
 /**
  * `ref-missing`, `ref-invalid`, `ref-cycle` and `ref-depth` on the `ref` of every element whose

@@ -47,9 +47,11 @@ Equivalent MCP tools: `component_status`, `component_create`, `component_matches
 ## Drill-in references from other kinds (DG-93 D4b)
 
 A marketecture tile or region and a sequence participant may reference a component with
-`ref: ws/components/…`. They do not expand it inline; they open it in the read-only nested canvas
+`ref: ws/components/…`. Without `expand: true` they open it in the read-only nested canvas
 (Enter or double-click, the `&into=` route). An architecture node that references a component of
-another kind draws a drill-in card that never expands. `component_replacements` lists such tiles,
-regions and participants beside nodes. A drill-in only navigates, so it may point back at the
-diagram it is opened from without being a reference cycle; inline expansion keeps the cycle and
-depth rules. See `docs/dialect-v2.md` section 8.10.
+another kind draws a drill-in card. With `expand: true`, any of these hosts (and a tree node or
+ERD table) draws the referenced diagram read-only in a frame inside the host (DG-116); the
+component's own elements are never copied into the host diagram. `component_replacements` lists
+such tiles, regions and participants beside nodes. A drill-in only navigates, so it may point back
+at the diagram it is opened from without being a reference cycle; inline expansion and frames keep
+the cycle and depth rules. See `docs/dialect-v2.md` sections 8.10 and 9.11.

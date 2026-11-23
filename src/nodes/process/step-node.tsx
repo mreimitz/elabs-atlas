@@ -3,6 +3,7 @@ import { FlowPort, Position, type NodeProps } from "../../compat/flow";
 import type { StepType } from "../../spec/dialect/types";
 import { PROC_PORTS } from "../../spec/flow-spec/process";
 import { ArchMark } from "../arch-mark";
+import { Frame, FrameToggle } from "../frame-slot";
 import { local } from "../marketecture/marketecture-data";
 import { ProcText } from "./proc-text";
 import { PROC_EXPANSION_UI, type ProcStepNode } from "./process-data";
@@ -156,7 +157,7 @@ export const CONTOUR_BAND = 1.5;
  * `procStepAriaLabel`); the drawing and text repeat it, so they are `aria-hidden`. Handles
  * are invisible and not connectable. No motion of its own, so reduced motion has nothing to stop.
  */
-export function StepNode({ data, selected }: NodeProps<ProcStepNode>) {
+export function StepNode({ id, data, selected }: NodeProps<ProcStepNode>) {
   const g = data.geometry;
   // DG-94 P4a: before its first layout a step has no geometry (process-graph.ts) and is staged
   // invisible, but React Flow creates its edges from the handles right away; draw them alone.
@@ -322,6 +323,29 @@ export function StepNode({ data, selected }: NodeProps<ProcStepNode>) {
           />
         ) : null}
       </div>
+      {drill && drill.componentKind !== "process" && type === "subprocess" ? (
+        // DG-116: another kind's diagram expands in a frame below the title; the toggle sits on
+        // the top edge, left of the kind badge.
+        <div
+          className="absolute z-[2] flex rounded-full bg-surface-elevated"
+          style={{
+            left: `calc(50% - ${DRILL_BADGE_CLEAR + 20}px)`,
+            top: -10 - DRILL_STACK,
+          }}
+        >
+          <FrameToggle
+            id={id}
+            title={data.title ?? id}
+            expanded={Boolean(data.frame)}
+            className="size-5 p-0"
+          />
+        </div>
+      ) : null}
+      {g.frame && data.frame ? (
+        <div className="absolute z-[2]" style={local(g.frame, origin)}>
+          <Frame frame={data.frame} title={data.title ?? id} />
+        </div>
+      ) : null}
     </div>
   );
 }

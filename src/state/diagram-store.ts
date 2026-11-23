@@ -298,6 +298,25 @@ export const editActions = {
         : setEntryKeys(text, entry.path, patch);
     });
   },
+  /**
+   * DG-116: Edit's expand / collapse of a reference. An architecture node or zone writes
+   * `expand:` as the inspector does; any other kind's host (a participant, a tree card, a table,
+   * a tile or region, a step) writes `expand: true` on its own entry, or removes the key.
+   */
+  setExpand(id: string, expand: boolean): boolean {
+    const entry = entryOf(diagramStore.get().compiled, id);
+    if (entry) return editActions.editEntry(id, { expand });
+    return editActions.applyEdit((text, compiled) => {
+      const index = compiled.spec?.nodes.findIndex((node) => node.id === id);
+      const path =
+        index === undefined || index === -1
+          ? undefined
+          : compiled.origin[`nodes[${index}]`];
+      return path === undefined
+        ? null
+        : setEntryKeys(text, path, { expand: expand || undefined });
+    });
+  },
   /** Canvas delete: remove the entries (and what hangs off them) from the text. */
   deleteElements(
     nodeIds: readonly string[],

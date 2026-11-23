@@ -8,6 +8,7 @@ import type {
 import { refFileOf } from "../dialect/ids";
 import { issue, type ArchIssue } from "../dialect/issues";
 import { MAX_COMPONENT_DEPTH, type ComponentTable } from "./resolver";
+import type { FrameHooks } from "./frame-types";
 
 /** Includes imported zones, nodes and flows; authored root entries do not consume this budget. */
 export const MAX_INLINE_ELEMENTS = 1000;
@@ -31,6 +32,11 @@ export function expandInstances(
   table: ComponentTable,
   expand?: ReadonlySet<string>,
   collapse?: ReadonlySet<string>,
+  /**
+   * DG-116: a node naming another kind is handed to `hooks.frame` (drawn in a frame), and the
+   * element budget and reference chain are the compile's, shared with every frame.
+   */
+  hooks?: FrameHooks,
 ): ExpandedAst {
   const inner = new Map<string, InnerSource>();
   const instances = new Map<string, { component: string; count: number }>();
@@ -40,7 +46,8 @@ export function expandInstances(
   const flows: ArchFlowSpec[] = [...ast.flows];
   const styles = { ...ast.styles };
   const flowSources = new Map<ArchFlowSpec, InnerSource>();
-  let remaining = MAX_INLINE_ELEMENTS;
+  const budget = hooks?.budget ?? { remaining: MAX_INLINE_ELEMENTS };
+  const root = hooks?.chain.length ?? 0;
 
   function visit(node: ArchNodeSpec, chain: readonly string[], anchor: string) {
     const file = node.ref && refFileOf(node.ref);
@@ -63,10 +70,27 @@ export function expandInstances(
       ast.layout === "manual" ||
       collapse?.has(node.id) ||
       !(node.expand === true || expand?.has(node.id)) ||
-      entry?.status !== "ok" ||
+      entry?.status !== "ok"
+    ) {
+      nodes.push(node);
+      return;
+    }
+    if (
+      hooks &&
+      entry.kind !== undefined &&
+      entry.kind !== "architecture" &&
+      hooks.wants(node.id, node.expand === true, chain.length === root)
+    ) {
+      // DG-116: another kind is drawn in a frame inside the node.
+      nodes.push(node);
+      hooks.frame(node.id, entry, chain, anchor, node.expand === true);
+      return;
+    }
+    if (
       // DG-93 D4b: only a same-kind reference expands inline, at every depth; another kind's
-      // document stays a drill-in card (RS-08 section 5). An entry built without a kind (an
-      // unchecked table) is an architecture, as every entry was before kinds.
+      // document is drawn in a frame (DG-116, above), or stays a drill-in card for a caller
+      // without frames. An entry built without a kind (an unchecked table) is an architecture,
+      // as every entry was before kinds.
       (entry.kind ?? "architecture") !== "architecture"
     ) {
       nodes.push(node);
@@ -79,7 +103,7 @@ export function expandInstances(
     if (
       chain.length >= MAX_COMPONENT_DEPTH ||
       chain.includes(entry.path) ||
-      cost > remaining
+      cost > budget.remaining
     ) {
       nodes.push(node);
       issues.push(
@@ -91,7 +115,7 @@ export function expandInstances(
       );
       return;
     }
-    remaining -= cost;
+    budget.remaining -= cost;
     instances.set(node.id, { component: entry.path, count: entry.count });
     zones.push({
       path: node.path,
@@ -162,7 +186,7 @@ export function expandInstances(
       visit(copy, [...chain, entry.path], anchor);
     }
   }
-  for (const node of ast.nodes) visit(node, [], node.path);
+  for (const node of ast.nodes) visit(node, hooks?.chain ?? [], node.path);
   const counts = new Map<string, number>();
   for (const flow of flows) {
     const key = `${flow.from}->${flow.to}`;

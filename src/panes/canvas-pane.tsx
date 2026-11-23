@@ -1,4 +1,5 @@
 import { CanvasPreviewContext } from "../interaction/canvas-preview-context";
+import { framesOutdated, useFrameSizesVersion } from "../state/frame-sizes";
 import { useRegisterTreeToolbar } from "../interaction/tree-toolbar-store";
 import {
   DiagramCanvasProvider,
@@ -15,6 +16,7 @@ import {
   COMPOSITE_UI,
   isComposite,
   isExpandable,
+  isFramable,
 } from "../interaction/composite-actions";
 import {
   compositeOverrides,
@@ -533,6 +535,7 @@ const TechnicalCanvasPane = memo(function TechnicalCanvasPane({
   const path = useDiagram((s) => s.path);
   const viewing = useDocMode() === "view";
   const expansions = useCompositeOverrides(path);
+  const frameSizes = useFrameSizesVersion(); // DG-116
   useStorySession(
     path,
     `${loadCount}:${compiledText}:${JSON.stringify(authored.spec)}`,
@@ -555,7 +558,13 @@ const TechnicalCanvasPane = memo(function TechnicalCanvasPane({
     const effective = [...expansions].filter(
       ([id]) => viewing || id.includes("."),
     );
-    if (!effective.length && detail === "faithful") return authored;
+    // DG-116: a frame laid out since the compile resizes its host: compile again with its size.
+    if (
+      !effective.length &&
+      detail === "faithful" &&
+      !framesOutdated(authored.spec?.nodes)
+    )
+      return authored;
     return compileText(compiledText, {
       catalog: currentDocumentCatalog(),
       files: currentComponentFiles(),
@@ -565,7 +574,9 @@ const TechnicalCanvasPane = memo(function TechnicalCanvasPane({
       ),
       ...(detail === "faithful" ? {} : { detail }),
     });
-  }, [authored, compiledText, expansions, viewing, stale, detail]);
+    // `frameSizes` is the version of the sizes `framesOutdated` and the compile read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authored, compiledText, expansions, viewing, stale, detail, frameSizes]);
   useEffect(() => {
     if (!stale) lastAtLevel.current = { detail, drawn };
   }, [stale, detail, drawn]);
@@ -1249,18 +1260,25 @@ function DiagramCanvas({
       toggle: (id: string) => {
         if (lensLocked || spec.layout.engine === "none") return;
         const node = getNode(id);
+        if (!node) return;
+        // DG-116: another kind's document expands in a frame inside its host.
+        const framable = isFramable(node);
         if (
-          !node ||
-          !isExpandable(node) || // DG-93 D4b: a drill-in only opens
+          !(isExpandable(node) || framable) ||
           node.data.broken ||
           node.data.pending
         )
           return;
-        const expanded = node.type !== "arch/zone";
-        captureComposite(id);
+        const expanded = framable
+          ? node.data.frame === undefined
+          : node.type !== "arch/zone";
+        // An architecture box keeps its neighbours in place while it grows or shrinks; every
+        // other kind's host (a participant, a card, a tile, a step) moves its neighbours with it,
+        // so its scene is laid out again as for an edit.
+        if (node.type?.startsWith("arch/")) captureComposite(id);
         if (viewing || presenting || node.data.inner)
           compositeOverrides.set(path, id, expanded);
-        else if (!editActions.editEntry(id, { expand: expanded })) {
+        else if (!editActions.setExpand(id, expanded)) {
           compositeFocus.current = null;
           componentChange.current = null;
           revealComponent();

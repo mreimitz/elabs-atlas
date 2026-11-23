@@ -149,7 +149,8 @@ const CANVAS_WAIT_MS = 10_000;
 /**
  * Resolves once the live canvas is mounted and its first layout has landed (until then the
  * pane is `inert`, `panes/canvas-pane.tsx`), or after `CANVAS_WAIT_MS`; `pictureOfCanvas`
- * then reports a canvas that never came. At once when the canvas is already drawn. A phone's
+ * then reports a canvas that never came. A frame still at its placeholder size (DG-116) holds
+ * the picture until its diagram is laid out, within the same bound. At once when the canvas is already drawn. A phone's
  * Editor tab does not mount the canvas (app.tsx `PhoneWorkspace`): an export from there opens
  * the Canvas tab and waits here.
  */
@@ -167,7 +168,9 @@ export function canvasDrawn(): Promise<void> {
     return (
       flow !== null &&
       flow.closest("[inert]") === null &&
-      flow.closest('[data-entering="true"]') === null
+      flow.closest('[data-entering="true"]') === null &&
+      // DG-116: a frame drawing another kind's diagram has reported its laid-out size.
+      flow.querySelector("[data-frame-pending]") === null
     );
   };
   if (ready()) return Promise.resolve();

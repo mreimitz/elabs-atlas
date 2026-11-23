@@ -31,6 +31,7 @@ import {
   written,
   type KindContext,
   type Rec,
+  readExpand,
 } from "./kind-shared";
 import { nearestName } from "./nearest-name";
 import { indexPath, joinPath } from "./source-map";
@@ -289,6 +290,7 @@ export function normalizeTree(raw: Rec, ctx: TreeContext): TreeSpec {
         details: details.map(({ label, value }) => ({ label, value })),
       }),
       ...(icon !== undefined && { icon }),
+      ...readExpand(entry, found), // DG-116
       ...(ref !== undefined && {
         ref,
         unwritten: (["title", "icon"] as const).filter(

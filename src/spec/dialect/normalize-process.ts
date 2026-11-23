@@ -128,8 +128,18 @@ export function normalizeProcess(raw: Rec, ctx: ProcessContext): ProcessSpec {
   list("lanes").forEach((entry, i) => {
     const path = indexPath("lanes", i);
     if (!isRecord(entry)) return; // already reported by the root definition
-    const found = check(LANE_DEF, entry, path);
-    const ref = readRef(ctx, entry, found, path);
+    // DG-116: a lane only opens its `ws/` diagram; `expand` there is reported, not drawn.
+    const { expand: laneExpand, ...laneEntry } = entry;
+    const found = check(LANE_DEF, laneEntry, path);
+    if (laneExpand !== undefined)
+      issues.push(
+        issue(
+          "expand-lane",
+          joinPath(path, "expand"),
+          'A lane only opens the diagram it names; "expand" does nothing here. To draw a diagram in place, give a subprocess step the ref and write "expand: true" there.',
+        ),
+      );
+    const ref = readRef(ctx, laneEntry, found, path);
     const title = pick<string>(entry, "title", found);
     const icon = pick<string>(entry, "icon", found);
     lanes.push({

@@ -19,6 +19,7 @@ import { ThemePreferenceSync } from "./shell/theme-preference";
 import { registerIconPacks } from "./icons/register-packs";
 import { AtlasAwareLink } from "./links";
 import { provideLinkLayer } from "./interaction/surface-link";
+import { provideFrameView } from "./nodes/frame-slot";
 import { parseRoute } from "./routes/use-hash";
 // DG-16: the text history, the unload guard and share links.
 import { guardUnload } from "./io/files";
@@ -34,6 +35,8 @@ registerIconPacks();
 installSchemeMarker();
 // DG-283: the Atlas surfaces draw the shared link layer (the published view hands in nothing).
 provideLinkLayer(AtlasAwareLink);
+// DG-116: frames drawing another kind's diagram (the hosts may not import their renderer).
+provideFrameView(() => import("./nodes/frame-view"));
 
 function render() {
   createRoot(document.getElementById("root")!).render(

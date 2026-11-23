@@ -2690,7 +2690,8 @@ test("card sizes: a box in `sizes` wins over a box already on the scene node", (
   }
 });
 
-test("estimateCard reserves the in-card drill mark (20 px ring + 8 px gap, 20 px row) when a drill-in resolved", () => {
+// DG-116: the expand toggle sits beside the drill mark, so a drill-in reserves two marks (was one, 28 px).
+test("estimateCard reserves the in-card drill mark and expand toggle (2 × (20 px + 8 px gap), 20 px row) when a drill-in resolved", () => {
   const drill = {
     component: "components/x.yaml",
     componentKind: "tree",
@@ -2698,6 +2699,7 @@ test("estimateCard reserves the in-card drill mark (20 px ring + 8 px gap, 20 px
   };
   const mark = K.ICON_SIZE + K.ICON_GAP;
   assert.equal(mark, 28);
+  const reserve = 2 * mark;
   const title = "Customer onboarding journey";
   // A short title: width stays at the minimum card, the row grows to 20 px (46, not 44).
   const plain = m.estimateCard({ title: "Root" });
@@ -2705,13 +2707,17 @@ test("estimateCard reserves the in-card drill mark (20 px ring + 8 px gap, 20 px
   assert.equal(plain.height, K.CARD_MIN_H);
   assert.equal(withDrill.height, 2 * K.CARD_PAD_Y + K.ICON_SIZE);
   assert.equal(withDrill.width, plain.width);
-  // A title that sets the width: the mark's 28 px are added.
-  const wide = m.estimateCard({ title });
-  assert.ok(wide.width > K.CARD_MIN_W && wide.width + mark < K.CARD_MAX_W);
-  assert.equal(m.estimateCard({ title, ...drill }).width, wide.width + mark);
+  // A title that sets the width: the two marks' 56 px are added.
+  const medium = "Customer onboarding";
+  const wide = m.estimateCard({ title: medium });
+  assert.ok(wide.width > K.CARD_MIN_W && wide.width + reserve < K.CARD_MAX_W);
+  assert.equal(
+    m.estimateCard({ title: medium, ...drill }).width,
+    wide.width + reserve,
+  );
   // Incomplete drill data (no resolved document) is not a drill-in, as in the renderer.
   assert.deepEqual(
-    m.estimateCard({ title, component: "components/x.yaml" }),
+    m.estimateCard({ title: medium, component: "components/x.yaml" }),
     wide,
   );
   // An icon and a drill mark share the row: both gaps are reserved, the row stays 20 px.
@@ -2722,7 +2728,7 @@ test("estimateCard reserves the in-card drill mark (20 px ring + 8 px gap, 20 px
     icon: "lucide/layers",
     ...drill,
   });
-  assert.equal(both.width, icon.width + mark);
+  assert.equal(both.width, icon.width + reserve);
   assert.ok(both.width < K.CARD_MAX_W);
   assert.equal(both.height, icon.height);
   // Where the two marks leave less room than the title needs, it wraps inside 240 px.

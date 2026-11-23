@@ -95,6 +95,8 @@ export const TREE_METRICS = {
   /** The icon box beside the title, and its gap to the text. */
   ICON_SIZE: 20,
   ICON_GAP: 8,
+  /** DG-116: a frame's gap below the card's text. */
+  FRAME_GAP: 8,
   // Tidy.
   /** Clear space across the depth axis between two siblings. */
   SIBLING_GAP: 24,
@@ -222,7 +224,8 @@ export function estimateCard(
   const icon = data.icon ? K.ICON_SIZE + K.ICON_GAP : 0;
   // The in-card drill mark (a 20 px ring after the title, 8 px gap): present when the node's
   // data shows a resolved drill-in, the same test the renderer uses (`drillRefOf`).
-  const drill = drillRefOf(data) ? K.ICON_SIZE + K.ICON_GAP : 0;
+  // DG-116: and the expand toggle beside it, the same size.
+  const drill = drillRefOf(data) ? 2 * (K.ICON_SIZE + K.ICON_GAP) : 0;
   const textMax = K.CARD_MAX_W - 2 * K.CARD_PAD_X - icon - drill;
   const wrapped = greedyWrap(data.title || " ", textMax, (line) =>
     measure("title", line),

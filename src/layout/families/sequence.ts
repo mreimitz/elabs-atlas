@@ -63,6 +63,11 @@ export const SEQ_METRICS = {
   HEADER_MAX_W: 240,
   /** Header chrome around the title: glyph and padding. */
   HEADER_CHROME: 60,
+  /** DG-116: a frame's room inside a header: side padding and border (`px-3`), and below it. */
+  FRAME_SIDE: 26,
+  FRAME_BELOW: 10,
+  /** DG-116: the expand toggle in the title row of a header with a `ws/` ref (`icon-sm`, gap). */
+  FRAME_TOGGLE: 36,
   /** Clear space between two neighbouring headers. */
   HEADER_GAP: 24,
   /** Space between the headers and the first row band. */
@@ -328,12 +333,32 @@ export function layoutSequence(
 
   // ── headers ──
   const headerW = parts.map((p) =>
-    Math.min(
-      K.HEADER_MAX_W,
-      Math.max(
-        K.HEADER_MIN_W,
-        measure("title", p.data.title) + K.HEADER_CHROME,
+    Math.max(
+      Math.min(
+        K.HEADER_MAX_W,
+        Math.max(
+          K.HEADER_MIN_W,
+          measure("title", p.data.title) +
+            K.HEADER_CHROME +
+            // DG-116: a `ws/` ref's expand toggle sits in the title row.
+            (p.data.ref?.startsWith("ws/") ? K.FRAME_TOGGLE : 0),
+        ),
       ),
+      // DG-116: a frame widens its column (the title keeps its cap).
+      p.data.frame ? p.data.frame.width + K.FRAME_SIDE : 0,
+    ),
+  );
+  // DG-116: a frame hangs below the title row inside the header; the lifeline starts under it,
+  // and the first row starts under the tallest header, so every message sits on a lifeline.
+  const headerH = parts.map((p) =>
+    p.data.frame
+      ? K.HEADER_H + p.data.frame.height + K.FRAME_BELOW
+      : K.HEADER_H,
+  );
+  const tallest = Math.max(
+    K.HEADER_H,
+    ...parts.map((p, i) =>
+      p.data.createdAt === undefined ? headerH[i]! : K.HEADER_H,
     ),
   );
 
@@ -466,7 +491,7 @@ export function layoutSequence(
   const notesH = (r: number) =>
     notesAfter(r).reduce((s, i) => s + noteBoxes[i]!.h + K.NOTE_GAP, 0);
 
-  const lifelineTop0 = K.HEADER_TOP + K.HEADER_H;
+  const lifelineTop0 = K.HEADER_TOP + tallest;
   let cursor = lifelineTop0 + K.TOP_GAP;
   const noteY = new Map<number, number>();
   const placeNotes = (r: number) => {
@@ -584,7 +609,7 @@ export function layoutSequence(
       x: cx[i]! - w / 2,
       y,
       width: w,
-      height: K.HEADER_H,
+      height: headerH[i]!,
     } satisfies SeqRect;
   });
   const participants: SeqParticipantGeometry[] = parts.map((p, i) => {

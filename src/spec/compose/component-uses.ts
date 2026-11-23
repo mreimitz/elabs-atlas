@@ -11,8 +11,9 @@ import type { DiagramKind } from "../dialect/types";
 /**
  * - `inline`: the host draws the component's contents (an architecture node naming an
  *   architecture diagram, a collapsed composite).
- * - `expand`: a link that draws the contents inline when the element sets `expand: true` (a
- *   process subprocess step naming a process).
+ * - `expand`: a link that draws the contents when the element sets `expand: true`: inline for a
+ *   process subprocess step naming a process, and (DG-116) in a read-only frame for every host
+ *   naming a diagram of another kind.
  * - `link`: the element opens the component read-only; the host's drawing is unchanged.
  */
 export type ComponentUseMode = "inline" | "expand" | "link";
@@ -35,17 +36,14 @@ export function componentUses(kind: DiagramKind): readonly ComponentUse[] {
     {
       kind: "architecture",
       element: "node",
-      use: kind === "architecture" ? "inline" : "link",
+      use: kind === "architecture" ? "inline" : "expand",
     },
-    { kind: "sequence", element: "participant", use: "link" },
-    { kind: "marketecture", element: "region or tile", use: "link" },
-    {
-      kind: "process",
-      element: "subprocess step",
-      use: kind === "process" ? "expand" : "link",
-    },
+    { kind: "sequence", element: "participant", use: "expand" },
+    { kind: "marketecture", element: "region or tile", use: "expand" },
+    { kind: "process", element: "subprocess step", use: "expand" },
+    // A lane stays a drill-in: `expand` there is `expand-lane` (DG-116).
     { kind: "process", element: "lane", use: "link" },
-    { kind: "tree", element: "node", use: "link" },
-    { kind: "erd", element: "table", use: "link" },
+    { kind: "tree", element: "node", use: "expand" },
+    { kind: "erd", element: "table", use: "expand" },
   ];
 }

@@ -213,6 +213,18 @@ function placeStyled(
 
 /** Intrinsic frame size of a tile and the clearance its above-badges need. */
 export function measureTile(tile: LaneGridTile): TileShape {
+  const shape = measureTileContent(tile);
+  const frame = tile.frameSize;
+  // DG-116: the frame sits below the text, inside the tile, and takes its space in the row.
+  if (!frame) return shape;
+  return {
+    ...shape,
+    w: Math.max(shape.w, Math.ceil(frame.width + 2 * K.FRAME_GAP)),
+    h: shape.h + Math.ceil(frame.height + 2 * K.FRAME_GAP),
+  };
+}
+
+function measureTileContent(tile: LaneGridTile): TileShape {
   const size = tile.size ?? "tile";
   const badges = tile.badges ?? [];
   const above = tile.badgePlacement === "above";
@@ -329,6 +341,38 @@ export function measureTile(tile: LaneGridTile): TileShape {
 
 /** Frame, icon, label lines, caption, member rows and badges of a tile placed in `outer`. */
 export function placeTile(
+  tile: LaneGridTile,
+  outer: LaneGridRect,
+  parent: string,
+  position: number,
+  extra: number,
+  shape: TileShape,
+): LaneGridTileBox {
+  const frame = tile.frameSize;
+  if (!frame)
+    return placeTileContent(tile, outer, parent, position, extra, shape);
+  // DG-116: the text is placed in the tile less the frame's band; the frame ends the tile.
+  const band = Math.ceil(frame.height + 2 * K.FRAME_GAP);
+  const box = placeTileContent(
+    tile,
+    { ...outer, height: Math.max(0, outer.height - band) },
+    parent,
+    position,
+    extra,
+    { ...shape, h: Math.max(0, shape.h - band) },
+  );
+  box.rect = { ...box.rect, height: box.rect.height + band };
+  box.outer = { ...box.outer, height: box.outer.height + band };
+  box.frame = rect(
+    box.rect.x + Math.max(0, Math.floor((box.rect.width - frame.width) / 2)),
+    box.rect.y + box.rect.height - K.FRAME_GAP - frame.height,
+    frame.width,
+    frame.height,
+  );
+  return box;
+}
+
+function placeTileContent(
   tile: LaneGridTile,
   outer: LaneGridRect,
   parent: string,

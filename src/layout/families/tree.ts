@@ -55,6 +55,7 @@ import {
   estimateTreeMeasure,
   labelWraps,
   probeTreeMeasure,
+  TREE_METRICS,
   type TreeScene,
   type TreeTextMeasure,
 } from "./tree-model";
@@ -147,6 +148,24 @@ export function layoutTree(
       levels.set(n.depth, level);
     }
     for (const n of full.nodes) Object.assign(n, levels.get(n.depth));
+  }
+  // DG-116: a card with a frame grows on its own (its depth's other cards keep their size): as
+  // wide as the frame plus padding, and the frame's height (and its gap) below its text. The bands
+  // and the breadth spacing follow each card's own box, so the tree re-spaces around it.
+  const frames = new Map(
+    scene.nodes.flatMap((n) => {
+      const frame = (n.data as TreeNodeData).frame;
+      return frame ? [[n.id, frame] as const] : [];
+    }),
+  );
+  for (const n of full.nodes) {
+    const frame = frames.get(n.id);
+    if (!frame) continue;
+    n.width = Math.max(
+      n.width,
+      Math.ceil(frame.width + 2 * TREE_METRICS.CARD_PAD_X),
+    );
+    n.height = Math.ceil(n.height + TREE_METRICS.FRAME_GAP + frame.height);
   }
   const closed = new Set(
     scene.nodes.filter((n) => n.data.treeCollapsed === true).map((n) => n.id),

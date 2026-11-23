@@ -525,6 +525,8 @@ test("editor completions offer erd keys only in erd files; snippets are kind-sco
     [
       "columns",
       "description",
+      // DG-116 (was: absent): a table naming a diagram draws it in a frame.
+      "expand",
       "id",
       "name",
       H,

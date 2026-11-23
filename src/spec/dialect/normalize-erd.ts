@@ -42,6 +42,7 @@ import {
   slugBase,
   type KindContext,
   type Rec,
+  readExpand,
 } from "./kind-shared";
 import { nearestName } from "./nearest-name";
 import { indexPath, joinPath } from "./source-map";
@@ -172,6 +173,7 @@ export function normalizeErd(raw: Rec, ctx: ErdContext): ErdSpec {
       entityType,
       ...(name !== undefined && { name }),
       ...(title !== undefined && { title }),
+      ...readExpand(entry, found), // DG-116
       ...(ref !== undefined && {
         ref,
         unwritten: title === undefined ? (["title"] as const) : [],

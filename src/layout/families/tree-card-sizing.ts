@@ -68,7 +68,8 @@ export function measureTreeCards(
   >();
   const chrome = (d: TreeNodeData) =>
     (d.icon ? TREE_METRICS.ICON_SIZE + metrics.gap : 0) +
-    (drillRefOf(d) ? TREE_METRICS.ICON_SIZE + metrics.gap : 0);
+    // DG-116: the drill mark and the expand toggle beside it.
+    (drillRefOf(d) ? 2 * (TREE_METRICS.ICON_SIZE + metrics.gap) : 0);
   for (const node of model.nodes) {
     const d = data.get(node.id)!;
     const level = byDepth.get(node.depth) ?? {

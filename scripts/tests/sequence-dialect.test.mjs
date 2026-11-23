@@ -276,7 +276,9 @@ test("editor completions offer the sequence keys only in a sequence file", () =>
     assert.ok(rootKeys.includes(key), key);
   for (const key of m.NOT_FOR_KIND.sequence)
     assert.equal(rootKeys.includes(key), false, key);
+  // DG-116 (was: no `expand`): a participant naming a diagram draws it in a frame.
   assert.deepEqual(keys(["participants", 0], text), [
+    "expand",
     "icon",
     "id",
     "ref",

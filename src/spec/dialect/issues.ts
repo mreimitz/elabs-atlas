@@ -82,7 +82,9 @@ export const ISSUE_SEVERITY = {
   "unknown-phase": "error",
   "decision-branches": "warning",
   "terminal-flow": "warning",
-  "expand-kind": "warning", // P4d: `expand: true` on a subprocess naming another kind
+  // DG-116: `expand` on a process lane (a lane only opens its diagram). It replaces P4d's
+  // `expand-kind`: a subprocess naming another kind now draws it in a frame.
+  "expand-lane": "warning",
   // end DG-94
   // DG-96 — tree diagrams
   "bad-node": "error",
@@ -125,6 +127,7 @@ export const KEY_ANCHORED: ReadonlySet<ArchIssueCode> = new Set([
   "unknown-prop",
   "position-without-manual",
   "expand-not-diagram", // DG-26
+  "expand-lane", // DG-116
   "not-for-kind", // DG-91
   "bad-fragment", // DG-92: a wrong operand key; its suggestion is the key to write
   "bad-region", // DG-93: a key that belongs to another region type

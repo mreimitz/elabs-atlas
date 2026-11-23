@@ -2341,6 +2341,16 @@ function placeOnce(
             },
           }
         : {}),
+      ...(sh.frame
+        ? {
+            frame: {
+              x: rect.x + sh.frame.x,
+              y: rect.y + sh.frame.y,
+              width: sh.frame.width,
+              height: sh.frame.height,
+            },
+          }
+        : {}),
       cell: cellOf(i),
       layer: i.layer,
     };

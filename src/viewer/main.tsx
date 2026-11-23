@@ -30,6 +30,7 @@ import {
 } from "../shell/detail-level-control"; // DG-234
 import { navigate, parseRoute, useRoute } from "../routes/use-hash";
 import { registerIconPacks } from "./adapters/icons";
+import { provideFrameView } from "../nodes/frame-slot";
 import { snapshot } from "./snapshot";
 import { kindHasErdDetail, kindHasLensSwitch } from "../chrome/kind-chrome"; // DG-92, DG-95
 import {
@@ -62,6 +63,8 @@ if (initial.kind !== "doc" || initial.path !== path)
 detailLevelActions.start(snapshot.detail);
 diagramActions.load(snapshot.documents[path]!, path);
 registerIconPacks();
+// DG-116: frames drawing another kind's diagram (the hosts may not import their renderer).
+provideFrameView(() => import("../nodes/frame-view"));
 // The neutral `data-color-scheme` marker follows the applied theme, as in the app.
 installSchemeMarker();
 function Viewer() {

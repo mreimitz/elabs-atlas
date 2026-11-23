@@ -31,6 +31,7 @@ import {
   type LaneGridOverrides,
   type LaneGridRect,
   type LaneGridRegion,
+  type LaneGridFrameSize,
   type LaneGridRegionBox,
   type LaneGridSheetFit,
   type LaneGridTextBox,
@@ -424,6 +425,10 @@ export function layoutLaneGrid(
   };
   visitParents(root);
 
+  // DG-116: the band a region's frame takes below its children (a gap above it when it has any).
+  const frameBandOf = (region: LaneGridRegion, frame: LaneGridFrameSize) =>
+    Math.ceil(frame.height) + (region.children.length ? K.FRAME_GAP : 0);
+
   // 2. Intrinsic sizes.
   const tileShapes = new Map<LaneGridTile, TileShape>();
   const tileShape = (tile: LaneGridTile): TileShape => {
@@ -542,16 +547,20 @@ export function layoutLaneGrid(
       contentH = row ? cross : main;
     }
     const side = sideOf(region);
+    // DG-116: an expanded `ws/` ref's frame sits below the children and takes its space.
+    const frame = region.frameSize;
+    const band = frame ? frameBandOf(region, frame) : 0;
     return {
       w: Math.max(
         region.minWidth ?? 0,
         headerWidthOf(region),
         contentW + pad.left + pad.right + side,
+        frame ? Math.ceil(frame.width) + pad.left + pad.right + side : 0,
       ),
       h: Math.max(
         region.minHeight ?? 0,
         side ? sideTitle(region).height : 0,
-        headerOf(region) + pad.top + extra + contentH + pad.bottom,
+        headerOf(region) + pad.top + extra + contentH + band + pad.bottom,
       ),
     };
   }
@@ -839,11 +848,13 @@ export function layoutLaneGrid(
     const pad = insetsOf(region);
     const headerH = headerOf(region);
     const side = sideOf(region);
+    const frame = region.frameSize;
+    const band = frame ? frameBandOf(region, frame) : 0;
     const content = rect(
       outer.x + pad.left + side,
       outer.y + headerH + pad.top + extra,
       Math.max(0, outer.width - pad.left - pad.right - side),
-      Math.max(0, outer.height - headerH - pad.top - extra - pad.bottom),
+      Math.max(0, outer.height - headerH - pad.top - extra - pad.bottom - band),
     );
     const box: LaneGridRegionBox = {
       id: region.id,
@@ -864,6 +875,13 @@ export function layoutLaneGrid(
       channels: [],
       slot: region.slot ?? null,
     };
+    if (frame)
+      box.frame = rect(
+        content.x + Math.max(0, Math.floor((content.width - frame.width) / 2)),
+        content.y + content.height + band - frame.height,
+        frame.width,
+        frame.height,
+      );
     regions.push(box);
     regionBoxOf.set(region, box);
     const children = region.children;

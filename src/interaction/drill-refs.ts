@@ -26,7 +26,7 @@ const REF_OF: Record<string, (data: Record<string, unknown>) => unknown> = {
     data.stepType === "subprocess" && data.expanded !== true
       ? data.ref
       : undefined,
-  // DG-96 T3: a tree node's `ws/` ref navigates (never expands inline).
+  // DG-96 T3: a tree node's `ws/` ref navigates (DG-116: and may also draw in a frame).
   "tree/node": (data) => data.ref,
   // DG-115 (owner 2026-10-27): a lane's and an ERD table's `ws/` ref opens read-only.
   "proc/lane": (data) => data.ref,

@@ -354,12 +354,15 @@ export function buildCard(
   const chipsWidth = chipWidths.length
     ? chipWidths.reduce((a, b) => a + b, 0) + K.gap * (chipWidths.length - 1)
     : 0;
+  // DG-116: a `ws/` ref's expand toggle ends the title line (after the chips).
+  const toggleWidth = entity.ref?.startsWith("ws/") ? K.toggleSize + K.gap : 0;
 
   // Width: the widest line, clamped.
   const needs: number[] = [
     TEXT_X +
       measure("title", entity.title) +
       (chipsWidth ? K.gap + chipsWidth : 0) +
+      toggleWidth +
       K.paddingX,
   ];
   if (subtitle) needs.push(TEXT_X + measure("meta", subtitle) + K.paddingX);
@@ -374,21 +377,22 @@ export function buildCard(
         K.paddingX,
     );
   }
-  const width = Math.min(
-    K.maxWidth,
-    Math.max(K.minWidth, Math.ceil(Math.max(...needs))),
+  // DG-116: a frame widens the card past the cap when it must; the rows keep their layout.
+  const width = Math.max(
+    Math.min(K.maxWidth, Math.max(K.minWidth, Math.ceil(Math.max(...needs)))),
+    entity.frame ? Math.ceil(entity.frame.width + 2 * K.paddingX) : 0,
   );
 
   // Header.
   const titleY = subtitle ? TITLE_Y : TITLE_Y_ALONE;
-  const chipsX = width - K.paddingX - chipsWidth;
+  const chipsX = width - K.paddingX - toggleWidth - chipsWidth;
   const title = placeText(
     measure,
     "title",
     entity.title,
     TEXT_X,
     titleY,
-    (chipsWidth ? chipsX - K.gap : width - K.paddingX) - TEXT_X,
+    (chipsWidth ? chipsX - K.gap : width - K.paddingX - toggleWidth) - TEXT_X,
   );
   const chips: ErdHintChip[] = [];
   let chipX = chipsX;
@@ -487,7 +491,17 @@ export function buildCard(
   const rowsBottom = rows.length
     ? rowsTop + rows.length * K.rowHeight + K.rowsPaddingY
     : HEADER_BOTTOM;
-  const height = rowsBottom + (footer ? K.footerHeight : 0);
+  const listBottom = rowsBottom + (footer ? K.footerHeight : 0);
+  // DG-116: the frame sits below the last row (and the footer), inside the outline.
+  const frame = entity.frame
+    ? {
+        x: K.paddingX,
+        y: listBottom + K.gap,
+        width: entity.frame.width,
+        height: entity.frame.height,
+      }
+    : undefined;
+  const height = frame ? frame.y + frame.height + K.paddingX : listBottom;
 
   const geometry: ErdEntityGeometry = {
     rect: { x: 0, y: 0, width, height },
@@ -503,6 +517,14 @@ export function buildCard(
     hints: chips,
     rows,
   };
+  if (toggleWidth)
+    geometry.toggle = {
+      x: width - K.paddingX - K.toggleSize,
+      y: titleY + (ERD_TEXT.title.lineHeight - K.toggleSize) / 2,
+      width: K.toggleSize,
+      height: K.toggleSize,
+    };
+  if (frame) geometry.frame = frame;
   if (subtitle)
     geometry.subtitle = placeText(
       measure,
@@ -604,5 +626,7 @@ export function placeCard(
       rect: moveRect(g.footer.rect, x, y),
       text: moveText(g.footer.text, x, y),
     };
+  if (g.toggle) out.toggle = moveRect(g.toggle, x, y);
+  if (g.frame) out.frame = moveRect(g.frame, x, y);
   return out;
 }

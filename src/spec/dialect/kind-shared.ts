@@ -81,6 +81,12 @@ export function readRef(
   return ref;
 }
 
+/** DG-116: `expand` as written (a boolean), as a spread; validate.ts reports it off a `ws/` ref. */
+export function readExpand(rec: Rec, found: Set<string>): { expand?: boolean } {
+  const expand = pick<boolean>(rec, "expand", found);
+  return expand !== undefined ? { expand } : {};
+}
+
 /**
  * A readable id from text: lower-case ASCII words joined by "-", at most 48 characters; empty
  * when nothing usable is left.

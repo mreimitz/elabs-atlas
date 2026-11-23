@@ -11,6 +11,7 @@ import { TREE_PORTS, type TreeNodeData } from "../../spec/flow-spec/tree";
 import { ArchMark } from "../arch-mark";
 import { archNodeVariants } from "../arch-node-variants";
 import { TREE_UI, type TreeCardNode } from "./tree-data";
+import { Frame, FrameToggle } from "../frame-slot";
 import {
   drillMarkIcon,
   drillRefOf,
@@ -43,6 +44,7 @@ export function TreeCard({
   selected,
   className,
   children,
+  below,
 }: {
   data: Pick<
     TreeNodeData,
@@ -54,6 +56,8 @@ export function TreeCard({
   className?: string;
   /** Trailing marks in the card's row, after the title (measured with the card). */
   children?: React.ReactNode;
+  /** DG-116: drawn under the card's text (a frame). */
+  below?: React.ReactNode;
 }) {
   return (
     <FlowNodeCard
@@ -118,6 +122,7 @@ export function TreeCard({
           ))}
         </dl>
       ) : null}
+      {below}
     </FlowNodeCard>
   );
 }
@@ -213,8 +218,22 @@ export function TreeNode({ id, data, selected }: NodeProps<TreeCardNode>) {
         data={data}
         selected={selected}
         size={rect ? { width: rect.width, height: rect.height } : undefined}
+        below={
+          // DG-116: another kind's diagram, drawn under the card's text.
+          data.frame ? (
+            <Frame frame={data.frame} title={data.title} className="mt-auto" />
+          ) : undefined
+        }
       >
         {drill ? <TreeDrillMark drill={drill} /> : null}
+        {drill ? (
+          <FrameToggle
+            id={id}
+            title={data.title}
+            expanded={Boolean(data.frame)}
+            className="size-5 self-center p-0"
+          />
+        ) : null}
       </TreeCard>
       {branches && rect && data.childCount > 0 && data.geometry?.disclosure ? (
         <div

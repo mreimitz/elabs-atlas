@@ -27,6 +27,16 @@ export const isExpandable = (node: Node): boolean =>
   isComposite(node) &&
   node.data.componentKind === undefined &&
   (node.type === "arch/composite" || node.type === "arch/zone");
+/**
+ * DG-116: a reference to another kind's document (`componentKind`) on any host expands in a frame
+ * inside it; `data.frame` is set while it is drawn expanded.
+ */
+export const isFramable = (node: Node): boolean =>
+  isComposite(node) &&
+  node.type !== "proc/lane" && // a lane only opens (`expand-lane`)
+  node.data.componentKind !== undefined &&
+  !node.data.broken &&
+  !node.data.pending;
 export const COMPOSITE_UI = {
   expand: (title: string) => `Expand ${title} inline`,
   collapse: (title: string) => `Collapse ${title}`,

@@ -1,3 +1,4 @@
+import type { CompiledFrame } from "../compose/frame-types";
 import type { ProtocolFields } from "../dialect/protocol";
 /**
  * DG-94 — the process scene contract: what `compileProcess` (src/spec/compile/compile-process.ts)
@@ -139,6 +140,8 @@ export type ProcPhaseData = {
 
 /** `data` of a `proc/step` node. */
 export type ProcStepData = {
+  /** DG-116: the referenced diagram of another kind, drawn read-only in a frame inside. */
+  frame?: CompiledFrame;
   /** The shape. */
   stepType: StepType;
   /**

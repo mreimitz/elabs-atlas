@@ -10,6 +10,7 @@ import {
 import { SEQ_PORTS, type SeqPortName } from "../../spec/flow-spec/sequence";
 import type { ParticipantType } from "../../spec/dialect/types";
 import { ArchMark } from "../arch-mark";
+import { Frame, FrameToggle } from "../frame-slot";
 import { KIND_BADGE, drillRefOf } from "../../interaction/drill-refs";
 import { reorderActions, useSequenceReorderState } from "./reorder-store";
 import {
@@ -205,6 +206,8 @@ export function ParticipantNode({
         }
         className={cn(
           participantHeaderVariants({ type: data.type }),
+          // DG-116: the title row on top, the frame below it.
+          data.frame && "flex-col items-stretch justify-start gap-0 py-2",
           enabled && "nopan nodrag cursor-grab touch-none",
           drag && "z-10 cursor-grabbing bg-card shadow-lg ring-2 ring-primary",
         )}
@@ -264,22 +267,38 @@ export function ParticipantNode({
           event.stopPropagation();
         }}
       >
-        <ArchMark
-          className="text-muted-foreground"
-          data-flow-tone-part="mark"
-          icon={data.icon ?? PARTICIPANT_DEFAULT_ICON[data.type]}
-          size={20}
-          variant="mono"
-        />
-        <div className="min-w-0 flex-1">
-          <div
-            className="truncate text-eyebrow uppercase text-muted-foreground"
-            data-slot="seq-participant-stereotype"
-          >
-            {`«${word.toLowerCase()}»`}
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-2",
+            data.frame ? "h-10 shrink-0" : "flex-1",
+          )}
+        >
+          <ArchMark
+            className="text-muted-foreground"
+            data-flow-tone-part="mark"
+            icon={data.icon ?? PARTICIPANT_DEFAULT_ICON[data.type]}
+            size={20}
+            variant="mono"
+          />
+          <div className="min-w-0 flex-1">
+            <div
+              className="truncate text-eyebrow uppercase text-muted-foreground"
+              data-slot="seq-participant-stereotype"
+            >
+              {`«${word.toLowerCase()}»`}
+            </div>
+            <div className="truncate text-body font-medium">{data.title}</div>
           </div>
-          <div className="truncate text-body font-medium">{data.title}</div>
+          {drill ? (
+            // DG-116: another diagram expands in a frame below the title row.
+            <FrameToggle
+              id={id}
+              title={data.title}
+              expanded={Boolean(data.frame)}
+            />
+          ) : null}
         </div>
+        {data.frame ? <Frame frame={data.frame} title={data.title} /> : null}
       </FlowNodeCard>
       {drill ? (
         // DG-93 D4b: the drill-in mark, on the header's top edge (outside its text, so the

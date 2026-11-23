@@ -9,6 +9,14 @@ Keys every kind shares: `title`, `description`, `documentation`, `theme`, `style
 `layout`, `styles`, `component`, `notes`, `story`. Never write positions: Atlas lays every kind
 out (except an illustration, which places each element with `at`). `layout: manual` only lets the person reorder things in the app.
 
+Diagram references: an element's `ref: ws/<path>` opens that diagram read-only. With
+`expand: true` beside it, the diagram is drawn read-only inside the element: an architecture node
+naming an architecture and a subprocess step naming a process expand inline; any other pairing
+(architecture node, participant, region, tile, tree node, ERD table or view, subprocess step) draws
+a frame, zoomed to fit. A process lane never expands. Expansion stops at eight reference levels and
+1,000 imported elements per diagram (`expand-limit`); a frame stays collapsed under
+`layout: manual` (`expand-ignored`). Never copy the referenced diagram's contents by hand.
+
 Editing (hosted): any kind with `diagram_read`, a minimal text change, `spec_validate`, then
 `diagram_write` with the `etag` and `expectedRevisionId` of that read. `compose_add_nodes` and
 `compose_add_flows` (diagrams group) cover architecture only; `compose_set` with target `""`
@@ -71,8 +79,9 @@ Who calls whom, in time order: a login, an OAuth or TLS handshake, an API call c
 `flows`, `direction`, `nodeStyle`, `visual`.
 
 - `participants`: list order is column order; `type` is actor | system | service | boundary |
-  control | database; `ref` works as on nodes. Without the list, participants are inferred from
-  the messages.
+  control | database; `ref` works as on nodes. A participant with `ref: ws/<path>` and
+  `expand: true` draws that diagram in a frame at its head, widening its column. Without the
+  list, participants are inferred from the messages.
 - `messages`: in time order. Sugar `a -> b: Label` (sync), `a ->> b` (async), `a --> b`
   (return), or a map with `id`, `from`, `to`, `label`, `kind`, `protocol`, `protocolRef`.
   `protocolRef` has the same catalog identity and text fallback as architecture flows.
@@ -111,6 +120,8 @@ no wires needed. Root keys `regions` and `arrows`. Rejects `zones`, `nodes`, `fl
 - In `children`, an entry is a region (has `type`, `title` or `children`), a tile (`label`,
   `caption`, `size` chip | tile | card | bullet, `badges`; or just a string, or `ref: catalog/…`),
   a caption (`text:`) or a badge (`badge:`).
+- A region or tile with `ref: ws/<path>` opens that diagram; with `expand: true` it draws the
+  diagram in a frame inside the region or tile.
 - A region or tile takes `fill` (a theme fill name, never a colour) and `outline: solid | dashed`,
   as architecture zones and nodes do.
 - A horizontal region (`row`, `band`, or `role: layer | platform | foundation`) with a `title`
@@ -168,7 +179,9 @@ written). Rejects `zones`, `nodes`, `flows`, `nodeStyle`, `visual`.
   every step names its `lane`.
 - `phases`: optional bands across the lanes, in flow order.
 - `steps`: `type` start | end | task (default) | decision | gateway | document | data | event |
-  annotation | subprocess. A subprocess may `ref: ws/<path>` another process.
+  annotation | subprocess. A subprocess may `ref: ws/<path>` a diagram; with `expand: true` a
+  process expands inline and any other kind is drawn in a frame inside the step. A lane's
+  `ws/` ref only opens its diagram; `expand` on a lane is the `expand-lane` warning.
 - `next`: `a -> b` or `a -> b: Yes` (a decision's branch label), or a map with `condition`,
   `default`.
 - One picture, no lenses. No dragging yet.
@@ -199,7 +212,8 @@ next:
 A hierarchy or breakdown: a capability map, a work breakdown, an org chart, a mind map. Atlas
 draws it as a tidy tree (one layer per depth, top to bottom or left to right) or as a radial mind
 map around the root; cross links are dashed and never move a node. A story step that names a node
-frames that node's whole subtree. A node with `ref: ws/<path>` opens that diagram read-only.
+frames that node's whole subtree. A node with `ref: ws/<path>` opens that diagram read-only;
+with `expand: true` it draws that diagram in a frame inside the node.
 
 - `nodes`: roots; each node is a string (its title) or a map with `id`, `title`, `description`,
   `icon`, `ref`, `children`. Ids are derived from titles when not written (`Data integration` →
@@ -232,6 +246,8 @@ rows; the reader switches between all columns, keys and names. Keys: `entities` 
 (`columns`, `keys` or `names`) and `arrangement` (`layered`, `stress` or `star`, with `center`
 naming the middle entity). Do not write `zones`, `nodes` or `flows`.
 
+- A table or view with `ref: ws/<path>` opens that diagram; with `expand: true` it draws the
+  diagram in a frame below its columns.
 - A column is the string `name [type] [pk] [fk] [nullable] [pii]`, or a mapping (`name`, `type`,
   `pk`, `fk`, `nullable`, `pii`, `description`) when a name has spaces. Several `pk` columns are a
   composite key.

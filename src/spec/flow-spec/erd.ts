@@ -1,3 +1,4 @@
+import type { CompiledFrame } from "../compose/frame-types";
 import type { ProtocolFields } from "../dialect/protocol";
 /**
  * DG-95 — the entity-relationship scene contract: what `compileErd` (E1,
@@ -146,6 +147,8 @@ export type ErdSchemaData = {
 
 /** `data` of an `erd/entity` node: one table or view. */
 export type ErdEntityData = {
+  /** DG-116: the referenced diagram of another kind, drawn read-only in a frame inside. */
+  frame?: CompiledFrame;
   /** Header text: authored `title`, else the entity's name. */
   title: string;
   entityType: ErdEntityType;

@@ -23,6 +23,7 @@ import {
   written,
   type KindContext,
   type Rec,
+  readExpand,
 } from "./kind-shared";
 import { indexPath, joinPath } from "./source-map";
 import {
@@ -82,6 +83,7 @@ export function normalizeSequence(
       ...(pick<string>(entry, "icon", found) !== undefined && {
         icon: pick<string>(entry, "icon", found),
       }),
+      ...readExpand(entry, found), // DG-116
       ...(ref !== undefined && {
         ref,
         unwritten: (["title", "icon", "type"] as const).filter(

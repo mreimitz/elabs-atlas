@@ -1,3 +1,4 @@
+import type { CompiledFrame } from "../compose/frame-types";
 import type { ProtocolFields } from "../dialect/protocol";
 /**
  * DG-96 — the tree scene contract: what `compileTree` (P1, src/spec/compile/compile-tree.ts)
@@ -86,6 +87,8 @@ export type TreePortName = keyof typeof TREE_PORTS;
 
 /** `data` of a `tree/node` node. */
 export type TreeNodeData = {
+  /** DG-116: the referenced diagram of another kind, drawn read-only in a frame inside. */
+  frame?: CompiledFrame;
   /** Card text: authored `title`, else the catalog entry's label, else the id. */
   title: string;
   /** Optional description: two visible lines with complete text available on interaction. */

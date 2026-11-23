@@ -47,6 +47,12 @@ export interface LaneGridInsets {
 /** One number for all four sides, or per side (missing sides take the region type's default). */
 export type LaneGridPadding = number | Partial<LaneGridInsets>;
 
+/** DG-116: the size of the frame a tile or region draws another kind's diagram in. */
+export interface LaneGridFrameSize {
+  width: number;
+  height: number;
+}
+
 /** Fields every child of a region may carry. */
 export interface LaneGridItemBase {
   /** Unique across the document; arrows, overrides and the geometry refer to it. */
@@ -122,6 +128,8 @@ export interface LaneGridRegion extends LaneGridItemBase {
   density?: LaneGridDensity;
   /** Catalog or workspace reference (renderer and drill-in data; the engine ignores it). */
   ref?: string;
+  /** DG-116: an expanded `ws/` ref's frame, below the children; it takes its space in the row. */
+  frameSize?: LaneGridFrameSize;
   direction?: LaneGridDirection;
   /** Space between consecutive children (both axes in a `grid`). */
   gap?: number;
@@ -231,6 +239,8 @@ export interface LaneGridTile extends LaneGridItemBase {
    */
   emphasis?: LaneGridEmphasis;
   ref?: string;
+  /** DG-116: an expanded `ws/` ref's frame, below the tile's text; it takes its space in the row. */
+  frameSize?: LaneGridFrameSize;
   /** Small pills. */
   badges?: readonly string[];
   /**
@@ -408,6 +418,8 @@ export interface LaneGridRegionBox {
   /** The y of each reserved channel row, top to bottom (horizontal regions with channel arrows). */
   channels: number[];
   slot: number | null;
+  /** DG-116: the frame below `content`, when the region's `ws/` ref is expanded. */
+  frame?: LaneGridRect;
 }
 
 export interface LaneGridTextLine {
@@ -434,6 +446,8 @@ export interface LaneGridTileBox {
   badges: { label: string; rect: LaneGridRect }[];
   badgePlacement: "inline" | "above";
   slot: number | null;
+  /** DG-116: the frame at the bottom of `rect`, when the tile's `ws/` ref is expanded. */
+  frame?: LaneGridRect;
 }
 
 export interface LaneGridTextBox {
@@ -548,6 +562,8 @@ export const LANE_GRID_REGION_DEFAULTS: Readonly<
 };
 
 export const LANE_GRID_METRICS = {
+  /** DG-116: the space between a tile's or region's content and its frame, and around a tile's frame. */
+  FRAME_GAP: 8,
   /** Region header band when `title` is set and `headerHeight` is not. */
   HEADER_H: 40,
   /** Header width beyond the title text (16 px each side). */

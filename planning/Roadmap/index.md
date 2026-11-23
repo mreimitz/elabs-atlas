@@ -68,7 +68,6 @@
 * [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
 * [Builds: build mode, beat scrubber, exit effects and timing](DG-368-builds-ui/) - Browse builds: build mode, beat scrubber, exit effects and timing.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
-* [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
 * [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.

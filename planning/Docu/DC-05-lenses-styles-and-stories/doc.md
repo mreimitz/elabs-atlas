@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T12:17:03Z"
+timestamp: "2026-11-23T12:40:51Z"
 status: "current"
 ---
 
@@ -445,6 +445,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-38](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** No separate findings file; see the roadmap item and the R1 engineering handoff.
+
+### DG-380 — Audience window: the connection state is proven by the audience
+
+Completed 2026-11-23. Roadmap item: [DG-380](/Roadmap/completed/DG-380-audience-connection-probe/item.md).
+
+**Shipped:** The audience window stays connected while the control window is hidden or slowed (fullscreen audience); a closed control window still shows Reconnecting within about 3 s (c20e82d1 from 1c9fead9; pnpm gate exit 0 287s and walk steps presentWalk, sceneMotionWalk, detourKeysWalk, storySessionIsolationWalk, storyWorkflowWalk exit 0 on source-identical 3ed0a042; new browser script story-audience-hidden-browser.mjs: 120 s throttled control page without label, label 2339 ms after close)
+
+**Planned vs delivered:** Built as option C of RS-34 section 3.5: a repeated frame or ping restores connected without re-applying, a hello probe after 1.5 s, the label only after 3 s, an audience pong heartbeat every 300 ms
+
+**Known gaps:** Real hidden or fullscreen window throttling is emulated (a headless page cannot be hidden); the owner's live check with a real second screen is still open
+
+**Where the code lives:**
+
+- `src/story-player/present/channel.ts`
 
 ### DG-411 — Story page v2: routes as rows, a Scenes tab and the control rules
 

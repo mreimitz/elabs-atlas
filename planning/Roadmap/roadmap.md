@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T12:39:46Z"
+timestamp: "2026-11-23T12:40:51Z"
 status: "active"
 ---
 
@@ -98,7 +98,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`
 * [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
-* [DG-380-audience-connection-probe](DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `active`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
@@ -397,6 +396,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-378-reader-end-and-affordances](completed/DG-378-reader-end-and-affordances/item.md) — Document reader: the end of the document and reader affordances · `done`
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
+* [DG-380-audience-connection-probe](completed/DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`

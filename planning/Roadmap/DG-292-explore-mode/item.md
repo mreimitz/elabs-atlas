@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Explore mode: independent exploration with orientation, explanations and endings"
 description: "Let a reader open a story alone: an opening that orients, a map that shows where they are, scene explanations in place of spoken narration, accessible navigation on desktop and phone, optional detail they can enter and leave, and endings that suggest what to read next; it consumes the same session manifest and navigation controller as Present and hides presenter notes as a mode, not as a secret."
 tags: ["roadmap", "DG-292"]
-timestamp: "2026-11-23T19:10:00Z"
+timestamp: "2026-11-23T19:40:00Z"
 status: "active"
 depends_on: ["DG-289", "DG-290", "DG-223"]
 effort: "M (4 days)"

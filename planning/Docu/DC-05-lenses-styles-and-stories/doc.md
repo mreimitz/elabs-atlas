@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T10:06:03Z"
+timestamp: "2026-11-23T12:17:03Z"
 status: "current"
 ---
 
@@ -631,6 +631,22 @@ Completed 2026-11-23. Roadmap item: [DG-439](/Roadmap/completed/DG-439-presenter
 - `src/story-player/present/presenter-panels.tsx`
 - `src/story-player/present/presenter-view.tsx`
 - `src/story-player/chrome/story-keys.ts`
+
+### DG-442 — Story player: reliable arrow keys on detours, and detours that move up and down
+
+Completed 2026-11-23. Roadmap item: [DG-442](/Roadmap/completed/DG-442-story-player-reliable-arrow/item.md).
+
+**Shipped:** In the reader and the presenter each arrow key acts on the scene the previous key reached, also while a scene loads; a detour that rejoins the route leaves its detour; Down inside a detour goes deeper when it has its own; Left after coming up returns along the route; arrows move the story while a diagram box has focus; a step into or out of a detour slides vertically (ba2fb9b0 from 23a81942; pnpm gate --force green 855s on that tree after a load-caused timing failure outside the change; DB suite managed-story-follow-up green; walk step detourKeysWalk 14/14 green on the same source before a renumber-only rebase)
+
+**Planned vs delivered:** Renumbered from DG-441 to DG-442 after a number collision with the stored-YAML-reader item; the DG-412 present-session test now expects Down from s-arch to go deeper (owner decision 2026-11-23), sibling Down covered one level deeper
+
+**Known gaps:** The reader pad's own click gate in scene-view.tsx still reads snapshot state, so a pad click during a scene load may do nothing; keys are fixed
+
+**Where the code lives:**
+
+- `src/story-player/`
+- `src/interaction/node-nav.ts`
+- `src/panes/canvas-pane.tsx`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

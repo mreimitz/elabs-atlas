@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story player: reliable arrow keys on detours, and detours that move up and down"
 description: "In the reader and the presenter every arrow key does what the route shows on a story with detours, also while a scene is still loading, and a step into or out of a detour moves vertically."
 tags: ["roadmap", "DG-442"]
-timestamp: "2026-11-23T11:39:00Z"
-status: "active"
+timestamp: "2026-11-23T12:17:03Z"
+status: "done"
 mcp: "n/a: player keyboard and motion in the browser, no hosted capability"
 ---
 

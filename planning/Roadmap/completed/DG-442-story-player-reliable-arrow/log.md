@@ -8,3 +8,4 @@
 * **Causes found** (node repro scripts, browser confirmation pending): (1) a key queued while a scene loads runs against the state read before it waited (reader `explore-session.ts` `move`), or is checked against it and dropped (presenter `presenter-session.ts`); (2) a detour that rejoins the route by an authored continue keeps its detour stack (`navigation.ts` successor), so the rejoined scene offers Return and sibling detours; (3) a focused diagram node keeps the four arrows (`canvas-pane.tsx` capture handler); (4) the transition model has forward and back only and `slide` is horizontal only (`transition-resolve.ts`, `scene-stage.ts`). Supervisor approved the item 2026-11-23, to be built from main after DG-381.
 
 * **Initialization**: Created roadmap item [item.md](item.md).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)

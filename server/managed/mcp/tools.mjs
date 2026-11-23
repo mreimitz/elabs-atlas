@@ -61,6 +61,8 @@ import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
 import { collaborationTools } from "./collaboration-tools.mjs";
 import { historyTools } from "./history-tools.mjs";
+import { mediaTools } from "./media-tools.mjs";
+import { peopleTools } from "./people-tools.mjs";
 import { projectTools } from "./project-tools.mjs";
 import { productTools } from "./product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
@@ -557,7 +559,11 @@ const STEP_IDS_ON_SAVE =
  * `inbox` (routes/inbox.mjs mcpInboxAdapter) add the DG-335 lock and inbox
  * facades (collaboration-tools.mjs). `historyTimeline` (routes/history.mjs
  * historyTimelineAdapter, DG-212) adds the DG-335 history facade
- * (history-tools.mjs).
+ * (history-tools.mjs). `media` (routes/media.mjs mediaAdapter, DG-157) adds
+ * the DG-335 media facade (media-tools.mjs), whose uploads by url use
+ * `imageFetch` (image-fetch.mjs fetchImage, the downloader image_create's
+ * service uses). The comment adapter's `people` with the write adapter's
+ * `searchPrincipals` add the DG-335 people facade (people-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -586,6 +592,8 @@ export function createManagedTools({
   locks,
   inbox,
   historyTimeline,
+  media,
+  imageFetch,
   projects,
   products,
   sharedArrangement,
@@ -3447,6 +3455,13 @@ export function createManagedTools({
   // DG-335: the history facade (timeline list, compare, summary edits), over
   // the same adapter as the DG-212 history timeline routes.
   tools.push(...historyTools({ envelope: withEnvelope, historyTimeline }));
+  // DG-335: the media facade (a document's Media folders and pictures) and
+  // the people facade (mention and sharing lookups), over the same adapters
+  // as their routes.
+  tools.push(
+    ...mediaTools({ envelope: withEnvelope, media, fetchImage: imageFetch }),
+    ...peopleTools({ envelope: withEnvelope, comments, writes, reads }),
+  );
   // DG-260: the project tools, over the same adapter as /api/v1/projects.
   if (projects)
     tools.push(

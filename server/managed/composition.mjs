@@ -1230,6 +1230,12 @@ function composeWith({
           byteStore: createDatabaseByteStore({ store }),
         }),
       );
+      // DG-313 and DG-335: one guarded picture downloader (image-fetch.mjs:
+      // its SSRF checks, byte cap and per-person download bucket), shared by
+      // image_create's service and the MCP media facade's uploads by url, so
+      // both count against the same per-person limit.
+      const imageFetch = (seams.createImageFetch ?? createImageFetch)()
+        .fetchImage;
       // DG-165 document Blocks: the chart, table and other block assets of
       // a Markdown document, each with its own revision log.
       dependencies.blocks = blockAdapter(
@@ -1253,8 +1259,7 @@ function composeWith({
             contentServices,
             readServices,
             byteStore: createDatabaseByteStore({ store }),
-            fetchImage: (seams.createImageFetch ?? createImageFetch)()
-              .fetchImage,
+            fetchImage: imageFetch,
           }),
         });
       // DG-222-C: a brand template imported from a PowerPoint template, created as an
@@ -1779,6 +1784,10 @@ function composeWith({
           mcpInbox: dependencies.mcpInbox,
           // DG-335: the history facade over the history timeline routes' adapter.
           historyTimeline: dependencies.historyTimeline,
+          // DG-335: the media facade over the same Media adapter as the
+          // routes; uploads by url through the shared picture downloader.
+          media: dependencies.media,
+          imageFetch,
           // DG-260: the project tools over the same project adapter as the routes.
           projects: dependencies.projects,
           // DG-256: the product tools over the same product adapter as the routes.

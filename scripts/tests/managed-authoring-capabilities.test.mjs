@@ -41,6 +41,8 @@ const full = () =>
         "locks",
         "inbox",
         "historyTimeline",
+        // DG-335: the media facade (the people facade needs comments, writes and reads).
+        "media",
         "projects",
         "products",
         "sharedArrangement",

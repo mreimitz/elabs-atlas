@@ -209,6 +209,15 @@ export const ERROR_HINTS = Object.freeze({
     "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again. lock with verb get names the holder; request-takeover asks them.",
   "suggestion-stale":
     "The draft no longer holds the text this suggestion changes. Read the document and the thread again; reject the suggestion or tell the person.",
+  // DG-335 media: the Media refusals of routes/domain.mjs writeError.
+  "media-in-use":
+    "The document's text (its draft or a publication) still shows this picture. Remove the image from the text first, or keep the picture.",
+  "media-name-taken":
+    "Another folder in that place has this name (ignoring case). Choose another name.",
+  "media-full":
+    "This document's Media holds as many pictures or folders, or as deep folders, as it may (media list's limits). Delete some or put it higher up.",
+  "media-move-invalid":
+    "A folder cannot move into itself, one of its own folders or past the deepest level. Choose another parentId.",
   "validation-failed":
     "The YAML is not valid for this document. Fix the YAML (see diagnostics when present) and retry.",
   "request-too-large":

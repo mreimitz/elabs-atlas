@@ -36,6 +36,13 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // suggestion whose text the draft no longer holds (thread accept).
   "locked",
   "suggestion-stale",
+  // DG-335 media and people: the Media refusals (routes/domain.mjs
+  // writeError) and a directory search that needs the person's sign-in.
+  "media-in-use",
+  "media-name-taken",
+  "media-full",
+  "media-move-invalid",
+  "directory-sign-in-required",
   "validation-failed",
   "invalid-cursor",
   "capacity-exceeded",

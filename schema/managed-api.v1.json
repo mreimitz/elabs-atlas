@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.19.0"
+      "version": "3.20.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44709,6 +44709,33 @@
         "authorization": "DG-335 facade over the DG-212 history timeline: list (listHistory), compare (compareHistory), edit-summary (editRevisionSummary). Each verb calls the same history service as its route, through the same history timeline adapter, as the key's person; the history services decide on every call. list and compare need the authoring rule on the document and history.read on every revision they show; a person who may not author the document, an unknown document and a revision of another document are the same not-found as on the route. edit-summary needs history.restore and the authoring rule, then the revision's author, the document's owner or a folder owner: another contributor is forbidden, anyone who may not author the document not-found; the revision stays immutable, each edit is a new summary edit row audited as revision.summary.edit. list pages with the route's sealed cursors (purpose history.list, bound to the document, filter, q and the key). Reads map failures through domainError, the summary edit through the route's summaryEditError. History export stays excluded (owner decision 2026-11-12, contract 3.1.0)."
       },
       {
+        "name": "media",
+        "group": "documents",
+        "operations": [
+          "listMedia",
+          "uploadMedia",
+          "updateMediaItem",
+          "deleteMediaItem",
+          "createMediaFolder",
+          "updateMediaFolder",
+          "deleteMediaFolder"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "asset.write",
+          "document.write"
+        ],
+        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). Reading picture bytes stays excluded (raw-bytes)."
+      },
+      {
+        "name": "people",
+        "group": "documents",
+        "operations": ["listCommentPeople", "searchPrincipals"],
+        "actions": ["mcp.connect", "document.read", "folder.manage"],
+        "authorization": "DG-335 facade over the two people lookups of the web app: mentions (listCommentPeople) and search (searchPrincipals). Each verb calls the same service as its route, as the key's person, with the route's argument checks and limits. mentions needs read access to the document (otherwise not-found, whether or not it exists), answers at most 20 people of the document's tenant, those whose stored access would see a comment first, and other active people only for a query of at least 2 characters; it maps failures through commentError. search needs the current management of the folder (or, with documentId, of that shared document as its owner, DG-276); anyone else and an unknown folder are not-found before any directory work; the query is 2 to 100 characters after trimming (of at most 256), type user or group, 1 to 25 a page (default 10), only eligible principals of the tenant; the per-credential search limiter keys on the API key as on a browser session; it pages with the route's sealed cursors (purpose principals.search, bound to the folder, documentId, trimmed query, type and the key) and maps failures through writeError. Neither verb lists the directory beyond what the browser shows the same person."
+      },
+      {
         "name": "project_list",
         "group": "projects",
         "operations": ["listProjects"],
@@ -45012,7 +45039,16 @@
       "workItem": "DG-334",
       "convention": "docs/managed-mcp.md#facade-convention",
       "first": ["find", "guide", "story"],
-      "offered": ["find", "guide", "lock", "thread", "inbox", "history"]
+      "offered": [
+        "find",
+        "guide",
+        "lock",
+        "thread",
+        "inbox",
+        "history",
+        "media",
+        "people"
+      ]
     },
     "deprecation": {
       "workItem": "DG-334",
@@ -45152,24 +45188,6 @@
         }
       ],
       "planned": [
-        {
-          "family": "media",
-          "workItem": "DG-335",
-          "operations": [
-            "listMedia",
-            "createMediaFolder",
-            "updateMediaFolder",
-            "deleteMediaFolder",
-            "uploadMedia",
-            "updateMediaItem",
-            "deleteMediaItem"
-          ]
-        },
-        {
-          "family": "people",
-          "workItem": "DG-335",
-          "operations": ["listCommentPeople", "searchPrincipals"]
-        },
         {
           "family": "design-area",
           "workItem": "DG-335",

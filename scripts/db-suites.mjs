@@ -75,6 +75,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-mcp-collaboration.test.mjs",
   "scripts/integration/managed-mcp-history.test.mjs",
   "scripts/integration/managed-mcp-image-create.test.mjs",
+  "scripts/integration/managed-mcp-media.test.mjs",
   "scripts/integration/managed-mcp-tool-groups.test.mjs",
   "scripts/integration/managed-db-roles.test.mjs",
   "scripts/integration/managed-backup.test.mjs",

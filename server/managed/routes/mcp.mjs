@@ -6,6 +6,7 @@ import { SHARED_ARRANGEMENT_ADAPTER_METHODS } from "./shared-arrangement.mjs";
 import { TAG_ADAPTER_METHODS } from "./tags.mjs";
 import { BLOCK_SERVICE_METHODS } from "./blocks.mjs";
 import { MCP_INBOX_METHODS } from "./inbox.mjs";
+import { MEDIA_SERVICE_METHODS } from "./media.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { YAML_WRITE_LIMITS, yamlWriteProblem } from "../safe-yaml.mjs";
 import { createManagedTools } from "../mcp/tools.mjs";
@@ -544,6 +545,8 @@ export function mcpAdapter({
   locks,
   mcpInbox,
   historyTimeline,
+  media,
+  imageFetch,
   projects,
   products,
   sharedArrangement,
@@ -600,6 +603,8 @@ export function mcpAdapter({
     (historyTimeline !== undefined &&
       (!hasMethods(historyTimeline, HISTORY_TIMELINE_METHODS) ||
         !paged(historyTimeline))) ||
+    (media !== undefined && !hasMethods(media, MEDIA_SERVICE_METHODS)) ||
+    (imageFetch !== undefined && typeof imageFetch !== "function") ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||
     (products !== undefined &&
@@ -668,6 +673,8 @@ export function mcpAdapter({
       locks,
       inbox: mcpInbox,
       historyTimeline,
+      media,
+      imageFetch,
       projects,
       products,
       sharedArrangement,

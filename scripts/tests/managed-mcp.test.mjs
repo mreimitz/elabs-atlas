@@ -295,6 +295,8 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
   const adapters = {
     // DG-211: the comment adapter methods the comment tools call.
     comments: {
+      // DG-335: the mention list the people facade's mentions verb reads.
+      people: method("comments.people", { people: [], groups: [] }),
       listThreads: method("listThreads", { threads: [], truncated: false }),
       getThread: method("getThread", { thread: {}, entries: [] }),
       createThread: method("createThread", { thread: {}, entries: [] }),
@@ -357,6 +359,19 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         toRevisionId: ID(4),
         summary: {},
       }),
+    },
+    // DG-335: the Media services (routes/media.mjs) the media facade calls.
+    media: {
+      list: method("media.list", {
+        value: { canWrite: true, limits: {}, folders: [], items: [] },
+      }),
+      authorizeUpload: method("media.authorizeUpload", undefined),
+      upload: method("media.upload", { id: ID(60), name: "a.png" }),
+      createFolder: method("media.createFolder", { id: ID(61), name: "F" }),
+      updateFolder: method("media.updateFolder", { id: ID(61), name: "G" }),
+      deleteFolder: method("media.deleteFolder", undefined),
+      updateItem: method("media.updateItem", { id: ID(60), name: "b.png" }),
+      deleteItem: method("media.deleteItem", undefined),
     },
     // DG-260: the project services the project tools call.
     projects: {
@@ -645,6 +660,13 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       ),
     },
     writes: {
+      // DG-335: the sharing picker's search the people facade calls.
+      searchPrincipals: method("searchPrincipals", {
+        items: [],
+        nextPosition: null,
+        exhausted: true,
+        policyVersion: "1",
+      }),
       createFolder: method("createFolder", { value: folder(ID(11), "New") }),
       setFolderGrants: method("setFolderGrants", {
         value: folder(ID(1), "Team"),
@@ -1217,6 +1239,8 @@ const VALID = {
   thread: { verb: "mark-read", threadId: ID(40) },
   inbox: { verb: "unread" },
   history: { verb: "list", documentId: ID(1) },
+  media: { verb: "list", documentId: ID(1) },
+  people: { verb: "search", folderId: ID(1), query: "ana" },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1629,7 +1653,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.19.0", // DG-335 history to 3.19.0
+    version: "3.20.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1722,7 +1746,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.19.0", // DG-335 history to 3.19.0
+    version: "3.20.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0
   },
 };
 
@@ -2129,11 +2153,13 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
-      // DG-335: the lock, thread, inbox and history facades have write verbs.
+      // DG-335: the lock, thread, inbox, history and media facades have
+      // write verbs.
       entry.name !== "lock" &&
       entry.name !== "thread" &&
       entry.name !== "inbox" &&
       entry.name !== "history" &&
+      entry.name !== "media" &&
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );

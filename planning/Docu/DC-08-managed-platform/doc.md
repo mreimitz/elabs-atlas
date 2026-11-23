@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T14:51:45Z"
+timestamp: "2026-11-23T15:24:43Z"
 status: "current"
 ---
 
@@ -2258,6 +2258,22 @@ Completed 2026-11-23. Roadmap item: [DG-443](/Roadmap/completed/DG-443-bound-the
 - `server/managed/folder-publication-services.mjs`
 - `server/managed/repositories/hosted-catalog.mjs`
 - `server/managed/project-services.mjs`
+
+### DG-444 — Bound the browser's front-matter reader
+
+Completed 2026-11-23. Roadmap item: [DG-444](/Roadmap/completed/DG-444-bound-the-browser-s/item.md).
+
+**Shipped:** The browser's YAML reader (readYamlValue in src/managed/document-front-matter.ts, used by the front matter, research bundle rules, brand-block chart heads and block definitions) holds a text to the YAML write bounds (yamlWriteProblem with YAML_WRITE_LIMITS) before it parses, like the server's boundedYaml (DG-443): a long scalar, a %YAML 1.1 directive, more than 5000 keys, or a !!set/!!omap/!!pairs tag is unreadable in the tab as on the server. Landed as e856c4bd (source identical to gated 3a60d154; pnpm gate exit 0 in 958 s; no DB suite or walk step reached); opus reviewer PASS, its three non-blocking notes applied before the gate; six new tests fail without the check and pass with it.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** No browser run opened a document past a bound in the hosted UI; the proof is the unit tests through the same reader the editor, preview and brand blocks call.
+
+**Where the code lives:**
+
+- `src/managed/document-front-matter.ts`
+- `scripts/tests/document-front-matter-client.test.mjs`
+- `scripts/tests/document-brand-blocks.test.mjs`
 
 ### DG-445 — Release add leaves no releases document on a stale project save
 

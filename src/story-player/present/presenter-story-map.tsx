@@ -11,6 +11,7 @@ import type { PresenterStructure } from "../page/scene-sources";
 import { StudioMap } from "../../story-studio/studio-map";
 import { studioActions, useStudioState } from "../../story-studio/studio-store";
 import { ancestorsOf } from "../../story-studio/studio-model";
+import { NAVIGATOR } from "../../story-studio/navigator-layout";
 import type {
   StudioContext,
   StudioExtensions,
@@ -48,6 +49,13 @@ export interface StoryMapViewProps {
   readonly disabled?: boolean;
   /** The wrapper's `data-slot`. */
   readonly slot?: string;
+  /**
+   * DG-413: draw the map as the story's navigator (compact scenes on `routeId`'s line, opened on
+   * and following `currentScene`), as the presenter does.
+   */
+  readonly navigator?: boolean;
+  /** The navigator's room from the pane's sides to its frames (`StudioMap`'s `navigatorInset`). */
+  readonly navigatorInset?: number;
 }
 
 /**
@@ -64,6 +72,8 @@ export function StoryMapView({
   onOpen,
   disabled = false,
   slot = "present-story-map",
+  navigator = false,
+  navigatorInset,
 }: StoryMapViewProps) {
   const instance = useId();
   const path = `presenter-map:${manifest.story}:${instance}`;
@@ -157,6 +167,9 @@ export function StoryMapView({
         onNavigate={navigate}
         currentScene={currentScene ?? undefined}
         parsedSlides={parsedSlides}
+        navigator={navigator}
+        navigatorInset={navigatorInset}
+        route={routeId}
       />
     </div>
   );
@@ -184,7 +197,9 @@ export function PresenterStoryMap({
       livePicture={livePicture}
       readStructure={readStructure}
       disabled={snap.ended || snap.unavailable || snap.displaced || snap.busy}
-      onOpen={(target) => void session.show(target)}
+      navigator
+      navigatorInset={NAVIGATOR.flush}
+      onOpen={(target) => void session.go(target)}
     />
   );
 }

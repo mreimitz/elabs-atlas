@@ -77334,16 +77334,96 @@ async function presentWalk(origin, { admin }) {
         !(await cardInsideLane(current)),
       );
     };
+    // DG-413 (RS-32 v2 target-24 to target-26): the presenter's map is the navigator. It has no
+    // zoom controls: a stop outside the strip is panned into it by dragging the background, and
+    // a scene the navigator does not draw is reached with the top bar's "Find a scene".
+    const bringIntoLane = async (scene) => {
+      if (await cardInsideLane(scene)) return;
+      const start = await studioMap.evaluate((map, scene) => {
+        const pane = map.querySelector(".react-flow__pane");
+        const card = map.querySelector(
+          `[data-slot="studio-scene-card"][data-scene-id="${scene}"]`,
+        );
+        if (!pane || !card) return null;
+        const r = pane.getBoundingClientRect();
+        const c = card.getBoundingClientRect();
+        for (let y = r.top + 12; y < r.bottom - 12; y += 16)
+          for (let x = r.left + 12; x < r.right - 12; x += 16)
+            if (document.elementFromPoint(x, y) === pane)
+              return {
+                x,
+                y,
+                dx: r.left + r.width / 2 - (c.left + c.width / 2),
+                dy: r.top + r.height / 2 - (c.top + c.height / 2),
+              };
+        return null;
+      }, scene);
+      if (!start)
+        throw new Error(
+          `The story lane needs ${scene} drawn and exposed background to pan to it`,
+        );
+      await admin.mouse.move(start.x, start.y);
+      await admin.mouse.down();
+      await admin.mouse.move(start.x + start.dx, start.y + start.dy, {
+        steps: 12,
+      });
+      await admin.mouse.up();
+      await expect
+        .poll(() => cardInsideLane(scene), { timeout: 10000 })
+        .toBe(true);
+    };
     const jump = async (scene) => {
-      // The live lane follows the current slide; Fit view exposes a distant jump target.
-      await studioMap
-        .getByRole("button", { name: "Fit view", exact: true })
-        .click();
+      await bringIntoLane(scene);
       await sceneCard(scene).click();
       await expect(view).toHaveAttribute("data-scene", scene);
       await follows(`Map jump to ${scene}`);
       await expect(sceneCard(scene)).toHaveAttribute("aria-current", "step");
       await laneFollows(scene);
+    };
+    const findScene = async (scene) => {
+      await admin.locator('[data-present-control="search"]').click();
+      await admin.locator(`[data-scene-choice="${scene}"]`).click();
+      await admin.locator('[data-slot="present-show"]').click();
+      await expect(view).toHaveAttribute("data-scene", scene);
+      await follows(`Find a scene: ${scene}`);
+      check(
+        `${scene} is neither a stop of the played route nor a detour of one, so the presenter map does not draw it`,
+        (await sceneCard(scene).count()) === 0,
+      );
+    };
+    // The route being played, its owned section se-close drawn as its scenes on the line.
+    const playedStops = route.stops.flatMap((stop) =>
+      stop === "se-close" ? ["s-evidence", "s-next"] : [stop],
+    );
+    const drawnOn = async (scene, detours) => {
+      const drawn = await storyMap
+        .locator('[data-slot="studio-scene-card"]')
+        .evaluateAll((cards) =>
+          cards.map((card) => ({
+            id: card.getAttribute("data-scene-id"),
+            station: Number(card.getAttribute("data-station") ?? 0),
+            detour: card.hasAttribute("data-detour"),
+          })),
+        );
+      const stations = drawn
+        .filter((d) => d.station > 0)
+        .sort((a, b) => a.station - b.station)
+        .map((d) => d.id);
+      const hanging = drawn
+        .filter((d) => d.detour)
+        .map((d) => d.id)
+        .sort();
+      check(
+        `At ${scene} the presenter map draws every stop of the played route in order plus the route's detours at ${scene}, and no other scene`,
+        JSON.stringify(stations) === JSON.stringify(playedStops) &&
+          JSON.stringify(hanging) === JSON.stringify([...detours].sort()) &&
+          drawn.length === playedStops.length + detours.length,
+        JSON.stringify({ stations, hanging, playedStops }),
+      );
+      check(
+        "A detour of a detour (s-security) is not drawn on the presenter map",
+        (await sceneCard("s-security").count()) === 0,
+      );
     };
     const renderedPreview = async (preview, scene) => {
       await expect(preview).toHaveAttribute("data-scene", scene);
@@ -77359,6 +77439,13 @@ async function presentWalk(origin, { admin }) {
       );
     };
     await expect(studioMap).toBeVisible();
+    check(
+      "Presenter map: the navigator has no zoom controls (no Zoom in, Zoom out or Fit view)",
+      (await storyMap
+        .getByRole("button", { name: /^(Zoom in|Zoom out|Fit view)$/ })
+        .count()) === 0 &&
+        (await storyMap.locator(".react-flow__controls").count()) === 0,
+    );
     const actionIcons = await view
       .locator("[data-present-control]")
       .evaluateAll((buttons) =>
@@ -77386,19 +77473,26 @@ async function presentWalk(origin, { admin }) {
       (await previousPreview.count()) === 0,
     );
     await renderedPreview(nextPreview, "s-overview");
+    // DG-413 milestone 4: on the navigator the arrow keys follow the two-direction rule, as
+    // everywhere in the presenter; they move the story, never a roving focus over the map.
     const beforeMapKey = await view.getAttribute("data-scene");
     await storyMap.locator('.react-flow__node[data-id="s-open"]').focus();
     await admin.keyboard.press("ArrowRight");
-    check(
-      "Map arrow keys move focus within the map",
-      await storyMap.evaluate(
-        (map) =>
-          map.contains(document.activeElement) &&
-          document.activeElement?.getAttribute("data-id") !== "s-open",
-      ),
+    await verify(
+      "Map arrow keys move the story: right goes to the next scene",
+      async () => {
+        await expect(view).toHaveAttribute("data-scene", "s-overview");
+      },
     );
-    await expect(view).toHaveAttribute("data-scene", beforeMapKey);
-    await follows("Map keyboard navigation preserves the presented scene");
+    await follows("Right on the map");
+    await admin.keyboard.press("ArrowLeft");
+    await verify(
+      "Map arrow keys move the story: left goes back to the scene it came from",
+      async () => {
+        await expect(view).toHaveAttribute("data-scene", beforeMapKey);
+      },
+    );
+    await follows("Left on the map");
     // The audience popup may be foreground. Exercise hover in the presenter's active page,
     // and leave triggers through an interior point (0,0 is the browser-content boundary).
     await admin.bringToFront();
@@ -77438,7 +77532,13 @@ async function presentWalk(origin, { admin }) {
       await expect(admin.getByRole("tooltip")).toHaveCount(0);
     }
 
-    await expect(audience.locator('[data-slot="slide-scene"]')).toBeVisible();
+    // After Right and Left on the map the audience window keeps the scene it left mounted and
+    // hidden (the runtime's adjacent cache): look at the scene it shows.
+    await expect(
+      audience.locator(
+        `[data-slot="slide-scene"][data-scene="${beforeMapKey}"]`,
+      ),
+    ).toBeVisible();
     check(
       "Audience and presenter slides omit draft publication status",
       (await audience.locator('[data-slot="slide-scene-banner"]').count()) ===
@@ -77490,9 +77590,96 @@ async function presentWalk(origin, { admin }) {
       );
       if (i === 2) await admin.emulateMedia({ reducedMotion: null });
     }
+    // DG-413 milestone 2 (RS-32 v2 "Presenting" 3): the strip follows the current scene, which
+    // starts second from the left, except where the route's end holds the strip. At 1440 px the
+    // whole route fits; at 1024 px it does not, so the strip has to move.
+    await admin.setViewportSize({ width: 1024, height: 768 });
+    await expect(studioMap).toBeVisible();
+    const strip = () =>
+      studioMap.evaluate((map) => {
+        const flow = map.querySelector(".react-flow").getBoundingClientRect();
+        const stops = [
+          ...map.querySelectorAll(
+            '[data-slot="studio-scene-card"][data-station]',
+          ),
+        ]
+          .map((card) => ({
+            id: card.getAttribute("data-scene-id"),
+            n: Number(card.getAttribute("data-station")),
+            state: card.getAttribute("data-station-state"),
+            rect: card.getBoundingClientRect(),
+          }))
+          .sort((a, b) => a.n - b.n);
+        const at = stops.findIndex((s) => s.state === "current");
+        if (at < 0) return { current: null };
+        const anchor = stops[Math.max(0, at - 1)];
+        const last = stops[stops.length - 1];
+        // The navigator's room from the pane's sides to its frames, as the map draws it: the
+        // presenter keeps its frames flush with the scene's left edge (target-24).
+        const margin = Number(map.getAttribute("data-navigator-inset"));
+        return {
+          current: stops[at].id,
+          index: at,
+          overflows:
+            last.rect.right - stops[0].rect.left + 2 * margin > flow.width + 1,
+          pinned: Math.abs(anchor.rect.left - (flow.left + margin)) <= 2,
+          clamped:
+            Math.abs(last.rect.right - (flow.right - margin)) <= 2 &&
+            anchor.rect.left > flow.left + margin + 2,
+        };
+      });
+    // The narrower strip places the current stop again before the jump back to the first stop.
+    await expect
+      .poll(
+        async () => {
+          const s = await strip();
+          return Boolean(s.current) && (s.pinned || s.clamped);
+        },
+        { timeout: 10000 },
+      )
+      .toBe(true);
+    await jump("s-open");
+    const opening = await strip();
+    check(
+      "Setup: at 1024 px the played route is wider than the presenter's strip",
+      opening.overflows === true,
+      JSON.stringify(opening),
+    );
+    let scrolled = false;
+    for (const expected of playedStops.slice(1, 4)) {
+      const before = await strip();
+      await continueToNextScene(admin, view);
+      await expect(view).toHaveAttribute("data-scene", expected);
+      await follows(`Follow: Next to ${expected}`);
+      await expect
+        .poll(
+          async () => {
+            const s = await strip();
+            return s.current === expected && (s.pinned || s.clamped);
+          },
+          { timeout: 10000 },
+        )
+        .toBe(true);
+      const after = await strip();
+      if (after.pinned && after.index >= 2) scrolled = true;
+      check(
+        `After Next the current station moves to ${expected}, second from the left of the strip unless the route's end holds it`,
+        before.current !== after.current &&
+          after.current === expected &&
+          (after.pinned || after.clamped),
+        JSON.stringify({ before, after }),
+      );
+    }
+    check(
+      "The strip moves with the story: a later stop is kept second from the left",
+      scrolled,
+    );
+    await admin.setViewportSize(VIEWPORT);
     // Deliberately leave the authored order: Previous must follow actual history.
-    await jump("s-query");
+    // s-query is a detour of a detour, which the navigator does not draw: Find a scene reaches it.
+    await findScene("s-query");
     await jump("s-overview");
+    await drawnOn("s-overview", ["s-arch", "s-engine"]);
     await backLeadsTo("s-query");
     await renderedPreview(nextPreview, "s-value");
     for (const theme of [LIGHT, DARK]) {
@@ -77506,7 +77693,7 @@ async function presentWalk(origin, { admin }) {
       await follows(`Presenter ${theme} reload`);
       // Reload is a new deep-link entry. Recreate the deliberate history for visual proof.
       await expect(studioMap).toBeVisible();
-      await jump("s-query");
+      await findScene("s-query");
       await jump("s-overview");
       for (const [size, viewport] of [
         ["owner", { width: 1660, height: 1100 }],
@@ -77601,55 +77788,46 @@ async function presentWalk(origin, { admin }) {
       "The stage arrow reveals a build before advancing to the next slide",
       (await view.getAttribute("data-scene")) === "s-value",
     );
-    const closingSection = storyMap.locator(
-      '[data-slot="studio-section-card"][data-section-id="se-close"]',
+    // DG-413: the navigator draws the played route's scenes, so the owned section se-close is
+    // its scenes on the route's line (README: section boundaries on a line are not designed yet).
+    // There is no section card, frame, collapse or expand on this map; its first stop goes there.
+    check(
+      "The presenter map draws section Closing as its scenes, stations on the route's line, with no section card or frame",
+      (await storyMap
+        .locator(
+          '[data-slot="studio-section-card"], [data-slot="studio-section-frame"]',
+        )
+        .count()) === 0 &&
+        (await sceneCard("s-evidence").getAttribute("data-station")) ===
+          String(playedStops.indexOf("s-evidence") + 1) &&
+        (await sceneCard("s-next").getAttribute("data-station")) ===
+          String(playedStops.indexOf("s-next") + 1),
     );
-    await studioMap
-      .getByRole("button", { name: "Fit view", exact: true })
-      .click();
-    await closingSection.click();
+    await bringIntoLane("s-evidence");
+    await sceneCard("s-evidence").click();
     await expect(view).toHaveAttribute("data-scene", "s-evidence");
-    await follows("Clicking a section immediately presents its first scene");
+    await follows(
+      "Clicking a section's first stop immediately presents its first scene",
+    );
+    await expect(sceneCard("s-evidence")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
     await laneFollows("s-evidence");
-    await expect(
-      storyMap.locator(
-        '[data-slot="studio-section-frame"][data-section-id="se-close"]',
-      ),
-    ).toBeVisible();
     await backLeadsTo("s-value");
     await admin.locator('[data-present-control="back"]').click();
     await expect(view).toHaveAttribute("data-scene", "s-value");
     await follows("Back after a section jump returns through real history");
-    const closingFrame = storyMap.locator(
-      '[data-slot="studio-section-frame"][data-section-id="se-close"]',
-    );
-    await studioMap
-      .getByRole("button", { name: "Fit view", exact: true })
-      .click();
-    await closingFrame.locator('[data-slot="studio-section-collapse"]').click();
-    // Fit view uses compact cards for the whole story. Zoom at this card to reveal its
-    // ordinary Expand action, just as in the shared studio map.
-    // The 16:9 cards (owner 2026-11-15) are taller, so fit view sits further out: zoom in
-    // steps until the card leaves compact, a few steps at most.
-    await closingSection.hover();
-    for (let step = 0; step < 4; step++) {
-      if ((await closingSection.getAttribute("data-compact")) !== "true") break;
-      await admin.mouse.wheel(0, -600);
-      await admin.waitForTimeout(300);
-    }
-    await expect(closingSection).not.toHaveAttribute("data-compact", "true");
-    await closingSection.locator('[data-slot="studio-section-expand"]').click();
+    await bringIntoLane("s-evidence");
+    await storyMap.locator('.react-flow__node[data-id="s-evidence"]').focus();
     await expect(view).toHaveAttribute("data-scene", "s-value");
-    await follows("Expanding a section leaves the presented scene unchanged");
-    const sectionNavigation = closingFrame.getByRole("button", {
-      name: "Go to section: Closing",
-      exact: true,
-    });
-    await sectionNavigation.focus();
+    await follows(
+      "Focusing a section's stop on the map leaves the presented scene unchanged",
+    );
     await admin.keyboard.press("Enter");
     await expect(view).toHaveAttribute("data-scene", "s-evidence");
     await follows(
-      "Keyboard activation of the expanded section presents its first scene",
+      "Keyboard activation of the section's first stop presents its first scene",
     );
     await jump("s-overview");
     // Back to the first scene with a detour, then Explore and Return.
@@ -78077,10 +78255,19 @@ A customer
       // Reset the scene inside this presentation; a bare Present URL intentionally starts
       // a new session and would leave the existing audience paired to the previous one.
       const map = presenter.locator('[data-slot="present-story-map"]');
-      await map.getByRole("button", { name: "Fit view", exact: true }).click();
-      await map
-        .locator('[data-slot="studio-scene-card"][data-scene-id="s-white"]')
-        .click();
+      // DG-413: the navigator has no Fit view. The whole three-stop route fits the strip, so
+      // the first stop s-white is in view and one click goes there.
+      const white = map.locator(
+        '[data-slot="studio-scene-card"][data-scene-id="s-white"]',
+      );
+      await expect(white).toBeVisible();
+      check(
+        `${theme}: the presenter map has no zoom controls and draws the first stop s-white as station 1`,
+        (await map
+          .getByRole("button", { name: /^(Zoom in|Zoom out|Fit view)$/ })
+          .count()) === 0 && (await white.getAttribute("data-station")) === "1",
+      );
+      await white.click();
       await follows("s-white", 0);
       await expect
         .poll(() => new URL(presenter.url()).hash.split("&")[0])
@@ -79024,12 +79211,36 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
     );
     // DG-412 (target-20): the bar says "<route> · 2 of N"; Next is the pad's accent control.
     check('Next moves on; the bar says "2 of N"', true);
+    // DG-413: the flow is the story's navigator over the bottom of the scene (target-21).
     await admin.keyboard.press("m");
-    const map = admin.locator('[data-slot="explore-map"]');
+    const map = admin.locator('[data-slot="explore-flow"]');
     await expect(map).toBeVisible();
-    await expect(map.locator('[data-explore="map-help"]')).toContainText(
+    await expect(map.locator('[data-variant="station"]').first()).toBeVisible();
+    await expect(map.locator("p.sr-only").first()).toContainText(
       "not a secret",
     );
+    // A click on a stop in the flow goes there: the third stop, then back to the second.
+    const stopIn = (key) =>
+      map.locator(
+        `[data-slot="studio-scene-card"][data-variant="station"][data-scene-id="${key}"]`,
+      );
+    const third = route.stops[2];
+    if (third) {
+      await stopIn(third).click();
+      await expect(admin).toHaveURL(at(third));
+      await expect(stopIn(third)).toHaveAttribute("aria-current", "step");
+      await expect(admin.locator('[data-explore="route-position"]')).toHaveText(
+        `3 of ${route.stops.length}`,
+      );
+      await stopIn(second).click();
+      await expect(admin).toHaveURL(at(second));
+    }
+    check(
+      "A click on a stop in the reader's flow goes to that scene",
+      Boolean(third),
+      `route stops ${route.stops.length}`,
+    );
+    await expect(map).toBeVisible();
     await admin.keyboard.press("Escape");
     await expect(map).toBeHidden();
     check(
@@ -79426,7 +79637,8 @@ async function storyKeyboardWalk(origin, { admin }) {
     await admin.keyboard.press("ArrowRight");
     await expect(admin).toHaveURL(at(second), { timeout: 30000 });
     await admin.keyboard.press("m");
-    const map = admin.locator('[data-slot="explore-map"]');
+    // DG-413: the flow (the navigator) replaces the map dialog.
+    const map = admin.locator('[data-slot="explore-flow"]');
     await expect(map).toBeVisible({ timeout: 30000 });
     await admin.keyboard.press("Escape");
     await expect(map).toBeHidden();
@@ -81274,7 +81486,132 @@ async function storyStudioMapWalk(origin, { admin }) {
   await toast.getByRole("button", { name: "Undo" }).click();
   await expect(node("sc-demo")).toContainText(stopBefore, { timeout: 15000 });
   check("Undo puts the live app back at the stop it left", true, stopBefore);
+
+  // DG-413 milestone 5: a click on a real line selects the connection and opens its inspector
+  // beside the map, which narrows: the inspector covers none of the map. Delete on the line
+  // deletes it, its Undo puts it back, and the inspector's trash control deletes it again.
+  const connection = "cn-arch";
+  const line = admin.locator(`.react-flow__edge[data-id="${connection}"]`);
+  const hasConnection = async () =>
+    new RegExp(`\\bid: ${connection}\\b`).test(
+      (await storyHead(admin, mixed.body.id)).yaml,
+    );
+  await expect(line).toHaveCount(1, { timeout: 15000 });
+  const studioPanel = admin.locator('[data-slot="studio-panel"]');
+  if (await studioPanel.isVisible()) {
+    await admin.locator('[data-slot="studio-panel-toggle"]').click();
+    await expect(studioPanel).toBeHidden({ timeout: 15000 });
+  }
+  const mapPane = admin.locator('[data-slot="studio-map-pane"]');
+  const wide = await mapPane.boundingBox();
+  await clickConnectionLine(admin, connection);
+  const inspector = studioPanel.locator('[data-slot="connection-panel"]');
+  await expect(inspector).toBeVisible({ timeout: 15000 });
+  await admin.waitForTimeout(300);
+  const narrow = await mapPane.boundingBox();
+  const side = await studioPanel.boundingBox();
+  const besideMap =
+    Boolean(wide && narrow && side) &&
+    narrow.width <= wide.width - side.width + 2 &&
+    (side.x >= narrow.x + narrow.width - 1 ||
+      side.x + side.width <= narrow.x + 1 ||
+      side.y >= narrow.y + narrow.height - 1 ||
+      side.y + side.height <= narrow.y + 1);
+  check(
+    "Story map: a click on a connection opens its inspector beside the map; the map narrows and the inspector covers none of it",
+    besideMap,
+    JSON.stringify({ wide, narrow, side }),
+  );
+  await line.focus();
+  await admin.keyboard.press("Delete");
+  await expect(line).toHaveCount(0, { timeout: 15000 });
+  await expect.poll(hasConnection, { timeout: 30000 }).toBe(false);
+  await saveSettles(admin);
+  check("Story map: Delete on the selected connection deletes it", true);
+  const deletedToast = admin
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Connection deleted." })
+    .last();
+  await expect(deletedToast).toBeVisible({ timeout: 15000 });
+  await deletedToast.getByRole("button", { name: "Undo" }).click();
+  await expect(line).toHaveCount(1, { timeout: 15000 });
+  await expect.poll(hasConnection, { timeout: 30000 }).toBe(true);
+  await saveSettles(admin);
+  check("Story map: Undo puts the deleted connection back", true);
+  await clickConnectionLine(admin, connection);
+  const trash = studioPanel.locator('[data-slot="connection-delete"]');
+  await expect(trash).toBeVisible({ timeout: 15000 });
+  await trash.click();
+  await expect(line).toHaveCount(0, { timeout: 15000 });
+  await expect.poll(hasConnection, { timeout: 30000 }).toBe(false);
+  await saveSettles(admin);
+  check(
+    "Story map: the inspector's trash control deletes the connection",
+    true,
+  );
   await restoreTheme(admin, themeBefore);
+}
+
+/**
+ * Clicks a connection's drawn line where the line itself (not a card, its label or the + over its
+ * middle) takes the click, as a person clicks it.
+ */
+async function clickConnectionLine(page, id) {
+  const path = page.locator(
+    `.react-flow__edge[data-id="${id}"] path.react-flow__edge-path`,
+  );
+  // The map moves after a panel opens or closes beside it (it narrows or widens and keeps its
+  // scenes in view): click only once the line has come to rest, as a person would.
+  let resting = null;
+  await expect
+    .poll(
+      async () => {
+        const box = JSON.stringify(
+          await path.evaluate((p) => {
+            const r = p.getBoundingClientRect();
+            return [r.x, r.y, r.width, r.height].map(Math.round);
+          }),
+        );
+        const still = box === resting;
+        resting = box;
+        return still;
+      },
+      { timeout: 15000, intervals: [250] },
+    )
+    .toBe(true);
+  const point = await path.evaluate((path, edge) => {
+    const m = path.getScreenCTM();
+    const length = path.getTotalLength();
+    // A short line under its label shows only in slivers near its ends: after the usual points,
+    // look along the whole line for one the label, the cards and their handles leave uncovered.
+    const shares = [0.25, 0.75, 0.2, 0.8, 0.35, 0.65, 0.15, 0.85];
+    for (let i = 1; i < 100; i += 1) shares.push(i / 100);
+    for (const share of shares) {
+      const p = path.getPointAtLength(length * share);
+      const at = {
+        x: p.x * m.a + p.y * m.c + m.e,
+        y: p.x * m.b + p.y * m.d + m.f,
+      };
+      const hit = document
+        .elementFromPoint(at.x, at.y)
+        ?.closest(".react-flow__edge");
+      if (hit?.getAttribute("data-id") === edge) return at;
+    }
+    return null;
+  }, id);
+  check(
+    `Story map: the line of ${id} can be clicked`,
+    point !== null,
+    "no point on the line takes a click",
+  );
+  // Stop here: the caller's next wait would only time out on the inspector a second time.
+  if (!point)
+    throw new Error(`Story map: no point on the line of ${id} takes a click`);
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator(`.react-flow__edge[data-id="${id}"]`)).toHaveClass(
+    /\bselected\b/,
+    { timeout: 15000 },
+  );
 }
 
 /** The story's head revision as the server holds it. */
@@ -82025,7 +82362,8 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
   });
   await presenting.locator("[data-explore='start']").click({ timeout: 60000 });
   const scene = presenting.locator('[data-slot="explore-scene"]');
-  const next = presenting.locator('[data-story-control="continue"]');
+  // DG-412: the reader's pad carries Next (the old continue control is gone).
+  const next = presenting.locator('[data-slot="story-pad"] [data-pad="next"]');
   for (let step = 0; step < 4; step += 1) {
     if ((await scene.innerText()).includes("Pricing")) break;
     await next.click({ timeout: 15000 });

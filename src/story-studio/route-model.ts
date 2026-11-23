@@ -86,6 +86,8 @@ export const CONNECTION_LABELS = {
   changedKind: (kind: string) => `The connection is now ${kind}.`,
   changedLabel: (label: string) => `The label is now ${label}.`,
   clearedLabel: "The label is removed.",
+  remove: "Delete connection",
+  removed: "Connection deleted.",
 } as const;
 
 // ---------------------------------------------------------------------------------------------

@@ -440,10 +440,21 @@ test("concept §14 device and accessibility: every key in the keyboard map reach
     assert.equal(operationForKey({ key, metaKey: true }, "chrome"), null);
     assert.equal(operationForKey({ key, altKey: true }, "chrome"), null);
   }
-  // In the map, M and Escape close it; the story keys do not move the story behind it.
+  // In the map, M and Escape close it. DG-413: the map is the story's navigator, not a dialog,
+  // so the four arrows still move the story; its other keys stay with it.
   assert.equal(operationForKey({ key: "Escape" }, "map"), "close-map");
   assert.equal(operationForKey({ key: "m" }, "map"), "close-map");
-  assert.equal(operationForKey({ key: "ArrowRight" }, "map"), null);
+  assert.equal(operationForKey({ key: "ArrowRight" }, "map"), "continue");
+  assert.equal(operationForKey({ key: "ArrowLeft" }, "map"), "back");
+  assert.equal(operationForKey({ key: "ArrowDown" }, "map"), "explore");
+  assert.equal(operationForKey({ key: "ArrowUp" }, "map"), "return");
+  assert.equal(operationForKey({ key: " " }, "map"), null);
+  assert.equal(operationForKey({ key: "j" }, "map"), null);
+  assert.equal(operationForKey({ key: "Home" }, "map"), null);
+  assert.equal(
+    operationForKey({ key: "ArrowRight", ctrlKey: true }, "map"),
+    null,
+  );
 });
 
 test("concept §14 handout order: the default route order equals the Continue chain from the entry scene", () => {

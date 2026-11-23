@@ -148,6 +148,18 @@ import {
   type MapDecision,
 } from "./map-drop";
 import { WithTooltip } from "../shell/with-tooltip";
+import { deleteConnection } from "./connection-panel";
+import { connectionView } from "./route-model";
+import {
+  DETOUR_BOX,
+  NAVIGATOR,
+  navigatorGraph,
+  navigatorLayout,
+  navigatorViewport,
+  type NavigatorDetour,
+  type NavigatorLayout,
+  type NavigatorStop,
+} from "./navigator-layout";
 import {
   CARD,
   CARD_ROWS,
@@ -198,6 +210,14 @@ import "./studio-groups.css";
 
 export const STUDIO_MAP_LABELS = {
   region: "Story map",
+  /** DG-413: a navigator stop's station, read after its name (the number is drawn, not read). */
+  station: (n: number) => `stop ${n}`,
+  /** DG-413: a navigator stop's place on the route, read after its station (the reader's words). */
+  stationState: {
+    current: "current",
+    visited: "visited",
+    ahead: "not visited",
+  } as const,
   open: "Open",
   inspect: "Inspect",
   after: "After",
@@ -311,6 +331,14 @@ interface MapContextValue {
   onDismissNote(): void;
   /** Enter on a selected card's port: a connection chosen with the keyboard. */
   onStartLink(from: string, port: "right" | "bottom"): void;
+  /** DG-413: the navigator's stops and detours by id, when the map draws as one. */
+  navigator: NavigatorPlaces | null;
+}
+
+interface NavigatorPlaces {
+  layout: NavigatorLayout;
+  stops: ReadonlyMap<string, NavigatorStop>;
+  detours: ReadonlyMap<string, NavigatorDetour>;
 }
 
 const MapContext = createContext<MapContextValue | null>(null);
@@ -2273,15 +2301,265 @@ const EmptyNode = memo(function EmptyNode({
   );
 });
 
+/**
+ * DG-413: what a navigator node reads after its name: a stop's station and its place on the route
+ * (current, visited, not visited); a detour only says it is the current scene.
+ */
+function navigatorPlaceLabel(
+  navigator: NavigatorPlaces,
+  id: string,
+  currentScene: string | null | undefined,
+): string {
+  const stop = navigator.stops.get(id);
+  if (stop)
+    return `, ${STUDIO_MAP_LABELS.station(stop.index + 1)}, ${STUDIO_MAP_LABELS.stationState[stop.state]}`;
+  return currentScene === id
+    ? `, ${STUDIO_MAP_LABELS.stationState.current}`
+    : "";
+}
+
+/**
+ * DG-413 milestone 1: a scene on the navigator (RS-32 v2 target-21, target-24 to target-26). A
+ * stop is its thumbnail, its station on the route's line (the number; visited filled, current
+ * accent) and its title; a detour is a smaller thumbnail and its title, on the dashed branch its
+ * stop draws. No header row, kind tag, buttons or handles to drag from: a click goes there.
+ */
+const StationNode = memo(function StationNode({
+  data,
+}: NodeProps<Node<SceneNodeData>>) {
+  const { card } = data;
+  const { context, extensions, currentScene, slides, navigator } = useMap();
+  const stop = navigator?.stops.get(card.id) ?? null;
+  const scene = card.scene;
+  const restricted = Boolean(
+    scene && extensions.sceneAccess?.(scene) === "restricted",
+  );
+  const face = scene
+    ? sceneFace(context.model, slides, scene, restricted)
+    : missingFace(card.id, context);
+  const current = currentScene === card.id;
+  const frame = stop ? NAVIGATOR.frame : NAVIGATOR.detourFrame;
+  const { station } = NAVIGATOR;
+  const layout = navigator?.layout;
+  const last = layout ? layout.stops[layout.stops.length - 1] : undefined;
+  const lowest = stop?.detours.length
+    ? navigator?.detours.get(stop.detours[stop.detours.length - 1]!)
+    : undefined;
+  const stationTop = frame.height + station.gap;
+  return (
+    <div
+      data-slot="studio-scene-card"
+      data-variant="station"
+      data-scene-id={card.id}
+      data-scene-type={scene?.type ?? "slide"}
+      data-restricted={restricted || undefined}
+      data-station={stop ? stop.index + 1 : undefined}
+      data-station-state={stop?.state}
+      data-detour={stop ? undefined : true}
+      aria-current={current ? "step" : undefined}
+      className="relative"
+      style={{ width: card.width, height: card.height }}
+    >
+      {/* The ends a link's arc is drawn between: never a port to drag from. */}
+      <Handle
+        type="source"
+        id="link-out"
+        position={Position.Top}
+        isConnectable={false}
+        className="opacity-0"
+      />
+      <Handle
+        type="target"
+        id="link-in"
+        position={Position.Top}
+        isConnectable={false}
+        className="opacity-0"
+      />
+      {stop && last && stop.id !== last.id ? (
+        <div
+          aria-hidden="true"
+          data-slot="studio-station-line"
+          data-visited={stop.index < layout!.currentStop || undefined}
+          className={cn(
+            "absolute h-0.5",
+            stop.index < layout!.currentStop
+              ? "bg-muted-foreground"
+              : "bg-border",
+          )}
+          style={{
+            left: station.inset,
+            top: stationTop + station.size / 2 - 1,
+            width: NAVIGATOR.pitch,
+          }}
+        />
+      ) : null}
+      {stop && lowest ? (
+        <div
+          aria-hidden="true"
+          data-slot="studio-station-branch"
+          className="absolute border-l-[1.5px] border-dashed border-muted-foreground"
+          style={{
+            left: station.inset - 0.75,
+            top: stationTop + station.size,
+            height:
+              lowest.y +
+              DETOUR_BOX.height / 2 -
+              NAVIGATOR.title / 2 -
+              (stationTop + station.size),
+          }}
+        />
+      ) : null}
+      {stop ? null : (
+        // The dashed branch's tick into this detour's picture (target-21, target-24 to -26).
+        <div
+          aria-hidden="true"
+          data-slot="studio-station-tick"
+          className="absolute border-t-[1.5px] border-dashed border-muted-foreground"
+          style={{
+            left: station.inset - NAVIGATOR.detour.indent,
+            top: frame.height / 2 - 0.75,
+            width: NAVIGATOR.detour.indent - station.inset,
+          }}
+        />
+      )}
+      <div
+        data-slot="studio-station-frame"
+        className={cn(
+          "relative flex overflow-hidden rounded-lg border bg-muted transition-[border-color,box-shadow] duration-fast ease-standard motion-reduce:transition-none",
+          "in-[[data-id]:focus-visible]:outline-2 in-[[data-id]:focus-visible]:outline-offset-2 in-[[data-id]:focus-visible]:outline-ring",
+          current
+            ? "border-foreground ring-1 ring-foreground"
+            : "border-border hover:border-muted-foreground",
+        )}
+        style={{ width: frame.width, height: frame.height }}
+      >
+        <PreviewBand face={face} scene={scene} fill />
+      </div>
+      {stop ? (
+        <span
+          data-slot="studio-station"
+          aria-hidden="true"
+          className={cn(
+            "absolute flex items-center justify-center rounded-full font-semibold text-meta leading-none tabular-nums",
+            stop.state === "current"
+              ? "bg-primary text-primary-foreground ring-1 ring-foreground"
+              : stop.state === "visited"
+                ? "bg-muted-foreground text-background"
+                : "border border-border bg-background text-muted-foreground",
+          )}
+          style={{
+            left: station.inset - station.size / 2,
+            top: stationTop,
+            width: station.size,
+            height: station.size,
+          }}
+        >
+          {stop.index + 1}
+        </span>
+      ) : null}
+      <div
+        data-slot="studio-scene-title"
+        className="absolute inset-x-0 truncate text-meta text-muted-foreground"
+        style={{
+          top: stop ? stationTop + station.size + 2 : frame.height + 2,
+        }}
+      >
+        {restricted ? STUDIO_MAP_LABELS.restricted : face.title}
+      </div>
+    </div>
+  );
+});
+
+/** DG-413: a link on the navigator, a dotted arc over the line with its label. */
+function LinkArc({
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  data,
+}: EdgeProps<Edge<{ label: string | null }>>) {
+  const top = Math.min(sourceY, targetY) - (NAVIGATOR.linkRoom - 14);
+  const r = 6;
+  const dir = targetX >= sourceX ? 1 : -1;
+  const d = [
+    `M ${sourceX} ${sourceY}`,
+    `L ${sourceX} ${top + r}`,
+    `Q ${sourceX} ${top} ${sourceX + dir * r} ${top}`,
+    `L ${targetX - dir * r} ${top}`,
+    `Q ${targetX} ${top} ${targetX} ${top + r}`,
+    `L ${targetX} ${targetY}`,
+  ].join(" ");
+  return (
+    <>
+      <path
+        data-slot="studio-link-arc"
+        d={d}
+        className="fill-none stroke-muted-foreground"
+        strokeWidth={1}
+        strokeDasharray="1 3"
+        strokeLinecap="round"
+      />
+      {data?.label ? (
+        <FlowEdgeLabel x={(sourceX + targetX) / 2} y={top}>
+          <span
+            data-slot="studio-link-label"
+            className="bg-background px-1.5 text-meta text-muted-foreground"
+          >
+            {data.label}
+          </span>
+        </FlowEdgeLabel>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * DG-413 milestone 2: the navigator opens on the current scene at its readable zoom (never a
+ * fit-all) and follows it as it changes: the current station second from the left, or the whole
+ * route from its start when it fits (`navigatorViewport`). Reduced motion moves without a glide.
+ */
+function NavigatorView({
+  layout,
+  inset,
+}: {
+  layout: NavigatorLayout;
+  inset?: number;
+}) {
+  const flow = useReactFlow();
+  const width = useStore((s) => s.width);
+  const placed = useRef(false);
+  const latest = useRef(layout);
+  latest.current = layout;
+  const at = `${layout.route}|${layout.currentStop}|${layout.stops.length}|${layout.links.length}`;
+  useEffect(() => {
+    if (width <= 0) return;
+    // The next frame: React Flow's pan and zoom are attached by then.
+    const frame = requestAnimationFrame(() => {
+      const first = !placed.current;
+      placed.current = true;
+      void flow.setViewport(
+        navigatorViewport(latest.current, width, 1, inset),
+        {
+          duration: first ? 0 : motionMs(GLIDE_RUNG),
+          ease: glideEase,
+        },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [at, width, flow, inset]);
+  return null;
+}
+
 const NODE_TYPES = {
   "studio-card": SceneNode,
+  "studio-station": StationNode,
   "studio-frame": FrameNode,
   "studio-slot": SlotNode,
   "studio-note": NoteNode,
   "studio-empty": EmptyNode,
   "studio-group-bar": GroupBarNode,
 };
-const EDGE_TYPES = { "studio-edge": StudioEdge };
+const EDGE_TYPES = { "studio-edge": StudioEdge, "studio-link": LinkArc };
 const MULTI_PICK_KEYS = ["Meta", "Control", "Shift"];
 
 /** Frames a card when the store asks (outline selection, return from the slide editor). */
@@ -2600,6 +2878,20 @@ export interface StudioMapProps {
   canInsert?: boolean;
   /** The studio's Undo (the toolbar's): the Undo in a reorder's message calls it. */
   onUndo?(): void;
+  /**
+   * DG-413: outside edit the map is the story's navigator (RS-32 v2 target-21, target-24 to
+   * target-26): `route` drawn as a line of compact scenes (thumbnail, station number, title)
+   * with its detours under their stop and its links as dotted arcs, opened on `currentScene` at
+   * a readable zoom and following it. Read-only maps only; edit never draws this way.
+   */
+  navigator?: boolean;
+  /** The route the navigator draws (the one being played or selected); the model's when unset. */
+  route?: string | null;
+  /**
+   * The navigator's room from the pane's sides to its frames; `NAVIGATOR.margin` when unset. The
+   * presenter's is `NAVIGATOR.flush`: its frames line up with the scene's left edge (target-24).
+   */
+  navigatorInset?: number;
 }
 
 /**
@@ -2807,6 +3099,9 @@ export function StudioMap({
   currentScene,
   parsedSlides,
   onUndo,
+  navigator: asNavigator = false,
+  navigatorInset,
+  route,
 }: StudioMapProps) {
   const { model } = context;
   const state = useStudioState(path);
@@ -2817,7 +3112,24 @@ export function StudioMap({
     }),
     [state.collapsed, state.focus],
   );
-  const graph = useMemo(() => mapGraph(model, view), [model, view]);
+  // Edit never draws as the navigator: its cards keep their header, buttons and handles.
+  const navigating = asNavigator && readOnly;
+  const navigator = useMemo<NavigatorPlaces | null>(() => {
+    if (!navigating) return null;
+    const layout = navigatorLayout(model, route, currentScene);
+    return {
+      layout,
+      stops: new Map(layout.stops.map((s) => [s.id, s])),
+      detours: new Map(layout.detours.map((d) => [d.id, d])),
+    };
+  }, [navigating, model, route, currentScene]);
+  const graph = useMemo(
+    () =>
+      navigator
+        ? navigatorGraph(model, navigator.layout)
+        : mapGraph(model, view),
+    [navigator, model, view],
+  );
   const slots = useMemo(() => routeSlots(model, graph), [model, graph]);
   const sceneIssues = extensions.sceneIssues;
   const issues = useMemo(
@@ -3134,7 +3446,7 @@ export function StudioMap({
       out.push(
         groups.cardNode(card, {
           id: card.id,
-          type: "studio-card",
+          type: navigator ? "studio-station" : "studio-card",
           position: moved
             ? { x: moved.x, y: moved.y }
             : { x: card.x + aside, y: card.y },
@@ -3154,7 +3466,7 @@ export function StudioMap({
           selected:
             state.selection === card.id || groups.picked.includes(card.id),
           draggable: !readOnly,
-          ariaLabel: `${SCENE_TYPE_NAMES[card.scene?.type ?? (card.kind === "section" ? "section" : "slide")]}: ${hidden ? STUDIO_MAP_LABELS.restricted : nameOf(card.id)}`,
+          ariaLabel: `${SCENE_TYPE_NAMES[card.scene?.type ?? (card.kind === "section" ? "section" : "slide")]}: ${hidden ? STUDIO_MAP_LABELS.restricted : nameOf(card.id)}${navigator ? navigatorPlaceLabel(navigator, card.id, currentScene) : ""}`,
         }),
       );
     }
@@ -3339,6 +3651,8 @@ export function StudioMap({
     handover?.way,
     handover?.instant,
     handover?.sliding,
+    navigator,
+    currentScene,
   ]);
   // Held cards follow the pointer without a glide: the one held, a block's other picks (B1),
   // and the scenes a dragged frame carries (C6: they never trail behind their frame).
@@ -3533,6 +3847,23 @@ export function StudioMap({
     enterDelay,
     picked,
   ]);
+  // DG-413: the navigator's links, as dotted arcs over the line between their two stops.
+  const navigatorEdges = useMemo<Edge[]>(
+    () =>
+      (navigator?.layout.links ?? []).map((link) => ({
+        id: link.id,
+        source: link.from,
+        target: link.to,
+        sourceHandle: "link-out",
+        targetHandle: "link-in",
+        type: "studio-link",
+        data: { label: link.label },
+        selectable: false,
+        focusable: false,
+        ariaLabel: `${EDGE_NAMES.goto} from ${nameOf(link.from)} to ${nameOf(link.to)}${link.label ? `: ${link.label}` : ""}`,
+      })),
+    [navigator, nameOf],
+  );
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
       for (const change of changes)
@@ -4020,6 +4351,26 @@ export function StudioMap({
         onOpen(item);
         return;
       }
+      // DG-413: on the navigator the four arrows are the story's (the reader's and presenter's
+      // two-direction rule), never a roving focus: they reach the story keys unhandled.
+      if (navigator && ARROWS.has(event.key)) return;
+      // DG-413 milestone 5: Delete (or Backspace) on a selected connection deletes it, as its
+      // inspector's delete control does: one undoable step, then its source scene is selected.
+      if (
+        (event.key === "Delete" || event.key === "Backspace") &&
+        !card &&
+        !readOnly &&
+        state.selection === item
+      ) {
+        const connection = connectionView(model, item)?.connection;
+        if (connection && connection.from) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (deleteConnection(context, { id: item, from: connection.from }))
+            focusItem(connection.from);
+          return;
+        }
+      }
       // A selected card's arrow keys move it (React Flow); everywhere else they move the focus.
       if (
         ARROWS.has(event.key) &&
@@ -4048,13 +4399,14 @@ export function StudioMap({
       path,
       decide,
       model,
-      context.text,
       isRestricted,
       noteAtCard,
       state.selection,
       readOnly,
       onOpen,
       onNavigate,
+      navigator,
+      context,
     ],
   );
   /** The keyboard move ends when its arrow key is let go: the new place is saved once. */
@@ -4090,6 +4442,7 @@ export function StudioMap({
       onMoveTo,
       onDismissNote,
       onStartLink,
+      navigator,
     }),
     [
       context,
@@ -4112,6 +4465,7 @@ export function StudioMap({
       onMoveTo,
       onDismissNote,
       onStartLink,
+      navigator,
     ],
   );
   const camera = state.camera;
@@ -4125,6 +4479,10 @@ export function StudioMap({
             data-slot="studio-map"
             data-path={path}
             data-read-only={readOnly || undefined}
+            data-navigator={navigator ? "" : undefined}
+            data-navigator-inset={
+              navigator ? (navigatorInset ?? NAVIGATOR.margin) : undefined
+            }
             data-linking={linking ? linking.port : undefined}
             className="relative h-full min-h-0 w-full"
             onKeyDownCapture={onMapKeyDown}
@@ -4176,8 +4534,11 @@ export function StudioMap({
             <CanvasShell
               aria-label={STUDIO_MAP_LABELS.region}
               tabIndex={-1}
+              // The navigator has no paper of its own: its frames sit on the page (presenter) or
+              // the flow panel (reader), as the target draws them; no grey box around them.
+              className={navigator ? "bg-transparent" : undefined}
               nodes={shownNodes}
-              edges={edges}
+              edges={navigator ? navigatorEdges : edges}
               nodeTypes={NODE_TYPES}
               edgeTypes={EDGE_TYPES}
               onNodesChange={onNodesChange}
@@ -4236,14 +4597,25 @@ export function StudioMap({
               // 2026-11-07), as the diagram canvas draws it; not the shell's full-bleed grid.
               background={false}
             >
-              <DotGround />
-              <ZoomControls />
+              {navigator ? null : <DotGround />}
+              {navigator ? (
+                // The navigator has no zoom controls in the target; it opens on and follows the
+                // current scene itself.
+                <NavigatorView
+                  layout={navigator.layout}
+                  inset={navigatorInset}
+                />
+              ) : (
+                <>
+                  <ZoomControls />
+                  <CompactWatch onChange={setCompact} />
+                  <FrameOnRequest path={path} graph={graph} />
+                  <KeepSelectionShown path={path} graph={graph} />
+                </>
+              )}
               <SectionFocusHandover settle={groups.settleFocus} />
-              <CompactWatch onChange={setCompact} />
-              <FrameOnRequest path={path} graph={graph} />
-              <KeepSelectionShown path={path} graph={graph} />
               <PanToFocus path={path} graph={graph} request={panTo} />
-              {camera === null ? (
+              {camera === null && !navigator ? (
                 <OpeningView path={path} model={model} graph={graph} />
               ) : null}
             </CanvasShell>

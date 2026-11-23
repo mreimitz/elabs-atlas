@@ -19,11 +19,13 @@
  * shows this editor for an edge and the base panel (the scene panel) for anything else.
  */
 import {
+  Button,
   cn,
   Input,
   Label,
   RadioGroup,
   RadioGroupItem,
+  TooltipProvider,
 } from "@elabs-ai/components-ui";
 import {
   useEffect,
@@ -39,7 +41,9 @@ import {
   offeredTransitions,
   type PickerDesign,
 } from "../design/transition-model";
+import { Trash2 } from "lucide-react";
 import { TransitionPicker } from "../design/transition-picker";
+import { WithTooltip } from "../shell/with-tooltip";
 import type { StudioContext, StudioPanel } from "./extensions";
 import {
   CONNECTION_LABELS,
@@ -117,6 +121,25 @@ function sceneTransitionOf(context: StudioContext, id: string | undefined) {
   );
 }
 
+/**
+ * DG-413 milestone 5: deletes a connection as one undoable step (the studio's Undo message), by
+ * the inspector's delete control or the Delete key on the selected line, and selects its source
+ * scene so the focus has somewhere to go. False when refused or read-only.
+ */
+export function deleteConnection(
+  context: StudioContext,
+  connection: { id: string; from: string | null },
+): boolean {
+  if (!context.editable || isRouteTransition(connection.id)) return false;
+  const ok = context.propose(
+    [{ op: "deleteConnection", id: connection.id }],
+    CONNECTION_LABELS.remove,
+    CONNECTION_LABELS.removed,
+  );
+  if (ok) context.select(connection.from ?? null);
+  return ok;
+}
+
 function ConnectionEditor({
   context,
   view,
@@ -174,7 +197,13 @@ function ConnectionEditor({
   // Going away (another selection, the panel closed) writes a draft the story can take.
   const commitOnLeave = useRef(commitDraft);
   commitOnLeave.current = commitDraft;
-  useEffect(() => () => void commitOnLeave.current(true), []);
+  const deleted = useRef(false);
+  useEffect(
+    () => () => {
+      if (!deleted.current) void commitOnLeave.current(true);
+    },
+    [],
+  );
 
   // An arrow key moves through the kinds, and Radix chooses each one it reaches: that is not yet
   // a decision. A click or Space is.
@@ -238,7 +267,31 @@ function ConnectionEditor({
       role="region"
       aria-label={CONNECTION_LABELS.region}
     >
-      <h3 className="text-body font-medium">{CONNECTION_LABELS.region}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-body font-medium">{CONNECTION_LABELS.region}</h3>
+        {editable ? (
+          // The inspector sits outside the studio toolbar's tooltip provider.
+          <TooltipProvider>
+            <WithTooltip label={CONNECTION_LABELS.remove} shortcut="Delete">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-slot="connection-delete"
+                aria-label={CONNECTION_LABELS.remove}
+                aria-keyshortcuts="Delete Backspace"
+                onClick={() => {
+                  // A deleted connection leaves no draft to write as the panel goes away.
+                  if (deleteConnection(context, connection))
+                    deleted.current = true;
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </WithTooltip>
+          </TooltipProvider>
+        ) : null}
+      </div>
       <p className="text-meta text-muted-foreground">{view.sentence}</p>
       {!editable ? (
         <p className="text-meta text-muted-foreground">
@@ -293,7 +346,9 @@ function ConnectionEditor({
           })}
         </RadioGroup>
         <div className="flex flex-col gap-2">
-          <Label htmlFor={field}>{CONNECTION_LABELS.label}</Label>
+          <Label htmlFor={field} className="text-meta">
+            {CONNECTION_LABELS.label}
+          </Label>
           <Input
             id={field}
             value={label}
@@ -301,7 +356,7 @@ function ConnectionEditor({
             aria-invalid={problem ? true : undefined}
             aria-describedby={problem ? error : undefined}
             {...omitClass(lock)}
-            className={cn("className" in lock && lock.className)}
+            className={cn("h-8", "className" in lock && lock.className)}
             onChange={(event) => {
               setLabel(event.target.value);
               latest.current.label = event.target.value;

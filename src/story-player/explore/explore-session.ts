@@ -35,6 +35,7 @@ import {
   applyRefetchedManifest,
   createNavigator,
   dropCaptures,
+  navigatorMove,
   type Capture,
   type ExploreChoice,
   type NavState,
@@ -163,6 +164,11 @@ export interface ExploreSession {
   move(direction: StoryDirection): Promise<void>;
   /** From the map or the ending: Go there; the stack is cleared and Back still works. */
   jump(key: SceneKey): Promise<void>;
+  /**
+   * DG-413: a click on the navigator goes there (`navigatorMove`): a detour is entered from the
+   * scene it hangs from, so Up and Right return there; anything else is a jump.
+   */
+  go(key: SceneKey): Promise<void>;
   /**
    * DG-370: follows a slide's scene link (`scene` the id written on the slide) as a go-to with
    * Return; a scene the session lacks, or a scene opened on its own, does nothing.
@@ -629,6 +635,18 @@ export function createExploreSession(
         (c) => nav.move(s, direction, { capture: c }),
         meaning,
         edgeId,
+      );
+    },
+
+    go(key) {
+      const s = state;
+      if (!s || snap.alone) return queue;
+      const plan = navigatorMove(nav, s, key);
+      if (!plan) return queue;
+      return step(
+        (c) => navigatorMove(nav, s, key, { capture: c })?.state ?? s,
+        plan.meaning,
+        plan.edgeId,
       );
     },
 

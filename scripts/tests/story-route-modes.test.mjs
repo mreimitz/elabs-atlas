@@ -1447,7 +1447,7 @@ test("an audience link without one valid presentation identity cannot join a sto
 // handles were removed with the panels). What the splitter test also guarded, that keys typed
 // in a part of the presenter that owns them do not move the story, now holds for the story map,
 // the one part left that keeps the arrows.
-test("the presenter has no splitters, and keys typed in its story map stay out of story navigation", async () => {
+test("the presenter has no splitters, and keys typed in its story map stay out of story navigation but its arrows", async () => {
   answer = () => ({ status: 200, body: READABLE });
   const presenter = await render(`#story/${ID}/s-a&present`, { present: true });
   try {
@@ -1477,7 +1477,8 @@ test("the presenter has no splitters, and keys typed in its story map stay out o
     map.append(inside);
     await act(async () => {
       inside.focus();
-      for (const key of [" ", "ArrowRight", "ArrowDown", "b", "s"]) {
+      // DG-413: the map is the navigator; only its arrows are the story's (below).
+      for (const key of [" ", "b", "s"]) {
         inside.dispatchEvent(
           new window.KeyboardEvent("keydown", {
             key,
@@ -1488,7 +1489,6 @@ test("the presenter has no splitters, and keys typed in its story map stay out o
       }
     });
     await tick();
-    inside.remove();
     assert.equal(
       presenter.host
         .querySelector('[data-slot="presenter-view"]')
@@ -1496,6 +1496,24 @@ test("the presenter has no splitters, and keys typed in its story map stay out o
       "s-a",
       "keys in the map must not advance the story",
     );
+    await act(async () => {
+      inside.focus();
+      inside.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await until(
+      () =>
+        presenter.host
+          .querySelector('[data-slot="presenter-view"]')
+          ?.getAttribute("data-scene") !== "s-a",
+      "an arrow in the map moves the story (DG-413)",
+    );
+    inside.remove();
     assert.equal(
       Boolean(
         presenter.host.querySelector('[data-slot="present-waiting-overlay"]'),

@@ -31,8 +31,11 @@ const { padModel } = await load("src/story-player/chrome/pad-model.ts");
 const { nextPress, NEXT_PRESS_TEXT } = await load(
   "src/story-player/present/next-press.ts",
 );
-const { PresenterView } = await load(
+const { PresenterView, PRESENTER_FLOW_HEIGHT } = await load(
   "src/story-player/present/presenter-view.tsx",
+);
+const { navigatorHeight, NAVIGATOR, STOP_BOX } = await load(
+  "src/story-studio/navigator-layout.ts",
 );
 const {
   NO_CAPABILITIES,
@@ -41,6 +44,10 @@ const {
   setStorageAccount,
 } = await load("tests/story-player/present-session-entry.ts");
 const { StoryPad } = await load("src/story-player/chrome/story-pad.tsx");
+const { PresenterStoryMap } = await load(
+  "src/story-player/present/presenter-story-map.tsx",
+);
+const { ThemeProvider } = await import("@elabs-ai/components-tokens");
 const { createElement: h, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -289,6 +296,38 @@ test("the presenter's chrome is the target's: five top-bar icons, the pad, Next 
       side.querySelectorAll(".rounded-lg.border").length,
       0,
       "no card",
+    );
+    // The flow under the scene and pad (target-24): no panel, card or padding around it, and
+    // high enough for a stop's two detours under a link's arc, every title whole; the scene
+    // column reserves that height with the pad's row.
+    const flowPanel = v.$('[data-slot="present-map-panel"]');
+    assert.equal(flowPanel.style.height, `${PRESENTER_FLOW_HEIGHT}px`);
+    assert.doesNotMatch(
+      flowPanel.className,
+      /(^|\s)(bg-|border|rounded|shadow|p[tbyx]?-)/,
+      "no box around the flow",
+    );
+    const twoDetoursUnderALink = navigatorHeight({
+      links: [{ id: "l", from: "a", to: "b", label: null }],
+      stops: [{ id: "a" }],
+      detours: [0, 1].map((n) => ({
+        y: STOP_BOX.height + NAVIGATOR.detour.gap + n * NAVIGATOR.detour.pitch,
+      })),
+    });
+    assert.ok(
+      twoDetoursUnderALink <= PRESENTER_FLOW_HEIGHT,
+      `the flow holds two detours' titles (${twoDetoursUnderALink} <= ${PRESENTER_FLOW_HEIGHT})`,
+    );
+    const column = v.$('[data-slot="present-scene-column"]');
+    assert.equal(
+      column.style.getPropertyValue("--present-flow"),
+      `${PRESENTER_FLOW_HEIGHT}px`,
+    );
+    assert.ok(
+      v
+        .$('[data-slot="present-scene-head"]')
+        .className.includes("var(--present-flow)"),
+      "the scene leaves the flow's height free",
     );
     // Next press: the next scene at its first build, its caption the pad's Next tooltip.
     assert.equal(
@@ -545,7 +584,7 @@ test("Next press asks the figure renderer for the stage's look: no title block, 
   assert.equal(nextPressFigure({ ...diagram, type: "slide" }, 0), null);
 });
 
-test("the arrows move the story also while a native scene has the focus; J follows the link; the map keeps its keys", async () => {
+test("the arrows move the story also while a native scene or the map has the focus; J follows the link; the map keeps its other keys", async () => {
   const v = await view();
   try {
     // J on s-open: the link to s-evidence.
@@ -567,12 +606,57 @@ test("the arrows move the story also while a native scene has the focus; J follo
       ["s-evidence", 0],
       "an arrow moves the story from the canvas",
     );
-    // A key in the story map stays with it.
+    // DG-413: the story map is the navigator. Its arrows move the story (the two-direction
+    // rule); its other keys stay with it.
     const card = v.$("[data-map-card]");
     card.focus();
-    await v.key(card, "ArrowRight");
-    assert.deepEqual(v.at(), ["s-evidence", 0], "the map keeps its arrows");
+    await v.key(card, "b");
+    assert.equal(v.session.snapshot().blank, false, "the map keeps B");
+    await v.key(card, "ArrowLeft");
+    assert.deepEqual(
+      v.at(),
+      ["s-demo", 0],
+      "an arrow moves the story from the map",
+    );
   } finally {
     await v.close();
+  }
+});
+
+test("the presenter's flow is the navigator, its frames flush with the scene's left edge", async () => {
+  // The map's section frames read the viewport's transform (studio-groups.tsx).
+  globalThis.DOMMatrix ??= class {
+    constructor() {
+      this.a = 1;
+      this.e = 0;
+      this.f = 0;
+    }
+  };
+  const session = presenting(story);
+  await session.start();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const rootNode = createRoot(container);
+  try {
+    await act(async () =>
+      rootNode.render(
+        h(
+          ThemeProvider,
+          { storageKey: null },
+          h(PresenterStoryMap, { session }),
+        ),
+      ),
+    );
+    const map = container.querySelector("[data-navigator]");
+    assert.ok(map, "the one story map, drawn as the navigator");
+    assert.equal(
+      map.getAttribute("data-navigator-inset"),
+      String(NAVIGATOR.flush),
+      "no reader's margin in from the scene's left edge",
+    );
+  } finally {
+    await act(async () => rootNode.unmount());
+    container.remove();
+    session.dispose();
   }
 });

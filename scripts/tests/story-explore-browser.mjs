@@ -672,28 +672,35 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
     "The engine sits between the sources and every app.",
   );
 
+  // DG-413: the flow is the story's navigator (target-21), over the bottom of the scene.
   await page.keyboard.press("m");
-  await page.locator("[data-slot='explore-map']").waitFor();
-  const map = page.locator("[data-slot='explore-map']");
-  const row = (key) => map.locator(`[data-map-scene='${key}']`).first();
-  assert.equal(await row("s-arch").getAttribute("data-mark"), "current");
-  assert.match(
-    await row("s-arch").locator("[data-map-go]").first().innerText(),
-    /Current/,
+  await page.locator("[data-slot='explore-flow']").waitFor();
+  const map = page.locator("[data-slot='explore-flow']");
+  const row = (key) =>
+    map
+      .locator(`[data-slot='studio-scene-card'][data-scene-id='${key}']`)
+      .first();
+  assert.equal(await row("s-arch").getAttribute("aria-current"), "step");
+  assert.equal(
+    await row("s-arch").getAttribute("data-station-state"),
+    "current",
   );
-  assert.equal(await row("s-overview").getAttribute("data-mark"), "visited");
-  assert.match(
-    await row("s-overview").locator("[data-map-go]").first().innerText(),
-    /Visited/,
+  assert.equal(
+    await row("s-overview").getAttribute("data-station-state"),
+    "visited",
   );
-  assert.equal(await row("s-next").getAttribute("data-mark"), "not-visited");
+  assert.equal(await row("s-next").getAttribute("data-station-state"), "ahead");
+  // Current, Visited and Not visited are read with each stop's name, not only drawn.
+  const said = (key) =>
+    map
+      .locator(`.react-flow__node[data-id='${key}']`)
+      .getAttribute("aria-label");
+  assert.match(await said("s-arch"), /, current$/i);
+  assert.match(await said("s-overview"), /, visited$/i);
+  assert.doesNotMatch(await said("s-overview"), /not visited/i);
+  assert.match(await said("s-next"), /, not visited$/i);
   assert.match(
-    await row("s-next").locator("[data-map-go]").first().innerText(),
-    /Not visited/,
-  );
-  assert.match(await row("s-locked").innerText(), /Content unavailable/);
-  assert.match(
-    await map.locator("[data-explore='map-help']").innerText(),
+    await map.locator("p.sr-only").first().textContent(),
     /not a secret/,
   );
   await page.keyboard.press("Escape");
@@ -713,6 +720,7 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
   assert.doesNotMatch(stage, /Architecture/);
   await page.keyboard.press("m");
   await map.waitFor();
+  await idle(page);
   assert.match(await row("s-arch").innerText(), /Content unavailable/);
   assert.doesNotMatch(await map.innerText(), /\bArchitecture\b/);
   await page.keyboard.press("Escape");
@@ -780,7 +788,7 @@ for (const theme of ["light", "dark"])
     );
     assert.deepEqual(outside, []);
     await page.keyboard.press("m");
-    await page.locator("[data-slot='explore-map']").waitFor();
+    await page.locator("[data-slot='explore-flow']").waitFor();
     await noHorizontalScroll(page, "map");
     await page.keyboard.press("Escape");
     assert.deepEqual(errors, []);
@@ -829,7 +837,7 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
   );
   // The map by key; Escape closes it.
   await page.keyboard.press("m");
-  await page.locator("[data-slot='explore-map']").waitFor();
+  await page.locator("[data-slot='explore-flow']").waitFor();
   await page.keyboard.press("Escape");
   await idle(page);
   assert.equal((await view(page)).map, false);
@@ -844,13 +852,24 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
   }
   assert.ok(onMap, "Tab reaches the Map control");
   await page.keyboard.press("Enter");
-  await page.locator("[data-slot='explore-map']").waitFor();
+  await page.locator("[data-slot='explore-flow']").waitFor();
+  // DG-413: the flow is not a dialog; the next Tab reaches it, and its arrows move the story.
+  await page.keyboard.press("Tab");
   assert.ok(
     await page.evaluate(() =>
-      Boolean(document.activeElement?.closest("[data-slot='explore-map']")),
+      Boolean(document.activeElement?.closest("[data-slot='explore-flow']")),
     ),
-    "focus moves into the map",
+    "Tab moves from the flow button into the flow",
   );
+  const fromScene = (await view(page)).scene;
+  await page.keyboard.press("ArrowRight");
+  await idle(page);
+  assert.notEqual(
+    (await view(page)).scene,
+    fromScene,
+    "an arrow in the flow moves the story",
+  );
+  assert.equal((await view(page)).map, true, "the flow stays open");
   await page.keyboard.press("Escape");
   await idle(page);
   assert.equal((await view(page)).map, false);
@@ -901,37 +920,30 @@ await test("map on a long story: the current scene, or the section holding it, i
     for (let n = 0; n < steps; n++) await press(page, "next");
     const scene = (await view(page)).scene;
     await page.keyboard.press("m");
-    await page.locator("[data-slot='explore-map']").waitFor();
+    await page.locator("[data-slot='explore-flow']").waitFor();
     await idle(page);
+    // DG-413: the navigator opens on the current scene's stop and keeps it inside the flow.
     const seen = await page.evaluate(() => {
-      const map = document.querySelector("[data-slot='explore-map']");
-      const row =
-        map.querySelector("[aria-current='location']") ??
-        map.querySelector("[data-holds-current]");
+      const map = document.querySelector("[data-slot='explore-flow']");
+      const row = map.querySelector("[aria-current='step']");
       if (!row) return { found: false };
-      let box = row.parentElement;
-      while (box && box.scrollHeight <= box.clientHeight)
-        box = box.parentElement;
       const r = row.getBoundingClientRect();
-      const b = (box ?? document.documentElement).getBoundingClientRect();
+      const b = map.getBoundingClientRect();
       return {
         found: true,
-        scene: row.getAttribute("data-map-go"),
-        section: row.getAttribute("data-map-section"),
-        scrolled: Boolean(box && box.scrollTop > 0),
-        inside: r.top >= b.top && r.bottom <= b.bottom,
+        scene: row.getAttribute("data-scene-id"),
+        inside:
+          r.left >= b.left &&
+          r.right <= b.right &&
+          r.top >= b.top &&
+          r.bottom <= b.bottom,
       };
     });
-    assert.ok(seen.found, `${tag}: the map marks the current scene`);
-    if (steps === 12)
-      assert.ok(
-        seen.section && scene.startsWith(seen.section),
-        `${tag}: the current scene ${scene} sits in a collapsed section (${seen.section})`,
-      );
-    else
-      assert.equal(seen.scene, scene, `${tag}: the current row is the scene`);
-    assert.ok(seen.scrolled, `${tag}: the list is scrolled`);
-    assert.ok(seen.inside, `${tag}: the current row is in view`);
+    assert.ok(seen.found, `${tag}: the navigator marks the current scene`);
+    // The navigator lays a section's scenes out as stops: inside a section, too, the stop marked
+    // is the scene itself.
+    assert.equal(seen.scene, scene, `${tag}: the current stop is the scene`);
+    assert.ok(seen.inside, `${tag}: the current stop is in view`);
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -1029,7 +1041,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
       ),
     );
     assert.ok(
-      await page.locator("[data-slot='explore-map']").count(),
+      await page.locator("[data-slot='explore-flow']").count(),
       "map opened",
     );
     // `idle()` waits two frames (about 33 ms) after the step: subtract them from every timing.
@@ -1089,7 +1101,7 @@ await test("screenshots", async () => {
       await press(page, "next");
       await shot(page, `scene-choices-${tag}`);
       await page.keyboard.press("m");
-      await page.locator("[data-slot='explore-map']").waitFor();
+      await page.locator("[data-slot='explore-flow']").waitFor();
       await idle(page);
       await shot(page, `map-${tag}`);
       await page.keyboard.press("Escape");
@@ -1113,7 +1125,7 @@ await test("screenshots", async () => {
       await noHorizontalScroll(stress.page, `stress scene ${tag}`);
       await shot(stress.page, `stress-scene-${tag}`);
       await stress.page.keyboard.press("m");
-      await stress.page.locator("[data-slot='explore-map']").waitFor();
+      await stress.page.locator("[data-slot='explore-flow']").waitFor();
       await idle(stress.page);
       await noHorizontalScroll(stress.page, `stress map ${tag}`);
       await shot(stress.page, `stress-map-${tag}`);

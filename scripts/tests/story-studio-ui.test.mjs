@@ -258,9 +258,9 @@ test("a selected connection shows its meaning and full label in the panel", asyn
   );
   assert.ok(connection, "the mixed story has a labelled explore connection");
   await act(async () => studioActions.select(P, connection.id));
-  await click($(host, '[data-slot="studio-panel-toggle"]'));
+  // DG-413 milestone 5: selecting a connection opens its inspector by itself, with no toggle.
   const panel = $(host, '[data-slot="studio-edge-panel"]');
-  assert.ok(panel, "the panel shows the selected connection");
+  assert.ok(panel, "selecting the connection opens the panel showing it");
   assert.ok(panel.textContent.includes("Explore connection"));
   assert.equal(
     panel.querySelector('[data-slot="studio-edge-panel-label"]').textContent,

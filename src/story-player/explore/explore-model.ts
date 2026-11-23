@@ -1,24 +1,20 @@
 /**
- * DG-292 Explore: the React-free view models of the opening, the scene's reading panel, the map
- * and the route ending. Every value is read from the session manifest (DG-288), the navigation
- * controller (DG-289) and the author's reading texts (`ExploreStoryInfo`); nothing here compiles
- * or resolves a story, and nothing reads presenter notes.
+ * DG-292 Explore: the React-free view models of the opening, the scene's reading panel and the
+ * route ending (the story's map is the navigator, DG-413). Every value is read from the session
+ * manifest (DG-288), the navigation controller (DG-289) and the author's reading texts
+ * (`ExploreStoryInfo`); nothing here compiles or resolves a story, and nothing reads presenter
+ * notes.
  *
  * - Opening: title, promise, audience, the main route's scene count (owner 2026-11-19: stories
  *   carry no per-scene time, so the page counts scenes and shows no minutes), one entrance per
  *   named route and per readable top-level section; no route: the empty state.
  * - Position: "3 of 8 on this route" on a route stop; off the route (a detour, a scene reached
  *   only by Explore or Go to) "Optional detail", never a count of the whole graph (concept §9).
- * - Map: the current route's stops in order, a shared section as a group (collapsed by
- *   default), each scene's Explore and Go to connections with a glyph, then every other scene.
- *   Visited, current and not visited are marked by icon and text, never colour alone; an
- *   unreadable scene is listed as "Content unavailable", never by title.
  * - Ending: at the end of a route, the route's takeaway and next action, and the optional topics
  *   of the route the reader has not opened.
  */
 import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
 import type {
-  ManifestConnection,
   ManifestRoute,
   PlaceholderStatus,
   ReadableSection,
@@ -150,15 +146,6 @@ export const EXPLORE_LABELS = {
   closeFullScreen: "Close full screen",
   connection: { continue: "Continues to", explore: "Explore", goto: "Go to" },
 } as const;
-
-/** The map glyph of each connection meaning (shown beside its text, never alone). */
-export const MEANING_GLYPH: Readonly<
-  Record<ManifestConnection["meaning"], string>
-> = {
-  continue: "→",
-  explore: "↳",
-  goto: "⇢",
-};
 
 /**
  * What an unreadable scene is called wherever its title would stand: the controller's
@@ -527,125 +514,6 @@ function computePosition(
       ? `${index + 1} of ${order.length} on this route`
       : EXPLORE_LABELS.optionalDetail,
     onRoute,
-  };
-}
-
-export type MapMark = "current" | "visited" | "not-visited";
-
-export interface MapConnectionRow {
-  readonly id: string;
-  readonly meaning: ManifestConnection["meaning"];
-  readonly glyph: string;
-  readonly label: string;
-  readonly to: SceneKey;
-  readonly toTitle: string;
-  readonly toMark: MapMark;
-}
-
-export interface MapSceneRow {
-  readonly kind: "scene";
-  readonly key: SceneKey;
-  readonly title: string;
-  readonly unavailable: boolean;
-  readonly mark: MapMark;
-  readonly connections: readonly MapConnectionRow[];
-}
-
-export interface MapSectionRow {
-  readonly kind: "section";
-  readonly key: SceneKey;
-  readonly title: string;
-  readonly unavailable: boolean;
-  /** The section holds the current scene. */
-  readonly holdsCurrent: boolean;
-  readonly visitedCount: number;
-  readonly scenes: readonly MapSceneRow[];
-}
-
-export type MapRow = MapSceneRow | MapSectionRow;
-
-export interface MapModel {
-  readonly routeTitle: string | null;
-  readonly route: readonly MapRow[];
-  readonly other: readonly MapSceneRow[];
-}
-
-export function mapModel(
-  manifest: StoryManifest,
-  nav: Navigator,
-  state: NavState,
-  visited: ReadonlySet<SceneKey>,
-): MapModel {
-  const sections = readableSections(manifest);
-  const route = routeOf(manifest, state.route) ?? defaultRouteOf(manifest);
-  const markOf = (key: SceneKey): MapMark =>
-    key === state.node
-      ? "current"
-      : visited.has(key)
-        ? "visited"
-        : "not-visited";
-  const placed = new Set<SceneKey>();
-  const sceneRow = (key: SceneKey): MapSceneRow => {
-    placed.add(key);
-    const connections = manifest.connections
-      .filter((c) => c.from === key && c.meaning !== "continue")
-      .map((c): MapConnectionRow => {
-        const to = entryKey(manifest, c.to);
-        const toTitle = readerTitle(manifest, nav, to);
-        return {
-          id: c.id,
-          meaning: c.meaning,
-          glyph: MEANING_GLYPH[c.meaning],
-          label: nav.isPlaceholder(to) ? toTitle : c.label.trim() || toTitle,
-          to,
-          toTitle,
-          toMark: markOf(to),
-        };
-      });
-    return {
-      kind: "scene",
-      key,
-      title: readerTitle(manifest, nav, key),
-      unavailable: nav.isPlaceholder(key),
-      mark: markOf(key),
-      connections,
-    };
-  };
-  const rowFor = (key: SceneKey, depth: number): MapRow => {
-    const inst = sections.get(key);
-    if (inst && depth <= MAX_INSTANCE_DEPTH) {
-      const scenes: MapSceneRow[] = [];
-      const add = (k: SceneKey, d: number) => {
-        const nested = sections.get(k);
-        if (nested && d <= MAX_INSTANCE_DEPTH)
-          for (const m of [...nested.scenes, ...nested.details]) add(m, d + 1);
-        else if (!placed.has(k)) scenes.push(sceneRow(k));
-      };
-      for (const m of [...inst.scenes, ...inst.details]) add(m, depth + 1);
-      return {
-        kind: "section",
-        key,
-        title: inst.title,
-        unavailable: false,
-        holdsCurrent: scenes.some((s) => s.key === state.node),
-        visitedCount: scenes.filter((s) => s.mark !== "not-visited").length,
-        scenes,
-      };
-    }
-    return sceneRow(key);
-  };
-  const rows: MapRow[] = [];
-  for (const stop of route?.stops ?? []) {
-    if (placed.has(stop)) continue;
-    rows.push(rowFor(stop, 1));
-  }
-  const other: MapSceneRow[] = [];
-  for (const scene of manifest.scenes)
-    if (!placed.has(scene.id)) other.push(sceneRow(scene.id));
-  return {
-    routeTitle: plainSlideText(route?.title ?? "") || null,
-    route: rows,
-    other,
   };
 }
 

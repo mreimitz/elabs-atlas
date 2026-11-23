@@ -26,16 +26,10 @@ import {
   type ExploreSession,
   type ExploreSessionOptions,
 } from "./explore-session";
-import {
-  entryKey,
-  mapModel,
-  openingModel,
-  type ExploreStoryInfo,
-} from "./explore-model";
+import { entryKey, openingModel, type ExploreStoryInfo } from "./explore-model";
 import { routeMapModel } from "./route-map-model";
 import { ExploreOpening, type ScenePicture } from "./opening";
 import { ExploreSceneView } from "./scene-view";
-import { ExploreMap } from "./story-map";
 import { ExploreRouteMap } from "./route-map";
 import type { SaveFollowUp } from "../follow-up/follow-up-action";
 import type { PresenterStructure } from "../page/scene-sources";
@@ -92,7 +86,7 @@ export function ExploreMode({
     session.snapshot,
     session.snapshot,
   );
-  const { manifest, nav, state, visited, view, mapOpen } = snapshot;
+  const { manifest, state, visited, view } = snapshot;
   // The opening model is built only while the story page or a route map is shown.
   const opening = useMemo(
     () => (view !== "scene" ? openingModel(manifest, info) : null),
@@ -107,10 +101,6 @@ export function ExploreMode({
     view === "route"
       ? (opening?.routes.find((r) => r.id === snapshot.selectedRoute) ?? null)
       : null;
-  const map = useMemo(
-    () => (mapOpen && state ? mapModel(manifest, nav, state, visited) : null),
-    [mapOpen, manifest, nav, state, visited],
-  );
 
   // Coming back to the opening (Home, Story overview, Back to story) moves focus to its title,
   // or to the card of the scene just read on the storyline strip, so the next Tab starts there;
@@ -157,6 +147,8 @@ export function ExploreMode({
           snapshot={snapshot}
           info={info}
           draft={draft}
+          picture={picture}
+          readStructure={readStructure}
           {...(onPlayWith
             ? {
                 onPresenter: () => onPlayWith("present"),
@@ -214,16 +206,6 @@ export function ExploreMode({
             : {})}
         />
       ) : null}
-      <ExploreMap
-        open={mapOpen && view === "scene"}
-        model={map}
-        onOpenChange={(open) => session.setMap(open)}
-        onGo={(key) => {
-          session.setMap(false);
-          void session.jump(key);
-        }}
-        onOverview={() => session.openOpening()}
-      />
     </div>
   );
 }

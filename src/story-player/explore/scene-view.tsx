@@ -15,6 +15,10 @@
  * - The line below: the flow of the story (the map, `M`), the route as numbered stations with
  *   one dot per detour, and the pad (`StoryPad`) with Next as the screen's one accent control. On
  *   the last scene Next is a check that goes back to the story.
+ * - DG-413 (target-21): the flow opens over the bottom of the scene as the story's navigator, the
+ *   one story map (`StoryMapView`, StudioMap's compact form): a click on a stop or a detour goes
+ *   there, the arrows keep moving the story, and `M` or `Esc` closes it (`Esc` closes the flow
+ *   before it goes back to the story).
  * - The keys are the story keys (`useStoryKeys`): the four arrows move the story also while a
  *   diagram has the focus; `S`, `E` and `Esc` (back to the story) follow the focus rules
  *   (`storyHasKeys`), and `Esc` does nothing while a menu, popover or dialog is open.
@@ -23,7 +27,7 @@
  * - Create follow-up draft is a line of More (owner ruling 2026-11-22): More shows whenever it
  *   has a line (Rehearse, or the follow-up).
  */
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import {
   Badge,
   Button,
@@ -38,6 +42,8 @@ import { ArrowDown, EllipsisVertical, Workflow } from "lucide-react";
 import { escapeOwnedByOverlay } from "../../shell/layer-stack";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
+import type { PresenterStructure } from "../page/scene-sources";
+import { StoryMapView } from "../present/presenter-story-map";
 import {
   detourName,
   padAction,
@@ -51,7 +57,12 @@ import {
   type SaveFollowUp,
 } from "../follow-up/follow-up-action";
 import type { Detour, StoryDirection } from "../navigation";
-import { readerTitle, type ExploreStoryInfo } from "./explore-model";
+import {
+  EXPLORE_LABELS,
+  readerTitle,
+  type ExploreStoryInfo,
+} from "./explore-model";
+import type { ScenePicture } from "./opening";
 import type { ExploreSession, ExploreSnapshot } from "./explore-session";
 import { ProgressRail } from "./progress-rail";
 import {
@@ -90,6 +101,10 @@ export interface ExploreSceneViewProps {
   onRehearse?(): void;
   /** DG-364: Edit this scene (E), offered only to a person who may edit the story. */
   onEdit?(sceneKey: string): void;
+  /** DG-413: the flow's scene pictures (hosted: the thumbnail service). */
+  readonly picture?: ScenePicture;
+  /** DG-413: the story's source, for the flow's sections and slides. */
+  readStructure?: (signal?: AbortSignal) => Promise<PresenterStructure | null>;
 }
 
 /** DG-364, DG-412: the words of the reader's own bar and line. */
@@ -118,9 +133,12 @@ export function ExploreSceneView({
   onPresenter,
   onRehearse,
   onEdit,
+  picture,
+  readStructure,
 }: ExploreSceneViewProps) {
   const { manifest, nav, state, visited, mapOpen, alone } = snapshot;
   const rootRef = useRef<HTMLDivElement>(null);
+  const flowId = useId();
   const followUp = useRef<{ review(): void } | null>(null);
   const hosted = useReaderBarHosted(manifest.story);
 
@@ -147,9 +165,15 @@ export function ExploreSceneView({
     mode: "reader",
     scope: rootRef,
     context: () => {
+      // DG-413: the flow is not a dialog. It owns `M` and `Esc` (and passes the arrows) while
+      // the focus is inside it; elsewhere the keys follow the focus as with the flow closed.
       const snap = session.snapshot();
       return {
-        mapOpen: snap.mapOpen,
+        mapOpen:
+          snap.mapOpen &&
+          Boolean(
+            document.activeElement?.closest('[data-slot="explore-flow"]'),
+          ),
         stageKeysLocal:
           rootRef.current?.querySelector<HTMLElement>("[data-explore='stage']")
             ?.dataset.keysLocal === "true",
@@ -170,15 +194,26 @@ export function ExploreSceneView({
       const { onPresenter: present, onEdit: edit } = handlers.current;
       switch (op) {
         case "map":
-          session.setMap(true);
+          session.setMap(!snap.mapOpen);
           return;
         case "close-map":
+          if (event.key === "Escape" && escapeOwnedByOverlay(event))
+            return false;
+          // The focus was in the flow: it goes back to the flow's button, not to the page.
+          rootRef.current
+            ?.querySelector<HTMLElement>("[data-explore='flow']")
+            ?.focus();
           session.setMap(false);
           return;
         case "overview":
           // `Esc` (owner ruling 2026-11-22) belongs to an open menu, popover or dialog first.
           if (event.key === "Escape" && escapeOwnedByOverlay(event))
             return false;
+          // DG-413: then to the open flow, before it goes back to the story.
+          if (snap.mapOpen) {
+            session.setMap(false);
+            return;
+          }
           session.openOpening();
           return;
         case "leave-frame":
@@ -452,7 +487,7 @@ export function ExploreSceneView({
         )}
         <div
           data-slot="reader-line"
-          className="flex h-14 min-w-0 items-center gap-2 border-t border-border bg-card pr-5 pl-4"
+          className="relative flex h-14 min-w-0 items-center gap-2 border-t border-border bg-card pr-5 pl-4"
         >
           <WithTooltip
             label={PLAYER_LABELS.flowTip}
@@ -464,7 +499,7 @@ export function ExploreSceneView({
               variant="ghost"
               size="icon-sm"
               data-explore="flow"
-              aria-haspopup="dialog"
+              aria-controls={mapOpen ? flowId : undefined}
               aria-expanded={mapOpen}
               aria-keyshortcuts="M"
               className={cn("flex-none", mapOpen && "bg-secondary")}
@@ -473,6 +508,34 @@ export function ExploreSceneView({
               <Workflow aria-hidden="true" />
             </Button>
           </WithTooltip>
+          {mapOpen ? (
+            // Over the bottom of the scene, above this line (target-21); after its button, so
+            // Tab reaches it next.
+            <div
+              id={flowId}
+              data-slot="explore-flow"
+              role="group"
+              aria-label={PLAYER_LABELS.flowTip}
+              aria-describedby={`${flowId}-help`}
+              // The card's white with a hairline above and one before the line (target-21): the
+              // panel covers the line's own hairline, so it draws that one itself.
+              className="absolute inset-x-0 bottom-full z-10 h-[310px] border-y border-border bg-card"
+            >
+              <p id={`${flowId}-help`} className="sr-only">
+                {EXPLORE_LABELS.mapHelp}
+              </p>
+              <StoryMapView
+                manifest={manifest}
+                routeId={state.route}
+                currentScene={state.node}
+                scenePicture={picture}
+                readStructure={readStructure}
+                slot="explore-flow-map"
+                navigator
+                onOpen={(key) => void session.go(key)}
+              />
+            </div>
+          ) : null}
           {rail ? (
             <ProgressRail
               model={rail}

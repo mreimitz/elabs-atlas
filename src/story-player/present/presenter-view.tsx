@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import {
@@ -65,6 +66,14 @@ import { PRESENT_KEYS, type PresentKeyOp } from "./present-keys";
 import type { PresenterSession } from "./presenter-session";
 import { shownScene } from "../stage/player-stage";
 import { formatClock, paceLabel } from "./timer";
+
+/**
+ * DG-413: the flow's height under the scene and pad (target-24 to target-26). It holds a stop
+ * with two detours under the arc of a link, every title whole (`navigatorHeight`); the scene
+ * column reserves it with the pad's row, so the scene never runs under the flow (the scene is
+ * at most about 14px shorter than with the old boxed panel; target-25 matches).
+ */
+export const PRESENTER_FLOW_HEIGHT = 290;
 
 export interface PresenterViewProps {
   readonly session: PresenterSession;
@@ -212,7 +221,7 @@ export function PresenterView({
     mode: "presenter",
     enabled: !searchOpen && !frozen,
     context: () => {
-      // The story map keeps every key while it has the focus (its own arrows move its cards).
+      // The story map owns `M` and `Esc` while it has the focus; its arrows move the story (DG-413).
       const active = document.activeElement;
       if (active?.closest('[data-slot="present-story-map"]'))
         return { mapOpen: true };
@@ -446,11 +455,16 @@ export function PresenterView({
           <section
             aria-label={title}
             data-slot="present-scene-column"
-            className="flex min-h-0 min-w-0 flex-col px-4 pt-4 sm:px-6 sm:pt-5 sm:pb-3.5 sm:[container-type:size]"
+            className="flex min-h-0 min-w-0 flex-col px-4 pt-4 sm:px-6 sm:pt-5 sm:[container-type:size]"
+            style={
+              {
+                "--present-flow": `${PRESENTER_FLOW_HEIGHT}px`,
+              } as CSSProperties
+            }
           >
             <div
               data-slot="present-scene-head"
-              className="flex min-w-0 flex-col sm:w-[min(100cqw,calc((100cqh_-_328px)*16/9))] max-sm:grid max-sm:grid-cols-[10rem_minmax(0,1fr)] max-sm:items-start max-sm:gap-3"
+              className="flex min-w-0 flex-col sm:w-[min(100cqw,calc((100cqh_-_52px_-_var(--present-flow))*16/9))] max-sm:grid max-sm:grid-cols-[10rem_minmax(0,1fr)] max-sm:items-start max-sm:gap-3"
             >
               <div
                 data-slot="present-stage-frame"
@@ -523,7 +537,9 @@ export function PresenterView({
             </div>
             <div
               data-slot="present-map-panel"
-              className="mt-auto h-[276px] min-h-0 pt-3 max-sm:hidden"
+              // No panel, no box: the flow's frames sit on the page under the scene (target-24).
+              className="mt-auto min-h-0 max-sm:hidden"
+              style={{ height: PRESENTER_FLOW_HEIGHT }}
             >
               {map}
             </div>

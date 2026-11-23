@@ -203,63 +203,6 @@ test("position: route position on the route, Optional detail off it, section con
   );
 });
 
-test("map: route rows, collapsed section, connections with glyphs, marks, unreadable scenes untitled", () => {
-  const overview = nav.next(nav.start());
-  const visited = new Set(["s-open", "s-overview"]);
-  const map = model.mapModel(manifest, nav, overview, visited);
-  assert.equal(map.routeTitle, "Main story");
-  const keys = map.route.map((r) => `${r.kind}:${r.key}`);
-  assert.deepEqual(keys, [
-    "scene:s-open",
-    "scene:s-overview",
-    "section:in-gov",
-    "scene:s-demo",
-    "scene:s-video",
-    "scene:s-locked",
-    "scene:s-gone",
-    "scene:s-next",
-  ]);
-  const row = (k) => map.route.find((r) => r.key === k);
-  assert.equal(row("s-open").mark, "visited");
-  assert.equal(row("s-overview").mark, "current");
-  assert.equal(row("s-next").mark, "not-visited");
-  assert.deepEqual(
-    row("s-overview").connections.map((c) => [
-      c.glyph,
-      c.meaning,
-      c.label,
-      c.to,
-    ]),
-    [
-      ["↳", "explore", "Explore the architecture", "s-arch"],
-      ["↳", "explore", "How the engine works", "s-engine"],
-    ],
-  );
-  assert.equal(row("s-locked").title, "Content unavailable");
-  assert.equal(row("s-locked").unavailable, true);
-  assert.equal(row("s-gone").title, "Content unavailable");
-  const section = row("in-gov");
-  assert.equal(section.visitedCount, 0);
-  assert.deepEqual(
-    section.scenes.map((s) => s.key),
-    ["in-gov/s-why", "in-gov/s-how", "in-gov/s-audit"],
-  );
-  assert.deepEqual(
-    map.other.map((s) => s.key),
-    ["s-arch", "s-security", "s-engine", "s-appendix"],
-  );
-});
-
-test("map after revocation: the revoked scene is Content unavailable, never its title", () => {
-  const revoked = model.withoutNotes(revokedPilot());
-  const rnav = createNavigator(revoked);
-  const state = rnav.next(rnav.start());
-  const map = model.mapModel(revoked, rnav, state, new Set());
-  const arch = map.other.find((s) => s.key === "s-arch");
-  assert.equal(arch.title, "Content unavailable");
-  assert.ok(!JSON.stringify(map).includes('"Architecture"'));
-});
-
 test("ending: only at the route's end and off any detour; takeaway, safe next action, unvisited topics", () => {
   let s = nav.start();
   assert.equal(model.endingModel(manifest, nav, s, new Set(), pilotInfo), null);

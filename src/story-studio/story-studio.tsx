@@ -51,6 +51,7 @@ import type { StoryOperation } from "../spec/story-ops/story-ops";
 import { InspectorPanel } from "../compat/flow";
 import { shortcutText } from "../shell/keymap";
 import { WithTooltip } from "../shell/with-tooltip";
+import { connectionView } from "./route-model";
 import { storyEditorActions } from "../story-editor/store";
 import {
   recordStoryChange,
@@ -469,6 +470,20 @@ export function StoryStudio({
     [extensions.panels, context, restricted],
   );
   const panelOpen = state.panel !== null && !phone;
+  // DG-413 milestone 5: selecting a connection opens its inspector beside the map (which narrows,
+  // so the inspector never covers a scene). Once per selection: closing it keeps it closed.
+  const shownConnection = useRef<string | null>(null);
+  useEffect(() => {
+    const connection =
+      !readOnly && !phone && connectionView(model, state.selection)
+        ? state.selection
+        : null;
+    if (connection && connection !== shownConnection.current) {
+      if (state.panel === null && tabs.some((tab) => tab.id === "scene"))
+        studioActions.setPanel(path, "scene");
+    }
+    shownConnection.current = connection;
+  }, [readOnly, phone, model, state.selection, state.panel, tabs, path]);
   useEffect(() => {
     if (panelOpen && !wasPanelOpen.current) {
       const active = document.activeElement as HTMLElement | null;
@@ -698,6 +713,7 @@ export function StoryStudio({
                     }}
                     onClose={closePanel}
                     title={STUDIO_LABELS.panelTitle}
+                    width="20rem"
                     selectionKey={state.selection ?? undefined}
                   >
                     <Tabs

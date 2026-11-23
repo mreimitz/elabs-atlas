@@ -1325,10 +1325,65 @@ export function operationForKey(
       : owner === "map"
         ? "close-map"
         : null;
-  if (owner === "canvas" && ARROW_KEYS.has(input.key))
+  // DG-413: the story's map is its navigator, not a dialog: with it open (and focused) the four
+  // arrows still move the story, as they do over a diagram.
+  if ((owner === "canvas" || owner === "map") && ARROW_KEYS.has(input.key))
     return STORY_KEYS.find((row) => row.key === input.key)?.op ?? null;
   if (LOCAL_OWNERS.has(owner)) return null;
   if (owner === "map")
     return input.key === "m" || input.key === "M" ? "close-map" : null;
   return STORY_KEYS.find((row) => row.key === input.key)?.op ?? null;
+}
+
+/** DG-413: what a click on the navigator does, as one step of the controller. */
+export interface NavigatorMove {
+  readonly state: NavState;
+  /** How the scene is entered (the transition's meaning). */
+  readonly meaning: "explore" | "goto";
+  readonly edgeId: string | null;
+}
+
+/**
+ * DG-413 milestone 4: a click on the navigator goes there. A detour (the end of an Explore
+ * connection that leaves the current scene, or a stop of the current route) is entered from the
+ * scene it hangs from, so Up, and Right inside it, return there (the two-direction rule);
+ * anything else is a map jump (`nav.jump`: the stack is cleared, Back still works). Null when the
+ * key is the current scene or unknown.
+ */
+export function navigatorMove(
+  nav: Navigator,
+  s: NavState,
+  key: SceneKey,
+  options: CaptureOption = {},
+): NavigatorMove | null {
+  const { manifest } = nav;
+  if (key === s.node) return null;
+  if (!manifest.scenes.some((scene) => scene.id === key)) return null;
+  const explores = manifest.connections.filter(
+    (c) => c.meaning === "explore" && c.to === key,
+  );
+  const here = explores.find((c) => c.from === s.node);
+  if (here)
+    return {
+      state: nav.explore(s, here.id, options),
+      meaning: "explore",
+      edgeId: here.id,
+    };
+  const stops =
+    manifest.routes.find((route) => route.id === s.route)?.stops ?? [];
+  const hung = stops
+    .map((stop) => explores.find((c) => c.from === stop))
+    .find((c) => c !== undefined);
+  if (hung) {
+    // The scene it hangs from is passed through, never shown: it has no capture of its own,
+    // and Back undoes the click (to `s`), not to the scene passed through.
+    const origin = nav.jump(s, hung.from, options);
+    const entered = nav.explore(origin, hung.id);
+    return {
+      state: { ...entered, history: origin.history },
+      meaning: "explore",
+      edgeId: hung.id,
+    };
+  }
+  return { state: nav.jump(s, key, options), meaning: "goto", edgeId: null };
 }

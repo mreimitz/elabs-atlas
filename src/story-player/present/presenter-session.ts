@@ -38,6 +38,7 @@ import {
   applyRefetchedManifest,
   createNavigator,
   dropCaptures,
+  navigatorMove,
   type Capture,
   type ExploreChoice,
   type NavState,
@@ -173,6 +174,11 @@ export interface PresenterSession {
   move(direction: StoryDirection): Promise<void>;
   /** Search's "Show to audience": a jump, recorded in history. */
   show(key: SceneKey): Promise<void>;
+  /**
+   * DG-413: a click on the navigator goes there (`navigatorMove`): a detour is entered from the
+   * scene it hangs from, so Up and Right return there; anything else is a jump.
+   */
+  go(key: SceneKey): Promise<void>;
   /**
    * DG-370: follows a slide's scene link (`scene` the id written on the slide) as a go-to with
    * Return; a scene the session lacks does nothing.
@@ -632,6 +638,16 @@ export function createPresenterSession(
         (c) => nav.move(state, direction, { capture: c }),
         meaning,
         edgeId,
+      );
+    },
+    go(key) {
+      const from = state;
+      const plan = navigatorMove(nav, from, key);
+      if (!plan) return queue;
+      return step(
+        (c) => navigatorMove(nav, from, key, { capture: c })?.state ?? from,
+        plan.meaning,
+        plan.edgeId,
       );
     },
     show(key) {

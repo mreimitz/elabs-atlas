@@ -380,9 +380,11 @@ test("document comments on PostgreSQL", async (t) => {
   // Deleting the block (its heading id) orphans its threads at that
   // revision; a chart series and a figure gone from their block orphan
   // theirs; the plain block thread stays. The panel lists them as orphaned.
+  // The heading takes another id: sent without one, a save gives it its
+  // lost id back (DG-317), and the block would stay.
   await save(
     doc.id,
-    MARKDOWN.replace("# Overview {#intro}", "# Overview")
+    MARKDOWN.replace("# Overview {#intro}", "# Overview {#overview}")
       .replace("Region,Sales,Cost", "Region,Sales,Margin")
       .replace(`::diagram{ref=${FIGURE}}`, ""),
   );

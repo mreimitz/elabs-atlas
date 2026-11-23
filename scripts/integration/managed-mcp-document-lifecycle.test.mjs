@@ -644,7 +644,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
   await t.test(
     "diagram_trash and deleted_restore: a document, under the deletion routes' rules",
     async () => {
-      const text = "# Trash me\n\nStill here after a restore.\n";
+      const text = "# Trash me {#trash}\n\nStill here after a restore.\n";
       const doc = await create(team.id, "Trash me", "doc", text);
       const first = await httpDocument(owner, doc.id);
       const renamed = await send(
@@ -764,8 +764,8 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
   await t.test(
     "history_restore: a document's older revision, under the restore route's rules",
     async () => {
-      const older = "# Restore me\n\nThe first text.\n";
-      const newer = "# Restore me\n\nThe second text.\n";
+      const older = "# Restore me {#restore}\n\nThe first text.\n";
+      const newer = "# Restore me {#restore}\n\nThe second text.\n";
       const doc = await create(team.id, "Restore me", "doc", older);
       const first = await httpDocument(owner, doc.id);
       const second = await save(owner, doc.id, newer);

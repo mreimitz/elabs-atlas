@@ -4739,15 +4739,18 @@ async function unfinishedAtlas(
   ).value;
   const projectId = created.value.document.id;
   const facts = draftFacts(s.db, part.id);
+  // DG-317: the create stored every id-less heading with an id.
+  const [{ text: stored }] = await facts.revisions();
+  assertStoredWithIds(stored, edited);
   return {
     actor,
     projectId,
     part,
-    text: edited,
+    text: stored,
     facts,
     untouched: async () => {
       assert.deepEqual(await facts.revisions(), [
-        { actor_id: gail.id, text: edited },
+        { actor_id: gail.id, text: stored },
       ]);
       assert.deepEqual(await facts.proposals(), []);
       assert.deepEqual(await facts.live(), []);

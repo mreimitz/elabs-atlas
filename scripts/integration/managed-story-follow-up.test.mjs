@@ -55,6 +55,7 @@ import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { findStarterContent, noPackContent } from "./helpers/active-pack.mjs";
+import { assertStoredWithIds } from "../tests/helpers/stored-heading-ids.mjs";
 
 // The `corporate` story template the stories name: the active pack's starter
 // template (null when the pack seeds none, and the case skips).
@@ -696,7 +697,8 @@ story:
     async () => {
       const read = await ok(alice, "document_read", { documentId: followUp });
       assert.equal(read.source, "head");
-      assert.equal(read.markdown, checked.markdown);
+      // DG-317: the create stored every id-less heading with an id.
+      assertStoredWithIds(read.markdown, checked.markdown);
       assert.equal(read.document.kind, "doc");
       const validated = await ok(alice, "document_validate", {
         text: read.markdown,
@@ -767,7 +769,7 @@ story:
         },
       );
       const read = await ok(bob, "document_read", { documentId: bobs.id });
-      assert.equal(read.markdown, bobsCheck.markdown);
+      assertStoredWithIds(read.markdown, bobsCheck.markdown);
       assert.ok(
         !read.references.embeds.some((e) => e.reference === `ws/${vault}`),
       );

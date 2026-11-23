@@ -20,6 +20,7 @@ import {
   STARTER_GROUPS,
   seedStarterContent,
   starterContentRoot,
+  findStarterInFolder,
 } from "./starter-seed.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { foldDesignArtwork, foldDesignLayouts } from "./design-fold.mjs";
@@ -524,7 +525,14 @@ export function createStarterContentServices(config) {
       find: ({ folderId, title, source }) =>
         store.read(async (tx) => {
           await administrator(tx, actor);
-          return tx.starterDeliveries.findInFolder({ folderId, title, source });
+          return findStarterInFolder(
+            await tx.starterDeliveries.findInFolder({
+              folderId,
+              title,
+              source,
+            }),
+            { title, source },
+          );
         }),
     };
   };

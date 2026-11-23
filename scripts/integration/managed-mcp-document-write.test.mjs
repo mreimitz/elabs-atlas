@@ -406,9 +406,6 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
         documentId,
       ])
     ).rows[0].head_revision_id;
-  const stripIds = (text, ids) =>
-    ids.reduce((out, id) => out.replace(` {#${id}}`, ""), text);
-
   // Fixtures, written through the services and the HTTP proposal routes.
   const services = { store, tenantId, clock: Date.now, administratorEvidence };
   const content = createContentServices({ ...services, ...compatibility });
@@ -787,9 +784,15 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
       const read = await ok(owner, "document_read", {
         documentId: fromTemplate.id,
       });
-      const filled = engine.fillPlaceholder(templateText, "title", title);
-      assert.equal(stripIds(read.markdown, created.headingIdsAdded), filled);
-      assert.equal(created.headingIdsAdded.length, 1);
+      // DG-317: the template was stored with an id on every heading, so the
+      // filled copy has them all and the create adds none.
+      const stored = await ok(owner, "document_read", {
+        documentId: template.id,
+      });
+      assert.match(stored.markdown, /^# \{\{title\}\} \{#s-[a-z0-9]+\}$/m);
+      const filled = engine.fillPlaceholder(stored.markdown, "title", title);
+      assert.equal(read.markdown, filled);
+      assert.deepEqual(created.headingIdsAdded, []);
       assert.match(read.markdown, /^# Pitch "A" \{#s-[a-z0-9]+\}$/m);
       assert.ok(!JSON.stringify(read.document).includes(template.id));
       // The title cannot go into a key of the header without changing it.

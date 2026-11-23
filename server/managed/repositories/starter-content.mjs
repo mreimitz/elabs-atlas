@@ -299,22 +299,32 @@ export function starterContentRepositories(tx) {
         );
       },
       /**
-       * A document directly in `folderId`, live or deleted, titled `title`
-       * or whose first revision is exactly `source` (a renamed starter), or
-       * null. Server-internal: the delivery only decides from it.
+       * The documents directly in `folderId`, live or deleted, that may be the
+       * starter titled `title` with shipped text `source`, oldest first: those
+       * titled `title`, those whose first revision is exactly `source`, and
+       * (DG-317, a create stores every Markdown heading with an id) every
+       * Markdown document whose first revision is longer than `source`. Each
+       * row is `{ id, title, kind, firstText }`; the delivery decides which one
+       * is the starter (`findStarterInFolder`). Server-internal.
        */
       async findInFolder({ folderId, title, source }) {
         uuid(folderId);
         if (typeof title !== "string" || typeof source !== "string")
           throw new StoreError("invalid-input");
+        const bytes = Buffer.from(source, "utf8");
         return (
-          (
-            await tx.query(
-              "SELECT d.id FROM documents d WHERE d.folder_id=$1 AND (d.title=$2 OR EXISTS(SELECT 1 FROM revisions r WHERE r.document_id=d.id AND r.parent_revision_id IS NULL AND r.source_bytes=$3)) ORDER BY d.created_at, d.id LIMIT 1",
-              [folderId, title, Buffer.from(source, "utf8")],
-            )
-          ).rows[0]?.id ?? null
-        );
+          await tx.query(
+            "SELECT d.id, d.title, d.kind, r.source_bytes FROM documents d LEFT JOIN revisions r ON r.document_id=d.id AND r.parent_revision_id IS NULL WHERE d.folder_id=$1 AND (d.title=$2 OR r.source_bytes=$3 OR (d.kind='doc' AND octet_length(r.source_bytes)>$4)) ORDER BY d.created_at, d.id",
+            [folderId, title, bytes, bytes.length],
+          )
+        ).rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          kind: row.kind,
+          firstText: row.source_bytes
+            ? row.source_bytes.toString("utf8")
+            : null,
+        }));
       },
       /**
        * DG-228 D3: the document the starter published for `key` (a delivery

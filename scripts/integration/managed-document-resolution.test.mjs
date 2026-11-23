@@ -32,6 +32,7 @@ import { domainError } from "../../server/managed/routes/domain.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { assertStoredWithIds } from "../tests/helpers/stored-heading-ids.mjs";
 
 /**
  * DG-137 D5 on PostgreSQL: a document's parts resolved for one reader as
@@ -233,9 +234,10 @@ test("a document's parts resolve for each reader on PostgreSQL", async (t) => {
     ).rows[0];
   const revisionRow = async (id) =>
     (
-      await db.query("SELECT valid,diagnostics FROM revisions WHERE id=$1", [
-        id,
-      ])
+      await db.query(
+        "SELECT valid,diagnostics,convert_from(source_bytes,'UTF8') AS text FROM revisions WHERE id=$1",
+        [id],
+      )
     ).rows[0];
   const publicationRow = async (id) =>
     (
@@ -764,7 +766,10 @@ test("a document's parts resolve for each reader on PostgreSQL", async (t) => {
       const aHead = await save(alice, a.id, docText(include(b.id)));
       const aRevision = await revisionRow(aHead);
       assert.equal(aRevision.valid, false);
-      const aText = docText(include(b.id));
+      // DG-317: a save stores the heading with an id, so the stored
+      // diagnostics are offsets in the stored text.
+      const aText = aRevision.text;
+      assertStoredWithIds(aText, docText(include(b.id)));
       assert.deepEqual(
         aRevision.diagnostics
           .filter((d) => d.stage === "dependency")
@@ -792,15 +797,17 @@ test("a document's parts resolve for each reader on PostgreSQL", async (t) => {
         statuses((await revisionView(alice, deep.id, deepHead)).embeds),
         [["draft", [["draft", [["draft", ["too-deep"]]]]]]],
       );
+      const deepRevision = await revisionRow(deepHead);
+      assertStoredWithIds(deepRevision.text, deepText);
       assert.deepEqual(
-        (await revisionRow(deepHead)).diagnostics
+        deepRevision.diagnostics
           .filter((d) => d.stage === "dependency")
           .map((d) => [d.code, d.message, d.range[0]]),
         [
           [
             "ref-depth",
             BUDGET_MESSAGES.depth,
-            deepText.indexOf(include(l1.id)),
+            deepRevision.text.indexOf(include(l1.id)),
           ],
         ],
       );
@@ -826,11 +833,16 @@ test("a document's parts resolve for each reader on PostgreSQL", async (t) => {
       ]);
       // Reported once, at the first root directive past the budget: the
       // 20th diagram after the include (41 + 19 = 60 embeds before it).
+      const bigRevision = await revisionRow(bigHead);
+      assertStoredWithIds(bigRevision.text, bigText);
       let twentieth = -1;
       for (let i = 0; i < 20; i++)
-        twentieth = bigText.indexOf(diagram(published.id), twentieth + 1);
+        twentieth = bigRevision.text.indexOf(
+          diagram(published.id),
+          twentieth + 1,
+        );
       assert.deepEqual(
-        (await revisionRow(bigHead)).diagnostics
+        bigRevision.diagnostics
           .filter((d) => d.stage === "dependency")
           .map((d) => [d.code, d.message, d.range[0]]),
         [["out-of-range", BUDGET_MESSAGES.size, twentieth]],

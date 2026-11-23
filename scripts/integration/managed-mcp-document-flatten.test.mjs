@@ -709,7 +709,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
     team.id,
     "Zephyr handbook",
     "doc",
-    `# Zephyr handbook\n\n## Operations {#ops}\n\n::include{ref="ws/${guide.id}" section="operate"}\n\nHandbook closing.\n`,
+    `# Zephyr handbook {#handbook}\n\n## Operations {#ops}\n\n::include{ref="ws/${guide.id}" section="operate"}\n\nHandbook closing.\n`,
   );
   await publish(handbook);
 
@@ -719,7 +719,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
       const own = (await flatOf(owner, handbook.id)).value;
       assert.ok(
         own.markdown.startsWith(
-          "# Zephyr handbook\n\n## Operations {#ops}\n\n### Operate {#operate}\n\nRestart the web shop first.\n\n#### Zephyr shop\n",
+          "# Zephyr handbook {#handbook}\n\n## Operations {#ops}\n\n### Operate {#operate}\n\nRestart the web shop first.\n\n#### Zephyr shop\n",
         ),
         own.markdown,
       );
@@ -729,7 +729,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
       assert.equal(value.source, "publication");
       assert.ok(
         value.markdown.startsWith(
-          "# Zephyr handbook\n\n## Operations {#ops}\n\n### Operate {#operate}\n\nRestart the web shop first.\n\n#### Zephyr shop\n",
+          "# Zephyr handbook {#handbook}\n\n## Operations {#ops}\n\n### Operate {#operate}\n\nRestart the web shop first.\n\n#### Zephyr shop\n",
         ),
         value.markdown,
       );
@@ -811,7 +811,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
     "an unreadable include and an unknown include give the identical note",
     async () => {
       const text = (id) =>
-        `# Reader notes\n\n## Plans\n\n::include{ref="ws/${id}"}\n\nMy closing.\n`;
+        `# Reader notes {#notes}\n\n## Plans {#plans}\n\n::include{ref="ws/${id}"}\n\nMy closing.\n`;
       // Saving an include of what the reader cannot read, or of an id that
       // never existed, is refused alike (`ref-missing`).
       await refusedCreate(reader, readerPersonal, text(plan.id), "ref-missing");
@@ -912,7 +912,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
       assert.deepEqual(lines(raced), lines(restricted));
       assert.equal(
         restricted.value.markdown,
-        "# Reader notes\n\n## Plans\n\n> [Part not available.]\n\nMy closing.\n",
+        "# Reader notes {#notes}\n\n## Plans {#plans}\n\n> [Part not available.]\n\nMy closing.\n",
       );
       assert.ok(!raced.value.markdown.includes("Nothing for others"));
       // Only the raced table names the lent document, and it was read as
@@ -935,13 +935,13 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
         owner,
         ownerPersonal,
         "Level 4",
-        "# Level 4\n\nDeepest text.\n",
+        "# Level 4 {#level-4}\n\nDeepest text.\n",
       );
       const level3 = await createAs(
         owner,
         ownerPersonal,
         "Level 3",
-        "# Level 3\n\nText 3.\n",
+        "# Level 3 {#level-3}\n\nText 3.\n",
       );
       let next = level3;
       for (let level = 2; level >= 1; level--)
@@ -949,14 +949,14 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
           owner,
           ownerPersonal,
           `Level ${level}`,
-          `# Level ${level}\n\nText ${level}.\n\n::include{ref="ws/${next.id}"}\n`,
+          `# Level ${level} {#level-${level}}\n\nText ${level}.\n\n::include{ref="ws/${next.id}"}\n`,
         );
       const rootText = `::include{ref="ws/${next.id}"}\n`;
       const root = await createAs(owner, ownerPersonal, "Deep root", rootText);
       await saveAs(
         owner,
         level3.id,
-        `# Level 3\n\nText 3.\n\n::include{ref="ws/${deepest.id}"}\n`,
+        `# Level 3 {#level-3}\n\nText 3.\n\n::include{ref="ws/${deepest.id}"}\n`,
       );
       // A save checks the chain its own pins record, so the same chain saved
       // anew, its pins now taking level 3's include, is refused at the save.
@@ -964,13 +964,13 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
         owner,
         ownerPersonal,
         "Level 2b",
-        `# Level 2\n\nText 2.\n\n::include{ref="ws/${level3.id}"}\n`,
+        `# Level 2 {#level-2}\n\nText 2.\n\n::include{ref="ws/${level3.id}"}\n`,
       );
       const level1b = await createAs(
         owner,
         ownerPersonal,
         "Level 1b",
-        `# Level 1\n\nText 1.\n\n::include{ref="ws/${level2b.id}"}\n`,
+        `# Level 1 {#level-1}\n\nText 1.\n\n::include{ref="ws/${level2b.id}"}\n`,
       );
       await refusedCreate(
         owner,
@@ -982,7 +982,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
       assert.equal(
         deep.value.markdown,
         // A whole include starts a new page unless it opens the text (DG-185).
-        "# Level 1\n\nText 1.\n\n::pagebreak\n\n## Level 2\n\nText 2.\n\n::pagebreak\n\n### Level 3\n\nText 3.\n\n> [Part not shown: includes nest too deep here.]\n",
+        "# Level 1 {#level-1}\n\nText 1.\n\n::pagebreak\n\n## Level 2 {#level-2}\n\nText 2.\n\n::pagebreak\n\n### Level 3 {#level-3}\n\nText 3.\n\n> [Part not shown: includes nest too deep here.]\n",
       );
       for (const [, method, args] of deep.calls)
         assert.ok(
@@ -1070,7 +1070,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
             `${small(n)}Not big yet.\n`,
           ),
         );
-      const hostText = `# Host\n\n${large.map((doc) => `::include{ref="ws/${doc.id}" section="small"}`).join("\n\n")}\n`;
+      const hostText = `# Host {#host}\n\n${large.map((doc) => `::include{ref="ws/${doc.id}" section="small"}`).join("\n\n")}\n`;
       const host = await createAs(owner, ownerPersonal, "Large host", hostText);
       for (const [i, doc] of large.entries())
         await saveAs(owner, doc.id, `${small(i + 1)}${filler(1_990_000)}`);
@@ -1078,7 +1078,7 @@ test("document_read_flattened on PostgreSQL: the permissions of each person", as
       const { value, calls } = await flatOf(owner, host.id);
       assert.equal(
         value.markdown,
-        "# Host\n\n## Small {#small}\n\nA little 1.\n\n## Small {#small}\n\nA little 2.\n\n> [Part not shown: the size budget is reached.]\n",
+        "# Host {#host}\n\n## Small {#small}\n\nA little 1.\n\n## Small {#small}\n\nA little 2.\n\n> [Part not shown: the size budget is reached.]\n",
       );
       // The table's budget, not this read's.
       assert.equal(value.truncated, false);

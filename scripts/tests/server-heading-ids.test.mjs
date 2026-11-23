@@ -14,7 +14,10 @@ import {
 } from "../../server/managed/document-heading-ids.mjs";
 import { addHeadingIds } from "../../server/managed/document-references.mjs";
 import { storedHeadingIds } from "../../server/managed/content-services.mjs";
-import { storedAsShipped } from "../../server/managed/starter-seed.mjs";
+import {
+  findStarterInFolder,
+  storedAsShipped,
+} from "../../server/managed/starter-seed.mjs";
 import { assertStoredWithIds } from "./helpers/stored-heading-ids.mjs";
 import { copyHeadingIds } from "../../server/managed/public-copies.mjs";
 
@@ -238,4 +241,45 @@ test("DG-425: the head's lost ids come before a caller's reuseId", () => {
     randomId: counter(),
   });
   assert.equal(text, "# A {#s-aaa}\n\n# B {#s-bbb}\n\n# C {#s-zzz}\n");
+});
+
+test("a renamed starter document an older seed stored with its ids is found again; an edited one is not", () => {
+  const shipped = "# Solution design\n\n## Context\n";
+  const stored = storedHeadingIds("doc", shipped).text;
+  const want = { title: "Solution design", source: shipped };
+  const row = (id, title, kind, firstText) => ({ id, title, kind, firstText });
+  assert.equal(
+    findStarterInFolder(
+      [
+        row("a", "Other", "doc", "# Other {#s-aaa}\n"),
+        row("b", "Customer solution design", "doc", stored),
+      ],
+      want,
+    ),
+    "b",
+  );
+  // The title still wins, oldest first; the exact shipped text still matches.
+  assert.equal(
+    findStarterInFolder(
+      [
+        row("c", "Solution design", "diagram", "x"),
+        row("b", "Renamed", "doc", stored),
+      ],
+      want,
+    ),
+    "c",
+  );
+  assert.equal(
+    findStarterInFolder([row("d", "Renamed", "diagram", shipped)], want),
+    "d",
+  );
+  // A first revision with other text is a person's document, not the starter.
+  assert.equal(
+    findStarterInFolder(
+      [row("e", "Renamed", "doc", stored.replace("Context", "Scope"))],
+      want,
+    ),
+    null,
+  );
+  assert.equal(findStarterInFolder([], want), null);
 });

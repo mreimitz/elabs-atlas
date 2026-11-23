@@ -586,6 +586,22 @@ export function storedAsShipped(doc, text, headText) {
   );
 }
 
+/**
+ * DG-317: which of `rows` (`findInFolder`, oldest first) is the starter titled `title` with
+ * shipped text `source`: the first one titled `title`, or whose first revision is `source` as
+ * the seed stored it (`storedAsShipped`: a renamed starter, its Markdown headings given ids by
+ * the create). Its id, or null.
+ */
+export function findStarterInFolder(rows, { title, source }) {
+  return (
+    rows.find(
+      (row) =>
+        row.title === title ||
+        storedAsShipped({ kind: row.kind }, source, row.firstText),
+    )?.id ?? null
+  );
+}
+
 async function approveStarter({
   store,
   review,

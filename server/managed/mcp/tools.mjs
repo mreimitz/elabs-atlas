@@ -60,6 +60,7 @@ import { assetStatsTools, changedSinceVisitTools } from "./stats-tools.mjs";
 import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
 import { collaborationTools } from "./collaboration-tools.mjs";
+import { designAreaTools } from "./design-area-tools.mjs";
 import { historyTools } from "./history-tools.mjs";
 import { mediaTools } from "./media-tools.mjs";
 import { peopleTools } from "./people-tools.mjs";
@@ -564,6 +565,10 @@ const STEP_IDS_ON_SAVE =
  * `imageFetch` (image-fetch.mjs fetchImage, the downloader image_create's
  * service uses). The comment adapter's `people` with the write adapter's
  * `searchPrincipals` add the DG-335 people facade (people-tools.mjs).
+ * `design` (`{impact, uploadArtwork}`: the presentation contract service's
+ * `designImpact` and the theme artwork adapter's `upload`) with the personal
+ * adapter's `designArea` and the copy adapter's `createDesignDraft` add the
+ * DG-335 design facade (design-area-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -594,6 +599,7 @@ export function createManagedTools({
   historyTimeline,
   media,
   imageFetch,
+  design,
   projects,
   products,
   sharedArrangement,
@@ -3461,6 +3467,20 @@ export function createManagedTools({
   tools.push(
     ...mediaTools({ envelope: withEnvelope, media, fetchImage: imageFetch }),
     ...peopleTools({ envelope: withEnvelope, comments, writes, reads }),
+  );
+  // DG-335: the design facade (the Design area, design drafts, the impact
+  // report and a theme's artwork pieces), over the same services as the
+  // Design routes.
+  tools.push(
+    ...designAreaTools({
+      envelope: withEnvelope,
+      personal,
+      copies,
+      design,
+      reads,
+      writes,
+      proposals,
+    }),
   );
   // DG-260: the project tools, over the same adapter as /api/v1/projects.
   if (projects)

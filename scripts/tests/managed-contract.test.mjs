@@ -2791,6 +2791,9 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     historyTimeline: stub,
     // DG-335: the media facade (the people facade needs comments, writes and reads).
     media: stub,
+    // DG-335: the design facade (with personal, copies, reads, writes and
+    // proposals).
+    design: stub,
     // DG-260: the project tools need the project adapter.
     projects: stub,
     // DG-256/DG-258: the product tools need the product adapter, as the
@@ -2938,7 +2941,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     order:
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
-  // DG-335 added the lock, thread, inbox, history, media and people facades.
+  // DG-335 added the lock, thread, inbox, history, media, people and design
+  // facades.
   assert.deepEqual(mcp.facades.offered, [
     "find",
     "guide",
@@ -2948,6 +2952,7 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "history",
     "media",
     "people",
+    "design",
   ]);
   assert.equal(SERVER_INFO.version.split(".")[0], "3");
   const offeredNames = offeredTools.map((tool) => tool.name);
@@ -3052,8 +3057,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
   // left the list by owner decision 2026-11-12 and are excluded above).
   // DG-335 moved locks, suggestions (with thread read and mute) and the
   // inbox from planned to its lock, thread and inbox facades, history
-  // and compare to its history facade, and media and people to its media
-  // and people facades.
+  // and compare to its history facade, media and people to its media
+  // and people facades, and the Design area and theme artwork upload to its
+  // design facade (the artwork bytes, getThemeArtwork, joined raw-bytes).
   for (const [name, family, operations] of [
     [
       "lock",
@@ -3106,6 +3112,34 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       ],
     ],
     ["people", "people", ["listCommentPeople", "searchPrincipals"]],
+    [
+      "design",
+      "design-area",
+      [
+        "getDesignArea",
+        "createDesignDraft",
+        "getDesignImpact",
+        "getDocument",
+        "getRevision",
+        "getPublishedDocument",
+        "uploadThemeArtwork",
+        "saveRevision",
+      ],
+    ],
+    [
+      "design",
+      "theme-artwork",
+      [
+        "getDesignArea",
+        "createDesignDraft",
+        "getDesignImpact",
+        "getDocument",
+        "getRevision",
+        "getPublishedDocument",
+        "uploadThemeArtwork",
+        "saveRevision",
+      ],
+    ],
   ]) {
     assert.ok(
       !exclusions.planned.some((entry) => entry.family === family),
@@ -3134,6 +3168,13 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
     [...unclassified].sort(),
     [...MCP_UNCLASSIFIED_2026_11_11].sort(),
     "a classified operation leaves the pinned unclassified list in the same change",
+  );
+
+  // DG-335: the theme artwork bytes stay off MCP with every other picture's.
+  assert.ok(
+    exclusions.excluded
+      .find((entry) => entry.family === "raw-bytes")
+      .operations.includes("getThemeArtwork"),
   );
 
   // Coverage: no implemented operation is forgotten.
@@ -4631,6 +4672,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   );
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.20.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.21.0");
 });

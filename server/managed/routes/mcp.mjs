@@ -212,6 +212,10 @@ const HISTORY_TIMELINE_METHODS = Object.freeze([
   "editSummary",
   "compareHistory",
 ]);
+// DG-335: the design facade's own services (optional; the facade needs both):
+// the presentation contract service's `designImpact` (getDesignImpact) and the
+// theme artwork adapter's `upload` (uploadThemeArtwork).
+const DESIGN_METHODS = Object.freeze(["impact", "uploadArtwork"]);
 // DG-181: the folder publication adapter (optional; its tools need all).
 const FOLDER_PUBLICATION_METHODS = Object.freeze([
   "previewFolderPublication",
@@ -484,7 +488,12 @@ const pastWriteBound = (text) =>
  *   spreading the route dependencies never hands the facade that adapter.
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
- *   edits, through the same adapter as the history timeline routes. `projects` (projectAdapter, DG-260) is optional and
+ *   edits, through the same adapter as the history timeline routes.
+ *   `design` (`{impact, uploadArtwork}`, DG-335) is optional and, with the
+ *   personal adapter's `designArea` and the copy adapter's
+ *   `createDesignDraft`, adds the design facade: the presentation contract
+ *   service's `designImpact` and the theme artwork adapter's `upload`, the
+ *   services of the Design routes. `projects` (projectAdapter, DG-260) is optional and
  *   adds project_list, project_get, project_create and project_set,
  *   project_stage_set (DG-261), and project_apply,
  *   project_application_decide, project_follow and project_release_add
@@ -547,6 +556,7 @@ export function mcpAdapter({
   historyTimeline,
   media,
   imageFetch,
+  design,
   projects,
   products,
   sharedArrangement,
@@ -605,6 +615,7 @@ export function mcpAdapter({
         !paged(historyTimeline))) ||
     (media !== undefined && !hasMethods(media, MEDIA_SERVICE_METHODS)) ||
     (imageFetch !== undefined && typeof imageFetch !== "function") ||
+    (design !== undefined && !hasMethods(design, DESIGN_METHODS)) ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||
     (products !== undefined &&
@@ -675,6 +686,7 @@ export function mcpAdapter({
       historyTimeline,
       media,
       imageFetch,
+      design,
       projects,
       products,
       sharedArrangement,

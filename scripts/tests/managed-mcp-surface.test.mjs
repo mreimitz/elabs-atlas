@@ -450,6 +450,8 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     historyTimeline: stub,
     // DG-335: the media facade (the people facade needs comments, writes and reads).
     media: stub,
+    // DG-335: the design facade.
+    design: stub,
     projects: stub,
     products: stub,
     sharedArrangement: stub,

@@ -1328,6 +1328,20 @@ function composeWith({
           seams.createThemeArtworkServices ?? createThemeArtworkServices
         )(serviceConfig),
       });
+      // DG-335: the design facade's services, the ones the Design routes
+      // use: the impact report (getDesignImpact) and the theme artwork
+      // upload (uploadThemeArtwork). Built here once so the MCP adapter and
+      // anything composing from these dependencies share the same object.
+      if (
+        typeof dependencies.presentationContracts?.designImpact ===
+          "function" &&
+        typeof dependencies.themeArtwork?.upload === "function"
+      )
+        dependencies.design = Object.freeze({
+          impact: (args) =>
+            dependencies.presentationContracts.designImpact(args),
+          uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
+        });
       // DG-143 "Used in": the documents that pin a document, filtered for
       // the caller, paged with the read adapter's cursor pagination.
       dependencies.usedIn = usedInAdapter({
@@ -1788,6 +1802,10 @@ function composeWith({
           // routes; uploads by url through the shared picture downloader.
           media: dependencies.media,
           imageFetch,
+          // DG-335: the design facade over the Design routes' services
+          // (built once with the theme artwork adapter above); the Design
+          // area and design drafts come from the personal and copy adapters.
+          design: dependencies.design,
           // DG-260: the project tools over the same project adapter as the routes.
           projects: dependencies.projects,
           // DG-256: the product tools over the same product adapter as the routes.

@@ -16,7 +16,7 @@
       "post": {
         "operationId": "uploadThemeArtwork",
         "summary": "store a picture a theme draft's artwork names",
-        "description": "DG-328 (RS-27 concept §3.3): stores an SVG or PNG picture in the tenant's theme artwork store and answers the `image` value (`sha256:<hash>` of its bytes) a theme's `artwork.<slug>.image` names it by. Allowed to whoever may edit the theme: the `document.write` decision on that theme document (its owner while it is a Personal draft; a Themes section owner or an administrator inside Design, the design area policy of DG-320). Anyone else, an unknown document and a document that is not a theme are 404. The picture is checked with the catalog image rules (DG-178): another body shape is 400, more than 512 KiB is 413 request-too-large, an SVG with scripts, event handlers or outside references or a malformed PNG is 422 validation-failed. Idempotent: identical bytes are stored once, and uploading them again answers the same `image` with `created: false` and writes no audit. A new picture is audited (theme-artwork.upload on the theme document, with the image, its type and size). Stored pictures are immutable; a theme stops naming one through a new revision. No If-Match or Idempotency-Key (400). Browser session only; no MCP tool yet (DG-335).",
+        "description": "DG-328 (RS-27 concept §3.3): stores an SVG or PNG picture in the tenant's theme artwork store and answers the `image` value (`sha256:<hash>` of its bytes) a theme's `artwork.<slug>.image` names it by. Allowed to whoever may edit the theme: the `document.write` decision on that theme document (its owner while it is a Personal draft; a Themes section owner or an administrator inside Design, the design area policy of DG-320). Anyone else, an unknown document and a document that is not a theme are 404. The picture is checked with the catalog image rules (DG-178): another body shape is 400, more than 512 KiB is 413 request-too-large, an SVG with scripts, event handlers or outside references or a malformed PNG is 422 validation-failed. Idempotent: identical bytes are stored once, and uploading them again answers the same `image` with `created: false` and writes no audit. A new picture is audited (theme-artwork.upload on the theme document, with the image, its type and size). Stored pictures are immutable; a theme stops naming one through a new revision. No If-Match or Idempotency-Key (400). Browser session; over MCP the design facade's artwork-add and artwork-replace verbs call the same service as the API key's person (DG-335).",
         "security": [
           {
             "managedSession": []
@@ -113,7 +113,7 @@
       "get": {
         "operationId": "getThemeArtwork",
         "summary": "read a stored theme artwork picture by its hash",
-        "description": "DG-328: the bytes of a picture in the tenant's theme artwork store, with its own type. Read rule: any signed-in person of the tenant (everyone signed in reads the Design tree, DG-320); the hash is the picture's content address. A picture named only by an unpublished theme draft is readable by anyone who learns its hash. Exactly one `image` query value `sha256:<64 lowercase hex>`; any other query is 400. A hash the tenant holds no picture under is 404. `no-store`, as every contract read. Served inert: `nosniff`, a sandboxing CSP and same-origin resource policy, so an SVG opened directly runs nothing. Theme pieces draw through GET /api/catalog/design-art/<slug>/<hash>.<ext> (DG-178, the catalog exception family), which serves these pictures too under any piece slug, with `Cache-Control: private, max-age=31536000, immutable` and the same inert headers. Browser session only; no MCP tool yet (DG-335).",
+        "description": "DG-328: the bytes of a picture in the tenant's theme artwork store, with its own type. Read rule: any signed-in person of the tenant (everyone signed in reads the Design tree, DG-320); the hash is the picture's content address. A picture named only by an unpublished theme draft is readable by anyone who learns its hash. Exactly one `image` query value `sha256:<64 lowercase hex>`; any other query is 400. A hash the tenant holds no picture under is 404. `no-store`, as every contract read. Served inert: `nosniff`, a sandboxing CSP and same-origin resource policy, so an SVG opened directly runs nothing. Theme pieces draw through GET /api/catalog/design-art/<slug>/<hash>.<ext> (DG-178, the catalog exception family), which serves these pictures too under any piece slug, with `Cache-Control: private, max-age=31536000, immutable` and the same inert headers. Browser session only; the bytes stay excluded from MCP (raw-bytes, DG-335): the design facade's artwork-list answers each piece's image hash.",
         "security": [
           {
             "managedSession": []
@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.20.0"
+      "version": "3.21.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44736,6 +44736,31 @@
         "authorization": "DG-335 facade over the two people lookups of the web app: mentions (listCommentPeople) and search (searchPrincipals). Each verb calls the same service as its route, as the key's person, with the route's argument checks and limits. mentions needs read access to the document (otherwise not-found, whether or not it exists), answers at most 20 people of the document's tenant, those whose stored access would see a comment first, and other active people only for a query of at least 2 characters; it maps failures through commentError. search needs the current management of the folder (or, with documentId, of that shared document as its owner, DG-276); anyone else and an unknown folder are not-found before any directory work; the query is 2 to 100 characters after trimming (of at most 256), type user or group, 1 to 25 a page (default 10), only eligible principals of the tenant; the per-credential search limiter keys on the API key as on a browser session; it pages with the route's sealed cursors (purpose principals.search, bound to the folder, documentId, trimmed query, type and the key) and maps failures through writeError. Neither verb lists the directory beyond what the browser shows the same person."
       },
       {
+        "name": "design",
+        "group": "documents",
+        "operations": [
+          "getDesignArea",
+          "createDesignDraft",
+          "getDesignImpact",
+          "getDocument",
+          "getRevision",
+          "getPublishedDocument",
+          "uploadThemeArtwork",
+          "saveRevision"
+        ],
+        "actions": [
+          "mcp.connect",
+          "folder.read",
+          "copy.create",
+          "proposal.read",
+          "document.read",
+          "history.read",
+          "publication.read",
+          "document.write"
+        ],
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes)."
+      },
+      {
         "name": "project_list",
         "group": "projects",
         "operations": ["listProjects"],
@@ -45047,7 +45072,8 @@
         "inbox",
         "history",
         "media",
-        "people"
+        "people",
+        "design"
       ]
     },
     "deprecation": {
@@ -45106,7 +45132,8 @@
             "getPublicationsAssetBytes",
             "getCommentEntryPicture",
             "getStoryRenderImage",
-            "getStoryThumbnail"
+            "getStoryThumbnail",
+            "getThemeArtwork"
           ]
         },
         {
@@ -45188,11 +45215,6 @@
         }
       ],
       "planned": [
-        {
-          "family": "design-area",
-          "workItem": "DG-335",
-          "operations": ["getDesignArea", "getDesignImpact"]
-        },
         {
           "family": "story-templates",
           "workItem": "DG-227",
@@ -45327,12 +45349,6 @@
           "workItem": "DG-335",
           "operations": ["getStoryReadiness"],
           "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "theme-artwork",
-          "workItem": "DG-335",
-          "operations": ["uploadThemeArtwork", "getThemeArtwork"],
-          "note": "DG-328 (mcp: follow-up DG-335): the theme artwork picture upload and read reach MCP with the design area tools."
         }
       ],
       "unclassified": {

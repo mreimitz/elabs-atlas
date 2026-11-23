@@ -301,5 +301,5 @@ test("the contract lists the facade with its operations, actions and version", (
   ]);
   assert.ok(mcp.facades.offered.includes("people"));
   assert.ok(!mcp.exclusions.planned.some((e) => e.family === "people"));
-  assert.equal(mcp.serverInfo.version, "3.20.0"); // DG-335 media to 3.20.0
+  assert.equal(mcp.serverInfo.version, "3.21.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0
 });

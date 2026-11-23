@@ -43,6 +43,8 @@ const full = () =>
         "historyTimeline",
         // DG-335: the media facade (the people facade needs comments, writes and reads).
         "media",
+        // DG-335: the design facade.
+        "design",
         "projects",
         "products",
         "sharedArrangement",

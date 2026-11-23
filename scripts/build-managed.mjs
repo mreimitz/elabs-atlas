@@ -222,6 +222,11 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/themes/drawing-palette.mjs",
   "src/themes/content-root.mjs",
   "src/themes/corporate/corporate-theme.mjs",
+  // DG-335: the span-scoped Artwork splice the hosted MCP design facade
+  // (server/managed/mcp/design-area-tools.mjs) shares with the Artwork editor, and the design
+  // splice it builds on (SHARED_SPEC_RUNTIME; both import the runtime dependency yaml).
+  "src/spec/artwork-splice.mjs",
+  "src/spec/design-splice.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -889,7 +894,7 @@ async function refuseBackupImports(source, file) {
 /**
  * DG-295: pure `src/spec/` modules the managed server imports (shared with the browser and MCP
  * so the surfaces cannot disagree). Each is staged only when a staged server module imports
- * it, and must import nothing itself.
+ * it, and may import only other shared modules and (DG-335) RUNTIME_DEPENDENCIES packages.
  */
 export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/story-reachability.mjs",
@@ -916,6 +921,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/themes/content-root.mjs",
   "src/themes/corporate/corporate-theme.mjs",
   "src/illustration/kit/file-palette.mjs",
+  // DG-335: the Artwork splice the hosted MCP design facade shares with the Artwork editor, and
+  // the design splice it imports; they import the runtime dependency yaml and each other only.
+  "src/spec/artwork-splice.mjs",
+  "src/spec/design-splice.mjs",
 ]);
 
 /**
@@ -939,8 +948,9 @@ async function stageModule(source, output, file) {
 /**
  * Stages the SHARED_SPEC_RUNTIME files the staged `modules` import, with the files they import
  * in turn. A shared module may import only other SHARED_SPEC_RUNTIME files, by relative path
- * (DG-321 D2: theme resolution imports the version grammar and the base theme data); any other
- * import, a package or a node built-in among them, is refused.
+ * (DG-321 D2: theme resolution imports the version grammar and the base theme data), and
+ * (DG-335) a RUNTIME_DEPENDENCIES package, which the image carries anyway (the Artwork splice
+ * imports yaml). Any other import, a node built-in or any other package among them, is refused.
  */
 export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
   const source = resolve(from);
@@ -961,6 +971,13 @@ export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
   for (const file of wanted) {
     const text = String(await stagedModuleText(source, file));
     for (const specifier of importSpecifiers(text)) {
+      if (
+        !specifier.startsWith(".") &&
+        !specifier.startsWith("node:") &&
+        !builtinModules.includes(specifier) &&
+        RUNTIME_DEPENDENCIES.includes(packageOf(specifier))
+      )
+        continue;
       const target = specifier.startsWith(".")
         ? relativePath(source, resolve(source, dirname(file), specifier))
         : null;

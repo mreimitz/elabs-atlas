@@ -1,7 +1,8 @@
 /**
  * DG-295: the runtime image stages a pure `src/spec/` module the managed server imports
  * (SHARED_SPEC_RUNTIME), only when a staged module imports it, and refuses one that imports
- * anything itself. The real import graph's allowlist is checked by managed-packaging.test.mjs.
+ * anything but another shared module or (DG-335) a runtime dependency package. The real import
+ * graph's allowlist is checked by managed-packaging.test.mjs.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,6 +11,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  RUNTIME_DEPENDENCIES,
   SHARED_SPEC_RUNTIME,
   stageSharedSpecRuntime,
 } from "../build-managed.mjs";
@@ -124,3 +126,68 @@ test("a shared spec module that imports a file outside the shared list is refuse
   );
   assert.equal(existsSync(join(output, "src/spec/not-shared.mjs")), false);
 });
+
+// DG-335: the hosted MCP design facade shares the Artwork editor's splice, which imports yaml.
+const ARTWORK_SPLICE = "src/spec/artwork-splice.mjs";
+const DESIGN_SPLICE = "src/spec/design-splice.mjs";
+
+test("the Artwork splice and the design splice it imports are shared runtime modules", () => {
+  assert.ok(SHARED_SPEC_RUNTIME.includes(ARTWORK_SPLICE));
+  assert.ok(SHARED_SPEC_RUNTIME.includes(DESIGN_SPLICE));
+  assert.ok(RUNTIME_DEPENDENCIES.includes("yaml"));
+});
+
+test("a shared spec module that imports a runtime dependency package is staged", async (t) => {
+  const source = await tree(t, {
+    [ARTWORK_SPLICE]: `import { parseDocument } from "yaml";\nimport { readAt } from "./design-splice.mjs";\nexport const splice = [parseDocument, readAt];\n`,
+    [DESIGN_SPLICE]: `import { isMap, parse } from "yaml";\nexport const readAt = [isMap, parse];\n`,
+  });
+  const output = await tree(t, {
+    "server/managed/mcp/design-area-tools.mjs": `import { splice } from "../../../src/spec/artwork-splice.mjs";\nexport const d = splice;\n`,
+  });
+  const staged = await stageSharedSpecRuntime({
+    from: source,
+    outDir: output,
+    modules: ["server/managed/mcp/design-area-tools.mjs"],
+  });
+  assert.deepEqual(staged, [ARTWORK_SPLICE, DESIGN_SPLICE].sort());
+  for (const file of staged)
+    assert.equal(
+      await readFile(join(output, file), "utf8"),
+      await readFile(join(source, file), "utf8"),
+      file,
+    );
+});
+
+for (const [kind, specifier] of [
+  ["a package outside the runtime dependencies", "react"],
+  ["a runtime dependency's look-alike package", "yaml-extra"],
+  ["a bare node built-in", "fs"],
+  ["a node: built-in", "node:path"],
+  ["a scoped package named like a runtime dependency", "@scope/yaml"],
+  [
+    "a deep import of a package outside the runtime dependencies",
+    "react/jsx-runtime",
+  ],
+  [
+    "a server module by a relative path out of src/",
+    "../../server/managed/x.mjs",
+  ],
+])
+  test(`a shared spec module that imports ${kind} is still refused`, async (t) => {
+    const source = await tree(t, {
+      [SPEC]: `import x from "${specifier}";\nexport const routeStops = x;\n`,
+    });
+    const output = await tree(t, {
+      "server/managed/story-readiness.mjs": IMPORTER,
+    });
+    await assert.rejects(
+      stageSharedSpecRuntime({
+        from: source,
+        outDir: output,
+        modules: ["server/managed/story-readiness.mjs"],
+      }),
+      /imports a module/,
+    );
+    assert.equal(existsSync(join(output, SPEC)), false);
+  });

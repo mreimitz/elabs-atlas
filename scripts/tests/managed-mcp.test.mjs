@@ -373,6 +373,23 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       updateItem: method("media.updateItem", { id: ID(60), name: "b.png" }),
       deleteItem: method("media.deleteItem", undefined),
     },
+    // DG-335: the design facade's own services (the impact report and the
+    // theme artwork upload); the Design area and drafts are personal's and
+    // copies'.
+    design: {
+      impact: method("design.impact", {
+        proposalId: ID(6),
+        kind: "theme",
+        name: "harbour",
+      }),
+      uploadArtwork: method("design.uploadArtwork", {
+        image: `sha256:${"a".repeat(64)}`,
+        format: "png",
+        mediaType: "image/png",
+        byteLength: 68,
+        created: true,
+      }),
+    },
     // DG-260: the project services the project tools call.
     projects: {
       ...paged,
@@ -1241,6 +1258,7 @@ const VALID = {
   history: { verb: "list", documentId: ID(1) },
   media: { verb: "list", documentId: ID(1) },
   people: { verb: "search", folderId: ID(1), query: "ana" },
+  design: { verb: "impact", proposalId: ID(6) },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1653,7 +1671,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.20.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0
+    version: "3.21.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1746,7 +1764,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.20.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0
+    version: "3.21.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0
   },
 };
 
@@ -2153,13 +2171,14 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
-      // DG-335: the lock, thread, inbox, history and media facades have
-      // write verbs.
+      // DG-335: the lock, thread, inbox, history, media and design facades
+      // have write verbs.
       entry.name !== "lock" &&
       entry.name !== "thread" &&
       entry.name !== "inbox" &&
       entry.name !== "history" &&
       entry.name !== "media" &&
+      entry.name !== "design" &&
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );

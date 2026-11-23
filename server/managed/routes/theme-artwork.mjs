@@ -15,7 +15,9 @@ import {
 /**
  * DG-328 theme artwork routes (theme-artwork-services.mjs): upload a picture a theme draft will
  * name, and read a stored picture by its content hash. Browser session only, like every /api
- * route; no personal API key and no MCP tool yet (follow-up DG-335).
+ * route. DG-335: the MCP design facade's artwork verbs upload through the same service as the
+ * key's person (server/managed/mcp/design-area-tools.mjs); reading the bytes stays excluded
+ * (raw-bytes).
  */
 const ADAPTER_METHODS = Object.freeze(["upload", "read"]);
 /** The upload body: a 512 KiB picture as a base64 data URL, plus the JSON around it. */
@@ -58,8 +60,11 @@ const unavailable = () =>
 const notFound = () =>
   new TransportError(404, "not-found", "Resource was not found.");
 
-/** A refused picture keeps the validator's status, code and plain message. */
-function uploadError(error) {
+/**
+ * A refused picture keeps the validator's status, code and plain message. Exported for the
+ * DG-335 design facade's artwork verbs, which map an upload refusal exactly as this route does.
+ */
+export function uploadError(error) {
   if (error?.name === "StoreError" && error.code === "invalid-upload") {
     const { status, code, message } = error.upload ?? {};
     if ([400, 413, 422].includes(status) && code && message)
